@@ -1,4 +1,8 @@
 import { createHmac } from "node:crypto"
+import {
+  ENCRYPTED_AGENT_SCENARIO,
+  ENCRYPTED_PREVIEW_FEATURES,
+} from "./preview-encrypted-scenario"
 import { AI_DATA_CONSENT_VERSION } from "../src/api/aiDataConsentPolicy"
 import { ignoredDatabaseMarkerNote } from "./preview-backend"
 import { parseServiceSelection } from "./preview-services"
@@ -79,6 +83,71 @@ function parseFeatures(value: unknown, handle: string): string[] | undefined {
     if (!keys.includes(key)) keys.push(key)
   }
   return keys.length ? keys : undefined
+}
+
+/**
+ * Simulated connected apps a preview backend can attach to an account
+ * (backend `pkg/previewsim`, DITTO-2213). Each is an in-process fake with
+ * canned data: no real provider, mailbox or message is ever reached.
+ */
+export const PREVIEW_CONNECTION_KEYS = [
+  "gmail",
+  "googlecalendar",
+  "notion",
+  "linear",
+  "google",
+  "mcp",
+] as const
+const PREVIEW_CONNECTION_ALIASES: Record<string, string> = {
+  calendar: "googlecalendar",
+  google_calendar: "googlecalendar",
+  "google-calendar": "googlecalendar",
+  mcp_server: "mcp",
+  "mcp-server": "mcp",
+}
+export const PREVIEW_CONNECTIONS_MAX = 10
+
+/** Validate and canonicalize a roster account's simulated `connections`. */
+function parseConnections(
+  value: unknown,
+  handle: string
+): string[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value)) {
+    fail(handle + ".connections must be an array of simulated app keys")
+  }
+  if (value.length > PREVIEW_CONNECTIONS_MAX) {
+    fail(
+      handle +
+        ".connections may list at most " +
+        PREVIEW_CONNECTIONS_MAX +
+        " apps"
+    )
+  }
+  const keys: string[] = []
+  for (const raw of value) {
+    const lowered = typeof raw === "string" ? raw.trim().toLowerCase() : ""
+    const key = PREVIEW_CONNECTION_ALIASES[lowered] ?? lowered
+    if (!(PREVIEW_CONNECTION_KEYS as readonly string[]).includes(key)) {
+      fail(
+        handle +
+          ".connections entries must be one of " +
+          PREVIEW_CONNECTION_KEYS.join(", ")
+      )
+    }
+    if (!keys.includes(key)) keys.push(key)
+  }
+  return keys.length ? keys : undefined
+}
+
+const CONNECTIONS_NOT_CONNECTED =
+  "simulated apps not connected by the backend: "
+
+/** Error text for simulated apps the backend did not echo back. */
+export function connectionsNotConnectedMessage(
+  keys: readonly string[]
+): string {
+  return CONNECTIONS_NOT_CONNECTED + keys.join(", ")
 }
 
 const FEATURES_NOT_GRANTED = "feature flags not granted by the backend: "
@@ -176,6 +245,7 @@ export function defaultOrgSlug(scope: string): string {
 }
 
 export interface AccountSpec {
+  scenario?: typeof ENCRYPTED_AGENT_SCENARIO
   fixtureState?: "ready" | "fresh"
   handle: string
   planTier: PlanTier
@@ -203,6 +273,11 @@ export interface AccountSpec {
    * a prerequisite only takes effect when the prerequisite is listed too.
    */
   features?: string[]
+  /**
+   * Simulated connected apps (PREVIEW_CONNECTION_KEYS) the preview backend
+   * attaches to the account, backed by canned-data fakes.
+   */
+  connections?: string[]
 }
 
 export interface Roster {
@@ -293,6 +368,14 @@ export function parseRoster(input: unknown): Roster {
       fail(handle + ".planTier must be one of " + PLAN_TIERS.join(", "))
     }
     const spec: AccountSpec = { handle, planTier: planTier as PlanTier }
+    if (rec.scenario !== undefined) {
+      if (rec.scenario !== ENCRYPTED_AGENT_SCENARIO || handle !== "encrypted")
+        fail(
+          handle +
+            ".scenario must be encrypted-agents-v1 on the encrypted persona"
+        )
+      spec.scenario = ENCRYPTED_AGENT_SCENARIO
+    }
     if (
       rec.fixtureState !== undefined &&
       rec.fixtureState !== "ready" &&
@@ -349,6 +432,15 @@ export function parseRoster(input: unknown): Roster {
     }
     const features = parseFeatures(rec.features, handle)
     if (features) spec.features = features
+    const connections = parseConnections(rec.connections, handle)
+    if (connections) spec.connections = connections
+    if (spec.scenario) {
+      if (spec.fixtureState === "fresh")
+        fail("encrypted scenario requires a ready fixture")
+      spec.features = [
+        ...new Set([...(spec.features ?? []), ...ENCRYPTED_PREVIEW_FEATURES]),
+      ]
+    }
     return spec
   })
   return { accounts }
@@ -405,6 +497,8 @@ export function describeRosterOverride(
         if (account.memories) extras.push(account.memories.count + " memories")
         if (account.features?.length)
           extras.push("features " + account.features.join("+"))
+        if (account.connections?.length)
+          extras.push("apps " + account.connections.join("+"))
         return account.handle + " (" + extras.join(", ") + ")"
       })
       .join(", ")
@@ -539,20 +633,42 @@ export interface RosterLookup {
 export async function loadRoster(
   lookup: RosterLookup
 ): Promise<{ roster: Roster; source: RosterSource }> {
-  const resolved = await loadBaseRoster(lookup)
-  if (!lookup.backroomStaffRoster || !isAppPreviewScope(lookup.scope))
-    return resolved
+  const staffRoster =
+    lookup.backroomStaffRoster && isAppPreviewScope(lookup.scope)
+      ? parseRoster(lookup.backroomStaffRoster())
+      : undefined
+  const resolved = await loadBaseRoster(lookup, staffRoster)
+  // Keep explicit overrides/disabled rosters intact. Default isolated app lanes
+  // gain a real encrypted persona alongside the existing plaintext controls.
+  if (
+    isAppPreviewScope(lookup.scope) &&
+    lookup.apiURL === `https://pr-${lookup.scope.slice(2)}-api.heyditto.ai` &&
+    resolved.source !== "pr-body" &&
+    resolved.roster.accounts.length &&
+    resolved.roster.accounts.length <
+      PREVIEW_ACCOUNTS_MAX -
+        missingBackroomStaffCount(resolved.roster, staffRoster) &&
+    !resolved.roster.accounts.some((account) => account.handle === "encrypted")
+  ) {
+    resolved.roster.accounts.push({
+      handle: "encrypted",
+      planTier: "hero",
+      balanceTokens: 50_000_000_000,
+      memories: { seed: 404, count: 6 },
+      scenario: ENCRYPTED_AGENT_SCENARIO,
+      features: [...ENCRYPTED_PREVIEW_FEATURES],
+    })
+  }
+  if (!staffRoster) return resolved
   return {
-    roster: withBackroomStaffAccounts(
-      resolved.roster,
-      parseRoster(lookup.backroomStaffRoster())
-    ),
+    roster: withBackroomStaffAccounts(resolved.roster, staffRoster),
     source: resolved.source,
   }
 }
 
 async function loadBaseRoster(
-  lookup: RosterLookup
+  lookup: RosterLookup,
+  staffRoster?: Roster
 ): Promise<{ roster: Roster; source: RosterSource }> {
   const override = rosterFromPRBody(lookup.prBody)
   if (override) return { roster: override, source: "pr-body" }
@@ -562,9 +678,7 @@ async function loadBaseRoster(
       // Staff's routine personas remain intact; reserve an explicit fresh
       // onboarding fixture when the maintained roster has room for one. Staff
       // accounts for a linked Backroom take precedence over that fixture.
-      const reserved = lookup.backroomStaffRoster
-        ? BACKROOM_STAFF_HANDLES.length
-        : 0
+      const reserved = missingBackroomStaffCount(served, staffRoster)
       if (
         served.accounts.length &&
         served.accounts.length < PREVIEW_ACCOUNTS_MAX - reserved &&
@@ -587,6 +701,18 @@ async function loadBaseRoster(
 
 /** Handles an app lane borrows from the Backroom staff roster. */
 const BACKROOM_STAFF_HANDLES = ["staff-admin", "staff-viewer"] as const
+
+function missingBackroomStaffCount(
+  roster: Roster,
+  staffRoster?: Roster
+): number {
+  if (!staffRoster) return 0
+  return BACKROOM_STAFF_HANDLES.filter(
+    (handle) =>
+      !roster.accounts.some((account) => account.handle === handle) &&
+      staffRoster.accounts.some((account) => account.handle === handle)
+  ).length
+}
 
 /**
  * Add the Backroom staff accounts (`staff-admin`, `staff-viewer`) to an app
@@ -835,7 +961,7 @@ export function provisionRequestBody(
   }
   if (account.balanceTokens !== undefined)
     body.balanceTokens = account.balanceTokens
-  if (account.memories) body.memories = account.memories
+  if (account.memories && !account.scenario) body.memories = account.memories
   if (account.backroomRole) body.backroomRole = account.backroomRole
   if (account.orgRole) {
     body.orgRole = account.orgRole
@@ -845,10 +971,13 @@ export function provisionRequestBody(
     if (!account.orgSlug) body.orgName = "Preview QA " + scope
   }
   if (account.features?.length) body.features = account.features
+  if (account.connections?.length) body.connections = account.connections
   return body
 }
 
 export interface ProvisionOutcome {
+  scenario?: typeof ENCRYPTED_AGENT_SCENARIO
+  scenarioAgents?: Record<string, string>
   fixtureState?: "ready" | "fresh"
   termsVersion?: string
   aiConsentVersion?: string
@@ -867,6 +996,8 @@ export interface ProvisionOutcome {
   orgSlug?: string
   /** Feature flags the preview backend confirmed it turned on, if any were requested. */
   features?: string[]
+  /** Simulated apps the preview backend confirmed it connected, if any were requested. */
+  connections?: string[]
   error?: string
 }
 
@@ -928,6 +1059,11 @@ function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
     (outcome.features === undefined ||
       (Array.isArray(outcome.features) &&
         outcome.features.every((key) => FEATURE_KEY_PATTERN.test(key)))) &&
+    (outcome.connections === undefined ||
+      (Array.isArray(outcome.connections) &&
+        outcome.connections.every((key) =>
+          (PREVIEW_CONNECTION_KEYS as readonly string[]).includes(key)
+        ))) &&
     (outcome.error === undefined || typeof outcome.error === "string")
   )
 }
@@ -994,6 +1130,7 @@ export function reusablePreviewOutcomes(
       .filter((outcome) => {
         const account = accounts.get(outcome.handle)
         return (
+          !account?.scenario &&
           outcome.status === "ready" &&
           account !== undefined &&
           outcome.email === account.email &&
@@ -1005,7 +1142,8 @@ export function reusablePreviewOutcomes(
           outcome.termsVersion.length > 0 &&
           // A roster that gained or lost a flag must be provisioned again even
           // on the same backend build.
-          sameFeatures(outcome.features, account.features)
+          sameFeatures(outcome.features, account.features) &&
+          sameFeatures(outcome.connections, account.connections)
         )
       })
       .map((outcome) => [outcome.handle, outcome])
@@ -1032,6 +1170,19 @@ export function publicProvisionFailure(error: unknown): string {
     return "Backend provisioning: preview consent state changed or is unavailable — retry provisioning"
   // The keys are the roster's own (shape-checked) input, so naming them tells
   // the PR author what to fix without exposing anything from the backend.
+  if (message.startsWith(CONNECTIONS_NOT_CONNECTED)) {
+    const keys = message
+      .slice(CONNECTIONS_NOT_CONNECTED.length)
+      .split(", ")
+      .filter((key) =>
+        (PREVIEW_CONNECTION_KEYS as readonly string[]).includes(key)
+      )
+    return (
+      "Simulated apps: backend did not connect " +
+      (keys.length ? keys.map((key) => "`" + key + "`").join(", ") : "?") +
+      " — rebase the backend branch onto main"
+    )
+  }
   for (const [prefix, text, hint] of [
     [
       FEATURES_UNKNOWN,
@@ -1176,6 +1327,7 @@ export function renderComment(input: CommentInput): string {
   const backroom = input.outcomes.some((o) => o.backroomRole !== undefined)
   const org = input.outcomes.some((o) => o.orgRole !== undefined)
   const flags = input.outcomes.some((o) => o.features?.length)
+  const apps = input.outcomes.some((o) => o.connections?.length)
   const rows = input.outcomes.map((o) => {
     const memories =
       o.memoriesInserted === undefined && o.memoriesSkipped === undefined
@@ -1222,6 +1374,13 @@ export function renderComment(input: CommentInput): string {
             ? o.features.map((key) => "`" + key + "`").join(", ")
             : "—")
         : "") +
+      (apps
+        ? " | " +
+          (o.connections?.length
+            ? o.connections.map((key) => "`" + key + "`").join(", ")
+            : "—")
+        : "") +
+      (o.scenario ? " · encrypted synthetic agents" : "") +
       " | " +
       status +
       " |"
@@ -1280,11 +1439,13 @@ export function renderComment(input: CommentInput): string {
       (backroom ? " Backroom |" : "") +
       (org ? " Org |" : "") +
       (flags ? " Flags |" : "") +
+      (apps ? " Simulated apps |" : "") +
       " Status |",
     "| --- | --- | --- | --- | --- | --- |" +
       (backroom ? " --- |" : "") +
       (org ? " --- |" : "") +
       (flags ? " --- |" : "") +
+      (apps ? " --- |" : "") +
       " --- |",
     ...rows,
     "",

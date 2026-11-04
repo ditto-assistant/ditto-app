@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   uid: "a",
   revision: (() => 0) as () => number,
   fetch: vi.fn<() => Promise<unknown>>(),
+  openInstructionScope: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -74,6 +75,15 @@ vi.mock("@/hooks/useAllServices", () => ({
 }))
 vi.mock("@/api/userPreferences", () => ({ updateUserPreferences: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@/components/modals/Settings/TeleportTabContent", () => ({
+  default: (props: { embedded?: boolean }) => (
+    <div>Teleport content embedded={String(props.embedded)}</div>
+  ),
+}))
+vi.mock("@/lib/settingsDeepLinks", async (original) => ({
+  ...(await original<object>()),
+  openInstructionScope: state.openInstructionScope,
+}))
 const profile = {
   preferences: {
     dittoCode: {
@@ -94,6 +104,7 @@ beforeEach(() => {
   state.revision = revision
   setRevision = update
   state.fetch.mockReset()
+  state.openInstructionScope.mockReset()
   state.fetch.mockImplementation(() => new Promise(() => {}))
   client.setQueryData(["user", "a"], structuredClone(profile))
   client.setQueryData(["keyStorage", "a"], structuredClone(keys))
@@ -111,11 +122,17 @@ function mount() {
       </Loading>
     </QueryClientProvider>
   ))
-  const input = screen.getByPlaceholderText(/Always write tests/)
-  fireEvent.input(input, { target: { value: "Unsaved instructions" } })
+  flush()
+}
+// The model search is the draft this page owns now that its instructions are
+// edited in Instructions & style (DITTO-2124).
+function mountWithSearchDraft() {
+  mount()
+  const input = screen.getByPlaceholderText(/Search tool-capable models/)
+  fireEvent.input(input, { target: { value: "gpt" } })
   flush()
   input.focus()
-  return input
+  return input as HTMLInputElement
 }
 describe("Ditto Code settings query resets", () => {
   it("keeps model rows from shrinking inside the scrollable catalog", () => {
@@ -126,9 +143,9 @@ describe("Ditto Code settings query resets", () => {
   })
 
   it.each(["user", "keyStorage", "features"])(
-    "preserves instructions and harness controls through %s reset",
+    "preserves the search draft and harness controls through %s reset",
     async (key) => {
-      const input = mount()
+      const input = mountWithSearchDraft()
       const codex = screen.getByRole("button", {
         name: "Codex Runs on your OpenAI account",
       })
@@ -147,8 +164,10 @@ describe("Ditto Code settings query resets", () => {
           fetchStatus: "fetching",
         })
         expect(screen.queryByText("Suspended")).toBeNull()
-        expect(screen.getByPlaceholderText(/Always write tests/)).toBe(input)
-        expect(input).toHaveValue("Unsaved instructions")
+        expect(screen.getByPlaceholderText(/Search tool-capable models/)).toBe(
+          input
+        )
+        expect(input).toHaveValue("gpt")
         expect(document.activeElement).toBe(input)
         expect(
           screen.getByRole("button", {
@@ -179,16 +198,31 @@ describe("Ditto Code settings query resets", () => {
           fetchStatus: "idle",
         })
       )
-      expect(input).toHaveValue("Unsaved instructions")
+      expect(input).toHaveValue("gpt")
       expect(document.activeElement).toBe(input)
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
-      flush()
-      expect(input).toHaveValue(
-        key === "user" ? "Server updated" : "Saved instructions"
-      )
+      expect(
+        screen.getByText(
+          key === "user" ? "Server updated" : "Saved instructions"
+        )
+      ).toBeInTheDocument()
     }
   )
-  it("clears the draft when switching to another cached account and applies disabled keys/flags", async () => {
+  // Ditto Code's instructions are edited in Instructions & style now
+  // (DITTO-2124); the page shows the saved text and links there.
+  it("links its instructions to Instructions & style and holds Teleport", () => {
+    mount()
+    expect(screen.queryByPlaceholderText(/Always write tests/)).toBeNull()
+    expect(screen.getByText("Saved instructions")).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit in Instructions & style" })
+    )
+    expect(state.openInstructionScope).toHaveBeenCalledWith("scope:ditto-code")
+    const teleport = screen.getByRole("region", { name: "Teleport" })
+    expect(teleport).toHaveAttribute("id", "teleport")
+    expect(teleport).toHaveTextContent("Teleport content embedded=true")
+  })
+
+  it("shows the next account's saved instructions and applies disabled keys/flags", async () => {
     mount()
     client.setQueryData(["user", "b"], {
       preferences: { dittoCode: { customInstructions: "Other user" } },
@@ -199,9 +233,7 @@ describe("Ditto Code settings query resets", () => {
     setRevision(1)
     flush()
     await waitFor(() =>
-      expect(screen.getByPlaceholderText(/Always write tests/)).toHaveValue(
-        "Other user"
-      )
+      expect(screen.getByText("Other user")).toBeInTheDocument()
     )
     expect(screen.getByText("openai/gpt-6-sol (default)")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()

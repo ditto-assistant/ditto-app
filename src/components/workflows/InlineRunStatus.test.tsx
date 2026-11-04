@@ -233,6 +233,34 @@ describe("InlineRunStatus", () => {
       expect(container.textContent).not.toContain("not JSON")
     })
 
+    it("offers to reconnect the app that refused for a missing permission", () => {
+      const reason =
+        "Gmail didn't allow this: your Gmail connection doesn't include permission to send email. Reconnect it in Apps & services and allow sending email, then try again. Reference: req_abc."
+      mocks.run = failed({
+        errorMessage:
+          "step 0 (Find news) failed: app_reconnect_required[composio:gmail:send]: x (reference req_abc)",
+        failureCode: "app_reconnect_required",
+        failureReason: reason,
+      })
+      render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+      expect(line()).toBe(reason)
+      const reconnect = screen.getByRole("link", { name: "Reconnect Gmail" })
+      expect(reconnect).toHaveAttribute(
+        "href",
+        "/connections/apps?connect=gmail&connectSource=composio"
+      )
+      expect(screen.getByRole("button", { name: /Open run/ })).toBeVisible()
+    })
+
+    it("offers no reconnect for any other failure", () => {
+      mocks.run = failed({
+        failureCode: "output_format",
+        failureReason: REASON,
+      })
+      render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+      expect(screen.queryByRole("link", { name: /Reconnect/ })).toBeNull()
+    })
+
     it("says only that it didn't finish when nothing else is known", () => {
       mocks.run = failed({
         errorMessage: "context deadline exceeded",

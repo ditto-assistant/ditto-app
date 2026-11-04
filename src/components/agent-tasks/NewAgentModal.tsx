@@ -7,8 +7,13 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
-import { createAgentJob } from "@/api/agentJobs"
+import {
+  AGENT_JOB_START_TIMEOUT_MS,
+  createAgentJob,
+  isAgentJobStartTimeout,
+} from "@/api/agentJobs"
 import {
   type AgentWorkflow,
   approveAgentWorkflow,
@@ -34,7 +39,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { queryClient } from "@/lib/queryClient"
 import { addRecentRepo, deriveRepoFullName } from "@/lib/recentRepos"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { createStartTimeoutGuard } from "@/components/code/startTimeoutGuard"
 import type { JSX } from "@solidjs/web"
 
 // Three starter templates per mode. Small set: enough to teach the
@@ -86,7 +91,7 @@ export function NewAgentModal() {
 
   const rawClose = modal.createCloseHandler(ModalId.newAgent)
   const close = () => {
-    withScrollPreservationSync(rawClose, { durationMs: 1800 })
+    rawClose()
   }
 
   return (
@@ -141,8 +146,23 @@ export function SingleAgentTab(props: {
   const graphBlockedReason = () =>
     activeGraphWriteBlockedReason(activeGraph(), t)
 
+  // The start that timed out may exist already, so Run stays off for that
+  // exact prompt in that workspace; editing either is a new request.
+  const startTimeout = createStartTimeoutGuard()
+  const [startTimeoutVersion, setStartTimeoutVersion] = createSignal(0)
+  const timedOut = () => {
+    startTimeoutVersion()
+    const target = writableActiveGraphTarget(activeGraph())
+    return (
+      !!target && startTimeout.holds(props.userId ?? "", target.kgID, prompt())
+    )
+  }
+
   const canSubmit = () =>
-    prompt().trim().length > 0 && !!props.userId && !graphBlockedReason()
+    prompt().trim().length > 0 &&
+    !timedOut() &&
+    !!props.userId &&
+    !graphBlockedReason()
 
   const onSubmit = async () => {
     if (!canSubmit() || submitting()) return
@@ -158,12 +178,16 @@ export function SingleAgentTab(props: {
       return
     }
     try {
-      const job = await createAgentJob(props.userId!, {
-        prompt: prompt().trim(),
-        billingMode: billingMode(),
-        repoUrl: repo || undefined,
-        kgID: target.kgID,
-      })
+      const job = await createAgentJob(
+        props.userId!,
+        {
+          prompt: prompt().trim(),
+          billingMode: billingMode(),
+          repoUrl: repo || undefined,
+          kgID: target.kgID,
+        },
+        { timeoutMs: AGENT_JOB_START_TIMEOUT_MS }
+      )
       if (repo) {
         addRecentRepo(
           {
@@ -195,11 +219,25 @@ export function SingleAgentTab(props: {
         kgID: target.kgID,
       })
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : t(msg("Failed to start agent task"))
-      )
+      if (isAgentJobStartTimeout(err)) {
+        // The task may exist already; another Run could start it twice.
+        startTimeout.hold(props.userId!, target.kgID, prompt())
+        setStartTimeoutVersion((v) => v + 1)
+        invalidateAgentJobScope(props.userId!, target.kgID)
+        setErrorMsg(
+          t(
+            msg(
+              "Ditto Code is taking longer than usual to start this task. If it started, it will appear in your tasks, so check there before running it again."
+            )
+          )
+        )
+        return
+      }
+      const ue = notifyError(err, t, {
+        operation: t(msg("Couldn't start the task")),
+        where: "New task",
+      })
+      setErrorMsg(ue.message)
     } finally {
       setSubmitting(false)
     }

@@ -2,17 +2,22 @@ import { describe, expect, it } from "vitest"
 import {
   buildViewPath,
   isDefaultChatLaunch,
+  isKnownViewPath,
   parsePathToView,
 } from "./viewRoutes"
 
 describe("ordinary chat launch", () => {
-  it.each(["/", "/chat", "/chat/", "/?shell=v2", "/chat?snapshotTheme=light"])(
+  it.each(["/", "/?shell=v2", "/?snapshotTheme=light"])(
     "accepts %s",
     (path) => {
       expect(isDefaultChatLaunch(new URL(path, "https://app.test"))).toBe(true)
     }
   )
   it.each([
+    // /chat is the Main chat's own path (DITTO-1771), not a fresh draft.
+    "/chat",
+    "/chat/",
+    "/chat?snapshotTheme=light",
     "/?graph=space",
     "/chat?graph=main",
     "/?graph=",
@@ -36,6 +41,59 @@ describe("ordinary chat launch", () => {
     "/?tokenSuccess=true",
   ])("preserves intentional destination %s", (path) => {
     expect(isDefaultChatLaunch(new URL(path, "https://app.test"))).toBe(false)
+  })
+})
+
+describe("known view paths", () => {
+  it.each([
+    "/",
+    "/chat",
+    "/chat/abc",
+    "/chat/archive",
+    "/chats",
+    "/files/graph",
+    "/friends",
+    "/studio",
+    "/browser",
+    "/search",
+    "/temporary",
+    "/ai/models",
+    "/connections/apps",
+    "/settings/not-a-tab",
+    "/memories",
+    "/code",
+    "/tasks",
+    "/agents",
+    "/automations/code-mode",
+  ])("owns %s", (path) => {
+    expect(isKnownViewPath(path)).toBe(true)
+  })
+
+  it.each(["/nope", "/nonexistent-xyz", "/home", "/connect"])(
+    "does not own %s (DITTO-1771)",
+    (path) => {
+      expect(isKnownViewPath(path)).toBe(false)
+    }
+  )
+
+  it("canonical surface paths round-trip as known", () => {
+    for (const path of [
+      buildViewPath({
+        surface: "chat",
+        threadId: null,
+        settingsTab: "general",
+        memoriesTab: "map",
+      }),
+      buildViewPath({
+        surface: "agent-tasks",
+        threadId: null,
+        settingsTab: "general",
+        memoriesTab: "map",
+        agentTasksView: "code",
+      }),
+    ]) {
+      expect(isKnownViewPath(path)).toBe(true)
+    }
   })
 })
 
@@ -96,18 +154,30 @@ describe("settings view routes", () => {
 
 describe("configuration navigation spaces", () => {
   it.each([
-    ["/ai", "ai", "agents"],
-    ["/ai/", "ai", "agents"],
+    // Customize opens on the first tab of its Ditto group (DITTO-2122).
+    ["/ai", "ai", "instructions"],
+    ["/ai/", "ai", "instructions"],
+    ["/ai/agents", "ai", "agents"],
     ["/ai/models", "ai", "models"],
     ["/ai/router", "settings", "consoles"],
     ["/ai/endpoints", "settings", "consoles"],
-    ["/ai/unknown", "ai", "agents"],
-    ["/ai/apps", "ai", "agents"],
+    ["/ai/unknown", "ai", "instructions"],
+    // A tab named under the wrong half of Customize opens where it lives.
+    ["/ai/apps", "connections", "apps"],
     ["/connections", "connections", "apps"],
     ["/connections/mcp", "connections", "mcp"],
-    ["/connections/storage", "connections", "storage"],
+    // Secrets and Private storage moved to Settings (DITTO-2126).
+    ["/connections/storage", "settings", "storage"],
+    ["/connections/secrets", "settings", "secrets"],
+    ["/settings/private-storage", "settings", "storage"],
+    // Provider keys moved from Plans & usage to Models (DITTO-2127).
+    ["/settings/api-keys", "ai", "models"],
+    ["/settings/billing", "settings", "usage"],
+    // Ditto Code joined the Ditto group, Teleport inside it (DITTO-2124).
+    ["/connections/ditto-code", "ai", "ditto-code"],
+    ["/connections/teleport", "ai", "ditto-code"],
     ["/connections/unknown", "connections", "apps"],
-    ["/connections/models", "connections", "apps"],
+    ["/connections/models", "ai", "models"],
     ["/settings/models", "ai", "models"],
     ["/settings/apps", "connections", "apps"],
     ["/settings/preferences", "settings", "preferences"],
@@ -127,12 +197,13 @@ describe("configuration navigation spaces", () => {
     ["ai", "agents", "/ai/agents"],
     ["ai", "models", "/ai/models"],
     ["settings", "consoles", "/settings/consoles"],
-    ["ai", "apps", "/ai/agents"],
+    ["ai", "apps", "/connections/apps"],
     ["connections", "apps", "/connections/apps"],
     ["connections", "mcp", "/connections/mcp"],
-    ["connections", "models", "/connections/apps"],
+    ["connections", "models", "/ai/models"],
     ["settings", "models", "/ai/models"],
-    ["settings", "storage", "/connections/storage"],
+    ["settings", "storage", "/settings/storage"],
+    ["connections", "secrets", "/settings/secrets"],
     ["settings", "preferences", "/settings/preferences"],
   ] as const)("round trips %s with tab %s", (surface, settingsTab, path) => {
     expect(

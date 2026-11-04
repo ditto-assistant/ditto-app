@@ -1,3 +1,4 @@
+import { openURLForCurrentPlatform } from "@/lib/desktop"
 import { queryData } from "@/lib/queryData"
 import "./UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
@@ -48,6 +49,7 @@ import {
 } from "@/lib/billingEnvironment"
 import {
   getPlatformInfo,
+  isDesktopApp,
   isNativeIOSPlatform,
   isNativePlatform,
 } from "@/lib/platform"
@@ -319,7 +321,7 @@ const WebBillingTabContent: Component<{
         lookupKey: price.lookupKey,
         planTier: tier.planTier,
       })
-      window.location.assign(session.url)
+      await openURLForCurrentPlatform(session.url)
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -345,8 +347,8 @@ const WebBillingTabContent: Component<{
         stripeCustomerID: user()?.stripeCustomerID,
       })
       if (authUser()?.uid !== userID) return
-      window.location.assign(session.url)
-      if (isPWA)
+      await openURLForCurrentPlatform(session.url)
+      if (isPWA || isDesktopApp())
         setPortalHandoff({
           userID,
           url: session.url,
@@ -362,11 +364,12 @@ const WebBillingTabContent: Component<{
     } finally {
       // Only installed apps stay on this page after an external handoff.
       // A normal tab keeps its loading state until navigation commits.
-      if (isPWA || authUser()?.uid !== userID) setBillingAction(null)
+      if (isPWA || isDesktopApp() || authUser()?.uid !== userID)
+        setBillingAction(null)
     }
   }
 
-  const handleOpenPortalAgain = () => {
+  const handleOpenPortalAgain = async () => {
     const url = portalURL()
     if (!url || billingAction() !== null) return
     const age = Date.now() - portalHandoff()!.createdAt
@@ -375,7 +378,7 @@ const WebBillingTabContent: Component<{
       return
     }
     try {
-      window.location.assign(url)
+      await openURLForCurrentPlatform(url)
     } catch (error) {
       notifyError(error, t, {
         operation: t(msg("Unable to open subscription portal")),

@@ -31,6 +31,7 @@ import {
 import { useFriends } from "@/hooks/useFriends"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { msg, T, useT, Var } from "@/i18n"
+import { handleRefusalMessage } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 
 export interface ShareVisibilityControlProps {
@@ -52,6 +53,11 @@ export interface ShareVisibilityControlProps {
    */
   copyOnTrigger?: boolean
   class?: string
+  /**
+   * Resolves null after reporting a failure itself. When a handle is passed
+   * it rejects with a handle refusal instead, so the identity dialog can say
+   * why next to the field.
+   */
   onPublish: (
     visibility: ShareVisibility,
     handle?: string
@@ -280,6 +286,8 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
   const [identityVisibility, setIdentityVisibility] =
     createSignal<ShareVisibility>("public")
   const [identitySaving, setIdentitySaving] = createSignal(false)
+  // Why the backend refused the last handle, shown under the field.
+  const [identityError, setIdentityError] = createSignal("")
 
   const activeShareId = () => dialogShareId() || props.shareId
   const isDittoShare = () =>
@@ -288,6 +296,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
   const openIdentityDialog = (visibility: ShareVisibility) => {
     setIdentityVisibility(visibility)
     setIdentityHandle(props.customHandle || props.canonicalHandle || "")
+    setIdentityError("")
     setIdentityDialogOpen(true)
   }
 
@@ -313,12 +322,17 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
 
   const confirmIdentity = async () => {
     setIdentitySaving(true)
+    setIdentityError("")
     try {
       const share = await finishPublish(
         identityVisibility(),
         identityHandle().trim()
       )
       if (share) setIdentityDialogOpen(false)
+    } catch (error) {
+      const refusal = handleRefusalMessage(error, t)
+      if (!refusal) throw error
+      setIdentityError(refusal)
     } finally {
       setIdentitySaving(false)
     }
@@ -449,13 +463,31 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
                   class="h-11 pl-7"
                   value={identityHandle()}
                   readonly={!props.canManagePublicHandle}
-                  aria-describedby="ditto-public-handle-help"
-                  onInput={(event) =>
-                    setIdentityHandle(event.currentTarget.value)
+                  aria-invalid={identityError() ? "true" : undefined}
+                  aria-describedby={
+                    identityError()
+                      ? "ditto-public-handle-error"
+                      : "ditto-public-handle-help"
                   }
+                  onInput={(event) => {
+                    setIdentityHandle(event.currentTarget.value)
+                    setIdentityError("")
+                  }}
                 />
               </div>
             </label>
+            <Show when={identityError()}>
+              {(message) => (
+                <p
+                  id="ditto-public-handle-error"
+                  role="alert"
+                  class="text-xs text-destructive"
+                  data-testid="ditto-public-handle-error"
+                >
+                  {message()}
+                </p>
+              )}
+            </Show>
             <p
               id="ditto-public-handle-help"
               class="text-xs leading-5 text-muted-foreground"

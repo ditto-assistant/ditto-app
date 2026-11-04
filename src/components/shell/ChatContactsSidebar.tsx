@@ -1,4 +1,8 @@
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { queryData } from "@/lib/queryData"
+import { localServices, localServiceName } from "@/desktop/local-chat-state"
+import { LocalChatRows } from "@/desktop/lazy-local-chats"
 import {
   createEffect,
   createMemo,
@@ -48,6 +52,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ThreadTitle } from "./ThreadTitle"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useThinkingLabel } from "@/hooks/useThinkingAgentName"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
@@ -152,6 +157,8 @@ export default function ChatContactsSidebar(props: {
   onCloseDetails?: () => void
 }) {
   const t = useT()
+  // One chat per agent under `fold_threads` (DITTO-2110): no "New chat".
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const shellNavigation = useShellNavigation()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   // Desktop and drawer controls must label their own instance.
@@ -186,6 +193,10 @@ export default function ChatContactsSidebar(props: {
   }): boolean => isThreadStreaming(conversation.id ?? "main")
   const isContactStreaming = (contact: ChatContact): boolean =>
     contact.conversations.some(isConversationStreaming)
+  // The chat whose reply is in flight names who is thinking on the row.
+  const streamingConversationID = (contact: ChatContact): string =>
+    contact.conversations.find(isConversationStreaming)?.id ?? "main"
+  const thinkingLabel = useThinkingLabel()
   const surfaces = useSurfaceCoordinator()
   const connectionsQuery = useDittoQuery({
     queryKey: "chat-sidebar-connections",
@@ -289,6 +300,22 @@ export default function ChatContactsSidebar(props: {
       activeKgID(),
       sidebarCounts()?.providers
     )
+    for (const provider of localServices) {
+      if (!original.some((contact) => contact.provider === provider))
+        original.push({
+          id: "app:" + provider,
+          kind: "app",
+          provider,
+          logoKey: provider,
+          name: localServiceName(provider),
+          subtitle: "",
+          conversations: [],
+          threads: [],
+          threadCount: 1,
+          status: "active",
+          updatedAt: "",
+        })
+    }
     const projections = [
       hierarchy.main,
       ...hierarchy.agentGroups,
@@ -399,6 +426,8 @@ export default function ChatContactsSidebar(props: {
    * instead. Main Ditto folds agent-less rows too, so it keeps the loaded size.
    */
   const groupSize = (contact: ChatContact, loaded: number): number => {
+    if (localServices.some((provider) => provider === contact.provider))
+      loaded = Math.max(loaded, 1)
     if (contact.kind !== "agent" || !contact.agentId) return loaded
     const total = agentThreadCounts().get(contact.agentId) ?? 0
     return Math.max(loaded, total)
@@ -810,6 +839,14 @@ export default function ChatContactsSidebar(props: {
     shellNavigation.setContactContext?.(null)
     const agentId = contact.resourceAgentId
     if (!agentId) return
+    // One chat per agent under fold_threads (DITTO-2110): open the agent's
+    // main chat when it is known. Otherwise send through the scoped draft,
+    // which the backend answers with that agent's main thread. Not a listed
+    // conversation: an app contact's are its external DMs.
+    if (threadsFolded() && contact.mainThreadId) {
+      openConversation(contact.mainThreadId, contact)
+      return
+    }
     surfaces.openNewChat({ agentId, agentName: contact.name })
     props.onNavigate?.()
   }
@@ -914,7 +951,7 @@ export default function ChatContactsSidebar(props: {
             >
               <MessageCircle size={18} />
               <span>
-                {profileProps.contact.resourceAgentId
+                {profileProps.contact.resourceAgentId && !threadsFolded()
                   ? "New chat"
                   : "Open chat"}
               </span>
@@ -1200,6 +1237,16 @@ export default function ChatContactsSidebar(props: {
                 </div>
               </Show>
               <Show when={!grouped()}>
+                <For each={localServices}>
+                  {(provider) => (
+                    <LocalChatRows
+                      provider={provider}
+                      search={normalizedSearchQuery()}
+                      showSetup={false}
+                      onNavigate={props.onNavigate}
+                    />
+                  )}
+                </For>
                 <ConversationList
                   conversations={displaySessions().map((session) => ({
                     id: session.id === "main" ? null : session.id,
@@ -1315,6 +1362,9 @@ export default function ChatContactsSidebar(props: {
                                   >
                                     <StreamingSubtitle
                                       streaming={isContactStreaming(contact)}
+                                      streamingLabel={thinkingLabel(
+                                        streamingConversationID(contact)
+                                      )}
                                       text={subtitleFor(contact)}
                                     />
                                   </Show>
@@ -1374,7 +1424,13 @@ export default function ChatContactsSidebar(props: {
                             consume it. Retiring the legacy sidebar left
                             startNewAgentThread with no caller, which is why
                             every new chat landed on the Main agent. */}
-                                      <Show when={contact.agentId}>
+                                      <Show
+                                        when={
+                                          threadsFolded()
+                                            ? undefined
+                                            : contact.agentId
+                                        }
+                                      >
                                         {(agentId) => (
                                           <button
                                             type="button"
@@ -1682,6 +1738,7 @@ function ScopedChatsPanel(props: {
       props.contact.kind === "router" ? (props.contact.routerId ?? "") : "",
     agentId: () => props.contact.agentId ?? "",
     search,
+    enabled: () => props.contact.provider !== "imessage",
   })
   const searching = () => search().trim().length > 0
 
@@ -1732,6 +1789,7 @@ function ScopedChatsPanel(props: {
 
   return (
     <div class={props.compact ? undefined : "chat-contact-scoped"}>
+      <LocalChatRows provider={props.contact.provider} search={search()} />
       <Show when={!props.compact}>
         <div class="chat-contacts__search">
           <Search size={16} aria-hidden="true" />
@@ -1876,6 +1934,7 @@ function ConversationList(props: {
   containerClass?: string
 }) {
   const { isThreadUnread } = useThreads()
+  const thinkingLabel = useThinkingLabel()
   return (
     <div class={props.containerClass ?? "chat-contact-conversations"}>
       <For each={props.conversations}>
@@ -1912,6 +1971,7 @@ function ConversationList(props: {
                 />
                 <StreamingSubtitle
                   streaming={props.isStreaming(conversation)}
+                  streamingLabel={thinkingLabel(conversation.id ?? "main")}
                   text={conversationSubtitle(conversation)}
                 />
               </span>
@@ -1933,14 +1993,21 @@ function ConversationList(props: {
   )
 }
 
-/** The row's second line: "Streaming" while a reply is in flight, else `text`. */
-function StreamingSubtitle(props: { streaming: boolean; text: string }) {
+/**
+ * The row's second line: "<agent> is thinking…" while a reply is in flight
+ * (DITTO-1996), else `text`.
+ */
+function StreamingSubtitle(props: {
+  streaming: boolean
+  streamingLabel: string
+  text: string
+}) {
   return (
     <Show when={props.streaming || props.text}>
       <small class={{ "is-streaming": props.streaming }}>
         <Show when={props.streaming} fallback={props.text}>
           <span class="streaming-dot" aria-hidden="true" />
-          Streaming
+          {props.streamingLabel}
         </Show>
       </small>
     </Show>

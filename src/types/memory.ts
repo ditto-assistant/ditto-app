@@ -1,3 +1,4 @@
+import type { MessageContext } from "@/types/messageContext"
 /**
  * Shared memory type definitions for the Ditto app.
  * Single source of truth for memory-related types used across API and components.
@@ -100,7 +101,9 @@ export interface Memory {
   agentSaved?: boolean
   // Server-owned delivery provenance: "mcp" for a turn sent through Ditto MCP,
   // "app_connected" for the turn Ditto runs right after an app is connected
-  // (drawn as a marker, not a user bubble). Absent for an ordinary typed turn.
+  // (drawn as a marker, not a user bubble), "agent_welcome" for a new agent's
+  // greeting (likewise a marker). Absent for an ordinary typed turn.
+  messageContext?: MessageContext
   messageOrigin?: string
   // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
   input?: ContentV2[]

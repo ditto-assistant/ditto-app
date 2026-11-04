@@ -73,7 +73,7 @@ export interface SuggestedWorkflowsProps {
  * editor as "Save as workflow". Opening the draft doesn't use the suggestion
  * up: it is marked accepted only when the workflow is created (the Workflows
  * page does that), so cancelling the review leaves it here. Drafting can be
- * cancelled, and gives up after a minute with a plain message. "Don't suggest
+ * cancelled, and has a bounded wait with a plain message. "Don't suggest
  * this" hides it in place with a one-line receipt and Undo; the answer is
  * sent when the Undo window closes (or the page is left), so Undo never needs
  * a round trip.
@@ -148,9 +148,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
       })
       if (attempt.stopped === "timeout" && !disposed)
         toast.error(t(msg("Drafting took too long")), {
-          description: t(
-            msg("It was stopped after a minute. Nothing was saved. Try again.")
-          ),
+          description: t(msg("Couldn't draft a workflow — try again.")),
         })
     }
     setDrafting(rec.id)

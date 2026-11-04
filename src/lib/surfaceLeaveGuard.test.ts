@@ -6,7 +6,9 @@ import {
 } from "./surfaceLeaveGuard"
 import * as home from "@/hooks/useHomeScreen"
 
-vi.mock("@/lib/chat-scroll", () => ({ rememberChatSurfaceDeparture: vi.fn() }))
+vi.mock("@/lib/chat/scrollController", () => ({
+  rememberChatSurfaceDeparture: vi.fn(),
+}))
 
 let unregister = () => {}
 afterEach(() => unregister())

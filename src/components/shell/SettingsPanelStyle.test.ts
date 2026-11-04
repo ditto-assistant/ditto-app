@@ -111,13 +111,22 @@ describe("V2 shared settings panel styles", () => {
     expect(rule![1]).not.toContain("settings-dev-page")
   })
 
+  it("keeps the search pill as the only focus indicator inside the drawer (DITTO-1917)", () => {
+    expect(styles).toMatch(
+      /:is\(\.product-shell, \.portal-scope\) \.search-field\.search-field:focus-within \{\s*box-shadow: var\(--app-focus-ring\);/
+    )
+    expect(styles).toMatch(
+      /#v2-top-drawer-root \.search-field input:focus-visible,\s*html \.product-shell\.studio-shell \.search-field input:focus-visible \{\s*outline: 0;/
+    )
+  })
+
   it("uses explicit V2 page, group, row, and empty-state primitives", () => {
     expect(primitives).toContain('cn("settings-page"')
     expect(primitives).toContain('cn("settings-group"')
     expect(primitives).toContain('cn("settings-row"')
     expect(primitives).toContain('cn("settings-empty"')
     expect(styles).toMatch(
-      /\.settings-page \{[\s\S]*?gap: 24px;[\s\S]*?padding: 28px var\(--app-settings-panel-gutter\) 40px;/
+      /\.settings-page \{[\s\S]*?gap: 24px;[\s\S]*?padding: 28px var\(--app-settings-panel-gutter, 20px\) 40px;/
     )
     expect(styles).toMatch(
       /\.settings-group-body \{[\s\S]*?border-block: 1px solid var\(--app-line\);[\s\S]*?border-radius: 0;[\s\S]*?background: transparent;[\s\S]*?box-shadow/s

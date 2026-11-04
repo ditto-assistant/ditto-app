@@ -80,7 +80,7 @@ export async function updateKnowledgeGraphSharingSettings(
 }
 
 export async function subscribeKnowledgeGraph(handle: string, kgId?: string) {
-  // Accept @owner (their main memory) or @owner/graph-slug (a dedicated graph).
+  // Accept @owner (their personal Space) or @owner/graph-slug (a dedicated graph).
   const normalized = handle.trim().replace(/^@/, "")
   const slashAt = normalized.indexOf("/")
   const username = slashAt >= 0 ? normalized.slice(0, slashAt) : normalized

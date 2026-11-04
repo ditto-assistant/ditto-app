@@ -1,6 +1,8 @@
 import { queryData } from "@/lib/queryData"
+import { useLocation } from "@solidjs/router"
 import { createEffect, createMemo, For, Show } from "solid-js"
-import { FLAG_CHAT_ONBOARDING } from "@/api/features"
+import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_ONBOARDING } from "@/api/features"
+import { ConnectorListSchema } from "@/api/connectors"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -20,6 +22,8 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { isMainAgentID } from "@/lib/mainAgentIdentity"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import { parsePathToView } from "@/lib/viewRoutes"
 import { useThreads } from "@/hooks/useThreads"
 import { activeBotFor } from "./activeBot"
 import {
@@ -71,11 +75,18 @@ export default function HomeSurface() {
 function NarrowChatHome() {
   const surfaces = useSurfaceCoordinator()
   const auth = useAuth()
+  const location = useLocation()
   // Only an empty home entry mounts this adapter. Opening the drawer, changing
   // filters, or refreshing auth cannot replace an existing chat/draft target.
+  // Home is also the default surface while a cold load hydrates its route, so
+  // a deep link (a 560px-wide app-connection popup returning to
+  // /settings/apps) mounts this before the route applies. Enter only when the
+  // URL itself resolves home, or the draft would replace the requested page.
   let entered = false
   createEffect(
     () =>
+      parsePathToView(location.pathname, location.search).surface ===
+        "new-chat" &&
       !auth.isLoading() &&
       canAccessAuthenticatedRoutes(auth.user()) &&
       !surfaces.activeThreadId() &&
@@ -123,6 +134,33 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
     (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId)) &&
     nudgeConnectApps() &&
     chatOnboarding()
+  const chatConnectors = useFeature(FLAG_CHAT_CONNECTORS)
+  const loadOnboardingConnectors = createMemo(
+    () => greetToConnect() && chatConnectors()
+  )
+  // The same account-scoped catalog Settings uses owns provider flags and
+  // operator readiness. A static tile must not promise an unavailable setup.
+  const connectors = useDittoQuery({
+    queryKey: "onboarding-connectors",
+    url: (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connectors`,
+    schema: ConnectorListSchema,
+    transform: (data) => data.connectors,
+    enabled: loadOnboardingConnectors,
+    staleTime: 30_000,
+  })
+  const onboardingApps = createMemo(() => {
+    const available = chatConnectors() ? (queryData(connectors) ?? []) : []
+    return CHAT_ONBOARDING_APPS.filter(
+      (app) =>
+        app.source === "composio" ||
+        available.some(
+          (connector) =>
+            connector.id === app.slug &&
+            connector.enabled &&
+            !connector.comingSoon
+        )
+    )
+  })
   const botDescription = () => {
     const value = bot()?.metadata.description
     if (typeof value === "string" && value.trim()) return value.trim()
@@ -204,7 +242,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
             <Show when={greetToConnect()}>
               <div class="thread-zero-connect" data-chat-onboarding-apps>
                 <ChatAppConnectionsCard
-                  apps={CHAT_ONBOARDING_APPS}
+                  apps={onboardingApps()}
                   flag={FLAG_CHAT_ONBOARDING}
                   title={t(msg("Connect an app"))}
                 />
@@ -221,7 +259,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
               inert={!!compose.message().trim()}
             >
               <Show when={nudgeConnectApps()}>
-                {/* Same destination as the sidebar's Connect apps card. */}
+                {/* Same destination as Connect apps in the launcher. */}
                 <button
                   type="button"
                   data-connect-apps-starter

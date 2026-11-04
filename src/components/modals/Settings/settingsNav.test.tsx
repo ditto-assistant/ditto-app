@@ -33,7 +33,7 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("models")).toBe("Models")
     expect(settingsNavTitleForTab("usage")).toBe("Plans & usage")
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
-    expect(settingsNavTitleForTab("groups")).toBe("Memory settings")
+    expect(settingsNavTitleForTab("groups")).toBe("Spaces & sharing")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
     expect(settingsNavTitleForTab("mcp")).toBe("MCP servers & tools")
     expect(settingsNavTitleForTab("consoles")).toBe(
@@ -142,22 +142,23 @@ describe("settingsNavItems", () => {
     const expected: Record<SettingsSection, string[]> = {
       Account: ["general", "friends", "usage", "referrals"],
       Preferences: ["preferences", "keyboard", "notifications", "voice"],
-      "Agents & AI": [
+      Ditto: [
         "instructions",
         "groups",
         "agents",
         "workflows",
+        "ditto-code",
         "models",
       ],
-      Connections: [
-        "apps",
-        "ditto-code",
+      Connections: ["apps", "mcp"],
+      "Data & Privacy": [
+        "archived",
         "storage",
-        "teleport",
-        "mcp",
         "secrets",
+        "import",
+        "passport",
+        "danger",
       ],
-      "Data & Privacy": ["archived", "import", "passport", "danger"],
       Advanced: ["consoles", "dev"],
       Support: ["feedback", "about"],
     }
@@ -172,15 +173,16 @@ describe("settingsNavItems", () => {
     expect(SETTINGS_SECTION_ORDER).toEqual([
       "Account",
       "Preferences",
-      "Agents & AI",
+      "Ditto",
       "Connections",
       "Data & Privacy",
       "Advanced",
       "Support",
     ])
     expect(actual).toEqual(expected)
-    expect(items.map((item) => item.id)).toHaveLength(27)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 27)
+    // Teleport is a section of Ditto Code, not a tab (DITTO-2124).
+    expect(items.map((item) => item.id)).toHaveLength(26)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 26)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
@@ -214,11 +216,11 @@ describe("settingsNavItems", () => {
     )
   })
 
-  it("registers the secrets tab under Connections", () => {
+  it("registers the secrets tab under Data & Privacy", () => {
     const item = settingsNavItems().find((entry) => entry.id === "secrets")
     expect(item).toBeDefined()
     expect(item?.label).toBe("Secrets")
-    expect(item?.section).toBe("Connections")
+    expect(item?.section).toBe("Data & Privacy")
   })
 
   it("makes the secrets tab findable by what users actually call it", () => {
@@ -503,14 +505,21 @@ describe("primary space navigation", () => {
       expect(ids).not.toContain(tab)
     }
   })
-  it("orders real AI and Connections pages and preserves feature gates", () => {
+  it("orders Customize's Ditto and Connections pages and preserves feature gates", () => {
     expect(
       visibleNavigationSpaceItems("ai", () => true).map((item) => item.id)
-    ).toEqual(["agents", "groups", "workflows", "models", "instructions"])
+    ).toEqual([
+      "instructions",
+      "groups",
+      "models",
+      "workflows",
+      "ditto-code",
+      "agents",
+    ])
     expect(
       visibleNavigationSpaceItems("connections", () => false).map(
         (item) => item.id
       )
-    ).toEqual(["mcp", "ditto-code", "teleport", "storage", "secrets"])
+    ).toEqual(["mcp"])
   })
 })

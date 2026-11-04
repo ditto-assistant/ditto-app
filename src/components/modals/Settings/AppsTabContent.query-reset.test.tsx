@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
   googleStatusError: false,
   workspaceConnected: [] as string[],
   reconnectGitHub: vi.fn(),
+  officialMcpError: false,
+  retryOfficialMcp: vi.fn(),
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
 }))
 
@@ -66,6 +68,23 @@ vi.mock("@/components/apps/AppCatalog", () => ({
       </For>
     </>
   ),
+}))
+vi.mock("@/components/apps/useOfficialMcpApps", () => ({
+  useOfficialMcpApps: () => ({
+    apps: () => [
+      {
+        slug: "mcp-granola",
+        name: "Granola",
+        description: "",
+        categories: ["Productivity"],
+        connected: false,
+        status: "available",
+        onManage: vi.fn(),
+      },
+    ],
+    isError: () => state.officialMcpError,
+    retry: state.retryOfficialMcp,
+  }),
 }))
 vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
   default: () => null,
@@ -236,6 +255,8 @@ const google = {
 }
 
 beforeEach(() => {
+  state.officialMcpError = false
+  state.retryOfficialMcp.mockClear()
   state.chatEnabled = false
   state.retryChatLists.mockClear()
   state.pending = undefined
@@ -271,6 +292,41 @@ describe("Linked connector retries", () => {
       expect(state.retryChatLists).toHaveBeenCalledTimes(enabled ? 1 : 0)
     }
   )
+})
+
+describe("Official MCP apps", () => {
+  it("lists vendors' own MCP servers beside the native apps", () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const granola = screen.getByRole("button", { name: "Open Granola" })
+    expect(granola.dataset.status).toBe("available")
+  })
+
+  it("says when the MCP server list could not load and retries it", async () => {
+    state.officialMcpError = true
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const banner = screen.getByRole("alert")
+    expect(banner.textContent).toContain("couldn't be refreshed")
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(state.retryOfficialMcp).toHaveBeenCalledOnce()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Retry linked connector" })
+    )
+    expect(state.retryOfficialMcp).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe("GitHub access recovery", () => {

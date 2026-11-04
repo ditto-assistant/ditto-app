@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat actions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Delete memories from the Android app",
+          "description": "The delete confirmation now opens correctly in the installed Android app, so you can confirm or cancel a memory deletion as expected."
+        }
+      ]
+    }
+  ]
+}

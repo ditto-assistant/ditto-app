@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type {
   Recipe,
   RecipeProposedAction,
+  RecipeRun,
   RecipeRunEvent,
   RecipeStepRun,
 } from "@/api/recipes"
@@ -17,12 +18,14 @@ import {
   isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
+  reconnectTarget,
   runAgainFixes,
   runFailure,
   runInputs,
   runProgress,
   selectFinalOutput,
   selectResultStep,
+  sortRuns,
   stepToolNames,
   stoppedAtLine,
   toolLabel,
@@ -786,5 +789,103 @@ describe("a failed run", () => {
     expect(runInputs({ context: { merged: [] } })).toBeUndefined()
     expect(runInputs({ context: undefined })).toBeUndefined()
     expect(runInputs({ context: "inputs" })).toBeUndefined()
+  })
+
+  describe("reconnectTarget", () => {
+    // The backend's stored text, wrapped by the runner (DITTO-1968).
+    const stored = (target: string) =>
+      `step 1 (Send the digest) failed: app_reconnect_required[${target}]: Gmail didn't allow this. (reference req_abc123)`
+
+    it("opens the Composio app's own panel", () => {
+      const f = runFailure(
+        {
+          errorMessage: stored("composio:gmail:send"),
+          failureCode: "app_reconnect_required",
+          failureReason: "Gmail didn't allow this.",
+        },
+        []
+      )
+      expect(reconnectTarget(f)).toEqual({
+        href: "/connections/apps?connect=gmail&connectSource=composio",
+        app: "Gmail",
+      })
+      expect(runAgainFixes(f)).toBe(false)
+    })
+
+    it("opens the Google account panel for the native connection", () => {
+      const f = runFailure(
+        {
+          errorMessage: stored("google:gmail:send"),
+          failureCode: "app_reconnect_required",
+        },
+        []
+      )
+      expect(reconnectTarget(f)).toEqual({
+        href: "/connections/apps?connect=google&connectSource=ditto",
+        app: "Google",
+      })
+    })
+
+    it("falls back to Apps & services when the app can't be read", () => {
+      expect(
+        reconnectTarget({ code: "app_reconnect_required", detail: "boom" })
+      ).toEqual({ href: "/connections/apps", app: "" })
+      expect(
+        reconnectTarget({
+          code: "app_reconnect_required",
+          detail: "app_reconnect_required[composio:notion:]: x (reference r)",
+        })
+      ).toEqual({
+        href: "/connections/apps?connect=notion&connectSource=composio",
+        app: "",
+      })
+    })
+
+    it("is only offered for a reconnect failure", () => {
+      expect(
+        reconnectTarget({
+          code: "output_format",
+          detail: "app_reconnect_required[composio:gmail:send]: x",
+        })
+      ).toBeUndefined()
+      expect(reconnectTarget({ code: "", detail: "" })).toBeUndefined()
+    })
+  })
+})
+
+describe("sortRuns", () => {
+  const r = (
+    id: string,
+    status: RecipeRun["status"],
+    at: string,
+    started?: string | null
+  ) =>
+    ({ id, status, createdAt: at, startedAt: started }) as Pick<
+      RecipeRun,
+      "id" | "status" | "startedAt" | "createdAt"
+    >
+  const runs = [
+    r("a", "completed", "2026-10-01T00:00:00Z"),
+    r("b", "failed", "2026-10-03T00:00:00Z"),
+    // Queued first but started last: when it started is when it ran.
+    r("c", "running", "2026-09-30T00:00:00Z", "2026-10-04T00:00:00Z"),
+    r("d", "awaiting_input", "2026-10-02T00:00:00Z"),
+  ]
+  const ids = (xs: { id: string }[]) => xs.map((x) => x.id)
+
+  it("orders newest first by start time", () => {
+    expect(ids(sortRuns(runs, "newest"))).toEqual(["c", "b", "d", "a"])
+  })
+  it("orders oldest first", () => {
+    expect(ids(sortRuns(runs, "oldest"))).toEqual(["a", "d", "b", "c"])
+  })
+  it("orders by status, then newest first", () => {
+    const more = [...runs, r("e", "failed", "2026-10-05T00:00:00Z")]
+    expect(ids(sortRuns(more, "status"))).toEqual(["d", "e", "b", "c", "a"])
+  })
+  it("leaves the list it was given alone", () => {
+    const copy = [...runs]
+    sortRuns(runs, "newest")
+    expect(runs).toEqual(copy)
   })
 })

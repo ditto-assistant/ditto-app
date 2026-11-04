@@ -47,6 +47,7 @@
  * across runs. The backend enables the provisioning endpoint when DITTO_ENV=local.
  * `destroy --local` removes the accounts again.
  */
+import { provisionEncryptedScenario } from "./preview-encrypted-scenario"
 import { execFileSync } from "node:child_process"
 import { createSign, randomBytes } from "node:crypto"
 import {
@@ -78,6 +79,7 @@ import {
   type BackroomLinkEvidence,
   COMMENT_MARKER,
   confirmedPreviewFixture,
+  connectionsNotConnectedMessage,
   decodeCommentState,
   deriveAccounts,
   type DerivedAccount,
@@ -572,6 +574,7 @@ interface ProvisionResponse {
   orgRole?: string
   orgSlug?: string
   features?: string[]
+  connections?: string[]
 }
 
 async function provision(
@@ -1007,6 +1010,79 @@ async function seed() {
         )
         return outcome
       }
+      if (account.scenario) {
+        activeSteps.set(account.handle, "Encrypted agent scenario")
+        const scenario = await provisionEncryptedScenario({
+          api: apiURL,
+          scope,
+          uid,
+          email: account.email,
+          password: account.password,
+          idToken: session.idToken,
+          signal,
+        })
+        outcome.scenario = scenario.scenario
+        outcome.scenarioAgents = scenario.agents
+        // Seed through the canonical writer only AFTER graph enrollment.
+        if (account.memories) {
+          const seeded = await fetch(
+            `${apiURL}/api/v2/users/${encodeURIComponent(uid)}/preview-test-account`,
+            {
+              method: "POST",
+              redirect: "error",
+              signal,
+              headers: {
+                Authorization: `Bearer ${session.idToken}`,
+                "Content-Type": "application/json",
+                "X-Email": account.email,
+                "X-Device-ID": DEVICE_ID,
+                "X-Platform": "ci",
+              },
+              body: JSON.stringify({
+                planTier: account.planTier,
+                memories: account.memories,
+              }),
+            }
+          )
+          if (!seeded.ok)
+            throw new Error(
+              "Encrypted scenario memory seed failed: " + seeded.status
+            )
+          const seedResult = (await seeded.json()) as ProvisionResponse
+          const protection = await fetch(
+            `${apiURL}/api/v5/graphs/user_memories_${uid}/encryption`,
+            {
+              redirect: "error",
+              signal,
+              headers: { Authorization: `Bearer ${session.idToken}` },
+            }
+          )
+          if (!protection.ok)
+            throw new Error("Encrypted scenario protection check failed")
+          const protectionState = (await protection.json()) as {
+            enrolled?: boolean
+            unencryptedMemories?: number
+            memoryCount?: number
+          }
+          if (
+            !protectionState.enrolled ||
+            protectionState.unencryptedMemories !== 0 ||
+            (protectionState.memoryCount ?? 0) < account.memories.count
+          )
+            throw new Error(
+              "Encrypted scenario memories are not fully protected"
+            )
+          result.memoriesInserted = seedResult.memoriesInserted
+          result.memoriesSkipped = seedResult.memoriesSkipped
+          if (
+            seedResult.memoriesInserted + seedResult.memoriesSkipped !==
+            account.memories.count
+          )
+            throw new Error(
+              "Encrypted scenario did not confirm all seeded memories"
+            )
+        }
+      }
       outcome.balance = result.balance
       if (!confirmedPreviewFixture(result, account.fixtureState ?? "ready")) {
         throw new Error(
@@ -1051,6 +1127,17 @@ async function seed() {
         )
         if (missing.length) throw new Error(featuresNotGrantedMessage(missing))
         outcome.features = account.features
+      }
+      if (account.connections?.length) {
+        // A backend branch that predates simulated apps ignores the field; an
+        // account minted without them cannot exercise the flow under test.
+        const missing = missingGrantedFeatures(
+          account.connections,
+          result.connections
+        )
+        if (missing.length)
+          throw new Error(connectionsNotConnectedMessage(missing))
+        outcome.connections = account.connections
       }
       // The account's own flags are checked too, as on the restored path: a
       // flag echoed back by provisioning may still not take effect.

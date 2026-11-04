@@ -89,7 +89,10 @@ export function useComposioApps(
         pageParams: [""],
       }),
       enabled: !!userId && current.enabled !== false,
-      staleTime: 5 * 60_000,
+      // The catalog is persisted, so a reload restores it with its original
+      // fetch time. Connection state changes in another window, so a restored
+      // copy older than this is revalidated rather than shown as current.
+      staleTime: 30_000,
       refetchInterval: (catalogQuery) =>
         catalogQuery.state.data?.pages.some((page) =>
           page.apps.some((app) => app.connectionStatus === "connecting")
@@ -99,12 +102,15 @@ export function useComposioApps(
       // Returning from Composio's hosted connection flow is the primary status
       // refresh path. The backend owns account polling; the browser only
       // refreshes this catalog and consumes its normalized connection status.
-      refetchOnWindowFocus: true,
+      // "always": a fresh-looking copy is exactly what the hosted window made
+      // stale.
+      refetchOnWindowFocus: "always",
     }
   })
 }
 
 export interface ConnectComposioAppVariables extends ComposioConnectRequest {
+  replyTarget?: import("@/api/composio").ComposioReplyTarget
   connectionId?: string
   verifyReconnect?: boolean
   slug: string
@@ -149,7 +155,13 @@ export function useConnectComposioApp(
     Error,
     ConnectComposioAppVariables
   >(() => ({
-    mutationFn: async ({ slug, alias, connectionId, verifyReconnect }) => {
+    mutationFn: async ({
+      slug,
+      alias,
+      connectionId,
+      verifyReconnect,
+      replyTarget,
+    }) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Sign in to connect an app.")
       const name = completionName?.()
@@ -167,16 +179,37 @@ export function useConnectComposioApp(
         // An existing ACTIVE ledger entry is not proof that reauthorization
         // finished. Reconnect is checked after the hosted window returns.
         if (connectionId && verifyReconnect) {
-          trackCompletion(slug, result.connectedAccountId, name, true)
+          if (replyTarget)
+            trackCompletion(
+              slug,
+              result.connectedAccountId,
+              name,
+              true,
+              replyTarget
+            )
+          else trackCompletion(slug, result.connectedAccountId, name, true)
         } else if (!connectionId) {
-          if (name) trackCompletion(slug, result.connectedAccountId, name)
+          if (replyTarget)
+            trackCompletion(
+              slug,
+              result.connectedAccountId,
+              name,
+              false,
+              replyTarget
+            )
+          else if (name) trackCompletion(slug, result.connectedAccountId, name)
           else trackCompletion(slug, result.connectedAccountId)
         }
         return result
       })
     },
     onSuccess: () => {
-      invalidateCaches()
+      // A minted link is the whole success: the account connects later, in
+      // the hosted window. Refresh outside this mutation's action, whose
+      // isPending only clears once every read it started settles; a catalog
+      // refetch begun here held the card on "Opening…" and kept the catalog's
+      // later refreshes off screen for as long as it polled (DITTO-1937).
+      setTimeout(invalidateCaches, 0)
     },
   }))
 }

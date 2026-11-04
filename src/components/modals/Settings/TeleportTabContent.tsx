@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import type { JSX } from "@solidjs/web"
 import {
   Check,
   ClipboardCopy,
@@ -12,7 +13,15 @@ import {
   Trash2,
 } from "lucide-solid"
 import { useNavigate } from "@solidjs/router"
-import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  lazy,
+  Loading,
+  Show,
+} from "solid-js"
 import {
   formatTeleportBytes,
   isMirrorVerified,
@@ -61,6 +70,11 @@ import { useUser } from "@/hooks/useUser"
 import { msg, T, useT, Var } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
+
+// Desktop-only; never downloaded unless the Electron bridge exposes identity.
+const DesktopTeleport = lazy(
+  () => import("@/components/desktop/DesktopTeleport")
+)
 
 const HARNESSES: { value: TeleportHarness; label: string }[] = [
   { value: "claude-code", label: "Claude Code" },
@@ -250,7 +264,25 @@ const CapsuleCard: Component<{
   )
 }
 
-const TeleportTabContent: Component = () => {
+/**
+ * Teleport renders as a section of the Ditto Code page (DITTO-2124); the
+ * standalone page frame is kept for direct renders.
+ */
+const TeleportFrame: Component<{
+  embedded?: boolean
+  children: JSX.Element
+}> = (props) =>
+  props.embedded ? (
+    <div class="teleport-settings-section grid grid-cols-1 gap-4">
+      {props.children}
+    </div>
+  ) : (
+    <SettingsPage class="teleport-settings-page grid-cols-1">
+      {props.children}
+    </SettingsPage>
+  )
+
+const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const t = useT()
   const capsulesQuery = useTeleportCapsules()
   const targetsQuery = useTeleportTargets()
@@ -375,7 +407,12 @@ const TeleportTabContent: Component = () => {
   }
 
   return (
-    <SettingsPage class="teleport-settings-page grid-cols-1">
+    <TeleportFrame embedded={props.embedded}>
+      <Show when={window.dittoDesktop?.identity}>
+        <Loading fallback={null}>
+          <DesktopTeleport />
+        </Loading>
+      </Show>
       <section class="space-y-2">
         <div class="flex flex-wrap items-center gap-2">
           <Rocket class="h-5 w-5 text-primary" />
@@ -665,7 +702,7 @@ const TeleportTabContent: Component = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </SettingsPage>
+    </TeleportFrame>
   )
 }
 

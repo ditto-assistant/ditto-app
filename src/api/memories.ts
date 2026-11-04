@@ -1,3 +1,4 @@
+import { MessageContextSchema } from "@/types/messageContext"
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { formatTimestamp } from "@/lib/time"
@@ -89,9 +90,13 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
   // so pre-flag backend responses still validate.
   agentSaved: z.boolean().optional(),
-  // Server-owned delivery provenance ("mcp", "app_connected"); see
+  // Server-owned delivery provenance ("mcp", "app_connected", "agent_welcome"); see
   // Memory.messageOrigin.
-  messageOrigin: z.string().optional(),
+  messageContext: MessageContextSchema.optional().catch(undefined),
+  messageOrigin: z
+    .enum(["mcp", "app_connected", "agent_welcome"])
+    .optional()
+    .catch(undefined),
   // Per-arm retrieval provenance on a search result (see Memory.retrievedBy).
   retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
   lexicalSnippet: z.string().optional(),

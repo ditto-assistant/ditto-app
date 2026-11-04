@@ -3,6 +3,7 @@ import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
   simulatorChatAgentRows,
+  simulatorConversationsBySession,
   simulatorSessionAgentId,
   simulatorSessions,
   simulatorTimestamp,
@@ -48,6 +49,8 @@ const BACKEND_PROVIDERS = new Set([
  * its own bounded agentLimit and never returns a recent/pinned chat page.
  */
 export const MOCK_SIDEBAR_AGENT_SEARCH_LIMIT = 100
+/** Backend `sidebarDirectoryAgentLimit`: the directory's larger page cap. */
+const MOCK_DIRECTORY_AGENT_LIMIT = 500
 const MAIN_KG_SCOPES = new Set(["", "user_memories_simulator"])
 const KNOWN_KG_SCOPES = new Set([
   "",
@@ -65,7 +68,22 @@ const sidebarRequests: Array<{ path: string; method: string }> = []
 
 export const simulatorSidebarRequests = () => [...sidebarRequests]
 
+/**
+ * Tool calls each agent has parked and that still wait for a decision, by
+ * agent id. The simulator parks none on its own; QA sets them through
+ * `__dittoSimulator.setAgentPendingApprovals` to exercise the "needs you" row.
+ */
+const pendingApprovalsByAgent = new Map<string, number>()
+export function setSimulatorAgentPendingApprovals(
+  agentId: string,
+  count: number
+): void {
+  if (count > 0) pendingApprovalsByAgent.set(agentId, count)
+  else pendingApprovalsByAgent.delete(agentId)
+}
+
 export function resetMockChatSidebarState() {
+  pendingApprovalsByAgent.clear()
   readStates.clear()
   sidebarRequests.length = 0
 }
@@ -147,10 +165,14 @@ function withCursorErrors(body: () => unknown): MockChatSidebarResult {
 
 export function simulatorSessionsForGraph(kgID: string) {
   const scope = MAIN_KG_SCOPES.has(kgID) ? "" : kgID
+  // The fixture arrays can change during a session, so build this index for
+  // each request. Preserve Array.find's first-match behavior for duplicate IDs.
+  const agentsById = new Map<string, (typeof simulatorChatAgentRows)[number]>()
+  for (const agent of simulatorChatAgentRows) {
+    if (!agentsById.has(agent.id)) agentsById.set(agent.id, agent)
+  }
   return simulatorSessions.filter((session) => {
-    const row = simulatorChatAgentRows.find(
-      (agent) => agent.id === simulatorSessionAgentId(session)
-    )
+    const row = agentsById.get(simulatorSessionAgentId(session))
     return (
       String(session.kgID ?? session.metadata?.kgId ?? row?.kgId ?? "") ===
       scope
@@ -239,14 +261,16 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
         agentId
       ),
       directory
-        ? limitParam(params, "agentLimit", 50)
+        ? limitParam(params, "agentLimit", 50, MOCK_DIRECTORY_AGENT_LIMIT)
         : MOCK_SIDEBAR_AGENT_SEARCH_LIMIT
     )
     const added = new Set(agents.map((agent) => agent.id))
     for (const agent of searchPage.items) {
       if (added.has(agent.id)) continue
       added.add(agent.id)
-      agents.push(agent)
+      agents.push(
+        directory ? withDirectoryActivity(userId, kgID, agent) : agent
+      )
     }
     agentNextCursor = searchPage.nextCursor
   }
@@ -475,6 +499,67 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     })
   }
   return registry
+}
+
+/**
+ * Mirrors backend hydrateChatSidebarAgentActivity: the directory's unread
+ * counts over the agent's threads, and one line from the newest message of
+ * its most recently active thread.
+ */
+function withDirectoryActivity(
+  userId: string,
+  kgID: string,
+  agent: ChatAgent
+): ChatAgent {
+  const threads = sortSessions(
+    scopedSessions(userId, kgID).filter(
+      (session) => simulatorSessionAgentId(session) === agent.id
+    )
+  )
+  let unreadChats = 0
+  let unreadMessages = 0
+  for (const session of threads) {
+    const state = stateFor(userId, kgID, session)
+    if (state.unread || state.unreadMessages > 0) {
+      unreadChats += 1
+      unreadMessages += state.unreadMessages
+    }
+  }
+  const latest = threads[0]
+  const memory = latest
+    ? // Conversations are stored newest first.
+      simulatorConversationsBySession.get(latest.id)?.[0]
+    : undefined
+  const textOf = (parts: unknown): string =>
+    (Array.isArray(parts) ? parts : [])
+      .map((part: { type?: string; content?: unknown }) =>
+        part?.type === "text" && typeof part.content === "string"
+          ? part.content
+          : ""
+      )
+      .join(" ")
+      .replace(/[#*`>_~]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 160)
+  const reply = memory ? textOf(memory.output) : ""
+  const prompt = memory ? textOf(memory.input) : ""
+  return {
+    ...agent,
+    unreadChats,
+    unreadMessages,
+    pendingApprovals: pendingApprovalsByAgent.get(agent.id) ?? 0,
+    lastMessage:
+      memory && latest && (reply || prompt)
+        ? {
+            at: memory.timestamp,
+            threadId: latest.id,
+            text: reply || prompt,
+            senderName: "",
+            fromSelf: !reply,
+          }
+        : undefined,
+  }
 }
 
 /** The agents of these rows only: each row's stored `agentId`, never invented. */

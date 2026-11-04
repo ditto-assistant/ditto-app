@@ -29,6 +29,55 @@ function response(
 }
 
 describe("toUserFacingError", () => {
+  it("explains a teammate's queued message without offering feedback (DITTO-944)", () => {
+    const ue = toUserFacingError({
+      code: "turn_not_owned",
+      status: 409,
+      message: "you can't change a message someone else sent",
+    })
+    expect(ue.title).toBe("That message isn't yours to change")
+    expect(ue.message).toContain("A teammate sent it")
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("explains org funding policy without showing financial database details", () => {
+    const refusal = toUserFacingError({
+      code: "organization_funding_reconciliation_required",
+      status: 409,
+      ref: "org-funding-ref",
+      message: RAW,
+    })
+    expect(refusal.message).toContain("Your credits have not changed")
+    expect(refusal.message).not.toContain("billing_ledger")
+    expect(refusal.action).toBe("update_settings")
+    expect(refusal.referenceId).toBe("org-funding-ref")
+    expect(refusal.reportable).toBe(false)
+    const pro = toUserFacingError({
+      code: "organization_funding_required",
+      status: 402,
+      message: RAW,
+    })
+    expect(pro.action).toBe("upgrade")
+    expect(pro.title).toContain("Pro")
+    expect(pro.message).not.toMatch(/out of credits|billing_ledger/)
+    const capacity = toUserFacingError({
+      code: "organization_funding_limit_reached",
+      status: 409,
+      message: RAW,
+    })
+    expect(capacity.action).toBe("update_settings")
+    expect(capacity.title).toContain("Pro org slot")
+    expect(capacity.message).not.toContain("billing_ledger")
+    const refill = toUserFacingError({
+      code: "organization_uses_owner_funding",
+      status: 409,
+      message: RAW,
+    })
+    expect(refill.action).toBe("update_settings")
+    expect(refill.message).toContain("owner's billing settings")
+    expect(refill.message).not.toContain("billing_ledger")
+  })
+
   it("explains a stopped Live connection without guessing whether funds are reserved or exhausted", () => {
     const ue = toUserFacingError({
       code: "live_connection_failed",
@@ -42,6 +91,70 @@ describe("toUserFacingError", () => {
       toUserFacingError({ code: "live_connection_failed", status: 402 }).action
     ).toBe("add_credits")
   })
+  // FB-75: a Live setup too large to start says what to shorten, keeps the
+  // ref and offers a retry instead of the generic "disconnected" copy.
+  it("explains a Live setup that is too large to start", () => {
+    const ue = toUserFacingError({
+      type: "error",
+      code: "live_setup_too_large",
+      action: "retry",
+      status: 422,
+      ref: "d4ref0000000000000000",
+      message: RAW,
+    })
+    expect(ue.title).toBe("Live Mode couldn't start")
+    expect(ue.message).toContain("custom instructions")
+    expect(ue.message).not.toContain("Automatic retries have stopped")
+    expect(ue.action).toBe("retry")
+    expect(ue.retryable).toBe(true)
+    expect(ue.referenceId).toBe("d4ref0000000000000000")
+  })
+  // DITTO-1912: the Live Mode websocket frame names which wallet state
+  // refused the call; the copy must not send a held wallet to billing.
+  it("tells a held wallet to wait and an empty one to add credits", () => {
+    const reserved = toUserFacingError({
+      type: "error",
+      code: "wallet_funds_reserved",
+      status: 409,
+      action: "wait",
+      retryable: true,
+      retryAfterMs: 30000,
+      ref: "ref-held",
+      message: RAW,
+    })
+    expect(reserved.action).toBe("wait")
+    expect(reserved.message).toContain("Try again in a moment")
+    expect(reserved.message).not.toMatch(/out of credits|add credits/i)
+    expect(reserved.reportable).toBe(false)
+    expect(reserved.referenceId).toBe("ref-held")
+    expect(
+      toUserFacingError({
+        code: "wallet_funds_reserved",
+        action: "add_credits",
+      }).action
+    ).toBe("wait")
+    // "Try again in a moment" must not ride on a non-retryable error.
+    expect(
+      toUserFacingError({
+        code: "wallet_funds_reserved",
+        action: "wait",
+        retryable: false,
+      }).retryable
+    ).toBe(true)
+
+    const exhausted = toUserFacingError({
+      type: "error",
+      code: "wallet_funds_exhausted",
+      status: 402,
+      action: "add_credits",
+      ref: "ref-empty",
+      message: RAW,
+    })
+    expect(exhausted.action).toBe("add_credits")
+    expect(exhausted.title).toBe("You're out of credits")
+    expect(exhausted.message).not.toContain("billing_ledger")
+  })
+
   it("offers retry when the provider URL lookup is temporarily unavailable", () => {
     const ue = toUserFacingError(
       new DittoBackendError({
@@ -304,6 +417,39 @@ describe("handle refusals (DITTO-1774)", () => {
     expect(handleRefusalMessage(error)).toBe(copy)
   })
 
+  it.each([
+    [
+      422,
+      "public_handle_invalid",
+      "Use 3-30 lowercase letters, numbers, or hyphens.",
+    ],
+    [
+      422,
+      "public_handle_reserved",
+      "That handle is reserved. Try another one.",
+    ],
+    [
+      409,
+      "public_handle_taken",
+      "That handle is already taken. Try another one.",
+    ],
+    [
+      403,
+      "public_handle_denied",
+      "Only a Space owner or company manager can change its public handle.",
+    ],
+  ])(
+    "maps a Space's %i %s to the app's own copy (DITTO-2028)",
+    (status, code, copy) => {
+      const error = refusal(status, code, "invalid public handle")
+      const ue = toUserFacingError(error)
+      expect(ue.message).toBe(copy)
+      expect(ue.reportable).toBe(false)
+      expect(`${ue.title} ${ue.message}`).not.toContain("invalid public handle")
+      expect(handleRefusalMessage(error)).toBe(copy)
+    }
+  )
+
   it("a taken handle is not read as an edit conflict", () => {
     const ue = toUserFacingError(refusal(409, "username_taken", "taken"))
     expect(ue.title).toBe("Choose a different handle")
@@ -324,5 +470,156 @@ describe("handle refusals (DITTO-1774)", () => {
       handleRefusalMessage(new DittoBackendError({ status: 500, message: RAW }))
     ).toBeUndefined()
     expect(handleRefusalMessage(new Error("Failed to fetch"))).toBeUndefined()
+  })
+})
+
+// DITTO-1965: a Telegram connect refusal used to toast "Couldn't connect
+// telegram: HTTP 422: ...". Each one now says what to do, picked from the code.
+describe("chat app connect refusals", () => {
+  const refusal = (
+    status: number,
+    body: Record<string, unknown>,
+    ref = "req-ditto-1965"
+  ) =>
+    parseDittoErrorResponse(
+      ...response(status, { status, ref, ...body }, { "request-id": ref })
+    )
+
+  it("asks for the country code when Telegram rejects the number", () => {
+    const ue = toUserFacingError(
+      refusal(422, {
+        code: "telegram_phone_invalid",
+        action: "fix_input",
+        message: "PHONE_NUMBER_INVALID private-provider-sentinel",
+      }),
+      undefined,
+      { operation: "Couldn't connect Telegram" }
+    )
+    expect(ue.title).toBe("Couldn't connect Telegram")
+    expect(ue.message).toContain("including the country code")
+    expect(ue.action).toBe("fix_input")
+    expect(ue.reportable).toBe(false)
+    expect(ue.referenceId).toBe("req-ditto-1965")
+    expect(`${ue.title} ${ue.message}`).not.toMatch(
+      /HTTP 422|PHONE_NUMBER_INVALID|sentinel/
+    )
+  })
+
+  it("says how many minutes Telegram wants the person to wait", () => {
+    const ue = toUserFacingError(
+      refusal(429, {
+        code: "telegram_rate_limited",
+        action: "wait",
+        retryAfterMs: 12 * 60_000 - 500,
+        message: "x",
+      })
+    )
+    expect(ue.title).toBe("Telegram is limiting login attempts")
+    expect(ue.message).toBe("Try again in 12 minutes.")
+    expect(ue.action).toBe("wait")
+    expect(ue.message).not.toMatch(/HTTP 429|a few seconds/)
+  })
+
+  it("falls back to a plain wait when Telegram gave no duration", () => {
+    const ue = toUserFacingError(
+      refusal(429, { code: "telegram_rate_limited", message: "x" })
+    )
+    expect(ue.message).toBe("Wait a while, then try again.")
+  })
+
+  it.each([
+    ["telegram_phone_banned", /Telegram support/],
+    ["telegram_code_invalid", /Check the code Telegram sent/],
+    ["telegram_code_expired", /get a new code/],
+    ["telegram_password_invalid", /two-step verification password/],
+    ["telegram_no_account", /Create an account in the Telegram app/],
+    ["connect_session_expired", /Start connecting again/],
+  ])("explains %s", (code, copy) => {
+    const ue = toUserFacingError(refusal(422, { code, message: "raw" }))
+    expect(ue.message).toMatch(copy)
+    expect(ue.reportable).toBe(false)
+    expect(ue.message).not.toMatch(/HTTP 422|raw/)
+  })
+
+  it("shows the backend's own copy for a sanctioned connector action", () => {
+    const copy =
+      "Telegram wants this account to add a login email before it sends a code. Add one in Telegram's settings (Privacy and Security), then start over."
+    const ue = toUserFacingError(
+      refusal(422, {
+        code: "connector_action_required",
+        action: "fix_input",
+        message: copy,
+      })
+    )
+    expect(ue.message).toBe(copy)
+    expect(ue.title).not.toMatch(/HTTP/)
+  })
+
+  it("keeps an unclassified connector failure reportable with its reference", () => {
+    const ue = toUserFacingError(
+      refusal(422, {
+        code: "connector_failed",
+        message:
+          "The connection couldn't complete that request. Try again, or send feedback if it keeps happening.",
+      })
+    )
+    expect(ue.reportable).toBe(true)
+    expect(ue.referenceId).toBe("req-ditto-1965")
+    expect(ue.message).not.toMatch(/HTTP 422/)
+  })
+})
+
+// DITTO-1228: the 409s a connected chat or a conversation move hits on
+// purpose say what is happening and to wait, carry the ref, and are not
+// offered as a bug report. An unexpected 409 keeps the generic copy.
+describe("expected conflicts", () => {
+  const conflict = (code: string | undefined, message: string) =>
+    parseDittoErrorResponse(
+      ...response(
+        409,
+        {
+          message,
+          ...(code ? { code, action: "wait" } : {}),
+          status: 409,
+          ref: `ref-${code ?? "none"}`,
+        },
+        { "Request-Id": `ref-${code ?? "none"}` }
+      )
+    )
+
+  it.each([
+    [
+      "connection_sync_running",
+      "This connection is already syncing",
+      "once the sync finishes",
+    ],
+    [
+      "connection_busy",
+      "This connection is reconnecting or disconnecting",
+      "Wait for it to finish",
+    ],
+    ["send_in_progress", "Still sending your message", "Wait a moment"],
+    [
+      "send_receipt_pending",
+      "Your message may already be sent",
+      "confirmation hasn't arrived",
+    ],
+    ["move_busy", "Ditto is still replying", "once the reply has finished"],
+  ])("%s explains the wait", (code, title, text) => {
+    const ue = toUserFacingError(conflict(code, "chatconnect: " + RAW))
+    expect(ue.title).toBe(title)
+    expect(ue.message).toContain(text)
+    expect(ue.message).not.toContain("chatconnect")
+    expect(ue.action).toBe("wait")
+    expect(ue.retryable).toBe(true)
+    expect(ue.reportable).toBe(false)
+    expect(ue.referenceId).toBe(`ref-${code}`)
+  })
+
+  it("keeps the generic copy for a 409 without a known code", () => {
+    const ue = toUserFacingError(conflict(undefined, RAW))
+    expect(ue.title).toBe("That changed while you were working")
+    expect(ue.message).toBe("Refresh and try again.")
+    expect(ue.referenceId).toBe("ref-none")
   })
 })

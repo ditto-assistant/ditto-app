@@ -23,6 +23,14 @@ import {
   shouldShowDock,
   TEMPORARY_DESTINATION,
 } from "./shell"
+import {
+  NAVIGATION_SPACE_TABS,
+  navigationSpaceTitle,
+} from "@/lib/navigationSpaces"
+import {
+  SETTINGS_SECTION_ORDER,
+  settingsSectionLabel,
+} from "@/components/modals/Settings/settingsNav"
 
 describe("V2 shell destination registry", () => {
   afterEach(() => {
@@ -46,8 +54,8 @@ describe("V2 shell destination registry", () => {
   })
 
   it("keeps the approved mobile information architecture in order", () => {
-    // Content first; Agents & AI and Connections share one Customize entry,
-    // and Friends / Temporary chat move under More.
+    // Content first; Customize is one entry, and Friends / Temporary chat
+    // move under More.
     expect(PRIMARY_DESTINATIONS.map((destination) => destination.id)).toEqual([
       "chats",
       "code",
@@ -67,11 +75,9 @@ describe("V2 shell destination registry", () => {
     for (const id of [
       ...PRIMARY_DESTINATIONS.map((destination) => destination.id),
       ...MORE_DESTINATIONS,
-      "connections" as const,
     ]) {
       expect(ALL_DESTINATIONS.some((item) => item.id === id)).toBe(true)
     }
-    expect(navigationEntryIsCurrent("ai", "connections")).toBe(true)
     expect(navigationEntryIsCurrent("ai", "ai")).toBe(true)
     expect(navigationEntryIsCurrent("files", "ai")).toBe(false)
     expect(
@@ -103,9 +109,9 @@ describe("V2 shell destination registry", () => {
     expect(destinationForSurface("memories")).toBe("files")
   })
 
-  it("gives AI and Connections their own selected destinations", () => {
+  it("selects Customize for both of its groups", () => {
     expect(destinationForSurface("ai")).toBe("ai")
-    expect(destinationForSurface("connections")).toBe("connections")
+    expect(destinationForSurface("connections")).toBe("ai")
     expect(destinationForSurface("settings")).toBeNull()
   })
 
@@ -190,5 +196,33 @@ describe("retired app shell selector", () => {
 
     window.localStorage.getItem = getItem
     window.localStorage.removeItem = removeItem
+  })
+})
+
+describe("Customize has one name (DITTO-2122)", () => {
+  it("is one destination, landing on its first Ditto tab", () => {
+    expect(ALL_DESTINATIONS.map((destination) => destination.id)).not.toContain(
+      "connections"
+    )
+    expect(
+      ALL_DESTINATIONS.filter(
+        (destination) => destination.label === "Customize"
+      )
+    ).toEqual([{ id: "ai", label: "Customize", path: "/ai/instructions" }])
+    expect(NAVIGATION_SPACE_TABS.ai[0]).toBe("instructions")
+    // Its Connections tabs are still Customize.
+    expect(destinationForSurface("connections")).toBe("ai")
+    expect(destinationForSurface("ai")).toBe("ai")
+    expect(panelShowsChats("connections")).toBe(false)
+  })
+
+  it("never titles the space or a group Agents & AI", () => {
+    expect(navigationSpaceTitle("ai")).toBe("Customize")
+    expect(navigationSpaceTitle("connections")).toBe("Customize")
+    expect(navigationSpaceTitle("settings")).toBe("Settings")
+    const labels = SETTINGS_SECTION_ORDER.map(settingsSectionLabel)
+    expect(labels).not.toContain("Agents & AI")
+    expect(labels).toContain("Ditto")
+    expect(labels).toContain("Connections")
   })
 })

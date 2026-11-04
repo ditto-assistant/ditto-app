@@ -64,6 +64,22 @@ describe("Code task recovery", () => {
     expect(screen.getByText(/Task timed out/)).toBeTruthy()
     expect(screen.getByText(/72.0/)).toBeTruthy()
   })
+  it.each(["DISPATCH_FAILED", "EXECUTION_START_FAILED", "RUNNER_START_FAILED"])(
+    "says a task that never started (%s) can be started again",
+    (errorCode) => {
+      render(() => (
+        <TaskRecoveryStatus
+          job={{ ...job, errorCode, canResume: false, recovery: undefined }}
+        />
+      ))
+      expect(screen.getByText(/This task didn't start/)).toBeTruthy()
+      expect(screen.queryByText(/Task timed out/)).toBeNull()
+    }
+  )
+  it("does not call a timed-out run unstarted", () => {
+    render(() => <TaskRecoveryStatus job={job} />)
+    expect(screen.queryByText(/This task didn't start/)).toBeNull()
+  })
   it("never displays a negative runtime for a legacy short timeout", () => {
     render(() => <TaskRecoveryStatus job={{ ...job, timeoutSeconds: 180 }} />)
     expect(screen.getByText(/Runtime limit: 0.0 hours/)).toBeTruthy()

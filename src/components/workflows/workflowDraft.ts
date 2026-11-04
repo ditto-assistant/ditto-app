@@ -25,10 +25,10 @@ export interface WorkflowDraft {
 
 /**
  * How long drafting may take before the app stops waiting. A compile is
- * usually 10–20 s; past a minute it is stuck, and "Drafting…" with no end is
- * worse than being told to try again.
+ * usually quick, but a complex workflow can take several minutes. Keep an
+ * explicit ceiling and let the person cancel while a durable job is unavailable.
  */
-export const DRAFT_TIMEOUT_MS = 60_000
+export const DRAFT_TIMEOUT_MS = 5 * 60_000
 
 /**
  * Where a draft was started, and the offer it answers. Opening a draft never

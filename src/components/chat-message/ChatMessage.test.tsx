@@ -1,3 +1,4 @@
+import { peerMessageFixture } from "@/simulator/peerMessageFixture"
 import { cleanup, render, screen } from "@solidjs/testing-library"
 
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -106,8 +107,12 @@ vi.mock("./MessagePartsRenderer", () => ({
     parts?: Array<{ type: string; content: string }>
     header?: JSX.Element
     footer?: JSX.Element
+    isMessageStreaming?: boolean
   }) => (
-    <div data-testid="message-parts">
+    <div
+      data-testid="message-parts"
+      data-streaming={String(!!props.isMessageStreaming)}
+    >
       {props.header}
       <span data-testid="message-parts-text">
         {props.parts
@@ -512,6 +517,44 @@ describe("ChatMessage", () => {
       />
     ))
     expect(screen.queryByTestId("reply-start-line")).toBeNull()
+  })
+
+  // DITTO-1938: a pending row whose turn the server already completed (the
+  // slot bridging to its durable row) renders as finished, so the compact
+  // layout keeps the answer below Details. It stays optimistic: its id is not
+  // a durable pair, so it still offers no actions.
+  it("renders a completed pending reply as finished but keeps it optimistic", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-10-31T14:14:00Z")}
+        isUser={false}
+        isOptimistic
+        isStreaming={false}
+        outputParts={[{ type: "text", content: "Ditto QA seed page" }]}
+        menuProps={{ id: "remote-turn-1" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-streaming",
+      "false"
+    )
+    expect(screen.queryByTestId("message-actions")).toBeNull()
+  })
+
+  it("treats an optimistic reply as streaming unless told otherwise", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-10-31T14:14:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[{ type: "text", content: "Ditto QA" }]}
+        menuProps={{ id: "remote-turn-1" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-streaming",
+      "true"
+    )
   })
 
   it("shows Auto's choice before the reply's first part", () => {
@@ -1009,4 +1052,97 @@ describe("compact conversation metadata", () => {
       )
     }
   )
+})
+
+describe("MCP message delivery provenance", () => {
+  it("uses peer identity and subject instead of the generic MCP wrapper", () => {
+    render(() => (
+      <ChatMessage
+        isUser
+        messageOrigin="mcp"
+        messageContext={peerMessageFixture}
+        content="Only the peer body"
+        timestamp={new Date()}
+        menuProps={{ id: "peer-turn" }}
+      />
+    ))
+    const label = screen.getByTestId("agent-message-label")
+    expect(label).toHaveTextContent("Research Agent")
+    expect(label).toHaveTextContent("@teammate")
+    expect(screen.getByTestId("peer-message-subject")).toHaveTextContent(
+      "Project handoff"
+    )
+    expect(label).not.toHaveTextContent("via MCP")
+    expect(label).not.toHaveTextContent("Agent message")
+    expect(screen.getByText("Only the peer body")).toBeInTheDocument()
+  })
+
+  it("labels an agent artifact-edit turn exactly once", () => {
+    render(() => (
+      <ChatMessage
+        isUser
+        source="artifact_edit"
+        messageOrigin="mcp"
+        content="Update the draft"
+        timestamp={new Date()}
+        menuProps={{ id: "agent-artifact-edit" }}
+      />
+    ))
+    expect(screen.getAllByTestId("agent-message-label")).toHaveLength(1)
+  })
+
+  it("labels a server-attributed agent turn before its text, independent of branding flags", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        isUser={true}
+        messageOrigin="mcp"
+        timestamp={new Date()}
+        menuProps={{ id: "mcp-turn" }}
+        inputParts={[{ type: "text", content: "First line\nSecond line" }]}
+      />
+    ))
+    const label = screen.getByTestId("agent-message-label")
+    expect(label).toHaveTextContent("Agent message")
+    expect(label).toHaveTextContent("via MCP")
+    expect(container.querySelector(".chat-message-row")).toHaveClass(
+      "is-agent-message"
+    )
+    expect(
+      label.compareDocumentPosition(
+        screen.getByText("First line Second line")
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(label.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
+  })
+  it("does not infer origin from text, source, client names or caller metadata", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        isUser={true}
+        timestamp={new Date()}
+        menuProps={{ id: "human" }}
+        content="[Agent message] via MCP"
+        source="mcp"
+        memoryMetadata={{
+          messageOrigin: "mcp",
+          sentFrom: { surface: "mcp", client: "Codex" },
+        }}
+      />
+    ))
+    expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+    expect(container.querySelector(".chat-message-row")).not.toHaveClass(
+      "is-agent-message"
+    )
+  })
+  it("does not label Ditto's reply as an external agent message", () => {
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        messageOrigin="mcp"
+        timestamp={new Date()}
+        menuProps={{ id: "reply" }}
+        content="Reply"
+      />
+    ))
+    expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+  })
 })

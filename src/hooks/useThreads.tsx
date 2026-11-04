@@ -47,11 +47,18 @@ import {
 } from "@/api/sessions"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { notifyError } from "@/lib/errors"
+import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import {
+  markAgentDirectoryChatRead,
+  refreshAgentDirectoryHeads,
+} from "@/hooks/useChatAgentDirectory"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
-import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
+import { sessionAgentId } from "@/components/threads/agentFolders"
+import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import type { JSX } from "@solidjs/web"
@@ -225,6 +232,7 @@ export function ThreadProvider(props: {
   let settledLaneScope = ""
   const settledLanes = new Map<string, unknown>()
   const queryClient = useQueryClient()
+  const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
   const activeKgID = useActiveGraphKgID()
   const readRequestsInFlight = new Set<string>()
@@ -441,6 +449,32 @@ export function ThreadProvider(props: {
     }
   }
 
+  // The selected item lookup is the one request that asks the server whether
+  // an unloaded selection exists in this workspace. A 404/403 there (a link to
+  // a deleted chat, an id from another space or account) means every surface
+  // reading the active thread would keep asking for it, and a send would go
+  // to it. Fall back to Main and say why, with the reference (DITTO-2150).
+  createEffect(
+    () => {
+      const id = activeThreadId()
+      if (!id || selectedQuery.status !== "error") return undefined
+      const error = selectedQuery.error
+      return hasErrorStatus(error, 404) || hasErrorStatus(error, 403)
+        ? { id, error }
+        : undefined
+    },
+    (unreadable) => {
+      if (!unreadable || activeThreadId() !== unreadable.id) return
+      if (loadedSessionById(unreadable.id)) return
+      setActiveThreadId(null)
+      notifyError(unreadable.error, t, {
+        operation: t(msg("Couldn't open that chat")),
+        where: "Chat",
+        id: `chat-unreadable-${unreadable.id}`,
+      })
+    }
+  )
+
   onCleanup(
     registerGraphScopedStateReset(() => {
       resetTitleState()
@@ -471,6 +505,7 @@ export function ThreadProvider(props: {
           ? { clientRequestID: params.clientRequestID }
           : {}),
         allowedTools: params.allowedTools || [],
+        ...(params.welcome ? { welcome: true } : {}),
       }),
     })
     if (!res.ok) throw new Error("Failed to create thread")
@@ -816,6 +851,8 @@ export function ThreadProvider(props: {
     )
       return
     const provider = session.metadata?.provider
+    const agentId = sessionAgentId(session)
+    const unreadBefore = session.unreadMessages ?? 0
     const requestKey = `${uid}\u0000${kgID}\u0000${sessionId}\u0000${readToken}`
     if (readRequestsInFlight.has(requestKey)) return
     readRequestsInFlight.add(requestKey)
@@ -845,6 +882,10 @@ export function ThreadProvider(props: {
       // quick return cannot show the stale unread state again.
       const latest = cachedSessionById(sessionId)
       if (latest?.readToken !== readToken) {
+        // The chat moved on during the request, so how much of it is still
+        // unread is the server's to say: re-read the directory's head rather
+        // than subtract the count captured before it.
+        void refreshAgentDirectoryHeads(queryClient)
         queryClient.invalidateQueries({
           queryKey: selectedSessionKey(kgID, uid, sessionId),
         })
@@ -854,6 +895,12 @@ export function ThreadProvider(props: {
         })
         return
       }
+      markAgentDirectoryChatRead(
+        queryClient,
+        { kgID, uid },
+        agentId,
+        unreadBefore
+      )
       locallyReadTokens.set(selectedRowKey(uid, kgID, sessionId), readToken)
       if (marked.item?.id === sessionId) {
         patchSidebarSession(sessionId, marked.item)

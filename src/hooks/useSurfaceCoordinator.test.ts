@@ -734,7 +734,7 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
-  it("opens first-class AI, Connections, and Archive through their owner commands", () => {
+  it("opens Customize (both groups) and Archive through their owner commands", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
       runWithOwner(null, () => {
@@ -742,7 +742,7 @@ describe("useSurfaceCoordinator", () => {
       })
       flush()
       runWithOwner(null, () => {
-        surfaces.openPrimary("connections")
+        surfaces.openConnections()
       })
       flush()
       runWithOwner(null, () => {

@@ -10,9 +10,7 @@ import {
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
-import WebPushNotificationsController, {
-  WebPushLaunchTap,
-} from "@/components/WebPushNotificationsController"
+import WebPushNotificationsController from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -51,10 +49,9 @@ import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
-import HomeScreen from "@/components/HomeScreen"
-import ViewUrlSync from "@/components/ViewUrlSync"
+import { installDesktopCommandHandler } from "@/lib/desktopCommands"
+import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
-import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { ReferralClaimSync } from "@/hooks/useReferralClaim"
@@ -64,6 +61,11 @@ import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
 import type { JSX } from "@solidjs/web"
+
+// Desktop-only; never downloaded unless the Electron bridge exposes it.
+const DesktopComputerController = lazy(
+  () => import("@/desktop/DesktopComputerController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
@@ -253,7 +255,7 @@ const FullAppRouter = createRouter({
     {
       path: "/",
       component: (props: RouteSectionProps) => (
-        <RouterErrorBoundary>
+        <RouterErrorBoundary onRendered={markAppRendered}>
           <GraphParamProvider>
             <LiveActionBridge />
             {props.children}
@@ -555,7 +557,8 @@ const FullAppRouter = createRouter({
         /*
                               Catch-all renders the main app for "/" and every
                               surface path (/chat/:id, /files, /settings/:tab,
-                              /memories/:tab, /agents). A single matched route
+                              /memories/:tab, /agents), and a not-found page
+                              for any other path (see ShellRoute). A single matched route
                               keeps HomeScreen/ChatFeed mounted across surface
                               navigation — switching paths only updates the
                               location signal, never remounting the scroll
@@ -569,12 +572,7 @@ const FullAppRouter = createRouter({
             <Loading fallback={<AppSkeleton />}>
               <RegionGate>
                 <AuthenticatedRoute preserveRedirect={false}>
-                  <Layout class="main-layout">
-                    <ViewUrlSync />
-                    <WebPushLaunchTap />
-                    <ErrorActionHost />
-                    <HomeScreen />
-                  </Layout>
+                  <ShellRoute />
                 </AuthenticatedRoute>
               </RegionGate>
             </Loading>
@@ -585,17 +583,25 @@ const FullAppRouter = createRouter({
   ],
 })
 
+/**
+ * The root route rendered and settled without reaching its error boundary.
+ * Only that boundary's success path calls this: FullApp's own onSettled also
+ * runs when a route crashes into the fallback, which would vouch for a broken
+ * build (DITTO-1788).
+ */
+function markAppRendered() {
+  // The app rendered, so any prior persisted-cache poison is gone: release the
+  // one-shot recovery guard so a future unrelated crash can also self-heal once.
+  markAppRenderHealthy()
+  // Tells the update service the cached build actually renders, which is what
+  // keeps a waiting update a PROMPT rather than an unconsented rescue reload.
+  // Without this signal the boot watchdog assumes the build is broken and
+  // activates the update by itself.
+  markAppBooted()
+}
+
 const FullApp = () => {
-  // Reaching FullApp means the app rendered past the root error boundary without
-  // crashing, so any prior persisted-cache poison is gone — release the one-shot
-  // recovery guard so a future unrelated crash can also self-heal once.
   onSettled(() => {
-    markAppRenderHealthy()
-    // Tells the update service the cached build actually renders, which is
-    // what keeps a waiting update a PROMPT rather than an unconsented rescue
-    // reload. Without this signal the boot watchdog assumes the build is
-    // broken and activates the update by itself.
-    markAppBooted()
     // Dev/simulator-only #main-content remount reporter (the AGENTS.md
     // MutationObserver check, shipped instead of pasted). FullApp mounts once,
     // above the app-wide Suspense boundary, and #root already exists here —
@@ -622,6 +628,12 @@ const FullApp = () => {
                           <ModalProvider registry={modalRegistry}>
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
+                              <DesktopCommandController />
+                              <Show when={window.dittoDesktop?.computerLive}>
+                                <Loading fallback={null}>
+                                  <DesktopComputerController />
+                                </Loading>
+                              </Show>
                               <NativeNotificationsController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
@@ -659,5 +671,11 @@ function SimulatorSnapshotController() {
     installSimulatorSnapshotController(threads)
   })
 
+  return null
+}
+
+function DesktopCommandController() {
+  const { setActiveThreadId } = useThreads()
+  onSettled(() => installDesktopCommandHandler({ setActiveThreadId }))
   return null
 }

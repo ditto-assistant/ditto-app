@@ -415,6 +415,22 @@ describe("fetchDittoAPI", () => {
       expect(result).toEqual({ ok: undefined })
     })
 
+    it("should handle whitespace-only body as empty response", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("   \n\t  ", {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        })
+      )
+
+      const result = await fetchDittoAPI("/api/v2/users", z.void(), {
+        method: "POST",
+        body: { userID: "u1", email: "a@b.com" },
+      })
+
+      expect(result).toEqual({ ok: undefined })
+    })
+
     it("should handle 200 with simple schema", async () => {
       mockFetchWithDittoHeaders.mockResolvedValue(
         mockResponse({ message: "hello world" })

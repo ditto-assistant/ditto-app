@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign-in",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "More reliable account creation and sign-in",
+          "description": "Empty success replies from sign-in and account creation no longer cause a parsing error."
+        }
+      ]
+    }
+  ]
+}

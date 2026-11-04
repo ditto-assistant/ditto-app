@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Notifications",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "No distracting alert for the reply you’re reading",
+          "description": "When you’re already viewing a reply from Ditto in your Personal Space, it no longer triggers a notification that covers the conversation. Tapping related notifications now opens the right conversation too."
+        }
+      ]
+    }
+  ]
+}

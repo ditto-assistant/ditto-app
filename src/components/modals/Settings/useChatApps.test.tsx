@@ -7,6 +7,7 @@ import { useChatApps } from "./useChatApps"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "./resourceBilling.test.fixtures"
 import { toast } from "@/lib/toast"
+import { DittoBackendError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
@@ -20,6 +21,11 @@ const mocks = vi.hoisted(() => ({
   listConnections: vi.fn(),
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
+  notifyError: vi.fn(),
+}))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: mocks.notifyError,
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
@@ -408,7 +414,7 @@ describe("useChatApps connector thread refresh", () => {
     })
     await chatApps?.handleConnect("googlemessages", {})
     expect(success).toHaveBeenCalledWith(
-      expect.stringMatching(/1B free credits for connecting/)
+      expect.stringMatching(/\$1\.00 free credits for connecting/)
     )
     expect(mocks.listConnectors).toHaveBeenCalledTimes(catalogLoads + 1)
     success.mockRestore()
@@ -526,5 +532,66 @@ describe("useChatApps connector thread refresh", () => {
         queryKey: ["sessions"],
       })
     )
+  })
+})
+
+// DITTO-1965: a refused Telegram connect toasted the raw error text, so the
+// person read "Couldn't connect telegram: HTTP 422: ..." with no reference
+// and nothing to do. It now goes through notifyError, which picks the copy
+// from the code and carries the ref.
+describe("useChatApps connect failures", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.billing = resourcesFixture({ status: "legacy" })
+    mocks.listConnectors.mockResolvedValue({ ok: [] })
+    mocks.listConnections.mockResolvedValue({ ok: [] })
+  })
+  it("reports a refused connect through notifyError, never the raw HTTP text", async () => {
+    const refused = new DittoBackendError({
+      status: 422,
+      code: "telegram_phone_invalid",
+      action: "fix_input",
+      ref: "req-ditto-1965",
+      message: "PHONE_NUMBER_INVALID",
+    })
+    expect(refused.message).toContain("HTTP 422")
+    mocks.connectProvider.mockResolvedValue({ err: refused })
+    const toastError = vi.spyOn(toast, "error")
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    })
+    flush()
+    const step = await chatApps!.handleConnect("telegram", {
+      phone: "+15145550147",
+    })
+    expect(step).toEqual({ kind: "error", error: refused })
+    expect(mocks.notifyError).toHaveBeenCalledOnce()
+    const [error, , options] = mocks.notifyError.mock.calls[0]
+    expect(error).toBe(refused)
+    expect(options.operation).toBe("Couldn't connect telegram")
+    expect(options.operation).not.toMatch(/HTTP|PHONE_NUMBER/)
+    for (const call of toastError.mock.calls) {
+      expect(String(call[0])).not.toMatch(/HTTP 422/)
+    }
+  })
+
+  it("files the failure under the entry point that started the connect", async () => {
+    mocks.connectProvider.mockResolvedValue({
+      err: new DittoBackendError({
+        status: 422,
+        code: "connector_failed",
+        message: "x",
+      }),
+    })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps({ where: "Onboarding › Apps" })
+      return <p>ready</p>
+    })
+    flush()
+    await chatApps!.handleConnect("telegram", { phone: "+15145550147" })
+    expect(mocks.notifyError.mock.calls[0][2].where).toBe("Onboarding › Apps")
   })
 })

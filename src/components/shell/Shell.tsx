@@ -1,5 +1,8 @@
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { activeBotFor, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
+import { localHeaderSession } from "@/desktop/local-chat-state"
 import {
   createEffect,
   createMemo,
@@ -53,13 +56,10 @@ import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { installNativeKeyboardMotion } from "@/lib/nativeKeyboardMotion"
 import { track } from "@/lib/analytics"
 import { LiveModeHeaderButton } from "@/components/live/LiveModeDock"
-import {
-  captureChatScrollState,
-  restoreChatScrollState,
-} from "@/lib/chat-scroll"
 import { useThreads } from "@/hooks/useThreads"
 import { chatHeaderTitle } from "./chatHeaderTitle"
 import { closeContextPane, toggleContextPane } from "./contextPaneNavigation"
+import { requestChatSearch } from "./chatSearchRequest"
 import {
   deferSurfaceLeave,
   runAfterSurfaceLeave,
@@ -137,6 +137,14 @@ const sidebarOpenGestureIntent = (
 const ContextRightPane = lazy(
   () => import("@/components/shell/ContextRightPane")
 )
+// Desktop-only. A static import would let Rollup build a shared chunk with the
+// lazy local-chat surface and move ConnectorChat.css out of the app stylesheet,
+// reordering the web cascade.
+const DesktopChatSync = lazy(() =>
+  import("@/desktop/chat-sync").then((module) => ({
+    default: module.DesktopChatSync,
+  }))
+)
 
 interface ShellProps {
   chatFeed: JSX.Element
@@ -147,6 +155,7 @@ export default function Shell(props: ShellProps) {
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const { isPWA } = getPlatformInfo()
   const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = createSignal(
     loadDesktopSidebarCollapsed()
   )
@@ -311,16 +320,12 @@ export default function Shell(props: ShellProps) {
     desktopContextPaneVisible() && desktopSidebarHasChatHistory()
   const toggleDesktopSidebar = (): void => {
     const collapsed = !desktopSidebarCollapsed()
-    const container = shellRef?.querySelector<HTMLElement>(
-      ".messages-scroll-view"
-    )
-    const snapshot = container ? captureChatScrollState(container) : null
+    // The column-reverse feed keeps its bottom (or the reader's anchor)
+    // through the width change by itself.
     setDesktopSidebarCollapsed(collapsed)
     persistDesktopSidebarCollapsed(collapsed)
     queueMicrotask(() => {
       if (collapsed !== desktopSidebarCollapsed()) return
-      if (container?.isConnected && snapshot)
-        restoreChatScrollState(snapshot, { container })
       // The toggle does not move, so focus simply stays on it.
       shellRef
         ?.querySelector<HTMLButtonElement>(".shell-sidebar-toggle")
@@ -382,21 +387,10 @@ export default function Shell(props: ShellProps) {
     }
   })
 
+  // Each drag step reflows the feed; the column-reverse scroller keeps the
+  // bottom pinned (or the reader's anchor, via scroll anchoring) by itself.
   const resizeDesktopSidebar = (width: number | null): void => {
-    const container = document.querySelector<HTMLElement>(
-      ".messages-scroll-view"
-    )
-    const snapshot = container ? captureChatScrollState(container) : null
     setDesktopSidebarWidth(width)
-    // Wait for Solid's event batch to apply the grid width before measuring
-    // reflow. Restore before the next pointer event so each drag step retains
-    // the same reading anchor, or follows the bottom for a pinned reader.
-    if (container && snapshot) {
-      queueMicrotask(() => {
-        if (container.isConnected && isDesktop())
-          restoreChatScrollState(snapshot, { container })
-      })
-    }
   }
 
   const commitDesktopSidebarWidth = (width: number): number => {
@@ -668,6 +662,8 @@ export default function Shell(props: ShellProps) {
   createHotkey(
     () => registerableKeyboardShortcut("new-chat"),
     () => {
+      // One chat per agent under fold_threads (DITTO-2110).
+      if (threadsFolded()) return
       track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
       shellSurfaces.openNewChat()
     },
@@ -718,6 +714,11 @@ export default function Shell(props: ShellProps) {
         setContactContext,
       }}
     >
+      <Show when={window.dittoDesktop?.channels}>
+        <Loading fallback={null}>
+          <DesktopChatSync user={user} />
+        </Loading>
+      </Show>
       <div
         ref={(element) => {
           shellRef = element
@@ -816,15 +817,18 @@ export default function Shell(props: ShellProps) {
               <BrandIcon name="sidebar" />
             </button>
             <Show when={desktopSidebarCollapsed()}>
-              <button
-                type="button"
-                class="studio-icon-button"
-                aria-label={t(msg("New chat"))}
-                title={t(msg("New chat"))}
-                onClick={() => shellSurfaces.openNewChat()}
-              >
-                <BrandIcon name="chat-plus" />
-              </button>
+              {/* One chat per agent under fold_threads (DITTO-2110). */}
+              <Show when={!threadsFolded()}>
+                <button
+                  type="button"
+                  class="studio-icon-button"
+                  aria-label={t(msg("New chat"))}
+                  title={t(msg("New chat"))}
+                  onClick={() => shellSurfaces.openNewChat()}
+                >
+                  <BrandIcon name="chat-plus" />
+                </button>
+              </Show>
               {/* Library, Code and Customize stay one click away while the
                   pane is folded: there is no icon rail any more. */}
               <Launcher placement="bottom-start" />
@@ -1108,6 +1112,7 @@ function ShellHeader(props: {
     return sessions().find((entry) => entry.id === id) ?? null
   })
   const connectorSession = createMemo(() => {
+    if (localHeaderSession()) return localHeaderSession()
     const session = activeSession()
     return session?.type === "external" && session.metadata?.provider
       ? session
@@ -1121,6 +1126,7 @@ function ShellHeader(props: {
       : undefined
   )
   const headerTitle = createMemo(() => {
+    if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
     // The memory list and graph live under /files but are what the Launcher
@@ -1138,8 +1144,8 @@ function ShellHeader(props: {
         temporary: "Temporary chat",
         // Desktop renders SettingsHeaderSwitcher for these three instead.
         settings: "Settings",
-        ai: "Agents & AI",
-        connections: "Connections",
+        ai: "Customize",
+        connections: "Customize",
         archived: "Archive",
       }[surface]
     }
@@ -1298,7 +1304,7 @@ function ShellHeader(props: {
         </Show>
         <div class="studio-breadcrumbs">
           <h1 data-header-page-title>
-            <Show when={isThread()}>
+            <Show when={isThread() || localHeaderSession()}>
               <span class="studio-chat-logo" aria-hidden="true">
                 <Show
                   when={connectorSession()}
@@ -1334,7 +1340,12 @@ function ShellHeader(props: {
             <Show
               when={props.isDesktop && configurationSpace()}
               fallback={
-                <span class="studio-header-title">{headerTitle()}</span>
+                <>
+                  <span class="studio-header-title">{headerTitle()}</span>
+                  <Show when={localHeaderSession()}>
+                    <span class="ditto-local-badge">Local</span>
+                  </Show>
+                </>
               }
             >
               {(space) => (
@@ -1402,6 +1413,23 @@ function ShellHeader(props: {
       </Show>
       <ActivityIslandBoundary />
       <Show when={isThread()}>
+        <button
+          type="button"
+          class="studio-icon-button studio-chat-search-toggle"
+          aria-label={t(msg("Search this chat"))}
+          title={t(msg("Search this chat"))}
+          aria-controls="v2-context-right-pane"
+          aria-expanded={rightSidebarOpen() ? "true" : "false"}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true })
+            // A file preview hides the overview the search lives in.
+            if (directory.previewTarget()) directory.showList()
+            requestChatSearch()
+            if (!rightSidebarOpen()) toggleContextPane(directory.showList)
+          }}
+        >
+          <BrandIcon name="search" />
+        </button>
         <button
           type="button"
           ref={(element) => {

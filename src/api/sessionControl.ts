@@ -113,7 +113,13 @@ export const COMMAND_SOURCE_ORDER: Record<CommandSource, number> = {
 
 export const SubmitTurnResponseSchema = z.object({
   turnId: z.string(),
-  status: z.enum(["delivered", "queued", "host_offline"]),
+  status: z.enum([
+    "delivered",
+    "queued",
+    "host_offline",
+    "running",
+    "finished",
+  ]),
 })
 export type SubmitTurnResponse = z.infer<typeof SubmitTurnResponseSchema>
 
@@ -155,6 +161,8 @@ export function isRemoteControlTierError(
 export const sessionPath = (threadId: string) =>
   `/api/v5/sessions/${encodeURIComponent(threadId)}`
 
+export type PromptDeliveryMode = "queue" | "steer"
+
 export type SubmitTurnParams = {
   text: string
   /** Content ids from POST /api/v5/uploads; legacy v2 fileIDs do not resolve. */
@@ -163,6 +171,8 @@ export type SubmitTurnParams = {
   attachments?: { id: string; name: string }[]
   /** `command` runs a harness command or skill; `prompt` (default) is text. */
   kind?: "prompt" | "command"
+  /** Prompt transport scheduling; explicit commands keep their existing path. */
+  deliveryMode?: PromptDeliveryMode
   command?: { name: string; args: string }
 }
 

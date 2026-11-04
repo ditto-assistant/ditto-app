@@ -135,13 +135,13 @@ describe("semantic-release integration", () => {
       notesWorkflow.match(/bun scripts\/release\/plan-release-notes.ts/g)
     ).toHaveLength(2)
     expect(notesWorkflow).toContain(
-      "RELEASE_NOTES_PLAN: ${{ runner.temp }}/release-notes-input/plan.json"
+      "RELEASE_NOTES_PLAN: ${{ runner.temp }}/effective-plan.json"
     )
     expect(notesPublisher).toContain("setPackageVersion(before, plan.version)")
     expect(notesPublisher).not.toContain('join(draft, "package.json")')
     expect(notesPrompt).toContain("Only create notes paths named in the plan")
     expect(notesWorkflow).toContain(
-      'commit -m "chore(release): v${VERSION} release notes and backfill"'
+      'commit -m "chore(release): v${VERSION} release notes and translations"'
     )
     // The agent edits files only; the credentialed step publishes.
     expect(notesWorkflow).toContain("check-release-notes-diff.ts")
@@ -151,13 +151,14 @@ describe("semantic-release integration", () => {
     )
     expect(agentStep).not.toContain("GH_TOKEN")
     expect(agentStep).not.toContain("GITHUB_TOKEN")
-    // The token only ever exists in the separate publish job.
+    // The draft gate may use the read-only GitHub token; the agent step has
+    // none, and only the publish job may mint the write-capable App token.
     const draftJob = notesWorkflow.slice(
       notesWorkflow.indexOf("  draft:"),
       notesWorkflow.indexOf("  publish:")
     )
     expect(draftJob).not.toMatch(
-      /GH_TOKEN|GITHUB_TOKEN|create-github-app-token/
+      /create-github-app-token|contents:\s*write|pull-requests:\s*write/
     )
     expect(draftJob).toContain("contents: read")
   })

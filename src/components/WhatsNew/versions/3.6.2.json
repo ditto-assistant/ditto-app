@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connected apps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clearer connection help",
+          "description": "If Telegram can’t connect, Ditto explains what happened and when to try again instead of showing a technical error."
+        }
+      ]
+    }
+  ]
+}

@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { mainSurface } from "@/hooks/useHomeScreen"
+import { localServiceName, localServices } from "@/desktop/local-chat-state"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -23,6 +24,7 @@ import { BrandIcon, type IconName } from "./Brand"
 import { destinationIcon } from "./MobileNavigation"
 import {
   APP_LABELS,
+  isOtherAppsContainer,
   setSidebarDrill,
   type SidebarDrill,
   useAgentPaneDirectory,
@@ -75,7 +77,11 @@ export default function Launcher(props: {
       surfaces.openPrimary("chats")
     setSidebarDrill(next)
   }
-  const clientName = (agent: ChatAgent) => agent.name || t(msg("Coding client"))
+  // An inbox made before DITTO-2192 is still titled "MCP Inbox".
+  const clientName = (agent: ChatAgent) =>
+    isOtherAppsContainer(agent)
+      ? t(msg("Other apps"))
+      : agent.name || t(msg("Coding client"))
 
   const Cell = (cell: {
     label: string
@@ -152,6 +158,28 @@ export default function Launcher(props: {
             />
           </div>
         </DropdownMenuGroup>
+        <Show when={window.dittoDesktop?.channels && localServices.length}>
+          <DropdownMenuGroup class="launcher__group">
+            <DropdownMenuLabel class="launcher__heading">
+              <T>On this Mac</T>
+            </DropdownMenuLabel>
+            <div class="launcher__grid">
+              <For each={localServices}>
+                {(service) => (
+                  <Cell
+                    label={t(msg("{{service}} on this Mac"), {
+                      service: localServiceName(service),
+                    })}
+                    icon={() => <ConnectorLogo provider={service} size={22} />}
+                    onSelect={() =>
+                      drillInto({ kind: "local", service: service })
+                    }
+                  />
+                )}
+              </For>
+            </div>
+          </DropdownMenuGroup>
+        </Show>
         <DropdownMenuGroup class="launcher__group">
           <DropdownMenuLabel class="launcher__heading">
             <T>Code</T>

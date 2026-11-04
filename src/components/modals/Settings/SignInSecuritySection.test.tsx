@@ -470,10 +470,10 @@ describe("SignInSecuritySection", () => {
   })
 
   it("reports that it cannot confirm an unrecognised sign-in method", async () => {
-    // No password and no provider we can drive (microsoft.com, a generic OIDC
-    // tenant, phone). This used to reject with the cancellation sentinel, which
-    // run() swallows — the button stopped spinning and nothing happened.
-    signedInAs({ providers: ["microsoft.com"] })
+    // No password and no provider we can drive (a generic OIDC tenant,
+    // phone). This used to reject with the cancellation sentinel, which run()
+    // swallows — the button stopped spinning and nothing happened.
+    signedInAs({ providers: ["oidc.example-tenant"] })
     mocks.createPassword.mockImplementation(async (_pw, resolveReauth) => {
       await resolveReauth()
       return { needsEmailVerification: false }

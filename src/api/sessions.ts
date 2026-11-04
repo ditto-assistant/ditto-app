@@ -50,6 +50,16 @@ export const SessionMetadataSchema = z
       .object({ threadID: z.string().min(1), at: z.string().optional() })
       .optional()
       .catch(undefined),
+    // A chat folded into its agent's main chat (DITTO-2110): when its
+    // messages began and how many it holds, which place and gate its pill.
+    folded: z
+      .object({
+        firstAt: z.string().optional(),
+        lastAt: z.string().optional(),
+        pairs: z.number().int().optional(),
+      })
+      .optional()
+      .catch(undefined),
     // A Ditto Code task's thread: the task it records, and where it works.
     codeTask: z
       .object({
@@ -271,6 +281,8 @@ export type CreateSessionParams = {
   /** Client-generated idempotency key for double-click/retry-safe creation. */
   clientRequestID?: string
   allowedTools?: string[]
+  /** Ask the new agent to speak first (backend flag `agent_welcome`). */
+  welcome?: boolean
 }
 
 export type UpdateSessionParams = {

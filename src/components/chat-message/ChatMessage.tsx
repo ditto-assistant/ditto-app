@@ -1,3 +1,4 @@
+import type { MessageContext } from "@/types/messageContext"
 import { mcpHarnessIdentity } from "@/lib/mcpHarness"
 import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
@@ -28,6 +29,7 @@ import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import { type AutoDecision } from "@/lib/autoDecision"
+import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -65,7 +67,14 @@ interface ChatMessageProps {
   content?: string
   timestamp: number | Date
   isUser: boolean
+  /** Server-owned delivery origin, separate from caller metadata/source. */
+  messageContext?: MessageContext
+  messageOrigin?: string
   isOptimistic?: boolean
+  /** Whether the reply is still arriving. Defaults to `isOptimistic`; a
+   *  pending row the server already finished is optimistic (no durable id for
+   *  its actions) but no longer streaming. */
+  isStreaming?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
   /** Server-stamped MCP attribution, separate from the caller source label. */
@@ -164,6 +173,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     },
     rawProps
   )
+  const isStreaming = () => props.isStreaming ?? props.isOptimistic
 
   // Memoize the user avatar so streamed assistant tokens do not force image work.
   const responseModel = createMemo(() => conversationModel(props.outputParts))
@@ -354,7 +364,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     assistantResponsePresentation({
       parts: props.outputParts,
       legacyText: props.content,
-      isStreaming: props.isOptimistic,
+      // A completed optimistic row is still hydrating its durable copy, so
+      // "No reply was saved" must wait for it.
+      isStreaming: !!props.isOptimistic,
       isHiddenPart: (part) => !props.genUIEnabled && isGenUIPart(part),
     })
   )
@@ -407,9 +419,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     !props.inference &&
     !["realtime", "artifact_edit", "onboarding"].includes(props.source ?? "")
 
+  // A reply that is still pending already renders its parts renderer (empty),
+  // so its footer lives there from the first frame rather than moving in
+  // when the first part arrives. The renderer only mounts with outputParts.
   const usesRendererFooter = () =>
     !props.isUser &&
-    (props.outputParts?.length ?? 0) > 0 &&
+    ((props.outputParts?.length ?? 0) > 0 ||
+      (!!props.outputParts && !!props.isOptimistic)) &&
     !connectorTranscript() &&
     !structuredOutput() &&
     !isRealtimeSummary() &&
@@ -594,6 +610,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           "has-compact-message-meta": usesCompactMessageMeta(),
           "is-assistant": !props.isUser,
           "is-agent-memory": isAgentMemory(),
+          "is-agent-message": props.isUser && props.messageOrigin === "mcp",
           "is-onboarding-message": isOnboardingMessage(),
           "is-onboarding-card": isOnboardingCard(),
           "has-response-layout": !props.isUser && !connectorSource(),
@@ -603,6 +620,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       {/* Chat bubble - render for content OR optimistic messages without content */}
       <Show when={hasContent() || props.isOptimistic || showUnknownResponse()}>
         <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+          <Show
+            when={
+              props.isUser && props.messageOrigin === "mcp" && isArtifactEdit()
+            }
+          >
+            <AgentMessageLabel messageContext={props.messageContext} />
+          </Show>
           <Show
             when={isRealtimeSummary()}
             fallback={
@@ -626,6 +650,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         "border border-dashed border-opacity-20"
                     )}
                   >
+                    <Show when={props.isUser && props.messageOrigin === "mcp"}>
+                      <AgentMessageLabel
+                        messageContext={props.messageContext}
+                      />
+                    </Show>
                     <Show when={isAgentMemory()}>
                       <div
                         class="flex items-center gap-2 px-3 pt-2.5 sm:px-4 -mb-1"
@@ -664,7 +693,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             class="chat-response-unavailable"
                             data-testid="response-outcome-unknown"
                           >
-                            <T>No reply was saved.</T>
+                            <Show
+                              when={responsePresentation().hasUnsupportedPart}
+                              fallback={<T>No reply was saved.</T>}
+                            >
+                              <T>
+                                This reply has content this version of Ditto
+                                can't show.
+                              </T>
+                            </Show>
                           </p>
                         </Show>
                         {/* Render v2 parts if provided (images/files already presigned) */}
@@ -732,7 +769,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     keyPrefix="out"
                                     streamingArgs={props.streamingArgs}
                                     genUIEnabled={props.genUIEnabled}
-                                    isMessageStreaming={props.isOptimistic}
+                                    isMessageStreaming={isStreaming()}
                                     compactAssistant
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
@@ -741,7 +778,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     // what Ditto recalled, which stays.
                                     header={
                                       <>
-                                        <Show when={props.isOptimistic}>
+                                        <Show when={isStreaming()}>
                                           <ReplyStartLine
                                             decision={props.autoDecision}
                                             started={agentStarted()}
@@ -749,7 +786,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                         </Show>
                                         <RecalledMemories
                                           parts={props.outputParts}
-                                          starting={!!props.isOptimistic}
+                                          starting={!!isStreaming()}
                                         />
                                       </>
                                     }
@@ -893,7 +930,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         parts={props.outputParts!}
                         keyPrefix="out"
                         genUIEnabled={props.genUIEnabled}
-                        isMessageStreaming={props.isOptimistic}
+                        isMessageStreaming={isStreaming()}
                       />
                     </Show>
                     <Show
@@ -936,12 +973,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     parts={props.outputParts!}
                     keyPrefix="out"
                     genUIEnabled={props.genUIEnabled}
-                    isMessageStreaming={props.isOptimistic}
+                    isMessageStreaming={isStreaming()}
                     compactAssistant
                     header={
                       <RecalledMemories
                         parts={props.outputParts}
-                        starting={!!props.isOptimistic}
+                        starting={!!isStreaming()}
                       />
                     }
                   />

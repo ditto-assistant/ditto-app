@@ -148,9 +148,14 @@ export default function NewAgentSheet(props: {
               ...(purpose().trim()
                 ? { metadata: { description: purpose().trim() } }
                 : {}),
+              welcome: true,
             })
           : await (async () => {
-              const agent = await createAgent.mutate({ name, kg })
+              const agent = await createAgent.mutate({
+                name,
+                kg,
+                welcome: true,
+              })
               const main = synthesizeAgentMainThread(agent)
               if (stillCurrent()) registerThreadMetadata(main, [agent])
               return main

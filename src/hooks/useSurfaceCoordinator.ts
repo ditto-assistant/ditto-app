@@ -1,3 +1,8 @@
+import {
+  clearLocalSelection,
+  isLocalSessionID,
+  openLocalSession,
+} from "@/desktop/local-chat-state"
 import { activeCodeThreadId } from "@/lib/codeThreads"
 import { type Accessor, createSignal } from "solid-js"
 import { cardSurfaceView, showChat } from "@/components/files/cardSurfaceState"
@@ -52,7 +57,6 @@ export type PrimarySurfaceDestination =
   | "studio"
   | "temporary"
   | "ai"
-  | "connections"
 type OpenTemporaryChatsOptions = {
   /** Put the caret in the composer once the surface is up. */
   focus?: boolean
@@ -222,6 +226,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openThread = (threadId: string): void => {
+    if (isLocalSessionID(threadId)) {
+      openChatDirectory()
+      openLocalSession(threadId)
+      return
+    }
     // Historical Search-card sessions open as ordinary conversations now —
     // the Cards surface hosts notifications, not threads (Aug 28 redesign).
     closeFriendSearch()
@@ -345,9 +354,6 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "ai":
         openAI()
         break
-      case "connections":
-        openConnections()
-        break
     }
   }
 
@@ -415,7 +421,10 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const guarded =
     <Args extends unknown[]>(action: (...args: Args) => void) =>
     (...args: Args): void =>
-      runAfterSurfaceLeave(() => action(...args))
+      runAfterSurfaceLeave(() => {
+        clearLocalSelection()
+        action(...args)
+      })
 
   return {
     surface: mainSurface,

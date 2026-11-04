@@ -1,0 +1,478 @@
+{
+  "capturedAt": "2026-10-28T20:38:40.866356+00:00",
+  "checkoutsInspected": 59,
+  "checkouts": [
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/.codex/worktrees/face-value-credit-topups/ditto-app",
+      "head": "66255afbb5986de52ec7140cec87908a7da5342d",
+      "branch": "codex/face-value-credit-topups",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/.codex/worktrees/tom-atlas-refresh/ditto-app",
+      "head": "fdb9c7f3a4a2edc0504d3fc3e5097e5109da8c91",
+      "branch": "codex/atlas-empty-refresh",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/ditto-app",
+      "head": "aeedf9bfc91b187e87561b146ea6464dbf762b58",
+      "branch": "feat/auto-decision-details",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/agent-message-provenance-20261028-141653-a23478/ditto-app",
+      "head": "4dd12c868980615335c9605790116c7d6b44c27b",
+      "branch": "codex/agent-message-provenance",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/chat-app-dedupe-20261026-201400-8bbbf0/ditto-app",
+      "head": "e08779c3e007cf58a8c5c4fd21e71007f619530d",
+      "branch": "codex/chat-app-dedupe",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/chat-connector-panel-20261026-201730-1da8ca/ditto-app",
+      "head": "9e5b73e2b9152b05503283d21b5fcc9befc5fd40",
+      "branch": "codex/chat-connector-panel",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/chat-discovery-cache-state-20261026-160648-63f06e/ditto-app",
+      "head": "49444a2e2305a8aa970bc655567e3c0e4be66ba7",
+      "branch": "codex/chat-discovery-cache",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/chat-reconnect-rollout-20261027-134817-fe515d/ditto-app",
+      "head": "4169279c8b44c8d58731152d50e4de960d5468d2",
+      "branch": "codex/chat-reconnect-rollout",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/code-timeout-recovery-20261002-113150-971b57/ditto-app",
+      "head": "33e21d4b70be4e467a0126738697b0b132af9aab",
+      "branch": "codex/code-timeout-recovery",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/connection-directory-mockups-20261021-011049-164e16/ditto-app",
+      "head": "82dfd1e3ad2a636149a15090a19195082967baad",
+      "branch": "mockup/connection-directory",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/connector-panel-tolerance-20261027-000414-d2bef8/ditto-app",
+      "head": "16dd72a026656812076f9e13b73d97efc6444601",
+      "branch": "codex/connector-panel-tolerance",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/connector-prerequisites-20261020-112827-3a2e6c/ditto-app",
+      "head": "350243e2a2e35db0523b4a190a75ed75d9b21325",
+      "branch": "codex/connector-prerequisites",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/connector-recommendations-20261022-000444-9f4f65/ditto-app",
+      "head": "a7e06ad48576bfe620c3a2b587be487ace3a2683",
+      "branch": "codex/connector-recommendations",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/connector-recommendations-reliability-20261022-101720-4f2fe2/ditto-app",
+      "head": "799893d7f2f80976db1eeb0d2f421c33fc4a04d2",
+      "branch": "codex/connector-recommendations",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/connectors-popularity-20261022-000106-543c1a/ditto-app",
+      "head": "c7ba0eb32ad62f590503201f504bf7a49385331c",
+      "branch": "codex/implement-connectors",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/depot-ci-cost-510-20261007-132926-2f4350/ditto-app",
+      "head": "39175badf41ea4808b7512c966e93deae7d8854a",
+      "branch": "ci/ios-keyboard-split-517",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/depot-pause-migration-20261015-213226-a49ac6/ditto-app",
+      "head": "451e010eb015080826aee509ce4a8731078ec38e",
+      "branch": "codex/depot-pause-843-418b5688a9",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-desktop",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/desktop-31-high-review-20261017-171107-933d1f/ditto-desktop",
+      "head": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+      "branch": "",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-desktop",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/desktop29-context-20261017-172642-091fc4/ditto-desktop",
+      "head": "d734e95d6bb84dfb928d1efaaec0c87b2c9d7bab",
+      "branch": "feat/omnisynth-toolkit",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/ditto-1154-github-auth-20261025-170252-1ba354/ditto-app",
+      "head": "13b37fff67e9aa1a17549807517048b096d8e08a",
+      "branch": "codex/ditto-1154-github-auth",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/ditto-1154-marketplace-completion-20261020-053539-254b70/ditto-app",
+      "head": "4fdf276159ef6cad5de08285945d3169b45022e0",
+      "branch": "codex/ditto-1154-marketplace-completion",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/ditto-1606-desktop-migration-20261028-161531-0f0bda/ditto-app",
+      "head": "c76fd1b8654614a247633acc8e383f8be61c837d",
+      "branch": "codex/ditto-1606-desktop-migration",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-desktop",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/ditto-1606-desktop-migration-20261028-161531-0f0bda/ditto-desktop",
+      "head": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+      "branch": "codex/ditto-1606-desktop-migration",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/ditto-325-cookie-recovery-20261018-145432-4ceb36/ditto-app",
+      "head": "800f18c81fb3b9e638650f3e074ce01156fcc536",
+      "branch": "codex/ditto-325-cookie-recovery",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/ditto-325-hosted-cookie-recovery-20261018-182313-4f528c/ditto-app",
+      "head": "72c9c2704fe78098830f3f0f98a679927fe09d24",
+      "branch": "codex/ditto-325-hosted-cookie-recovery",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/ditto-417-preview-tailnet-old-heads-20261006-185137-b6d9be/ditto-app",
+      "head": "93938b05984f6c04ea664b8496d9be32a2ff3861",
+      "branch": "fix/preview-tailnet-old-heads-417",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/finish-browser-implementation-using-dura-20260906-155757-04032e/ditto-app",
+      "head": "ecfb7b379bf1948fb43e2328312e4d12a4866d78",
+      "branch": "codex/browser-observation-v2",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/groupme-app-release-atomic-20261027-20261027-113747-43951f/ditto-app",
+      "head": "79d9a141cc7feb6852b0c3194af4b2b73ec853df",
+      "branch": "codex/groupme-app-release-atomic",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/groupme-full-parity-final-20261026-182204-4c95b9/ditto-app",
+      "head": "5248d3bca4cb862fcd04699c681f77b1ea2c4887",
+      "branch": "codex/groupme-video-preview",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/groupme-jit-20261021-012014-edf11c/ditto-app",
+      "head": "1c02b5d2689b33821ad90b1e019b66f0f794189c",
+      "branch": "codex/groupme-qa-followups",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/groupme-mobile-popovers-20261027-161820-373e41/ditto-app",
+      "head": "788963dfe0c42fe2b43f097c07a08e2ac4b02ac7",
+      "branch": "codex/groupme-mobile-popovers",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/groupme-private-pagination-20261023-212614-73b6c5/ditto-app",
+      "head": "1d98440d15801a2fcf1b07a771c62acd291cce41",
+      "branch": "codex/groupme-private-pagination",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/groupme-product-ui-20261027-141053-640dc1/ditto-app",
+      "head": "9fc57162f5fe793d7e7102224c0ada9af1a13d4a",
+      "branch": "codex/groupme-product-ui",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/groupme-reaction-keyboard-20261028-160303-9cc506/ditto-app",
+      "head": "fde1c3308ec3d425f0becab7b3698c47095e4cef",
+      "branch": "codex/groupme-reaction-keyboard",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/groupme-typing-capability-20261027-20261027-124423-8fccca/ditto-app",
+      "head": "d75d6757d6d6e38d04c544ed4956f87f63df82be",
+      "branch": "codex/groupme-typing-capability",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/groupme-upload-keyboard-20261026-194120-980f72/ditto-app",
+      "head": "84756787e950e24eff9b28438f2bde5d523090dd",
+      "branch": "codex/groupme-upload-keyboard",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/groupme-web-parity-20261023-140353-95b170/ditto-app",
+      "head": "e5efd683913fc495f8b9b6ef4e74d95e956ce5be",
+      "branch": "codex/groupme-parity-ui",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/implement-connectors-20261021-164539-bce87b/ditto-app",
+      "head": "d55bb47850b4934c721b4e44923ffd17386e41f8",
+      "branch": "codex/implement-connectors",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/merge-chat-scroll-3264-20261017-232721-ee6e38/ditto-app",
+      "head": "b6809278e83c88e2b597589045e247f05a0ac231",
+      "branch": "fix/chat-blank-space-above-composer",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/pay-with-tao-real-20261028-032825-14c918/ditto-app",
+      "head": "a22d95960d2ff051e536e333bb30d3224b390ac8",
+      "branch": "codex/pay-with-tao-live-ready",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/pay-with-tao-resume-20261027-162749-195e82/ditto-app",
+      "head": "3e884f864409c5bd01dcd9dd665ce0dc814aaa03",
+      "branch": "codex/pay-with-tao-resume",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/pr3408-review-20261027-134828-6ad25b/ditto-app",
+      "head": "de63a96056ff85148bb095b9a3e2b9d04d4d10c8",
+      "branch": "codex/implement-connectors",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/profile-settings-cleanup-20261021-115055-d870d0/ditto-app",
+      "head": "4007cb49f1d98661e2fac2696bdffad678afc5cf",
+      "branch": "codex/profile-settings-cleanup",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/release-content-conflict-recovery-20261027-185955-f7cd01/ditto-app",
+      "head": "a34c8f3d5d3674133c8d5ffefdfeba4332b5215e",
+      "branch": "codex/release-content-recovery-events",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/remote-control-sessions-20261027-184830-45a986/ditto-app",
+      "head": "a309bbc2fb1ba88b78cf13fcd213a043870a2171",
+      "branch": "codex/remote-control-sessions",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/remote-plugin-reliability-20261028-144045-517b91/ditto-app",
+      "head": "8b97598ca7573036ca58439e7dfeaa211a938986",
+      "branch": "codex/remote-plugin-reliability",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/review-3171-20261017-175604-fa7ab8/ditto-app",
+      "head": "5a04c441336b01dd562eebb2e4d1b46d6a789aa4",
+      "branch": "omar/resume-expired-once",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/review-3198-recall-20261017-182105-fa9db9/ditto-app",
+      "head": "fc08e2aac52886e07f8fd18931c20a201c0b8a87",
+      "branch": "codex/v2-ui-catalog",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/review-3264-20261017-170848-fad5c4/ditto-app",
+      "head": "35f83155770a0c92a8bb5c1258e39b1881951b77",
+      "branch": "fix/chat-blank-space-above-composer",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/review-3305-20261017-170914-3ad814/ditto-app",
+      "head": "76da686eb7a59e5d26e9729a4a89888344cc3dcc",
+      "branch": "codex/ditto-810-current-main",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/review-3305-20261017-183416-da4940/ditto-app",
+      "head": "76da686eb7a59e5d26e9729a4a89888344cc3dcc",
+      "branch": "codex/ditto-810-current-main",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/review-app-3288-20261017-171427-8fc9ad/ditto-app",
+      "head": "1d4d064eb0e56667fdfc466be48c6f169d3f0e4b",
+      "branch": "claude/app-templates",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-desktop",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/review-desktop-32-20261017-170456-acfaa4/ditto-desktop",
+      "head": "6f9ae8226beecc262bbc2a46e3324b3ae6a84998",
+      "branch": "feat/desktop-computer-use",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-desktop",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/review-desktop-32-20261017-173935-85139c/ditto-desktop",
+      "head": "6f9ae8226beecc262bbc2a46e3324b3ae6a84998",
+      "branch": "feat/desktop-computer-use",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/sign-in-with-ditto-20260930-205625-4d2526/ditto-app",
+      "head": "bf87ba37b403118e37d7ad594dd04e47732382cf",
+      "branch": "task/siwid-minimal-consent",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/solid-release-automation-20261027-135209-0e065c/ditto-app",
+      "head": "ac52b3aaee9708a071a216996edb50ceb8880562",
+      "branch": "codex/release-content-main-reconciliation",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/teamsnap-one-access-20261020-112643-8df54d/ditto-app",
+      "head": "0c9234cca6426f665b176915ae5225e4bcdd4635",
+      "branch": "codex/teamsnap-one-access",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-desktop",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/teleport-merged-turn-retest-20260907-204933-1a8969/ditto-desktop",
+      "head": "d5d5eecbe210c69cf46b41fcd9d152c9e046ab90",
+      "branch": "",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    },
+    {
+      "repository": "ditto-app",
+      "checkout": "/Users/peyton/code/ditto/heyditto-stack/workspaces/waitlist-resume-20260924/ditto-app",
+      "head": "d39882c187e6bb836d51cf7bbb1f8f7359c4500f",
+      "branch": "codex/remove-v2-waitlist",
+      "changes": [],
+      "scope": "Read-only metadata; ownership and unpublished patch disposition not inferred"
+    }
+  ]
+}

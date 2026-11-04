@@ -1,3 +1,6 @@
+import { isLocalSessionID, localConnection } from "@/desktop/local-chat-state"
+import { messageRenderKey } from "@/lib/messageRenderKeys"
+import { useLocalConnectorMessages } from "@/desktop/local-chat-transport"
 /**
  * Native connector conversation view.
  *
@@ -28,7 +31,6 @@ import {
   Switch,
   untrack,
 } from "solid-js"
-import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { createStore, reconcile, snapshot } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { Dynamic, Portal } from "@solidjs/web"
@@ -48,10 +50,12 @@ import {
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
+import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   AudioLines,
   Check,
+  ChevronDown,
   Copy,
   EllipsisVertical,
   ExternalLink,
@@ -144,8 +148,12 @@ import {
   speakerAccent,
   speakerInitials,
 } from "@/lib/connectorTranscript"
-import { notifyError } from "@/lib/errors"
-import { isConnectorSendRejected } from "@/types/errors"
+import {
+  isExpectedConnectorConflict,
+  notifyError,
+  toUserFacingError,
+} from "@/lib/errors"
+import { getErrorCode, isConnectorSendRejected } from "@/types/errors"
 import {
   GROUPME_MESSAGE_CHARACTERS,
   groupMeMessageParts,
@@ -385,7 +393,6 @@ interface ConnectorChatSurfaceProps {
   /** Selects the regular Ditto composer without replacing the connector feed. */
   onOpenDittoChat?: () => void
   privateMode?: boolean
-  onScrollControlChange?: (control: ScrollToBottomControl | null) => void
   externalDestinationToggle?: boolean
   privatePendingMessageId?: string | null
   hasOlderPrivateMessages?: boolean
@@ -2509,7 +2516,25 @@ const PlatformMessageRow: Component<{
   )
 }
 
-const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
+const isLocalSurface = (sessionID: string) =>
+  !!window.dittoDesktop?.channels && isLocalSessionID(sessionID)
+
+// A local chat on this Mac and a cloud connector chat use different message
+// transports, and the body picks its transport during setup. Remount it when a
+// reused surface moves between the two kinds of session.
+const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => (
+  <Show
+    when={isLocalSurface(props.session.id)}
+    fallback={<ConnectorChatSurfaceBody {...props} />}
+  >
+    <ConnectorChatSurfaceBody {...props} />
+  </Show>
+)
+
+const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
+  props
+) => {
+  const local = () => isLocalSurface(props.session.id)
   const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
   /** Where THIS account's place in THIS thread is remembered. */
@@ -2669,6 +2694,47 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
   const [retryIntent, setRetryIntent] =
     createSignal<DraftMeta["connectorRetry"]>()
   const [preparingSend, setPreparingSend] = createSignal(false)
+  const [failedSendActionId, setFailedSendActionId] = createSignal<string>()
+  // Why the send behind the recovery banner failed, keyed by its actionId so a
+  // later send's banner never shows an earlier failure (DITTO-1228).
+  const [failedSendReason, setFailedSendReason] = createSignal<{
+    actionId: string
+    expected?: string
+    ref?: string
+  }>()
+  // Use the same persisted payload identity as submit. A retry banner must
+  // never submit an edit or a draft changed since the failed operation.
+  const recoveryActionId = (
+    failedActionId = failedSendActionId()
+  ): string | undefined => {
+    if (editing() || !failedActionId) return undefined
+    const intent = sendIntent() ?? retryIntent()
+    const attached = files()
+    fileIdentityRevision()
+    if (
+      pendingReattach().length ||
+      attached.some((file) => !completedFileDigests.has(file))
+    )
+      return undefined
+    const text = draft().trim()
+    const payload = JSON.stringify([
+      text,
+      replyTo()?.messageId ?? "",
+      activeConnectorMentions(text, mentions()),
+      attached.map((file) => [
+        file.name,
+        file.type,
+        file.size,
+        completedFileDigests.get(file),
+      ]),
+    ])
+    return intent &&
+      intent.actionId === failedActionId &&
+      intent.payload === payload
+      ? intent.actionId
+      : undefined
+  }
+
   const [discordPermissionError, setDiscordPermissionError] =
     createSignal(false)
   /**
@@ -2711,6 +2777,8 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
   // server-side (`kgID: null`). Nothing here is a second draft system.
   const composerDraft = useComposerDraft({
     agentID: () => props.session.id,
+    // A local provider chat has no cloud thread to own its unsent draft.
+    localOnly: local(),
     // A connector session belongs to its connection's graph, not to whatever
     // graph the app has active, so let the server derive it from the thread.
     kgID: () => null,
@@ -2747,9 +2815,22 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
   // Completion owns the captured draft, even if this surface now shows another
   // thread. User edits invalidate its durable action ID rather than relying on
   // text equality or a revision belonging to whichever chat is visible now.
+  type SentThreadDraft = {
+    sessionID: string
+    actionId: string
+    text: string
+    files: readonly File[]
+    replyToMessageId: string
+    mentions: readonly ConnectorMention[]
+  }
   const sentDrafts = new Map<
     string,
-    { scope: DraftScope; actionId: string; principal: ReturnType<typeof user> }
+    {
+      scope: DraftScope
+      actionId: string
+      principal: ReturnType<typeof user>
+      sent: SentThreadDraft
+    }
   >()
   /** A restored reply target whose message has not been fetched yet. */
   let pendingReplyToMessageId = ""
@@ -2865,6 +2946,7 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
     setMentions([])
     setSendIntent(undefined)
     setRetryIntent(undefined)
+    setFailedSendActionId(undefined)
     setDiscordPermissionError(false)
     setRestoredAttachments([])
     if (fieldRef) fieldRef.style.height = ""
@@ -2916,23 +2998,43 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
       }
       return
     }
-    if (
+    let retained = false
+    const currentOwner =
       (!captured ||
         captured.scope.accountVersion === accountScopedStateVersion()) &&
-      forSessionID === props.session.id &&
-      draft().trim() === text.trim() &&
-      sendIntent()
-    ) {
+      forSessionID === props.session.id
+    // Even an edited draft can have a late receipt for the captured send.
+    // Observe it so delivered files come out of the tray; the payload check
+    // still limits the recovery banner to the unchanged intent.
+    if (currentOwner) {
+      setFailedSendActionId(actionId)
+      const failure = toUserFacingError(error, t)
+      setFailedSendReason({
+        actionId,
+        expected: isExpectedConnectorConflict(failure.code)
+          ? `${failure.title}. ${failure.message}`
+          : undefined,
+        ref: failure.referenceId,
+      })
+    }
+    if (currentOwner && draft().trim() === text.trim() && sendIntent()) {
       setSendIntent({ ...sendIntent()!, actionId })
       flush()
       persistDraft(draft())
+      retained = true
+      flush()
     }
     if (
       forSessionID !== props.session.id ||
       platform() !== "discord" ||
       !isDiscordWebhookPermissionError(error)
     ) {
-      return
+      // Solid 2 may defer the signal write until the current batch settles.
+      // Use the captured failure for this decision and the same payload check
+      // the banner uses after that write commits.
+      return retained && recoveryActionId(actionId) === actionId
+        ? false
+        : undefined
     }
     setDiscordPermissionError(true)
     return {
@@ -2941,79 +3043,166 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
     }
   }
 
-  const thread = useConnectorMessages(() => props.session.id, {
-    onSendError: restoreThreadDraftAfterSendError,
-    onSendSuccess: (sent) => {
-      const captured = sentDrafts.get(sent.sessionID)
-      if (!captured || sent.actionId !== captured.actionId) return
-      const ownsIntent = sendIntent()?.actionId === captured.actionId
-      composerDraft.discardSent(captured.scope, captured.actionId)
-      sentDrafts.delete(sent.sessionID)
-      if (sent.sessionID !== props.session.id) return
-      if (
-        captured &&
-        (captured.scope.uid !== user()?.uid ||
-          captured.scope.accountVersion !== accountScopedStateVersion())
-      )
-        return
-      if (props.privateMode) {
-        // The private composer shares the draft endpoint and may now hold a
-        // newer question. Clear only this hidden provider composer's signals.
-        untrack(() => resetComposerForSession(false))
-        return
+  const onThreadSendSuccess = (sent: SentThreadDraft) => {
+    const captured = sentDrafts.get(sent.sessionID)
+    if (!captured || sent.actionId !== captured.actionId) return
+    const ownsIntent = sendIntent()?.actionId === captured.actionId
+    if (failedSendActionId() === captured.actionId)
+      setFailedSendActionId(undefined)
+    composerDraft.discardSent(captured.scope, captured.actionId)
+    sentDrafts.delete(sent.sessionID)
+    if (sent.sessionID !== props.session.id) return
+    if (
+      captured &&
+      (captured.scope.uid !== user()?.uid ||
+        captured.scope.accountVersion !== accountScopedStateVersion())
+    )
+      return
+    if (props.privateMode) {
+      // The private composer shares the draft endpoint and may now hold a
+      // newer question. Clear only this hidden provider composer's signals.
+      untrack(() => resetComposerForSession(false))
+      return
+    }
+    // The provider has now acknowledged this operation. Newer text still
+    // belongs to the user, but a future send must not retry this receipt.
+    if (sendIntent()?.actionId === captured.actionId) setSendIntent(undefined)
+    if (retryIntent()?.actionId === captured.actionId) setRetryIntent(undefined)
+    // The files this send CONSUMED always come out of the tray, whoever owns
+    // the composer now: they were delivered, and leaving them would have the
+    // user send them twice. Identity-based, so a newly staged file stays.
+    setFiles((current) => current.filter((file) => !sent.files.includes(file)))
+    // The send consumed the files, so the "re-attach" note loses its
+    // subject: leaving it up kept a confirmed send looking like a failed
+    // one (the 2026-09-15 live report — banner still visible after the
+    // message had delivered).
+    setRestoredAttachments([])
+    // Everything else is the composer's CURRENT intent, and is cleared only
+    // if the composer has not moved on since this send was launched.
+    // Ownership, not value equality: "send ok, then retype ok while it is in
+    // flight" produces matching strings, so string equality would clear the
+    // second one. A snapshot of the contents cannot tell them apart either.
+    //
+    // The sent reply target and mentions are cleared BEFORE the draft below
+    // is persisted. Solid 2 applies the draft hydration of that save on the
+    // next flush, after this handler; saved with the reply still attached,
+    // that hydration found no reply on screen and restored the chip of the
+    // message that had just been sent.
+    if (ownsIntent) {
+      if (replyTo()?.messageId === sent.replyToMessageId) {
+        setReplyTo(null)
+        pendingReplyToMessageId = ""
       }
-      // The provider has now acknowledged this operation. Newer text still
-      // belongs to the user, but a future send must not retry this receipt.
-      if (sendIntent()?.actionId === captured.actionId) setSendIntent(undefined)
-      if (retryIntent()?.actionId === captured.actionId)
-        setRetryIntent(undefined)
-      // The files this send CONSUMED always come out of the tray, whoever owns
-      // the composer now: they were delivered, and leaving them would have the
-      // user send them twice. Identity-based, so a newly staged file stays.
-      setFiles((current) =>
-        current.filter((file) => !sent.files.includes(file))
-      )
-      // The send consumed the files, so the "re-attach" note loses its
-      // subject: leaving it up kept a confirmed send looking like a failed
-      // one (the 2026-09-15 live report — banner still visible after the
-      // message had delivered).
-      setRestoredAttachments([])
-      // Everything else is the composer's CURRENT intent, and is cleared only
-      // if the composer has not moved on since this send was launched.
-      // Ownership, not value equality: "send ok, then retype ok while it is in
-      // flight" produces matching strings, so string equality would clear the
-      // second one. A snapshot of the contents cannot tell them apart either.
-      //
-      // The sent reply target and mentions are cleared BEFORE the draft below
-      // is persisted. Solid 2 applies the draft hydration of that save on the
-      // next flush, after this handler; saved with the reply still attached,
-      // that hydration found no reply on screen and restored the chip of the
-      // message that had just been sent.
-      if (ownsIntent) {
-        if (replyTo()?.messageId === sent.replyToMessageId) {
-          setReplyTo(null)
-          pendingReplyToMessageId = ""
-        }
-        setMentions((current) =>
-          current.filter(
-            (mention) =>
-              !sent.mentions.some(
-                (item) =>
-                  item.userId === mention.userId && item.label === mention.label
-              )
-          )
+      setMentions((current) =>
+        current.filter(
+          (mention) =>
+            !sent.mentions.some(
+              (item) =>
+                item.userId === mention.userId && item.label === mention.label
+            )
         )
+      )
+    }
+    flush()
+    persistDraft(draft())
+    if (!ownsIntent) return
+    if (draft().trim() === sent.text) {
+      setDraft("")
+      if (fieldRef) fieldRef.style.height = ""
+    }
+    if (fieldRef && !draft() && !editing()) fieldRef.style.height = ""
+  }
+  const thread = (local() ? useLocalConnectorMessages : useConnectorMessages)(
+    () => props.session.id,
+    {
+      onSendError: restoreThreadDraftAfterSendError,
+      onSendSuccess: onThreadSendSuccess,
+    }
+  )
+  // A receipt may arrive over realtime/refetch after the HTTP deadline. It
+  // still confirms the captured operation; do not leave a delivered draft
+  // inviting another retry, or consume edits made since that operation.
+  createEffect(
+    () => ({
+      actionId: failedSendActionId(),
+      sessionID: props.session.id,
+      messages: thread.messages(),
+      scope: composerDraft.scope(),
+      scopeKey: composerDraft.scopeKey(),
+      principal: user(),
+      intent: sendIntent() ?? retryIntent(),
+    }),
+    ({ actionId, sessionID, messages, scope, scopeKey, principal, intent }) => {
+      if (!actionId) return
+      if (
+        !messages.some(
+          (message) => message.messageId && message.clientActionId === actionId
+        )
+      )
+        return
+      const captured = sentDrafts.get(sessionID)
+      if (captured) {
+        if (captured.actionId !== actionId) return
+        queueMicrotask(() => {
+          if (!disposed && sentDrafts.get(sessionID) === captured)
+            onThreadSendSuccess(captured.sent)
+        })
+        return
       }
-      flush()
-      persistDraft(draft())
-      if (!ownsIntent) return
-      if (draft().trim() === sent.text) {
-        setDraft("")
-        if (fieldRef) fieldRef.style.height = ""
-      }
-      if (fieldRef && !draft() && !editing()) fieldRef.style.height = ""
-    },
-  })
+      // A remount has the persisted identity but no original File objects or
+      // in-memory capture. Retire that receipt through the draft store; clear
+      // visible input only when the restored send still owns it.
+      if (!scope || intent?.actionId !== actionId) return
+      queueMicrotask(() => {
+        if (
+          disposed ||
+          composerDraft.scopeKey() !== scopeKey ||
+          user() !== principal ||
+          (sendIntent() ?? retryIntent())?.actionId !== actionId
+        )
+          return
+        const ownsIntent = sendIntent()?.actionId === actionId
+        if (ownsIntent) resetComposerForSession(false)
+        else {
+          if (retryIntent()?.actionId === actionId) setRetryIntent(undefined)
+          if (failedSendActionId() === actionId)
+            setFailedSendActionId(undefined)
+          // A newer unsent file may also have lost its bytes on remount.
+          // Retire only refs proven to belong to the confirmed payload.
+          let sentAttachments: unknown
+          try {
+            sentAttachments = JSON.parse(intent.payload)?.[3]
+          } catch {
+            /* Opaque legacy identity cannot prove which refs were consumed. */
+          }
+          if (Array.isArray(sentAttachments)) {
+            const sent = sentAttachments
+            setRestoredAttachments((refs) =>
+              refs.filter(
+                (ref) =>
+                  !ref.sha256 ||
+                  !sent.some(
+                    (file) =>
+                      Array.isArray(file) &&
+                      file.length === 4 &&
+                      file[0] === ref.name &&
+                      file[1] === ref.type &&
+                      file[2] === ref.size &&
+                      file[3] === ref.sha256
+                  )
+              )
+            )
+          }
+        }
+        flush()
+        persistDraft(draft())
+        // Mirror the current composer before recording the receipt. Otherwise
+        // discardSent's cache update can hydrate consumed attachment refs back
+        // into the missing-file note before this save reads its metadata.
+        composerDraft.discardSent(scope, actionId)
+      })
+    }
+  )
   createEffect(
     () => thread.messages().map((message) => ({ ...message })),
     (messages) => {
@@ -3115,12 +3304,20 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
         resolved.meta,
       ])
       if (identity === lastAppliedDraft) return
+      const firstHydration = lastAppliedDraft === null
       lastAppliedDraft = identity
       untrack(() => {
         if (!switching && draft() !== "" && draft() !== resolved.prompt) return
         const meta = resolved.meta
         setSendIntent(meta?.connectorSend)
         setRetryIntent(meta?.connectorRetry ?? meta?.connectorSend)
+        // After navigation/remount, a persisted send is still unconfirmed.
+        // Restore recovery from this scope's intent; never carry another
+        // thread/account's transient failure ID through the reset.
+        if (firstHydration || switching)
+          setFailedSendActionId(
+            (meta?.connectorSend ?? meta?.connectorRetry)?.actionId
+          )
         // A reply-only draft restores nothing into the textarea, so the
         // text-equality shortcut must not skip its metadata.
         if (
@@ -3187,11 +3384,16 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
     }
   )
 
-  const connections = useConnectorConnections()
-  const groupMeLoadFailed = useConnectorAutoSync(() => props.session)
+  const connections = useConnectorConnections(() => !local())
+  const groupMeLoadFailed = useConnectorAutoSync(() =>
+    local() ? null : props.session
+  )
   const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
     "idle" | "loading" | "available" | "unavailable" | "error"
   >("idle")
+  const [whatsAppBackfillFailure, setWhatsAppBackfillFailure] = createSignal<
+    { syncing: boolean; message: string; ref?: string } | undefined
+  >()
   let attemptedWhatsAppThread = ""
   const requestWhatsAppHistory = async () => {
     const sessionID = props.session.id
@@ -3201,6 +3403,14 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
     const result = await backfillWhatsAppThread(sessionID, threadID)
     if (props.session.id !== sessionID) return
     if (result.err) {
+      // A sync already running is an expected refusal with its own copy; any
+      // other failure keeps the generic one. Both show the reference.
+      const failure = toUserFacingError(result.err, t)
+      setWhatsAppBackfillFailure({
+        syncing: getErrorCode(result.err) === "connection_sync_running",
+        message: failure.message,
+        ref: failure.referenceId,
+      })
       setWhatsAppBackfill("error")
       return
     }
@@ -3218,6 +3428,7 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
       if (key !== whatsAppHistoryThread) {
         whatsAppHistoryThread = key
         setWhatsAppBackfill("idle")
+        setWhatsAppBackfillFailure(undefined)
       }
     }
   )
@@ -3247,6 +3458,7 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
   // surface out for its skeleton and back — blurring the composer and zeroing
   // the scroller — inside one task.
   const connection = createMemo(() => {
+    if (local()) return localConnection(props.session)
     void user()?.uid // the connections key
     return connections.isPending
       ? null
@@ -3257,8 +3469,8 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
   })
   const composer = createMemo(() =>
     connectorComposerState({
-      connectorsEnabled: connectorsEnabled(),
-      sendEnabled: sendFlagEnabled(),
+      connectorsEnabled: local() || connectorsEnabled(),
+      sendEnabled: local() || sendFlagEnabled(),
       provider: props.session.metadata?.provider?.toLowerCase(),
       threadKind:
         props.session.metadata?.connectorThreadKind?.trim() ||
@@ -3303,7 +3515,13 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
       // Reconciliation mutates its owned graph; never adopt query-cache objects.
       const privateItems = (props.privateMessages ?? []).map((memory) => ({
         kind: "private" as const,
-        id: JSON.stringify([props.session.id, "private", memory.id]),
+        // The id the turn was first drawn with, so a private turn keeps its
+        // row while it moves from `remote-<turn>` to its saved pair id.
+        id: JSON.stringify([
+          props.session.id,
+          "private",
+          messageRenderKey(memory.id),
+        ]),
         // Persisted query history can contain JSON timestamps before schema
         // coercion. Normalize at the timeline boundary, as ChatFeed does.
         sentAt:
@@ -3382,6 +3600,7 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
     )
   }
 
+  const jumpLatestPress = createJumpLatestPress()
   const jumpToLatest = (): void => {
     declareIntentionalScroll()
     setPinned(true)
@@ -3389,23 +3608,6 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
     scrollToBottom()
     refreshScrollControl()
   }
-
-  createEffect(
-    () => ({
-      onChange: props.onScrollControlChange,
-      visible: !!props.privateMode && showJumpToLatest(),
-      isStreaming: !!props.privatePendingMessageId,
-      label: t(msg("Jump to latest")),
-      description: t(msg("Jump to the newest message")),
-    }),
-    ({ onChange, ...control }) => {
-      onChange?.({
-        ...control,
-        activate: jumpToLatest,
-      })
-    }
-  )
-  onCleanup(() => props.onScrollControlChange?.(null))
 
   /**
    * When the reader last did something that could scroll this container.
@@ -3677,6 +3879,7 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
    */
   const pingTyping = (): void => {
     if (
+      local() ||
       !composer().enabled ||
       connection()?.capabilities?.canSendTyping !== true
     )
@@ -3955,14 +4158,19 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
 
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
+    if (local()) {
+      toast.error("Local chats currently send text only")
+      return
+    }
     if (editing()) {
       if (incoming.length)
         toast.error(t(msg("Finish editing before attaching files.")))
       return
     }
-    // Re-attaching lost bytes after reload is still the original intent; the
-    // complete content fingerprint below decides whether the files match.
-    bumpComposerRevision(pendingReattach().length === 0)
+    // Newly staged File objects belong to the user, even during re-attachment.
+    // Keep the retry identity separately: submit's full content fingerprint
+    // still reuses it when these bytes match the unconfirmed operation.
+    bumpComposerRevision()
     if (incoming.length === 0) return
     if (!composer().enabled) {
       toast.error(composer().hint)
@@ -4044,6 +4252,7 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
 
   /** Why attaching is unavailable right now, or "" when it is fine. */
   const attachDisabledReason = (): string => {
+    if (local()) return "Local chats currently send text only"
     if (editing()) return t(msg("Editing your message"))
     if (!composer().enabled) return composer().hint
     return thread.isSending() ? t(msg("Sending…")) : ""
@@ -4267,7 +4476,7 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
   // ------------------------------------------------------------- @mentions
 
   const participants = useConnectorParticipants(
-    () => props.session.id,
+    () => (local() ? null : props.session.id),
     mentionsRequested
   )
 
@@ -4476,7 +4685,19 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
       )
       return
     }
-    sentDrafts.set(scope.agentID, { scope, actionId, principal: user() })
+    sentDrafts.set(scope.agentID, {
+      scope,
+      actionId,
+      principal: user(),
+      sent: {
+        sessionID: scope.agentID,
+        actionId,
+        text,
+        files: [...attached],
+        replyToMessageId: parent?.messageId ?? "",
+        mentions: [...sentMentions],
+      },
+    })
     thread.send(text, {
       files: attached,
       retryActionId: actionId,
@@ -4508,7 +4729,9 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
   }
 
   const DestinationToggle = () => (
-    <Show when={!props.privateMode && !props.externalDestinationToggle}>
+    <Show
+      when={!local() && !props.privateMode && !props.externalDestinationToggle}
+    >
       <ConnectorDestinationToggle
         session={props.session}
         threadDisabled={!composer().enabled}
@@ -4520,7 +4743,7 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
 
   return (
     <section
-      class="connector-chat"
+      class="connector-chat relative"
       aria-label={t(msg("Connected chat conversation"))}
       data-testid="connector-chat"
       data-conversation-layout={compactConversation() ? "channel" : "bubble"}
@@ -4539,6 +4762,27 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
             thread.messages().some((message) => message.messageId === messageId)
           }
         />
+      </Show>
+      {/* Jump to latest floats over the transcript (not the composer deck),
+          so the composer's height never depends on scroll position. */}
+      <Show when={props.privateMode && showJumpToLatest()}>
+        <button
+          type="button"
+          class="chat-jump-latest connector-jump-latest"
+          data-testid="chat-jump-to-latest"
+          // Leaves the soft keyboard as it was: open stays open, hidden
+          // stays hidden (see jumpLatestPress). Blurring on press would also
+          // collapse the focused dock under the pointer before the click.
+          onPointerDown={jumpLatestPress.onPointerDown}
+          onMouseDown={jumpLatestPress.onMouseDown}
+          onClick={() => {
+            jumpToLatest()
+            jumpLatestPress.release()
+          }}
+        >
+          <ChevronDown size={16} aria-hidden="true" />
+          <span>{t(msg("Jump to latest"))}</span>
+        </button>
       </Show>
       <div
         ref={setScrollRef}
@@ -4580,6 +4824,33 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
         tabindex="0"
         aria-label={t(msg("Message history"))}
       >
+        <Show
+          when={
+            local() &&
+            (thread.isPending() ||
+              thread.isError() ||
+              thread.messages().length === 0)
+          }
+        >
+          <div
+            class="connector-history-status"
+            role="status"
+            aria-live="polite"
+          >
+            <p>
+              {thread.isPending()
+                ? "Loading local messages…"
+                : thread.isError()
+                  ? "Couldn’t load messages from this chat on this Mac. Check your connection and access to this conversation."
+                  : "No messages are available in this local conversation."}
+            </p>
+            <Show when={!thread.isPending()}>
+              <button type="button" onClick={() => void thread.refresh()}>
+                Retry local messages
+              </button>
+            </Show>
+          </div>
+        </Show>
         <Show
           when={
             thread.hasMore() ||
@@ -4630,8 +4901,25 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
               fallback={
                 <p>
                   {whatsAppBackfill() === "error"
-                    ? "Couldn’t ask your WhatsApp phone for this chat’s history. Keep it online and try again."
+                    ? whatsAppBackfillFailure()?.syncing
+                      ? whatsAppBackfillFailure()?.message
+                      : "Couldn’t ask your WhatsApp phone for this chat’s history. Keep it online and try again."
                     : "This chat is listed by WhatsApp, but no messages have arrived. WhatsApp may not provide messages from before this connection. You can try again while your phone is online."}
+                  <Show
+                    when={
+                      whatsAppBackfill() === "error" &&
+                      whatsAppBackfillFailure()?.ref
+                    }
+                  >
+                    {(ref) => (
+                      <>
+                        {" "}
+                        <span class="connector-history-ref">
+                          {t(msg("Reference: {{ref}}"), { ref: ref() })}
+                        </span>
+                      </>
+                    )}
+                  </Show>
                 </p>
               }
             >
@@ -4968,6 +5256,41 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
                 aria-label={t(msg("Dismiss"))}
               >
                 <X size={12} aria-hidden="true" />
+              </button>
+            </div>
+          </Show>
+          <Show
+            when={
+              !props.privateMode && recoveryActionId() && !thread.isSending()
+            }
+          >
+            <div
+              class="connector-draft-restored-note connector-send-recovery"
+              role="status"
+              data-testid="connector-send-recovery"
+            >
+              <span class="connector-draft-restored-text">
+                {(() => {
+                  const reason = failedSendReason()
+                  const own =
+                    reason && reason.actionId === recoveryActionId()
+                      ? reason
+                      : undefined
+                  const copy = own?.expected
+                    ? `${own.expected} ${t(msg("Your draft is still here."))}`
+                    : t(msg("Send not confirmed. Your draft is still here."))
+                  return own?.ref
+                    ? `${copy} ${t(msg("Reference: {{ref}}"), { ref: own.ref })}`
+                    : copy
+                })()}
+              </span>
+              <button
+                type="button"
+                class="min-h-11 shrink-0 rounded-full border border-border bg-card px-3 text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+                onClick={submit}
+                disabled={!composer().enabled}
+              >
+                {t(msg("Try again"))}
               </button>
             </div>
           </Show>

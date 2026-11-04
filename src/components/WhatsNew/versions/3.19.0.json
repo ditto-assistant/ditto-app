@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Instructions & style",
+      "features": [
+        {
+          "type": "new",
+          "title": "Choose how Ditto writes",
+          "description": "Set your preferred tone, response length, formatting, and emoji use in Instructions & style. You can choose different preferences for an agent, or return any setting to your account default."
+        }
+      ]
+    }
+  ]
+}

@@ -1,8 +1,15 @@
+import { peerMessageFixture } from "@/simulator/peerMessageFixture"
 import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createEffect, createRoot, createSignal, Loading } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createRoot,
+  createSignal,
+  Loading,
+} from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ConversationProvider,
@@ -10,6 +17,7 @@ import {
   resolveVisibleMessagePages,
   useConversationHistory,
 } from "./useConversationHistory"
+import { messageRenderKey } from "@/lib/messageRenderKeys"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
 import {
   autoOpenBrowser,
@@ -73,18 +81,6 @@ vi.mock("./useThreads", () => ({
   }),
 }))
 
-const chatScrollMocks = vi.hoisted(() => ({
-  capture: vi.fn(() => null as unknown),
-  restore: vi.fn(),
-}))
-
-// chat-scroll pokes the DOM for anchor capture/restore — no-op it in jsdom.
-vi.mock("@/lib/chat-scroll", () => ({
-  captureChatScrollState: chatScrollMocks.capture,
-  restoreChatScrollState: vi.fn(),
-  restoreReaderScrollAfterLayout: chatScrollMocks.restore,
-}))
-
 const memoryEventMock = vi.hoisted(() => ({
   handler: undefined as
     | ((event: CustomEvent<MemoryUpdatedEventDetail>) => void)
@@ -140,9 +136,6 @@ beforeEach(() => {
   threadMocks.touchSession.mockClear()
   fetchMock.mockReset()
   fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
-  chatScrollMocks.capture.mockReset()
-  chatScrollMocks.capture.mockReturnValue(null)
-  chatScrollMocks.restore.mockReset()
   queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -415,7 +408,11 @@ describe("native connector private history", () => {
           ? [owner, alternate]
           : [hydrated === "owner" ? owner : alternate]
       for (const queryKey of hydratedKeys) {
-        await queryClient.refetchQueries({ queryKey, exact: true, type: "all" })
+        await queryClient.refetchQueries({
+          queryKey,
+          exact: true,
+          type: "all",
+        })
         expect(
           queryClient
             .getQueryData<{
@@ -918,7 +915,10 @@ describe("native connector private history", () => {
     flush()
     await waitFor(() => expect(finishPrivate).toBeTypeOf("function"))
     expect(get().messages()).toEqual([])
-    finishPrivate({ items: [memory("private-after-decision")], nextCursor: "" })
+    finishPrivate({
+      items: [memory("private-after-decision")],
+      nextCursor: "",
+    })
     await waitFor(() =>
       expect(get().messages()[0]?.id).toBe("private-after-decision")
     )
@@ -2809,6 +2809,51 @@ describe("remote stream ingestion", () => {
     flush()
   })
 
+  it("draws a command send at send and renames that row on its acknowledgement", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "Draw me now" }]
+
+    const sendingId = get().addSendingCommandMessage(input, "main", "cmid-1")
+    expect(sendingId).toBe("sending-cmid-1")
+    await waitFor(() => {
+      expect(get().messages()[0]).toMatchObject({ id: sendingId, input })
+    })
+
+    const pendingId = get().addCommandMessage(
+      input,
+      "main",
+      "turn-cmid-1",
+      {},
+      "cmid-1"
+    )
+    flush()
+    expect(pendingId).toBe("remote-turn-cmid-1")
+    const ids = get()
+      .messages()
+      .map((message) => message.id)
+    expect(ids.filter((id) => id === pendingId)).toHaveLength(1)
+    expect(ids).not.toContain(sendingId)
+    // The renamed row keeps the key it was first drawn with.
+    expect(messageRenderKey(pendingId)).toBe(sendingId)
+    expect(get().messages()[0]).toMatchObject({ id: pendingId, input })
+  })
+
+  it("removes a sending row whose send never reached the server", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "Never acked" }]
+    get().addSendingCommandMessage(input, "main", "cmid-2")
+    await waitFor(() => {
+      expect(get().messages()[0]?.id).toBe("sending-cmid-2")
+    })
+    get().discardSendingCommandMessage("main", "", "cmid-2")
+    flush()
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === "sending-cmid-2")
+    ).toBe(false)
+  })
+
   it("keeps a confirmed command row across a provider remount", async () => {
     const getBeforeRemount = renderProvider()
     const input = [{ type: "text" as const, content: "Survive remount" }]
@@ -2880,10 +2925,47 @@ describe("remote stream ingestion", () => {
     })
   })
 
+  it("keeps another device's errored stream as its row until the failed turn takes it over", async () => {
+    const get = renderProvider()
+    const turn = { turnID: "turn-remote-error" }
+    get().startRemoteStream("main", "Their question", "", turn)
+    flush()
+    get().appendRemoteStream("main", "Partial reply", "", turn)
+    flush()
+    const rowId = "remote-turn-remote-error"
+    expect(get().messages()[0]?.id).toBe(rowId)
+
+    get().finishRemoteStream("main", "", "", turn, "The reply failed.")
+    flush()
+
+    // No frame without the row: it is still there, with what streamed and
+    // the failure copy, once the slot has gone.
+    expect(get().streamingAssistant()).toBeNull()
+    expect(
+      get()
+        .messages()
+        .filter((message) => message.id === rowId)
+    ).toEqual([
+      expect.objectContaining({
+        id: rowId,
+        output: [
+          { type: "text", content: "Partial reply" },
+          { type: "text", content: "The reply failed." },
+        ],
+      }),
+    ])
+    // Dismissing the failed turn forgets it.
+    get().discardCommandMessage("main", "", "turn-remote-error")
+    flush()
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === rowId)
+    ).toBe(false)
+  })
+
   it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
     const get = renderProvider()
-    const scrollSnapshot = { anchor: { messageId: "pair-visible" } }
-    chatScrollMocks.capture.mockReturnValue(scrollSnapshot)
 
     // start → a slot exists and renders through streamingAssistant()
     get().startRemoteStream("main", "Queued question")
@@ -2980,10 +3062,6 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()).toBeNull()
     expect(get().isSessionStreaming("main")).toBe(false)
     expect(get().isAnySessionStreaming()).toBe(false)
-    expect(chatScrollMocks.capture).toHaveBeenCalledOnce()
-    expect(chatScrollMocks.restore).toHaveBeenCalledWith(scrollSnapshot, {
-      frames: 2,
-    })
     expect(
       get()
         .messages()
@@ -3045,6 +3123,54 @@ describe("remote stream ingestion", () => {
     flush()
     rearmBrowserAutoOpen()
     flush()
+  })
+
+  it.each([
+    ["origin", { messageOrigin: "mcp" as const }],
+    ["context", { sourceContext: "preview agent" }],
+  ])("isolates remote starts with only %s metadata", async (_, identity) => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+    try {
+      get().startRemoteStream("main", "First question", "", identity)
+      flush()
+      get().appendRemoteStream("main", "First answer", "", identity)
+      flush()
+      const firstID = get().streamingAssistant()!.pendingMessageId
+
+      get().startRemoteStream("main", "Second question", "", identity)
+      flush()
+      const secondID = get().streamingAssistant()!.pendingMessageId
+      expect(secondID).not.toBe(firstID)
+      expect(get().streamingAssistant()!.output).toEqual([])
+      get().appendRemoteStream("main", "Second answer", "", identity)
+      flush()
+      expect(get().streamingAssistant()!.output).toEqual([
+        { type: "text", content: "Second answer" },
+      ])
+
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === firstID)
+      ).toMatchObject({
+        input: [{ type: "text", content: "First question" }],
+        output: [{ type: "text", content: "First answer" }],
+        ...identity,
+      })
+      // The active answer is rendered separately by streamingAssistant above.
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === secondID)
+      ).toMatchObject({
+        input: [{ type: "text", content: "Second question" }],
+        ...identity,
+      })
+    } finally {
+      clock.mockRestore()
+    }
   })
 
   it("does not re-arm on a repeated stream.start within one turn", () => {
@@ -3145,29 +3271,99 @@ describe("remote stream ingestion", () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
-  it("preserves an existing remote slot when a later stream.start has no prompt text", () => {
-    const get = renderProvider()
-
-    get().startRemoteStream("main", "Queued question")
+  it("retains peer context through remote stream updates and pending history", () => {
+    const provider = renderProvider()
+    provider().startRemoteStream("main", "Only the peer body", "", {
+      streamID: "peer-stream",
+      messageOrigin: "mcp",
+      messageContext: peerMessageFixture,
+    })
     flush()
-    const pendingId = get().streamingAssistant()!.pendingMessageId
-    get().appendRemoteStream("main", "Hello")
+    expect(provider().streamingAssistant()?.messageContext).toEqual(
+      peerMessageFixture
+    )
+    provider().startRemoteStream("main", "Only the peer body", "", {
+      streamID: "peer-stream",
+    })
     flush()
-
-    get().startRemoteStream("main", "")
-    flush()
-
-    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
-    expect(get().streamingAssistant()!.output).toEqual([
-      { type: "text", content: "Hello" },
-    ])
-    const syntheticRow = get()
-      .messages()
-      .find((m) => m.id === pendingId)
-    expect(syntheticRow!.input).toEqual([
-      { type: "text", content: "Queued question" },
-    ])
+    expect(provider().streamingAssistant()?.messageContext).toEqual(
+      peerMessageFixture
+    )
   })
+
+  it("does not reuse anonymous row IDs after a provider remount", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+    try {
+      const first = renderProvider()
+      first().startRemoteStream("main", "First", "", { messageOrigin: "mcp" })
+      flush()
+      const firstID = first().streamingAssistant()!.pendingMessageId
+      cleanup()
+      const second = renderProvider()
+      second().startRemoteStream("main", "Second", "", {
+        messageOrigin: "mcp",
+      })
+      flush()
+      expect(second().streamingAssistant()!.pendingMessageId).not.toBe(firstID)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it("opens distinct anonymous streams without randomUUID even with a fixed clock and random value", () => {
+    const originalCrypto = globalThis.crypto
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.5)
+    vi.stubGlobal("crypto", { randomUUID: undefined })
+    try {
+      const first = renderProvider()
+      first().startRemoteStream("main", "First", "", { messageOrigin: "mcp" })
+      flush()
+      const firstID = first().streamingAssistant()!.pendingMessageId
+      expect(firstID).toBeTruthy()
+      cleanup()
+      const second = renderProvider()
+      second().startRemoteStream("main", "Second", "", {
+        messageOrigin: "mcp",
+      })
+      flush()
+      expect(second().streamingAssistant()!.pendingMessageId).not.toBe(firstID)
+    } finally {
+      vi.stubGlobal("crypto", originalCrypto)
+      clock.mockRestore()
+      random.mockRestore()
+    }
+  })
+
+  it.each([
+    ["identified", { turnID: "repeated-start" }],
+    ["legacy", {}],
+  ])(
+    "preserves a %s remote slot when a later start has no prompt text",
+    (_, identity) => {
+      const get = renderProvider()
+
+      get().startRemoteStream("main", "Queued question", "", identity)
+      flush()
+      const pendingId = get().streamingAssistant()!.pendingMessageId
+      get().appendRemoteStream("main", "Hello")
+      flush()
+
+      get().startRemoteStream("main", "", "", identity)
+      flush()
+
+      expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+      expect(get().streamingAssistant()!.output).toEqual([
+        { type: "text", content: "Hello" },
+      ])
+      const syntheticRow = get()
+        .messages()
+        .find((m) => m.id === pendingId)
+      expect(syntheticRow!.input).toEqual([
+        { type: "text", content: "Queued question" },
+      ])
+    }
+  )
 
   it("keeps optimistic attachments when the stream.start echo only has text", () => {
     const get = renderProvider()
@@ -3391,6 +3587,129 @@ describe("remote stream ingestion", () => {
     })
   })
 
+  it("keeps answer text replayed after the queue completion in the finalized row", async () => {
+    // DITTO-2041: after a reconnect, the queue row's `message completed` can
+    // arrive before the replayed stream frames that carry the rest of the
+    // answer. Text appended in that window must reach the finalized row.
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-replay", turnID: "turn-replay" }
+    get().addCommandMessage(
+      [{ type: "text" as const, content: "question" }],
+      "main",
+      "turn-replay"
+    )
+    flush()
+    get().startRemoteStream("main", "question", "", identity)
+    flush()
+    get().appendRemoteStream("main", "Computing.", "", identity)
+    get().addRemoteToolCallProgress(
+      "main",
+      { id: "call-1", name: "run_code", arguments: "{}" },
+      "",
+      identity
+    )
+    get().addRemoteToolResult(
+      "main",
+      { id: "call-1", output: "391" },
+      "",
+      identity
+    )
+    flush()
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    get().confirmRemoteStreamCompletion("main", "", identity)
+    flush()
+
+    get().appendRemoteStream("main", "FINAL 391", "", identity)
+    get().setRemotePairID("main", "pair-replay", "", identity)
+    flush()
+    get().finishRemoteStream("main", undefined, "", identity)
+    flush()
+
+    await vi.waitFor(() =>
+      expect(get().messages()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "pair-replay",
+            output: expect.arrayContaining([
+              { type: "text", content: "Computing." },
+              { type: "text", content: "FINAL 391" },
+            ]),
+          }),
+        ])
+      )
+    )
+  })
+
+  it("finalizes from stream frames held behind a pending read", async () => {
+    // DITTO-2041: on a reconnect the replayed frames land while another read
+    // is pending. A view that reads the live reply beside that read holds the
+    // slot's writes back from plain reads until it lands, so stream.done must
+    // finalize from the latest frames, not from what was last committed.
+    let ctx!: ConversationContext
+    const [gate, setGate] = createSignal(0)
+    const Harness = () => {
+      ctx = useConversationHistory()
+      const pendingRead = createMemo(async () => {
+        const value = gate()
+        if (value > 0) await new Promise<never>(() => {})
+        return value
+      })
+      const view = createMemo(
+        () => `${pendingRead()}:${ctx.streamingAssistant()?.output.length ?? 0}`
+      )
+      return <span>{view()}</span>
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ConversationProvider>
+          <Loading fallback={null}>
+            <Harness />
+          </Loading>
+        </ConversationProvider>
+      </QueryClientProvider>
+    ))
+    await vi.waitFor(() => expect(ctx.isLoading()).toBe(false))
+    const identity = { streamID: "stream-held", turnID: "turn-held" }
+    ctx.startRemoteStream("main", "question", "", identity)
+    flush()
+    ctx.appendRemoteStream("main", "Computing.", "", identity)
+    ctx.addRemoteToolResult(
+      "main",
+      { id: "call-1", output: "391" },
+      "",
+      identity
+    )
+    flush()
+
+    setGate(1)
+    flush()
+    ctx.appendRemoteStream("main", "FINAL 391", "", identity)
+    flush()
+    ctx.setRemotePairID("main", "pair-held", "", identity)
+    flush()
+    ctx.finishRemoteStream("main", undefined, "", identity)
+    flush()
+
+    const rows = queryClient
+      .getQueryCache()
+      .getAll()
+      .flatMap(
+        (query) =>
+          (
+            query.state.data as
+              | { pages?: { items: { id: string; output: unknown }[] }[] }
+              | undefined
+          )?.pages?.flatMap((page) => page.items) ?? []
+      )
+    const finalized = rows.find(
+      (row) => row.id === "pair-held" || row.id === "remote-turn-held"
+    )
+    expect(finalized?.output).toEqual(
+      expect.arrayContaining([{ type: "text", content: "FINAL 391" }])
+    )
+  })
+
   it("keeps a completed queued turn visible until durable hydration succeeds", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))
@@ -3414,6 +3733,7 @@ describe("remote stream ingestion", () => {
     get().appendRemoteStream("main", "streamed answer", "", identity)
     flush()
     const pendingID = get().streamingAssistant()!.pendingMessageId
+    expect(get().streamingAssistant()!.completed).toBe(false)
     fetchMock.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -3425,6 +3745,8 @@ describe("remote stream ingestion", () => {
     flush()
 
     await vi.waitFor(() => expect(resolveHydration).toBeDefined())
+    // DITTO-1938: the bridging row is a finished reply, not a streaming one.
+    expect(get().streamingAssistant()!.completed).toBe(true)
     expect(get().hasActivePendingMessage()).toBe(false)
     expect(get().isSessionStreaming("main")).toBe(false)
     expect(get().isAnySessionStreaming()).toBe(false)
@@ -3465,6 +3787,8 @@ describe("remote stream ingestion", () => {
 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingID)
+    // Until a reconnect hydrates it, the kept row must read as finished.
+    expect(get().streamingAssistant()!.completed).toBe(true)
     expect(
       get()
         .messages()
@@ -4307,6 +4631,36 @@ describe("Ditto Router turns", () => {
         "router-pair-1",
       ])
     )
+  })
+
+  it("draws the Router turn answering a queued command while another send awaits its acknowledgement", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "Rename the helper"
+    get().addCommandMessage(
+      [{ type: "text", content: typed }],
+      "main",
+      "queue-turn-2"
+    )
+    get().startRemoteStream("main", typed, "", { turnID: "queue-turn-2" })
+    flush()
+    // A second send from this device, not yet acknowledged by the server.
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "And add a test" }],
+      "main",
+      "cmid-4"
+    )
+    flush()
+
+    const identity = routerIdentity("router-stream-2")
+    get().startRemoteStream("main", harnessPrompt(typed), "", identity)
+    flush()
+
+    const ids = get()
+      .messages()
+      .map((message) => message.id)
+    expect(ids).toContain("remote-router-stream-2")
+    expect(ids).toContain("sending-cmid-4")
   })
 
   it("lets the answered queue row's completion finalize the Router turn", async () => {
@@ -6177,5 +6531,104 @@ describe("overlapping producers of one persisted remote pair", () => {
           row.output?.some((part) => part.content === "Selected graph answer")
         )
     ).toBe(false)
+  })
+})
+
+// FB-79 (ditto-app#3756): the feed jumped and remounted rows while two turns
+// streamed into one thread at once.
+describe("concurrent turns in one thread", () => {
+  const otherDevice = { streamID: "other-stream", turnID: "other-turn" }
+  const ids = (get: () => ConversationContext) =>
+    get()
+      .messages()
+      .map((message) => message.id)
+  const textOf = (get: () => ConversationContext, id: string) =>
+    get()
+      .messages()
+      .find((message) => message.id === id)
+      ?.output?.map((part) => part.content)
+      .join("")
+
+  it("keeps another device's live reply drawn while this device's send awaits its acknowledgement", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "Asked on the phone", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "Phone reply so far", "", otherDevice)
+    flush()
+    expect(ids(get)).toContain("remote-other-turn")
+
+    // This device sends while that reply is still streaming.
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Asked here" }],
+      "main",
+      "cmid-fb79"
+    )
+    flush()
+
+    // The phone's reply was open before the send was drawn, so it cannot be
+    // the send's own reply: it stays on screen.
+    expect(ids(get)).toContain("sending-cmid-fb79")
+    expect(ids(get)).toContain("remote-other-turn")
+  })
+
+  it("still holds back a stream that starts after this device's send was drawn", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Asked here" }],
+      "main",
+      "cmid-fb79-held"
+    )
+    flush()
+    get().startRemoteStream("main", "Asked here", "", {
+      streamID: "own-stream",
+      turnID: "own-turn",
+    })
+    flush()
+    expect(ids(get)).toContain("sending-cmid-fb79-held")
+    expect(ids(get)).not.toContain("remote-own-turn")
+  })
+
+  it("keeps drawing a turn's text after a concurrent turn takes the live slot", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const newer = { streamID: "newer-stream", turnID: "newer-turn" }
+    get().startRemoteStream("main", "First", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "First part. ", "", otherDevice)
+    flush()
+    get().startRemoteStream("main", "Second", "", newer)
+    flush()
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-newer-turn"
+    )
+
+    get().appendRemoteStream("main", "Second part.", "", otherDevice)
+    get().appendRemoteStream("main", "Newer text", "", newer)
+    flush()
+
+    expect(textOf(get, "remote-other-turn")).toBe("First part. Second part.")
+    expect(get().streamingAssistant()?.output).toEqual([
+      { type: "text", content: "Newer text" },
+    ])
+    // Its saved pair then carries the whole text it streamed.
+    get().finishRemoteStream("main", "other-pair", "", otherDevice)
+    flush()
+    expect(textOf(get, "other-pair")).toBe("First part. Second part.")
+  })
+
+  it("ignores text for a stream it never saw", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "Live", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "stray", "", {
+      streamID: "unknown-stream",
+      turnID: "unknown-turn",
+    })
+    flush()
+    expect(ids(get)).not.toContain("remote-unknown-turn")
+    expect(get().streamingAssistant()?.output ?? []).toEqual([])
   })
 })

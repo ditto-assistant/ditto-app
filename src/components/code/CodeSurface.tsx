@@ -2,7 +2,12 @@ import "./Code.css"
 import { createEffect, onCleanup, onSettled, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
-import { type AgentJob, createAgentJob } from "@/api/agentJobs"
+import {
+  AGENT_JOB_START_TIMEOUT_MS,
+  type AgentJob,
+  createAgentJob,
+  isAgentJobStartTimeout,
+} from "@/api/agentJobs"
 import { FLAG_CODE_TASK_REPO_URLS } from "@/api/features"
 import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import {
@@ -22,12 +27,18 @@ import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { addRecentRepo } from "@/lib/recentRepos"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { DittoHTTPError } from "@/types/errors"
 import { codeGateAllowsStart } from "./codeGate"
 import {
+  codeTaskDraft,
+  codeTaskStartFailure,
+  codeTaskStarting,
   type CodeTaskStartInput,
   type CodeTaskStartResult,
   registerCodeTaskStarter,
+  resubmitCodeTask,
   setCodeGithubReady,
+  setCodeTaskStartFailure,
 } from "./codeComposer"
 import {
   clearCodeTask,
@@ -40,6 +51,7 @@ import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
 import { repoRefFromUrl } from "./codeTasks"
 import { CodeGateCard, useCodeGate } from "./CodeGateCard"
 import { CodeSidebarPanel } from "./CodeSidebarPanel"
+import { createStartTimeoutGuard } from "./startTimeoutGuard"
 import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
 import type { JSX } from "@solidjs/web"
 
@@ -176,6 +188,16 @@ export function CodeSurface(props: {
     if (codeComposerFocusRequest() && isDesktop()) focusComposer()
   })
 
+  const startTimeout = createStartTimeoutGuard()
+  const slowStartNotice = () =>
+    toast.info(
+      t(
+        msg(
+          "Ditto Code is taking longer than usual to start this task. If it started, it will appear in your tasks, so check there before trying again."
+        )
+      )
+    )
+
   /**
    * Start a task from the composer: in the picked workspace, with the
    * prompt's mentions. The composer keeps its draft unless this resolves
@@ -195,6 +217,13 @@ export function CodeSurface(props: {
         reason: t(msg("Choose a writable workspace to start a task.")),
       }
     }
+    // The same request timed out a moment ago and may have started; sending it
+    // again could run the task twice. An edited prompt is a new request.
+    if (startTimeout.holds(account.uid, target.kgID, input.prompt)) {
+      slowStartNotice()
+      return { status: "blocked", reason: "The task may already be starting." }
+    }
+    setCodeTaskStartFailure(null)
     const picked = codeWorkspace(account.uid)
     const workspace = picked.repos
     const repos = codeTaskRepos(workspace, input.contextMentions)
@@ -216,7 +245,8 @@ export function CodeSurface(props: {
           projectId: picked.projectId,
           kgID: target.kgID,
           repoUrlsSupported: repoUrlsSupported(),
-        })
+        }),
+        { timeoutMs: AGENT_JOB_START_TIMEOUT_MS }
       )
       for (const url of repos) {
         addRecentRepo(
@@ -232,11 +262,74 @@ export function CodeSurface(props: {
       }
       return { status: "started", jobId: created.id }
     } catch (err) {
-      notifyError(err, t, { operation: t(msg("Couldn't start the task")) })
+      if (isAgentJobStartTimeout(err)) {
+        // The task may exist already: starting it again could run it twice.
+        // Refresh the scope it was created in, which may no longer be active.
+        startTimeout.hold(account.uid, target.kgID, input.prompt)
+        invalidateAgentJobScope(account.uid, target.kgID)
+        slowStartNotice()
+        setCodeTaskStartFailure({
+          message: t(
+            msg(
+              "Ditto Code is taking longer than usual to start this task. Check your tasks before trying again."
+            )
+          ),
+          retry: false,
+        })
+        return { status: "failed", reason: "The task is taking long to start." }
+      }
+      if (!startRefusedByBackend(err)) {
+        // No answer from the backend (a dropped connection, a gateway error,
+        // an unreadable reply): the POST may have created the task, so treat
+        // it like a timeout — refresh the list, hold the same prompt, and
+        // point at the tasks instead of offering to start it again.
+        startTimeout.hold(account.uid, target.kgID, input.prompt)
+        invalidateAgentJobScope(account.uid, target.kgID)
+        const ue = notifyError(err, t, {
+          operation: t(msg("Couldn't confirm the task started")),
+          where: "Code › start task",
+        })
+        setCodeTaskStartFailure({
+          message: t(
+            msg(
+              "Couldn't confirm the task started. If it did, it will appear in your tasks, so check there before trying again."
+            )
+          ),
+          ...(ue.referenceId ? { ref: ue.referenceId } : {}),
+          retry: false,
+        })
+        return { status: "failed", reason: "The task may have started." }
+      }
+      const ue = notifyError(err, t, {
+        operation: t(msg("Couldn't start the task")),
+        where: "Code › start task",
+        onRetry: resubmitCodeTask,
+      })
+      // The backend refused it, so nothing was created and sending the kept
+      // draft again is safe.
+      setCodeTaskStartFailure({
+        message: ue.message ? `${ue.title}. ${ue.message}` : ue.title,
+        ...(ue.referenceId ? { ref: ue.referenceId } : {}),
+        retry: true,
+      })
       return { status: "failed", reason: "The task could not start." }
     }
   }
   onCleanup(registerCodeTaskStarter(startTask))
+  // An edited prompt is a new request: the old failure no longer describes it.
+  let failedDraft: string | null = null
+  createEffect(
+    () => ({ failure: codeTaskStartFailure(), draft: codeTaskDraft() }),
+    ({ failure, draft }) => {
+      if (!failure) {
+        failedDraft = null
+        return
+      }
+      if (failedDraft === null) failedDraft = draft
+      else if (draft !== failedDraft) setCodeTaskStartFailure(null)
+    }
+  )
+  onCleanup(() => setCodeTaskStartFailure(null))
 
   return (
     <section
@@ -275,6 +368,7 @@ export function CodeSurface(props: {
                   </T>
                 </p>
               </header>
+              <CodeStartStatus />
               <CodeGateCard gate={gate} />
               <Show when={!isDesktop()}>
                 <div class="code-start-list">
@@ -297,5 +391,67 @@ export function CodeSurface(props: {
         </Show>
       </div>
     </section>
+  )
+}
+
+/**
+ * Whether the backend itself answered the start with an error, so no task was
+ * created. Gateway errors (502/503/504) come from the proxy in front of it and
+ * say nothing about whether the request was handled; anything without a
+ * status (a dropped connection, a reply that failed validation) is ambiguous
+ * too.
+ */
+function startRefusedByBackend(err: unknown): boolean {
+  if (!(err instanceof DittoHTTPError)) return false
+  const { status } = err
+  return status >= 400 && status !== 502 && status !== 503 && status !== 504
+}
+
+/**
+ * The start view's honest progress line: "Starting…" while the request is in
+ * flight (the task view opens once Ditto Code accepts it, where its own status
+ * takes over), or why the last start ended without a task, with its reference
+ * and a retry when sending again is safe.
+ */
+function CodeStartStatus(): JSX.Element {
+  const t = useT()
+  return (
+    <div class="code-start-status" role="status" aria-live="polite">
+      <Show
+        when={codeTaskStarting()}
+        fallback={
+          <Show when={codeTaskStartFailure()}>
+            {(failure) => (
+              <div
+                class="code-start-status-failure"
+                data-testid="code-start-failure"
+              >
+                <p>{failure().message}</p>
+                <Show when={failure().ref}>
+                  {(ref) => (
+                    <p class="code-start-status-ref">
+                      <T>Reference</T>: <code>{ref()}</code>
+                    </p>
+                  )}
+                </Show>
+                <Show when={failure().retry}>
+                  <button
+                    type="button"
+                    class="code-start-status-retry"
+                    onClick={resubmitCodeTask}
+                  >
+                    <T>Try again</T>
+                  </button>
+                </Show>
+              </div>
+            )}
+          </Show>
+        }
+      >
+        <p class="code-start-status-pending" data-testid="code-start-pending">
+          {t(msg("Starting your task…"))}
+        </p>
+      </Show>
+    </div>
   )
 }

@@ -32,6 +32,11 @@ import {
   liveActionDriver,
 } from "@/lib/liveClientActions"
 import type { JSX } from "@solidjs/web"
+import { computerLiveBridge } from "@/desktop/desktopComputerLive"
+import {
+  desktopLiveRouted,
+  toggleDesktopLive,
+} from "@/desktop/liveLauncherState"
 
 type LiveModeState =
   | "idle"
@@ -873,10 +878,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       },
       t,
       {
+        // A setup refusal never connected, so keep its own "couldn't
+        // start" title rather than "disconnected" (FB-75).
         operation:
-          retryMode === "meeting"
-            ? t(msg("Meeting mode disconnected"))
-            : t(msg("Live Mode disconnected")),
+          error.code === "live_setup_too_large"
+            ? undefined
+            : retryMode === "meeting"
+              ? t(msg("Meeting mode disconnected"))
+              : t(msg("Live Mode disconnected")),
         where: retryMode === "meeting" ? "Meeting mode" : "Live Mode",
         onRetry: () => {
           // Drawer actions can outlive the call or its account/thread.
@@ -1445,7 +1454,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
-  function startLiveMode(): Promise<void> {
+  async function startLiveMode(): Promise<void> {
+    // Ditto Desktop with `desktop_live_mode`: Live runs in the native aura,
+    // which sees the screen and can use the computer once consented. Meeting
+    // mode keeps the in-app session.
+    if (desktopLiveRouted()) {
+      await toggleDesktopLive(computerLiveBridge())
+      return
+    }
     flush()
     return startSession("live")
   }

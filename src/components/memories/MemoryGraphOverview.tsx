@@ -27,6 +27,10 @@ type Selection = {
   cluster: KGGraphOverview["clusters"][number]
 }
 
+// Pseudo-topic for the subjects the clustering left out. Cluster ids are never
+// negative, so this cannot collide with a real one.
+const UNCLUSTERED_ID = -1
+
 const MemoryGraphOverview: Component<{
   compactSmallGraph?: boolean
 }> = (props) => {
@@ -99,14 +103,36 @@ const MemoryGraphOverview: Component<{
           .clusters
       : []
   const clusterLabel = (cluster: Selection["cluster"]) =>
-    cluster.label || t(msg("Unnamed topic"))
+    cluster.id === UNCLUSTERED_ID
+      ? t(msg("Other subjects"))
+      : cluster.label || t(msg("Unnamed topic"))
+  // Subjects in no cluster would otherwise be unreachable from the map, so the
+  // overview lists them as one more entry after the real topics (DITTO-2013).
+  const topicEntries = createMemo(() => {
+    const value = result()
+    const unclustered =
+      value?.kind === "clusters" ? value.graph.unclusteredSubjects : 0
+    if (unclustered <= 0) return clusters()
+    return [
+      ...clusters(),
+      {
+        id: UNCLUSTERED_ID,
+        label: "",
+        size: unclustered,
+        fingerprint: "",
+        coherence: 1,
+      },
+    ]
+  })
   const visibleClusters = createMemo(() => {
     const search = topicSearch().trim().toLocaleLowerCase()
-    return clusters().filter(
+    return topicEntries().filter(
       (cluster) =>
         !search || clusterLabel(cluster).toLocaleLowerCase().includes(search)
     )
   })
+  const visibleTopicCount = () =>
+    visibleClusters().filter((cluster) => cluster.id !== UNCLUSTERED_ID).length
   const largest = createMemo(() =>
     Math.max(1, ...clusters().map((cluster) => cluster.size))
   )
@@ -192,7 +218,7 @@ const MemoryGraphOverview: Component<{
               <Show when={result()?.kind === "clusters"}>
                 <span class="text-xs text-muted-foreground">
                   <Plural
-                    n={visibleClusters().length}
+                    n={visibleTopicCount()}
                     one="1 topic"
                     other="{n} topics"
                   />
@@ -305,9 +331,14 @@ const MemoryGraphOverview: Component<{
                       {(cluster) => {
                         const diameter = () =>
                           104 +
-                          Math.round(48 * Math.sqrt(cluster.size / largest()))
+                          Math.round(
+                            48 *
+                              Math.sqrt(Math.min(1, cluster.size / largest()))
+                          )
                         const color = () =>
-                          clusterColor(clusterRanks().get(cluster.id) ?? 0)
+                          cluster.id === UNCLUSTERED_ID
+                            ? undefined
+                            : clusterColor(clusterRanks().get(cluster.id) ?? 0)
                         return (
                           <li
                             class={
@@ -343,7 +374,9 @@ const MemoryGraphOverview: Component<{
                                   ? {
                                       width: `${diameter()}px`,
                                       height: `${diameter()}px`,
-                                      "border-color": color(),
+                                      ...(color()
+                                        ? { "border-color": color() }
+                                        : {}),
                                     }
                                   : undefined
                               }
@@ -421,14 +454,24 @@ const MemoryGraphOverview: Component<{
               </span>
             </div>
             <div class="min-h-0 flex-1">
-              <MemoryMapView
-                compactSmallGraph={props.compactSmallGraph}
-                cluster={{
-                  id: selection.cluster.id,
-                  fingerprint: selection.cluster.fingerprint,
-                }}
-                onStale={refreshAfterStale}
-              />
+              <Show
+                when={selection.cluster.id !== UNCLUSTERED_ID}
+                fallback={
+                  <MemoryMapView
+                    compactSmallGraph={props.compactSmallGraph}
+                    unclustered
+                  />
+                }
+              >
+                <MemoryMapView
+                  compactSmallGraph={props.compactSmallGraph}
+                  cluster={{
+                    id: selection.cluster.id,
+                    fingerprint: selection.cluster.fingerprint,
+                  }}
+                  onStale={refreshAfterStale}
+                />
+              </Show>
             </div>
           </>
         )}

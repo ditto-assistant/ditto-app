@@ -1,3 +1,4 @@
+import { peerMessageFixture } from "./peerMessageFixture"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
@@ -6,7 +7,11 @@ import {
   SIMULATOR_RECIPE_SEED_TIME,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
-import { isNewUserScenario, simulatorScenario } from "./simulatorScenario"
+import {
+  isEmptyAccountScenario,
+  isNewUserScenario,
+  simulatorScenario,
+} from "./simulatorScenario"
 import {
   LARGE_ACCOUNT_SCENARIO,
   largeAccountFixture,
@@ -163,6 +168,65 @@ const automationProposalParts: ContentV2[] = [
     },
   },
 ]
+
+// FB-82: a follow-up drafted by send_feedback_followup on a submitted report,
+// waiting for the user's Send.
+export const SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID = "sim-feedback-followup-call"
+const feedbackFollowUpParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID,
+      name: "send_feedback_followup",
+      args: "{}",
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID,
+      output: JSON.stringify({
+        kind: "feedback_followup_proposal",
+        status: "pending_approval",
+        message:
+          "Follow-up drafted but NOT sent. The user sees a card with a Send button.",
+        reportId: "sim-feedback-1",
+        ticketLabel: "FB-12",
+        title: "Voice input stops after a few seconds",
+        body: "It still stops after about three seconds on iOS 26.1, even with the screen awake.",
+      }),
+    },
+  },
+]
+
+/**
+ * Write a decision into a stored card, as the backend does (chat_card_status
+ * / the follow-up send): every surface that reads the history afterwards sees
+ * it. Applied is terminal.
+ */
+export const setSimulatorCardFields = (
+  toolCallId: string,
+  fields: Record<string, string>,
+  kind = "feedback_followup_proposal"
+) => {
+  for (const memories of simulatorConversationsBySession.values()) {
+    for (const memory of memories) {
+      for (const part of memory.output ?? []) {
+        const tcr = part.toolCallResponse
+        if (!tcr || tcr.id !== toolCallId || !tcr.output) continue
+        try {
+          const env = JSON.parse(tcr.output) as Record<string, unknown>
+          if (env.kind !== kind || env.status === "applied") continue
+          tcr.output = JSON.stringify({ ...env, ...fields })
+        } catch {
+          // not a JSON card
+        }
+      }
+    }
+  }
+}
 
 const workflowProposal = {
   kind: "recipe_proposal",
@@ -322,6 +386,37 @@ const viewTurnParts = (raw: unknown, i: number): ContentV2[] => {
     },
   ]
 }
+
+/**
+ * DITTO-1229: a reply that ends on a show_* call the backend refused, with no
+ * repaired card and no prose after it. The result is the backend's refusal
+ * (pkg/api/v2/chatv2-views.go refusedViewResult): the model-facing repair
+ * error and the turn's error reference.
+ */
+export const SIM_REFUSED_VIEW_REF = "sim1229refusedviewref"
+const refusedViewParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-view-refused-call",
+      name: "show_table",
+      args: JSON.stringify({ columns: [], rows: [] }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-view-refused-call",
+      output: JSON.stringify({
+        error:
+          "show_table was not shown: columns is empty; give at least one. Fix it and call show_table again, or answer in prose.",
+        ref: SIM_REFUSED_VIEW_REF,
+      }),
+    },
+  },
+]
 
 /** The workflow proposal card's tool call and result, under a call id. */
 export const workflowProposalPartsFor = (callId: string): ContentV2[] => [
@@ -502,6 +597,18 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:00:00.000Z",
   },
   {
+    id: "sim-agent-message-origin",
+    type: "chat",
+    title: "Agent Message QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T01:16:00.000Z",
+    updatedAt: "2026-04-30T01:19:00.000Z",
+  },
+  {
     id: "sim-usage-footer-race",
     type: "chat",
     title: "Usage Footer Race QA",
@@ -522,6 +629,16 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:20:00.000Z",
   },
   {
+    id: "sim-feedback-followup",
+    type: "chat",
+    title: "Feedback Follow-up QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:24:00.000Z",
+    updatedAt: "2026-04-30T01:24:00.000Z",
+  },
+  {
     id: "sim-workflow-proposal",
     type: "chat",
     title: "Workflow Proposal QA",
@@ -540,6 +657,16 @@ export const simulatorSessions: Session[] = [
     metadata: null,
     createdAt: "2026-04-30T01:27:00.000Z",
     updatedAt: "2026-04-30T01:27:00.000Z",
+  },
+  {
+    id: "sim-view-refused",
+    type: "chat",
+    title: "Refused View QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:28:00.000Z",
+    updatedAt: "2026-04-30T01:28:00.000Z",
   },
   {
     id: "sim-workflow-edit",
@@ -1298,6 +1425,17 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   [
+    "sim-feedback-followup",
+    [
+      makeSimulatorPartsMemory(
+        "sim-feedback-followup-memory",
+        [makeText("Tell the team the voice bug is still happening.")],
+        feedbackFollowUpParts,
+        "2026-04-30T01:24:00.000Z"
+      ),
+    ],
+  ],
+  [
     "sim-workflow-proposal",
     [
       makeSimulatorPartsMemory(
@@ -1328,6 +1466,17 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
       .reverse(),
   ],
   [
+    "sim-view-refused",
+    [
+      makeSimulatorPartsMemory(
+        "sim-view-refused-memory",
+        [makeText("Put my flight options in a table.")],
+        refusedViewParts,
+        "2026-04-30T01:28:10.000Z"
+      ),
+    ],
+  ],
+  [
     "sim-workflow-edit",
     [
       makeSimulatorPartsMemory(
@@ -1351,6 +1500,50 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         automationProposalParts,
         "2026-04-30T01:20:00.000Z"
       ),
+    ],
+  ],
+  [
+    "sim-agent-message-origin",
+    [
+      {
+        ...makeSimulatorMemory(
+          "origin-agent-long",
+          "I checked the release.\nThe provider model list now retains its last successful refresh through upstream failures.\nPlease review the remaining follow-up.",
+          "Thanks. The follow-up stays in this conversation.",
+          "2026-04-30T01:19:00Z"
+        ),
+        messageOrigin: "mcp",
+      },
+      makeSimulatorMemory(
+        "origin-human-after",
+        "Keep this in the same conversation.",
+        "Understood.",
+        "2026-04-30T01:18:00Z"
+      ),
+      {
+        ...makeSimulatorMemory(
+          "origin-agent-short",
+          "The release is ready.",
+          "I will review it.",
+          "2026-04-30T01:17:00Z"
+        ),
+        messageOrigin: "mcp",
+        messageContext: peerMessageFixture,
+      },
+      {
+        ...makeSimulatorMemory(
+          "origin-human-before",
+          "[Agent message] via MCP is just text I typed.",
+          "Text does not establish sender origin.",
+          "2026-04-30T01:16:00Z"
+        ),
+        // Intentionally forged caller metadata: only the top-level server
+        // field establishes delivery origin. This human row must stay plain.
+        metadata: {
+          sentFrom: { surface: "mcp", client: "Codex" },
+          messageOrigin: "mcp",
+        },
+      },
     ],
   ],
   [
@@ -2883,4 +3076,12 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
   const large = largeAccountFixture()
   simulatorChatAgentRows.push(...large.agents)
   simulatorSessions.push(...large.sessions)
+}
+
+// ?scenario=empty: a real signup has no agents and no threads, Main included.
+// The backend writes Main on the first explicit write (the first message), so
+// until then the agent directory lists nothing (DITTO-2145).
+if (isEmptyAccountScenario()) {
+  simulatorChatAgentRows.length = 0
+  simulatorSessions.length = 0
 }

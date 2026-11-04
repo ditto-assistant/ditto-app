@@ -22,6 +22,7 @@ const authStyles = readFileSync(
 
 const mocks = vi.hoisted(() => ({
   pathname: "/login",
+  previewID: "" as string | undefined,
   searchParams: {} as Record<string, string>,
   authUser: null as {
     uid: string
@@ -60,6 +61,24 @@ const mocks = vi.hoisted(() => ({
   }>,
   activeAccountID: "default",
   switchAccount: vi.fn(),
+  native: false,
+  oauthProviders: [] as Array<{
+    providerId: string
+    scopes: string[]
+    customParameters: Record<string, string>
+  }>,
+  signInWithCustomToken: vi.fn(),
+  signInWithMicrosoft: vi.fn(),
+  nativeGetIdToken: vi.fn(),
+  nativeSignOut: vi.fn(),
+}))
+
+vi.mock("@/lib/previewEnvironment", () => ({
+  previewEnvironmentID: () => mocks.previewID,
+}))
+
+vi.mock("@/lib/apiBase", () => ({
+  getAPIBaseURL: () => "https://api.test",
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -75,8 +94,8 @@ vi.mock("@solidjs/router", () => ({
 
 vi.mock("@capacitor/core", () => ({
   Capacitor: {
-    getPlatform: () => "web",
-    isNativePlatform: () => false,
+    getPlatform: () => (mocks.native ? "ios" : "web"),
+    isNativePlatform: () => mocks.native,
   },
 }))
 
@@ -86,6 +105,10 @@ vi.mock("@capacitor-firebase/authentication", () => ({
     signInWithGithub: vi.fn(),
     signInWithGoogle: vi.fn(),
     signInWithTwitter: vi.fn(),
+    signInWithMicrosoft: (...args: unknown[]) =>
+      mocks.signInWithMicrosoft(...args),
+    getIdToken: (...args: unknown[]) => mocks.nativeGetIdToken(...args),
+    signOut: (...args: unknown[]) => mocks.nativeSignOut(...args),
   },
 }))
 
@@ -107,10 +130,22 @@ vi.mock("firebase/auth", () => ({
     }
   },
   OAuthProvider: class {
+    providerId: string
+    scopes: string[] = []
+    customParameters: Record<string, string> = {}
+    constructor(providerId: string) {
+      this.providerId = providerId
+      mocks.oauthProviders.push(this)
+    }
     static credentialFromError() {
       return null
     }
-    addScope() {}
+    addScope(scope: string) {
+      this.scopes.push(scope)
+    }
+    setCustomParameters(params: Record<string, string>) {
+      this.customParameters = params
+    }
     credential() {
       return {}
     }
@@ -126,10 +161,13 @@ vi.mock("firebase/auth", () => ({
   createUserWithEmailAndPassword: (...args: unknown[]) =>
     mocks.createUserWithEmailAndPassword(...args),
   linkWithCredential: vi.fn(),
+  linkWithPopup: vi.fn(),
   sendEmailVerification: (...args: unknown[]) =>
     mocks.sendEmailVerification(...args),
   sendPasswordResetEmail: vi.fn(),
   signInWithCredential: vi.fn(),
+  signInWithCustomToken: (...args: unknown[]) =>
+    mocks.signInWithCustomToken(...args),
   signInWithEmailAndPassword: (...args: unknown[]) =>
     mocks.signInWithEmailAndPassword(...args),
   signInWithPopup: (...args: unknown[]) => mocks.signInWithPopup(...args),
@@ -255,10 +293,48 @@ describe("Login", () => {
 
   afterEach(() => {
     cleanup()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    delete window.dittoDesktop
+    mocks.native = false
+    mocks.oauthProviders = []
     mocks.searchParams = {}
+    mocks.previewID = ""
     // Login stashes ?redirect= in localStorage (pendingRedirect); drop it so
     // the funnel test cannot leak its destination into later cases.
     localStorage.clear()
+  })
+
+  it("hides the preview shortcut during password reset", () => {
+    mocks.previewID = "3624"
+    render(() => <Login />)
+    expect(
+      screen.getByRole("button", { name: "Use encrypted test account" })
+    ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Forgot your password?" })
+    )
+    flush()
+    expect(
+      screen.queryByRole("button", { name: "Use encrypted test account" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("switches signup to sign-in when selecting the existing preview account", () => {
+    mocks.previewID = "3624"
+    mocks.pathname = "/signup"
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use encrypted test account" })
+    )
+    flush()
+    expect(mocks.navigate).toHaveBeenCalledWith("/login")
+    expect(screen.getByLabelText("Email")).toHaveValue(
+      "pr3624-encrypted@preview-test.heyditto.ai"
+    )
+    expect(
+      screen.getByRole("button", { name: /^Sign in$/ })
+    ).toBeInTheDocument()
   })
 
   it("names the CLI harness when the CLI device flow sent the user here", () => {
@@ -288,6 +364,30 @@ describe("Login", () => {
     render(() => <Login />)
     expect(
       screen.getByText(/Sign in to connect Claude Code/)
+    ).toBeInTheDocument()
+  })
+
+  it("asks for the account to add when an MCP account link sent the user here", () => {
+    mocks.pathname = "/login"
+    mocks.searchParams = {
+      authReason: "signed-out",
+      redirect: "/device?code=ABCD-1234&intent=mcp_link&client=ditto-mcp",
+    }
+    render(() => <Login />)
+
+    expect(
+      screen.getByRole("heading", { name: "Link a Ditto account" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Sign in to the account you want to add/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/your terminal/)).not.toBeInTheDocument()
+
+    cleanup()
+    mocks.pathname = "/signup"
+    render(() => <Login />)
+    expect(
+      screen.getByText(/Create the account you want to add/)
     ).toBeInTheDocument()
   })
 
@@ -727,5 +827,152 @@ describe("Login", () => {
       screen.getByRole("button", { name: "Try again in a minute" })
     ).toBeDisabled()
     expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
+  })
+
+  describe("Sign in with Microsoft", () => {
+    const signedInMicrosoftUser = () => {
+      mocks.authUser = {
+        uid: "ms-user-1",
+        email: "person@outlook.com",
+        emailVerified: true,
+        providerData: [],
+      }
+      return Promise.resolve({ user: mocks.authUser })
+    }
+    const stubHandoffFetch = () => {
+      const fetchMock = vi.fn(async () =>
+        Response.json({ userID: "ms-user-1", customToken: "custom-ms" })
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      return fetchMock
+    }
+    const microsoftButton = () =>
+      screen.queryByRole("button", { name: "Continue with Microsoft" })
+
+    beforeEach(() => {
+      mocks.signInWithCustomToken
+        .mockReset()
+        .mockImplementation(() => signedInMicrosoftUser())
+      mocks.signInWithMicrosoft.mockReset().mockResolvedValue({})
+      mocks.nativeGetIdToken.mockReset().mockResolvedValue({ token: "ms-id" })
+      mocks.nativeSignOut.mockReset().mockResolvedValue(undefined)
+    })
+
+    it("stays hidden while the flag is off", () => {
+      render(() => <Login />)
+      expect(
+        screen.getByRole("button", { name: "Continue with Google" })
+      ).toBeInTheDocument()
+      expect(microsoftButton()).not.toBeInTheDocument()
+    })
+
+    it("signs in on the web with a common-tenant Microsoft popup", async () => {
+      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
+      mocks.signInWithPopup.mockImplementation(() => signedInMicrosoftUser())
+
+      render(() => <Login />)
+      fireEvent.click(microsoftButton()!)
+      flush()
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.signInWithPopup).toHaveBeenCalledTimes(1)
+      const provider = mocks.signInWithPopup.mock.calls[0][1] as {
+        providerId: string
+        scopes: string[]
+        customParameters: Record<string, string>
+      }
+      expect(provider.providerId).toBe("microsoft.com")
+      expect(provider.scopes).toEqual(["openid", "email", "profile"])
+      expect(provider.customParameters).toEqual({
+        tenant: "common",
+        prompt: "select_account",
+      })
+    })
+
+    it("bridges a native Microsoft sign-in through a custom token", async () => {
+      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
+      mocks.native = true
+      const fetchMock = stubHandoffFetch()
+
+      render(() => <Login />)
+      fireEvent.click(microsoftButton()!)
+      flush()
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.signInWithMicrosoft).toHaveBeenCalledWith({
+        skipNativeAuth: false,
+        scopes: ["openid", "email", "profile"],
+        customParameters: [
+          { key: "tenant", value: "common" },
+          { key: "prompt", value: "select_account" },
+        ],
+      })
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [
+        string,
+        RequestInit,
+      ]
+      expect(url).toBe("https://api.test/api/v5/auth/provider-handoff")
+      expect(init.method).toBe("POST")
+      expect((init.headers as Record<string, string>).Authorization).toBe(
+        "Bearer ms-id"
+      )
+      expect(mocks.signInWithCustomToken).toHaveBeenCalledWith(
+        expect.anything(),
+        "custom-ms"
+      )
+      expect(mocks.signInWithPopup).not.toHaveBeenCalled()
+      // The native session only existed to produce the ID token.
+      expect(mocks.nativeSignOut).toHaveBeenCalled()
+    })
+
+    it("stays hidden in a desktop shell that cannot sign in with Microsoft", () => {
+      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
+      window.dittoDesktop = {
+        auth: { browserSignIn: vi.fn(), cancelBrowserSignIn: vi.fn() },
+      } as unknown as typeof window.dittoDesktop
+
+      render(() => <Login />)
+      expect(microsoftButton()).not.toBeInTheDocument()
+    })
+
+    it("signs in through the desktop browser handoff", async () => {
+      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
+      const fetchMock = stubHandoffFetch()
+      const browserSignIn = vi.fn(async () => ({
+        ok: true,
+        credential: JSON.stringify({
+          providerId: "microsoft.com",
+          firebaseIdToken: "browser-ms-id",
+        }),
+      }))
+      window.dittoDesktop = {
+        auth: {
+          browserSignInProviders: ["google", "microsoft"],
+          browserSignIn,
+          cancelBrowserSignIn: vi.fn(),
+        },
+      } as unknown as typeof window.dittoDesktop
+
+      render(() => <Login />)
+      fireEvent.click(microsoftButton()!)
+      flush()
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(browserSignIn).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "microsoft" })
+      )
+      const [, init] = fetchMock.mock.calls[0] as unknown as [
+        string,
+        RequestInit,
+      ]
+      expect((init.headers as Record<string, string>).Authorization).toBe(
+        "Bearer browser-ms-id"
+      )
+      expect(mocks.signInWithCustomToken).toHaveBeenCalledWith(
+        expect.anything(),
+        "custom-ms"
+      )
+      expect(mocks.signInWithPopup).not.toHaveBeenCalled()
+    })
   })
 })

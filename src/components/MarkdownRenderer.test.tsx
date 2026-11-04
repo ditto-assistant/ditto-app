@@ -66,11 +66,15 @@ vi.mock("@/lib/haptics", () => ({
   triggerHaptic: vi.fn(),
 }))
 
+import DOMPurify from "dompurify"
+import { marked } from "marked"
 import MarkdownRenderer, {
   copyButtonPayload,
   getAccessibleLinkText,
   renderLinkText,
+  renderMarkdownBlocks,
   renderSafeStyledHtml,
+  repairStyledInlineSpansInParsedMarkdown,
 } from "./MarkdownRenderer"
 
 describe("persisted editor formatting", () => {
@@ -888,5 +892,49 @@ describe("memory references in history", () => {
       code.filter((text) => text.includes("@memory:Ab3xYz9K2m"))
     ).toHaveLength(2)
     expect(container.textContent).not.toContain("ditto-context://")
+  })
+})
+
+// DITTO-2108: a streaming reply re-renders only its last block. Finished
+// blocks keep their DOM nodes (a selection or a loading image inside one is
+// not torn down), and the joined blocks are what one marked pass renders.
+describe("MarkdownRenderer block rendering", () => {
+  it("keeps finished blocks mounted while the reply grows and finishes", async () => {
+    const [source, setSource] = createSignal("# Plan\n\nFirst para")
+    const [streaming, setStreaming] = createSignal(true)
+    const { container } = render(() => (
+      <MarkdownRenderer math streaming={streaming()}>
+        {source()}
+      </MarkdownRenderer>
+    ))
+    const heading = container.querySelector("h1")
+    expect(heading).toHaveTextContent("Plan")
+    setSource("# Plan\n\nFirst paragraph.\n\n- one\n- tw")
+    await waitFor(() => expect(container.querySelector("li")).not.toBeNull())
+    const paragraph = container.querySelector("p")
+    expect(paragraph).toHaveTextContent("First paragraph.")
+    expect(container.querySelector("h1")).toBe(heading)
+    setSource("# Plan\n\nFirst paragraph.\n\n- one\n- two\n\nDone.")
+    setStreaming(false)
+    await waitFor(() =>
+      expect(container.querySelector(".markdown-content")).toHaveTextContent(
+        "Done."
+      )
+    )
+    expect(container.querySelector("h1")).toBe(heading)
+    expect(container.querySelector("p")).toBe(paragraph)
+  })
+
+  it("renders the same HTML as parsing the whole source at once", () => {
+    const source =
+      "# Title\n\nSome **bold** and a [ref][r].\n\n> quote\n\n```ts\nconst a = 1\n```\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n[r]: https://example.com\n"
+    const whole = DOMPurify.sanitize(
+      repairStyledInlineSpansInParsedMarkdown(marked.parse(source) as string),
+      {
+        ADD_ATTR: ["target", "encoding"],
+        ADD_TAGS: ["semantics", "annotation"],
+      }
+    )
+    expect(renderMarkdownBlocks(source).join("")).toBe(whole)
   })
 })

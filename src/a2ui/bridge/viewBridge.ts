@@ -23,6 +23,7 @@
  */
 
 import type { ViewValue } from "@/components/chat-message/viewProtocol"
+import { distinctSuggestions } from "@/lib/suggestionText"
 import type { A2UIComponent } from "../runtime/types"
 import type { BridgeResult } from "./genUIBridge"
 
@@ -299,8 +300,10 @@ export function viewToA2UI(view: ViewValue): BridgeResult {
     )
   }
   // A blank follow-up would be an empty button that fills nothing; it is
-  // skipped rather than failing the whole card.
-  const next = (view.next ?? []).map((n) => n.trim()).filter(Boolean)
+  // skipped rather than failing the whole card. The server drops exact
+  // repeats only, so "Run the tests" and "run the tests." would otherwise be
+  // two buttons with the same request (ditto-assistant/ditto-app#3759).
+  const next = viewFollowUps(view)
   if (next.length) {
     const buttons = next.map((next, i) =>
       push({
@@ -328,8 +331,13 @@ export function viewToA2UI(view: ViewValue): BridgeResult {
   return { components, data }
 }
 
+/** A view's follow-up texts as its buttons show them: trimmed, distinct, non-blank. */
+export function viewFollowUps(view: Pick<ViewValue, "next">): string[] {
+  return distinctSuggestions(view.next ?? [])
+}
+
 /** A column whose every non-empty cell starts like a number reads right-aligned. */
-function isNumericColumn(rows: string[][], i: number): boolean {
+export function isNumericColumn(rows: string[][], i: number): boolean {
   const cells = rows.map((row) => row[i]?.trim() ?? "").filter(Boolean)
   return (
     cells.length > 0 &&

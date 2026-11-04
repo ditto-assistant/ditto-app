@@ -11,10 +11,16 @@ import { ChevronLeft } from "lucide-solid"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { LocalChatRows } from "@/desktop/lazy-local-chats"
+import { localServiceName } from "@/desktop/local-chat-state"
+import type { LocalService } from "@/desktop/local-chat-model"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { isFoldedChat } from "@/lib/foldedThreads"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
+import { useFeature } from "@/hooks/useFeatures"
 import { useChatSections } from "@/hooks/useChatSections"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { mainSurface } from "@/hooks/useHomeScreen"
@@ -23,6 +29,7 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
+import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
 import { toast } from "@/lib/toast"
@@ -35,11 +42,14 @@ import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
 import {
   APP_LABELS,
+  isOtherAppsContainer,
+  PERSONAL_MAIN_AGENT,
   recentThreadsByAgent,
   setSidebarDrill,
   sidebarDrill,
   type SidebarDrill,
   useAgentPaneDirectory,
+  workingAgentIds,
 } from "./agentPane"
 import "./BotSidebar.css"
 
@@ -49,14 +59,17 @@ const agentDescription = (agent: ChatAgent): string => {
 }
 
 /**
- * Directory pages the pane loads by itself. The first page can hold nothing
+ * Directory agents the pane loads by itself. The first page can hold nothing
  * listable (Ditto Code, connector agents and coding clients are filtered out,
  * and Ditto may sort later), so the pane keeps reading until the directory
  * ends rather than showing a "Load older" button. Bounded so a huge directory
- * cannot download forever (550 agents: 50, then 100 a page); search still
- * reaches the rest.
+ * cannot download forever; search still reaches the rest. Counted in agents,
+ * so an older backend that clamps pages to 100 stops at the same size as the
+ * current one (50, then 500), and in requests, so pages that add no listable
+ * agents cannot keep the pane reading.
  */
-const AUTO_DIRECTORY_PAGES = 5
+const AUTO_DIRECTORY_AGENTS = 550
+const AUTO_DIRECTORY_REQUESTS = 6
 
 /** Agents whose recent threads the person folded, remembered per browser. */
 const COLLAPSED_KEY = "ditto.v2.agentPane.collapsed"
@@ -94,18 +107,34 @@ const AGENT_RECENT_LIMIT = 3
  * agent sit only its pinned threads and the ones active in the last day,
  * read from the threads page the shell already loaded; older threads stay in
  * the agent's history, its drill-in, which loads them only when opened.
- * New chat always starts in Ditto; a thread with another agent is started on
- * purpose from that agent's +. Messaging apps and coding clients are in the
- * launcher, not here.
+ * Opening an agent opens its conversation where it left off; a new thread is
+ * started on purpose from the agent's ··· menu, and its full history is in the
+ * same menu. Messaging apps and coding clients are in the launcher, not here.
  */
 export default function BotSidebar(props: { onNavigate?: () => void }) {
   const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const modal = useModal()
-  const { isThreadStreaming } = useThreadStreaming()
+  const { isThreadStreaming, streamingThreadIds, threadAgentId } =
+    useThreadStreaming()
   const pane = useAgentPaneDirectory()
   const { directory, agents, primary } = pane
+  // Every agent with a reply in flight animates, not just the open one. The
+  // fallback Ditto is not in the directory yet, but its first reply streams
+  // on "main" like any other (DITTO-2163); it is only ever Personal Main, so
+  // a Space's Main threads cannot land on it.
+  const working = createMemo(() => {
+    const main = primary()
+    return workingAgentIds(
+      streamingThreadIds(),
+      threads.sessions(),
+      main === PERSONAL_MAIN_AGENT ? [main, ...agents()] : agents(),
+      threadAgentId
+    )
+  })
+  const isWorking = (agent: ChatAgent): boolean => working().has(agent.id)
   const updateAgent = useUpdateChatAgent()
   const sections = useChatSections()
   const confirm = useConfirmationDialog()
@@ -114,6 +143,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const others = createMemo(() =>
     pane.others().filter((agent) => !archived().has(agent.id))
   )
+  const sessionById = createMemo(
+    () => new Map(threads.sessions().map((session) => [session.id, session]))
+  )
   const groupedAgents = createMemo(() => {
     const all = others()
     if (!sections.available())
@@ -121,7 +153,15 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     const entries = sections.sections().map((section) => ({
       id: section.id,
       name: section.name,
-      threadIds: section.threadIds,
+      // Folded chats are pills in their agent's chat, not section rows. A
+      // section row whose thread has not loaded yet could be either, so it
+      // waits; sessions (MCP, coding clients) stay.
+      threadIds: threadsFolded()
+        ? section.threadIds.filter((id) => {
+            const session = sessionById().get(id)
+            return !!session && !isFoldedChat(session)
+          })
+        : section.threadIds,
       agents: sections.agentsAvailable()
         ? all.filter((agent) => section.agentIds.includes(agent.id))
         : [],
@@ -176,25 +216,31 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     writeCollapsed(next)
   }
 
-  let autoPages = 0
+  let autoRequests = 0
   createEffect(
     () => ({
       more: directory.hasNextPage(),
       busy: directory.isFetching(),
       failed: directory.isError(),
+      loaded: directory.agents().length,
     }),
     (state) => {
       if (!state.more || state.busy || state.failed) return
-      if (autoPages >= AUTO_DIRECTORY_PAGES) return
-      autoPages += 1
+      if (state.loaded >= AUTO_DIRECTORY_AGENTS) return
+      if (autoRequests >= AUTO_DIRECTORY_REQUESTS) return
+      autoRequests += 1
       void directory.fetchNextPage()
     }
   )
 
+  // Folded chats (DITTO-2110) live as pills in each agent's main chat, so
+  // under the flag an agent's rows are only its sessions (MCP, coding
+  // clients), which have no pill.
   const recent = createMemo(() =>
     recentThreadsByAgent(
       threads
         .sessions()
+        .filter((session) => !(threadsFolded() && isFoldedChat(session)))
         .filter((session) => session.pinned || !sections.sectionOf(session.id)),
       agents(),
       Date.now(),
@@ -208,11 +254,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
   const onChat = () => mainSurface() === "chat"
   const isActive = (agent: ChatAgent): boolean => {
-    // Ditto's empty Home screen is Ditto's conversation too.
+    // A Main draft (launch, or Ditto before Main exists) is Ditto's too.
     if (
       agent.kind === "main" &&
       mainSurface() === "new-chat" &&
-      pendingAgentThread()?.continueMain
+      pendingAgentThread()?.main
     )
       return true
     if (!onChat()) return false
@@ -224,11 +270,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main" ? t(msg("Ditto")) : agent.name
 
-  // Ditto opens on its empty Home screen and the send continues its one Main
-  // conversation; no thread is created. Threads are started only on purpose
-  // (New Thread in the ··· menu) or opened from the list (DITTO-1753).
+  // Every agent, Ditto included, opens on its conversation's latest messages;
+  // no thread is created. Threads are started only on purpose (New Thread in
+  // the ··· menu) or opened from the list (DITTO-1753).
   const openBot = (agent: ChatAgent): void => {
-    if (agent.kind === "main") surfaces.openMainChat()
+    if (agent.kind === "main") surfaces.openMainAgent()
     else {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
       surfaces.openThread(mainThreadOf(agent))
@@ -238,10 +284,6 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const openRecent = (agent: ChatAgent, session: Session): void => {
     threads.registerThreadMetadata(session, [agent])
     surfaces.openThread(session.id)
-    props.onNavigate?.()
-  }
-  const newThread = (agent: ChatAgent): void => {
-    surfaces.openNewChat({ agentId: agent.id, agentName: agent.name })
     props.onNavigate?.()
   }
 
@@ -305,11 +347,74 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     props.onNavigate?.()
   }
 
+  // The newest message when the directory sent one; otherwise what the
+  // agent is for, or how many chats it has.
+  const lastMessageLine = (agent: ChatAgent): string => {
+    const last = agent.lastMessage
+    if (!last?.text.trim()) return ""
+    return last.fromSelf
+      ? t(msg("You: {{text}}"), { text: last.text })
+      : last.text
+  }
   const subtitle = (agent: ChatAgent): string =>
+    lastMessageLine(agent) ||
     agentDescription(agent) ||
     (agent.threadCount > 1
       ? t(msg("{{count}} chats"), { count: agent.threadCount })
       : "")
+  const unreadOf = (agent: ChatAgent): number => agent.unreadMessages ?? 0
+  const needsYouOf = (agent: ChatAgent): number => agent.pendingApprovals ?? 0
+
+  // An agent waiting on a decision outranks unread replies: it cannot go on
+  // until you answer, so the row shows that instead of the message count.
+  // Opening the agent shows the waiting card; deciding it clears this on every
+  // device, because the count is the server's approvals queue.
+  const NeedsYou = (row: { agent: ChatAgent }) => (
+    <Show when={needsYouOf(row.agent) > 0}>
+      <span
+        class="bot-row__needs-you"
+        role="img"
+        aria-label={
+          needsYouOf(row.agent) === 1
+            ? t(msg("{{name}} needs your approval"), {
+                name: agentName(row.agent),
+              })
+            : t(msg("{{name}} needs {{count}} approvals"), {
+                name: agentName(row.agent),
+                count: needsYouOf(row.agent),
+              })
+        }
+      >
+        <span aria-hidden="true">
+          {needsYouOf(row.agent) > 1 ? (
+            t(msg("Needs you · {{count}}"), {
+              count: needsYouOf(row.agent) > 99 ? "99+" : needsYouOf(row.agent),
+            })
+          ) : (
+            <T>Needs you</T>
+          )}
+        </span>
+      </span>
+    </Show>
+  )
+
+  const UnreadCount = (row: { agent: ChatAgent }) => (
+    <Show when={unreadOf(row.agent) > 0 && needsYouOf(row.agent) === 0}>
+      <span
+        class="bot-row__count"
+        role="img"
+        aria-label={
+          unreadOf(row.agent) === 1
+            ? t(msg("1 unread message"))
+            : t(msg("{{count}} unread messages"), {
+                count: unreadOf(row.agent),
+              })
+        }
+      >
+        {unreadOf(row.agent) > 99 ? "99+" : unreadOf(row.agent)}
+      </span>
+    </Show>
+  )
 
   // Folds an agent's recent threads. It sits on its own line above them,
   // so it costs no width beside the agent's name, and only exists when the
@@ -384,6 +489,20 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   return (
     <div class="bot-sidebar">
       <Switch>
+        <Match
+          when={(() => {
+            const current = sidebarDrill()
+            return current?.kind === "local" ? current.service : undefined
+          })()}
+        >
+          {(service) => (
+            <LocalChatPane
+              service={service()}
+              onBack={() => setSidebarDrill(null)}
+              onNavigate={props.onNavigate}
+            />
+          )}
+        </Match>
         <Match when={sidebarDrill()}>
           {(current) => (
             <BotThreads
@@ -391,6 +510,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
               onBack={() => setSidebarDrill(null)}
               onNavigate={props.onNavigate}
               isStreaming={isThreadStreaming}
+              isWorking={isWorking}
             />
           )}
         </Match>
@@ -403,21 +523,28 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     type="button"
                     class="bot-primary__card"
                     aria-current={isActive(main()) ? "page" : undefined}
+                    data-unread={unreadOf(main()) > 0 ? "" : undefined}
+                    data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
                     onClick={() => openBot(main())}
                   >
-                    <AgentAvatar agent={main()} size={40} />
+                    <AgentAvatar
+                      agent={main()}
+                      size={40}
+                      working={isWorking(main())}
+                    />
                     <span class="bot-primary__copy">
                       <span class="bot-primary__name">
                         <T>Ditto</T>
-                      </span>{" "}
-                      <span class="bot-row__subtitle">
-                        <T>Your main agent</T>
                       </span>
                     </span>
+                    <NeedsYou agent={main()} />
+                    <UnreadCount agent={main()} />
                     <Show when={isThreadStreaming(mainThreadOf(main()))}>
                       <span
                         class="bot-row__live"
-                        aria-label={t(msg("Replying"))}
+                        aria-label={t(msg("{{name}} is thinking…"), {
+                          name: thinkingNameForAgent(main()),
+                        })}
                       />
                     </Show>
                   </button>
@@ -426,6 +553,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     agentName={t(msg("Ditto"))}
                     mainThreadId={main().mainThreadId || undefined}
                     onNavigate={props.onNavigate}
+                    newThread={!threadsFolded()}
                     onShowHistory={() =>
                       setSidebarDrill({ kind: "agent", agent: main() })
                     }
@@ -433,18 +561,6 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                 </div>
                 <CollapseToggle agent={main()} />
                 <RecentThreads agent={main()} />
-                <button
-                  type="button"
-                  class="bot-history"
-                  onClick={() =>
-                    setSidebarDrill({ kind: "agent", agent: main() })
-                  }
-                >
-                  <BrandIcon name="clock" size={14} />
-                  <span>
-                    <T>All Ditto chats</T>
-                  </span>
-                </button>
               </div>
             )}
           </Show>
@@ -597,9 +713,19 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               aria-current={
                                 isActive(agent()) ? "page" : undefined
                               }
+                              data-unread={
+                                unreadOf(agent()) > 0 ? "" : undefined
+                              }
+                              data-needs-you={
+                                needsYouOf(agent()) > 0 ? "" : undefined
+                              }
                               onClick={() => openBot(agent())}
                             >
-                              <AgentAvatar agent={agent()} size={36} />
+                              <AgentAvatar
+                                agent={agent()}
+                                size={36}
+                                working={isWorking(agent())}
+                              />
                               <span class="bot-row__copy">
                                 <span class="bot-row__name">
                                   {agent().name}
@@ -610,29 +736,18 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                   </span>
                                 </Show>
                               </span>
+                              <NeedsYou agent={agent()} />
+                              <UnreadCount agent={agent()} />
                               <Show
                                 when={isThreadStreaming(mainThreadOf(agent()))}
                               >
                                 <span
                                   class="bot-row__live"
-                                  aria-label={t(msg("Replying"))}
+                                  aria-label={t(msg("{{name}} is thinking…"), {
+                                    name: thinkingNameForAgent(agent()),
+                                  })}
                                 />
                               </Show>
-                            </button>
-                            {/* A new thread with an agent is a choice, made here.
-                          Plain New chat always goes to Ditto. */}
-                            <button
-                              type="button"
-                              class="bot-row__threads"
-                              aria-label={t(msg("New thread with {{name}}"), {
-                                name: agent().name,
-                              })}
-                              title={t(msg("New thread with {{name}}"), {
-                                name: agent().name,
-                              })}
-                              onClick={() => newThread(agent())}
-                            >
-                              <BrandIcon name="plus" size={16} />
                             </button>
                             <span class="bot-row__threads bot-row__menu">
                               <AgentRowMenu
@@ -640,6 +755,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                 agentName={agent().name}
                                 mainThreadId={agent().mainThreadId || undefined}
                                 onNavigate={props.onNavigate}
+                                newThread={!threadsFolded()}
                                 onShowHistory={() =>
                                   setSidebarDrill({
                                     kind: "agent",
@@ -675,6 +791,67 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
               )}
             </For>
           </Show>
+          {/* Connected chat apps open their chats here, in the pane. They
+              were only in the launcher, and people looking for their
+              Telegram chats ended up in Settings › Apps (DITTO-2191). */}
+          <Show when={pane.apps().length}>
+            <section aria-label={t(msg("Chat apps"))}>
+              <h3 class="bot-heading">
+                <span>
+                  <T>Chat apps</T>
+                </span>
+              </h3>
+              <ul class="bot-list" aria-label={t(msg("Chat apps"))}>
+                <For each={pane.apps()} keyed={(app) => app.provider}>
+                  {(app) => (
+                    <li class="bot-row">
+                      <button
+                        type="button"
+                        class="bot-row__open"
+                        data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
+                        onClick={(event) => {
+                          // The list sits below the agents; open the app's
+                          // chats at their header, not at this offset.
+                          const scroller = event.currentTarget.closest(
+                            ".studio-sidebar-scroll"
+                          )
+                          if (scroller) scroller.scrollTop = 0
+                          setSidebarDrill({
+                            kind: "app",
+                            provider: app().provider,
+                          })
+                        }}
+                      >
+                        <span class="bot-row__logo" aria-hidden="true">
+                          <ConnectorLogo provider={app().provider} size={20} />
+                        </span>
+                        <span class="bot-row__copy">
+                          <span class="bot-row__name">
+                            {APP_LABELS[app().provider] ?? app().provider}
+                          </span>
+                        </span>
+                        <Show when={(app().unread ?? 0) > 0}>
+                          <span
+                            class="bot-row__count"
+                            role="img"
+                            aria-label={
+                              app().unread === 1
+                                ? t(msg("1 unread message"))
+                                : t(msg("{{count}} unread messages"), {
+                                    count: app().unread ?? 0,
+                                  })
+                            }
+                          >
+                            {app().unread! > 99 ? "99+" : app().unread}
+                          </span>
+                        </Show>
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </section>
+          </Show>
         </Match>
       </Switch>
     </div>
@@ -701,13 +878,58 @@ function BotSkeleton() {
  * the person drills in. Adapted from Alan Gothard's AgentThreadsPanel
  * (ditto-app#3519).
  */
+/**
+ * A desktop service's chats on this computer, opened from the launcher. The
+ * rows, sign-in and Manage controls are the lazily loaded native feature and
+ * render nothing outside the Electron app.
+ */
+function LocalChatPane(props: {
+  service: LocalService
+  onBack: () => void
+  onNavigate?: () => void
+}) {
+  const t = useT()
+  const title = () =>
+    t(msg("{{service}} on this Mac"), {
+      service: localServiceName(props.service),
+    })
+  return (
+    <section class="bot-threads" aria-label={title()}>
+      <header class="bot-threads__head">
+        <button
+          type="button"
+          class="bot-threads__back"
+          aria-label={t(msg("Back to agents"))}
+          onClick={props.onBack}
+        >
+          <ChevronLeft size={16} />
+          <span>
+            <T>All agents</T>
+          </span>
+        </button>
+      </header>
+      <div class="bot-threads__identity">
+        <ConnectorLogo provider={props.service} size={28} />
+        <span>{title()}</span>
+      </div>
+      <LocalChatRows
+        provider={props.service}
+        showSetup
+        onNavigate={props.onNavigate}
+      />
+    </section>
+  )
+}
+
 function BotThreads(props: {
   drill: SidebarDrill
   onBack: () => void
   onNavigate?: () => void
   isStreaming: (threadId: string) => boolean
+  isWorking: (agent: ChatAgent) => boolean
 }) {
   const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const [search, setSearch] = createSignal("")
@@ -731,12 +953,18 @@ function BotThreads(props: {
   }
   const title = () => {
     const current = agent()
+    if (current && isOtherAppsContainer(current)) return t(msg("Other apps"))
     if (current) return current.name || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }
+  // Under fold_threads (DITTO-2110) an agent's plain chats are pills in its
+  // main chat; its sessions (MCP, coding clients) and an app's chats stay.
   const rows = createMemo(() =>
     lane
       .sessions()
+      .filter(
+        (session) => !(threadsFolded() && agent() && isFoldedChat(session))
+      )
       .filter(
         (session) =>
           session.status !== "archived" &&
@@ -791,20 +1019,25 @@ function BotThreads(props: {
         <Show when={agent()}>
           {(current) => (
             <>
-              <button
-                type="button"
-                class="bot-threads__new"
-                aria-label={t(msg("New chat with {{name}}"), { name: title() })}
-                title={t(msg("New chat with {{name}}"), { name: title() })}
-                onClick={newChat}
-              >
-                <BrandIcon name="chat-plus" size={16} />
-              </button>
+              <Show when={!threadsFolded()}>
+                <button
+                  type="button"
+                  class="bot-threads__new"
+                  aria-label={t(msg("New chat with {{name}}"), {
+                    name: title(),
+                  })}
+                  title={t(msg("New chat with {{name}}"), { name: title() })}
+                  onClick={newChat}
+                >
+                  <BrandIcon name="chat-plus" size={16} />
+                </button>
+              </Show>
               <AgentRowMenu
                 agentId={current().kind === "main" ? "main" : current().id}
                 agentName={title()}
                 mainThreadId={current().mainThreadId || undefined}
                 onNavigate={props.onNavigate}
+                newThread={!threadsFolded()}
               />
             </>
           )}
@@ -819,7 +1052,13 @@ function BotThreads(props: {
             </span>
           }
         >
-          {(current) => <AgentAvatar agent={current()} size={32} />}
+          {(current) => (
+            <AgentAvatar
+              agent={current()}
+              size={32}
+              working={props.isWorking(current())}
+            />
+          )}
         </Show>
         <h3>{title()}</h3>
       </div>

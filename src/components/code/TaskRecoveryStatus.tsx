@@ -13,6 +13,15 @@ import { AuthRequiredError } from "@/types/errors"
 import { notifyError } from "@/lib/errors"
 import { openCodeTask } from "./codeModeState"
 
+// The server's codes for a run that never got going: the handoff failed, the
+// runner never launched, or it never reported in. Nothing ran, so the honest
+// next step is to start again, not to recover saved work.
+const START_FAILURE_CODES = new Set([
+  "DISPATCH_FAILED",
+  "EXECUTION_START_FAILED",
+  "RUNNER_START_FAILED",
+])
+
 export function TaskRecoveryStatus(props: {
   job: AgentJob
   canMutate?: boolean
@@ -112,6 +121,11 @@ export function TaskRecoveryStatus(props: {
             </Show>
           </>
         )}
+      </Show>
+      <Show when={START_FAILURE_CODES.has(props.job.errorCode ?? "")}>
+        <span role="status">
+          <T>This task didn't start. Nothing ran, so you can start it again.</T>
+        </span>
       </Show>
       <Show when={props.job.errorCode === "TIMEOUT"}>
         <span>
