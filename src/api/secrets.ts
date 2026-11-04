@@ -144,6 +144,15 @@ export const SecretMetadataSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   lastUsedAt: z.string().optional().nullable(),
+  /**
+   * Set on a provider credential (a Discord bot token): the server validated
+   * it with the provider before storing, and fixed its policy.
+   */
+  provider: z.string().optional(),
+  /** The public identity validation returned, e.g. the bot's name. */
+  providerAccount: z
+    .object({ id: z.string(), label: z.string().optional() })
+    .optional(),
 })
 export type SecretMetadata = z.infer<typeof SecretMetadataSchema>
 
@@ -169,7 +178,15 @@ export interface PutSecretInput {
   accessMode?: string
   allowedHosts?: string[]
   allowedSurfaces?: string[]
+  /**
+   * "discord" stores a Discord bot token. The server checks it with Discord
+   * first and ignores the policy fields above; re-submitting the same name
+   * rotates the token for the same bot.
+   */
+  provider?: SecretProvider
 }
+
+export type SecretProvider = "discord"
 
 /**
  * Create or replace a secret. Re-submitting an existing name rotates the value
