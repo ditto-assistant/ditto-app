@@ -7407,6 +7407,27 @@ describe("SendMessage", () => {
       })
     })
 
+    it("still stops the open thread after another Ditto cleared the global flag", async () => {
+      // Ditto B settled last and recomputed the graph-blind flag for itself;
+      // back in Ditto A its own thread is still waiting.
+      mockCommandProtocolEnabled[1](false)
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "app_42_owner-uid",
+        status: "resolved",
+      })
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](false)
+      renderSendMessage()
+      const stop = await screen.findByLabelText("Stop generation")
+      fireEvent.click(stop)
+      await waitFor(() => expect(mockCancelPrompt).toHaveBeenCalledOnce())
+      expect(mockCancelPrompt).toHaveBeenCalledWith({
+        sessionId: "main",
+        kgID: "app_42_owner-uid",
+      })
+    })
+
     it("does not repeat an untargeted legacy stop after its acknowledgement times out", async () => {
       vi.useFakeTimers()
       mockIsWaitingForResponse[1](true)

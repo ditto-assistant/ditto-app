@@ -4253,12 +4253,7 @@ export default function SendMessage(props: SendMessageProps) {
         // own session so background threads light up their "Streaming" pill even
         // while the user views a different thread. Independent of the local
         // composer lock below (which filters to same-session self-authored).
-        const threadWaiting = promptStatusThreadWaiting(
-          event,
-          activeGraph().ready
-            ? { sessionId: activeAgentId(), kgID: activeKgID() }
-            : undefined
-        )
+        const threadWaiting = promptStatusThreadWaiting(event)
         if (threadWaiting) {
           setThreadWaiting(
             threadWaiting.sessionId,
@@ -4326,7 +4321,7 @@ export default function SendMessage(props: SendMessageProps) {
           flush()
           if (activeCommandTurnID() === eventTurnID) setActiveCommandTurnID("")
           if (isWaitingForResponse())
-            setIsWaitingForResponse(isAnyThreadWaitingInAnyGraph())
+            setIsWaitingForResponse(isAnyThreadWaiting())
           return
         }
 
@@ -4522,7 +4517,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (!isSessionStreaming(agentID)) {
           setThreadWaiting(agentID, false)
           flush()
-          setIsWaitingForResponse(isAnyThreadWaitingInAnyGraph())
+          setIsWaitingForResponse(isAnyThreadWaiting())
         }
         return
       }
@@ -4695,11 +4690,17 @@ export default function SendMessage(props: SendMessageProps) {
         flush()
         if (stillVisible()) {
           if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
-          setIsWaitingForResponse(isAnyThreadWaitingInAnyGraph())
+          setIsWaitingForResponse(isAnyThreadWaiting())
         }
         return
       }
-      if (!isWaitingForResponse()) return
+      // The graph-blind flag is recomputed for whichever Ditto settles last, so
+      // the open thread's own per-graph signals also count as busy here.
+      const busyHere = () =>
+        isWaitingForResponse() ||
+        isThreadWaiting(activeAgentId()) ||
+        isLocalStreamOnActiveAgent()
+      if (!busyHere()) return
       // Stop only this Ditto's thread; the unscoped endpoint stops every
       // stream the user has, in every graph (ditto-app#2243).
       const accepted = await cancelPrompt({
@@ -4711,7 +4712,7 @@ export default function SendMessage(props: SendMessageProps) {
         throw new Error(
           "Couldn't confirm cancellation. The response may still be running."
         )
-      if (stillVisible() && isWaitingForResponse()) {
+      if (stillVisible() && busyHere()) {
         // This endpoint acknowledges the request, not a terminal turn. Keep
         // partial output and real stream/waiting state until the terminal event.
         setStopRequest({ ...request, state: "accepted" })
@@ -6542,7 +6543,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (localStreamAgentID() === targetAgentID) clearLocalPromptStream()
         setThreadWaiting(targetAgentID, false, undefined, target.kgID)
         flush()
-        setIsWaitingForResponse(isAnyThreadWaitingInAnyGraph())
+        setIsWaitingForResponse(isAnyThreadWaiting())
       }
       const surfaceContext: ConversationSurfaceContext | undefined = undefined
       const shouldActivateTargetThread =

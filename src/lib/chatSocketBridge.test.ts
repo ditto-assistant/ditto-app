@@ -998,36 +998,24 @@ describe("promptStatusThreadWaiting", () => {
     ).toEqual({ sessionId: "t-stream", graphID: company, waiting: false })
   })
 
-  it("reads a graph-less frame on the open thread as the open graph's", () => {
-    const company = "app_42_" + OWNER
-    const active = { sessionId: "t-stream", kgID: company }
-    // Legacy frame naming the open thread, no graphID: the open graph.
-    expect(
-      promptStatusThreadWaiting(
-        event({ type: "stream.start", topic: threadTopic(OWNER, "t-stream") }),
-        active
-      )
-    ).toEqual({ sessionId: "t-stream", graphID: company, waiting: true })
-    // Another thread without a graph stays the main graph's.
+  it("reads a graph-less frame as the main graph's, never the open one", () => {
+    // The backend omits graphID only for the main graph, so a graph-less
+    // "main" frame must not land on another Ditto's "main" thread.
     expect(
       promptStatusThreadWaiting(
         event({
           type: "prompt.status",
-          data: { isStreaming: true, sessionID: "t-other" },
-        }),
-        active
+          data: { isStreaming: true, sessionID: MAIN_SESSION_ID },
+        })
       )
-    ).toEqual({ sessionId: "t-other", graphID: "", waiting: true })
-    // A frame that names its graph keeps it.
+    ).toEqual({ sessionId: MAIN_SESSION_ID, graphID: "", waiting: true })
     expect(
       promptStatusThreadWaiting(
         event({
           type: "stream.done",
-          graphID: "",
           topic: threadTopic(OWNER, "t-stream"),
           data: { graphID: "app_7_" + OWNER },
-        }),
-        active
+        })
       )
     ).toEqual({
       sessionId: "t-stream",
