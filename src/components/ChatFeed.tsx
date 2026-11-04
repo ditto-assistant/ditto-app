@@ -2209,6 +2209,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     new URLSearchParams(window.location.search).get("lazyTurns") === "1"
       ? createLazyTurnMount()
       : undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let listElement: HTMLDivElement | undefined
   if (lazyTurns) {
     onSettled(() => {
