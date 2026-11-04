@@ -2334,6 +2334,9 @@ async function main() {
       },
       {
         id: "ordinary-send-never-draws-the-queue-panel",
+        // Main, where the device capture was taken; the long history thread
+        // never mounts the queue panel in the simulator.
+        skipLongThread: true,
         prepare: () => prepareQueuePanelFlash(page),
         run: () => runQueuePanelFlash(page, viewport.id),
       },
