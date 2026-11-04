@@ -25,11 +25,14 @@ spctl --assess --type execute --verbose=2 "$app"
 xcrun stapler validate "$app"
 
 # Re-read the public latest version and the draft immediately before publish.
-status="$(curl --silent --show-error --location --output latest.json --write-out '%{http_code}' --max-time 30 "https://api.github.com/repos/$repo/releases/latest")"
+github_get() {
+  printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | curl --config - --silent --show-error --location --output "$2" --write-out '%{http_code}' --max-time 30 "$1"
+}
+status="$(github_get "https://api.github.com/repos/$repo/releases/latest" latest.json)"
 if [ "$status" = 200 ]; then
   node "$GITHUB_WORKSPACE/scripts/desktop-update-version-check.mjs" "$version" latest.json
 elif [ "$status" = 404 ]; then
-  repo_status="$(curl --silent --show-error --location --output repo.json --write-out '%{http_code}' --max-time 30 "https://api.github.com/repos/$repo")"
+  repo_status="$(github_get "https://api.github.com/repos/$repo" repo.json)"
   test "$repo_status" = 200
   jq -e '.private == false' repo.json > /dev/null
   node "$GITHUB_WORKSPACE/scripts/desktop-update-version-check.mjs" "$version"

@@ -94,15 +94,21 @@ jobs:
         if: ${{ inputs.signed && !inputs.prerelease }}
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.DESKTOP_RELEASES_TOKEN }}
         run: |
           set -euo pipefail
+          : "${GH_TOKEN:?DESKTOP_RELEASES_TOKEN is required}"
+          # Pass the credential over stdin, not as a process argument.
+          github_get() {
+            printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | curl --config - --silent --show-error --location --output "$2" --write-out '%{http_code}' --max-time 30 "$1"
+          }
           latest="$RUNNER_TEMP/latest-desktop-release.json"
-          status="$(curl --silent --show-error --location --output "$latest" --write-out '%{http_code}' --max-time 30 https://api.github.com/repos/ditto-assistant/ditto-desktop-releases/releases/latest)"
+          status="$(github_get https://api.github.com/repos/ditto-assistant/ditto-desktop-releases/releases/latest "$latest")"
           if [ "$status" = 200 ]; then
             node scripts/desktop-update-version-check.mjs "$VERSION" "$latest"
           elif [ "$status" = 404 ]; then
             repository="$RUNNER_TEMP/desktop-release-repository.json"
-            repo_status="$(curl --silent --show-error --location --output "$repository" --write-out '%{http_code}' --max-time 30 https://api.github.com/repos/ditto-assistant/ditto-desktop-releases)"
+            repo_status="$(github_get https://api.github.com/repos/ditto-assistant/ditto-desktop-releases "$repository")"
             if [ "$repo_status" != 200 ] || ! jq -e '.private == false' "$repository" > /dev/null; then
               echo "::error::Cannot confirm the public release host."
               exit 1
