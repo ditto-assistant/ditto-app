@@ -509,10 +509,13 @@ export const AppCatalog: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid assigns the DOM ref.
   let connectionReview: HTMLElement | undefined
   let reviewTrigger: HTMLElement | undefined
-  const closeReview = () => {
-    dismissConnectRequest()
+  const dismissReviewPanel = () => {
     setReviewApp(undefined)
     queueMicrotask(() => reviewTrigger?.isConnected && reviewTrigger.focus())
+  }
+  const closeReview = () => {
+    dismissConnectRequest()
+    dismissReviewPanel()
   }
   const reviewConnection = (app: ComposioApp) => {
     reviewTrigger =
@@ -645,6 +648,7 @@ export const AppCatalog: Component<{
     if (suggested()) void recommendations.refetch()
     void catalog.refetch()
     if (connectRequest()) void connectLookup.refetch()
+    if (reviewApp()) void reviewLookup.refetch()
     if (!props.connectionDirectory) return
     void attentionCatalog.refetch()
     if (showingConnectedIssues()) void connectedIssues.refetch()
@@ -879,11 +883,18 @@ export const AppCatalog: Component<{
     !directoryEntries().some(
       (entry) => catalogSearchRank(entry.app, query()) === 0
     )
-  const managedApp = createMemo(
-    () =>
-      (linkedApp()?.slug === managedAppSlug() ? linkedApp() : undefined) ??
-      apps().find((app) => app.slug === managedAppSlug())
-  )
+  const managedApp = createMemo(() => {
+    const slug = managedAppSlug() ?? ""
+    const linked = linkedApp()
+    return (
+      (linked?.slug === slug ? linked : undefined) ??
+      apps().find((app) => app.slug === slug) ??
+      (linked && matchesComposioConnectSlug(linked.slug, slug)
+        ? linked
+        : undefined) ??
+      apps().find((app) => matchesComposioConnectSlug(app.slug, slug))
+    )
+  })
   const categoryOptions = createMemo<CatalogFilterOption[]>(() => {
     const values = new Map<string, string>()
     // Keep the server's canonical filter value while folding native labels
@@ -984,6 +995,64 @@ export const AppCatalog: Component<{
       connectSource() !== "invalid" &&
       !isComposioCallbackPage(),
   }))
+  // A reviewed app and a URL-requested app can differ. Keep their lookups
+  // independent, including when filters omit the newly connected row.
+  const reviewLookup = useComposioApps(() => ({
+    slugs: [
+      ...new Set([
+        reviewApp()?.slug ?? "",
+        reviewApp()?.slug.replace(/-/g, "_") ?? "",
+      ]),
+    ],
+    limit: 2,
+    enabled: !!reviewApp() && !isComposioCallbackPage(),
+  }))
+  createEffect(
+    () => {
+      const slug = reviewApp()?.slug
+      if (
+        !slug ||
+        !reviewLookup.isSuccess ||
+        reviewLookup.isPlaceholderData ||
+        reviewLookup.isFetching
+      )
+        return undefined
+      return queryData(reviewLookup)
+        ?.pages.flatMap((page) => page.apps)
+        .find(
+          (app) =>
+            matchesComposioConnectSlug(app.slug, slug) &&
+            app.connectionStatus === "connected" &&
+            app.connections.some(
+              (connection) =>
+                connection.status === "ACTIVE" && !connection.needsReconnect
+            )
+        )?.slug
+    },
+    (slug) => {
+      // A returned popup is only a refresh signal, never proof of a grant.
+      if (!slug) return
+      const requested = untrack(connectRequest)
+      if (requested) {
+        if (matchesComposioConnectSlug(slug, requested)) {
+          setReviewApp(undefined)
+          setManagedAppSlug(slug)
+        } else {
+          // Finishing another review must not consume the URL-owned flow.
+          const linked = untrack(() => {
+            const app = linkedApp()
+            return app ? copyLinkedApp(app) : undefined
+          })
+          if (linked && matchesComposioConnectSlug(linked.slug, requested)) {
+            if (linked.connections.length > 0) {
+              setReviewApp(undefined)
+              setManagedAppSlug(linked.slug)
+            } else setReviewApp(linked)
+          } else dismissReviewPanel()
+        }
+      } else closeReview()
+    }
+  )
   let connectRequestKey = ""
   createEffect(
     () => ({
@@ -1024,7 +1093,7 @@ export const AppCatalog: Component<{
       requested: connectRequest(),
       source: connectSource(),
       opened: openedConnectRequest(),
-      lookup: queryData(connectLookup),
+      lookup: snapshot(deepData(queryData(connectLookup))),
       lookupSuccess: connectLookup.isSuccess,
       lookupPlaceholder: connectLookup.isPlaceholderData,
       lookupError: connectLookup.isError,
@@ -1060,10 +1129,6 @@ export const AppCatalog: Component<{
           setLinkedAppState((state) => {
             if (state.app) reconcile(copyLinkedApp(refreshed))(state.app)
           })
-          if (refreshed.connections.length > 0 && untrack(reviewApp)) {
-            setReviewApp(undefined)
-            setManagedAppSlug(refreshed.slug)
-          }
         } else {
           setManagedAppSlug(undefined)
           setReviewApp(undefined)
@@ -2027,7 +2092,7 @@ export const AppCatalog: Component<{
         {(app) => (
           <AccountManagerDialog
             app={app}
-            open={managedAppSlug() === app.slug}
+            open={matchesComposioConnectSlug(app.slug, managedAppSlug() ?? "")}
             connecting={
               connect.isPending && connect.variables?.slug === app.slug
             }
