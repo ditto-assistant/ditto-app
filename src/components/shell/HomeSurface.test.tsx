@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import HomeSurface, { ThreadEmptyState } from "./HomeSurface"
 import { setTestFlags } from "@/test/featureFlags"
 import { setMainSurface } from "@/hooks/useHomeScreen"
+import { type Connector, ConnectorSchema } from "@/api/connectors"
 import {
   clearPendingAgentThread,
   pendingAgentThread,
@@ -57,6 +58,18 @@ vi.mock("@solidjs/router", () => ({
 }))
 const appsMocks = vi.hoisted(() => ({
   connected: true as boolean | undefined,
+  catalog: (() => undefined) as () => Connector[] | undefined,
+}))
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({
+    get isSuccess() {
+      return appsMocks.catalog() !== undefined
+    },
+    isRefetchError: false,
+    get data() {
+      return appsMocks.catalog()
+    },
+  }),
 }))
 vi.mock("@/hooks/useHasConnectedApps", () => ({
   useHasConnectedApps: () => () => appsMocks.connected,
@@ -169,6 +182,10 @@ describe("ThreadEmptyState", () => {
     welcomeMocks.pending = false
     starterMocks.recommendation = undefined
     appsMocks.connected = true
+    appsMocks.catalog = () =>
+      ["slack", "googlemessages", "telegram"].map((id) =>
+        ConnectorSchema.parse({ id, name: id, authKind: "oauth" })
+      )
   })
 
   it("offers this week's suggested workflow in place of the last starter", () => {
@@ -253,7 +270,7 @@ describe("ThreadEmptyState", () => {
   })
 
   it("greets a fresh account in chat with connect tiles under chat-first onboarding", () => {
-    setTestFlags({ chat_onboarding: true })
+    setTestFlags({ chat_onboarding: true, chat_connectors: true })
     appsMocks.connected = false
     render(() => <ThreadEmptyState />)
 
@@ -269,6 +286,65 @@ describe("ThreadEmptyState", () => {
     expect(
       screen.getByRole("button", { name: "More apps" })
     ).toBeInTheDocument()
+  })
+
+  it("only offers native chat connectors the catalog can connect", () => {
+    setTestFlags({ chat_onboarding: true, chat_connectors: true })
+    appsMocks.connected = false
+    appsMocks.catalog = () => [
+      ConnectorSchema.parse({
+        id: "telegram",
+        name: "Telegram",
+        authKind: "phone",
+      }),
+      ConnectorSchema.parse({
+        id: "slack",
+        name: "Slack",
+        authKind: "oauth",
+        enabled: false,
+      }),
+      ConnectorSchema.parse({
+        id: "googlemessages",
+        name: "Google Messages",
+        authKind: "qr",
+        comingSoon: true,
+      }),
+    ]
+    render(() => <ThreadEmptyState />)
+    expect(screen.getByTestId("chat-onboarding-tiles")).toHaveTextContent(
+      /^gmail,googlecalendar,telegram$/
+    )
+  })
+
+  it("waits for the connector catalog and follows later availability changes", () => {
+    setTestFlags({ chat_onboarding: true, chat_connectors: true })
+    appsMocks.connected = false
+    const [catalog, setCatalog] = createSignal<Connector[]>()
+    appsMocks.catalog = catalog
+    render(() => <ThreadEmptyState />)
+    const tiles = screen.getByTestId("chat-onboarding-tiles")
+    expect(tiles).toHaveTextContent(/^gmail,googlecalendar$/)
+    setCatalog([
+      ConnectorSchema.parse({
+        id: "googlemessages",
+        name: "Google Messages",
+        authKind: "qr",
+      }),
+    ])
+    flush()
+    expect(tiles).toHaveTextContent(/^gmail,googlecalendar,googlemessages$/)
+    setCatalog([])
+    flush()
+    expect(tiles).toHaveTextContent(/^gmail,googlecalendar$/)
+  })
+
+  it("does not offer native chat links when the Connections surface is off", () => {
+    setTestFlags({ chat_onboarding: true })
+    appsMocks.connected = false
+    render(() => <ThreadEmptyState />)
+    expect(screen.getByTestId("chat-onboarding-tiles")).toHaveTextContent(
+      /^gmail,googlecalendar$/
+    )
   })
 
   it("keeps the ordinary empty chat once an app is connected, even with chat-first onboarding", () => {
