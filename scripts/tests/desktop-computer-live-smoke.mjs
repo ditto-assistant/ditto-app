@@ -44,6 +44,7 @@ const asar = spawnSync(
 assert.equal(asar.status, 0, asar.stderr)
 for (const entry of [
   "/desktop/runtime/computer-live-host.cjs",
+  "/desktop/runtime/src/computer-helper.cjs",
   "/desktop/runtime/src/computer-setup.html",
   "/desktop/runtime/src/computer-setup-preload.cjs",
   "/desktop/runtime/src/live/aura.html",
