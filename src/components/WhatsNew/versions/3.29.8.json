@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep new replies out of the queue",
+          "description": "A message that starts replying right away no longer briefly appears in the queue panel."
+        }
+      ]
+    }
+  ]
+}
