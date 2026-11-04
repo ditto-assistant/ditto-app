@@ -3349,6 +3349,36 @@ export default function SendMessage(props: SendMessageProps) {
   ) => {
     addQueueRefs(setAutoRunAttemptedQueueMessageRefs, agentID, queueRowIDs(row))
   }
+  // A send this composer expects to start at once, because nothing in its chat
+  // was running or queued. The server still inserts the turn as `queued`,
+  // publishes that row and returns it in the turn.submit result before its
+  // scheduler claims the turn, so for a moment the cache holds one queued row
+  // that is about to run. Drawn, that row grew the phone composer by the whole
+  // queue panel for a frame on most sends. Keyed by the clientMessageID the
+  // row echoes, and dropped once the row leaves `queued`, when the server
+  // answers that it queued the turn after all, or after
+  // SUBMIT_HANDOFF_GRACE_MS, so a turn that really waits is never hidden.
+  const [startingQueueMessageRefs, setStartingQueueMessageRefs] = createSignal<
+    QueueMessageRef[]
+  >([])
+  const startingQueueMessageTimers = new Set<ReturnType<typeof setTimeout>>()
+  const forgetQueueMessageStart = (agentID: string, clientMessageID: string) =>
+    removeQueueRefs(setStartingQueueMessageRefs, agentID, [clientMessageID])
+  const expectQueueMessageToStart = (
+    agentID: string,
+    clientMessageID: string
+  ) => {
+    addQueueRefs(setStartingQueueMessageRefs, agentID, [clientMessageID])
+    const timer = setTimeout(() => {
+      startingQueueMessageTimers.delete(timer)
+      forgetQueueMessageStart(agentID, clientMessageID)
+    }, SUBMIT_HANDOFF_GRACE_MS)
+    startingQueueMessageTimers.add(timer)
+  }
+  onCleanup(() => {
+    for (const timer of startingQueueMessageTimers) clearTimeout(timer)
+    startingQueueMessageTimers.clear()
+  })
   const isQueueRowAutoRunAttempted = (row: ChatSocketEvent) =>
     queueRowHasTrackedID(
       row,
@@ -3368,15 +3398,20 @@ export default function SendMessage(props: SendMessageProps) {
   const activeLocallyCompletedQueueMessageIDs = createMemo(() =>
     queueRefIDsForAgent(locallyCompletedQueueMessageRefs(), activeAgentId())
   )
+  const activeStartingQueueMessageIDs = createMemo(() =>
+    queueRefIDsForAgent(startingQueueMessageRefs(), activeAgentId())
+  )
   const activeQueuedMessages = createMemo(() => {
     const locallyRunningIDs = activeLocallyRunningQueueMessageIDs()
     const locallyCompletedIDs = activeLocallyCompletedQueueMessageIDs()
+    const startingIDs = activeStartingQueueMessageIDs()
     return (activeQueueState()?.items ?? [])
       .filter(
         (item) =>
           item.status === "queued" &&
           !queueRowHasTrackedID(item, locallyRunningIDs) &&
-          !queueRowHasTrackedID(item, locallyCompletedIDs)
+          !queueRowHasTrackedID(item, locallyCompletedIDs) &&
+          !queueRowHasTrackedID(item, startingIDs)
       )
       .slice()
       .sort(compareQueueRows)
@@ -3597,6 +3632,25 @@ export default function SendMessage(props: SendMessageProps) {
           stateAgentID,
           removeCompletedIDs
         )
+      }
+    }
+  )
+  // A starting turn's row is authoritative once it leaves `queued`; if it is
+  // ever queued again (a retry), it is a real wait and shows.
+  createEffect(
+    () =>
+      [activeQueueState(), activeAgentId(), startingQueueMessageRefs()] as const,
+    ([state, agentID, startingRefs]) => {
+      const stateAgentID = state?.agentID ?? agentID
+      const startingIDs = queueRefIDsForAgent(startingRefs, stateAgentID)
+      if (!state || startingIDs.length === 0) return
+      const startedIDs = startingIDs.filter((id) =>
+        state.items.some(
+          (row) => row.status !== "queued" && queueRowMatchesID(row, id)
+        )
+      )
+      if (startedIDs.length > 0) {
+        removeQueueRefs(setStartingQueueMessageRefs, stateAgentID, startedIDs)
       }
     }
   )
@@ -5795,6 +5849,10 @@ export default function SendMessage(props: SendMessageProps) {
     const pinnedTargetThreadID = options.targetThreadID
     const messageEdit = editingMessage()
     let messageEditDeleted = false
+    // Read before this send changes any turn state: whether it joins a turn
+    // that is already running or waiting in the visible chat.
+    const sendJoinsActiveQueue = shouldQueueSubmit()
+    const sendAgentID = activeAgentId()
     // While the active agent is streaming OR has queued backlog, Send becomes
     // Queue: enqueue the follow-up instead of letting a new /prompt jump ahead
     // of the existing stack.
@@ -6726,6 +6784,12 @@ export default function SendMessage(props: SendMessageProps) {
             input.find((part) => part.type === "text")?.content ??
             serializedMessageText
           ownedSubmission.dispatched = true
+          const expectsStart =
+            targetAgentID === sendAgentID
+              ? !sendJoinsActiveQueue
+              : !isThreadWaiting(targetAgentID)
+          if (expectsStart)
+            expectQueueMessageToStart(targetAgentID, interactiveClientMessageID)
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
             topic: targetTopic,
@@ -6769,6 +6833,9 @@ export default function SendMessage(props: SendMessageProps) {
           )
           sendingRow = null
           announceHomePlacement()
+          // The server queued it behind another turn after all: show it.
+          if (result.command.disposition !== "starting")
+            forgetQueueMessageStart(targetAgentID, interactiveClientMessageID)
           applyQueueCommandEvent(result.event)
           if (result.command.disposition !== "starting") {
             // Queued: the turn is the server's but has not started. Stay at
