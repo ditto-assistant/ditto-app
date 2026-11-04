@@ -696,6 +696,22 @@ function classify(
       reportable: true,
     }
   }
+  // FB-75: Live setup did not fit even after the backend left out overflow
+  // connected-app tools. Retrying unchanged fails the same way, so say what
+  // to shorten; the ref finds the logged sizes.
+  if (code === "live_setup_too_large") {
+    return {
+      title: t(msg("Live Mode couldn't start")),
+      message: t(
+        msg(
+          "Your instructions are too long for a voice call. Shorten your custom instructions or turn off some connected apps, then try again."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
   if (status !== undefined && status >= 400 && status < 500) {
     return {
       title: t(msg("That request didn't go through")),
