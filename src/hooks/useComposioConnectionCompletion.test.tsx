@@ -386,7 +386,17 @@ it.each(["outlook", "confluence"])(
     const started = Date.now()
     localStorage.setItem(
       key,
-      JSON.stringify([{ slug, id: "ca-reconnect", started, reconnect: true }])
+      JSON.stringify([
+        {
+          slug,
+          id: "ca-reconnect",
+          started,
+          reconnect: true,
+          ...(slug === "confluence"
+            ? { replyTarget: { threadId: "originating-chat", kgID: "" } }
+            : {}),
+        },
+      ])
     )
     mocks.complete.mockResolvedValue({
       ok: {

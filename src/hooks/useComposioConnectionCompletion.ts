@@ -307,6 +307,8 @@ export function useComposioConnectionCompletion(
           }
           const result =
             pending.reconnect && pending.slug === "confluence"
+              // Credential checks do not enqueue app-connected turns. Renewing
+              // an existing Confluence grant has no onboarding reply to route.
               ? await checkComposioConnection(
                   uid,
                   pending.slug,
