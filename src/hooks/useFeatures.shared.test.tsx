@@ -11,6 +11,9 @@ import {
 } from "./useFeatures"
 
 const [uid, setUID] = createSignal<string | undefined>("first")
+const { fetchFlags } = vi.hoisted(() => ({
+  fetchFlags: vi.fn(async () => ({ features: { apps: true } })),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     isLoading: () => false,
@@ -18,7 +21,7 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: vi.fn(async () => ({ features: { apps: true } })),
+  fetchDittoAPIOrThrow: fetchFlags,
 }))
 
 afterEach(() => {
@@ -67,6 +70,35 @@ describe("shared feature query observer", () => {
         .find({ queryKey: featuresQueryKey("first"), exact: true })
         ?.getObserversCount()
     ).toBe(1)
+
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    fetchFlags.mockImplementationOnce(async () => {
+      await pending
+      return { features: { apps: true } }
+    })
+    const reset = client.resetQueries({ queryKey: featuresQueryKey("first") })
+    try {
+      await waitFor(() =>
+        expect(
+          screen
+            .getAllByTestId("flag")
+            .every((node) => node.textContent === "false")
+        ).toBe(true)
+      )
+    } finally {
+      release()
+      await reset
+    }
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByTestId("flag")
+          .every((node) => node.textContent === "true")
+      ).toBe(true)
+    )
 
     client.setQueryData(
       featuresQueryKey("first"),
