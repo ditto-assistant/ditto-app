@@ -50,6 +50,7 @@ import {
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
+import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   AudioLines,
@@ -3566,6 +3567,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     )
   }
 
+  const jumpLatestPress = createJumpLatestPress()
   const jumpToLatest = (): void => {
     declareIntentionalScroll()
     setPinned(true)
@@ -4735,11 +4737,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           type="button"
           class="chat-jump-latest connector-jump-latest"
           data-testid="chat-jump-to-latest"
-          // Keep focus (and the keyboard) in the composer: a press that blurs
-          // it collapses the focused dock under the pointer, the pill moves
-          // before the button is released, and the click never lands.
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={jumpToLatest}
+          // Leaves the soft keyboard as it was: open stays open, hidden
+          // stays hidden (see jumpLatestPress). Blurring on press would also
+          // collapse the focused dock under the pointer before the click.
+          onPointerDown={jumpLatestPress.onPointerDown}
+          onMouseDown={jumpLatestPress.onMouseDown}
+          onClick={() => {
+            jumpToLatest()
+            jumpLatestPress.release()
+          }}
         >
           <ChevronDown size={16} aria-hidden="true" />
           <span>{t(msg("Jump to latest"))}</span>
