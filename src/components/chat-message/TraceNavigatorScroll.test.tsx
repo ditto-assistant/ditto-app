@@ -22,9 +22,9 @@ describe("trace page scroll", () => {
     rows.scrollTop = 100
     setter.mockClear()
     fireEvent.click(
-      within(screen.getByRole("navigation", { name: "Activity pages" })).getByText(
-        "Next"
-      )
+      within(
+        screen.getByRole("navigation", { name: "Activity pages" })
+      ).getByText("Next")
     )
     flush()
     expect(rows.scrollTop).toBe(0)
