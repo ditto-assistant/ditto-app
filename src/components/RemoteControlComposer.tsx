@@ -94,7 +94,14 @@ export default function RemoteControlComposer(
   const attachments = files.selected
   const uploading = files.uploading
   const [tierLocked, setTierLocked] = createSignal(false)
-  const [offlineScopes, setOfflineScopes] = createSignal<readonly string[]>([])
+  // Once an offline marker is evicted, a stale control snapshot cannot prove
+  // that any uncached scope is online. Require an explicit fresh check instead.
+  const maxConnectionScopes = 256
+  const [connectionScopes, setConnectionScopes] = createSignal<{
+    offline: readonly string[]
+    verified: readonly string[]
+    overflowed: boolean
+  }>({ offline: [], verified: [], overflowed: false })
   const [connectionCheck, setConnectionCheck] = createSignal<{
     key: string
   } | null>(null)
@@ -400,15 +407,37 @@ export default function RemoteControlComposer(
       : ""
   }
   const markOffline = (key: string, offline: boolean) =>
-    setOfflineScopes((keys) => {
-      const kept = keys.filter((entry) => entry !== key)
-      return offline ? [...kept, key] : kept
+    setConnectionScopes((state) => {
+      const keptOffline = state.offline.filter((entry) => entry !== key)
+      const keptVerified = state.verified.filter((entry) => entry !== key)
+      if (offline) {
+        const overflowed =
+          state.overflowed || keptOffline.length >= maxConnectionScopes
+        return {
+          offline: [...keptOffline.slice(-(maxConnectionScopes - 1)), key],
+          verified: keptVerified,
+          overflowed,
+        }
+      }
+      return {
+        offline: keptOffline,
+        verified: state.overflowed
+          ? [...keptVerified.slice(-(maxConnectionScopes - 1)), key]
+          : keptVerified,
+        overflowed: state.overflowed,
+      }
     })
   const connectionOnline = () =>
     isLocal() ? (control().online ?? control().host?.online === true) : true
+  const connectionNeedsCheck = () =>
+    connectionScopes().overflowed &&
+    !connectionScopes().offline.includes(connectionKey()) &&
+    !connectionScopes().verified.includes(connectionKey())
   const online = () =>
     !isLocal() ||
-    (connectionOnline() && !offlineScopes().includes(connectionKey()))
+    (connectionOnline() &&
+      !connectionScopes().offline.includes(connectionKey()) &&
+      !connectionNeedsCheck())
   let previousConnection: { key: string; online: boolean } | undefined
   createEffect(
     () => ({ key: connectionKey(), online: connectionOnline() }),
@@ -1338,12 +1367,19 @@ export default function RemoteControlComposer(
         >
           <span>
             <Show
-              when={isLocal() && control().host?.online === true}
-              fallback={t(msg("{{host}} is offline."), {
-                host: placementLabel(control()),
-              })}
+              when={connectionOnline() && connectionNeedsCheck()}
+              fallback={
+                <Show
+                  when={isLocal() && control().host?.online === true}
+                  fallback={t(msg("{{host}} is offline."), {
+                    host: placementLabel(control()),
+                  })}
+                >
+                  <T>This session is disconnected. The device is online.</T>
+                </Show>
+              }
             >
-              <T>This session is disconnected. The device is online.</T>
+              <T>Check this session's connection before sending.</T>
             </Show>{" "}
             <Show
               when={hasAcceptedQueue()}

@@ -640,6 +640,79 @@ describe("RemoteControlComposer", () => {
     expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(130)
   }, 15000)
 
+  it("requires a fresh check for an evicted offline session without losing its draft", async () => {
+    const first: RemoteSessionScope = {
+      threadId: "external:inference-abc",
+      controlId: "abc",
+      graphKgId: "",
+      user: mocks.authUser as User,
+      accountVersion: 1,
+      generation: 1,
+    }
+    const [scope, setScope] = createSignal(first)
+    mocks.submitSessionTurn.mockImplementation(async () => ({
+      turnId: `offline-${scope().controlId}`,
+      status: "host_offline",
+      queued: false,
+    }))
+    renderComposer(
+      localOnline,
+      session,
+      undefined,
+      () => true,
+      undefined,
+      false,
+      scope
+    )
+    for (let index = 0; index < 257; index++) {
+      setScope(
+        index === 0
+          ? first
+          : {
+              ...first,
+              controlId: `overflow-${index}`,
+              threadId: `overflow-thread-${index}`,
+              generation: index + 1,
+            }
+      )
+      flush()
+      fireEvent.input(input(), { target: { value: `overflow-draft-${index}` } })
+      flush()
+      fireEvent.click(screen.getByTestId("remote-control-send"))
+      await waitFor(
+        () =>
+          expect(
+            screen.getByTestId("remote-control-host-offline")
+          ).toBeTruthy(),
+        { interval: 1 }
+      )
+    }
+
+    setScope(first)
+    flush()
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain("Check this session's connection before sending.")
+    expect(input().value).toBe("overflow-draft-0")
+    mocks.checkConnection.mockResolvedValue({ ...localOnline, online: true })
+    fireEvent.click(screen.getByRole("button", { name: "Check connection" }))
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+    )
+    expect(input().value).toBe("overflow-draft-0")
+
+    setScope({
+      ...first,
+      controlId: "unknown",
+      threadId: "unknown",
+      generation: 300,
+    })
+    flush()
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(257)
+  }, 30000)
+
   it("shows the host strip for a local placement and posts a turn with uploaded attachments", async () => {
     mocks.submitSessionTurn.mockResolvedValue({
       turnId: "t1",
