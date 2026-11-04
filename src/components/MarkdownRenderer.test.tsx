@@ -82,6 +82,22 @@ import MarkdownRenderer, {
 } from "./MarkdownRenderer"
 
 describe("long completed markdown reuse", () => {
+  it("isolates its sanitizer from hooks registered on the global instance", () => {
+    DOMPurify.addHook("uponSanitizeElement", () => {
+      throw new Error("global sanitizer hook")
+    })
+    try {
+      expect(() => DOMPurify.sanitize("<p>control</p>")).toThrow(
+        "global sanitizer hook"
+      )
+      expect(
+        renderMarkdownBlocks("private sanitizer isolation marker").join("")
+      ).toContain("private sanitizer isolation marker")
+    } finally {
+      DOMPurify.removeHook("uponSanitizeElement")
+    }
+  })
+
   it("reuses sanitized output after a remount and excludes streaming content", () => {
     const cache = new MarkdownRenderCache()
     const scope = () => ({
