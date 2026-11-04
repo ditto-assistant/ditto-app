@@ -9103,7 +9103,7 @@ export default function SendMessage(props: SendMessageProps) {
               <Show when={uploadProgress()}>
                 {(progress) => (
                   <div
-                    class="mb-2 px-1"
+                    class="col-span-full mb-2 w-full px-1"
                     role="status"
                     aria-live="polite"
                     data-testid="send-upload-progress"
