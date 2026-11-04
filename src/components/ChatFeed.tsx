@@ -12,6 +12,7 @@ import {
   Loading,
   Match,
   onCleanup,
+  onMount,
   Show,
   Switch,
   untrack,
@@ -160,6 +161,7 @@ import {
   withStoppedNotice,
 } from "@/lib/chatSocketBridge"
 import { buildChatTimeline, turnRowKey } from "@/lib/chatTimeline"
+import { createVirtualRows } from "@/lib/chat/virtualRows"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -2174,6 +2176,19 @@ interface MessagesListProps {
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
+  // Deliberately simulator-only while find, selection, stateful cards and
+  // cross-engine anchoring are being validated. Production stays unchanged.
+  const virtualRows =
+    import.meta.env.VITE_SIMULATOR &&
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("virtualTurns") === "1"
+      ? createVirtualRows(true)
+      : undefined
+  let listElement: HTMLDivElement | undefined
+  onMount(() => {
+    const root = listElement?.closest<HTMLElement>(".messages-scroll-view")
+    if (root && virtualRows) onCleanup(virtualRows.attach(root))
+  })
   // Which compaction summary is open (key from compactionEntryKey), if any.
   const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
     null
@@ -2201,6 +2216,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   return (
     <div
       class="messages-list"
+      ref={listElement}
       data-reserve-latest={props.reserveLatestTurn ? "true" : undefined}
     >
       <Show when={props.foldedThreadOrigin && props.onBackToMainChat}>
@@ -2223,6 +2239,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         )}
       </Show>
       <ServerMessages
+        virtualRows={virtualRows}
         messages={props.messages}
         foldedThreads={props.foldedThreads}
         onOpenFoldedThread={props.onOpenFoldedThread}
@@ -2313,6 +2330,7 @@ const SummarizingIndicator: Component = () => {
 // ----------------------------------------------------------------------------
 
 interface ServerMessagesProps {
+  virtualRows?: ReturnType<typeof createVirtualRows>
   messages: Memory[]
   foldedThreads?: readonly FoldedThreadMarker[]
   onOpenFoldedThread?: (threadId: string) => void
@@ -2651,6 +2669,7 @@ export type TurnPhase = "pending" | "streaming" | "final" | "failed"
 interface TurnRowProps {
   /** The timeline key: the id the turn was first drawn with. */
   rowKey: string
+  virtualRows?: ReturnType<typeof createVirtualRows>
   memory?: Memory
   failed?: ChatSocketEvent
   streamingAssistant: StreamingAssistant | null
@@ -2665,6 +2684,8 @@ interface TurnRowProps {
  * is the identity that does not change.
  */
 const TurnRow: Component<TurnRowProps> = (props) => {
+  const virtual = props.virtualRows?.register(props.rowKey)
+  onCleanup(() => virtual?.dispose())
   const messageId = () =>
     props.memory?.id ?? props.failed?.messageID ?? props.failed?.id ?? ""
   const isPending = () =>
@@ -2690,6 +2711,13 @@ const TurnRow: Component<TurnRowProps> = (props) => {
   return (
     <div
       class="message-pair"
+      ref={(element) => virtual?.ref(element)}
+      style={
+        virtual && !virtual.mounted()
+          ? { height: `${virtual.height()}px`, "box-sizing": "border-box" }
+          : undefined
+      }
+      data-virtual-turn={virtual && !virtual.mounted() ? "placeholder" : undefined}
       data-message-id={messageId()}
       data-turn-key={props.rowKey}
       data-turn-phase={phase()}
@@ -2703,7 +2731,7 @@ const TurnRow: Component<TurnRowProps> = (props) => {
           : undefined
       }
     >
-      {props.children}
+      {virtual ? <Show when={virtual.mounted()}>{props.children}</Show> : props.children}
     </div>
   )
 }
@@ -2729,6 +2757,10 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
     )
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
+  createEffect(() => {
+    const tail = props.latestMessageId
+    props.virtualRows?.setTail(tail ? turnRowKey(tail) : undefined)
+  })
   const inferencePresentation = createMemo(() =>
     projectInferenceTurns(
       timeline().flatMap((entry) =>
@@ -2812,6 +2844,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
             <Show when={memory() || failedMessage()}>
               <TurnRow
                 rowKey={entryKey}
+                virtualRows={props.virtualRows}
                 memory={memory()}
                 failed={failedMessage()}
                 streamingAssistant={props.streamingAssistant}
