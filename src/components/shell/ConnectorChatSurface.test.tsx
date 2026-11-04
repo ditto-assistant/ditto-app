@@ -1054,9 +1054,9 @@ describe("ConnectorChatSurface WhatsApp history recovery", () => {
     mocks.backfillWhatsAppThread.mockResolvedValue({ ok: { imported: 2 } })
     render(() => <ConnectorChatSurface session={selected} />)
     expect(mocks.backfillWhatsAppThread).not.toHaveBeenCalled()
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Load older messages" })
-    )
+    fireEvent.wheel(document.querySelector(".connector-chat-scroll")!, {
+      deltaY: -100,
+    })
     flush()
     await waitFor(() =>
       expect(mocks.backfillWhatsAppThread).toHaveBeenCalledWith(
@@ -1070,15 +1070,17 @@ describe("ConnectorChatSurface WhatsApp history recovery", () => {
   it("stops offering older history after WhatsApp returns no messages", async () => {
     const selected = whatsappSession()
     render(() => <ConnectorChatSurface session={selected} />)
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Load older messages" })
-    )
+    fireEvent.wheel(document.querySelector(".connector-chat-scroll")!, {
+      deltaY: -100,
+    })
     flush()
     await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Load older messages" })
-      ).toBeNull()
+      expect(mocks.backfillWhatsAppThread).toHaveBeenCalledTimes(1)
     )
+    fireEvent.wheel(document.querySelector(".connector-chat-scroll")!, {
+      deltaY: -100,
+    })
+    expect(mocks.backfillWhatsAppThread).toHaveBeenCalledTimes(1)
   })
 })
 

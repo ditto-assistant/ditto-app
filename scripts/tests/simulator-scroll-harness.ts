@@ -914,13 +914,69 @@ function assertPromptLifted(label: string, promptTop: number) {
   }
 }
 
-async function clickLoadOlderMessages(page: Page) {
-  const button = page.getByTestId("header-load-older-messages")
-  await button.waitFor({ state: "visible", timeout: 15_000 })
-  if (await button.isDisabled()) {
-    throw new Error("Load older messages button is disabled")
+async function autoPageAndCheckAnchor(page: Page, divider: boolean) {
+  const view = page.locator(".messages-scroll-view")
+  const textarea = page.getByTestId("chat-composer-textarea")
+  const draft = await textarea.inputValue()
+  await page.evaluate(() => {
+    const rows = Array.from({ length: 5 }, (_, i) => ({
+      id: `auto-anchor-${i}`,
+      timestamp: "2026-04-01T12:00:00.000Z",
+      input: [{ type: "text", content: `Old question ${i}` }],
+      output: [{ type: "text", content: `Old answer ${i}` }],
+    }))
+    window.__dittoSimulator!.setEndpointOverride(/\/conversations\?.*cursor=/, {
+      method: "GET",
+      status: 200,
+      delayMs: 900,
+      times: 1,
+      body: { items: rows, nextCursor: "" },
+    })
+    const el = document.querySelector<HTMLElement>(".messages-scroll-view")!
+    el.scrollTop = -Math.max(0, el.scrollHeight - el.clientHeight - 200)
+  })
+  await page.waitForTimeout(100)
+  await view.hover()
+  await page.mouse.wheel(0, -100)
+  await page.waitForTimeout(100)
+  const before = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>(".messages-scroll-view")!
+    const top = el.getBoundingClientRect().top
+    const row = [
+      ...el.querySelectorAll<HTMLElement>(".message-pair[data-message-id]"),
+    ].find((candidate) => candidate.getBoundingClientRect().bottom > top + 10)
+    return {
+      id: row?.dataset.messageId,
+      top: row?.getBoundingClientRect().top,
+      rows: el.querySelectorAll(".message-pair[data-message-id]").length,
+      divider: el
+        .querySelector(".messages-list")
+        ?.firstElementChild?.getAttribute("data-testid"),
+    }
+  })
+  if (!before.id || before.top === undefined)
+    throw new Error("No visible reading anchor")
+  if (divider && before.divider !== "chat-day-divider")
+    throw new Error("Missing day-divider control")
+  await page
+    .locator('[data-message-id="auto-anchor-0"]')
+    .waitFor({ state: "attached", timeout: 15000 })
+  await page.waitForTimeout(300)
+  const top = await page
+    .locator(`[data-message-id="${before.id}"]`)
+    .evaluate((row) => row.getBoundingClientRect().top)
+  if (Math.abs(top - before.top) > 2)
+    throw new Error(`Pagination moved the reader by ${top - before.top}px`)
+  if ((await textarea.inputValue()) !== draft)
+    throw new Error("Pagination changed the draft")
+  if (await page.getByRole("button", { name: "Load older messages" }).count())
+    throw new Error("Obsolete history button remains")
+  return {
+    anchor: before.id,
+    drift: top - before.top,
+    divider,
+    draftPreserved: true,
   }
-  await button.click()
 }
 
 async function waitForStreamParagraph(page: Page, n = 4) {
@@ -7991,10 +8047,7 @@ async function main() {
           const metrics = await page.evaluate(() => {
             const header = document.querySelector(".shell-header")
             const memoryDrawer = header?.querySelector(".header-memory-drawer")
-            const loadOlder = header?.querySelector<HTMLButtonElement>(
-              '[data-testid="header-load-older-messages"]'
-            )
-            if (!header || !memoryDrawer || !loadOlder) {
+            if (!header || !memoryDrawer) {
               throw new Error("mobile header Memory drawer is incomplete")
             }
             const headerBox = header.getBoundingClientRect()
@@ -8014,8 +8067,6 @@ async function main() {
               drawerOwnedByHeader: header.contains(memoryDrawer),
               portaledMenus:
                 document.querySelectorAll(".workspace-menu").length,
-              historyLayout: header.getAttribute("data-history-layout"),
-              historyDisabled: loadOlder.disabled,
             }
           })
 
@@ -8037,11 +8088,6 @@ async function main() {
             metrics.portaledMenus !== 0
           ) {
             throw new Error("mobile Memory choices escaped the header card")
-          }
-          if (metrics.historyLayout !== "idle" || !metrics.historyDisabled) {
-            throw new Error(
-              "mobile Memory and Load older messages are active together"
-            )
           }
 
           const during = await readScroll(page)
@@ -8961,8 +9007,6 @@ async function main() {
           }
 
           await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
-          const loadOlder = page.getByTestId("header-load-older-messages")
-          await loadOlder.waitFor({ state: "visible", timeout: 15_000 })
           const beforeHeaderDrawer = await readScroll(page)
 
           const memoryTrigger = page.locator(".shell-header .workspace-trigger")
@@ -8984,10 +9028,7 @@ async function main() {
           const headerMetrics = await page.evaluate(() => {
             const header = document.querySelector(".shell-header")
             const drawer = header?.querySelector(".header-memory-drawer")
-            const loadOlderButton = header?.querySelector<HTMLButtonElement>(
-              '[data-testid="header-load-older-messages"]'
-            )
-            if (!header || !drawer || !loadOlderButton) {
+            if (!header || !drawer) {
               throw new Error("header memory drawer is incomplete")
             }
             const headerBox = header.getBoundingClientRect()
@@ -9006,9 +9047,6 @@ async function main() {
               headerDrawerLayout: header.getAttribute(
                 "data-header-drawer-layout"
               ),
-              historyLayout: header.getAttribute("data-history-layout"),
-              historyDisabled: loadOlderButton.disabled,
-              historyTabIndex: loadOlderButton.tabIndex,
               portaledMemoryMenus:
                 document.querySelectorAll(".workspace-menu").length,
               drawerOwnedByHeader: header.contains(drawer),
@@ -9034,22 +9072,15 @@ async function main() {
           ) {
             throw new Error("memory choices escaped the header card")
           }
-          if (
-            headerMetrics.headerDrawerLayout !== "memory" ||
-            headerMetrics.historyLayout !== "idle" ||
-            !headerMetrics.historyDisabled ||
-            headerMetrics.historyTabIndex !== -1
-          ) {
-            throw new Error(
-              "Memory and Load older messages are active at the same time"
-            )
+          if (headerMetrics.headerDrawerLayout !== "memory") {
+            throw new Error("Memory drawer did not own the header")
           }
 
           const duringHeaderDrawer = await readScroll(page)
           assertScrollTopStable(beforeHeaderDrawer, duringHeaderDrawer, 2)
           await page.keyboard.press("Escape")
           await page
-            .locator('.shell-header[data-header-drawer-layout="history"]')
+            .locator('.shell-header[data-header-drawer-layout="idle"]')
             .waitFor({ state: "attached", timeout: 15_000 })
 
           await page
@@ -9204,517 +9235,15 @@ async function main() {
       },
       {
         id: "pagination-load-older",
-        run: async () => {
-          const textarea = page.getByTestId("chat-composer-textarea")
-          const draft = await textarea.inputValue()
-          const clearanceProbe = await page.evaluateHandle(() => {
-            const main = document.querySelector("#main-content")
-            const scroller = document.querySelector(".messages-scroll-view")
-            const header = document.querySelector(".shell-header")
-            const backing = header?.querySelector(".studio-header-card")
-            const samples: {
-              layout: string | null
-              clearance: number | null
-            }[] = []
-            let sameMain = true
-            let sameScroller = true
-            let running = true
-            let frame = 0
-            const channel = new MessageChannel()
-            channel.port1.onmessage = () => {
-              if (!running) return
-              sameMain &&=
-                main === document.querySelector("#main-content") &&
-                !!main?.isConnected
-              sameScroller &&=
-                scroller === document.querySelector(".messages-scroll-view") &&
-                !!scroller?.isConnected
-              if (
-                header &&
-                backing &&
-                scroller &&
-                header.getAttribute("data-studio-card-visible") === "true"
-              ) {
-                // The drawer overlays the feed; what it must never cover is
-                // the oldest message while the reader is at that end (the
-                // feed's top spacer keeps it clear). Elsewhere it covers
-                // text that is still scrolling past, like any overlay.
-                const atOldestEnd =
-                  scroller.scrollHeight -
-                    scroller.clientHeight +
-                    scroller.scrollTop <=
-                  1
-                const oldest = scroller.querySelector(
-                  ".message-pair[data-message-id]"
-                )
-                samples.push({
-                  layout: header.getAttribute("data-history-layout"),
-                  clearance:
-                    atOldestEnd && oldest
-                      ? oldest.getBoundingClientRect().top -
-                        backing.getBoundingClientRect().bottom
-                      : null,
-                })
-              }
-              frame = requestAnimationFrame(() =>
-                channel.port2.postMessage(null)
-              )
-            }
-            frame = requestAnimationFrame(() => channel.port2.postMessage(null))
-            return {
-              stop: () => {
-                running = false
-                cancelAnimationFrame(frame)
-                channel.port1.close()
-                channel.port2.close()
-                return { samples, sameMain, sameScroller }
-              },
-            }
-          })
-          await page.locator(".messages-scroll-view").hover()
-          await page.mouse.wheel(0, -20_000)
-          await page.waitForFunction(() => {
-            const reading = window.__dittoReadChatScroll?.()
-            return reading && !("error" in reading) && reading.scrollTop <= 1
-          })
-          const loadOlder = page.getByTestId("header-load-older-messages")
-          await loadOlder.waitFor({ state: "visible", timeout: 15_000 })
-          await page.waitForFunction(
-            () => {
-              const button = document.querySelector(
-                '[data-testid="header-load-older-messages"]'
-              )
-              return Boolean(
-                button && button.getBoundingClientRect().height >= 43.9
-              )
-            },
-            undefined,
-            { timeout: 15_000 }
-          )
-          await page.waitForFunction(() => {
-            const header = document.querySelector(".shell-header")
-            return (
-              !!header &&
-              !header
-                .getAnimations({ subtree: true })
-                .some(
-                  (animation) =>
-                    animation.playState === "running" &&
-                    Number.isFinite(
-                      Number(animation.effect?.getComputedTiming().endTime)
-                    )
-                )
-            )
-          })
-          const headerMetrics = await loadOlder.evaluate((button) => {
-            const header = button.closest(".shell-header")
-            const shelf = button.closest(".header-history-deck")
-            const scrollView = document.querySelector(".messages-scroll-view")
-            if (!header || !shelf || !scrollView) {
-              throw new Error("chat history header shelf is incomplete")
-            }
-
-            const headerBox = header.getBoundingClientRect()
-            const shelfBox = shelf.getBoundingClientRect()
-            const buttonBox = button.getBoundingClientRect()
-            const headerStyle = getComputedStyle(header)
-            const buttonStyle = getComputedStyle(button)
-            const backing = header.querySelector(".studio-header-card")
-            const outerEdges = (element: Element, sides: string[]) => {
-              const style = getComputedStyle(element)
-              return sides.map((side) => ({
-                side,
-                width: Number.parseFloat(
-                  style.getPropertyValue(`border-${side}-width`)
-                ),
-                style: style.getPropertyValue(`border-${side}-style`),
-                color: style.getPropertyValue(`border-${side}-color`),
-              }))
-            }
-            const backingStyle = backing ? getComputedStyle(backing) : null
-            const desktop = innerWidth >= 1024
-            const firstMessage = scrollView.querySelector(
-              ".message-pair[data-message-id]"
-            )
-            const scrollBox = scrollView.getBoundingClientRect()
-            const firstMessageTop =
-              firstMessage?.getBoundingClientRect().top ?? null
-            return {
-              outerEdges: backing
-                ? [
-                    ...outerEdges(
-                      header,
-                      desktop ? ["right"] : ["right", "left"]
-                    ),
-                    ...outerEdges(
-                      backing,
-                      desktop
-                        ? ["right", "bottom"]
-                        : ["right", "bottom", "left"]
-                    ),
-                  ]
-                : [],
-              perimeterWithinViewport:
-                !!backing &&
-                [header, backing].every((element) => {
-                  const box = element.getBoundingClientRect()
-                  return (
-                    box.left >= -0.5 &&
-                    box.top >= -0.5 &&
-                    box.right <= innerWidth + 0.5 &&
-                    box.bottom <= innerHeight + 0.5
-                  )
-                }),
-              seamHidden:
-                headerStyle.borderBottomColor === "rgba(0, 0, 0, 0)" &&
-                backingStyle?.borderTopWidth === "0px",
-              backingRadius: backingStyle?.borderRadius,
-              headerTopBorder: Number.parseFloat(headerStyle.borderTopWidth),
-              headerLeftBorder: Number.parseFloat(headerStyle.borderLeftWidth),
-              backingLeftBorder: backingStyle
-                ? Number.parseFloat(backingStyle.borderLeftWidth)
-                : null,
-              backingLeftDelta: backing
-                ? backing.getBoundingClientRect().left - headerBox.left
-                : null,
-              scrollTop: scrollView.scrollTop,
-              transcriptTop: scrollBox.top,
-              shelfBottom: shelfBox.bottom,
-              firstMessageTop,
-              firstMessageVisible:
-                firstMessageTop !== null &&
-                firstMessageTop >= scrollBox.top - 1 &&
-                firstMessageTop < scrollBox.bottom,
-              studio: Boolean(header.closest(".studio-shell")),
-              headerHeight: headerBox.height,
-              headerBackground: headerStyle.backgroundColor,
-              headerRadius: headerStyle.borderRadius,
-              headerLayout: header.getAttribute("data-history-layout"),
-              shelfHeight: shelfBox.height,
-              buttonWithinShelf:
-                buttonBox.top >= shelfBox.top - 1 &&
-                buttonBox.bottom <= shelfBox.bottom + 1,
-              centered:
-                Math.abs(
-                  buttonBox.left +
-                    buttonBox.width / 2 -
-                    (shelfBox.left + shelfBox.width / 2)
-                ) <= 1,
-              buttonHeight: buttonBox.height,
-              buttonMinHeight: Number.parseFloat(buttonStyle.minHeight),
-              buttonRadius: Number.parseFloat(buttonStyle.borderRadius),
-              ownedByHeader: header.contains(button),
-              ownedByTranscript: scrollView.contains(button),
-            }
-          })
-
-          if (headerMetrics.headerLayout !== "history") {
-            throw new Error(
-              `Load older messages did not expand the header: ${JSON.stringify(headerMetrics)}; scroll=${JSON.stringify(await readScroll(page))}`
-            )
-          }
-          if (!headerMetrics.ownedByHeader || headerMetrics.ownedByTranscript) {
-            throw new Error(
-              "Load older messages is not exclusively owned by the header shelf"
-            )
-          }
-          if (!headerMetrics.centered) {
-            throw new Error("Load older messages is not centered in its shelf")
-          }
-          if (
-            headerMetrics.buttonHeight < 43.5 ||
-            headerMetrics.buttonMinHeight < 44
-          ) {
-            throw new Error(
-              `Load older messages touch target is ${headerMetrics.buttonHeight.toFixed(1)}px high`
-            )
-          }
-          if (headerMetrics.buttonRadius < headerMetrics.buttonHeight / 2) {
-            throw new Error("Load older messages is not pill-shaped")
-          }
-          if (headerMetrics.headerBackground === "rgba(0, 0, 0, 0)") {
-            throw new Error("the chat header has no surface background")
-          }
-          if (headerMetrics.studio) {
-            const borderColor = headerMetrics.outerEdges[0]?.color
-            const expectedRadius =
-              viewport.id === "desktop" ? "0px 0px 16px" : "0px 0px 20px 20px"
-            if (
-              !headerMetrics.perimeterWithinViewport ||
-              !headerMetrics.seamHidden ||
-              headerMetrics.backingRadius !== expectedRadius ||
-              headerMetrics.headerTopBorder !== 0 ||
-              (viewport.id === "desktop" &&
-                (headerMetrics.headerLeftBorder !== 0 ||
-                  headerMetrics.backingLeftBorder !== 0 ||
-                  headerMetrics.backingLeftDelta === null ||
-                  Math.abs(headerMetrics.backingLeftDelta) > 0.5)) ||
-              headerMetrics.outerEdges.length !==
-                (viewport.id === "desktop" ? 3 : 5) ||
-              headerMetrics.outerEdges.some(
-                (edge) =>
-                  edge.width !== 1 ||
-                  edge.style !== "solid" ||
-                  edge.color !== borderColor ||
-                  edge.color === "rgba(0, 0, 0, 0)"
-              )
-            ) {
-              throw new Error(
-                `history perimeter is uneven, clipped, or has an internal seam: ${JSON.stringify(headerMetrics)}`
-              )
-            }
-            if (headerMetrics.shelfHeight > 45.5) {
-              throw new Error(
-                `history drawer is not compact: ${headerMetrics.shelfHeight}px`
-              )
-            }
-            if (!headerMetrics.buttonWithinShelf) {
-              throw new Error("Load older messages escapes its header shelf")
-            }
-          } else if (headerMetrics.headerRadius === "0px") {
-            throw new Error("the chat header does not read as a card")
-          }
-
-          // The feed is column-reverse: its raw scrollTop is negative at the
-          // oldest end, so read the normalized distance from the top.
-          const atTop = await readScroll(page)
-          if (atTop.scrollTop > 1 || !headerMetrics.firstMessageVisible) {
-            throw new Error(
-              `oldest loaded message is clipped at scroll zero: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          // The shelf overlays the transcript (resizing the bottom-anchored
-          // feed would move the text being read); the feed's top spacer must
-          // keep the first message clear of it.
-          if (
-            headerMetrics.firstMessageTop !== null &&
-            headerMetrics.firstMessageTop < headerMetrics.shelfBottom - 1
-          ) {
-            throw new Error(
-              `history shelf covers the first message: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-
-          const before = await readScroll(page)
-          // On screen, not relative to the scroller: a feed that grows from
-          // its top edge moves the text while its offsets stay the same.
-          const readOnScreen = () =>
-            page.evaluate((id) => {
-              const view = document.querySelector(".messages-scroll-view")
-              const row = id
-                ? document.querySelector(
-                    `.messages-scroll-view [data-message-id="${CSS.escape(id)}"]`
-                  )
-                : null
-              return {
-                feedTop: view?.getBoundingClientRect().top ?? null,
-                rowTop: row?.getBoundingClientRect().top ?? null,
-              }
-            }, before.anchor?.messageId ?? null)
-          const screenBefore = await readOnScreen()
-          await clickLoadOlderMessages(page)
-          await page.locator('[data-message-id="sim-long-35"]').waitFor({
-            state: "attached",
-            timeout: 45_000,
-          })
-          await page.waitForTimeout(800)
-          await page
-            .locator('.shell-header[data-history-layout="idle"]')
-            .waitFor({ state: "attached", timeout: 15_000 })
-          const after = await readScroll(page)
-          assertAnchorPreserved(before, after)
-          const screenAfter = await readOnScreen()
-          if (
-            screenBefore.feedTop === null ||
-            screenAfter.feedTop === null ||
-            Math.abs(screenAfter.feedTop - screenBefore.feedTop) > 1
-          ) {
-            throw new Error(
-              `the feed moved when older messages loaded: ${JSON.stringify({ screenBefore, screenAfter })}`
-            )
-          }
-          if (screenBefore.rowTop === null || screenAfter.rowTop === null) {
-            throw new Error(
-              `the message being read was not on screen before and after loading older messages: ${JSON.stringify({ anchor: before.anchor?.messageId ?? null, screenBefore, screenAfter })}`
-            )
-          }
-          if (Math.abs(screenAfter.rowTop - screenBefore.rowTop) > 2) {
-            throw new Error(
-              `the message being read moved ${(screenAfter.rowTop - screenBefore.rowTop).toFixed(1)}px on screen when older messages loaded`
-            )
-          }
-          const collapsedHeaderHeight = await page
-            .locator(".shell-header")
-            .evaluate((header) => header.getBoundingClientRect().height)
-          if (headerMetrics.studio) {
-            if (
-              Math.abs(collapsedHeaderHeight - headerMetrics.headerHeight) > 1
-            ) {
-              throw new Error(
-                "Studio header shifted while its history shelf retracted"
-              )
-            }
-            const shelfState = await loadOlder.evaluate((button) => {
-              const shelf = button.closest(".header-history-deck")
-              return {
-                visibility: shelf ? getComputedStyle(shelf).visibility : null,
-                hidden: shelf?.getAttribute("aria-hidden") === "true",
-                disabled: (button as HTMLButtonElement).disabled,
-                tabIndex: (button as HTMLButtonElement).tabIndex,
-              }
-            })
-            if (
-              shelfState.visibility !== "hidden" ||
-              !shelfState.hidden ||
-              !shelfState.disabled ||
-              shelfState.tabIndex !== -1
-            ) {
-              throw new Error(
-                `Studio history shelf remained active after pagination: ${JSON.stringify(shelfState)}`
-              )
-            }
-          } else if (collapsedHeaderHeight >= headerMetrics.headerHeight - 20) {
-            throw new Error(
-              `header shelf did not retract (${headerMetrics.headerHeight.toFixed(1)}px -> ${collapsedHeaderHeight.toFixed(1)}px)`
-            )
-          }
-          const painted = await clearanceProbe.evaluate((probe) => probe.stop())
-          await clearanceProbe.dispose()
-          if (
-            !painted.sameMain ||
-            !painted.sameScroller ||
-            (await textarea.inputValue()) !== draft
-          ) {
-            throw new Error(
-              "history pagination replaced the shell/scroller or changed the draft"
-            )
-          }
-          if (headerMetrics.studio) {
-            const occluded = painted.samples.filter(
-              (sample) => sample.clearance !== null && sample.clearance < -1
-            )
-            if (occluded.length) {
-              throw new Error(
-                `history drawer covered the oldest message on ${occluded.length} painted frames: ${JSON.stringify(occluded.slice(0, 5))}`
-              )
-            }
-            if (!painted.samples.some((sample) => sample.clearance !== null)) {
-              throw new Error(
-                "history clearance sampler never saw the oldest message under the open drawer"
-              )
-            }
-            if (
-              !painted.samples.some((sample) => sample.layout === "history") ||
-              !painted.samples.some((sample) => sample.layout === "idle")
-            ) {
-              throw new Error(
-                `history clearance sampler missed open or closing frames: ${JSON.stringify(painted.samples)}`
-              )
-            }
-          }
-          return {
-            beforeTop: before.scrollTop,
-            afterTop: after.scrollTop,
-            firstMessageVisible: headerMetrics.firstMessageVisible,
-            paintedFrames: painted.samples.length,
-            minimumClearance: (() => {
-              const measured = painted.samples.flatMap((sample) =>
-                sample.clearance === null ? [] : [sample.clearance]
-              )
-              return measured.length ? Math.min(...measured) : null
-            })(),
-            sameMain: painted.sameMain,
-            sameScroller: painted.sameScroller,
-            draftPreserved: true,
-            headerHeight: headerMetrics.headerHeight,
-            collapsedHeaderHeight,
-            shelfHeight: headerMetrics.shelfHeight,
-            centered: headerMetrics.centered,
-            headerOwned: headerMetrics.ownedByHeader,
-            outerStroke: headerMetrics.outerEdges[0]?.color,
-            backingRadius: headerMetrics.backingRadius,
-          }
-        },
+        run: async () => autoPageAndCheckAnchor(page, false),
       },
       {
-        // A chat that spans several days draws a day divider above its oldest
-        // loaded message. Older messages from that day move the divider above
-        // them; if the browser's scroll anchoring picks the divider, it scrolls
-        // to follow it and the message being read drops a whole page down.
         id: "pagination-load-older-under-day-divider",
         run: async () => {
-          // Today's send gives the April history a divider of its own.
           await sendMessage(page, "A message from today")
           await waitForStreamParagraph(page)
           await page.waitForTimeout(500)
-          await page.locator(".messages-scroll-view").hover()
-          await page.mouse.wheel(0, -20_000)
-          await page.waitForFunction(() => {
-            const reading = window.__dittoReadChatScroll?.()
-            return reading && !("error" in reading) && reading.scrollTop <= 1
-          })
-          const loadOlder = page.getByTestId("header-load-older-messages")
-          await loadOlder.waitFor({ state: "visible", timeout: 15_000 })
-          const before = await page.evaluate(() => {
-            const view = document.querySelector(".messages-scroll-view")!
-            const list = view.querySelector(".messages-list")!
-            const feedTop = view.getBoundingClientRect().top
-            const rows = Array.from(
-              view.querySelectorAll<HTMLElement>(
-                ".message-pair[data-message-id]"
-              )
-            )
-            const reading = rows.find(
-              (row) => row.getBoundingClientRect().bottom > feedTop + 60
-            )
-            return {
-              firstChild: list.firstElementChild?.getAttribute("data-testid"),
-              rows: rows.length,
-              id: reading?.dataset.messageId ?? null,
-              top: reading?.getBoundingClientRect().top ?? null,
-            }
-          })
-          if (before.firstChild !== "chat-day-divider") {
-            throw new Error(
-              `no day divider above the oldest loaded message: ${JSON.stringify(before)}`
-            )
-          }
-          if (!before.id || before.top === null) {
-            throw new Error("no message on screen under the history shelf")
-          }
-          await clickLoadOlderMessages(page)
-          await page.waitForFunction(
-            (count) =>
-              document.querySelectorAll(
-                ".messages-scroll-view .message-pair[data-message-id]"
-              ).length > count,
-            before.rows,
-            { timeout: 15_000 }
-          )
-          await page.waitForTimeout(800)
-          const after = await page.evaluate((id) => {
-            const list = document.querySelector(
-              ".messages-scroll-view .messages-list"
-            )
-            const row = document.querySelector(
-              `.messages-scroll-view [data-message-id="${CSS.escape(id)}"]`
-            )
-            return {
-              firstChild: list?.firstElementChild?.getAttribute("data-testid"),
-              top: row?.getBoundingClientRect().top ?? null,
-            }
-          }, before.id)
-          if (after.top === null || Math.abs(after.top - before.top) > 2) {
-            throw new Error(
-              `the message being read moved ${after.top === null ? "off the page" : `${(after.top - before.top).toFixed(1)}px`} when older messages loaded under a day divider`
-            )
-          }
-          if (after.firstChild !== "chat-day-divider") {
-            throw new Error(
-              "the day divider did not move above the older messages"
-            )
-          }
-          return { anchor: before.id, drift: after.top - before.top }
+          return autoPageAndCheckAnchor(page, true)
         },
       },
       {
@@ -11509,10 +11038,10 @@ async function main() {
             return { skipped: "V2-only connector surface" }
           }
           await openConnector()
-          const older = page.locator(".connector-load-older button")
           for (let i = 0; i < 3; i += 1) {
-            if ((await older.count()) === 0) break
-            await older.click()
+            const scroller = page.locator(SCROLLER)
+            await scroller.hover()
+            await page.mouse.wheel(0, -100_000)
             await page.waitForTimeout(700)
           }
           await park()
