@@ -1,6 +1,6 @@
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it } from "vitest"
-import ConnectorLogo, { presentationalSvg } from "./ConnectorLogo"
+import ConnectorLogo, { presentationalSvg, swayableSvg } from "./ConnectorLogo"
 
 describe("presentationalSvg", () => {
   it("drops the vendored role=img so the glyph is not a second unnamed image", () => {
@@ -38,6 +38,26 @@ describe("presentationalSvg", () => {
       '<svg role="img"><g role="presentation"><path/></g></svg>'
     )
     expect(out).toContain('<g role="presentation">')
+  })
+})
+
+describe("swayableSvg", () => {
+  it("wraps the whole drawing in one sway group inside the root", () => {
+    expect(
+      swayableSvg('<svg viewBox="0 0 24 24"><defs/><path d="M0 0"/></svg>')
+    ).toBe(
+      '<svg viewBox="0 0 24 24"><g data-sway=""><defs/><path d="M0 0"/></g></svg>'
+    )
+    expect(swayableSvg("<svg><path/></svg>")).toBe(
+      '<svg><g data-sway=""><path/></g></svg>'
+    )
+  })
+
+  it("leaves a self-closing root or non-SVG markup alone", () => {
+    expect(swayableSvg('<svg aria-hidden="true"/>')).toBe(
+      '<svg aria-hidden="true"/>'
+    )
+    expect(swayableSvg("<span>x</span>")).toBe("<span>x</span>")
   })
 })
 
