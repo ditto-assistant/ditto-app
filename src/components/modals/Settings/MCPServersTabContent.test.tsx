@@ -11,6 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MCPServer } from "@/api/mcpServers"
 import MCPServersTabContent from "./MCPServersTabContent"
+import { clearMCPReconnect, openMCPReconnect } from "@/lib/mcpReconnect"
 
 const mocks = vi.hoisted(() => ({
   servers: [] as MCPServer[],
@@ -196,8 +197,43 @@ describe("MCP reconnect deep link", () => {
     ]
   })
   afterEach(() => {
+    clearMCPReconnect()
+    vi.unstubAllGlobals()
     cleanup()
     routerMocks.searchParams = {}
+  })
+
+  it("starts the named server's OAuth flow in the window opened by the notification", async () => {
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    const open = vi.fn(() => popup)
+    vi.stubGlobal("open", open)
+    mocks.startOAuth.mockResolvedValue({
+      authorization_url: "https://auth.example.com/authorize",
+    })
+    openMCPReconnect("/connections/mcp?reconnect=srv-1")
+    renderTab()
+    flush()
+
+    await vi.waitFor(() =>
+      expect(popup.location.href).toBe("https://auth.example.com/authorize")
+    )
+    expect(mocks.startOAuth).toHaveBeenCalledExactlyOnceWith("srv-1")
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(popup.close).not.toHaveBeenCalled()
+  })
+
+  it("closes the reserved window without starting OAuth for an unknown server", () => {
+    const popup = { close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    openMCPReconnect("/connections/mcp?reconnect=gone")
+    renderTab()
+    flush()
+
+    expect(popup.close).toHaveBeenCalledOnce()
+    expect(mocks.startOAuth).not.toHaveBeenCalled()
   })
 
   it("expands, marks and focuses the named server's Reconnect button", async () => {
