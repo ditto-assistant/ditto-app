@@ -5079,7 +5079,7 @@ export default function SendMessage(props: SendMessageProps) {
         return { status: "queued", turnID: result.command?.turnID }
       applyQueueCommandEvent(result.event)
       if (!a2uiAction && !codeChromeActive() && !codeThreadComposerActive())
-        promptSuggestions.markSent(targetAgentID, target.kgID)
+        promptSuggestions.markSent(targetAgentID, target.kgID, messageText)
       toast.success(t(msg("Queued for this agent")))
       return {
         status: "queued",
@@ -6975,7 +6975,7 @@ export default function SendMessage(props: SendMessageProps) {
           dispatchMemoryUpdated({ action: "created" })
           if (!user.isLoading) user.refetch()
           if (!submittedGenUIAction && !messageEdit && !submittedCodeThreadID)
-            promptSuggestions.markSent(targetAgentID, target.kgID)
+            promptSuggestions.markSent(targetAgentID, target.kgID, messageText)
           if (ownedSubmission.stopOnAck) {
             // Stop was pressed while turn.submit was in flight. Its held
             // request is cleared by `finally`; stop the now-named turn after
@@ -7121,7 +7121,7 @@ export default function SendMessage(props: SendMessageProps) {
         // Invalidate conversation count so frontend stays in sync
         dispatchMemoryUpdated({ action: "created" })
         if (!submittedGenUIAction && !messageEdit && !submittedCodeThreadID)
-          promptSuggestions.markSent(targetAgentID, target.kgID)
+          promptSuggestions.markSent(targetAgentID, target.kgID, messageText)
         receipt = { status: "completed" }
       } catch (error) {
         if (!sameSubmissionAccount())
