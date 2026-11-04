@@ -12,7 +12,11 @@ import { chromium } from "playwright"
 const base = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001"
 const out = process.env.PARTS_ARTIFACTS ?? "artifacts/new-user-parts"
 await mkdir(out, { recursive: true })
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.PLAYWRIGHT_CHROME_PATH,
+})
+const failures: string[] = []
 try {
   for (const scenario of ["new-user", "default"]) {
     for (const width of [1280, 390]) {
@@ -40,7 +44,11 @@ try {
           timeout: 60_000,
         })
         const welcome = page.getByTestId("welcome-modal")
-        if (await welcome.isVisible()) {
+        const shown = await welcome
+          .waitFor({ state: "visible", timeout: 15_000 })
+          .then(() => true)
+          .catch(() => false)
+        if (shown) {
           const consent = page.locator("#welcome-consent")
           if (await consent.count()) await consent.check()
           const start = page.getByTestId("welcome-start-chatting")
@@ -83,7 +91,10 @@ try {
         await page
           .screenshot({ path: `${out}/${scenario}-${width}-failure.png` })
           .catch(() => undefined)
-        throw error
+        failures.push(`${scenario}/${width}: ${String(error)}`)
+        console.error(
+          `FAIL parts-history ${scenario} ${width}: ${String(error)}`
+        )
       } finally {
         await context.close()
       }
@@ -92,3 +103,8 @@ try {
 } finally {
   await browser.close()
 }
+assert.deepEqual(
+  failures,
+  [],
+  "Structured conversation history browser failures"
+)
