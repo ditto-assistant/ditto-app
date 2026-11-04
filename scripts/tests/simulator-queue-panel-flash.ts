@@ -19,20 +19,25 @@ import type { Page } from "playwright"
  * - a send made while a reply streams: the panel does show, because that turn
  *   really waits behind the reply.
  *
- * The simulator answers turn.submit the way the backend does (`starting` when
- * the thread has no unfinished turn, otherwise `queued`, holding the reply
- * until the turn ahead ends), so this probe runs on the real socket client.
+ * The simulator answers turn.submit the way the backend does: the queued row
+ * goes out on the user and thread topics, then the answer (`starting` when the
+ * thread has no unfinished turn, otherwise `queued`, holding the reply until
+ * the turn ahead ends), then `running`, `stream.start` and `prompt.status`.
+ * The answer is held COMMAND_ACK_MS behind the broadcast, as a preview showed.
  */
 
 type Frame = {
   t: number
   height: number | null
+  feed: number | null
   panel: boolean
   mode: string | null
 }
 type ProbeState = {
   frames: Frame[]
   resizes: number[]
+  /** Panel insertions seen by a MutationObserver, whether or not painted. */
+  mounts: number
   sampling: boolean
 }
 
@@ -45,47 +50,60 @@ declare global {
 const TEXTAREA = '[data-testid="chat-composer-textarea"]'
 const FORM = ".composer-form-body"
 const PANEL = '[data-testid="chat-queue-panel"]'
+const FEED = ".messages-scroll-view"
 const SEND_SLOT = ".composer-send-slot"
 /** The bound the preview check uses for a resting phone composer. */
 const PHONE_FORM_MAX_PX = 120
 const ORDINARY_SENDS = 3
+/** Broadcast-to-answer gap modelled for turn.submit (a network round trip). */
+const COMMAND_ACK_MS = 60
 
-// A reply long enough (about 4 s in the simulator) to send behind it.
+// A reply that streams long enough to send behind it (34 chunks).
 const LONG_REPLY = Array.from(
-  { length: 24 },
+  { length: 8 },
   (_, index) =>
     `Paragraph ${index + 1} keeps this reply streaming long enough for a follow-up to queue behind it.`
 ).join("\n\n")
 
 const installProbe = (page: Page) =>
   page.evaluate(
-    ({ formSelector, panelSelector, slotSelector }) => {
+    ({ formSelector, panelSelector, slotSelector, feedSelector }) => {
       if (window.__queuePanelProbe) return
       const probe = {
         frames: [] as Frame[],
         resizes: [] as number[],
+        mounts: 0,
         sampling: false,
         start() {
           probe.frames = []
           probe.resizes = []
+          probe.mounts = 0
           probe.sampling = true
           const form = document.querySelector<HTMLElement>(formSelector)
-          if (form) observer.observe(form)
+          if (form) resizes.observe(form)
           requestAnimationFrame(tick)
         },
       }
       window.__queuePanelProbe = probe
-      const observer = new ResizeObserver((entries) => {
+      const resizes = new ResizeObserver((entries) => {
         if (!probe.sampling) return
         for (const entry of entries)
           probe.resizes.push(entry.target.getBoundingClientRect().height)
       })
+      let panelPresent = false
+      new MutationObserver(() => {
+        const present = !!document.querySelector(panelSelector)
+        if (present && !panelPresent && probe.sampling) probe.mounts += 1
+        panelPresent = present
+      }).observe(document.body, { childList: true, subtree: true })
       const channel = new MessageChannel()
       channel.port1.onmessage = () => {
         const form = document.querySelector<HTMLElement>(formSelector)
+        const feed = document.querySelector<HTMLElement>(feedSelector)
         probe.frames.push({
           t: performance.now(),
           height: form ? form.getBoundingClientRect().height : null,
+          feed: feed ? feed.clientHeight : null,
           panel: !!document.querySelector(panelSelector),
           mode:
             document
@@ -95,14 +113,19 @@ const installProbe = (page: Page) =>
       }
       const tick = () => {
         if (!probe.sampling) {
-          observer.disconnect()
+          resizes.disconnect()
           return
         }
         channel.port2.postMessage(null)
         requestAnimationFrame(tick)
       }
     },
-    { formSelector: FORM, panelSelector: PANEL, slotSelector: SEND_SLOT }
+    {
+      formSelector: FORM,
+      panelSelector: PANEL,
+      slotSelector: SEND_SLOT,
+      feedSelector: FEED,
+    }
   )
 
 const startSampling = (page: Page) =>
@@ -112,7 +135,11 @@ const stopSampling = (page: Page) =>
   page.evaluate(() => {
     const probe = window.__queuePanelProbe!
     probe.sampling = false
-    return { frames: probe.frames, resizes: probe.resizes }
+    return {
+      frames: probe.frames,
+      resizes: probe.resizes,
+      mounts: probe.mounts,
+    }
   })
 
 const readMode = (page: Page) =>
@@ -130,6 +157,17 @@ const waitForMode = async (page: Page, mode: string, timeout = 15_000) => {
   }
   return false
 }
+
+const composerState = (page: Page) =>
+  page
+    .locator(SEND_SLOT)
+    .first()
+    .evaluate((slot) =>
+      ["data-composer-mode", "data-composer-draft", "data-composer-turn"]
+        .map((name) => `${name}=${slot.getAttribute(name)}`)
+        .join(" ")
+    )
+    .catch((error: unknown) => String(error))
 
 const formHeight = (page: Page) =>
   page
@@ -149,27 +187,36 @@ const clickSubmit = async (page: Page, label: string) => {
   await button.click({ timeout: 5_000 })
 }
 
-const summarize = (frames: Frame[], resizes: number[]) => {
+const summarize = (frames: Frame[], resizes: number[], mounts: number) => {
   const heights = frames
     .map((frame) => frame.height)
     .filter((height): height is number => height !== null)
+  const feeds = frames
+    .map((frame) => frame.feed)
+    .filter((feed): feed is number => feed !== null)
   return {
     frames: frames.length,
     panelFrames: frames.filter((frame) => frame.panel).length,
+    panelMounts: mounts,
     maxFrameHeight: heights.length > 0 ? Math.max(...heights) : null,
     maxResizeHeight: resizes.length > 0 ? Math.max(...resizes) : null,
+    feedRange:
+      feeds.length > 0 ? [Math.min(...feeds), Math.max(...feeds)] : null,
     sawStop: frames.some((frame) => frame.mode === "stop"),
   }
 }
 
 export async function prepareQueuePanelFlash(page: Page): Promise<void> {
-  await page.addInitScript((reply: string) => {
+  await page.addInitScript((ackMs: number) => {
     // The default simulator socket is a stub without the command protocol;
     // production sends turn.submit over the real chat socket.
     localStorage.setItem("ditto-simulator-real-ws", "1")
-    ;(window as { __dittoSimReplyMarkdown?: string }).__dittoSimReplyMarkdown =
-      reply
-  }, LONG_REPLY)
+    // On a preview the queued row's broadcast reached the page a round trip
+    // before the command's answer. The simulator answers in the same task,
+    // where no frame can paint between the two.
+    ;(window as { __dittoSimCommandAckMs?: number }).__dittoSimCommandAckMs =
+      ackMs
+  }, COMMAND_ACK_MS)
 }
 
 export async function runQueuePanelFlash(
@@ -185,7 +232,9 @@ export async function runQueuePanelFlash(
   const ordinary: Array<Record<string, unknown>> = []
   for (let index = 0; index < ORDINARY_SENDS; index += 1) {
     if (!(await waitForMode(page, "idle", 30_000)))
-      throw new Error(`send ${index + 1}: the composer never settled idle`)
+      throw new Error(
+        `send ${index + 1}: the composer never settled idle (${await composerState(page)})`
+      )
     await typeDraft(page, `Ordinary send ${index + 1} on ${viewportId}`)
     if (!(await waitForMode(page, "ready")))
       throw new Error(`send ${index + 1}: typed text did not make it ready`)
@@ -197,12 +246,12 @@ export async function runQueuePanelFlash(
     if (!(await waitForMode(page, "stop")))
       failures.push(`send ${index + 1} never painted Stop`)
     await page.waitForTimeout(600)
-    const { frames, resizes } = await stopSampling(page)
-    const summary = { restingHeight, ...summarize(frames, resizes) }
+    const { frames, resizes, mounts } = await stopSampling(page)
+    const summary = { restingHeight, ...summarize(frames, resizes, mounts) }
     ordinary.push(summary)
-    if (summary.panelFrames > 0)
+    if (summary.panelFrames > 0 || summary.panelMounts > 0)
       failures.push(
-        `ordinary send ${index + 1} drew the queue panel in ${summary.panelFrames} frame(s)`
+        `ordinary send ${index + 1} drew the queue panel (${summary.panelMounts} mount(s), ${summary.panelFrames} painted frame(s))`
       )
     const grew = Math.max(
       summary.maxFrameHeight ?? 0,
@@ -223,6 +272,10 @@ export async function runQueuePanelFlash(
   // A send made while a reply streams joins the queue, and the panel says so.
   if (!(await waitForMode(page, "idle", 30_000)))
     throw new Error("the composer never settled idle before the queued case")
+  await page.evaluate((reply) => {
+    ;(window as { __dittoSimReplyMarkdown?: string }).__dittoSimReplyMarkdown =
+      reply
+  }, LONG_REPLY)
   await typeDraft(page, `First of two on ${viewportId}`)
   await waitForMode(page, "ready")
   await clickSubmit(page, "Send message")
@@ -234,10 +287,14 @@ export async function runQueuePanelFlash(
   await clickSubmit(page, "Queue message")
   await page.waitForTimeout(1_200)
   const queued = await stopSampling(page)
-  const queuedSummary = summarize(queued.frames, queued.resizes)
+  const queuedSummary = summarize(queued.frames, queued.resizes, queued.mounts)
   if (queuedSummary.panelFrames === 0)
     failures.push("a send made while a reply streamed never showed the queue")
   await waitForMode(page, "idle", 60_000)
+  await page.evaluate(() => {
+    delete (window as { __dittoSimReplyMarkdown?: string })
+      .__dittoSimReplyMarkdown
+  })
 
   const metrics = { ordinary, queued: queuedSummary }
   if (failures.length > 0)

@@ -388,6 +388,9 @@ function agentChatStreams(timing: Timing) {
                 null,
               createdAt: ctx.clock.iso(),
             }
+            // The backend publishes the inserted row to the user topic and the
+            // thread topic before it answers the command.
+            ctx.streams.publish(userTopic(SIMULATOR_USER_ID), message)
             const published = ctx.streams.publish(topic, message)
             // A Ditto Code task's follow-up starts a continuation job, whose
             // turn streams from Ditto Router rather than the chat queue
@@ -495,6 +498,33 @@ function chunkScriptedReply(markdown: string): string[] {
   return chunks
 }
 
+/**
+ * Mirrors publishPromptStreamStatusForGraph: the queue worker announces each
+ * turn's stream starting and ending on the user topic and the thread topic.
+ * The composer leaves Stop on the `false` frame for a turn it was told was
+ * starting.
+ */
+function publishPromptStatus(
+  streams: { publish(topic: string, data: Record<string, unknown>): unknown },
+  topic: string,
+  threadID: string,
+  isStreaming: boolean
+) {
+  const event = {
+    type: "prompt.status",
+    agentID: threadID,
+    authorUID: SIMULATOR_USER_ID,
+    data: {
+      isStreaming,
+      sessionID: threadID,
+      authorUID: SIMULATOR_USER_ID,
+      graphID: "",
+    },
+  }
+  streams.publish(userTopic(SIMULATOR_USER_ID), event)
+  streams.publish(topic, event)
+}
+
 function reply(
   ctx: {
     rng: { id(p: string): string; pick<T>(a: readonly T[]): T }
@@ -544,6 +574,22 @@ function reply(
       if (turn) {
         turn.started = true
         turn.seq = 1
+        // The queue worker claims the row (running) before the stream opens.
+        const running = {
+          type: "message",
+          id: turn.messageID,
+          messageID: turn.messageID,
+          turnID: turn.messageID,
+          threadID,
+          graphID: "",
+          role: "user",
+          status: "running",
+          content: turn.content,
+          authorUID: SIMULATOR_USER_ID,
+          createdAt: ctx.clock.iso(),
+        }
+        ctx.streams.publish(userTopic(SIMULATOR_USER_ID), running)
+        ctx.streams.publish(topic, running)
       }
       ctx.streams.publish(topic, {
         type: "stream.start",
@@ -553,6 +599,7 @@ function reply(
         graphID: "",
         seq: 1,
       })
+      if (turn) publishPromptStatus(ctx.streams, topic, threadID, true)
       // Auto's decision, as the backend announces it before the first token
       // (`model.routing`), so the reply shows the choice while it streams.
       ctx.streams.publish(topic, {
@@ -605,6 +652,7 @@ function reply(
               error: "simulated upstream failure",
               retryable: true,
             })
+            if (turn) publishPromptStatus(ctx.streams, topic, threadID, false)
             // Mirrors failAgentChatQueueMessage: the queue row turns `failed`
             // with the default retryable failure, which is what renders the
             // Retry card.
@@ -699,6 +747,7 @@ function reply(
             // The backend's stream.done carries the persisted pair id.
             ...(pairID ? { data: { pairID } } : {}),
           })
+          if (turn) publishPromptStatus(ctx.streams, topic, threadID, false)
           ctx.streams.publish(topic, {
             type: "message",
             id: messageID,
@@ -793,6 +842,7 @@ function cancelTurn(
         seq: turn.seq + 1,
         error: AGENT_CHAT_NO_PAIR_ERROR,
       })
+      publishPromptStatus(ctx.streams, topic, turn.threadID, false)
       ctx.streams.publish(topic, message("canceled"))
     },
     "turn.cancel terminal"

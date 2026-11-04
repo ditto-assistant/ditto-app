@@ -3355,15 +3355,20 @@ export default function SendMessage(props: SendMessageProps) {
   // scheduler claims the turn, so for a moment the cache holds one queued row
   // that is about to run. Drawn, that row grew the phone composer by the whole
   // queue panel for a frame on most sends. Keyed by the clientMessageID the
-  // row echoes, and dropped once the row leaves `queued`, when the server
-  // answers that it queued the turn after all, or after
-  // SUBMIT_HANDOFF_GRACE_MS, so a turn that really waits is never hidden.
+  // row echoes, and dropped once the turn ends, when the server answers that
+  // it queued the turn after all, or after SUBMIT_HANDOFF_GRACE_MS, so a turn
+  // that really waits is never hidden.
   const [startingQueueMessageRefs, setStartingQueueMessageRefs] = createSignal<
     QueueMessageRef[]
   >([])
   const startingQueueMessageTimers = new Set<ReturnType<typeof setTimeout>>()
-  const forgetQueueMessageStart = (agentID: string, clientMessageID: string) =>
+  const forgetQueueMessageStart = (
+    agentID: string,
+    clientMessageID: string
+  ) => {
+    seenStartingQueueMessageIDs.delete(clientMessageID)
     removeQueueRefs(setStartingQueueMessageRefs, agentID, [clientMessageID])
+  }
   const expectQueueMessageToStart = (
     agentID: string,
     clientMessageID: string
@@ -3635,8 +3640,12 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
   )
-  // A starting turn's row is authoritative once it leaves `queued`; if it is
-  // ever queued again (a retry), it is a real wait and shows.
+  // Keep the mark while the turn runs: a duplicate of the inserted row (the
+  // thread-topic copy, or a command answer that lands after `running`) can
+  // still write `queued` over it. Drop it once the turn ends or leaves the
+  // queue, so a later re-queue of the same row (a retry) is a real wait and
+  // shows.
+  const seenStartingQueueMessageIDs = new Set<string>()
   createEffect(
     () =>
       [activeQueueState(), activeAgentId(), startingQueueMessageRefs()] as const,
@@ -3644,14 +3653,15 @@ export default function SendMessage(props: SendMessageProps) {
       const stateAgentID = state?.agentID ?? agentID
       const startingIDs = queueRefIDsForAgent(startingRefs, stateAgentID)
       if (!state || startingIDs.length === 0) return
-      const startedIDs = startingIDs.filter((id) =>
-        state.items.some(
-          (row) => row.status !== "queued" && queueRowMatchesID(row, id)
-        )
-      )
-      if (startedIDs.length > 0) {
-        removeQueueRefs(setStartingQueueMessageRefs, stateAgentID, startedIDs)
-      }
+      const endedIDs = startingIDs.filter((id) => {
+        const row = state.items.find((item) => queueRowMatchesID(item, id))
+        if (!row) return seenStartingQueueMessageIDs.has(id)
+        seenStartingQueueMessageIDs.add(id)
+        return row.status !== "queued" && row.status !== "running"
+      })
+      if (endedIDs.length === 0) return
+      for (const id of endedIDs) seenStartingQueueMessageIDs.delete(id)
+      removeQueueRefs(setStartingQueueMessageRefs, stateAgentID, endedIDs)
     }
   )
   onCleanup(clearQueueAutoRunTimer)
