@@ -12,6 +12,7 @@ import {
   Loading,
   Match,
   onCleanup,
+  onSettled,
   Show,
   Switch,
   untrack,
@@ -160,6 +161,7 @@ import {
   withStoppedNotice,
 } from "@/lib/chatSocketBridge"
 import { buildChatTimeline, turnRowKey } from "@/lib/chatTimeline"
+import { createLazyTurnMount } from "@/lib/chat/lazyTurnMount"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -2174,6 +2176,22 @@ interface MessagesListProps {
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
+  // Opt-in simulator experiment only. Once a turn mounts it remains mounted,
+  // so scrolling it away cannot discard a card's local state or selection.
+  const lazyTurns =
+    import.meta.env.VITE_SIMULATOR &&
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("lazyTurns") === "1"
+      ? createLazyTurnMount()
+      : undefined
+  let listElement: HTMLDivElement | undefined
+  if (lazyTurns) {
+    onSettled(() => {
+      const root = listElement?.closest<HTMLElement>(".messages-scroll-view")
+      if (root) return lazyTurns.attach(root)
+      lazyTurns.failOpen()
+    })
+  }
   // Which compaction summary is open (key from compactionEntryKey), if any.
   const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
     null
@@ -2201,6 +2219,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   return (
     <div
       class="messages-list"
+      ref={listElement}
       data-reserve-latest={props.reserveLatestTurn ? "true" : undefined}
     >
       <Show when={props.foldedThreadOrigin && props.onBackToMainChat}>
@@ -2223,6 +2242,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         )}
       </Show>
       <ServerMessages
+        lazyTurns={lazyTurns}
         messages={props.messages}
         foldedThreads={props.foldedThreads}
         onOpenFoldedThread={props.onOpenFoldedThread}
@@ -2313,6 +2333,7 @@ const SummarizingIndicator: Component = () => {
 // ----------------------------------------------------------------------------
 
 interface ServerMessagesProps {
+  lazyTurns?: ReturnType<typeof createLazyTurnMount>
   messages: Memory[]
   foldedThreads?: readonly FoldedThreadMarker[]
   onOpenFoldedThread?: (threadId: string) => void
@@ -2652,6 +2673,7 @@ export type TurnPhase = "pending" | "streaming" | "final" | "failed"
 interface TurnRowProps {
   /** The timeline key: the id the turn was first drawn with. */
   rowKey: string
+  lazyTurns?: ReturnType<typeof createLazyTurnMount>
   memory?: Memory
   failed?: ChatSocketEvent
   streamingAssistant: StreamingAssistant | null
@@ -2666,6 +2688,36 @@ interface TurnRowProps {
  * is the identity that does not change.
  */
 const TurnRow: Component<TurnRowProps> = (props) => {
+  const initiallyRequired =
+    !props.lazyTurns ||
+    !!props.failed ||
+    !props.memory ||
+    props.memory.id === props.latestMessageId ||
+    props.memory.id === props.streamingAssistant?.pendingMessageId
+  const [contentMounted, setContentMounted] = createSignal(initiallyRequired)
+  let unwatch: (() => void) | undefined
+  onCleanup(() => unwatch?.())
+  createEffect(
+    () => [
+      props.memory?.id,
+      props.latestMessageId,
+      props.streamingAssistant?.pendingMessageId,
+      !!props.failed,
+    ],
+    ([id, latest, pending, failed]) => {
+      if (failed || !id || id === latest || id === pending) {
+        setContentMounted(true)
+        unwatch?.()
+      }
+    }
+  )
+  const estimatedHeight = () => {
+    const length = [
+      ...(props.memory?.input ?? []),
+      ...(props.memory?.output ?? []),
+    ].reduce((sum, part) => sum + part.content.length, 0)
+    return Math.min(60_000, Math.max(320, Math.ceil(length / 36) * 20))
+  }
   const messageId = () =>
     props.memory?.id ?? props.failed?.messageID ?? props.failed?.id ?? ""
   const isPending = () =>
@@ -2691,6 +2743,21 @@ const TurnRow: Component<TurnRowProps> = (props) => {
   return (
     <div
       class="message-pair"
+      ref={(element) => {
+        if (props.lazyTurns && !contentMounted()) {
+          unwatch = props.lazyTurns.watch(element, () =>
+            setContentMounted(true)
+          )
+        }
+      }}
+      style={
+        props.lazyTurns && !contentMounted()
+          ? { height: `${estimatedHeight()}px` }
+          : undefined
+      }
+      data-lazy-turn={
+        props.lazyTurns && !contentMounted() ? "placeholder" : undefined
+      }
       data-message-id={messageId()}
       data-turn-key={props.rowKey}
       data-turn-phase={phase()}
@@ -2704,7 +2771,11 @@ const TurnRow: Component<TurnRowProps> = (props) => {
           : undefined
       }
     >
-      {props.children}
+      {props.lazyTurns ? (
+        <Show when={contentMounted()}>{props.children}</Show>
+      ) : (
+        props.children
+      )}
     </div>
   )
 }
@@ -2813,6 +2884,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
             <Show when={memory() || failedMessage()}>
               <TurnRow
                 rowKey={entryKey}
+                lazyTurns={props.lazyTurns}
                 memory={memory()}
                 failed={failedMessage()}
                 streamingAssistant={props.streamingAssistant}
