@@ -2766,7 +2766,9 @@ const TurnRow: Component<TurnRowProps> = (props) => {
               "box-sizing": "border-box",
               position: "relative",
             }
-          : undefined
+          : virtual?.retainedProxy()
+            ? { position: "relative" }
+            : undefined
       }
       data-virtual-turn={
         virtual && !virtual.mounted() ? "placeholder" : undefined
@@ -2788,9 +2790,8 @@ const TurnRow: Component<TurnRowProps> = (props) => {
       }
     >
       {virtual ? (
-        <Show
-          when={virtual.mounted()}
-          fallback={
+        <>
+          <Show when={!virtual.mounted() || virtual.retainedProxy()}>
             <span
               data-virtual-find-proxy
               tabindex={0}
@@ -2805,10 +2806,18 @@ const TurnRow: Component<TurnRowProps> = (props) => {
             >
               {virtual.searchableText()}
             </span>
-          }
-        >
-          {props.children}
-        </Show>
+          </Show>
+          <Show when={virtual.mounted()}>
+            <div
+              style={{
+                display: "contents",
+                "user-select": virtual.retainedProxy() ? "none" : undefined,
+              }}
+            >
+              {props.children}
+            </div>
+          </Show>
+        </>
       ) : (
         props.children
       )}

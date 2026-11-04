@@ -9,6 +9,7 @@ import { revealElement } from "./scrollController"
  */
 export interface VirtualTurn {
   mounted: Accessor<boolean>
+  retainedProxy: Accessor<boolean>
   height: Accessor<number>
   searchableText: Accessor<string>
   revealForKeyboard: () => void
@@ -25,7 +26,9 @@ interface TurnState {
   mounted: boolean
   findPending: boolean
   dirty: boolean
+  retainedProxy: boolean
   setMounted: (mounted: boolean) => void
+  setRetainedProxy: (retained: boolean) => void
   setHeight: (height: number) => void
   setSearchableText: (text: string) => void
 }
@@ -81,6 +84,7 @@ export function createVirtualRows(enabled: boolean) {
     const nodes: Text[] = []
     let content = ""
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement?.closest("[data-virtual-find-proxy]")) continue
       nodes.push(node as Text)
       content += node.textContent ?? ""
     }
@@ -136,6 +140,10 @@ export function createVirtualRows(enabled: boolean) {
         (current && !current.isCollapsed && current.toString() !== text)
       const range = changed ? undefined : rangeForText(row, text)
       if (range && current) {
+        if (turn.retainedProxy) {
+          turn.retainedProxy = false
+          turn.setRetainedProxy(false)
+        }
         current.removeAllRanges()
         current.addRange(range)
         const target = range.startContainer.parentElement
@@ -162,9 +170,18 @@ export function createVirtualRows(enabled: boolean) {
         element.getClientRects().length > 0
     )
     for (const turn of states) {
-      // IO or a queued pin refresh can run before selectionchange. Let that
-      // handler capture a find match before replacing its selected proxy.
-      if (!turn.mounted && turn.element && selected(turn.element)) continue
+      // Keep a selected proxy alive if the reader scrolls its row back into
+      // view. The real content can mount alongside it without invalidating
+      // the browser's range; it is excluded from selection until release.
+      if (!turn.mounted && turn.element && selected(turn.element)) {
+        if (turn.near) {
+          turn.retainedProxy = true
+          turn.setRetainedProxy(true)
+          turn.mounted = true
+          turn.setMounted(true)
+        }
+        continue
+      }
       const mounted = turn.near || pinned(turn, overlayOpen)
       if (mounted === turn.mounted) continue
       if (!mounted && turn.element) {
@@ -235,7 +252,13 @@ export function createVirtualRows(enabled: boolean) {
     const abort = new AbortController()
     const refreshPins = () =>
       queueMicrotask(() => {
-        for (const turn of turns.values()) refreshChangedTurn(turn)
+        for (const turn of turns.values()) {
+          if (turn.retainedProxy && turn.element && !selected(turn.element)) {
+            turn.retainedProxy = false
+            turn.setRetainedProxy(false)
+          }
+          refreshChangedTurn(turn)
+        }
         reconcile(turns.values())
       })
     // A queued find restoration must not steal the user's newer click or key.
@@ -279,6 +302,9 @@ export function createVirtualRows(enabled: boolean) {
     // Browser callbacks and a tail change from a Solid effect can reconcile
     // synchronously within an owned scope.
     const [mounted, setMounted] = createSignal(true, { ownedWrite: true })
+    const [retainedProxy, setRetainedProxy] = createSignal(false, {
+      ownedWrite: true,
+    })
     const [height, setHeight] = createSignal(0, { ownedWrite: true })
     const [searchableText, setSearchableText] = createSignal("", {
       ownedWrite: true,
@@ -290,13 +316,16 @@ export function createVirtualRows(enabled: boolean) {
       mounted: true,
       findPending: false,
       dirty: false,
+      retainedProxy: false,
       setMounted: (value) => setMounted(value),
+      setRetainedProxy: (value) => setRetainedProxy(value),
       setHeight: (value) => setHeight(value),
       setSearchableText: (value) => setSearchableText(value),
     }
     turns.set(key, turn)
     return {
       mounted,
+      retainedProxy,
       height,
       searchableText,
       invalidate() {

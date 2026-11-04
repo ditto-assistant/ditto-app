@@ -174,18 +174,41 @@ try {
     if (beforeKeyboard !== "placeholder")
       throw new Error("Inconclusive: keyboard target was not offscreen")
     await targetRow.locator("[data-virtual-find-proxy]").focus()
-    await page.waitForFunction(
-      () => {
-        const active = document.activeElement as HTMLElement | null
-        return (
-          active?.tagName === "BUTTON" &&
-          active.closest<HTMLElement>(".message-pair")?.dataset.messageId ===
-            "virtual-qa-25"
+    await page
+      .waitForFunction(
+        () => {
+          const active = document.activeElement as HTMLElement | null
+          return (
+            active?.tagName === "BUTTON" &&
+            active.closest<HTMLElement>(".message-pair")?.dataset.messageId ===
+              "virtual-qa-25"
+          )
+        },
+        undefined,
+        { timeout: 5_000 }
+      )
+      .catch(async (error) => {
+        console.log(
+          JSON.stringify({
+            keyboardFailure: await page.evaluate(() => {
+              const active = document.activeElement as HTMLElement | null
+              const row = document.querySelector<HTMLElement>(
+                '[data-message-id="virtual-qa-25"]'
+              )
+              return {
+                activeTag: active?.tagName,
+                activeText: active?.textContent?.slice(0, 100),
+                activeRow:
+                  active?.closest<HTMLElement>(".message-pair")?.dataset
+                    .messageId,
+                rowState: row?.dataset.virtualTurn,
+                rowButtons: row?.querySelectorAll("button").length,
+              }
+            }),
+          })
         )
-      },
-      undefined,
-      { timeout: 5_000 }
-    )
+        throw error
+      })
   }
   const composer = page.getByTestId("chat-composer-textarea")
   await composer.fill("synthetic unsent draft")
@@ -237,8 +260,46 @@ try {
   const selectedAfterUpdate = await page.evaluate(() =>
     document.getSelection()?.toString()
   )
-  if (selectedAfterUpdate !== selectedBeforeUpdate)
+  const selectionRetainedDuringUpdate =
+    selectedAfterUpdate === selectedBeforeUpdate
+  if (url.includes("virtualTurns=1") && !selectionRetainedDuringUpdate)
     throw new Error("Background refetch changed the active cross-row selection")
+  // A selected proxy must not remain clipped when the reader scrolls it into
+  // view; preserving text selection alone is not enough to preserve the UI.
+  let selectedRowVisible = false
+  for (let attempt = 0; attempt < 30; attempt++) {
+    selectedRowVisible = await targetRow.evaluate((row) => {
+      const viewport = row
+        .closest(".messages-scroll-view")!
+        .getBoundingClientRect()
+      const rect = row.getBoundingClientRect()
+      return rect.bottom > viewport.top && rect.top < viewport.bottom
+    })
+    if (selectedRowVisible) break
+    await page.mouse.wheel(0, -700)
+    await page.waitForTimeout(100)
+  }
+  if (!selectedRowVisible)
+    throw new Error("Inconclusive: selected turn did not scroll into view")
+  const visibleRowIsPlaceholder =
+    (await targetRow.getAttribute("data-virtual-turn")) === "placeholder"
+  if (visibleRowIsPlaceholder)
+    throw new Error("A selected turn is blank when scrolled into view")
+  const selectionAfterScroll = await page.evaluate(() =>
+    document.getSelection()?.toString()
+  )
+  if (
+    url.includes("virtualTurns=1") &&
+    selectionAfterScroll !== selectedBeforeUpdate
+  ) {
+    console.log(
+      JSON.stringify({
+        selectionBeforeScroll: selectedBeforeUpdate,
+        selectionAfterScroll,
+      })
+    )
+    throw new Error("Scrolling a selected turn into view changed copied text")
+  }
   await page.evaluate(() => document.getSelection()?.removeAllRanges())
   await page.waitForFunction(
     () =>
@@ -248,10 +309,28 @@ try {
     undefined,
     { timeout: 15_000 }
   )
+  if (url.includes("virtualTurns=1")) {
+    await page.mouse.wheel(0, 5_000_000)
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLElement>('[data-message-id="virtual-qa-25"]')
+          ?.dataset.virtualTurn === "placeholder",
+      undefined,
+      { timeout: 15_000 }
+    )
+    const text = await targetRow.textContent()
+    if (
+      (text?.match(/Virtual updated answer 25/g) ?? []).length !== 1 ||
+      text?.includes("Virtual probe answer 25")
+    )
+      throw new Error(
+        "The refreshed offscreen proxy has stale or duplicate text"
+      )
+  }
   console.log(
     JSON.stringify({
       updateReflected: true,
-      selectionRetainedDuringUpdate: true,
+      selectionRetainedDuringUpdate,
       beforeUpdate,
     })
   )
