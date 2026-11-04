@@ -239,6 +239,23 @@ describe("unlinkSignInProvider", () => {
     })
     expect(canUnlinkSignInProvider(user as never, "microsoft.com")).toBe(false)
   })
+
+  it("counts Microsoft as a remaining method only when the desktop shell supports it", () => {
+    const user = fakeUser({ providers: ["google.com", "microsoft.com"] })
+    window.dittoDesktop = {
+      auth: { browserSignIn: vi.fn(), browserSignInProviders: ["google"] },
+    } as unknown as typeof window.dittoDesktop
+    try {
+      expect(canUnlinkSignInProvider(user as never, "google.com")).toBe(false)
+      window.dittoDesktop!.auth!.browserSignInProviders = [
+        "google",
+        "microsoft",
+      ]
+      expect(canUnlinkSignInProvider(user as never, "google.com")).toBe(true)
+    } finally {
+      delete window.dittoDesktop
+    }
+  })
 })
 
 describe("describeProviders", () => {

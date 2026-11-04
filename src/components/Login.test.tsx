@@ -882,16 +882,15 @@ describe("Login", () => {
       mocks.nativeSignOut.mockReset().mockResolvedValue(undefined)
     })
 
-    it("stays hidden while the flag is off", () => {
+    it("offers Microsoft sign-in without rollout configuration", () => {
       render(() => <Login />)
       expect(
         screen.getByRole("button", { name: "Continue with Google" })
       ).toBeInTheDocument()
-      expect(microsoftButton()).not.toBeInTheDocument()
+      expect(microsoftButton()).toBeInTheDocument()
     })
 
     it("signs in on the web with a common-tenant Microsoft popup", async () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       mocks.signInWithPopup.mockImplementation(() => signedInMicrosoftUser())
 
       render(() => <Login />)
@@ -914,7 +913,6 @@ describe("Login", () => {
     })
 
     it("keeps the conflict in the page, verifies the existing account, then links on a separate click", async () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       mocks.signInWithPopup.mockRejectedValueOnce(conflict())
       mocks.signInWithEmailAndPassword.mockImplementation(async () => {
         mocks.authUser = {
@@ -951,7 +949,6 @@ describe("Login", () => {
     })
 
     it("shows only returned methods when Firebase provides them", async () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       mocks.signInWithPopup.mockRejectedValueOnce(conflict())
       mocks.fetchSignInMethodsForEmail.mockResolvedValue(["google.com"])
       render(() => <Login />)
@@ -1005,7 +1002,6 @@ describe("Login", () => {
     })
 
     it("tries the Microsoft conflict credential before asking for another popup", async () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       const credential = { providerId: "microsoft.com" }
       mocks.credentialFromError.mockReturnValue(credential)
       mocks.signInWithPopup.mockRejectedValueOnce(conflict())
@@ -1037,7 +1033,6 @@ describe("Login", () => {
     })
 
     it("offers a fresh popup if the Microsoft conflict credential cannot be linked", async () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       mocks.credentialFromError.mockReturnValue({ providerId: "microsoft.com" })
       mocks.signInWithPopup.mockRejectedValueOnce(conflict())
       mocks.linkWithCredential.mockRejectedValueOnce(
@@ -1077,7 +1072,6 @@ describe("Login", () => {
     it.each(["Apple", "Google", "GitHub", "X.com", "Microsoft"])(
       "offers account recovery after a %s conflict",
       async (provider) => {
-        vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
         mocks.signInWithPopup.mockRejectedValueOnce(conflict())
         render(() => <Login />)
         fireEvent.click(
@@ -1094,7 +1088,6 @@ describe("Login", () => {
     )
 
     it("does not offer linking after signing in to a different account", async () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       mocks.signInWithPopup.mockRejectedValueOnce(conflict())
       mocks.signInWithEmailAndPassword.mockImplementation(async () => {
         mocks.authUser = {
@@ -1126,7 +1119,6 @@ describe("Login", () => {
     })
 
     it("refuses to link if the active account changes before the link click", async () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       mocks.signInWithPopup.mockRejectedValueOnce(conflict())
       mocks.signInWithEmailAndPassword.mockImplementation(async () => {
         mocks.authUser = {
@@ -1165,7 +1157,6 @@ describe("Login", () => {
     })
 
     it("resumes the link offer after Google redirect sign-in", async () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       sessionStorage.setItem(
         "ditto:pending-provider-link",
         JSON.stringify({ email: "person@example.com", method: "microsoft" })
@@ -1189,7 +1180,6 @@ describe("Login", () => {
     })
 
     it("preserves only the link intent when mobile Google sign-in redirects", async () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       mocks.signInWithPopup.mockRejectedValueOnce(conflict())
       render(() => <Login />)
       fireEvent.click(microsoftButton()!)
@@ -1210,7 +1200,6 @@ describe("Login", () => {
     })
 
     it("bridges a native Microsoft sign-in through a custom token", async () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       mocks.native = true
       const fetchMock = stubHandoffFetch()
 
@@ -1246,7 +1235,6 @@ describe("Login", () => {
     })
 
     it("stays hidden in a desktop shell that cannot sign in with Microsoft", () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       window.dittoDesktop = {
         auth: { browserSignIn: vi.fn(), cancelBrowserSignIn: vi.fn() },
       } as unknown as typeof window.dittoDesktop
@@ -1256,7 +1244,6 @@ describe("Login", () => {
     })
 
     it("signs in through the desktop browser handoff", async () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       const fetchMock = stubHandoffFetch()
       const browserSignIn = vi.fn(async () => ({
         ok: true,

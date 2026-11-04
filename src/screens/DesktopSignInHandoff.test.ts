@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { parseDesktopHandoffRequest } from "./DesktopSignInHandoff"
 
 const STATE = "a".repeat(43)
@@ -16,15 +16,9 @@ describe("parseDesktopHandoffRequest", () => {
   )
 
   describe("microsoft", () => {
-    afterEach(() => vi.unstubAllEnvs())
     const search = `?provider=microsoft&port=51234&state=${STATE}&code=042137`
 
-    it("is refused while Microsoft sign-in is off", () => {
-      expect(parseDesktopHandoffRequest(search)).toBeNull()
-    })
-
-    it("is accepted once Microsoft sign-in is on", () => {
-      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
+    it("accepts Microsoft without rollout configuration", () => {
       expect(parseDesktopHandoffRequest(search)?.provider).toBe("microsoft")
     })
   })

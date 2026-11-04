@@ -157,32 +157,21 @@ describe("DesktopSignInHandoff", () => {
     expect(submit).not.toHaveBeenCalled()
   })
 
-  it("refuses a Microsoft link while Microsoft sign-in is off", () => {
+  it("hands Microsoft back as the sign-in's Firebase ID token", async () => {
+    mocks.signInWithPopup.mockResolvedValue({
+      user: { getIdToken: async () => "firebase-ms-id" },
+    })
     openAt(`?provider=microsoft&port=51234&state=${STATE}&code=042137`)
     const view = render(() => <DesktopSignInHandoff />)
-    expect(view.queryByRole("button")).toBeNull()
-  })
-
-  it("hands Microsoft back as the sign-in's Firebase ID token", async () => {
-    vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
-    try {
-      mocks.signInWithPopup.mockResolvedValue({
-        user: { getIdToken: async () => "firebase-ms-id" },
-      })
-      openAt(`?provider=microsoft&port=51234&state=${STATE}&code=042137`)
-      const view = render(() => <DesktopSignInHandoff />)
-      fireEvent.click(view.getByRole("button"))
-      await waitFor(() => expect(submit).toHaveBeenCalled())
-      expect(mocks.providerIds).toEqual(["microsoft.com"])
-      const { data } = sentForm()
-      expect(JSON.parse(String(data.get("credential")))).toEqual({
-        providerId: "microsoft.com",
-        firebaseIdToken: "firebase-ms-id",
-      })
-      expect(data.get("idToken")).toBeNull()
-    } finally {
-      vi.unstubAllEnvs()
-    }
+    fireEvent.click(view.getByRole("button"))
+    await waitFor(() => expect(submit).toHaveBeenCalled())
+    expect(mocks.providerIds).toEqual(["microsoft.com"])
+    const { data } = sentForm()
+    expect(JSON.parse(String(data.get("credential")))).toEqual({
+      providerId: "microsoft.com",
+      firebaseIdToken: "firebase-ms-id",
+    })
+    expect(data.get("idToken")).toBeNull()
   })
 
   it("refuses a link without a valid pairing code", async () => {

@@ -85,7 +85,7 @@ import {
 } from "@/lib/pendingRedirect"
 import {
   exchangeMicrosoftSignIn,
-  isMicrosoftSignInEnabled,
+  microsoftAvailableInCurrentShell,
   microsoftProvider,
   parseMicrosoftHandoffPayload,
 } from "@/lib/microsoftSignIn"
@@ -1290,17 +1290,14 @@ const Login = () => {
   // Older desktop shells reject providers they do not know, so Microsoft only
   // appears in a shell that lists it.
   const microsoftSignInAvailable = () => {
-    if (!isMicrosoftSignInEnabled()) return false
-    const desktopAuth = window.dittoDesktop?.auth
-    if (!desktopAuth?.browserSignIn) return true
-    return desktopAuth.browserSignInProviders?.includes("microsoft") ?? false
+    return microsoftAvailableInCurrentShell()
   }
 
   // Sign-in provider order by platform:
   // - Mac OS / iOS: Apple first (native platform ecosystem)
   // - Android / default: Google first
   // - X and GitHub always come after the primary pair, with X above GitHub
-  // - Microsoft comes last while it is behind its flag (DITTO-2113)
+  // - Microsoft comes last
   // Platform info is cached for the session, so compute once at render time.
   const { isIOS, isMac } = getPlatformInfo()
   // The "or continue with" divider above already provides that context,

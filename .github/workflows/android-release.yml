@@ -279,7 +279,6 @@ jobs:
           # released version into the bundled web app as the deploy does.
           VITE_APP_VERSION: ${{ needs.gate.outputs.version }}
           # Off until the owner enables Microsoft in Firebase (DITTO-2113).
-          VITE_MICROSOFT_SIGN_IN: ${{ vars.MICROSOFT_SIGN_IN }}
         run: bun run cap:build:android
 
       - name: Decode signing keystore

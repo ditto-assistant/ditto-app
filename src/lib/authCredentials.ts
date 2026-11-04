@@ -30,7 +30,7 @@ import {
 } from "@/lib/authProviders"
 import {
   exchangeMicrosoftSignIn,
-  isMicrosoftSignInEnabled,
+  microsoftAvailableInCurrentShell,
 } from "@/lib/microsoftSignIn"
 import { getActiveAccountID, getActiveAuth } from "@/lib/firebase"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
@@ -125,7 +125,7 @@ export function canUnlinkSignInProvider(
     summary.federated.some(
       (id) =>
         id !== providerID &&
-        (id !== PROVIDER_MICROSOFT || isMicrosoftSignInEnabled())
+        (id !== PROVIDER_MICROSOFT || microsoftAvailableInCurrentShell())
     )
   )
 }

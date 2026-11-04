@@ -19,7 +19,6 @@ import { Button } from "@/components/ui/button"
 import { firebaseConfig } from "@/firebaseConfig"
 import { msg, useT } from "@/i18n"
 import {
-  isMicrosoftSignInEnabled,
   MICROSOFT_PROVIDER_ID,
   type MicrosoftHandoffPayload,
   microsoftProvider,
@@ -127,7 +126,6 @@ const PROVIDERS: Record<DesktopSignInProvider, ProviderSetup> = {
 }
 
 function isProvider(value: string): value is DesktopSignInProvider {
-  if (value === "microsoft" && !isMicrosoftSignInEnabled()) return false
   return Object.hasOwn(PROVIDERS, value)
 }
 
