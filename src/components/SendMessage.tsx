@@ -325,7 +325,11 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import { cn, validateFileSizeCallback } from "@/lib/utils"
-import { AttachmentUploadStatus } from "@/components/composer/AttachmentUploadStatus"
+import {
+  AttachmentUploadStatus,
+  AttachmentUploadSummaryLine,
+} from "@/components/composer/AttachmentUploadStatus"
+import { summarizeAttachmentUploads } from "@/lib/attachmentUploadSummary"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import {
   type AttachmentRouting,
@@ -494,18 +498,10 @@ export const queuedPromptMetadata = (
   ...(conversationStart ? { conversationStart } : {}),
 })
 
-/** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
 type UploadProgressState = {
   current: number
   total: number
   currentFile: string
-  totalBytes: number
 }
 
 type UploadFailure = {
@@ -1666,6 +1662,18 @@ export default function SendMessage(props: SendMessageProps) {
   // consent the send asks at send time, after the user has agreed.
   const { ensureAIDataConsent, hasAccepted: aiDataConsentAccepted } =
     useAIDataConsent()
+  // Without AI-processing consent nothing uploads before Send (the send asks
+  // for consent first); the chips say so rather than showing no state (FB-84).
+  const attachmentUploadsDeferred = () =>
+    !aiDataConsentAccepted() &&
+    !temporaryComposerActive() &&
+    !codeComposerActive()
+  const attachmentUploadSummary = createMemo(() =>
+    summarizeAttachmentUploads(
+      [...images(), ...documents(), ...audios()].map(attachmentUploadState),
+      { deferred: attachmentUploadsDeferred() }
+    )
+  )
   const homePlacementPrefetch = createHomePlacementPrefetch()
   onCleanup(() => homePlacementPrefetch.clear())
   // Upload attachments while the user keeps composing (DITTO-835) instead of
@@ -4709,22 +4717,12 @@ export default function SendMessage(props: SendMessageProps) {
       seen.add(audio.name)
     }
 
-    // Compute total bytes for all File entries (images stored as data-URL strings have no .size)
-    const totalBytes =
-      fileArrays.images.reduce(
-        (sum, img) => sum + (img instanceof File ? img.size : 0),
-        0
-      ) +
-      fileArrays.documents.reduce((sum, doc) => sum + doc.size, 0) +
-      fileArrays.audios.reduce((sum, audio) => sum + audio.size, 0)
-
     let settledCount = 0
     setUploadProgressStore((store) => {
       store.value = {
         current: 0,
         total: totalFiles,
         currentFile: "",
-        totalBytes,
       }
     })
 
@@ -4736,7 +4734,6 @@ export default function SendMessage(props: SendMessageProps) {
             current: settledCount,
             total: totalFiles,
             currentFile,
-            totalBytes,
           }
         })
       }
@@ -9099,31 +9096,34 @@ export default function SendMessage(props: SendMessageProps) {
             }
           >
             <>
-              {/* Upload progress bar */}
+              {/* Send is held until every attachment has uploaded (FB-84).
+                  Say so in words; byte totals meant nothing to people. */}
               <Show when={uploadProgress()}>
                 {(progress) => (
-                  <div class="mb-2 px-1" role="status" aria-live="polite">
-                    <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground mb-1">
-                      <div class="flex items-center gap-2 min-w-0">
-                        <Loader2
-                          class="h-3 w-3 animate-spin shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span class="truncate">
-                          <T>
-                            Uploading <Var>{progress().current}</Var> of{" "}
-                            <Var>{progress().total}</Var> file
-                            <Var>{progress().total > 1 ? "s" : ""}</Var>
-                          </T>
-                          {progress().currentFile &&
-                            ` — ${progress().currentFile}`}
-                        </span>
-                      </div>
-                      <Show when={progress().totalBytes > 0}>
-                        <span class="shrink-0 tabular-nums">
-                          {formatBytes(progress().totalBytes)}
-                        </span>
-                      </Show>
+                  <div
+                    class="mb-2 px-1"
+                    role="status"
+                    aria-live="polite"
+                    data-testid="send-upload-progress"
+                  >
+                    <div class="flex items-center gap-2 text-xs text-muted-foreground mb-1 min-w-0">
+                      <Loader2
+                        class="h-3 w-3 animate-spin shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span class="truncate">
+                        {progress().total === 1
+                          ? t(msg("Finishing upload, then sending…"))
+                          : t(
+                              msg(
+                                "Finishing uploads, then sending… {{done}} of {{total}} ready"
+                              ),
+                              {
+                                done: progress().current,
+                                total: progress().total,
+                              }
+                            )}
+                      </span>
                     </div>
                     <div class="h-1 w-full bg-muted rounded-full overflow-hidden">
                       <div
@@ -10834,6 +10834,7 @@ export default function SendMessage(props: SendMessageProps) {
                       />
                       <AttachmentUploadStatus
                         state={attachmentUploadState(img)}
+                        deferred={attachmentUploadsDeferred()}
                         name={getUploadLabel(
                           img,
                           t(msg("Image {{n}}"), { n: idx() + 1 })
@@ -10862,6 +10863,7 @@ export default function SendMessage(props: SendMessageProps) {
                     <FileText class="w-6 h-6 text-muted-foreground" />
                     <AttachmentUploadStatus
                       state={attachmentUploadState(doc)}
+                      deferred={attachmentUploadsDeferred()}
                       name={doc.name}
                       onRetry={() => composerAttachmentUploads.retry(doc)}
                     />
@@ -10892,6 +10894,7 @@ export default function SendMessage(props: SendMessageProps) {
                     <AudioLines class="w-6 h-6 text-muted-foreground" />
                     <AttachmentUploadStatus
                       state={attachmentUploadState(audio)}
+                      deferred={attachmentUploadsDeferred()}
                       name={audio.name}
                       onRetry={() => composerAttachmentUploads.retry(audio)}
                     />
@@ -10914,6 +10917,11 @@ export default function SendMessage(props: SendMessageProps) {
                   </div>
                 )}
               </For>
+
+              <AttachmentUploadSummaryLine
+                summary={attachmentUploadSummary()}
+                onRetryFailed={() => composerAttachmentUploads.retryAllFailed()}
+              />
             </div>
           </Show>
         </ComposerFrame>

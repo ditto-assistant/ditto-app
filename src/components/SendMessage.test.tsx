@@ -10713,6 +10713,128 @@ describe("SendMessage", () => {
       }
     })
 
+    describe("attachment upload status (FB-84)", () => {
+      const attachDocument = (container: HTMLElement, files: File[]) => {
+        const pdfInput = container.querySelector(
+          'input[aria-label="Upload document"]'
+        ) as HTMLInputElement
+        Object.defineProperty(pdfInput, "files", {
+          value: createMockFileList(files),
+          writable: true,
+        })
+        fireEvent.input(pdfInput)
+      }
+      const summary = () => screen.getByTestId("attachment-upload-summary")
+
+      it("shows uploading, then ready, on the chip and in words", async () => {
+        let finish!: () => void
+        mockUploadFile.mockImplementation(
+          (file: File) =>
+            new Promise((resolve) => {
+              finish = () =>
+                resolve({
+                  downloadURL: `https://example.com/${file.name}`,
+                  filename: file.name,
+                  contentType: file.type,
+                })
+            })
+        )
+        const { container } = renderSendMessage()
+        attachDocument(container, [
+          createTestFile("trip.pdf", "application/pdf", 3 * 1024 * 1024),
+        ])
+
+        expect(
+          await screen.findByLabelText("Uploading trip.pdf")
+        ).toBeInTheDocument()
+        expect(summary()).toHaveTextContent("Uploading…")
+        expect(summary()).toHaveAttribute("data-upload-summary", "uploading")
+
+        finish()
+        expect(
+          await screen.findByLabelText("trip.pdf uploaded")
+        ).toBeInTheDocument()
+        expect(summary()).toHaveTextContent("Ready to send")
+        expect(screen.queryByLabelText("Uploading trip.pdf")).toBeNull()
+      })
+
+      it("counts a multi-file set and names a failure with a Retry", async () => {
+        let rejectBad = true
+        mockUploadFile.mockImplementation(async (file: File) =>
+          file.name === "bad.pdf" && rejectBad
+            ? new Error("Failed to upload file: HTTP 403 - nope")
+            : {
+                downloadURL: `https://example.com/${file.name}`,
+                filename: file.name,
+                contentType: file.type,
+              }
+        )
+        const { container } = renderSendMessage()
+        attachDocument(container, [
+          createTestFile("good.pdf", "application/pdf"),
+          createTestFile("bad.pdf", "application/pdf"),
+        ])
+
+        await vi.waitFor(() =>
+          expect(summary()).toHaveTextContent("1 upload failed")
+        )
+        expect(screen.getByLabelText("good.pdf uploaded")).toBeInTheDocument()
+        const uploads = mockUploadFile.mock.calls.length
+
+        rejectBad = false
+        fireEvent.click(within(summary()).getByRole("button", { name: "Retry" }))
+        await vi.waitFor(() =>
+          expect(summary()).toHaveTextContent("All 2 ready to send")
+        )
+        expect(mockUploadFile).toHaveBeenCalledTimes(uploads + 1)
+      })
+
+      it("says the upload waits for Send when consent is not yet given", async () => {
+        mockAIDataConsentAccepted.mockReturnValue(false)
+        const { container } = renderSendMessage()
+        attachDocument(container, [
+          createTestFile("notes.pdf", "application/pdf"),
+        ])
+
+        expect(
+          await screen.findByLabelText("notes.pdf uploads when you send")
+        ).toBeInTheDocument()
+        expect(summary()).toHaveTextContent("Uploads when you send")
+        expect(mockUploadFile).not.toHaveBeenCalled()
+      })
+
+      it("holds Send until uploads finish and never shows a byte count", async () => {
+        let finish!: () => void
+        mockUploadFile.mockImplementation(
+          (file: File) =>
+            new Promise((resolve) => {
+              finish = () =>
+                resolve({
+                  downloadURL: `https://example.com/${file.name}`,
+                  filename: file.name,
+                  contentType: file.type,
+                })
+            })
+        )
+        mockMessage[1]("see attached")
+        const { container } = renderSendMessage()
+        attachDocument(container, [
+          createTestFile("big.pdf", "application/pdf", 5 * 1024 * 1024),
+        ])
+        await screen.findByLabelText("Uploading big.pdf")
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+        const bar = await screen.findByTestId("send-upload-progress")
+        expect(bar).toHaveTextContent("Finishing upload, then sending…")
+        expect(bar.textContent ?? "").not.toMatch(/\d+(\.\d+)?\s?(B|KB|MB)\b/)
+        expect(mockPrompt).not.toHaveBeenCalled()
+
+        finish()
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(mockUploadFile).toHaveBeenCalledOnce()
+      })
+    })
+
     it("passes the target thread id to image uploads made at Send", async () => {
       // Without AI-processing consent nothing uploads on attach; the upload
       // waits for the send, which knows the new thread.
