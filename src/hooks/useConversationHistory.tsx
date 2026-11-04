@@ -179,12 +179,19 @@ const [pendingCommandRevision, setPendingCommandRevision] = createSignal(0)
 // cache renames its copy of the row a layout later (swapPendingPairId), and
 // until it does, both ids would render: the same exchange twice for a frame.
 const commandMessageAliases = new Map<string, string>()
+// The order this device drew its unacknowledged `sending-*` rows and opened
+// remote streams, on one counter. A stream opened before a send was drawn is
+// another turn (another device's, a workflow's), never that send's reply, so
+// the feed must not hold it back while the send awaits its acknowledgement.
+let feedDrawSequence = 0
+const sendingRowDrawnAt = new Map<string, number>()
 
 export const resetPendingCommandMessagesForTesting = (
   preserveStorage = false
 ): void => {
   pendingCommandMessages.clear()
   commandMessageAliases.clear()
+  sendingRowDrawnAt.clear()
   if (!preserveStorage) {
     try {
       for (let index = sessionStorage.length - 1; index >= 0; index--) {
@@ -281,6 +288,8 @@ interface SessionStreamState {
   // mutating the live slot already owned by turn B on the same session.
   remoteStreamID?: string
   remoteTurnID?: string
+  // When this remote stream was opened, on `feedDrawSequence`.
+  remoteOpenedAt?: number
   // A Ditto Router turn (a Ditto Code run) that answers this device's queued
   // message streams under its own ids; this is the queue row's turn id, so the
   // row's durable completion still finds the slot.
@@ -2178,12 +2187,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // stand-in row back until the rename (or the failed send's removal)
     // instead of drawing the turn twice and removing one copy a moment later.
     // A stream answering an acknowledged queued command is that command's
-    // turn, never the unacknowledged send's.
+    // turn, never the unacknowledged send's. Nor is a stream that was already
+    // open when the send was drawn: hiding it would take another device's live
+    // reply off the screen until the acknowledgement and draw it back as a new
+    // row (FB-79). A row or slot without a recorded order keeps the hold.
+    const openedAt = slot.remoteOpenedAt ?? Number.POSITIVE_INFINITY
     if (
       pendingId.startsWith("remote-") &&
       !slot.localSend &&
       !slot.queueTurnID &&
-      shownItems.some((item) => item.id.startsWith("sending-"))
+      shownItems.some(
+        (item) =>
+          item.id.startsWith("sending-") &&
+          (sendingRowDrawnAt.get(item.id) ?? 0) <= openedAt
+      )
     )
       return shownItems
 
@@ -2471,6 +2488,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (renamed && renameFrom) {
       // Before the rename lands: the row keeps the key it was first drawn with.
       rememberMessageRenderKey(pendingMessageId, renameFrom)
+      sendingRowDrawnAt.delete(renameFrom)
+    } else if (
+      pendingMessageId.startsWith("sending-") &&
+      !sendingRowDrawnAt.has(pendingMessageId)
+    ) {
+      sendingRowDrawnAt.set(pendingMessageId, ++feedDrawSequence)
     }
     const pendingMessage: PendingCommandMessage = renamed
       ? { ...renamed, id: pendingMessageId }
@@ -2751,6 +2774,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID: string,
     pendingMessageId: string
   ): void {
+    sendingRowDrawnAt.delete(pendingMessageId)
     const cacheSessionId = getConversationSessionId(sessionId)
     const commandScopeKey = pendingCommandScopeKey(
       user()?.uid ?? "",
@@ -3993,6 +4017,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           identity.streamID || (existingRemote ? existing.remoteStreamID : ""),
         remoteTurnID:
           identity.turnID || (existingRemote ? existing.remoteTurnID : ""),
+        remoteOpenedAt: existingRemote
+          ? existing.remoteOpenedAt
+          : ++feedDrawSequence,
         queueTurnID: answeredQueueTurnID || undefined,
         localSend: localSend || (existingRemote && !!existing.localSend),
         finalizedPairID: existingRemote ? existing.finalizedPairID : undefined,
@@ -4032,6 +4059,27 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     identity?: RemoteStreamIdentity
   ) => {
     if (!delta) return
+    const key = getConversationStreamKey(sessionId, graphID)
+    if (
+      identity &&
+      !latest(() =>
+        remoteStreamMatches(streamingStore.bySession[key], identity)
+      )
+    ) {
+      // A concurrent turn took this session's live slot and retired this one
+      // to a snapshot. Keep drawing its text there, rather than freezing it
+      // until its saved pair lands and then growing it all at once (FB-79).
+      const retired = findRetiredRemoteStream(identity)
+      if (!retired) return
+      const output = (retired.snapshot.output ?? []).map((part) => ({
+        ...part,
+      }))
+      appendTextOutput(output, delta)
+      retired.snapshot = { ...retired.snapshot, output }
+      retired.contentSequence = ++conversationReadSequence
+      setPendingCommandRevision((revision) => revision + 1)
+      return
+    }
     mutateStream(
       sessionId,
       (state) => {
