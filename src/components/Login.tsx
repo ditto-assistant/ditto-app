@@ -252,6 +252,7 @@ const Login = () => {
   )
   const [linkMethods, setLinkMethods] = createSignal<string[]>([])
   const [linkEmailMode, setLinkEmailMode] = createSignal(false)
+  const [linkAccountMismatch, setLinkAccountMismatch] = createSignal(false)
   const [microsoftLinkUser, setMicrosoftLinkUser] = createSignal<User | null>(
     null
   )
@@ -439,6 +440,7 @@ const Login = () => {
         isSubmitting() ||
         socialProviderLoading() !== null ||
         showTOS() ||
+        pendingLink() !== null ||
         microsoftLinkUser() !== null,
       redirect: redirectTo(),
     }),
@@ -729,17 +731,10 @@ const Login = () => {
       user.email?.trim().toLowerCase() !== pending.email.trim().toLowerCase() ||
       auth.currentUser?.uid !== user.uid
     ) {
-      setPendingLink(null)
-      setPendingCred(null)
-      toast.error(
-        t(
-          msg(
-            "The sign-in method wasn't linked. Sign in to the matching account and try again."
-          )
-        )
-      )
-      return false
+      setLinkAccountMismatch(true)
+      return true
     }
+    setLinkAccountMismatch(false)
     setMicrosoftLinkUser(user)
     const credential = pendingCred()
     setPendingCred(null)
@@ -846,6 +841,7 @@ const Login = () => {
       ) {
         setPendingCred(credential)
         setPendingLink({ email: conflictEmail, method: method as LinkProvider })
+        setLinkAccountMismatch(false)
         setLinkEmailMode(false)
         setLinkMethods([])
         setEmail(conflictEmail)
@@ -975,7 +971,7 @@ const Login = () => {
   const googleProvider = () => {
     const provider = new GoogleAuthProvider()
     const params: Record<string, string> = {}
-    if (wantsAccountChooser()) params.prompt = "select_account"
+    if (wantsAccountChooser() || pendingLink()) params.prompt = "select_account"
     if (Object.keys(params).length > 0) provider.setCustomParameters(params)
     return provider
   }
@@ -1849,6 +1845,14 @@ const Login = () => {
                     <Var>{linkProviderLabel()}</Var>.
                   </T>
                 </p>
+                <Show when={linkAccountMismatch()}>
+                  <p role="alert" class="text-center text-sm text-destructive">
+                    <T>
+                      That sign-in didn't match the verified account. Try again
+                      with the email above.
+                    </T>
+                  </p>
+                </Show>
                 <Show when={!linkEmailMode() && linkMethods().length === 0}>
                   <p class="text-center text-xs leading-5 text-muted-foreground">
                     <T>
@@ -1942,9 +1946,14 @@ const Login = () => {
                     setPendingLink(null)
                     setPendingCred(null)
                     setLinkEmailMode(false)
+                    setLinkAccountMismatch(false)
                   }}
                 >
-                  <T>Back to sign in</T>
+                  {linkAccountMismatch() ? (
+                    <T>Continue without linking</T>
+                  ) : (
+                    <T>Back to sign in</T>
+                  )}
                 </Button>
               </div>
             </Match>

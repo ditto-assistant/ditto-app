@@ -967,6 +967,24 @@ describe("Login", () => {
       ).not.toBeInTheDocument()
     })
 
+    it("does not start a link recovery when the conflict has no email", async () => {
+      mocks.signInWithPopup.mockRejectedValueOnce(
+        new FirebaseError(
+          "auth/account-exists-with-different-credential",
+          "conflict"
+        )
+      )
+      render(() => <Login />)
+      fireEvent.click(microsoftButton()!)
+      flush()
+      await waitFor(() => expect(mocks.signInWithPopup).toHaveBeenCalledOnce())
+      await waitFor(() => expect(microsoftButton()).toBeEnabled())
+      expect(
+        screen.queryByRole("heading", { name: "Sign in and link" })
+      ).not.toBeInTheDocument()
+      expect(mocks.fetchSignInMethodsForEmail).not.toHaveBeenCalled()
+    })
+
     it("links an available pending credential after the existing account signs in", async () => {
       const credential = { providerId: "github.com" }
       mocks.credentialFromError.mockReturnValue(credential)
@@ -1087,7 +1105,7 @@ describe("Login", () => {
       }
     )
 
-    it("does not offer linking after signing in to a different account", async () => {
+    it("keeps the link attempt when email sign-in returns a different account", async () => {
       mocks.signInWithPopup.mockRejectedValueOnce(conflict())
       mocks.signInWithEmailAndPassword.mockImplementation(async () => {
         mocks.authUser = {
@@ -1112,10 +1130,75 @@ describe("Login", () => {
       await waitFor(() =>
         expect(mocks.signInWithEmailAndPassword).toHaveBeenCalled()
       )
+      expect(await screen.findByRole("alert")).toHaveTextContent("didn't match")
+      expect(mocks.navigate).not.toHaveBeenCalled()
       expect(
         screen.queryByRole("button", { name: "Link Microsoft" })
       ).not.toBeInTheDocument()
       expect(mocks.linkWithPopup).not.toHaveBeenCalled()
+      mocks.signInWithEmailAndPassword.mockImplementation(async () => {
+        mocks.authUser = {
+          uid: "existing",
+          email: "person@example.com",
+          emailVerified: true,
+          providerData: [],
+        }
+        return { user: mocks.authUser }
+      })
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Sign in and link" })
+        ).toBeEnabled()
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Sign in and link" }))
+      expect(
+        await screen.findByRole("button", { name: "Link Microsoft" })
+      ).toBeInTheDocument()
+    })
+
+    it("lets someone retry with the matching social account after picking a different account", async () => {
+      mocks.signInWithPopup
+        .mockRejectedValueOnce(conflict())
+        .mockImplementationOnce(async () => {
+          mocks.authUser = {
+            uid: "other",
+            email: "other@example.com",
+            emailVerified: true,
+            providerData: [],
+          }
+          return { user: mocks.authUser }
+        })
+        .mockImplementationOnce(async () => {
+          mocks.authUser = {
+            uid: "existing",
+            email: "person@example.com",
+            emailVerified: true,
+            providerData: [],
+          }
+          return { user: mocks.authUser }
+        })
+      render(() => <Login />)
+      fireEvent.click(microsoftButton()!)
+      await screen.findByRole("heading", { name: "Sign in and link" })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      )
+      expect(await screen.findByRole("alert")).toHaveTextContent("didn't match")
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Continue with Google" })
+        ).toBeEnabled()
+      )
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      )
+      expect(
+        await screen.findByRole("button", { name: "Link Microsoft" })
+      ).toBeInTheDocument()
+      expect(mocks.googleCustomParameters).toHaveBeenCalledWith({
+        prompt: "select_account",
+      })
     })
 
     it("refuses to link if the active account changes before the link click", async () => {
