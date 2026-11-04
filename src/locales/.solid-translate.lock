@@ -42685,6 +42685,26 @@
     "Smoother loading in long chat histories": {
       "hash": "8236ba55e327baf6",
       "source": "Smoother loading in long chat histories"
+    },
+    "Couldn't load schedules. Try again.": {
+      "hash": "18939d79a79e0f80",
+      "source": "Couldn't load schedules. Try again."
+    },
+    "Describe changes from workflow details": {
+      "hash": "31c2044e34f6769a",
+      "source": "Describe changes from workflow details"
+    },
+    "Loading schedules…": {
+      "hash": "77307df7176ceadc",
+      "source": "Loading schedules…"
+    },
+    "Open a workflow and choose Edit to describe a change in your own words. The editor starts with the workflow’s current settings and schedule, keeping its existing configuration intact as you refine it.": {
+      "hash": "a26ae0b401537490",
+      "source": "Open a workflow and choose Edit to describe a change in your own words. The editor starts with the workflow’s current settings and schedule, keeping its existing configuration intact as you refine it."
+    },
+    "This workflow has multiple schedules. Edit it from the schedule you want to change.": {
+      "hash": "52bed35663e2cbf2",
+      "source": "This workflow has multiple schedules. Edit it from the schedule you want to change."
     }
   }
 }
