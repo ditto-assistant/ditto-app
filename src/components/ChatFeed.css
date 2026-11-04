@@ -416,15 +416,12 @@
   box-sizing: border-box;
 }
 
-/* The "Load older messages" deck overlays the top of the feed instead of
-   resizing it: a resize would move the text being read in this
-   bottom-anchored scroller. This spacer sits at the oldest end, beyond the
-   scroll origin, so it keeps the first message clear of the deck at the very
-   top and never shifts anything. */
-.messages-container:not(.home-surface-active)
+/* Keep the oldest message below the floating time-position control. The
+   padding lives beyond the reverse scroller's origin, away from the newest. */
+.messages-container:has(> [data-testid="chat-time-position"])
   > .messages-scroll-view
   > .chat-scroll-content {
-  padding-top: var(--header-history-height, 0px);
+  padding-top: 48px;
 }
 
 body.kb-open .messages-container.home-surface-active .messages-scroll-view {

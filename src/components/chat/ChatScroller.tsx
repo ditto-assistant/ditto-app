@@ -12,6 +12,7 @@ import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
+import { isScrollbarPointerDown } from "@/lib/chat/scrollbarGesture"
 import {
   type ChatScrollController,
   type ChatScrollPosition,
@@ -44,6 +45,10 @@ interface ChatScrollerProps {
   /** Hide the jump control (e.g. while another surface covers the feed). */
   jumpHidden?: boolean
   onAtTopChange?: (atTop: boolean) => void
+  /** A scroll toward older content has come within two viewport heights. */
+  onApproachingOlder?: () => void
+  /** A nonempty feed does not fill its viewport, so it cannot be scrolled. */
+  onUnderfilled?: () => void
   onController?: (controller: ChatScrollController | null) => void
   /** Chrome floating over the feed (the time-position bar). */
   overlay?: (controls: ScrollOverlayControls) => JSX.Element
@@ -71,12 +76,38 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
   let controller: ChatScrollController | undefined
 
   let measureFrame: number | undefined
+  let scrollPending = false
+  let lastFromLatest = 0
+  let olderIntentUntil = 0
+  const noteOlderIntent = () => {
+    // Covers a touch fling after the finger lifts, without interpreting later
+    // programmatic scroll or layout changes as a request for older history.
+    olderIntentUntil = performance.now() + 3000
+    if (scrollRef && readChatScroll(scrollRef).maxScroll === 0) {
+      queueMicrotask(() => props.onApproachingOlder?.())
+    }
+  }
   const measure = () => {
     measureFrame = undefined
     if (!scrollRef) return
     const metrics = readChatScroll(scrollRef)
+    const movingOlder = scrollPending && metrics.fromLatest > lastFromLatest
+    scrollPending = false
+    lastFromLatest = metrics.fromLatest
     setAwayFromLatest(metrics.maxScroll > 0 && !metrics.atLatest)
-    setAtTop(metrics.atOldest)
+    const underfilled =
+      metrics.maxScroll === 0 &&
+      !!contentRef.querySelector(".message-pair[data-message-id]")
+    setAtTop(metrics.atOldest || underfilled)
+    if (underfilled) props.onUnderfilled?.()
+    if (
+      movingOlder &&
+      performance.now() <= olderIntentUntil &&
+      metrics.maxScroll > 0 &&
+      metrics.fromOldest <= metrics.clientHeight * 2
+    ) {
+      props.onApproachingOlder?.()
+    }
   }
   const scheduleMeasure = () => {
     if (measureFrame !== undefined) return
@@ -121,6 +152,10 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
   createEffect(
     () => props.resetKey ?? null,
     () => {
+      // An old gesture must not page history in the newly opened thread.
+      olderIntentUntil = 0
+      scrollPending = false
+      lastFromLatest = 0
       openPending = true
       // Before the first settle there is no controller yet; onSettled flushes.
       queueMicrotask(flushOpen)
@@ -161,6 +196,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       if (event.touches.length !== 1 || cleared) return
       const dy = Math.abs(event.touches[0].clientY - startY)
       const dx = Math.abs(event.touches[0].clientX - startX)
+      if (event.touches[0].clientY - startY > 8 && dy > dx) noteOlderIntent()
       if (dy > 8 && dy > dx) {
         const selection = window.getSelection()
         if (selection && selection.toString().length > 0) {
@@ -190,7 +226,26 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       <div
         ref={scrollRef}
         class={cn("chat-scroll-view", props.scrollViewClassName)}
-        onScroll={scheduleMeasure}
+        onScroll={() => {
+          scrollPending = true
+          scheduleMeasure()
+        }}
+        onPointerDown={(event) => {
+          // A scrollbar drag starts on the scroll container itself. Wait for
+          // actual movement before requesting history.
+          if (isScrollbarPointerDown(event, event.currentTarget))
+            olderIntentUntil = performance.now() + 3000
+        }}
+        onWheel={(event) => {
+          if (event.deltaY < 0) noteOlderIntent()
+        }}
+        onKeyDown={(event) => {
+          if (
+            ["ArrowUp", "PageUp", "Home"].includes(event.key) ||
+            (event.key === " " && event.shiftKey)
+          )
+            noteOlderIntent()
+        }}
       >
         <div ref={contentRef} class="chat-scroll-content">
           {props.children}

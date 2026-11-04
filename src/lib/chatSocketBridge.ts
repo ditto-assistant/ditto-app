@@ -444,6 +444,12 @@ export interface ComposerScope {
   selfUid: string
   /** Active thread session id ("main" for the default thread). */
   sessionId: string
+  /**
+   * Active graph kg_id ("" = the user's main memory). When set, a frame from
+   * another graph never touches this composer: thread ids such as "main"
+   * repeat in every graph (ditto-app#2243).
+   */
+  kgID?: string
 }
 
 /**
@@ -469,6 +475,8 @@ export function promptStatusComposerIntent(
   const { authorUID, sessionID } = promptStatusAttribution(event)
   if (authorUID && authorUID !== scope.selfUid) return null
   if (sessionID && sessionID !== scope.sessionId) return null
+  if (scope.kgID !== undefined && eventGraphID(event) !== scope.kgID)
+    return null
   return isStreaming
 }
 
@@ -639,20 +647,32 @@ export function chatEventInvalidations(
  * clear the flag; otherwise a missed prompt.status false leaves every composer
  * permanently routing through Queue.
  */
-export function promptStatusThreadWaiting(
-  event: ChatSocketEvent
-): { sessionId: string; waiting: boolean; agentId?: string } | null {
+export function promptStatusThreadWaiting(event: ChatSocketEvent): {
+  sessionId: string
+  /** The thread's graph kg_id ("" = main memory), from the frame. */
+  graphID: string
+  waiting: boolean
+  agentId?: string
+} | null {
   // The backend names the thread's chat agent on every frame ("main" for
   // Main Ditto), so a busy thread outside the loaded page still finds its
   // agent in the sidebar.
   const agentId = event.chatAgentID || undefined
+  // Thread ids repeat across graphs ("main" exists in every Ditto), so the
+  // flag is keyed by the frame's graph too. The backend omits graphID for the
+  // main graph, which is "" here as in the feed keys.
+  // A graph-less frame is the main graph's: the backend omits graphID only
+  // for main. Inferring the open graph from a matching session id would
+  // re-label main's "main" frames as another Ditto's, and the streaming store
+  // (planStreamEvent) keys these frames the same way.
+  const graphID = eventGraphID(event)
   if (event.type === "stream.start") {
     const sessionId = streamSessionIDForEvent(event)
-    return sessionId ? { sessionId, waiting: true, agentId } : null
+    return sessionId ? { sessionId, graphID, waiting: true, agentId } : null
   }
   if (event.type === "stream.done" || event.type === "stream.error") {
     const sessionId = streamSessionIDForEvent(event)
-    return sessionId ? { sessionId, waiting: false, agentId } : null
+    return sessionId ? { sessionId, graphID, waiting: false, agentId } : null
   }
   if (event.type !== "prompt.status") return null
   const isStreaming = promptStatusIsStreaming(event)
@@ -660,7 +680,7 @@ export function promptStatusThreadWaiting(
   const { sessionID } = promptStatusAttribution(event)
   const parsed = event.topic ? parseThreadTopic(event.topic) : null
   const sessionId = sessionID || parsed?.threadID || MAIN_SESSION_ID
-  return { sessionId, waiting: isStreaming, agentId }
+  return { sessionId, graphID, waiting: isStreaming, agentId }
 }
 
 // ---------------------------------------------------------------------------

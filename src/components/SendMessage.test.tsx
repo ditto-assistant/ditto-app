@@ -63,6 +63,7 @@ import {
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 
 import { rememberCodeThread, setActiveCodeThreadId } from "@/lib/codeThreads"
+import { liveDockObstacles } from "@/lib/liveDockObstacles"
 const codeJobs = vi.hoisted(() => ({ list: vi.fn(), cancel: vi.fn() }))
 vi.mock("@/api/agentJobs", () => ({
   listAgentJobs: codeJobs.list,
@@ -345,8 +346,10 @@ function matchesMockHotkey(
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock needs flexible typing for test assertions on .mock.calls
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
-const mockCancelPrompt = vi.fn(async () => true)
-const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+const mockCancelPrompt = vi.fn(async (..._args: unknown[]) => true)
+const mockGetStreamStatus = vi.fn(async (..._args: unknown[]) => ({
+  isStreaming: false,
+}))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockAIDataConsentAccepted = vi.fn(() => true)
 const mockCacheClient = new QueryClient({
@@ -636,6 +639,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setThreadWaiting: mockSetThreadWaiting,
     isThreadWaiting: mockIsThreadWaiting,
     isAnyThreadWaiting: mockIsAnyThreadWaiting,
+    isAnyThreadWaitingInAnyGraph: mockIsAnyThreadWaiting,
     registerSubmitCallback: mockRegisterSubmitCallback,
     beforeSubmit: mockBeforeSubmit,
     isOpen: mockIsOpen[0],
@@ -860,7 +864,7 @@ vi.mock("@/api/memoryShares", () => ({
 
 vi.mock("@/api/LLM", () => ({
   prompt: (...args: Parameters<typeof mockPrompt>) => mockPrompt(...args),
-  cancelPrompt: () => mockCancelPrompt(),
+  cancelPrompt: (...args: unknown[]) => mockCancelPrompt(...args),
   getPromptRequestContext: () => ({
     deviceID: "test-device",
     appVersion: "1.0.0",
@@ -1650,14 +1654,26 @@ function createDeferred<T>() {
   return { promise, resolve, reject }
 }
 
-function renderSendMessage() {
+function renderSendMessage(inFeed = false) {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
 
   flush()
-  const result = render(() => (
-    <SendMessage onCameraOpen={onCameraOpen} onImageCapture={onImageCapture} />
-  ))
+  const result = render(() =>
+    inFeed ? (
+      <div class="chat-feed-container">
+        <SendMessage
+          onCameraOpen={onCameraOpen}
+          onImageCapture={onImageCapture}
+        />
+      </div>
+    ) : (
+      <SendMessage
+        onCameraOpen={onCameraOpen}
+        onImageCapture={onImageCapture}
+      />
+    )
+  )
 
   flush()
   return { ...result, onCameraOpen, onImageCapture }
@@ -4741,20 +4757,52 @@ describe("SendMessage", () => {
     })
 
     it("opens the V2 composer directly into live context", () => {
+      const originalMatchMedia = window.matchMedia
+      window.matchMedia = vi.fn((query: string) => ({
+        ...originalMatchMedia(query),
+        matches: query === "(min-width: 1024px)",
+      }))
+      try {
+        renderSendMessage()
+
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const deck = document.querySelector(".composer-context-deck")
+        expect(deck).toHaveAttribute("data-layout", "idle")
+
+        fireEvent.focus(textarea)
+        flush()
+
+        expect(deck).toHaveAttribute("data-layout", "context")
+        const contextDeck = within(deck as HTMLElement)
+        expect(
+          contextDeck.queryByRole("button", { name: "Plan" })
+        ).not.toBeInTheDocument()
+        expect(
+          contextDeck.getByRole("button", { name: "Memory recall on" })
+        ).toBeEnabled()
+        expect(
+          contextDeck.getByRole("button", {
+            name: "Claude Sonnet 4, reasoning Auto",
+          })
+        ).toBeEnabled()
+      } finally {
+        window.matchMedia = originalMatchMedia
+      }
+    })
+
+    it("keeps the context chips in the phone composer's action row at rest", () => {
       renderSendMessage()
 
-      const textarea = screen.getByTestId("chat-composer-textarea")
+      // DITTO-2180: on a phone the chips sit beside Add before any focus, and
+      // the composer's in-flow shape is still the idle one.
       const deck = document.querySelector(".composer-context-deck")
-      expect(deck).toHaveAttribute("data-layout", "idle")
-
-      fireEvent.focus(textarea)
-      flush()
-
       expect(deck).toHaveAttribute("data-layout", "context")
+      expect(deck).toHaveAttribute("aria-hidden", "false")
+      expect(deck?.closest(".composer-form-body")).toHaveAttribute(
+        "data-v2-composer-flow",
+        "idle"
+      )
       const contextDeck = within(deck as HTMLElement)
-      expect(
-        contextDeck.queryByRole("button", { name: "Plan" })
-      ).not.toBeInTheDocument()
       expect(
         contextDeck.getByRole("button", { name: "Memory recall on" })
       ).toBeEnabled()
@@ -5065,7 +5113,9 @@ describe("SendMessage", () => {
           ".composer-context-deck"
         ) as HTMLElement
         const textarea = screen.getByTestId("chat-composer-textarea")
-        expect(deck).toHaveAttribute("data-layout", "summary-preview")
+        // A phone shows the summary chip among the context chips at rest
+        // (DITTO-2180), not as a preview of its own.
+        expect(deck).toHaveAttribute("data-layout", "context")
         expect(
           within(deck).getByRole("button", { name: "Conversation summary" })
         ).toBeEnabled()
@@ -5093,8 +5143,8 @@ describe("SendMessage", () => {
         fireEvent.click(trigger, { detail: 1 })
         expect(deck).toHaveAttribute("data-layout", "summary")
         const frame = deck.closest<HTMLElement>(".composer-form-body")!
-        // The summary is an overlay above the context row it opened from,
-        // which a compaction's resting row carries in flow.
+        // The summary is an overlay above the context chips it opened from;
+        // the flow still names the compaction.
         expect(frame).toHaveAttribute(
           "data-v2-composer-flow",
           "summary-preview"
@@ -6647,6 +6697,29 @@ describe("SendMessage", () => {
       })
     })
 
+    it("clears draft growth when the usage card replaces the textarea", async () => {
+      const { container } = renderSendMessage(true)
+      const feed = container.querySelector<HTMLElement>(".chat-feed-container")!
+      feed.style.setProperty("--composer-growth", "80px")
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      mockUserDataUpdatedAt[1](2)
+      mockUserDataVersion[1]((version) => version + 1)
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByTestId("chat-composer-textarea")
+        ).not.toBeInTheDocument()
+        expect(feed.style.getPropertyValue("--composer-growth")).toBe("")
+      })
+      Object.assign(mockUserData, { balance: 1000, planTier: 1 })
+      mockUserDataUpdatedAt[1](3)
+      mockUserDataVersion[1]((version) => version + 1)
+      await vi.waitFor(() => {
+        expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
+        expect(feed.style.getPropertyValue("--composer-growth")).toBe("0px")
+      })
+    })
+
     it("handles HTTP 429 (rate limit) error", async () => {
       mockMessage[1]("hello")
       mockPrompt.mockRejectedValue(new Error("HTTP 429"))
@@ -7065,6 +7138,73 @@ describe("SendMessage", () => {
       expect(mockRefetchConversationHistory).not.toHaveBeenCalled()
     })
 
+    // ditto-app#2243: every Ditto has a "main" thread.
+    it("does NOT lock the composer for the same thread id in another Ditto", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent({
+        type: "prompt.status",
+        graphID: "app_42_owner-uid",
+        data: {
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "main",
+          graphID: "app_42_owner-uid",
+        },
+      })
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+      // The waiting flag lands in the stream's own graph.
+      expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+        "main",
+        true,
+        undefined,
+        "app_42_owner-uid"
+      )
+    })
+
+    it("ignores composer status frames until the open Ditto resolves", () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "",
+        status: "loading",
+        ready: false,
+      })
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "main",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+
+    it("polls the stream status of the open Ditto's thread only", async () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "app_42_owner-uid",
+        status: "resolved",
+      })
+      mockSocketStatus[1]("degraded")
+      renderSendMessage()
+      const options = findStreamStatusQueryOptions()!
+      expect(options.queryKey).toEqual([
+        "stream-status",
+        SELF_UID,
+        "app_42_owner-uid",
+        "main",
+      ])
+      await (
+        options as unknown as { queryFn: () => Promise<unknown> }
+      ).queryFn()
+      expect(mockGetStreamStatus).toHaveBeenCalledWith(SELF_UID, {
+        sessionId: "main",
+        kgID: "app_42_owner-uid",
+      })
+    })
+
     it("ignores frames without an isStreaming flag", () => {
       mockSocketStatus[1]("open")
       renderSendMessage()
@@ -7319,6 +7459,51 @@ describe("SendMessage", () => {
       )
       expect(mockIsWaitingForResponse[0]()).toBe(true)
       expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+    })
+
+    it("stops only the open Ditto's thread, not every stream (ditto-app#2243)", async () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "app_42_owner-uid",
+        status: "resolved",
+      })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+      await waitFor(() => expect(mockCancelPrompt).toHaveBeenCalledOnce())
+      expect(mockCancelPrompt).toHaveBeenCalledWith({
+        sessionId: "main",
+        kgID: "app_42_owner-uid",
+      })
+    })
+
+    it("still stops the open thread after another Ditto cleared the global flag", async () => {
+      // Ditto B settled last and recomputed the graph-blind flag for itself;
+      // back in Ditto A its own thread is still waiting.
+      mockCommandProtocolEnabled[1](false)
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "app_42_owner-uid",
+        status: "resolved",
+      })
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](false)
+      renderSendMessage()
+      const stop = await screen.findByLabelText("Stop generation")
+      fireEvent.click(stop)
+      await waitFor(() => expect(mockCancelPrompt).toHaveBeenCalledOnce())
+      expect(mockCancelPrompt).toHaveBeenCalledWith({
+        sessionId: "main",
+        kgID: "app_42_owner-uid",
+      })
+      // Accepted, not idle: the thread is still waiting for its terminal frame.
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "Stop request accepted. Waiting for the response to end."
+        )
+      )
+      flush()
+      expect(screen.getByLabelText("Stopping response")).toBeDisabled()
     })
 
     it("does not repeat an untargeted legacy stop after its acknowledgement times out", async () => {
@@ -12015,13 +12200,19 @@ describe("SendMessage", () => {
 
     it("hydrates the per-device recall preference after a reload", () => {
       const firstRender = renderSendMessage()
-      const toggle = screen.getByRole("button", { name: "Memory recall on" })
+      // The trailing toggle; a phone also shows the deck's memory chip, which
+      // the stylesheet (absent here) hides on the other side.
+      const trailing = () =>
+        within(screen.getByTestId("composer-trailing-actions"))
+      const toggle = trailing().getByRole("button", {
+        name: "Memory recall on",
+      })
 
       expect(toggle).toHaveAttribute("aria-pressed", "true")
       expect(toggle).toHaveClass("h-11", "w-11", "sm:h-10", "sm:w-10")
       expect(screen.getByText("Automatic memory recall is on")).toBeVisible()
       fireEvent.click(
-        screen.getByRole("menuitemcheckbox", { name: "Automatic recall" })
+        trailing().getByRole("menuitemcheckbox", { name: "Automatic recall" })
       )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
       expect(toggle).toHaveAttribute("aria-pressed", "false")
@@ -12038,7 +12229,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(
-        screen.getByRole("button", { name: "Memory recall off" })
+        trailing().getByRole("button", { name: "Memory recall off" })
       ).toHaveAttribute("aria-pressed", "false")
       expect(
         screen.getAllByRole("button", { name: "Memory recall off" })[0]
@@ -12090,6 +12281,22 @@ describe("SendMessage", () => {
 // Temporary Chats composer: the temporary draft and the chat draft have
 // independent lifecycles
 // ============================================================================
+
+describe("SendMessage live dock", () => {
+  // FB-3: while a Live call is minimized the orb floats bottom-right and must
+  // lift above this composer, so the composer has to register itself.
+  it("registers the composer so the minimized Live orb clears Send", () => {
+    const { container, unmount } = renderSendMessage()
+
+    const shell = container.querySelector(".composer-shell-root")
+    expect(shell).toBeInstanceOf(HTMLElement)
+    expect(liveDockObstacles().has(shell as HTMLElement)).toBe(true)
+
+    unmount()
+    flush()
+    expect(liveDockObstacles().has(shell as HTMLElement)).toBe(false)
+  })
+})
 
 describe("Temporary Chats composer text lifecycle", () => {
   const openTemporarySurface = () => {

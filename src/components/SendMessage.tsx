@@ -1556,6 +1556,7 @@ export default function SendMessage(props: SendMessageProps) {
     setThreadWaiting,
     isThreadWaiting,
     isAnyThreadWaiting,
+    isAnyThreadWaitingInAnyGraph,
     setDepartingPrompt,
   } = useComposeContext()
   // Declared after `message` exists: a Solid 2 effect's compute runs at
@@ -2698,13 +2699,21 @@ export default function SendMessage(props: SendMessageProps) {
   const [localStreamAgentID, setLocalStreamAgentID] = createSignal<
     string | null
   >(null)
-  const startLocalPromptStream = (agentID: string) => {
+  // The graph the local stream runs in: the user can switch Dittos while it
+  // streams, and its waiting flag belongs to the graph it was sent from.
+  const [localStreamGraphID, setLocalStreamGraphID] = createSignal<
+    string | undefined
+  >(undefined)
+  const startLocalPromptStream = (agentID: string, graphID: string) => {
+    setLocalStreamGraphID(graphID)
     setLocalStreamAgentID(agentID)
     setIsLocalStreamActive(true)
   }
   const clearLocalPromptStream = () => {
     const agentID = localStreamAgentID()
-    if (agentID) setThreadWaiting(agentID, false)
+    if (agentID)
+      setThreadWaiting(agentID, false, undefined, localStreamGraphID())
+    setLocalStreamGraphID(undefined)
     setIsLocalStreamActive(false)
     setLocalStreamAgentID(null)
   }
@@ -2945,12 +2954,30 @@ export default function SendMessage(props: SendMessageProps) {
       : stoppingHere()
         ? t(msg("Stopping response"))
         : t(msg("Stop generation"))
+  // This device's own stream is in the visible thread of the visible Ditto.
+  // Thread ids repeat across graphs, so the graph is compared too.
+  // An unresolved graph reads kgID "" like Main, so nothing matches until it
+  // resolves.
+  const isLocalStreamOnActiveAgent = () =>
+    activeGraph().ready &&
+    isLocalStreamActive() &&
+    localStreamAgentID() === activeAgentId() &&
+    localStreamGraphID() === activeKgID()
+
+  // Whether the legacy (unqueued) Stop has something to stop in the open
+  // thread. The graph-blind flag is recomputed for whichever Ditto settles
+  // last, so the open thread's own per-graph signals count too.
+  const isLegacyStopTargetBusy = () =>
+    isWaitingForResponse() ||
+    isThreadWaiting(activeAgentId()) ||
+    isLocalStreamOnActiveAgent()
+
   createEffect(
-    () => [stopRequest(), isWaitingForResponse()],
+    () => [stopRequest(), isLegacyStopTargetBusy()],
     () => {
       const request = stopRequest()
       if (!request || request.state === "requesting") return
-      if (!isWaitingForResponse()) {
+      if (!isLegacyStopTargetBusy()) {
         setStopRequest(null)
         return
       }
@@ -2970,7 +2997,7 @@ export default function SendMessage(props: SendMessageProps) {
     () =>
       canUseThreadQueue() &&
       (isThreadWaiting(activeAgentId()) ||
-        (isLocalStreamActive() && localStreamAgentID() === activeAgentId()) ||
+        isLocalStreamOnActiveAgent() ||
         isSessionStreaming(activeAgentId()))
   )
   // Visible-agent streaming drives only visible affordances: Stop, the typing
@@ -2985,8 +3012,11 @@ export default function SendMessage(props: SendMessageProps) {
       // reports it here so Stop shows in the composer as it does for a thread.
       ((temporaryComposerActive() && temporaryChatStreaming()) ||
         isActiveAgentStreamingForQueueing() ||
+        // The legacy flag is not graph-scoped: it is only a fallback while NO
+        // thread in ANY Ditto holds a waiting flag, or another Ditto's stream
+        // shows Stop here (ditto-app#2243).
         (isWaitingForResponse() &&
-          !isAnyThreadWaiting() &&
+          !isAnyThreadWaitingInAnyGraph() &&
           localStreamAgentID() === null))
   )
   // Queue routing is app-wide: a concrete local/remote stream in any agent
@@ -3132,6 +3162,10 @@ export default function SendMessage(props: SendMessageProps) {
     // Where a code task works is part of the task, not an option behind a
     // focus: the workspace chip stays on the deck in Code mode.
     if (codeComposerActive()) return "context"
+    // On a phone the context chips are the composer's own action row, beside
+    // Add (DITTO-2180), so they are always there. Their panel carries the
+    // summary chip too, which is why a phone never shows the summary preview.
+    if (!isDesktopViewport()) return "context"
     return composerHasText() ||
       isTextareaFocused() ||
       isContextFocused() ||
@@ -4236,7 +4270,8 @@ export default function SendMessage(props: SendMessageProps) {
           setThreadWaiting(
             threadWaiting.sessionId,
             threadWaiting.waiting,
-            threadWaiting.agentId
+            threadWaiting.agentId,
+            threadWaiting.graphID
           )
           flush()
         }
@@ -4302,9 +4337,14 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
 
+        // Until the open Ditto resolves, no frame can be matched to it; a
+        // frame latched now could never be unlatched by its own graph's end.
+        if (!activeGraph().ready) return
         const intent = promptStatusComposerIntent(event, {
           selfUid: authUser()?.uid ?? "",
           sessionId: activeThreadId() ?? MAIN_SESSION_ID,
+          // Another Ditto's "main" thread is not this one (ditto-app#2243).
+          kgID: activeKgID(),
         })
         if (intent === null) return
         if (isArtifactAssistantStreamActive()) return
@@ -4331,10 +4371,26 @@ export default function SendMessage(props: SendMessageProps) {
   // (non-blocking). Enabled only when the socket can't deliver prompt.status
   // pushes (degraded/connecting/idle) AND this device isn't streaming (local
   // SSE owns the state then; other devices' streams still need detection).
+  // Scoped to the open (graph, thread), the same scope the socket path uses
+  // for the composer: an unscoped poll answered for ANY of the user's streams,
+  // so another Ditto's reply showed Stop here (ditto-app#2243).
+  const streamStatusScope = () => ({
+    sessionId: activeAgentId(),
+    kgID: activeKgID(),
+  })
   const streamStatusQuery = useQuery(() => ({
-    queryKey: ["stream-status", authUser()?.uid],
-    queryFn: () => getStreamStatus(authUser()!.uid),
-    enabled: !!authUser()?.uid && !isLocalStreamActive() && !socketHealthy(),
+    queryKey: [
+      "stream-status",
+      authUser()?.uid,
+      streamStatusScope().kgID,
+      streamStatusScope().sessionId,
+    ],
+    queryFn: () => getStreamStatus(authUser()!.uid, streamStatusScope()),
+    enabled:
+      !!authUser()?.uid &&
+      activeGraph().ready &&
+      !isLocalStreamActive() &&
+      !socketHealthy(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
     refetchInterval: 4000, // Poll for cross-device stream detection
     refetchIntervalInBackground: false, // Don't poll when tab is hidden
@@ -4635,7 +4691,12 @@ export default function SendMessage(props: SendMessageProps) {
             STOPPED_REPLY_MESSAGE
           )
         flush()
-        setThreadWaiting(agentID, isSessionStreaming(agentID, graphID))
+        setThreadWaiting(
+          agentID,
+          isSessionStreaming(agentID, graphID),
+          undefined,
+          graphID
+        )
         if (submitting?.turnID === turnID)
           releaseSubmittingTurn(submitting.token)
         flush()
@@ -4645,14 +4706,19 @@ export default function SendMessage(props: SendMessageProps) {
         }
         return
       }
-      if (!isWaitingForResponse()) return
-      const accepted = await cancelPrompt()
+      if (!isLegacyStopTargetBusy()) return
+      // Stop only this Ditto's thread; the unscoped endpoint stops every
+      // stream the user has, in every graph (ditto-app#2243).
+      const accepted = await cancelPrompt({
+        sessionId: activeAgentId(),
+        kgID: activeKgID(),
+      })
       if (!sameAccount()) return
       if (!accepted)
         throw new Error(
           "Couldn't confirm cancellation. The response may still be running."
         )
-      if (stillVisible() && isWaitingForResponse()) {
+      if (stillVisible() && isLegacyStopTargetBusy()) {
         // This endpoint acknowledges the request, not a terminal turn. Keep
         // partial output and real stream/waiting state until the terminal event.
         setStopRequest({ ...request, state: "accepted" })
@@ -5576,7 +5642,7 @@ export default function SendMessage(props: SendMessageProps) {
         newClientMessageID()
 
       setIsWaitingForResponse(true)
-      startLocalPromptStream(agentID)
+      startLocalPromptStream(agentID, target.kgID)
       if (!isMobile) {
         scheduleTextareaFocusBurst()
       }
@@ -5851,6 +5917,55 @@ export default function SendMessage(props: SendMessageProps) {
     updateComposerWidth()
     return () => observer.disconnect()
   })
+  // A growing draft rises over the bottom of the feed instead of shrinking it
+  // (DITTO-2180): the phone stylesheet lifts the command region by this much
+  // and adds it to the feed's bottom reserve, so .messages-scroll-view keeps
+  // its clientHeight and the latest row still ends above the composer. The
+  // observer only fires when the field changes height (a new line), never
+  // per keystroke.
+  const publishComposerGrowth = (textarea: HTMLTextAreaElement) => {
+    const feed = textarea.closest<HTMLElement>(".chat-feed-container")
+    if (!feed) return
+    const rest = Number.parseFloat(getComputedStyle(textarea).minHeight) || 0
+    const growth = `${Math.max(0, Math.round(textarea.offsetHeight - rest))}px`
+    if (feed.style.getPropertyValue("--composer-growth") !== growth)
+      feed.style.setProperty("--composer-growth", growth)
+  }
+  // The usage card replaces the textarea without unmounting SendMessage.
+  createEffect(showUsageLimitCard, (blocked) => {
+    if (blocked) setComposerFieldElement(undefined)
+  })
+  createEffect(
+    () => [composerFieldElement(), showUsageLimitCard()] as const,
+    ([textarea, blocked]) => {
+      const feed = textarea?.closest<HTMLElement>(".chat-feed-container")
+      if (!textarea || !feed || blocked) return
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(() => {
+              if (!isDesktopViewport()) publishComposerGrowth(textarea)
+            })
+      observer?.observe(textarea)
+      return () => {
+        observer?.disconnect()
+        feed.style.removeProperty("--composer-growth")
+      }
+    }
+  )
+  // The observer alone is a frame late for the feed: the scroll controller's
+  // own observer sees the shrunken feed first and re-anchors a held turn
+  // (27px on a Pixel). Publishing as the draft changes, before that frame's
+  // layout, means the feed never changes size at all. Only a phone lifts the
+  // region, so a desktop skips the forced layout.
+  createEffect(
+    () =>
+      [composerFieldElement(), composerText(), showUsageLimitCard()] as const,
+    ([textarea, , blocked]) => {
+      if (textarea && !blocked && !isDesktopViewport())
+        publishComposerGrowth(textarea)
+    }
+  )
 
   // Code mode's start view: the prompt starts a code task in the picked
   // workspace instead of a chat turn. Mentions travel as structured context,
@@ -6481,7 +6596,7 @@ export default function SendMessage(props: SendMessageProps) {
       const finishSubmissionWaiting = () => {
         if (!sameSubmissionAccount()) return
         if (localStreamAgentID() === targetAgentID) clearLocalPromptStream()
-        setThreadWaiting(targetAgentID, false)
+        setThreadWaiting(targetAgentID, false, undefined, target.kgID)
         flush()
         setIsWaitingForResponse(isAnyThreadWaiting())
       }
@@ -6513,7 +6628,7 @@ export default function SendMessage(props: SendMessageProps) {
 
       if (!commandDrivenSubmit) {
         setIsWaitingForResponse(true)
-        startLocalPromptStream(targetAgentID)
+        startLocalPromptStream(targetAgentID, target.kgID)
       }
       // Re-assert focus on desktop so the user can immediately type/queue their
       // next message. Native keeps the existing textarea focus as well; sending
@@ -6966,7 +7081,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
           if (result.command.disposition === "starting") {
             setActiveCommandTurnID(result.command.turnID)
-            setThreadWaiting(targetAgentID, true)
+            setThreadWaiting(targetAgentID, true, undefined, target.kgID)
             setIsWaitingForResponse(true)
             startRemoteStream(
               targetAgentID,
@@ -8327,10 +8442,15 @@ export default function SendMessage(props: SendMessageProps) {
   )
 
   // Auto-resize when message changes (debounced)
+  // The stylesheet's max-height is the cap (200px on desktop, a third of the
+  // viewport on a phone), so the hook writes the content height uncapped.
   useAutoResizeTextarea(() => textAreaRef, {
-    value: composerText(),
-    maxHeight: 200,
+    value: composerText,
+    maxHeight: Number.POSITIVE_INFINITY,
     debounceMs: 100,
+    onResize: (textarea) => {
+      if (!isDesktopViewport()) publishComposerGrowth(textarea)
+    },
   })
 
   const shouldAutoFocusTextarea = () =>
@@ -8870,9 +8990,13 @@ export default function SendMessage(props: SendMessageProps) {
     contextPointerStarts.delete(event.pointerId)
   }
 
+  // A factory: call it here, under the composer's owner, so the floating Live
+  // orb measures this composer and lifts above Send (DITTO-1356, FB-3).
+  const dockObstacleRef = liveDockObstacleRef()
+
   return (
     <div
-      ref={liveDockObstacleRef}
+      ref={dockObstacleRef}
       class="composer-shell-root relative w-full z-200 border-t border-border"
       style={{
         background: "var(--footer-background)",
@@ -9728,6 +9852,9 @@ export default function SendMessage(props: SendMessageProps) {
                   // is state-dependent (queue, streaming, shell variant), so it
                   // cannot identify the composer.
                   data-testid="chat-composer-textarea"
+                  // One row at rest where field-sizing is missing (WebKit
+                  // before 26); the default two rows would rest taller.
+                  rows={1}
                   // The placeholder is state-dependent, so it cannot be the
                   // accessible name either — and a placeholder is not a label:
                   // it disappears the moment there is text to read it against.

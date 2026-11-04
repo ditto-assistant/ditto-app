@@ -33,6 +33,12 @@ describe("githubOAuth helpers", () => {
 
   it("only allows callback returns to trusted Ditto origins", () => {
     expect(isAllowedGitHubReturnOrigin("https://v2.heyditto.ai")).toBe(true)
+    expect(isAllowedGitHubReturnOrigin("https://staging-app.heyditto.ai")).toBe(
+      true
+    )
+    expect(isAllowedGitHubReturnOrigin("https://pr-3856-app.heyditto.ai")).toBe(
+      true
+    )
     expect(
       isAllowedGitHubReturnOrigin("https://ditto-app-dev--preview.web.app")
     ).toBe(true)
@@ -43,6 +49,20 @@ describe("githubOAuth helpers", () => {
       )
     ).toBe(false)
     expect(isAllowedGitHubReturnOrigin("https://attacker.example")).toBe(false)
+  })
+
+  it("rejects preview origin lookalikes in the callback handshake", () => {
+    for (const origin of [
+      "http://ditto-app-dev--preview.web.app",
+      "https://user@ditto-app-dev--preview.web.app",
+      "https://ditto-app-dev--preview.web.app/extra",
+      "http://pr-3856-app.heyditto.ai",
+      "https://pr-3856-app.heyditto.ai:444",
+      "https://pr-3856-app.heyditto.ai.attacker.example",
+      "https://pr-0-app.heyditto.ai",
+    ]) {
+      expect(isAllowedGitHubReturnOrigin(origin)).toBe(false)
+    }
   })
 
   it("parses the hosted callback URL", () => {

@@ -1477,6 +1477,7 @@ const simulatorPassportVendors = [
   { id: "chatgpt", label: "ChatGPT export (.zip)" },
   { id: "claude", label: "Claude export (.zip)" },
   { id: "gemini", label: "Gemini (Google Takeout)" },
+  { id: "grok", label: "Grok export (.zip or .json)" },
   { id: "perplexity", label: "Perplexity (threads .json)" },
   { id: "ditto", label: "Ditto passport" },
   { id: "obsidian", label: "Obsidian vault (folder)" },
@@ -4809,13 +4810,49 @@ const handleSimulatorRequest = (
   // legacy one has no live placement (plain chat composer).
   {
     const sessionMatch = path.match(
-      /^\/api\/v5\/sessions\/([^/]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/]+\/answer)?(\?.*)?$/
+      /^\/api\/v5\/sessions\/([^/?]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/?]+\/answer)?(\?.*)?$/
     )
-    // "active" is the live-session directory (routes/agentsMisc.ts), not a
-    // thread id.
-    if (sessionMatch && sessionMatch[1] !== "active") {
-      const threadId = decodeURIComponent(sessionMatch[1])
+    if (sessionMatch) {
+      const launchId = decodeURIComponent(sessionMatch[1])
+      const allSessions = listSimulatorSessions(
+        new URLSearchParams({ limit: "10000" })
+      )
+      const fixture = allSessions.items.find(
+        (session) =>
+          session.id === launchId ||
+          session.metadata?.inference?.session === launchId
+      )
+      const threadId = fixture?.id ?? launchId
       const action = sessionMatch[2]
+      if (method === "GET" && launchId === "active" && !action) {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            sessions: allSessions.items
+              .filter((session) =>
+                [
+                  "external:inference-sim-named",
+                  "external:inference-sim-offline",
+                ].includes(session.id)
+              )
+              .map((session) => ({
+                threadId: session.id,
+                agentId: session.agentId,
+                threadKind: "router_session",
+                sessionId: session.metadata?.inference?.session,
+                title: session.title,
+                kgID: session.kgID ?? "",
+                harness: "claude-code",
+                host: "Peyton's MacBook Pro",
+                online: !session.id.endsWith("sim-offline"),
+                metadata: session.metadata,
+                createdAt: session.createdAt,
+                updatedAt: session.updatedAt,
+              })),
+          },
+        }
+      }
       const headless = threadId === "external:inference-sim-placeholder"
       if (method === "GET" && action === "/commands") {
         return {
@@ -4885,6 +4922,7 @@ const handleSimulatorRequest = (
           body: {
             turnId: `sim-turn-${Date.now()}`,
             status: offline ? "host_offline" : "delivered",
+            queued: false,
           },
         }
       }
@@ -4892,12 +4930,16 @@ const handleSimulatorRequest = (
         return { handled: true, status: 200, body: { status: "interrupted" } }
       }
       if (method === "GET" && !action) {
-        if (threadId === "external:inference-sim-named") {
+        if (
+          threadId === "external:inference-sim-named" ||
+          threadId === "external:inference-sim-offline"
+        ) {
           return {
             handled: true,
             status: 200,
             body: {
               placement: { kind: "local", hostId: "sim-host-laptop" },
+              online: !threadId.endsWith("sim-offline"),
               host: {
                 id: "sim-host-laptop",
                 name: "Peyton's MacBook Pro",

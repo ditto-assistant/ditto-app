@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   interruptSessionTurn: vi.fn(),
   continueSessionInCloud: vi.fn(),
   getSessionCommands: vi.fn(),
+  checkConnection: vi.fn(),
   answerSessionPrompt: vi.fn(),
   uploadFile: vi.fn(),
   touchSession: vi.fn(),
@@ -191,7 +192,8 @@ function renderComposer(
   >,
   scopeActive: () => boolean = () => true,
   viewControl?: () => SessionControl,
-  queryBacked = false
+  queryBacked = false,
+  scopeOverride?: () => RemoteSessionScope
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -250,11 +252,11 @@ function renderComposer(
     }))
     const [accessOpen, setAccessOpen] = createSignal(false)
     const remote = {
-      scope: () => scope,
+      scope: () => scopeOverride?.() ?? scope,
       isCurrent: (candidate: RemoteSessionScope) =>
-        candidate === scope && scopeActive(),
+        candidate === (scopeOverride?.() ?? scope) && scopeActive(),
       control: (): RemoteSessionControl => ({
-        ...scope,
+        ...(scopeOverride?.() ?? scope),
         ...(queryBacked
           ? untrackedQueryData(queriedControl)!.control
           : (viewControl?.() ?? control)),
@@ -282,6 +284,7 @@ function renderComposer(
       query: { isPending: false, isError: false },
       gone: () => false,
       refetch: vi.fn(),
+      checkConnection: (...args: unknown[]) => mocks.checkConnection(...args),
       accessOpen,
       setAccessOpen,
       grants: () => [],
@@ -291,7 +294,7 @@ function renderComposer(
     } as unknown as RemoteSessionController
     return (
       <RemoteControlComposer
-        threadId={scope.threadId}
+        threadId={(scopeOverride?.() ?? scope).threadId}
         session={s}
         remote={remote}
       />
@@ -371,6 +374,652 @@ describe("RemoteControlComposer", () => {
       ],
     })
   })
+
+  it("uses session connectivity while the shared device remains online", async () => {
+    renderComposer({ ...localOnline, online: false })
+    fireEvent.input(input(), { target: { value: "keep this draft" } })
+    flush()
+    const banner = screen.getByTestId("remote-control-host-offline")
+    expect(banner.getAttribute("role")).toBe("status")
+    expect(banner.textContent).toContain(
+      "This session is disconnected. The device is online."
+    )
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(input().value).toBe("keep this draft")
+  })
+
+  it.each(["owner", "granted"] as const)(
+    "distinguishes a closed %s session from lost access and retains its draft",
+    async (permissionReason) => {
+      const [view, setView] = createSignal<SessionControl>(localOnline)
+      const [canPrompt, setCanPrompt] = createSignal(true)
+      const closed: SessionControl = {
+        ...localOnline,
+        online: false,
+        status: "closed",
+        host: { ...localOnline.host!, online: false },
+      }
+      mocks.checkConnection.mockResolvedValue(closed)
+      renderComposer(
+        localOnline,
+        session,
+        () => ({
+          permissionReason,
+          capabilities: {
+            ...noRemoteSessionCapabilities,
+            canPrompt: canPrompt(),
+          },
+        }),
+        () => true,
+        view
+      )
+      fireEvent.input(input(), { target: { value: "keep this unsent draft" } })
+      setView(closed)
+      setCanPrompt(false)
+      flush()
+      expect(screen.getByTestId("remote-control-closed")).toHaveTextContent(
+        "This coding session is closed."
+      )
+      expect(screen.getByTestId("remote-control-closed")).toHaveTextContent(
+        "Reopen it with heyditto on the device to reconnect."
+      )
+      expect(
+        screen.queryByText("Your access to this session has changed.")
+      ).toBeNull()
+      expect(screen.queryByRole("button", { name: "Check access" })).toBeNull()
+      expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+      fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+      fireEvent.click(screen.getByRole("button", { name: "Check connection" }))
+      await waitFor(() =>
+        expect(mocks.checkConnection).toHaveBeenCalledTimes(1)
+      )
+      expect(input().value).toBe("keep this unsent draft")
+      expect(
+        readLocalDraft({
+          uid: "test-user",
+          accountVersion: 1,
+          agentID: "remote-control:external:inference-abc",
+          kgID: "",
+          localOnly: true,
+        })?.prompt
+      ).toBe("keep this unsent draft")
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+      setView(localOnline)
+      setCanPrompt(true)
+      flush()
+      expect(screen.queryByTestId("remote-control-closed")).toBeNull()
+      expect(input().value).toBe("keep this unsent draft")
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    }
+  )
+
+  it("keeps a closed unshared session behind the access gate", () => {
+    renderComposer(
+      { ...localOnline, online: false, status: "closed" },
+      session,
+      () => ({
+        capabilities: { ...noRemoteSessionCapabilities },
+        permissionReason: "not_shared",
+      })
+    )
+    expect(screen.queryByTestId("remote-control-closed")).toBeNull()
+    expect(
+      screen.getByTestId("remote-control-permission-denied")
+    ).toHaveTextContent(
+      "The session owner has not shared remote control with you."
+    )
+    expect(screen.getByRole("button", { name: "Check access" })).toBeTruthy()
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+  })
+
+  it("does not suggest device recovery for a closed cloud session", () => {
+    renderComposer(
+      {
+        ...localOnline,
+        online: false,
+        status: "closed",
+        placement: { kind: "cloud", executionRef: "cloud" },
+      },
+      session,
+      () => ({
+        capabilities: { ...noRemoteSessionCapabilities },
+        permissionReason: "owner",
+      })
+    )
+    const status = screen.getByTestId("remote-control-closed")
+    expect(status).toHaveTextContent("This coding session is closed.")
+    expect(status).not.toHaveTextContent(
+      "Reopen it with heyditto on the device"
+    )
+  })
+
+  it("retains a failed session's marker through A → B → A and checks without resending", async () => {
+    const a: RemoteSessionScope = {
+      threadId: "external:inference-abc",
+      controlId: "abc",
+      graphKgId: "",
+      user: mocks.authUser as User,
+      accountVersion: 1,
+      generation: 1,
+    }
+    const b: RemoteSessionScope = {
+      ...a,
+      controlId: "other",
+      threadId: "other",
+      generation: 2,
+    }
+    const [scope, setScope] = createSignal(a)
+    const [view, setView] = createSignal<SessionControl>(localOnline)
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "offline",
+      status: "host_offline",
+      queued: false,
+    })
+    renderComposer(
+      localOnline,
+      session,
+      undefined,
+      () => true,
+      view,
+      false,
+      scope
+    )
+    fireEvent.input(input(), { target: { value: "not accepted" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("remote-control-host-offline").textContent
+      ).toContain("Your message has not been sent.")
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    )
+    setScope(b)
+    setView({ ...localOnline, online: false })
+    flush()
+    setScope(a)
+    setView(localOnline)
+    flush()
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    expect(input().value).toBe("not accepted")
+    mocks.checkConnection.mockResolvedValue({ ...localOnline, online: true })
+    fireEvent.click(screen.getByRole("button", { name: "Check connection" }))
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+    )
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    expect(input().value).toBe("not accepted")
+    expect(mocks.checkConnection).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not mistake an advertised host FIFO for offline send admission", () => {
+    renderComposer({ ...localOnline, online: false }, session, () => ({
+      permissionReason: "owner",
+      capabilities: {
+        ...noRemoteSessionCapabilities,
+        canPrompt: true,
+        promptDelivery: {
+          queue: true,
+          steer: true,
+          interrupt: true,
+          nativeScheduling: false,
+        },
+      },
+    }))
+    fireEvent.input(input(), { target: { value: "keep until connected" } })
+    flush()
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(input().value).toBe("keep until connected")
+  })
+
+  it("clears only the same session's failure after a real offline-to-online transition", async () => {
+    const [view, setView] = createSignal<SessionControl>(localOnline)
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "offline",
+      status: "host_offline",
+      queued: false,
+    })
+    renderComposer(localOnline, session, undefined, () => true, view)
+    fireEvent.input(input(), { target: { value: "retry deliberately" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    )
+    setView({ ...localOnline, online: false })
+    flush()
+    setView({ ...localOnline, online: true })
+    flush()
+    expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it("consumes accepted reconnect work once and keeps an unsent newer draft", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "accepted",
+      status: "host_offline",
+      queued: true,
+    })
+    renderComposer(localOnline)
+    fireEvent.input(input(), {
+      target: { value: "accepted in reconnect queue" },
+    })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(input().value).toBe(""))
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain(
+      "Your message was accepted. Check the session before resending."
+    )
+    expect(screen.getByTestId("remote-control-continue-cloud")).toBeDisabled()
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps Stop available while an offline connection check is pending", async () => {
+    let finish!: (value: SessionControl) => void
+    mocks.checkConnection.mockReturnValue(
+      new Promise<SessionControl>((resolve) => {
+        finish = resolve
+      })
+    )
+    mocks.interruptSessionTurn.mockResolvedValue(undefined)
+    renderComposer({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "running", status: "running" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Check connection" }))
+    flush()
+    expect(screen.getByTestId("remote-control-interrupt")).not.toBeDisabled()
+    fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+    await waitFor(() =>
+      expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    finish({ ...localOnline, online: false })
+  })
+
+  it("does not keep a local failure marker after an external cloud placement change", async () => {
+    const [view, setView] = createSignal<SessionControl>(localOnline)
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "offline",
+      status: "host_offline",
+      queued: false,
+    })
+    renderComposer(localOnline, session, undefined, () => true, view)
+    fireEvent.input(input(), { target: { value: "preserve through handoff" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-host-offline")).toBeTruthy()
+    )
+    setView({
+      ...localOnline,
+      placement: { kind: "cloud", executionRef: "cloud" },
+      host: undefined,
+    })
+    flush()
+    expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+    expect(input().value).toBe("preserve through handoff")
+    expect(mocks.checkConnection).not.toHaveBeenCalled()
+  })
+
+  it("retains accepted queued work when the connection subsequently drops", async () => {
+    const [view, setView] = createSignal<SessionControl>(localOnline)
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "accepted",
+      status: "queued",
+      queued: true,
+    })
+    renderComposer(localOnline, session, undefined, () => true, view)
+    fireEvent.input(input(), { target: { value: "already accepted" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(input().value).toBe(""))
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "accepted", status: "queued", queued: true },
+    })
+    flush()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain("Your message is queued for this session.")
+    expect(screen.getByTestId("remote-control-continue-cloud")).toBeDisabled()
+  })
+
+  it("reports a refused cloud send and preserves the draft", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "refused",
+      status: "host_offline",
+      queued: false,
+    })
+    renderComposer({
+      ...localOnline,
+      placement: { kind: "cloud", executionRef: "cloud" },
+      host: undefined,
+    })
+    fireEvent.input(input(), { target: { value: "keep cloud draft" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(mocks.toast.warning).toHaveBeenCalledWith(
+        "Your message was not sent. Check the connection and try again."
+      )
+    )
+    expect(input().value).toBe("keep cloud draft")
+  })
+
+  it("does not let a cloud refusal mark a later online local session offline", async () => {
+    const [view, setView] = createSignal<SessionControl>({
+      ...localOnline,
+      placement: { kind: "cloud", executionRef: "cloud" },
+      host: undefined,
+    })
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "refused-cloud",
+      status: "host_offline",
+      queued: false,
+    })
+    renderComposer(localOnline, session, undefined, () => true, view)
+    fireEvent.input(input(), { target: { value: "keep this draft" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(mocks.toast.warning).toHaveBeenCalled())
+    setView(localOnline)
+    flush()
+    expect(input().value).toBe("keep this draft")
+    expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+  })
+
+  it("does not apply a delayed cloud refusal to a new local placement", async () => {
+    const [view, setView] = createSignal<SessionControl>({
+      ...localOnline,
+      placement: { kind: "cloud", executionRef: "cloud" },
+      host: undefined,
+    })
+    let refuse!: (value: {
+      turnId: string
+      status: "host_offline"
+      queued: false
+    }) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => {
+        refuse = resolve
+      })
+    )
+    renderComposer(localOnline, session, undefined, () => true, view)
+    fireEvent.input(input(), { target: { value: "keep delayed draft" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(mocks.submitSessionTurn).toHaveBeenCalled())
+    setView(localOnline)
+    flush()
+    refuse({ turnId: "delayed-cloud", status: "host_offline", queued: false })
+    await waitFor(() => expect(mocks.toast.warning).toHaveBeenCalled())
+    expect(input().value).toBe("keep delayed draft")
+    expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+  })
+
+  it("does not assign a hostless refusal to another hostless placement", async () => {
+    const [view, setView] = createSignal<SessionControl>({
+      ...localOnline,
+      placement: { kind: "local" },
+    })
+    let refuse!: (value: {
+      turnId: string
+      status: "host_offline"
+      queued: false
+    }) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => {
+        refuse = resolve
+      })
+    )
+    renderComposer(localOnline, session, undefined, () => true, view)
+    fireEvent.input(input(), { target: { value: "keep hostless draft" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(mocks.submitSessionTurn).toHaveBeenCalled())
+    setView({ ...localOnline, placement: { kind: "local" } })
+    flush()
+    refuse({ turnId: "hostless", status: "host_offline", queued: false })
+    await waitFor(() => expect(mocks.toast.warning).toHaveBeenCalled())
+    expect(input().value).toBe("keep hostless draft")
+    expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+  })
+
+  it("does not call a refused draft queued when another turn is queued", async () => {
+    const view = {
+      ...localOnline,
+      lastTurn: { turnId: "other", status: "queued", queued: true },
+    } as SessionControl
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "refused",
+      status: "host_offline",
+      queued: false,
+    })
+    renderComposer(view)
+    fireEvent.input(input(), { target: { value: "unsent draft" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("remote-control-host-offline").textContent
+      ).toContain("Your message has not been sent.")
+    )
+    expect(input().value).toBe("unsent draft")
+    expect(screen.getByTestId("remote-control-continue-cloud")).toBeDisabled()
+  })
+
+  it("retains a queued receipt across other turns until its own turn leaves the queue", async () => {
+    const [view, setView] = createSignal<SessionControl>({
+      ...localOnline,
+      lastTurn: { turnId: "prior", status: "finished" },
+    })
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "accepted",
+      status: "queued",
+      queued: true,
+    })
+    renderComposer(localOnline, session, undefined, () => true, view)
+    fireEvent.input(input(), { target: { value: "accepted message" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(input().value).toBe(""))
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "other", status: "finished" },
+    })
+    flush()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain(
+      "Your message was accepted. Check the session before resending."
+    )
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "accepted", status: "queued", queued: true },
+    })
+    flush()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain("Your message is queued for this session.")
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "accepted", status: "unknown" },
+    })
+    flush()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain(
+      "Your message was accepted. Check the session before resending."
+    )
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "later", status: "finished" },
+    })
+    flush()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain(
+      "Your message was accepted. Check the session before resending."
+    )
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "accepted", status: "finished" },
+    })
+    flush()
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "later", status: "finished" },
+    })
+    flush()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).not.toContain(
+      "Your message was accepted. Check the session before resending."
+    )
+  })
+
+  it("does not evict an earlier offline failure after visiting 129 other sessions", async () => {
+    const first: RemoteSessionScope = {
+      threadId: "external:inference-abc",
+      controlId: "abc",
+      graphKgId: "",
+      user: mocks.authUser as User,
+      accountVersion: 1,
+      generation: 1,
+    }
+    const [scope, setScope] = createSignal(first)
+    mocks.submitSessionTurn.mockImplementation(async () => ({
+      turnId: `offline-${scope().controlId}`,
+      status: "host_offline",
+      queued: false,
+    }))
+    renderComposer(
+      localOnline,
+      session,
+      undefined,
+      () => true,
+      undefined,
+      false,
+      scope
+    )
+    for (let index = 0; index < 130; index++) {
+      setScope(
+        index === 0
+          ? first
+          : {
+              ...first,
+              controlId: `session-${index}`,
+              threadId: `thread-${index}`,
+              generation: index + 1,
+            }
+      )
+      flush()
+      fireEvent.input(input(), { target: { value: `unsent-${index}` } })
+      flush()
+      fireEvent.click(screen.getByTestId("remote-control-send"))
+      await waitFor(
+        () =>
+          expect(
+            screen.getByTestId("remote-control-host-offline")
+          ).toBeTruthy(),
+        { interval: 1 }
+      )
+    }
+    setScope(first)
+    flush()
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    expect(input().value).toBe("unsent-0")
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(130)
+  }, 15000)
+
+  it("requires a fresh check for an evicted offline session without losing its draft", async () => {
+    const first: RemoteSessionScope = {
+      threadId: "external:inference-abc",
+      controlId: "abc",
+      graphKgId: "",
+      user: mocks.authUser as User,
+      accountVersion: 1,
+      generation: 1,
+    }
+    const [scope, setScope] = createSignal(first)
+    mocks.submitSessionTurn.mockImplementation(async () => ({
+      turnId: `offline-${scope().controlId}`,
+      status: "host_offline",
+      queued: false,
+    }))
+    renderComposer(
+      localOnline,
+      session,
+      undefined,
+      () => true,
+      undefined,
+      false,
+      scope
+    )
+    for (let index = 0; index < 257; index++) {
+      setScope(
+        index === 0
+          ? first
+          : {
+              ...first,
+              controlId: `overflow-${index}`,
+              threadId: `overflow-thread-${index}`,
+              generation: index + 1,
+            }
+      )
+      flush()
+      fireEvent.input(input(), { target: { value: `overflow-draft-${index}` } })
+      flush()
+      fireEvent.click(screen.getByTestId("remote-control-send"))
+      await waitFor(
+        () =>
+          expect(
+            screen.getByTestId("remote-control-host-offline")
+          ).toBeTruthy(),
+        { interval: 1 }
+      )
+    }
+
+    setScope(first)
+    flush()
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain("Check this session's connection before sending.")
+    expect(input().value).toBe("overflow-draft-0")
+    mocks.checkConnection.mockResolvedValue({ ...localOnline, online: true })
+    fireEvent.click(screen.getByRole("button", { name: "Check connection" }))
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+    )
+    expect(input().value).toBe("overflow-draft-0")
+
+    setScope({
+      ...first,
+      controlId: "unknown",
+      threadId: "unknown",
+      generation: 300,
+    })
+    flush()
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(257)
+  }, 30000)
 
   it("shows the host strip for a local placement and posts a turn with uploaded attachments", async () => {
     mocks.submitSessionTurn.mockResolvedValue({
@@ -501,7 +1150,7 @@ describe("RemoteControlComposer", () => {
     )
     expect(
       screen.getByTestId("remote-control-host-offline").textContent
-    ).toMatch(/Teleport this session/)
+    ).toMatch(/Reopen this session with heyditto/)
     expect(screen.queryByTestId("remote-control-continue-cloud")).toBeNull()
   })
 

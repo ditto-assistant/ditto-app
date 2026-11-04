@@ -8,6 +8,7 @@ import german from "@/locales/de.json"
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import type { ServerDraft } from "@/lib/composerDrafts"
+import { liveDockObstacles } from "@/lib/liveDockObstacles"
 import {
   recordConnectorTyping,
   resetConnectorTyping,
@@ -460,6 +461,25 @@ describe("ConnectorChatSurface title ownership", () => {
       ).toBeInTheDocument()
     }
   )
+})
+
+describe("ConnectorChatSurface live dock", () => {
+  // FB-3: while a Live call is minimized the orb floats bottom-right and must
+  // lift above this composer, so the composer has to register itself.
+  it("registers its composer so the minimized Live orb clears Send", () => {
+    const { container, unmount } = render(() => (
+      <ConnectorChatSurface session={session()} />
+    ))
+    flush()
+
+    const dock = container.querySelector(".connector-composer-dock")
+    expect(dock).toBeInstanceOf(HTMLElement)
+    expect(liveDockObstacles().has(dock as HTMLElement)).toBe(true)
+
+    unmount()
+    flush()
+    expect(liveDockObstacles().has(dock as HTMLElement)).toBe(false)
+  })
 })
 
 describe("ConnectorChatSurface initial scroll", () => {
@@ -1054,9 +1074,9 @@ describe("ConnectorChatSurface WhatsApp history recovery", () => {
     mocks.backfillWhatsAppThread.mockResolvedValue({ ok: { imported: 2 } })
     render(() => <ConnectorChatSurface session={selected} />)
     expect(mocks.backfillWhatsAppThread).not.toHaveBeenCalled()
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Load older messages" })
-    )
+    fireEvent.wheel(document.querySelector(".connector-chat-scroll")!, {
+      deltaY: -100,
+    })
     flush()
     await waitFor(() =>
       expect(mocks.backfillWhatsAppThread).toHaveBeenCalledWith(
@@ -1070,15 +1090,17 @@ describe("ConnectorChatSurface WhatsApp history recovery", () => {
   it("stops offering older history after WhatsApp returns no messages", async () => {
     const selected = whatsappSession()
     render(() => <ConnectorChatSurface session={selected} />)
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Load older messages" })
-    )
+    fireEvent.wheel(document.querySelector(".connector-chat-scroll")!, {
+      deltaY: -100,
+    })
     flush()
     await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Load older messages" })
-      ).toBeNull()
+      expect(mocks.backfillWhatsAppThread).toHaveBeenCalledTimes(1)
     )
+    fireEvent.wheel(document.querySelector(".connector-chat-scroll")!, {
+      deltaY: -100,
+    })
+    expect(mocks.backfillWhatsAppThread).toHaveBeenCalledTimes(1)
   })
 })
 

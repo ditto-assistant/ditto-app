@@ -9,7 +9,7 @@ vi.mock("@/lib/interfaceMotion", () => ({
   useInterfaceMotionPolicy: () => {},
 }))
 
-type DrawerName = "memory" | "notifications" | "history" | "search" | "context"
+type DrawerName = "memory" | "notifications" | "search" | "context"
 type Frame = Record<string, string | number | undefined>
 
 class TestAnimation {
@@ -157,11 +157,7 @@ async function finishAnimations(): Promise<void> {
 
 function fixture() {
   const view = render(() => (
-    <header
-      class="shell-header"
-      data-header-drawer-layout="idle"
-      data-history-layout="idle"
-    >
+    <header class="shell-header" data-header-drawer-layout="idle">
       <StudioHeaderCard />
       <div
         class="header-memory-drawer"
@@ -190,11 +186,6 @@ function fixture() {
       >
         <button>Close chat details</button>
       </div>
-      <div class="header-history-deck" data-height="54">
-        <div class="header-history-panel" data-active="false">
-          <button class="header-history-chip">Load older messages</button>
-        </div>
-      </div>
       <div class="quick-search is-header">
         <div class="quick-search-results" data-height="180">
           <button>Search result</button>
@@ -208,12 +199,10 @@ function fixture() {
     memory: header.querySelector(".header-memory-drawer")!,
     context: header.querySelector(".header-context-drawer")!,
     notifications: header.querySelector(".header-notifications-drawer")!,
-    history: header.querySelector(".header-history-deck")!,
     search: header.querySelector(".quick-search-results")!,
   }
   const activate = async (name: DrawerName | null) => {
     header.dataset.headerDrawerLayout = name ?? "idle"
-    header.dataset.historyLayout = name === "history" ? "history" : "idle"
     header.classList.toggle("is-search-open", name === "search")
     drawers.search.classList.toggle("has-content", name === "search")
     for (const item of ["memory", "notifications", "context"] as const) {
@@ -221,21 +210,17 @@ function fixture() {
       drawers[item].inert = item !== name
       drawers[item].setAttribute("aria-hidden", String(item !== name))
     }
-    drawers.history.querySelector<HTMLElement>(
-      ".header-history-panel"
-    )!.dataset.active = String(name === "history")
     await flush()
   }
   return { ...view, header, backing, drawers, activate }
 }
 
-/** The header margin a drawer reserves below it. The history deck overlays the
- * feed instead (the feed keeps a matching spacer at its top). */
+/** The header margin a drawer reserves below it. */
 function clearanceFor(
   name: DrawerName,
   view: ReturnType<typeof fixture>
 ): number {
-  return name === "history" ? 0 : Number(view.drawers[name].dataset.height)
+  return Number(view.drawers[name].dataset.height)
 }
 
 beforeEach(() => {
@@ -329,13 +314,7 @@ describe("shared header card motion lifecycle", () => {
     expect(animations.every((animation) => animation.duration >= 0)).toBe(true)
   })
 
-  it.each<DrawerName>([
-    "memory",
-    "notifications",
-    "history",
-    "search",
-    "context",
-  ])(
+  it.each<DrawerName>(["memory", "notifications", "search", "context"])(
     "reveals %s inside the shared backing without scaling its content",
     async (name) => {
       const view = fixture()
@@ -368,7 +347,7 @@ describe("shared header card motion lifecycle", () => {
     }
   )
 
-  it.each(["memory", "context", "history"] as const)(
+  it.each(["memory", "context"] as const)(
     "retains the %s shared edge until exit finishes while the parent makes contents inert",
     async (name) => {
       const view = fixture()
@@ -377,10 +356,8 @@ describe("shared header card motion lifecycle", () => {
       await finishAnimations()
       await view.activate(null)
       expect(view.header.dataset.studioCardVisible).toBe("true")
-      if (name !== "history") {
-        expect(view.drawers[name].inert).toBe(true)
-        expect(view.drawers[name]).toHaveAttribute("aria-hidden", "true")
-      }
+      expect(view.drawers[name].inert).toBe(true)
+      expect(view.drawers[name]).toHaveAttribute("aria-hidden", "true")
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
         clearanceFor(name, view)
       )
@@ -398,7 +375,7 @@ describe("shared header card motion lifecycle", () => {
     }
   )
 
-  it.each(["memory", "context", "history"] as const)(
+  it.each(["memory", "context"] as const)(
     "reverses an unfinished %s exit from its visible edge",
     async (name) => {
       const view = fixture()
@@ -429,52 +406,6 @@ describe("shared header card motion lifecycle", () => {
       )
     }
   )
-
-  it("lets the history deck overlay the feed instead of resizing it", async () => {
-    const view = fixture()
-    await flush()
-    const clearances: number[] = []
-    const sample = () =>
-      clearances.push(parseFloat(getComputedStyle(view.header).marginBottom))
-    await view.activate("history")
-    sample()
-    for (const animation of runningFor(view.header))
-      animation.currentTime = animation.duration / 2
-    sample()
-    await finishAnimations()
-    sample()
-    // The deck still opens in the shared backing.
-    expect(view.backing.getBoundingClientRect().bottom).toBe(
-      80 + Number(view.drawers.history.dataset.height)
-    )
-    await view.activate(null)
-    sample()
-    await finishAnimations()
-    sample()
-    // Reaching the top of a chat shows the deck and loading an older page hides
-    // it again; reserving its height would move the text in the feed below.
-    expect(clearances).toEqual([0, 0, 0, 0, 0])
-    expect(runningFor(view.header)).toHaveLength(0)
-  })
-
-  it("does not rescan panels for history button text while still observing deck resizes", async () => {
-    const view = fixture()
-    await view.activate("history")
-    await finishAnimations()
-    const scans = vi.spyOn(view.header, "querySelectorAll")
-    const button = view.header.querySelector(".header-history-chip")!
-    button.append(document.createTextNode(" loading"))
-    await flush()
-    expect(scans).not.toHaveBeenCalled()
-
-    const observer = resizeObservers.find((item) =>
-      item.observed.has(view.drawers.history)
-    )!
-    view.drawers.history.dataset.height = "70"
-    observer.resize(view.drawers.history)
-    await flush()
-    expect(scans).toHaveBeenCalled()
-  })
 
   it("observes drawers inserted after mount and retargets when their contents grow", async () => {
     const view = fixture()
@@ -508,8 +439,6 @@ describe("shared header card motion lifecycle", () => {
   it.each([
     ["interfaceMotion", "memory"],
     ["interfaceInput", "memory"],
-    ["interfaceMotion", "history"],
-    ["interfaceInput", "history"],
   ] as const)(
     "settles every moving layer when %s requests immediate motion for %s",
     async (preference, name) => {
@@ -539,7 +468,7 @@ describe("shared header card motion lifecycle", () => {
   it("cancels animation work and disconnects resize observers when unmounted", async () => {
     const view = fixture()
     await flush()
-    await view.activate("history")
+    await view.activate("memory")
     const active = animations.filter(
       (animation) => animation.playState === "running"
     )
