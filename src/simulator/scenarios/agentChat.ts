@@ -438,9 +438,7 @@ function agentChatStreams(timing: Timing) {
               data: {
                 turnID,
                 messageID,
-                disposition: (
-                  routerThread ? routerStarts : !threadBusy
-                )
+                disposition: (routerThread ? routerStarts : !threadBusy)
                   ? "starting"
                   : "queued",
                 revision: 1,
