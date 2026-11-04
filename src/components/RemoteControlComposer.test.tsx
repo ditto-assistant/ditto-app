@@ -662,6 +662,34 @@ describe("RemoteControlComposer", () => {
     expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
   })
 
+  it("does not assign a hostless refusal to another hostless placement", async () => {
+    const [view, setView] = createSignal<SessionControl>({
+      ...localOnline,
+      placement: { kind: "local" },
+    })
+    let refuse!: (value: {
+      turnId: string
+      status: "host_offline"
+      queued: false
+    }) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => {
+        refuse = resolve
+      })
+    )
+    renderComposer(localOnline, session, undefined, () => true, view)
+    fireEvent.input(input(), { target: { value: "keep hostless draft" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(mocks.submitSessionTurn).toHaveBeenCalled())
+    setView({ ...localOnline, placement: { kind: "local" } })
+    flush()
+    refuse({ turnId: "hostless", status: "host_offline", queued: false })
+    await waitFor(() => expect(mocks.toast.warning).toHaveBeenCalled())
+    expect(input().value).toBe("keep hostless draft")
+    expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+  })
+
   it("does not call a refused draft queued when another turn is queued", async () => {
     const view = {
       ...localOnline,

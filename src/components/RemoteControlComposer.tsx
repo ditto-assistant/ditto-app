@@ -854,6 +854,7 @@ export default function RemoteControlComposer(
         const sameLocalHost =
           submittedPlacement.kind === "local" &&
           placement.kind === "local" &&
+          !!submittedPlacement.hostId &&
           submittedPlacement.hostId === placement.hostId
         if (sameLocalHost) markOffline(connectionKey(), true)
         if (!res.queued) {
