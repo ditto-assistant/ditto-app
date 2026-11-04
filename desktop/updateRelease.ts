@@ -1,11 +1,16 @@
 // The public release repository contains unrelated drafts and prereleases. Only
 // a published stable release with the exact Apple-silicon assets is eligible.
-const RELEASE_HOST = "https://github.com/ditto-assistant/ditto-desktop-releases/releases/download"
+const RELEASE_HOST =
+  "https://github.com/ditto-assistant/ditto-desktop-releases/releases/download"
 
 type Version = [number, number, number]
 
 function version(value: unknown): Version | null {
-  if (typeof value !== "string" || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value)) return null
+  if (
+    typeof value !== "string" ||
+    !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value)
+  )
+    return null
   const parts = value.split(".").map(Number)
   if (!parts.every(Number.isSafeInteger)) return null
   return parts as Version
@@ -33,25 +38,47 @@ export function selectUpdateRelease(
   if (platform !== "darwin" || arch !== "arm64") return null
   const current = version(currentVersion)
   if (!current) throw new Error("Invalid installed desktop version")
-  if (!data || typeof data !== "object") throw new Error("Invalid desktop release")
+  if (!data || typeof data !== "object")
+    throw new Error("Invalid desktop release")
   const release = data as Record<string, unknown>
-  if (release.draft !== false || release.prerelease !== false || typeof release.published_at !== "string")
+  if (
+    release.draft !== false ||
+    release.prerelease !== false ||
+    typeof release.published_at !== "string"
+  )
     throw new Error("Desktop release is not published stable")
-  if (typeof release.tag_name !== "string") throw new Error("Invalid desktop release tag")
-  const match = /^desktop-v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))-[0-9a-f]{9}$/.exec(release.tag_name)
+  if (typeof release.tag_name !== "string")
+    throw new Error("Invalid desktop release tag")
+  const match =
+    /^desktop-v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))-[0-9a-f]{9}$/.exec(
+      release.tag_name
+    )
   const next = version(match?.[1])
   if (!match || !next) throw new Error("Invalid desktop release tag")
   if (!newer(next, current)) return null
-  if (!Array.isArray(release.assets)) throw new Error("Missing desktop release assets")
+  if (!Array.isArray(release.assets))
+    throw new Error("Missing desktop release assets")
   const base = `${RELEASE_HOST}/${release.tag_name}`
   const zipName = `Ditto-${match[1]}-mac-arm64.zip`
   const feedName = "latest-mac.yml"
   for (const name of [zipName, feedName]) {
     const assets = release.assets.filter((asset: unknown) =>
-      Boolean(asset && typeof asset === "object" && (asset as Record<string, unknown>).name === name)
+      Boolean(
+        asset &&
+        typeof asset === "object" &&
+        (asset as Record<string, unknown>).name === name
+      )
     ) as Record<string, unknown>[]
-    if (assets.length !== 1 || assets[0].state !== "uploaded" || assets[0].browser_download_url !== `${base}/${name}`)
+    if (
+      assets.length !== 1 ||
+      assets[0].state !== "uploaded" ||
+      assets[0].browser_download_url !== `${base}/${name}`
+    )
       throw new Error(`Missing or invalid desktop release asset: ${name}`)
   }
-  return { version: match[1], feedURL: `${base}/${feedName}`, zipURL: `${base}/${zipName}` }
+  return {
+    version: match[1],
+    feedURL: `${base}/${feedName}`,
+    zipURL: `${base}/${zipName}`,
+  }
 }

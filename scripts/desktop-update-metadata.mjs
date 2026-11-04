@@ -11,15 +11,19 @@ if (!version || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version))
 if (!zip || basename(zip) !== `Ditto-${version}-mac-arm64.zip` || !output)
   throw new Error("Expected the matching Apple silicon ZIP and output path")
 const stat = statSync(zip)
-if (!stat.isFile() || stat.size === 0) throw new Error("Update ZIP is empty or not a file")
+if (!stat.isFile() || stat.size === 0)
+  throw new Error("Update ZIP is empty or not a file")
 const hash = createHash("sha512")
 for await (const chunk of createReadStream(zip)) hash.update(chunk)
 const sha512 = hash.digest("base64")
 const name = basename(zip)
-writeFileSync(output, stringify({
-  version,
-  files: [{ url: name, sha512, size: stat.size }],
-  path: name,
-  sha512,
-  releaseDate: new Date().toISOString(),
-}))
+writeFileSync(
+  output,
+  stringify({
+    version,
+    files: [{ url: name, sha512, size: stat.size }],
+    path: name,
+    sha512,
+    releaseDate: new Date().toISOString(),
+  })
+)
