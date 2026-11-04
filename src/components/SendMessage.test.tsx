@@ -345,8 +345,10 @@ function matchesMockHotkey(
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock needs flexible typing for test assertions on .mock.calls
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
-const mockCancelPrompt = vi.fn(async () => true)
-const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+const mockCancelPrompt = vi.fn(async (..._args: unknown[]) => true)
+const mockGetStreamStatus = vi.fn(async (..._args: unknown[]) => ({
+  isStreaming: false,
+}))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockAIDataConsentAccepted = vi.fn(() => true)
 const mockCacheClient = new QueryClient({
@@ -636,6 +638,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setThreadWaiting: mockSetThreadWaiting,
     isThreadWaiting: mockIsThreadWaiting,
     isAnyThreadWaiting: mockIsAnyThreadWaiting,
+    isAnyThreadWaitingInAnyGraph: mockIsAnyThreadWaiting,
     registerSubmitCallback: mockRegisterSubmitCallback,
     beforeSubmit: mockBeforeSubmit,
     isOpen: mockIsOpen[0],
@@ -860,7 +863,7 @@ vi.mock("@/api/memoryShares", () => ({
 
 vi.mock("@/api/LLM", () => ({
   prompt: (...args: Parameters<typeof mockPrompt>) => mockPrompt(...args),
-  cancelPrompt: () => mockCancelPrompt(),
+  cancelPrompt: (...args: unknown[]) => mockCancelPrompt(...args),
   getPromptRequestContext: () => ({
     deviceID: "test-device",
     appVersion: "1.0.0",
@@ -7134,6 +7137,73 @@ describe("SendMessage", () => {
       expect(mockRefetchConversationHistory).not.toHaveBeenCalled()
     })
 
+    // ditto-app#2243: every Ditto has a "main" thread.
+    it("does NOT lock the composer for the same thread id in another Ditto", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent({
+        type: "prompt.status",
+        graphID: "app_42_owner-uid",
+        data: {
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "main",
+          graphID: "app_42_owner-uid",
+        },
+      })
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+      // The waiting flag lands in the stream's own graph.
+      expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+        "main",
+        true,
+        undefined,
+        "app_42_owner-uid"
+      )
+    })
+
+    it("ignores composer status frames until the open Ditto resolves", () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "",
+        status: "loading",
+        ready: false,
+      })
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "main",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+
+    it("polls the stream status of the open Ditto's thread only", async () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "app_42_owner-uid",
+        status: "resolved",
+      })
+      mockSocketStatus[1]("degraded")
+      renderSendMessage()
+      const options = findStreamStatusQueryOptions()!
+      expect(options.queryKey).toEqual([
+        "stream-status",
+        SELF_UID,
+        "app_42_owner-uid",
+        "main",
+      ])
+      await (
+        options as unknown as { queryFn: () => Promise<unknown> }
+      ).queryFn()
+      expect(mockGetStreamStatus).toHaveBeenCalledWith(SELF_UID, {
+        sessionId: "main",
+        kgID: "app_42_owner-uid",
+      })
+    })
+
     it("ignores frames without an isStreaming flag", () => {
       mockSocketStatus[1]("open")
       renderSendMessage()
@@ -7388,6 +7458,51 @@ describe("SendMessage", () => {
       )
       expect(mockIsWaitingForResponse[0]()).toBe(true)
       expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+    })
+
+    it("stops only the open Ditto's thread, not every stream (ditto-app#2243)", async () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "app_42_owner-uid",
+        status: "resolved",
+      })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+      await waitFor(() => expect(mockCancelPrompt).toHaveBeenCalledOnce())
+      expect(mockCancelPrompt).toHaveBeenCalledWith({
+        sessionId: "main",
+        kgID: "app_42_owner-uid",
+      })
+    })
+
+    it("still stops the open thread after another Ditto cleared the global flag", async () => {
+      // Ditto B settled last and recomputed the graph-blind flag for itself;
+      // back in Ditto A its own thread is still waiting.
+      mockCommandProtocolEnabled[1](false)
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "app_42_owner-uid",
+        status: "resolved",
+      })
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](false)
+      renderSendMessage()
+      const stop = await screen.findByLabelText("Stop generation")
+      fireEvent.click(stop)
+      await waitFor(() => expect(mockCancelPrompt).toHaveBeenCalledOnce())
+      expect(mockCancelPrompt).toHaveBeenCalledWith({
+        sessionId: "main",
+        kgID: "app_42_owner-uid",
+      })
+      // Accepted, not idle: the thread is still waiting for its terminal frame.
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "Stop request accepted. Waiting for the response to end."
+        )
+      )
+      flush()
+      expect(screen.getByLabelText("Stopping response")).toBeDisabled()
     })
 
     it("does not repeat an untargeted legacy stop after its acknowledgement times out", async () => {
