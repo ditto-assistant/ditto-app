@@ -36,6 +36,7 @@ class PackageTests(unittest.TestCase):
         second = release.package_release(self.auth, self.root / "second.tar.gz", BUILD)
         self.assertEqual(first["archive_sha256"], second["archive_sha256"])
         self.assertEqual(hashlib.sha256((self.root / "first.tar.gz").read_bytes()).hexdigest(), first["archive_sha256"])
+        self.assertEqual(first["files"]["server/node.js"], hashlib.sha256(b"export {}").hexdigest())
         with tarfile.open(self.root / "first.tar.gz") as archive:
             self.assertEqual(set(archive.getnames()), {"client/assets/entry.js", "client/assets/entry.css", "server/node.js", "package.json", "build.json"})
             self.assertEqual(json.load(archive.extractfile("build.json")), BUILD)

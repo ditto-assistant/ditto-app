@@ -21,6 +21,8 @@ def package_release(auth_root: Path, output: Path, build: dict) -> dict:
             raise ValueError("invalid CI provenance identifier")
     if build["source_ci_provider"] == "github" and not build["source_run_id"].isdigit():
         raise ValueError("GitHub provenance requires its real numeric run ID")
+    if "source_archive_sha256" in build and not re.fullmatch(r"[0-9a-f]{64}", build["source_archive_sha256"]):
+        raise ValueError("invalid upstream artifact archive digest")
     files = {}
     for tree in ("client", "server"):
         source = auth_root / "dist" / tree
@@ -55,7 +57,14 @@ def package_release(auth_root: Path, output: Path, build: dict) -> dict:
                     member.mtime = 0
                     archive.addfile(member, io.BytesIO(data))
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
-    manifest = {"schema": 1, "archive": output.name, "archive_sha256": digest, "files": len(files), "build": build}
+    manifest = {
+        "schema": 1,
+        "archive": output.name,
+        "archive_sha256": digest,
+        "file_count": len(files),
+        "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())},
+        "build": build,
+    }
     output.with_suffix(output.suffix + ".json").write_text(json.dumps(manifest, indent=2) + "\n")
     output.with_suffix(output.suffix + ".sha256").write_text(digest + "  " + output.name + "\n")
     return manifest
@@ -71,6 +80,7 @@ def main():
     parser.add_argument("--workflow-id")
     parser.add_argument("--job-id")
     parser.add_argument("--artifact-id")
+    parser.add_argument("--source-archive-sha256")
     args = parser.parse_args()
     build = {
         "schema": 1,
@@ -83,6 +93,8 @@ def main():
         value = getattr(args, key + "_id")
         if value:
             build["source_" + key + "_id"] = value
+    if args.source_archive_sha256:
+        build["source_archive_sha256"] = args.source_archive_sha256
     print(json.dumps(package_release(args.auth_root, args.output, build), sort_keys=True))
 
 

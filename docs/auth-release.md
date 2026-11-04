@@ -12,7 +12,9 @@ python3 scripts/auth/package-release.py \
   --output /absolute/path/auth-release.tar.gz \
   --source-commit bc7573c76b507657426eb3b9be53bda6d57895aa \
   --ci-provider depot --run-id 0c7pflsszn \
-  --workflow-id jsb0k51324 --job-id pjl4r2wp19
+  --workflow-id jsb0k51324 --job-id pjl4r2wp19 \
+  --artifact-id 01a1a89c-4b8f-774b-8914-8f2d91de8e4c \
+  --source-archive-sha256 5064df6e656c2817b7d58393f42cc3f0231aa019722b544282be00d7aed10cfe
 ```
 
 The helper reads only `dist/client`, `dist/server` and the auth package metadata, and adds `build.json`. It excludes environment files, hidden metadata and source maps. It emits a canonical tarball with deterministic ordering, timestamps and permissions, plus its SHA256 and source manifest. The archive is self-contained and requires the pinned Node runtime, not `node_modules` or a host-side package install. The operator still verifies the reviewed commit, successful job, artifact identity and digest; the metadata is not a cryptographic attestation from the CI provider.
