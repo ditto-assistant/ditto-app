@@ -3,7 +3,8 @@ import type { User } from "firebase/auth"
 import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
 import type { ConversationSurfaceContext } from "@/api/sessions"
-import { routes } from "@/firebaseConfig"
+import { routes, getAPIBaseURL } from "@/firebaseConfig"
+import { desktopMusicLease } from "@/desktop/desktopMusicTools"
 import type { ConversationStart } from "@/lib/conversationStart"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
@@ -588,6 +589,8 @@ export async function prompt(opts: {
     if (opts.sessionId) {
       body.sessionID = opts.sessionId
     }
+    const localMusicLease = desktopMusicLease(getAPIBaseURL(), tok.ok.userID)
+    if (localMusicLease) body.desktopToolsLease = localMusicLease
     if (opts.clientMessageID) {
       body.clientMessageID = opts.clientMessageID
     }

@@ -66,6 +66,7 @@ import type { JSX } from "@solidjs/web"
 const DesktopComputerController = lazy(
   () => import("@/desktop/DesktopComputerController")
 )
+const DesktopMusicController = lazy(() => import("@/desktop/DesktopMusicController"))
 
 const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
@@ -629,6 +630,9 @@ const FullApp = () => {
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
                               <DesktopCommandController />
+                              <Show when={window.dittoDesktop?.capabilities?.omnisynthRelayLink}>
+                                <Loading fallback={null}><DesktopMusicController /></Loading>
+                              </Show>
                               <Show when={window.dittoDesktop?.computerLive}>
                                 <Loading fallback={null}>
                                   <DesktopComputerController />

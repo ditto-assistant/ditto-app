@@ -166,6 +166,8 @@ export default function DesktopCapabilities() {
       } else if (event.scope === "engines") {
         setUpdating(event.updating ? event.provider : null)
         if (!event.updating) void refreshEngines()
+      } else if (event.scope === "omnisynth") {
+        void refreshOmniSynth()
       }
     })
   })
@@ -693,7 +695,7 @@ export default function DesktopCapabilities() {
         title={t(msg("OmniSynth"))}
         description={t(
           msg(
-            "Let Ditto Code drive OmniSynth when it runs on this computer. Off until you turn it on for this account."
+            "Connect OmniSynth on this Mac. Access stays off until you turn it on for this account."
           )
         )}
       >
@@ -738,6 +740,22 @@ export default function DesktopCapabilities() {
             </Button>
           </Show>
         </div>
+        <Show when={api?.omnisynthSetChatAccess}>
+          <div class="flex flex-wrap items-center gap-3">
+            <Switch
+              aria-label={t(msg("Let chat agents write and play Strudel"))}
+              checked={omnisynth()?.chatAccess ?? false}
+              onChange={async (enabled: boolean) => {
+                await run((id) => api?.omnisynthSetChatAccess?.(id, enabled), t(msg("Couldn't change chat access to OmniSynth.")))
+                void refreshOmniSynth()
+              }}
+            />
+            <span class="text-sm"><T>Let chat agents write and play Strudel</T></span>
+            <Show when={omnisynth()?.chatAccess}>
+              <span class="text-sm text-muted-foreground">{omnisynth()?.cloudConnected ? t(msg("Connected to chat.")) : t(msg("Connecting to chat…"))}</span>
+            </Show>
+          </div>
+        </Show>
       </SettingsGroup>
     </Show>
   )

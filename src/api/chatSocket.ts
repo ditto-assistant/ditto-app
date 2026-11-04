@@ -35,6 +35,7 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { DittoHTTPError } from "@/types/errors"
+import { withDesktopMusicMetadata } from "@/desktop/desktopMusicTools"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
 
@@ -469,6 +470,7 @@ export function chatSocketURL(
 export async function executeChatCommandREST(
   command: ChatCommandRequest
 ): Promise<ChatSocketEvent> {
+  command = musicCommand(command)
   const event = await fetchDittoAPIOrThrow(
     "/api/v5/agents/chat/commands",
     ChatSocketEventSchema,
@@ -486,6 +488,13 @@ function newChatCommandID(): string {
     globalThis.crypto?.randomUUID?.() ??
     `command-${Date.now()}-${Math.random().toString(36).slice(2)}`
   )
+}
+
+function musicCommand(command: ChatCommandRequest): ChatCommandRequest {
+  if (command.name !== "turn.submit") return command
+  const value = command.payload.metadata
+  const metadata = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+  return { ...command, payload: { ...command.payload, metadata: withDesktopMusicMetadata(metadata, getAPIBaseURL()) } }
 }
 
 // ---------------------------------------------------------------------------
@@ -1439,16 +1448,17 @@ export function createChatSocketClient(
         ...input,
         commandID: input.commandID || newChatCommandID(),
       }
+      const localCommand = musicCommand(command)
       if (socket && socketOpen && socket.readyState === WS_OPEN) {
         try {
-          return await commandOverSocket(command)
+          return await commandOverSocket(localCommand)
         } catch (error) {
           if (!(error instanceof ChatSocketUnavailableError) || !started) {
             throw error
           }
         }
       }
-      return commandOverREST(command)
+      return commandOverREST(localCommand)
     },
     enqueue(topic, input) {
       return sendFrame({
@@ -1456,7 +1466,7 @@ export function createChatSocketClient(
         topic,
         clientMessageID: input.clientMessageID,
         content: input.content,
-        metadata: input.metadata,
+        metadata: withDesktopMusicMetadata(input.metadata, getAPIBaseURL(), options.userID),
       })
     },
     claim(topic) {
@@ -1636,7 +1646,7 @@ export function enqueueChatMessageREST(
       return `${path}?kg=${encodeURIComponent(kgID)}`
     },
     ChatSocketEventSchema,
-    { method: "POST", body: input }
+    { method: "POST", body: { ...input, metadata: withDesktopMusicMetadata(input.metadata, getAPIBaseURL()) } }
   )
 }
 

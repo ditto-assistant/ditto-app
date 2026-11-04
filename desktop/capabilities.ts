@@ -36,6 +36,9 @@ const RENDERER_METHODS = new Set([
   "omnisynth.status",
   "omnisynth.set-access",
   "omnisynth.launch",
+  "omnisynth.set-chat-access",
+  "omnisynth.link",
+  "omnisynth.unlink",
 ])
 
 interface CapabilityRuntime {

@@ -15,6 +15,7 @@ const { cancelLocalTask } = require("./src/local-task.cjs")
 const { EngineMaintenance } = require("./src/maintenance.cjs")
 const { DesktopTerminal } = require("./src/terminal.cjs")
 const { OmniSynth } = require("./src/omnisynth.cjs")
+const { OmniSynthRelay } = require("./src/omnisynth-relay.cjs")
 const { startPiTask } = require("./pi-runner.cjs")
 
 const LOGIN_ARGS = {
@@ -197,6 +198,7 @@ class CapabilityRuntime {
       // The store opens on the first write, never on a status read, so a
       // ditto-desktop import can still claim this account's empty folder.
       context = {
+        uid,
         key,
         dir,
         opened: null,
@@ -233,6 +235,7 @@ class CapabilityRuntime {
   // Switching accounts stops the previous account's live surfaces; its stored
   // data stays in its own directory for when that account returns.
   deactivate(context) {
+    context.omnisynthRelay?.stop()
     if (this.task?.context === context) {
       this.task.cancelled = true
       cancelLocalTask(this.task.child)
@@ -275,6 +278,10 @@ class CapabilityRuntime {
       if (this.closing) throw new Error("Local capabilities are closing.")
       if (typeof method !== "string")
         throw new Error("Unsupported local operation.")
+      if (method === "omnisynth.unlink") {
+        if (this.active?.key === accountKey(uid)) this.active.omnisynthRelay?.stop()
+        return true
+      }
       return this.perform(method, this.account(uid), ...args)
     })()
     this.operations.add(operation)
@@ -472,7 +479,22 @@ class CapabilityRuntime {
         return {
           ...(await this.omnisynth.status({ includeTools: false })),
           access: this.setting(context, "omnisynthAccess", false) === true,
+          chatAccess: this.setting(context, "omnisynthChatAccess", false) === true,
+          cloudConnected: Boolean(context.omnisynthRelay?.status().connected),
         }
+      case "omnisynth.set-chat-access":
+        if (typeof args[0] !== "boolean") throw new Error("Choose whether chat agents may use Strudel.")
+        store.get().setSetting("omnisynthChatAccess", args[0])
+        if (!args[0]) context.omnisynthRelay?.stop()
+        this.emit({ scope: "omnisynth", type: "access", enabled: args[0] })
+        return args[0]
+      case "omnisynth.link":
+        context.omnisynthRelay ||= new OmniSynthRelay({
+          omnisynth: this.omnisynth,
+          enabled: () => !this.closing && this.active === context && this.setting(context, "omnisynthChatAccess", false) === true,
+          onChange: (status) => { if (this.active === context) this.emit({ scope: "omnisynth", type: "relay", ...status }) },
+        })
+        return context.omnisynthRelay.link(context.uid, args[0], args[1])
       case "omnisynth.set-access":
         if (typeof args[0] !== "boolean")
           throw new Error("Choose whether Ditto Code may use OmniSynth.")
@@ -582,6 +604,7 @@ class CapabilityRuntime {
   close() {
     if (this.closed) return this.closed
     this.closing = true
+    for (const context of this.accounts.values()) context.omnisynthRelay?.stop()
     if (this.task?.child) cancelLocalTask(this.task.child)
     this.terminal.closeAll()
     this.closed = Promise.allSettled([
