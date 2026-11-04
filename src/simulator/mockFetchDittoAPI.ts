@@ -1477,6 +1477,7 @@ const simulatorPassportVendors = [
   { id: "chatgpt", label: "ChatGPT export (.zip)" },
   { id: "claude", label: "Claude export (.zip)" },
   { id: "gemini", label: "Gemini (Google Takeout)" },
+  { id: "grok", label: "Grok export (.zip or .json)" },
   { id: "perplexity", label: "Perplexity (threads .json)" },
   { id: "ditto", label: "Ditto passport" },
   { id: "obsidian", label: "Obsidian vault (folder)" },

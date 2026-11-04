@@ -67,6 +67,14 @@ export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
       "Settings → Privacy → Export data in Claude. You'll get an email with a ZIP (conversations + projects) — drop it here.",
     enabled: true,
   },
+  grok: {
+    hint: "Drop your Grok data export ZIP.",
+    accept:
+      ".zip,application/zip,application/x-zip-compressed,.json,application/json",
+    instructions:
+      "In Grok: Settings → Data Controls → Download account data (or accounts.x.ai/data). You'll get an email with a ZIP — drop it here as it is, or drop the prod-grok-backend.json inside it. Each prompt and Grok's reply becomes a memory.",
+    enabled: true,
+  },
   gemini: {
     hint: "Drop your Google Takeout (Gemini Apps) ZIP.",
     accept: ".zip,application/zip,application/x-zip-compressed",
@@ -147,6 +155,7 @@ export const VENDOR_ORDER: readonly PassportVendorID[] = [
   "claude",
   "claude_code",
   "gemini",
+  "grok",
   "perplexity",
   "ditto",
   "obsidian",
