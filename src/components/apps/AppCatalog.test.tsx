@@ -12,6 +12,7 @@ import {
 
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { toast } from "@/lib/toast"
 import AppCatalog from "./AppCatalog"
 import type { ComposioApp } from "@/api/composio"
 import type { NativeApp } from "@/api/nativeApps"
@@ -1372,6 +1373,44 @@ describe("AppCatalog", () => {
     flush()
 
     await waitFor(() => expect(popup.close).toHaveBeenCalledOnce())
+    open.mockRestore()
+  })
+
+  it("closes the window and says so when handing it the sign-in page throws", async () => {
+    // Navigating a window the user closed while the request was in flight can
+    // throw. The success handler must not leave it open, silent and unhandled.
+    const close = vi.fn()
+    const popup = {
+      opener: window,
+      closed: false,
+      close,
+      location: {
+        set href(_url: string) {
+          throw new Error("window is gone")
+        },
+        get href() {
+          return "about:blank"
+        },
+      },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    const toastError = vi.spyOn(toast, "error")
+    mocks.connect.mockResolvedValue({
+      redirectUrl: "https://connect.composio.dev/session",
+      connectedAccountId: "ca_thrown",
+    })
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /^Connect$/ }))
+    flush()
+
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(toastError).toHaveBeenCalledWith(
+      expect.stringMatching(/^Couldn't start the .+ connection\.$/)
+    )
+    toastError.mockRestore()
     open.mockRestore()
   })
 
