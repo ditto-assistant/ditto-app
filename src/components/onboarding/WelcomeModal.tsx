@@ -441,9 +441,9 @@ export default function WelcomeModal(props: {
                 >
                   <T>
                     I agree to the Terms of Service and consent to Ditto sending
-                    my messages, uploads, voice data, and relevant app context to
-                    Ditto and selected AI providers to provide the service, as
-                    described here.
+                    my messages, uploads, voice data, and relevant app context
+                    to Ditto and selected AI providers to provide the service,
+                    as described here.
                   </T>
                   <span class="mt-1 block">
                     <T>Continuing also confirms you're 18 or older.</T>
@@ -743,8 +743,8 @@ function ConsentStatus(props: {
               fallback={<T>Couldn't save your agreement.</T>}
             >
               <T>
-                Still couldn't save. Check your connection: a VPN or
-                firewall can block Ditto.
+                Still couldn't save. Check your connection: a VPN or firewall
+                can block Ditto.
               </T>
             </Show>{" "}
             {/* A 24px target; the negative margin keeps the line at 20px. */}
