@@ -49,6 +49,7 @@ import {
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
+import { clearMCPReconnect, pendingReconnect } from "@/lib/mcpReconnect"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 
@@ -858,10 +859,14 @@ const MCPServersTabContent: Component = () => {
   // Opens the server's OAuth authorization flow in a popup. Pass a pre-opened
   // popup when the triggering user gesture already happened (popup blockers
   // only allow window.open synchronously within a gesture).
-  const connectOAuth = async (serverId: string, existingPopup?: Window) => {
+  const connectOAuth = async (
+    serverId: string,
+    existingPopup?: Window | null
+  ) => {
     const popup =
-      existingPopup ??
-      window.open("about:blank", "_blank", "width=600,height=720")
+      existingPopup === undefined
+        ? window.open("about:blank", "_blank", "width=600,height=720")
+        : existingPopup
     if (popup) oauthPopups.set(popup, serverId)
     try {
       track("mcp_servers", { action: "oauth_start" })
@@ -878,6 +883,35 @@ const MCPServersTabContent: Component = () => {
       popup?.close()
     }
   }
+
+  createEffect(
+    () => ({
+      request: pendingReconnect(),
+      resolved: serversResolved(),
+      oauthServerId: servers().find(
+        (item) =>
+          item.id === pendingReconnect()?.serverId &&
+          item.config.auth_type === "oauth"
+      )?.id,
+      error: serversQuery.error,
+    }),
+    ({ request, resolved, oauthServerId, error }) => {
+      if (!request) return
+      if (error) {
+        clearMCPReconnect()
+        return
+      }
+      if (!resolved) return
+      if (!oauthServerId) {
+        clearMCPReconnect()
+        return
+      }
+      clearMCPReconnect(false)
+      setExpandedServerId(oauthServerId)
+      setReconnectTargetId(oauthServerId)
+      void connectOAuth(oauthServerId, request.popup)
+    }
+  )
 
   const handleDisconnectOAuth = (serverId: string) => {
     track("mcp_servers", { action: "oauth_disconnect" })
