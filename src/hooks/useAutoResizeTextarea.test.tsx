@@ -15,7 +15,10 @@ describe("useAutoResizeTextarea", () => {
     vi.unstubAllGlobals()
   })
 
-  const mount = (fieldSizing: boolean) => {
+  const mount = (
+    fieldSizing: boolean,
+    onResize?: (textarea: HTMLTextAreaElement) => void
+  ) => {
     vi.useFakeTimers()
     vi.stubGlobal("CSS", {
       supports: (property: string) =>
@@ -29,6 +32,7 @@ describe("useAutoResizeTextarea", () => {
         value,
         maxHeight: 300,
         debounceMs: 100,
+        onResize,
       })
       return (
         <textarea
@@ -71,6 +75,16 @@ describe("useAutoResizeTextarea", () => {
 
     field.type("", 42)
     expect(field.textarea().style.height).toBe("42px")
+  })
+
+  it("reports each height it writes, after writing it", () => {
+    const heights: string[] = []
+    const field = mount(false, (textarea) =>
+      heights.push(textarea.style.height)
+    )
+    field.settle()
+    field.type("one line\ntwo\nthree", 86)
+    expect(heights).toEqual(["42px", "86px"])
   })
 
   it("leaves the field to CSS where field-sizing is supported", () => {

@@ -5704,21 +5704,35 @@ export default function SendMessage(props: SendMessageProps) {
   // its clientHeight and the latest row still ends above the composer. The
   // observer only fires when the field changes height (a new line), never
   // per keystroke.
+  const publishComposerGrowth = (textarea: HTMLTextAreaElement) => {
+    const feed = textarea.closest<HTMLElement>(".chat-feed-container")
+    if (!feed) return
+    const rest = Number.parseFloat(getComputedStyle(textarea).minHeight) || 0
+    const growth = `${Math.max(0, Math.round(textarea.offsetHeight - rest))}px`
+    if (feed.style.getPropertyValue("--composer-growth") !== growth)
+      feed.style.setProperty("--composer-growth", growth)
+  }
   createEffect(composerFieldElement, (textarea) => {
     const feed = textarea?.closest<HTMLElement>(".chat-feed-container")
     if (!textarea || !feed || typeof ResizeObserver === "undefined") return
-    const publishGrowth = () => {
-      const rest = Number.parseFloat(getComputedStyle(textarea).minHeight) || 0
-      const growth = Math.max(0, Math.round(textarea.offsetHeight - rest))
-      feed.style.setProperty("--composer-growth", `${growth}px`)
-    }
-    const observer = new ResizeObserver(publishGrowth)
+    const observer = new ResizeObserver(() => publishComposerGrowth(textarea))
     observer.observe(textarea)
     return () => {
       observer.disconnect()
       feed.style.removeProperty("--composer-growth")
     }
   })
+  // The observer alone is a frame late for the feed: the scroll controller's
+  // own observer sees the shrunken feed first and re-anchors a held turn
+  // (27px on a Pixel). Publishing as the draft changes, before that frame's
+  // layout, means the feed never changes size at all. Only a phone lifts the
+  // region, so a desktop skips the forced layout.
+  createEffect(
+    () => [composerFieldElement(), composerText()] as const,
+    ([textarea]) => {
+      if (textarea && !isDesktopViewport()) publishComposerGrowth(textarea)
+    }
+  )
 
   // Code mode's start view: the prompt starts a code task in the picked
   // workspace instead of a chat turn. Mentions travel as structured context,
@@ -8188,6 +8202,9 @@ export default function SendMessage(props: SendMessageProps) {
     value: composerText,
     maxHeight: Number.POSITIVE_INFINITY,
     debounceMs: 100,
+    onResize: (textarea) => {
+      if (!isDesktopViewport()) publishComposerGrowth(textarea)
+    },
   })
 
   const shouldAutoFocusTextarea = () =>

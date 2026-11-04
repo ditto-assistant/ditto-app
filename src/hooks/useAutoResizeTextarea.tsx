@@ -7,6 +7,8 @@ interface UseAutoResizeTextareaOptions {
   maxHeight?: number
   debounceMs?: number
   onScrollChange?: (hasScroll: boolean) => void
+  /** Runs right after the hook writes the field's height, in the same frame. */
+  onResize?: (textarea: HTMLTextAreaElement) => void
 }
 
 /**
@@ -21,7 +23,12 @@ export function useAutoResizeTextarea(
   textAreaRef: Accessor<HTMLTextAreaElement | null>,
   options: UseAutoResizeTextareaOptions
 ): void {
-  const { maxHeight = 200, debounceMs = 100, onScrollChange } = options
+  const {
+    maxHeight = 200,
+    debounceMs = 100,
+    onScrollChange,
+    onResize,
+  } = options
   const sizedByCss =
     typeof CSS !== "undefined" && CSS.supports("field-sizing", "content")
 
@@ -43,6 +50,7 @@ export function useAutoResizeTextarea(
         ta.style.height = "auto"
         const newHeight = Math.min(ta.scrollHeight, maxHeight)
         ta.style.height = `${newHeight}px`
+        onResize?.(ta)
 
         if (currentHeight !== newHeight && onScrollChange) {
           onScrollChange(ta.scrollHeight > newHeight)

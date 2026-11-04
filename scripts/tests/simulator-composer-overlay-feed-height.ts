@@ -210,10 +210,24 @@ export async function runComposerOverlayFeedHeight(
   // keeps its height and the latest row still ends above the composer.
   await composer.focus()
   const draftBefore = await settled(page)
+  // The settled samples cannot see a feed that shrinks for one frame and
+  // comes back; the scroll controller can, and re-anchors a held turn on it.
+  // Record every size the feed's own observer reports while the draft grows.
+  await page.evaluate(() => {
+    const feed = document.querySelector(".messages-scroll-view")!
+    const heights: number[] = []
+    ;(window as unknown as { __feedHeights: number[] }).__feedHeights = heights
+    new ResizeObserver(([entry]) =>
+      heights.push(Math.round(entry!.contentRect.height))
+    ).observe(feed)
+  })
   await composer.fill(GROWING_DRAFT)
   const draftOpen = await settled(page)
   await composer.fill("")
   const draftAfter = await settled(page)
+  const feedHeightsWhileTyping = await page.evaluate(
+    () => (window as unknown as { __feedHeights: number[] }).__feedHeights
+  )
   results.draftGrowth = {
     before: draftBefore,
     open: draftOpen,
@@ -271,6 +285,11 @@ export async function runComposerOverlayFeedHeight(
     failures.push(
       `the latest row ends ${Math.round(grown.lastRowBottom - grown.composerTop)}px under the grown composer`
     )
+  const resting = feedHeightsWhileTyping[0]
+  if (feedHeightsWhileTyping.some((height) => height !== resting))
+    failures.push(
+      `the feed resized while the draft grew: ${feedHeightsWhileTyping.join(" -> ")}`
+    )
   if (summaryGeometry.top < summaryGeometry.headerBottom - 1)
     failures.push("summary overlay runs under the header")
   if (failures.length)
@@ -281,6 +300,7 @@ export async function runComposerOverlayFeedHeight(
   return {
     viewport,
     feedClientHeight,
+    feedHeightsWhileTyping,
     stages: results,
     summaryGeometry,
   }
