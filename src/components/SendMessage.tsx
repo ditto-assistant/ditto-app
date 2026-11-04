@@ -3358,31 +3358,78 @@ export default function SendMessage(props: SendMessageProps) {
   // row echoes, and dropped once the turn ends, when the server answers that
   // it queued the turn after all, or after SUBMIT_HANDOFF_GRACE_MS, so a turn
   // that really waits is never hidden.
+  // Keyed by clientMessageID. Each mark owns its timer, so an expired timer
+  // can never clear a newer mark for the same id. `ids` gains the turn id once
+  // the server names it, which is what the turn's stream frames carry.
+  type StartingMark = {
+    agentID: string
+    ids: string[]
+    seen: boolean
+    timer: ReturnType<typeof setTimeout>
+  }
+  const startingMarks = new Map<string, StartingMark>()
   const [startingQueueMessageRefs, setStartingQueueMessageRefs] = createSignal<
     QueueMessageRef[]
   >([])
-  const startingQueueMessageTimers = new Set<ReturnType<typeof setTimeout>>()
-  const forgetQueueMessageStart = (
-    agentID: string,
-    clientMessageID: string
-  ) => {
-    seenStartingQueueMessageIDs.delete(clientMessageID)
-    removeQueueRefs(setStartingQueueMessageRefs, agentID, [clientMessageID])
+  const publishStartingMarks = () =>
+    setStartingQueueMessageRefs(
+      [...startingMarks.values()].flatMap((mark) =>
+        mark.ids.map((id) => ({ agentID: mark.agentID, id }))
+      )
+    )
+  const forgetQueueMessageStart = (clientMessageID: string) => {
+    const mark = startingMarks.get(clientMessageID)
+    if (!mark) return
+    clearTimeout(mark.timer)
+    startingMarks.delete(clientMessageID)
+    publishStartingMarks()
   }
   const expectQueueMessageToStart = (
     agentID: string,
     clientMessageID: string
   ) => {
-    addQueueRefs(setStartingQueueMessageRefs, agentID, [clientMessageID])
-    const timer = setTimeout(() => {
-      startingQueueMessageTimers.delete(timer)
-      forgetQueueMessageStart(agentID, clientMessageID)
-    }, SUBMIT_HANDOFF_GRACE_MS)
-    startingQueueMessageTimers.add(timer)
+    forgetQueueMessageStart(clientMessageID)
+    const mark: StartingMark = {
+      agentID,
+      ids: [clientMessageID],
+      seen: false,
+      timer: setTimeout(() => {
+        if (startingMarks.get(clientMessageID) === mark)
+          forgetQueueMessageStart(clientMessageID)
+      }, SUBMIT_HANDOFF_GRACE_MS),
+    }
+    startingMarks.set(clientMessageID, mark)
+    publishStartingMarks()
+  }
+  const linkQueueMessageStart = (clientMessageID: string, turnID: string) => {
+    const mark = startingMarks.get(clientMessageID)
+    if (!mark || !turnID || mark.ids.includes(turnID)) return
+    mark.ids.push(turnID)
+    publishStartingMarks()
+  }
+  // A turn that ended, in any thread (the composer may be showing another).
+  const forgetEndedQueueMessageStart = (event: ChatSocketEvent) => {
+    if (
+      startingMarks.size === 0 ||
+      (event.type !== "stream.done" &&
+        event.type !== "stream.error" &&
+        !isTerminalQueueMessage(event))
+    )
+      return
+    const ids = [
+      event.turnID,
+      event.messageID,
+      event.id,
+      event.clientMessageID,
+    ].filter((id): id is string => typeof id === "string" && id.length > 0)
+    for (const [clientMessageID, mark] of startingMarks) {
+      if (mark.ids.some((id) => ids.includes(id)))
+        forgetQueueMessageStart(clientMessageID)
+    }
   }
   onCleanup(() => {
-    for (const timer of startingQueueMessageTimers) clearTimeout(timer)
-    startingQueueMessageTimers.clear()
+    for (const mark of startingMarks.values()) clearTimeout(mark.timer)
+    startingMarks.clear()
   })
   const isQueueRowAutoRunAttempted = (row: ChatSocketEvent) =>
     queueRowHasTrackedID(
@@ -3644,8 +3691,7 @@ export default function SendMessage(props: SendMessageProps) {
   // thread-topic copy, or a command answer that lands after `running`) can
   // still write `queued` over it. Drop it once the turn ends or leaves the
   // queue, so a later re-queue of the same row (a retry) is a real wait and
-  // shows.
-  const seenStartingQueueMessageIDs = new Set<string>()
+  // shows. A thread out of view is covered by the stream frames instead.
   createEffect(
     () =>
       [
@@ -3653,19 +3699,22 @@ export default function SendMessage(props: SendMessageProps) {
         activeAgentId(),
         startingQueueMessageRefs(),
       ] as const,
-    ([state, agentID, startingRefs]) => {
-      const stateAgentID = state?.agentID ?? agentID
-      const startingIDs = queueRefIDsForAgent(startingRefs, stateAgentID)
-      if (!state || startingIDs.length === 0) return
-      const endedIDs = startingIDs.filter((id) => {
-        const row = state.items.find((item) => queueRowMatchesID(item, id))
-        if (!row) return seenStartingQueueMessageIDs.has(id)
-        seenStartingQueueMessageIDs.add(id)
-        return row.status !== "queued" && row.status !== "running"
-      })
-      if (endedIDs.length === 0) return
-      for (const id of endedIDs) seenStartingQueueMessageIDs.delete(id)
-      removeQueueRefs(setStartingQueueMessageRefs, stateAgentID, endedIDs)
+    ([state, agentID]) => {
+      if (!state) return
+      const stateAgentID = state.agentID || agentID
+      for (const [clientMessageID, mark] of startingMarks) {
+        if (mark.agentID !== stateAgentID) continue
+        const row = state.items.find((item) =>
+          mark.ids.some((id) => queueRowMatchesID(item, id))
+        )
+        if (!row) {
+          if (mark.seen) forgetQueueMessageStart(clientMessageID)
+          continue
+        }
+        mark.seen = true
+        if (row.status !== "queued" && row.status !== "running")
+          forgetQueueMessageStart(clientMessageID)
+      }
     }
   )
   onCleanup(clearQueueAutoRunTimer)
@@ -4126,6 +4175,7 @@ export default function SendMessage(props: SendMessageProps) {
       const dispose = client.onEvent((event) => {
         // Socket callbacks run outside any reactive scope; these signal reads
         // are point-in-time snapshots, not subscriptions.
+        forgetEndedQueueMessageStart(event)
 
         // Per-thread ("agent") waiting: reflect ANY author's stream on the frame's
         // own session so background threads light up their "Streaming" pill even
@@ -5863,10 +5913,6 @@ export default function SendMessage(props: SendMessageProps) {
     const pinnedTargetThreadID = options.targetThreadID
     const messageEdit = editingMessage()
     let messageEditDeleted = false
-    // Read before this send changes any turn state: whether it joins a turn
-    // that is already running or waiting in the visible chat.
-    const sendJoinsActiveQueue = shouldQueueSubmit()
-    const sendAgentID = activeAgentId()
     // While the active agent is streaming OR has queued backlog, Send becomes
     // Queue: enqueue the follow-up instead of letting a new /prompt jump ahead
     // of the existing stack.
@@ -6798,11 +6844,20 @@ export default function SendMessage(props: SendMessageProps) {
             input.find((part) => part.type === "text")?.content ??
             serializedMessageText
           ownedSubmission.dispatched = true
-          const expectsStart =
-            targetAgentID === sendAgentID
-              ? !sendJoinsActiveQueue
-              : !isThreadWaiting(targetAgentID)
-          if (expectsStart)
+          // Decided now, after any card or upload wait, from what this send
+          // has not touched: its own row already reads as streaming. A turn
+          // the server answers `queued` after all is shown on that answer.
+          const targetQueue = queryClient.getQueryData<ChatQueueState>(
+            chatQueueKey(target.kgID, targetAgentID)
+          )
+          const targetBusy =
+            isThreadWaiting(targetAgentID) ||
+            (targetQueue?.items ?? []).some(
+              (row) =>
+                (row.status === "queued" || row.status === "running") &&
+                !queueRowMatchesID(row, interactiveClientMessageID)
+            )
+          if (!targetBusy)
             expectQueueMessageToStart(targetAgentID, interactiveClientMessageID)
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
@@ -6848,8 +6903,12 @@ export default function SendMessage(props: SendMessageProps) {
           sendingRow = null
           announceHomePlacement()
           // The server queued it behind another turn after all: show it.
-          if (result.command.disposition !== "starting")
-            forgetQueueMessageStart(targetAgentID, interactiveClientMessageID)
+          if (result.command.disposition === "starting")
+            linkQueueMessageStart(
+              interactiveClientMessageID,
+              result.command.turnID
+            )
+          else forgetQueueMessageStart(interactiveClientMessageID)
           applyQueueCommandEvent(result.event)
           if (result.command.disposition !== "starting") {
             // Queued: the turn is the server's but has not started. Stay at

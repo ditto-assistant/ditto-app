@@ -224,7 +224,8 @@ async function main(): Promise<void> {
       `Reply with the single word "ok" (${index + 1}).`,
       "Send message"
     )
-    await waitForMode(page, "stop", 15_000)
+    if (!(await waitForMode(page, "stop", 15_000)))
+      failures.push(`ordinary send ${index + 1} never started a reply`)
     await page.waitForTimeout(1_500)
     const { samples, resizes } = await stop(page)
     const summary = {
@@ -252,7 +253,8 @@ async function main(): Promise<void> {
     "Write twelve numbered sentences about lighthouses, one per line.",
     "Send message"
   )
-  await waitForMode(page, "stop", 15_000)
+  if (!(await waitForMode(page, "stop", 15_000)))
+    failures.push("the reply to queue behind never started")
   await page.waitForTimeout(800)
   const firstFrame = frames.length
   await start(page)
@@ -266,16 +268,23 @@ async function main(): Promise<void> {
   console.log(`queued behind a reply: ${JSON.stringify(queuedSummary)}`)
   if (queuedSummary.panelFrames === 0)
     failures.push("the send made during a reply never drew the queue panel")
-  await waitForMode(page, "idle", 180_000)
+  if (!(await waitForMode(page, "idle", 180_000)))
+    failures.push("the queued turn never finished (composer never idle)")
 
   await browser.close()
+  if (ordinary.length === 0)
+    failures.push("no ordinary sends ran (ORDINARY_SENDS=0?)")
   const verdict = failures.length === 0 ? "PASS" : "FAIL"
+  const maxOrdinaryPx =
+    ordinary.length > 0
+      ? Math.max(
+          ...ordinary.map((entry) =>
+            Math.max(entry.maxFrameHeight, entry.maxResizeHeight)
+          )
+        ).toFixed(1)
+      : "n/a"
   console.log(
-    `${verdict} sends=${ordinary.length} maxOrdinaryPx=${Math.max(
-      ...ordinary.map((entry) =>
-        Math.max(entry.maxFrameHeight, entry.maxResizeHeight)
-      )
-    ).toFixed(1)} queuedPanelFrames=${queuedSummary.panelFrames}`
+    `${verdict} sends=${ordinary.length} maxOrdinaryPx=${maxOrdinaryPx} queuedPanelFrames=${queuedSummary.panelFrames}`
   )
   if (failures.length > 0) {
     console.log(failures.join("\n"))

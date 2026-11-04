@@ -101,6 +101,27 @@ interface SimTurn {
   failed: boolean
   /** Retried attempts stream normally, so the error variant can recover. */
   retried: boolean
+  /** Its reply has begun: the thread is this turn's until it ends. */
+  claimed: boolean
+}
+
+/** Another turn's reply holds the thread (the backend runs one at a time). */
+function threadClaimedBesides(
+  turns: Map<string, SimTurn>,
+  turn: SimTurn
+): boolean {
+  for (const other of turns.values()) {
+    if (
+      other !== turn &&
+      other.threadID === turn.threadID &&
+      other.claimed &&
+      !other.finished &&
+      !other.canceled &&
+      !other.failed
+    )
+      return true
+  }
+  return false
 }
 
 function agentChatStreams(timing: Timing) {
@@ -298,7 +319,9 @@ function agentChatStreams(timing: Timing) {
                 canceled: false,
                 failed: false,
                 retried: true,
+                claimed: false,
               })
+              const retryWaits = threadClaimedBesides(turns, turn)
               const requeued = {
                 type: "message",
                 id: turn.messageID,
@@ -323,7 +346,7 @@ function agentChatStreams(timing: Timing) {
                 data: {
                   turnID: turn.messageID,
                   messageID: turn.messageID,
-                  disposition: "starting",
+                  disposition: retryWaits ? "queued" : "starting",
                   revision: 3,
                   queuePosition: 0,
                   message: {
@@ -333,16 +356,27 @@ function agentChatStreams(timing: Timing) {
                   },
                 },
               })
-              reply(
-                ctx,
-                socket,
-                turn.topic,
-                turn.threadID,
-                turn.content,
-                timing,
-                turn.messageID,
-                turn
-              )
+              // Mirrors the submit path: a retry waits its turn behind a reply
+              // already running in the thread rather than streaming beside it.
+              const startRetry = () => {
+                if (turn.canceled) return
+                if (threadClaimedBesides(turns, turn)) {
+                  ctx.clock.after(timing.chunkMs, startRetry, "retried turn")
+                  return
+                }
+                turn.claimed = true
+                reply(
+                  ctx,
+                  socket,
+                  turn.topic,
+                  turn.threadID,
+                  turn.content,
+                  timing,
+                  turn.messageID,
+                  turn
+                )
+              }
+              startRetry()
               return
             }
             if (name !== "turn.submit") {
@@ -446,11 +480,13 @@ function agentChatStreams(timing: Timing) {
               canceled: false,
               failed: false,
               retried: false,
+              claimed: false,
             }
             turns.set(turnID, turn)
             const startWhenFree = () => {
               if (turn.canceled) return
               if (
+                threadClaimedBesides(turns, turn) ||
                 turnsAhead.some(
                   (ahead) => !ahead.finished && !ahead.canceled && !ahead.failed
                 )
@@ -458,6 +494,7 @@ function agentChatStreams(timing: Timing) {
                 ctx.clock.after(timing.chunkMs, startWhenFree, "queued turn")
                 return
               }
+              turn.claimed = true
               reply(
                 ctx,
                 socket,
