@@ -84,7 +84,11 @@ import {
 } from "./simulatorOverrides"
 import { configureSimulatorGitHub } from "./simulatorGitHub"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
-import { simulatorSidebarRequests } from "./mockChatSidebar"
+import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
+import {
+  setSimulatorAgentPendingApprovals,
+  simulatorSidebarRequests,
+} from "./mockChatSidebar"
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
@@ -411,6 +415,14 @@ declare global {
       ) => Promise<void>
       refetchChatSidebar: () => Promise<void>
       /**
+       * Park (count > 0) or settle (0) tool calls for one agent, then refresh
+       * the agent pane, to exercise its "needs you" row (DITTO-1900).
+       */
+      setAgentPendingApprovals: (
+        agentId: string,
+        count: number
+      ) => Promise<void>
+      /**
        * Inject a server frame into the stub chat socket (e.g. a
        * `compaction.status` with status pending/running/completed) so the
        * realtime handlers run without a backend. Returns false when no stub
@@ -601,6 +613,10 @@ export function installSimulatorControls(
         queryKey: ["sessions"],
         type: "active",
       })
+    },
+    setAgentPendingApprovals: async (agentId, count) => {
+      setSimulatorAgentPendingApprovals(agentId, count)
+      await refreshAgentDirectoryHeads(queryClient)
     },
     resetChatSidebarLane: async (lane, agentId = "", delayMs = 600) => {
       const query = queryClient

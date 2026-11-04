@@ -19,6 +19,7 @@ import {
 } from "@/api/chatToolApprovals"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
+import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import {
   isToolApprovalUnavailable,
   toolApprovalQueryKey,
@@ -286,6 +287,9 @@ export const ToolApprovalCard: Component<{
     const response = await (decision === "approve"
       ? approveToolApproval(id)
       : rejectToolApproval(id))
+    // Whatever the outcome, the server row moved (or was already settled), so
+    // the agent pane's "needs you" badge is re-read.
+    void refreshAgentDirectoryHeads(queryClient)
     if (
       generation !== decisionGeneration ||
       approvalId() !== id ||

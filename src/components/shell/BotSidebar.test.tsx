@@ -970,6 +970,43 @@ describe("BotSidebar", () => {
     )
   })
 
+  it("marks an agent waiting on your approval apart from unread replies", () => {
+    mocks.agents = () => [
+      agent("main", {
+        kind: "main",
+        name: "Main Ditto",
+        mainThreadId: "",
+        pendingApprovals: 1,
+      }),
+      agent("ops", {
+        name: "Ops agent",
+        unreadChats: 1,
+        unreadMessages: 4,
+        pendingApprovals: 3,
+      }),
+      agent("notes", { name: "Notes", unreadChats: 1, unreadMessages: 2 }),
+      agent("quiet", { name: "Quiet", pendingApprovals: 0 }),
+    ]
+    render(() => <BotSidebar />)
+    // Waiting outranks unread: the row says so in words, not a count.
+    const ops = screen.getByText("Ops agent").closest("button")!
+    expect(ops).toHaveAttribute("data-needs-you")
+    expect(
+      screen.getByLabelText("Ops agent needs 3 approvals")
+    ).toHaveTextContent("Needs you · 3")
+    expect(ops.querySelector(".bot-row__count")).toBeNull()
+    expect(
+      screen.getByLabelText("Ditto needs your approval")
+    ).toHaveTextContent("Needs you")
+    // A routine reply is still just unread.
+    const notes = screen.getByText("Notes").closest("button")!
+    expect(notes).not.toHaveAttribute("data-needs-you")
+    expect(notes.querySelector(".bot-row__needs-you")).toBeNull()
+    expect(screen.getByLabelText("2 unread messages")).toHaveTextContent("2")
+    const quiet = screen.getByText("Quiet").closest("button")!
+    expect(quiet).not.toHaveAttribute("data-needs-you")
+  })
+
   it("folds an agent's recent threads and remembers it", () => {
     mocks.sessions = [
       thread("ops-today", {

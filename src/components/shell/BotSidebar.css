@@ -281,8 +281,28 @@
   text-align: center;
 }
 
+/* Waiting on your decision (pending tool approvals), from the agent
+   directory. Distinct from an unread reply: warm, worded, and pulsing on the
+   same beat as the live dot. */
+.bot-row__needs-you {
+  flex: none;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--app-warning, #f5a524);
+  color: var(--app-warning-ink, #1f1400);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  animation: bot-live 1.4s ease-in-out infinite;
+}
+
 [data-unread] .bot-row__name,
-[data-unread] .bot-primary__name {
+[data-unread] .bot-primary__name,
+[data-needs-you] .bot-row__name,
+[data-needs-you] .bot-primary__name {
   font-weight: 600;
 }
 
@@ -297,7 +317,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bot-row__live {
+  .bot-row__live,
+  .bot-row__needs-you {
     animation: none;
   }
 }

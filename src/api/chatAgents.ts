@@ -82,6 +82,13 @@ export const ChatAgentSchema = z.object({
   /** Directory only. Undefined means the server did not compute it. */
   unreadChats: z.number().int().optional(),
   unreadMessages: z.number().int().optional(),
+  /**
+   * Directory only: tool calls this agent parked for you that are still
+   * waiting for a decision ("needs you"). Server state, so it clears on every
+   * device once anyone decides them. Undefined when not computed (another
+   * person's shared graph, or an older backend).
+   */
+  pendingApprovals: z.number().int().optional(),
   lastMessage: ChatAgentLastMessageSchema.optional(),
 })
 export type ChatAgent = z.infer<typeof ChatAgentSchema>
