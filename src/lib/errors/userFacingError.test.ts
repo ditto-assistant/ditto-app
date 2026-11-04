@@ -91,6 +91,24 @@ describe("toUserFacingError", () => {
       toUserFacingError({ code: "live_connection_failed", status: 402 }).action
     ).toBe("add_credits")
   })
+  // FB-75: a Live setup too large to start says what to shorten, keeps the
+  // ref and offers a retry instead of the generic "disconnected" copy.
+  it("explains a Live setup that is too large to start", () => {
+    const ue = toUserFacingError({
+      type: "error",
+      code: "live_setup_too_large",
+      action: "retry",
+      status: 422,
+      ref: "d4ref0000000000000000",
+      message: RAW,
+    })
+    expect(ue.title).toBe("Live Mode couldn't start")
+    expect(ue.message).toContain("custom instructions")
+    expect(ue.message).not.toContain("Automatic retries have stopped")
+    expect(ue.action).toBe("retry")
+    expect(ue.retryable).toBe(true)
+    expect(ue.referenceId).toBe("d4ref0000000000000000")
+  })
   // DITTO-1912: the Live Mode websocket frame names which wallet state
   // refused the call; the copy must not send a held wallet to billing.
   it("tells a held wallet to wait and an empty one to add credits", () => {
