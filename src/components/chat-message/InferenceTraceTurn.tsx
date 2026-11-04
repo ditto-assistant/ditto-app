@@ -4,7 +4,6 @@ import {
   createSignal,
   For,
   Loading,
-  type Setter,
   Show,
 } from "solid-js"
 import type { ContentV2 } from "@/api/getMemories"
@@ -33,8 +32,28 @@ export default function InferenceTraceTurn(props: {
   const [expanded, setExpanded] = createSignal(false)
   const [inspect, setInspect] = createSignal(false)
   const [selectedTrace, setSelectedTrace] = createSignal("")
+  const session = useInferenceTraces(() => props.context.sessionId, inspect)
+  const requests = createMemo(() =>
+    session.isPending
+      ? []
+      : [...(session.data?.traces || [])].sort(
+          (a, b) =>
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+        )
+  )
   const [revision, setRevision] = createSignal(0)
-  const refetch = () => setRevision((value) => value + 1)
+  const refetch = () => {
+    setRevision((value) => value + 1)
+  }
+  const content = createMemo(() => {
+    revision()
+    const id = inspect() && (selectedTrace() || props.context.traceId)
+    return id ? getInferenceTraceContent(id) : undefined
+  })
+  const document = createMemo(() => object(content()?.ok?.trace))
+  const request = () => object(document().request)
+  const messages = () =>
+    Array.isArray(request().messages) ? (request().messages as unknown[]) : []
   const tools = () => props.output.filter((p) => p.type === "tool_call").length
   const answerStart = createMemo(() => {
     let index = props.output.length
@@ -151,166 +170,134 @@ export default function InferenceTraceTurn(props: {
         </p>
       </Show>
       <Show when={inspect()}>
-        <InferenceTraceInspector
-          context={props.context}
-          selectedTrace={selectedTrace}
-          setSelectedTrace={setSelectedTrace}
-          revision={revision}
-          refetch={refetch}
-        />
+        <aside
+          class="mt-3 border-t border-border py-4"
+          aria-label="Request inspector"
+        >
+          <TraceDisclosure label={`Session requests (${requests().length})`}>
+            <p class="my-2 text-xs text-muted-foreground">
+              Inspect each model call, including tool rounds and harness
+              requests. Up to 500 recent requests.
+            </p>
+            <Show when={session.isError}>
+              <p role="alert">
+                Could not load session requests.{" "}
+                <button
+                  type="button"
+                  class="underline"
+                  onClick={() => session.refetch()}
+                >
+                  Retry
+                </button>
+              </p>
+            </Show>
+            <div>
+              <TracePage items={requests()} label="Session requests">
+                {(trace, index) => (
+                  <button
+                    type="button"
+                    class="flex min-h-10 w-full items-center gap-3 px-2 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
+                    aria-pressed={
+                      (selectedTrace() || props.context.traceId) === trace.id
+                        ? "true"
+                        : "false"
+                    }
+                    onClick={() => setSelectedTrace(trace.id)}
+                  >
+                    <span>{index + 1}.</span>
+                    <span>
+                      {new Date(trace.createdAt).toLocaleTimeString()} ·{" "}
+                      {trace.model}
+                    </span>
+                    <span class="ml-auto">
+                      {trace.promptTokens.toLocaleString()} in /{" "}
+                      {trace.completionTokens.toLocaleString()} out
+                    </span>
+                  </button>
+                )}
+              </TracePage>
+            </div>
+          </TraceDisclosure>
+          <Loading
+            fallback={
+              <p role="status">
+                <T>Loading trace…</T>
+              </p>
+            }
+          >
+            <Show
+              when={!content()?.err}
+              fallback={
+                <p role="alert">
+                  Could not load this trace.{" "}
+                  <button
+                    type="button"
+                    class="underline"
+                    onClick={() => refetch()}
+                  >
+                    Retry
+                  </button>
+                </p>
+              }
+            >
+              <h3 class="mb-2 text-sm font-medium">
+                <T>System prompt</T>
+              </h3>
+              <pre class="max-h-80 overflow-auto whitespace-pre-wrap break-words bg-muted/40 p-3 text-xs leading-relaxed">
+                {content()?.ok?.systemPrompt ||
+                  (content()?.ok?.systemPromptAvailable === false
+                    ? "The saved system prompt is unavailable."
+                    : "This request carried no system prompt.")}
+              </pre>
+              <h3 class="mb-2 mt-5 text-sm font-medium">
+                <T>Request transcript</T>
+              </h3>
+              <p class="mb-3 text-xs text-muted-foreground">
+                <T>
+                  The context sent with this request. Earlier activity here is
+                  replayed model context, not new conversation turns.
+                </T>
+              </p>
+              <div class="divide-y divide-border">
+                <TracePage items={messages()} label="Transcript">
+                  {(raw, index) => {
+                    const message = () => object(raw)
+                    const role = () => String(message().role || "context")
+                    return (
+                      <div>
+                        <TraceDisclosure
+                          label={`${index + 1}. ${role() === "tool" ? "Tool result" : role() === "assistant" ? "Agent" : role() === "user" ? "Input / harness context" : "Instructions"}`}
+                        >
+                          <TraceText value={message()} />
+                        </TraceDisclosure>
+                      </div>
+                    )
+                  }}
+                </TracePage>
+              </div>
+              <For
+                each={["response", "toolCalls", "usage", "timing", "memory"]}
+              >
+                {(key) => (
+                  <TraceDisclosure
+                    label={
+                      {
+                        response: "Response",
+                        toolCalls: "Server tools",
+                        usage: "Token usage & cost",
+                        timing: "Timing",
+                        memory: "Memory context",
+                      }[key] || key
+                    }
+                  >
+                    <TraceText value={document()[key]} />
+                  </TraceDisclosure>
+                )}
+              </For>
+            </Show>
+          </Loading>
+        </aside>
       </Show>
     </section>
-  )
-}
-
-/** Closed turns should not each subscribe to an unused session query. */
-function InferenceTraceInspector(props: {
-  context: InferenceContext
-  selectedTrace: Accessor<string>
-  setSelectedTrace: Setter<string>
-  revision: Accessor<number>
-  refetch: () => void
-}) {
-  const { selectedTrace, setSelectedTrace, revision, refetch } = props
-  const session = useInferenceTraces(() => props.context.sessionId)
-  const requests = createMemo(() =>
-    session.isPending
-      ? []
-      : [...(session.data?.traces || [])].sort(
-          (a, b) =>
-            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-        )
-  )
-  const content = createMemo(() => {
-    revision()
-    const id = selectedTrace() || props.context.traceId
-    return id ? getInferenceTraceContent(id) : undefined
-  })
-  const document = createMemo(() => object(content()?.ok?.trace))
-  const request = () => object(document().request)
-  const messages = () =>
-    Array.isArray(request().messages) ? (request().messages as unknown[]) : []
-  return (
-    <aside
-      class="mt-3 border-t border-border py-4"
-      aria-label="Request inspector"
-    >
-      <TraceDisclosure label={`Session requests (${requests().length})`}>
-        <p class="my-2 text-xs text-muted-foreground">
-          Inspect each model call, including tool rounds and harness requests.
-          Up to 500 recent requests.
-        </p>
-        <Show when={session.isError}>
-          <p role="alert">
-            Could not load session requests.{" "}
-            <button
-              type="button"
-              class="underline"
-              onClick={() => session.refetch()}
-            >
-              Retry
-            </button>
-          </p>
-        </Show>
-        <div>
-          <TracePage items={requests()} label="Session requests">
-            {(trace, index) => (
-              <button
-                type="button"
-                class="flex min-h-10 w-full items-center gap-3 px-2 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
-                aria-pressed={
-                  (selectedTrace() || props.context.traceId) === trace.id
-                    ? "true"
-                    : "false"
-                }
-                onClick={() => setSelectedTrace(trace.id)}
-              >
-                <span>{index + 1}.</span>
-                <span>
-                  {new Date(trace.createdAt).toLocaleTimeString()} ·{" "}
-                  {trace.model}
-                </span>
-                <span class="ml-auto">
-                  {trace.promptTokens.toLocaleString()} in /{" "}
-                  {trace.completionTokens.toLocaleString()} out
-                </span>
-              </button>
-            )}
-          </TracePage>
-        </div>
-      </TraceDisclosure>
-      <Loading
-        fallback={
-          <p role="status">
-            <T>Loading trace…</T>
-          </p>
-        }
-      >
-        <Show
-          when={!content()?.err}
-          fallback={
-            <p role="alert">
-              Could not load this trace.{" "}
-              <button type="button" class="underline" onClick={() => refetch()}>
-                Retry
-              </button>
-            </p>
-          }
-        >
-          <h3 class="mb-2 text-sm font-medium">
-            <T>System prompt</T>
-          </h3>
-          <pre class="max-h-80 overflow-auto whitespace-pre-wrap break-words bg-muted/40 p-3 text-xs leading-relaxed">
-            {content()?.ok?.systemPrompt ||
-              (content()?.ok?.systemPromptAvailable === false
-                ? "The saved system prompt is unavailable."
-                : "This request carried no system prompt.")}
-          </pre>
-          <h3 class="mb-2 mt-5 text-sm font-medium">
-            <T>Request transcript</T>
-          </h3>
-          <p class="mb-3 text-xs text-muted-foreground">
-            <T>
-              The context sent with this request. Earlier activity here is
-              replayed model context, not new conversation turns.
-            </T>
-          </p>
-          <div class="divide-y divide-border">
-            <TracePage items={messages()} label="Transcript">
-              {(raw, index) => {
-                const message = () => object(raw)
-                const role = () => String(message().role || "context")
-                return (
-                  <div>
-                    <TraceDisclosure
-                      label={`${index + 1}. ${role() === "tool" ? "Tool result" : role() === "assistant" ? "Agent" : role() === "user" ? "Input / harness context" : "Instructions"}`}
-                    >
-                      <TraceText value={message()} />
-                    </TraceDisclosure>
-                  </div>
-                )
-              }}
-            </TracePage>
-          </div>
-          <For each={["response", "toolCalls", "usage", "timing", "memory"]}>
-            {(key) => (
-              <TraceDisclosure
-                label={
-                  {
-                    response: "Response",
-                    toolCalls: "Server tools",
-                    usage: "Token usage & cost",
-                    timing: "Timing",
-                    memory: "Memory context",
-                  }[key] || key
-                }
-              >
-                <TraceText value={document()[key]} />
-              </TraceDisclosure>
-            )}
-          </For>
-        </Show>
-      </Loading>
-    </aside>
   )
 }
