@@ -1,5 +1,6 @@
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
+import { FLAG_DISCORD } from "@/api/features"
 import type { SecretMetadata, SecretProvider } from "@/api/secrets"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { KeyRound } from "@/components/shell/AppIcons"
@@ -15,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
+import { useFeature } from "@/hooks/useFeatures"
 import { cn } from "@/lib/utils"
 import {
   usePatchSecret,
@@ -115,6 +117,9 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const [passphrase, setPassphrase] = createSignal("")
   const [provider, setProvider] = createSignal<SecretKind>("")
   const isDiscord = () => provider() === "discord"
+  // Discord bot tokens ship with the Discord bot, behind its flag. Without
+  // it there is one type, so the picker is not shown at all.
+  const discordEnabled = useFeature(FLAG_DISCORD)
 
   // Names are also ${secrets.NAME} references, so keep the backend's grammar.
   const validName = () => /^[A-Z][A-Z0-9_]{0,63}$/.test(name().trim())
@@ -312,7 +317,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         </DialogHeader>
 
         <form onSubmit={submit} class="space-y-4">
-          <Show when={!isEdit() && !rotating()}>
+          <Show when={!isEdit() && !rotating() && discordEnabled()}>
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">
                 <T>Type</T>

@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import SecretFormDialog, { widensSecretAccess } from "./SecretFormDialog"
 
 const mutations = vi.hoisted(() => ({ put: vi.fn(), patch: vi.fn() }))
+const flags = vi.hoisted(() => ({ discord: true }))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () => key === "discord" && flags.discord,
+}))
 
 vi.mock("@/hooks/useSecrets", () => ({
   usePutSecret: () => ({ mutate: mutations.put, isPending: false }),
@@ -14,6 +19,7 @@ vi.mock("@/hooks/useSecrets", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  flags.discord = true
   mutations.put.mockResolvedValue({})
   mutations.patch.mockResolvedValue({})
 })
@@ -331,5 +337,16 @@ describe("Discord bot credentials", () => {
       })
     )
     expect(mutations.patch).not.toHaveBeenCalled()
+  })
+})
+
+describe("Discord bot type behind the discord flag", () => {
+  it("offers no type picker when the discord flag is off", () => {
+    flags.discord = false
+    render(() => <SecretFormDialog open onClose={vi.fn()} />)
+    flush()
+    expect(screen.queryByRole("button", { name: /Discord bot/ })).toBeNull()
+    expect(screen.queryByText("Type")).toBeNull()
+    expect(screen.getByLabelText("Name")).toBeInTheDocument()
   })
 })
