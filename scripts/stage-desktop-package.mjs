@@ -111,6 +111,23 @@ for (const module of ["channels", "memory", "devices", "ws"]) {
     legalComments: "eof",
   })
 }
+// The updater depends on Node libraries absent from the slim snapshot. Bundle
+// its closure, preserving Electron as the runtime supplied by the app.
+await build({
+  entryPoints: [resolve("desktop/runtime/updater-entry.cjs")],
+  outfile: join(app, "desktop/runtime/updater.cjs"),
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "node22",
+  external: ["electron"],
+  legalComments: "eof",
+})
+// electron-updater reads this even when its feed URL is set programmatically.
+writeFileSync(
+  join(app, "desktop/runtime/update-config.yml"),
+  "updaterCacheDirName: ditto-desktop-updater\n"
+)
 // Remote Control and Teleport run the bundled Ditto CLI as a child process.
 // The builder's file patterns exclude node_modules, so stage it as one
 // self-contained file beside the runtime, where remote.cjs falls back to it.
@@ -153,6 +170,15 @@ for (const dependency of [
   "buffer-crc32",
   "@anthropic-ai/claude-agent-sdk",
   "@lydell/node-pty",
+  "electron-updater",
+  "builder-util-runtime",
+  "fs-extra",
+  "js-yaml",
+  "lazy-val",
+  "lodash.escaperegexp",
+  "lodash.isequal",
+  "semver",
+  "tiny-typed-emitter",
 ]) {
   const directory = resolve("node_modules", dependency)
   for (const name of ["LICENSE", "LICENSE.md", "LICENSE.txt"]) {
@@ -172,6 +198,9 @@ const beforeBuild = join(snapshot, "before-build.cjs")
 writeFileSync(beforeBuild, "module.exports = async () => false\n")
 config.npmRebuild = true
 config.beforeBuild = beforeBuild
+const afterPack = join(snapshot, "after-pack-update.cjs")
+copy("scripts/desktop/after-pack-update.cjs", afterPack)
+config.afterPack = afterPack
 config.asarUnpack = ["node_modules/@lydell/**"]
 config.extraResources = [
   { from: join(resources, "channel-sidecars"), to: "channel-sidecars" },

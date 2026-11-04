@@ -85,6 +85,26 @@ jobs:
           echo "::error::Unsigned builds must remain prereleases and must never be distributed as updates."
           exit 1
 
+      - name: Check stable release version
+        if: ${{ inputs.signed && !inputs.prerelease }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          latest="$RUNNER_TEMP/latest-desktop-release.json"
+          status="$(curl --silent --show-error --location --output "$latest" --write-out '%{http_code}' --max-time 30 https://api.github.com/repos/ditto-assistant/ditto-desktop-releases/releases/latest)"
+          if [ "$status" = 200 ]; then
+            node scripts/desktop-update-version-check.mjs "$VERSION" "$latest"
+          elif [ "$status" = 404 ]; then
+            repository="$RUNNER_TEMP/desktop-release-repository.json"
+            repo_status="$(curl --silent --show-error --location --output "$repository" --write-out '%{http_code}' --max-time 30 https://api.github.com/repos/ditto-assistant/ditto-desktop-releases)"
+            [ "$repo_status" = 200 ] && jq -e '.private == false' "$repository" > /dev/null
+            node scripts/desktop-update-version-check.mjs "$VERSION"
+          else
+            echo "::error::Cannot verify the published release version (HTTP $status)."
+            exit 1
+          fi
+
       - name: Prepare notarization key
         if: ${{ inputs.signed }}
         env:
@@ -118,6 +138,8 @@ jobs:
           dmg="$(ls Ditto-*-mac-arm64.dmg)"
           hdiutil verify "$dmg"
           app="mac-arm64/Ditto.app"
+          ats="$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsArbitraryLoads' "$app/Contents/Info.plist")"
+          [ "$ats" = false ] || { echo "::error::Desktop app allows arbitrary network loads"; exit 1; }
           if [ "$SIGNED" = "true" ]; then
             codesign --verify --deep --strict --verbose=2 "$app"
             spctl --assess --type execute --verbose=2 "$app"

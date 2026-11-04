@@ -33,6 +33,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import nativeColors from "../public/assets/brand-kit/themes-hex.json"
 import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
+import { installDesktopUpdater } from "./update"
 import {
   buildDesktopContextMenuTemplate,
   buildDesktopMenuTemplate,
@@ -625,12 +626,13 @@ function sendDesktopCommand(command: DesktopCommand): void {
   focusedWindow.webContents.send("desktop:command", command)
 }
 
-function createAppMenu(): void {
+function createAppMenu(onCheckUpdates?: () => void): void {
   const template = buildDesktopMenuTemplate({
     appName: app.name,
     isMac: process.platform === "darwin",
     isPackaged: app.isPackaged,
     onCommand: sendDesktopCommand,
+    onCheckUpdates,
     onOpenDocs: () => {
       openExternalAllowlisted("https://heyditto.ai/docs").catch((error) => {
         logDesktopError("Failed to open docs", error)
@@ -790,7 +792,16 @@ app.whenReady().then(async () => {
   // Before any window can start a local runtime that opens these databases.
   await legacyImport.runPending()
   installSessionGuards()
-  createAppMenu()
+  const updater = installDesktopUpdater({
+    nativeRequire,
+    releaseChannel:
+      process.env.DITTO_DESKTOP_RELEASE_CHANNEL ??
+      process.env.DITTO_DESKTOP_CHANNEL ??
+      __DITTO_DESKTOP_RELEASE_CHANNEL__ ??
+      "",
+    appOrigin: desktopAppURL.origin,
+  })
+  createAppMenu(updater?.check)
   createMainWindow()
 
   app.on("activate", () => {

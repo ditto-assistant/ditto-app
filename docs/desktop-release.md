@@ -39,13 +39,38 @@ addons need, plus microphone access for Live mode.
    runs the packaged default-deny smoke and creates a **draft** release named
    `desktop-v<version>-<sha>` on the public
    [ditto-desktop-releases](https://github.com/ditto-assistant/ditto-desktop-releases)
-   repository. The DMG, ZIP and `SHA256SUMS.txt` are attached.
-3. Review the draft, then publish it. Publishing is what makes it downloadable.
+   repository. The DMG, ZIP and `SHA256SUMS.txt` are attached. Signed stable
+   builds also carry `latest-mac.yml`, generated from that exact ZIP. Unsigned
+   builds must be prereleases and do not carry update metadata.
+3. Verify the draft's source SHA, signatures, notarization, checksums and
+   metadata against the attached ZIP. Immediately before publication, compare
+   its version with the latest published stable release again: another draft
+   may have been published since the build-time check. Publish only a strictly
+   newer version and only with release
+   authorization. All assets are uploaded while the release is a draft;
+   publishing the complete release makes the feed visible in one step. Never
+   replace assets or reuse a stable version after publication.
 4. Update the landing page download data (`src/site/data/desktop-download.ts`
    in landing-astro) to the published tag and asset name.
 
 ditto-app is private, so its own release assets cannot be downloaded
 anonymously. That is why the download host is a separate public repository.
+
+## Desktop updates
+
+Signed Apple-silicon macOS builds check the public repository's latest stable
+release and require a strictly newer version and the exact arm64 ZIP and
+metadata. Ditto asks before downloading; a verified update is staged for the
+next normal quit and reopen, without interrupting work. Staging, dev, Intel,
+Windows, Linux, web and mobile builds do not use this feed. A build that
+predates the updater cannot update itself and needs one manual upgrade.
+
+If a release is faulty, publish a corrected, signed release with a **higher**
+version. Removing or replacing an asset is not a rollback for people who
+already downloaded it, and the client will not install a downgrade. Keep the
+last good DMG and its checksums available for a user-assisted recovery. Record
+the deployed tag, metadata and artifact hashes, and separately verify a real
+installed upgrade before treating distribution as active.
 
 ## One-time owner setup
 
@@ -59,5 +84,5 @@ Add these repository secrets to ditto-app:
   `ditto-assistant/ditto-desktop-releases` only
 
 Not configured yet: the passkey platform-authenticator entitlement
-(`DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP`), auto-update, Intel/universal builds
+(`DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP`), Intel/universal builds
 (the native helpers are built for the host architecture), and Windows/Linux.
