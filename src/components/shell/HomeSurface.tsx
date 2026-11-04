@@ -259,7 +259,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
               inert={!!compose.message().trim()}
             >
               <Show when={nudgeConnectApps()}>
-                {/* Same destination as the sidebar's Connect apps card. */}
+                {/* Same destination as Connect apps in the launcher. */}
                 <button
                   type="button"
                   data-connect-apps-starter
