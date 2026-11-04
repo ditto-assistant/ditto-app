@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import {
-  MarkdownRenderCache,
   type MarkdownCacheScope,
+  MarkdownRenderCache,
 } from "./markdownRenderCache"
 
 const scope: MarkdownCacheScope = {
