@@ -9667,7 +9667,7 @@ export default function SendMessage(props: SendMessageProps) {
                 />
                 <PromptSuggestionGhost
                   suggestion={promptSuggestions.suggestion()}
-                  textarea={textAreaRef}
+                  textarea={composerFieldElement()}
                   scrollTop={composerScrollTop()}
                   onHeight={setPromptGhostHeight}
                   onAccept={acceptPromptSuggestion}
