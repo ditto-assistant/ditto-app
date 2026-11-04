@@ -58,9 +58,10 @@ const ORDINARY_SENDS = 3
 /** Broadcast-to-answer gap modelled for turn.submit (a network round trip). */
 const COMMAND_ACK_MS = 60
 
-// A reply that streams long enough to send behind it (34 chunks).
+// Keep the reply streaming while the parallel viewport suites compete for
+// CPU; the previous 34 chunks could finish before the queued click.
 const LONG_REPLY = Array.from(
-  { length: 8 },
+  { length: 40 },
   (_, index) =>
     `Paragraph ${index + 1} keeps this reply streaming long enough for a follow-up to queue behind it.`
 ).join("\n\n")

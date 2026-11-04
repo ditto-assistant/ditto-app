@@ -35,6 +35,14 @@ html:has(.studio-shell) :is(.studio-shell, .portal-scope) {
   font-weight: 400;
   color: var(--app-ink);
 }
+
+/* A custom palette owns the sidebar too (ditto-app#3000). Every brand palette
+   defines --ditto-raised, so the rule above would keep the sidebar on the brand
+   grey whatever the user picked. --app-raised is the custom Secondary colour,
+   the same raised role the sidebar takes in every brand palette. */
+html[data-theme="custom"]:has(.studio-shell) :is(.studio-shell, .portal-scope) {
+  --app-studio-sidebar: var(--app-raised);
+}
 html
   .product-shell.studio-shell
   :is(h1, h2, h3, h4, h5, h6, .header-title):not(

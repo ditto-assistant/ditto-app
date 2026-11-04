@@ -71,22 +71,21 @@ describe("V2 composer context style contract", () => {
     )
   })
 
-  it("keeps the context row compact within the inline mobile drawer", () => {
+  it("keeps the context chips in the phone composer's action line", () => {
     const mobile = ruleBody(
       styles,
       ".product-shell .mobile-command-region .composer-context-deck"
     )
 
+    // DITTO-2180: the deck is the action line's middle, between Add and Send,
+    // and stays static so its overlays anchor to the card, not to the chips.
     expect(mobile).toContain("position: static")
+    expect(mobile).toContain("order: 2")
     expect(mobile).toContain("border: 0")
-    expect(mobile).toContain("border-radius: 0")
     expect(mobile).toContain("background: transparent")
-    expect(mobile).toContain("grid-column: 1 / -1")
-    expect(mobile).toContain("grid-row: 1")
-    expect(styles).toMatch(
-      // The in-flow context row belongs to the flow (a code task's workspace
-      // chip), not to the focus-driven layout (DITTO-2108).
-      /\.composer-form-body:is\([^)]*data-v2-composer-flow="context"[^)]*\)\s*\{\s*min-height: 108px !important;\s*grid-template-rows: 52px auto;/
+    expect(mobile).toContain("visibility: visible")
+    expect(styles).not.toMatch(
+      /data-v2-composer-flow="context"[^)]*\)\s*\{\s*min-height: 108px/
     )
   })
 
@@ -95,8 +94,8 @@ describe("V2 composer context style contract", () => {
 
     expect(contextChip).toContain("min-height: var(--app-target-min)")
     expect(contextChip).toContain("background: transparent")
-    expect(styles).toMatch(
-      /\.composer-context-deck:is\([\s\S]*?\[data-layout="context"\],[\s\S]*?\[data-layout="picker"\][\s\S]*?\) \{[\s\S]*?visibility: visible;/
+    expect(ruleBody(styles, ".composer-deck-panel")).toContain(
+      "visibility: hidden"
     )
   })
 })

@@ -7,6 +7,8 @@ import {
   DEFAULT_APPEARANCE,
   manifestHrefFor,
   normalizeAppearance,
+  normalizePaletteColor,
+  paletteHexValue,
   type Theme,
   THEMES,
 } from "./appearance"
@@ -185,6 +187,58 @@ describe("brand-kit theme persistence", () => {
     const root = applyTheme("system", true)
     expect(root.getAttribute("data-ditto-theme")).toBe("carbon")
     expect(root.getAttribute("data-ditto-mode")).toBe("dark")
+  })
+
+  it("drops empty and invalid custom palette values so they fall back to defaults", () => {
+    const normalized = normalizeAppearance({
+      theme: "custom",
+      customPalette: {
+        "--background": "not-a-color",
+        "--foreground": "",
+        "--card": "#12",
+        "--primary": "#ABC",
+        "--secondary": "url(javascript:alert(1))",
+        "--muted": "red; background: url(x)",
+        "--border": "#607080",
+        "--evil": "#000000",
+      },
+    })
+    expect(normalized.customPalette).toEqual({
+      "--primary": "#aabbcc",
+      "--border": "#607080",
+    })
+    expect(
+      normalizeAppearance({
+        theme: "custom",
+        customPalette: { "--background": "" },
+      }).customPalette
+    ).toBeNull()
+  })
+
+  it("never writes a non-colour palette value to the root", () => {
+    const root = document.createElement("html")
+    applyAppearance(
+      root,
+      {
+        ...DEFAULT_APPEARANCE,
+        theme: "custom",
+        customPalette: { "--background": "not-a-color", "--card": "#304050" },
+      },
+      false
+    )
+    expect(root.style.getPropertyValue("--background")).toBe("")
+    expect(root.style.getPropertyValue("--appearance-custom-background")).toBe(
+      ""
+    )
+    expect(root.style.getPropertyValue("--card")).toBe("#304050")
+  })
+
+  it("keeps colour functions from older saved palettes", () => {
+    expect(normalizePaletteColor("oklch(62% 0.14 75)")).toBe(
+      "oklch(62% 0.14 75)"
+    )
+    expect(paletteHexValue("oklch(62% 0.14 75)")).toBeNull()
+    expect(paletteHexValue("#FFF")).toBe("#ffffff")
   })
 
   it("preserves distinct custom background/card aliases and clears them on palette switch", () => {

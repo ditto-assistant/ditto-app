@@ -14,6 +14,7 @@ import {
   SessionControlSchema,
   sessionPath,
   submitSessionTurn,
+  SubmitTurnResponseSchema,
 } from "./sessionControl"
 
 const mocks = vi.hoisted(() => ({
@@ -28,6 +29,24 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 describe("sessionControl API", () => {
+  it("preserves exact-session readiness separately from device presence and queued receipts", () => {
+    const parsed = SessionControlSchema.parse({
+      placement: { kind: "local", hostId: "device" },
+      host: { id: "device", name: "Mac mini", kind: "cli", online: true },
+      online: false,
+      lastTurn: { turnId: "t", status: "host_offline", queued: true },
+    })
+    expect(parsed.host?.online).toBe(true)
+    expect(parsed.online).toBe(false)
+    expect(parsed.lastTurn?.queued).toBe(true)
+    expect(
+      SubmitTurnResponseSchema.parse({
+        turnId: "t",
+        status: "host_offline",
+        queued: false,
+      }).queued
+    ).toBe(false)
+  })
   beforeEach(() => {
     mocks.fetchDittoAPI.mockReset()
     mocks.fetchDittoAPIOrThrow.mockReset()

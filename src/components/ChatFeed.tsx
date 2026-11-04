@@ -247,25 +247,15 @@ import {
   createChatFeedModeration,
 } from "./ChatFeed/queryProjections"
 import type { JSX } from "@solidjs/web"
+import { notifyError } from "@/lib/errors"
 
 // ============================================================================
 // ChatFeed - Main Component
 // ============================================================================
 
-export interface LoadOlderMessagesControl {
-  visible: boolean
-  isLoading: boolean
-  label: string
-  description: string
-  activate: () => void
-}
-
 interface ChatFeedProps {
   sendMessage: JSX.Element
   composerSupportsCompactionDrawer: boolean
-  onLoadOlderMessagesControlChange?: (
-    control: LoadOlderMessagesControl | null
-  ) => void
 }
 
 const ConnectorDittoContextBar: Component<{
@@ -315,7 +305,7 @@ const ConnectorDittoContextBar: Component<{
 const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const t = useT()
   const conversationHistory = useConversationHistory()
-  const { messages, streamingAssistant, fetchNextPage } = conversationHistory
+  const { messages, streamingAssistant } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
   const userQuery = useUser()
   const userAvatarSource = useUserAvatarSource()
@@ -494,7 +484,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     string,
     { fingerprint: string; card: AttentionCard }
   >()
-  const [mainFeedAtTop, setMainFeedAtTop] = createSignal(false)
   // The feed's single scroll owner (src/lib/chat/scrollController.ts).
   let feedScroll: ChatScrollController | null = null
   // Whether that owner exists yet: the scroller hands it over when it
@@ -827,15 +816,72 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
 
   // Loading older history needs no scroll preservation: in the column-reverse
   // feed, rows prepended at the top land beyond the scroll origin.
-  const fetchOlderMessages = () => {
+  // Start the existing cursor request while the reader approaches older rows.
+  const autoLoadPending = new Set<string>()
+  const autoLoadFailed = new Map<string, number>()
+  const underfillRounds = new Map<string, number>()
+  const fetchApproachingOlderMessages = async (
+    userGesture = false,
+    underfill = false
+  ) => {
+    const scope = feedKey()
+    if (userGesture) underfillRounds.delete(scope)
+    const failure = autoLoadFailed.get(scope)
+    if (failure && userGesture && Date.now() - failure > 3000)
+      autoLoadFailed.delete(scope)
     if (
+      autoLoadPending.has(scope) ||
+      autoLoadFailed.has(scope) ||
       conversationHistory.isLoading() ||
       conversationHistory.isFetchingNextPage() ||
       !conversationHistory.hasNextPage()
-    ) {
+    )
       return
+    autoLoadPending.add(scope)
+    let succeeded = false
+    try {
+      succeeded = await conversationHistory.fetchNextPageIfIdle()
+      if (succeeded && underfill && feedKey() === scope)
+        underfillRounds.set(scope, (underfillRounds.get(scope) ?? 0) + 1)
+    } catch (error) {
+      if (feedKey() === scope) {
+        autoLoadFailed.set(scope, Date.now())
+        notifyError(error, t, {
+          operation: t(msg("Couldn't load older messages")),
+          where: "Chat history",
+          onRetry: () => {
+            autoLoadFailed.delete(scope)
+            if (feedKey() === scope) void fetchApproachingOlderMessages()
+          },
+        })
+      }
+    } finally {
+      autoLoadPending.delete(scope)
+      if (succeeded) {
+        requestAnimationFrame(() => {
+          if (
+            feedKey() === scope &&
+            feedScroll?.element.isConnected &&
+            feedScroll.metrics().maxScroll === 0
+          )
+            fillUnderfilledHistory()
+        })
+      }
     }
-    fetchNextPage()
+  }
+
+  const fillUnderfilledHistory = () => {
+    const scope = feedKey()
+    if (
+      (underfillRounds.get(scope) ?? 0) >= 10 ||
+      autoLoadPending.has(scope) ||
+      autoLoadFailed.has(scope) ||
+      conversationHistory.isLoading() ||
+      conversationHistory.isFetchingNextPage() ||
+      !conversationHistory.hasNextPage()
+    )
+      return
+    void fetchApproachingOlderMessages(false, true)
   }
 
   const isComposerFocused = () => {
@@ -1312,6 +1358,25 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     () =>
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
+
+  // A refresh can temporarily make an automatic page request a no-op.
+  // Recheck once it completes even when the feed's dimensions did not change.
+  createEffect(
+    () =>
+      [feedKey(), feedScrollReady(), conversationHistory.isFetching()] as const,
+    ([scope, ready, fetching]) => {
+      if (!ready || fetching) return
+      requestAnimationFrame(() => {
+        if (
+          feedKey() === scope &&
+          feedScroll?.element.isConnected &&
+          feedScroll.metrics().maxScroll === 0 &&
+          feedScroll.element.querySelector(".message-pair[data-message-id]")
+        )
+          fillUnderfilledHistory()
+      })
+    }
+  )
   createEffect(feedKey, (key) => {
     setActiveChatFeedKey(key)
   })
@@ -1329,48 +1394,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const showArchive = createMemo(() => mainSurface() === "archived")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
-  const activeLoadOlderMessagesControl = createMemo<LoadOlderMessagesControl>(
-    () => {
-      const isConversationVisible =
-        mainSurface() === "chat" && !showHome() && hasContent()
-
-      return {
-        visible:
-          isConversationVisible &&
-          mainFeedAtTop() &&
-          conversationHistory.hasNextPage(),
-        isLoading: conversationHistory.isFetchingNextPage(),
-        label: t(msg("Load older messages")),
-        description: t(
-          msg(
-            "Loads earlier messages while keeping your current reading position."
-          )
-        ),
-        activate: fetchOlderMessages,
-      }
-    }
-  )
-
-  createEffect(
-    () =>
-      [
-        props.onLoadOlderMessagesControlChange,
-        activeLoadOlderMessagesControl(),
-      ] as const,
-    ([notify, control]) => {
-      notify?.(control)
-    }
-  )
-
-  onCleanup(() => {
-    props.onLoadOlderMessagesControlChange?.(null)
-  })
-
   // A new feed (thread, graph or account) starts without a reservation.
   createEffect(
     feedKey,
     () => {
       setReserveLatestTurn(false)
+      autoLoadFailed.clear()
+      underfillRounds.clear()
     },
     { defer: true }
   )
@@ -1692,7 +1722,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   }
                   hasOlderPrivateMessages={conversationHistory.hasNextPage()}
                   isLoadingOlderPrivateMessages={conversationHistory.isFetchingNextPage()}
-                  onLoadOlderPrivateMessages={fetchNextPage}
+                  onLoadOlderPrivateMessages={
+                    conversationHistory.fetchNextPageIfIdle
+                  }
                   privateMessages={connectorPrivateHistoryMessages(
                     chatDisplayMessages()
                   )}
@@ -1791,18 +1823,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                     feedScroll = controller
                     setFeedScrollReady(!!controller)
                   }}
-                  onAtTopChange={setMainFeedAtTop}
-                  overlay={(controls) => (
-                    <ChatTimePositionBar
-                      {...controls}
-                      olderMessages={() => ({
-                        available:
-                          conversationHistory.hasNextPage() &&
-                          !conversationHistory.isFetchingNextPage(),
-                        activate: fetchOlderMessages,
-                      })}
-                    />
-                  )}
+                  onApproachingOlder={() =>
+                    void fetchApproachingOlderMessages(true)
+                  }
+                  onUnderfilled={fillUnderfilledHistory}
+                  overlay={(controls) => <ChatTimePositionBar {...controls} />}
                   style={{
                     // opacity: messagesVisible() ? 1 : 0,
                     transition: UI_CONSTANTS.OPACITY_TRANSITION,
