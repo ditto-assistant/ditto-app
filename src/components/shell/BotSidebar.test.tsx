@@ -292,6 +292,41 @@ describe("BotSidebar", () => {
     expect(document.querySelector(".bot-list .bot-row")).toBe(firstRow)
   })
 
+  it("keeps agent rows it already built when the directory reorders mid-load", async () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const rowFor = (name: string) =>
+      [...document.querySelectorAll(".bot-list .bot-row")].find(
+        (row) => row.querySelector(".bot-row__name")?.textContent === name
+      )
+    const built = rowFor("agent-15")
+    expect(built).toBeTruthy()
+    // The last agent becomes the most active one before its row was built.
+    setOrder([many[39], ...many.slice(0, 39)])
+    flush()
+    expect(rowFor("agent-15")).toBe(built)
+    await vi.waitFor(() =>
+      expect(
+        document.querySelectorAll(".bot-list .bot-row__name")
+      ).toHaveLength(40)
+    )
+    expect(rowFor("agent-15")).toBe(built)
+    expect(
+      [...document.querySelectorAll(".bot-list .bot-row__name")].map(
+        (el) => el.textContent
+      )
+    ).toEqual(order().map((a) => a.name))
+  })
+
   it("requests a section and agent placement in one action", () => {
     mocks.agentsAvailable = true
     mocks.createForAgent.mockResolvedValue({

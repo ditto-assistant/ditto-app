@@ -195,8 +195,8 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       })
     return entries
   })
-  // How many agent rows are mounted so far, across sections in order (see
-  // FIRST_AGENT_ROWS). It only grows: rows already built are never torn down.
+  // How many agent rows may be mounted so far (see FIRST_AGENT_ROWS). It only
+  // grows, and a built row stays mounted while its agent is listed.
   const [agentRowBudget, setAgentRowBudget] = createSignal(FIRST_AGENT_ROWS)
   const agentRowCount = createMemo(() =>
     groupedAgents().reduce((count, group) => count + group.agents.length, 0)
@@ -229,14 +229,28 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       }
     }
   )
+  // Rows are kept by agent id, not position: the directory reorders by
+  // activity, and a positional slice would swap a built row out for a new
+  // one when an agent moves up while the list is still filling in. New rows
+  // fill whatever budget is left, in directory order.
+  const mountedAgentIds = new Set<string>()
   const mountedGroups = createMemo(() => {
+    const groups = groupedAgents()
     let left = agentRowBudget()
-    return groupedAgents().map((group) => {
-      const shown = Math.max(0, Math.min(group.agents.length, left))
-      left -= group.agents.length
-      return shown === group.agents.length
+    for (const group of groups)
+      for (const agent of group.agents)
+        if (mountedAgentIds.has(agent.id)) left -= 1
+    return groups.map((group) => {
+      const agents = group.agents.filter((agent) => {
+        if (mountedAgentIds.has(agent.id)) return true
+        if (left <= 0) return false
+        left -= 1
+        mountedAgentIds.add(agent.id)
+        return true
+      })
+      return agents.length === group.agents.length
         ? group
-        : { ...group, agents: group.agents.slice(0, shown) }
+        : { ...group, agents }
     })
   })
   const [editingSection, setEditingSection] = createSignal("")
