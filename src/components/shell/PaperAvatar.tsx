@@ -290,13 +290,29 @@ export function createOnScreen(element: () => Element | undefined) {
 }
 
 /**
+ * The side of a mark centred in a `box`-pixel avatar at about `ratio` of its
+ * size, chosen so the gap on each side is a whole pixel. An odd gap puts every
+ * edge of the mark on a half pixel, which the browser antialiases into a soft
+ * outline at 1x and 3x (DITTO-1901).
+ */
+export function centeredMarkSize(box: number, ratio: number): number {
+  return box - 2 * Math.round((box - box * ratio) / 2)
+}
+
+/**
  * The working state: mockup #3482's "Compact action" computer scene. The face
  * shrinks to make room, rocks toward a keyboard and two hands type. Motion
  * pauses while the row is off screen and stops for reduced motion.
+ *
+ * The rocking runs on a group inside the face's SVG (`data-sway`), never on an
+ * HTML box: a transformed, animated HTML box is handed to the compositor as a
+ * bitmap and resampled every frame, which is what made working faces look
+ * blurry on retina screens. A group inside an SVG is repainted as vector art.
  */
 function WorkingPaper(props: { look: PaperLook; size: number }) {
   const [root, setRoot] = createSignal<HTMLSpanElement>()
   const visible = createOnScreen(root)
+  const face = () => centeredMarkSize(props.size, 0.78)
   return (
     <span
       ref={setRoot}
@@ -311,8 +327,15 @@ function WorkingPaper(props: { look: PaperLook; size: number }) {
       }}
       aria-hidden="true"
     >
-      <span class="paper-avatar__body">
-        <PaperSvg look={props.look} size={props.size * 0.78} />
+      <span
+        class="paper-avatar__body"
+        style={{
+          left: `${(props.size - face()) / 2}px`,
+          width: `${face()}px`,
+          height: `${face()}px`,
+        }}
+      >
+        <PaperSvg look={props.look} size={face()} sway />
       </span>
       <svg
         class="paper-avatar__tools"
@@ -336,7 +359,13 @@ function WorkingPaper(props: { look: PaperLook; size: number }) {
   )
 }
 
-function PaperSvg(props: { look: PaperLook; size: number; class?: string }) {
+function PaperSvg(props: {
+  look: PaperLook
+  size: number
+  class?: string
+  /** Draw the face inside the group the working motion moves. */
+  sway?: boolean
+}) {
   return (
     <svg
       class={props.class}
@@ -352,9 +381,11 @@ function PaperSvg(props: { look: PaperLook; size: number; class?: string }) {
       stroke-linejoin="round"
       aria-hidden="true"
     >
-      <Body body={props.look.body} />
-      <Face look={props.look} />
-      <Accessories look={props.look} />
+      <g data-sway={props.sway ? "" : undefined}>
+        <Body body={props.look.body} />
+        <Face look={props.look} />
+        <Accessories look={props.look} />
+      </g>
     </svg>
   )
 }
