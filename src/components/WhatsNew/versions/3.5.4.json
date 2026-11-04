@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Chat replies finish cleanly",
+          "description": "A completed reply no longer leaves the conversation stuck in the responding state."
+        }
+      ]
+    }
+  ]
+}

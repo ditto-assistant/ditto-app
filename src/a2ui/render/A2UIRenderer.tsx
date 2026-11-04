@@ -14,7 +14,14 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
  *     silently disappearing
  */
 
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import BrandWaveBanner from "@/components/brand/BrandWaveBanner"
 import DittoGlyph from "@/components/brand/DittoGlyph"
@@ -23,6 +30,7 @@ import DittoLogo from "@/components/brand/DittoLogo"
 import DittoThinking from "@/components/brand/DittoThinking"
 import { AppMark, BrandIcon } from "@/components/shell/Brand"
 import { cn } from "@/lib/utils"
+import { holdA2UIComponentStyles } from "../a2uiComponentStyles"
 import {
   resolveBoolean,
   resolveNumber,
@@ -2029,6 +2037,8 @@ export interface A2UISurfaceProps {
 
 /** Root of an A2UI surface. A V2 portal surface that owns its theme scope. */
 export function A2UISurface(props: A2UISurfaceProps) {
+  // Component styles live outside the global sheet; see a2uiComponentStyles.
+  onCleanup(holdA2UIComponentStyles())
   // A function, not a value: Solid resolves context at creation time, so the
   // tree must be built INSIDE the provider below to see the file host.
   const content = () => (

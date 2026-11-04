@@ -666,6 +666,9 @@ function createMainWindow(): BrowserWindow {
   })
   desktopAppWebContents.add(mainWindow.webContents)
 
+  // Keep the native window title independent of the web page's title.
+  mainWindow.on("page-title-updated", (event) => event.preventDefault())
+
   installWindowStatePersistence(mainWindow)
 
   mainWindow.once("ready-to-show", () => {

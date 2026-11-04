@@ -1,6 +1,7 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import {
   CheckCircle,
+  Link2,
   Loader2,
   Lock,
   Plus,
@@ -22,7 +23,11 @@ import {
   type InferenceEndpoint,
   isInferenceEndpointActive,
 } from "@/api/inferenceEndpoints"
-import { type DeviceCodeIntent, parseDeviceCodeIntent } from "@/api/mcpKeys"
+import {
+  type DeviceCodeIntent,
+  deviceIntentWantsEndpoint,
+  parseDeviceCodeIntent,
+} from "@/api/mcpKeys"
 import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -48,6 +53,7 @@ const HARNESS_LABEL: Record<DeviceCodeIntent, string> = {
   login: "Ditto CLI",
   claude: "Claude Code",
   codex: "Codex",
+  mcp_link: "Ditto MCP",
 }
 
 export function formatUserCode(input: string): string {
@@ -79,6 +85,11 @@ function firstString(value: string | string[] | undefined): string {
  * adds `&endpoint=<slug>`, and the page shows only that endpoint, locked in:
  * the terminal launches against it whatever is picked here, so offering the
  * list would only invite a choice that gets ignored.
+ *
+ * `intent=mcp_link` is not the CLI: an MCP connection's `link_account` tool
+ * sends the user here to approve the account it should add. The stored
+ * hostname names that connection ("the Ditto MCP connection of @alice"), and
+ * the new link is picked up on the connection's next tool call.
  */
 export default function DeviceAuth() {
   const t = useT()
@@ -118,8 +129,10 @@ export default function DeviceAuth() {
     () => queryData(context)?.hostname || firstString(searchParams.host)
   )
   const wantsEndpoint = createMemo(
-    () => queryData(context)?.wants_endpoint ?? intent() !== "login"
+    () =>
+      queryData(context)?.wants_endpoint ?? deviceIntentWantsEndpoint(intent())
   )
+  const accountLink = createMemo(() => intent() === "mcp_link")
   const harnessLabel = createMemo(() => HARNESS_LABEL[intent()])
   const expiresInMinutes = createMemo(() =>
     Math.max(1, Math.ceil((queryData(context)?.expires_in ?? 0) / 60))
@@ -231,7 +244,12 @@ export default function DeviceAuth() {
         <CardHeader class="text-center">
           <div class="flex justify-center mb-4">
             <div class="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center">
-              <TerminalSquare class="h-8 w-8 text-primary" />
+              <Show
+                when={accountLink()}
+                fallback={<TerminalSquare class="h-8 w-8 text-primary" />}
+              >
+                <Link2 class="h-8 w-8 text-primary" />
+              </Show>
             </div>
           </div>
           <CardTitle class="text-2xl" role="heading" aria-level={1}>
@@ -241,6 +259,9 @@ export default function DeviceAuth() {
               </Match>
               <Match when={intent() === "codex"}>
                 <T>Connect Codex</T>
+              </Match>
+              <Match when={accountLink()}>
+                <T>Link a Ditto account</T>
               </Match>
             </Switch>
           </CardTitle>
@@ -285,6 +306,21 @@ export default function DeviceAuth() {
                 </>
               }
             >
+              <Match when={accountLink()}>
+                <Show
+                  when={hostname()}
+                  fallback={
+                    <T>
+                      Approve to add the account below to your Ditto MCP
+                      connection.
+                    </T>
+                  }
+                >
+                  <T>
+                    Approve to add the account below to <Var>{hostname()}</Var>.
+                  </T>
+                </Show>
+              </Match>
               <Match when={wantsEndpoint() && requestedEndpoint()}>
                 <T>
                   Confirm the code from your terminal to run{" "}
@@ -305,10 +341,23 @@ export default function DeviceAuth() {
             <ActingAccountChooser
               id="device"
               class="mb-6"
-              heading={<T>Connecting as</T>}
+              heading={
+                <Show when={accountLink()} fallback={<T>Connecting as</T>}>
+                  <T>Account to link</T>
+                </Show>
+              }
               disabled={verifyState() === "verifying"}
               onSwitched={() => setSelectedEndpointId("")}
             />
+            <Show when={accountLink()}>
+              <p class="-mt-3 mb-6 text-xs text-muted-foreground">
+                <T>
+                  Agents using that connection can then read and act in this
+                  account, within the connection's permissions. Pick an account
+                  other than the one the connection already uses.
+                </T>
+              </p>
+            </Show>
           </Show>
           <Switch>
             {/* Success State */}
@@ -319,11 +368,12 @@ export default function DeviceAuth() {
                 </div>
                 <div>
                   <h3 class="text-lg font-semibold">
-                    <T>Connected</T>
+                    <Show when={accountLink()} fallback={<T>Connected</T>}>
+                      <T>Account linked</T>
+                    </Show>
                   </h3>
                   <p class="text-sm text-muted-foreground mt-1">
-                    <Show
-                      when={wantsEndpoint()}
+                    <Switch
                       fallback={
                         <T>
                           The Ditto CLI is signed in. Head back to your
@@ -331,11 +381,19 @@ export default function DeviceAuth() {
                         </T>
                       }
                     >
-                      <T>
-                        <Var>{harnessLabel()}</Var> is launching in your
-                        terminal. You can close this page.
-                      </T>
-                    </Show>
+                      <Match when={accountLink()}>
+                        <T>
+                          The connection picks this account up on its next Ditto
+                          tool call. You can close this page.
+                        </T>
+                      </Match>
+                      <Match when={wantsEndpoint()}>
+                        <T>
+                          <Var>{harnessLabel()}</Var> is launching in your
+                          terminal. You can close this page.
+                        </T>
+                      </Match>
+                    </Switch>
                   </p>
                 </div>
                 <Button onClick={handleGoHome} class="w-full">
@@ -397,10 +455,21 @@ export default function DeviceAuth() {
                     <Switch fallback={<T>This code expires in 10 minutes</T>}>
                       <Match when={codeUnusable()}>
                         <span class="text-destructive">
-                          <T>
-                            This code was already used or has expired. Run the
-                            command again for a fresh one.
-                          </T>
+                          <Show
+                            when={accountLink()}
+                            fallback={
+                              <T>
+                                This code was already used or has expired. Run
+                                the command again for a fresh one.
+                              </T>
+                            }
+                          >
+                            <T>
+                              This code was already used or has expired. Ask
+                              your agent to call link_account again for a fresh
+                              one.
+                            </T>
+                          </Show>
                         </span>
                       </Match>
                       <Match
@@ -588,9 +657,14 @@ export default function DeviceAuth() {
                   <Show
                     when={verifyState() === "verifying"}
                     fallback={
-                      <Show when={wantsEndpoint()} fallback={<T>Authorize</T>}>
-                        <T>Connect</T>
-                      </Show>
+                      <Switch fallback={<T>Authorize</T>}>
+                        <Match when={accountLink()}>
+                          <T>Link account</T>
+                        </Match>
+                        <Match when={wantsEndpoint()}>
+                          <T>Connect</T>
+                        </Match>
+                      </Switch>
                     }
                   >
                     <Loader2 class="h-4 w-4 mr-2 animate-spin" />

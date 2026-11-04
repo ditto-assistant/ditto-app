@@ -16,7 +16,7 @@ import {
 import { nextConnectorChallengeSelection } from "@/lib/connectorChallengeSelection"
 import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
-import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, useT } from "@/i18n"
 import { takeOnboardingReturn } from "@/lib/onboardingReturn"
 
@@ -320,7 +320,7 @@ export default function ConnectorOAuthCallback() {
                 data-testid="oauth-connection-bonus"
               >
                 {t(msg("You earned {{amount}} free credits."), {
-                  amount: formatTokens(bonus()),
+                  amount: formatDollarBalance(bonus()),
                 })}
               </p>
             </Show>

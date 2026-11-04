@@ -529,19 +529,6 @@
     "contextDepth": 1
   },
   {
-    "id": "element-custom-scroll-to-bottom-custom-scroll-to-bottom",
-    "label": "Custom Scroll To Bottom",
-    "group": "Shared",
-    "source": "src/components/CustomScrollToBottom.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "line": 102,
-    "endLine": 636,
-    "route": "/chat",
-    "screenId": "chat",
-    "contextDepth": 1
-  },
-  {
     "id": "element-ditto-handle-form-ditto-handle-form",
     "label": "Ditto Handle Form",
     "group": "Shared",
@@ -4536,7 +4523,7 @@
     "line": 129,
     "endLine": 148,
     "screenId": "connections-ditto-code",
-    "route": "/connections/ditto-code"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-ditto-code-tab-content-model-row",
@@ -4548,7 +4535,7 @@
     "line": 162,
     "endLine": 206,
     "screenId": "connections-ditto-code",
-    "route": "/connections/ditto-code"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-ditto-code-tab-content-ditto-code-tab-content",
@@ -4562,7 +4549,7 @@
     "line": 208,
     "endLine": 650,
     "screenId": "connections-ditto-code",
-    "route": "/connections/ditto-code"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-feedback-tab-content-feedback-tab-content",
@@ -5572,7 +5559,7 @@
     "line": 39,
     "endLine": 300,
     "screenId": "connections-secrets",
-    "route": "/connections/secrets"
+    "route": "/settings/secrets"
   },
   {
     "id": "element-modals-settings-settings-settings-surface-content",
@@ -5681,7 +5668,7 @@
     "line": 103,
     "endLine": 135,
     "screenId": "connections-storage",
-    "route": "/connections/storage"
+    "route": "/settings/storage"
   },
   {
     "id": "element-modals-settings-storage-tab-content-bucket-connection-row",
@@ -5701,7 +5688,7 @@
     "line": 137,
     "endLine": 305,
     "screenId": "connections-storage",
-    "route": "/connections/storage"
+    "route": "/settings/storage"
   },
   {
     "id": "element-modals-settings-storage-tab-content-storage-tab-content",
@@ -5723,7 +5710,7 @@
     "line": 307,
     "endLine": 1354,
     "screenId": "connections-storage",
-    "route": "/connections/storage"
+    "route": "/settings/storage"
   },
   {
     "id": "element-modals-settings-teleport-tab-content-mirror-badge",
@@ -5735,7 +5722,7 @@
     "line": 82,
     "endLine": 117,
     "screenId": "connections-teleport",
-    "route": "/connections/teleport"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-teleport-tab-content-capsule-card",
@@ -5748,7 +5735,7 @@
     "line": 119,
     "endLine": 250,
     "screenId": "connections-teleport",
-    "route": "/connections/teleport"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-teleport-tab-content-teleport-tab-content",
@@ -5772,7 +5759,7 @@
     "line": 252,
     "endLine": 667,
     "screenId": "connections-teleport",
-    "route": "/connections/teleport"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-usage-tab-content-usage-tab-content",
@@ -5823,7 +5810,7 @@
     "selector": ".settings-composed-body",
     "line": 28,
     "endLine": 101,
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "screenId": "connections-secrets",
     "contextDepth": 1
   },
@@ -5846,7 +5833,7 @@
     "selector": ".settings-composed-body",
     "line": 36,
     "endLine": 280,
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "screenId": "connections-secrets",
     "contextDepth": 1
   },
@@ -5861,7 +5848,7 @@
     "selector": ".settings-composed-body",
     "line": 22,
     "endLine": 126,
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "screenId": "connections-secrets",
     "contextDepth": 1
   },
@@ -5876,7 +5863,7 @@
     "line": 41,
     "endLine": 115,
     "screenId": "secrets-unlock",
-    "route": "/connections/secrets"
+    "route": "/settings/secrets"
   },
   {
     "id": "element-modals-settings-secrets-rotate-passphrase-dialog-rotate-passphrase-dialog",
@@ -5899,7 +5886,7 @@
     "line": 37,
     "endLine": 230,
     "screenId": "secrets-rotate",
-    "route": "/connections/secrets"
+    "route": "/settings/secrets"
   },
   {
     "id": "element-modals-settings-secrets-secret-form-dialog-secret-form-dialog",
@@ -5922,7 +5909,7 @@
     "line": 87,
     "endLine": 456,
     "screenId": "secret-form",
-    "route": "/connections/secrets"
+    "route": "/settings/secrets"
   },
   {
     "id": "element-modals-settings-secrets-secrets-list-secrets-list",
@@ -5934,7 +5921,7 @@
     "selector": ".settings-composed-body",
     "line": 31,
     "endLine": 176,
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "screenId": "connections-secrets",
     "contextDepth": 1
   },
@@ -5956,7 +5943,7 @@
     ],
     "line": 25,
     "endLine": 187,
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "screenId": "connections-secrets",
     "contextDepth": 1
   },
@@ -6196,7 +6183,7 @@
     "states": ["Default", "Selected"],
     "line": 22,
     "endLine": 70,
-    "route": "/connections/ditto-code",
+    "route": "/ai/ditto-code",
     "screenId": "connections-ditto-code",
     "contextDepth": 1
   },

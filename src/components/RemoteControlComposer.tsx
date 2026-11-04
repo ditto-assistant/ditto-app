@@ -1099,23 +1099,27 @@ export default function RemoteControlComposer(
           data-testid={
             props.remote.query.isPending
               ? "remote-control-connecting"
-              : props.remote.query.isError || !props.remote.control()
-                ? "remote-control-unavailable"
-                : "remote-control-permission-denied"
+              : props.remote.gone()
+                ? "remote-control-ended"
+                : props.remote.query.isError || !props.remote.control()
+                  ? "remote-control-unavailable"
+                  : "remote-control-permission-denied"
           }
         >
           <span>
             {props.remote.query.isPending
               ? t(msg("Connecting to the remote session…"))
-              : props.remote.query.isError || !props.remote.control()
-                ? t(msg("Remote control is unavailable for this session."))
-                : control().permissionReason === "not_shared"
-                  ? t(
-                      msg(
-                        "The session owner has not shared remote control with you."
+              : props.remote.gone()
+                ? t(msg("This session has ended or is no longer available."))
+                : props.remote.query.isError || !props.remote.control()
+                  ? t(msg("Remote control is unavailable for this session."))
+                  : control().permissionReason === "not_shared"
+                    ? t(
+                        msg(
+                          "The session owner has not shared remote control with you."
+                        )
                       )
-                    )
-                  : t(msg("Your access to this session has changed."))}
+                    : t(msg("Your access to this session has changed."))}
           </span>
           <Show when={!props.remote.query.isPending}>
             <button

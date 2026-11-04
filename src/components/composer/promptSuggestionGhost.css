@@ -57,6 +57,24 @@
   ) !important;
 }
 
+/* The ghost reserves scroll room with padding-bottom and reads it back to find
+   the base padding, so that one property must not animate. min-height follows
+   the ghost's measured height as a suggestion appears and as the next keystroke
+   clears it; animating it relaid out the composer and the chat feed above it on
+   every frame for 150ms while the person typed (FB-80). A repeated property
+   takes the last duration, leaving every other transition as it was. */
+textarea[data-has-prompt-suggestion] {
+  transition-property: all, padding-bottom, min-height;
+  transition-duration:
+    var(--tw-duration, var(--default-transition-duration, 150ms)), 0s, 0s;
+}
+
+/* The ghost stays mounted while idle (see PromptSuggestionGhost.tsx). It is
+   hidden with an attribute no shell :has() rule mentions; `hidden` itself is. */
+[data-prompt-suggestion-idle] {
+  display: none !important;
+}
+
 .prompt-suggestion-actions {
   display: flex;
   align-items: center;
@@ -77,7 +95,7 @@
   cursor: pointer;
 }
 
-.prompt-suggestion-accept:enabled:hover,
+.prompt-suggestion-accept:not([aria-disabled="true"]):hover,
 .prompt-suggestion-dismiss:hover {
   color: var(--foreground);
   background: var(--muted);
@@ -89,7 +107,7 @@
   outline-offset: 2px;
 }
 
-.prompt-suggestion-accept:disabled {
+.prompt-suggestion-accept[aria-disabled="true"] {
   cursor: default;
 }
 .prompt-suggestion-accept kbd {

@@ -12,6 +12,7 @@ import {
 
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { toast } from "@/lib/toast"
 import AppCatalog from "./AppCatalog"
 import type { ComposioApp } from "@/api/composio"
 import type { NativeApp } from "@/api/nativeApps"
@@ -374,6 +375,26 @@ describe("AppCatalog", () => {
   })
 
   afterEach(cleanup)
+
+  it("shows setup guidance only until the app is connected", () => {
+    const base = apps.find((app) => app.slug === "notion")!
+    const [catalog, setCatalog] = createSignal<ComposioApp[]>([
+      { ...base, setupInstructions: "Create a private token." },
+    ])
+    mocks.catalogState = catalog
+    render(() => <AppCatalog connectionDirectory />)
+    expect(screen.getByText(/Create a private token/)).toBeVisible()
+    setCatalog([
+      {
+        ...base,
+        connectionStatus: "connected",
+        setupInstructions: "Create a private token.",
+      },
+    ])
+    flush()
+    expect(screen.queryByText(/Create a private token/)).toBeNull()
+    expect(screen.getByText(/Search and update pages/)).toBeVisible()
+  })
 
   it("hides and stops suggestions when the feature grant is absent or revoked", () => {
     const [granted, setGranted] = createSignal(false)
@@ -1355,6 +1376,44 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("closes the window and says so when handing it the sign-in page throws", async () => {
+    // Navigating a window the user closed while the request was in flight can
+    // throw. The success handler must not leave it open, silent and unhandled.
+    const close = vi.fn()
+    const popup = {
+      opener: window,
+      closed: false,
+      close,
+      location: {
+        set href(_url: string) {
+          throw new Error("window is gone")
+        },
+        get href() {
+          return "about:blank"
+        },
+      },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    const toastError = vi.spyOn(toast, "error")
+    mocks.connect.mockResolvedValue({
+      redirectUrl: "https://connect.composio.dev/session",
+      connectedAccountId: "ca_thrown",
+    })
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /^Connect$/ }))
+    flush()
+
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(toastError).toHaveBeenCalledWith(
+      expect.stringMatching(/^Couldn't start the .+ connection\.$/)
+    )
+    toastError.mockRestore()
+    open.mockRestore()
+  })
+
   it("preserves a connection when its popup closes without a completion event", async () => {
     vi.useFakeTimers()
     const popup = {
@@ -2197,6 +2256,77 @@ describe("AppCatalog", () => {
     expect(document.activeElement).toBe(search)
   })
 
+  // DITTO-1892: a Composio MCP variant of a native app is a duplicate row
+  // unless the user connected it.
+  it("folds Composio variants of native apps unless connected", async () => {
+    const variant = (slug: string, name: string, connected: boolean) => ({
+      ...apps[2],
+      slug,
+      name,
+      connections: connected
+        ? [{ ...apps[3].connections[0], id: `ca_${slug}` }]
+        : [],
+      connectionStatus: connected
+        ? ("connected" as const)
+        : ("available" as const),
+    })
+    mocks.catalogApps = [
+      variant("github_mcp", "GitHub MCP", false),
+      variant("zulip_mcp", "Zulip MCP", true),
+      apps[2],
+    ]
+    mocks.catalogTotal = 3
+    const { container } = render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "github",
+            name: "GitHub",
+            description: "Repositories",
+            categories: ["Developer tools"],
+            connected: false,
+            onManage: vi.fn(),
+          },
+          {
+            slug: "zulip",
+            name: "Zulip",
+            description: "Chat",
+            categories: ["Communication"],
+            connected: false,
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    await waitFor(() =>
+      expect(
+        [...container.querySelectorAll(".settings-row-title")].map(
+          (node) => node.textContent
+        )
+      ).toEqual(["Zulip MCP", "Notion", "GitHub", "Zulip"])
+    )
+    // The count leaves out the folded GitHub MCP row.
+    expect(container.textContent).toContain("4 apps")
+  })
+
+  // DITTO-1888: a prefix match must not read as "Ditto has Loom".
+  it("says when no app has the searched name", async () => {
+    mocks.catalogApps = [{ ...apps[2], slug: "loomio", name: "Loomio" }]
+    render(() => <AppCatalog connectionDirectory nativeApps={[]} />)
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "Loom" } }
+    )
+    flush()
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({ query: "Loom" })
+    )
+    expect(
+      await screen.findByText(/No app is named “Loom”/)
+    ).toBeInTheDocument()
+  })
+
   it("shows native search matches past the catalog cursor without loading another page", async () => {
     mocks.catalogApps = [apps[2]]
     mocks.catalogHasNextPage = true
@@ -2220,12 +2350,13 @@ describe("AppCatalog", () => {
     fireEvent.input(
       screen.getByRole("searchbox", { name: "Search connections" }),
       {
-        target: { value: "search" },
+        // Names match, descriptions do not (DITTO-1888).
+        target: { value: "zul" },
       }
     )
     flush()
     await waitFor(() =>
-      expect(mocks.options?.()).toMatchObject({ query: "search" })
+      expect(mocks.options?.()).toMatchObject({ query: "zul" })
     )
     expect(
       screen.getByRole("button", { name: "Open Zulip" })
@@ -2234,7 +2365,7 @@ describe("AppCatalog", () => {
       [...container.querySelectorAll(".settings-row-title")].map(
         (node) => node.textContent
       )
-    ).toEqual(["Notion", "Zulip"])
+    ).toEqual(["Zulip"])
     expect(mocks.fetchNextPage).not.toHaveBeenCalled()
   })
 

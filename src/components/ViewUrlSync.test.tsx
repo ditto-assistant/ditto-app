@@ -1,7 +1,11 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  setMainSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import {
   clearPendingAgentThread,
   pendingAgentThread,
@@ -301,6 +305,36 @@ describe("ViewUrlSync", () => {
     expect(threadId()).toBe(id)
     flush()
     expect(pendingAgentThread()).toBeNull()
+  })
+
+  // Customize and Settings pages moved between groups (DITTO-2121). Every old
+  // link opens the page where it lives now and replaces the URL with its home,
+  // so bookmarks keep working and Back does not bounce through the old path.
+  it.each([
+    ["/ai", "ai", "instructions", "/ai/instructions"],
+    ["/ai/apps", "connections", "apps", "/connections/apps"],
+    ["/connections/models", "ai", "models", "/ai/models"],
+    ["/connections/instructions", "ai", "instructions", "/ai/instructions"],
+    // DITTO-2126
+    ["/connections/secrets", "settings", "secrets", "/settings/secrets"],
+    ["/connections/storage", "settings", "storage", "/settings/storage"],
+    ["/connections/hippius", "settings", "storage", "/settings/storage"],
+    // DITTO-2127
+    ["/settings/api-keys", "ai", "models", "/ai/models"],
+    // DITTO-2124
+    ["/connections/ditto-code", "ai", "ditto-code", "/ai/ditto-code"],
+    ["/connections/teleport", "ai", "ditto-code", "/ai/ditto-code"],
+  ])("redirects %s to the page's home", (path, surface, tab, canonical) => {
+    setPathname(path!)
+    flush()
+    setSearch("")
+    flush()
+    render(() => <ViewUrlSync />)
+    flush()
+    expect(mainSurface()).toBe(surface)
+    expect(settingsSurfaceTab()).toBe(tab)
+    expect(navigate).toHaveBeenCalledWith(canonical, { replace: true })
+    expect(pathname()).toBe(canonical)
   })
 
   it("preserves the chosen agent when reflecting a new-chat URL", async () => {

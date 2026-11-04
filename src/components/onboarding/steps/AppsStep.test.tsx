@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposioApp } from "@/api/composio"
+import type { OnboardingCredits } from "@/api/onboardingProfile"
 import AppsStep from "./AppsStep"
 
 const [pendingSlugs, setPendingSlugs] = createSignal<ReadonlySet<string>>(
@@ -69,13 +70,13 @@ const notion = {
   connectionStatus: "available",
 } as Partial<ComposioApp>
 
-const renderStep = () =>
+const renderStep = (credits: OnboardingCredits | null = null) =>
   render(() => (
     <QueryClientProvider client={new QueryClient()}>
       <AppsStep
         eyebrow="Step 4"
         role="design"
-        credits={null}
+        credits={credits}
         onContinue={vi.fn()}
         onSkip={vi.fn()}
       />
@@ -178,5 +179,39 @@ describe("AppsStep single-app connections", () => {
     flush()
 
     expect(notionTile().dataset.state).not.toBe("failed")
+  })
+})
+
+// DITTO-1764: onboarding printed the credit balance as "1B of 5B" while
+// Settings > Plans & usage printed the same balance as "$1.00".
+describe("AppsStep free credits", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setPendingSlugs(new Set<string>())
+    mocks.apps = [{ ...notion }]
+  })
+  afterEach(() => cleanup())
+
+  it("shows credits in the dollars Plans & usage uses", () => {
+    renderStep({
+      signupGrant: 1_000_000_000,
+      cap: 5_000_000_000,
+      earned: 0,
+      eligible: true,
+      rewards: [],
+      catalog: [],
+    })
+
+    expect(
+      screen.getByText("Earn up to $4.00 more free credits")
+    ).toBeTruthy()
+    expect(screen.getByText("$1.00 of $5.00 credits")).toBeTruthy()
+    expect(
+      screen.getByText(
+        "Each app you connect now adds $1.00 in credits; GitHub and Google Workspace add $2.00 each."
+      )
+    ).toBeTruthy()
+    expect(notionTile().textContent).toContain("+$1.00")
+    expect(document.body.textContent).not.toMatch(/\d(\.\d)?B\b/)
   })
 })

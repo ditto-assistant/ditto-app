@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs"
 import { render } from "@solidjs/testing-library"
 import { describe, expect, it } from "vitest"
 import PaperAvatar, {
+  centeredMarkSize,
   PAPER_TINTS,
   paperLookFor,
   storedPaperLook,
@@ -64,5 +66,79 @@ describe("PaperAvatar", () => {
     const idle = render(() => <PaperAvatar id="ops" size={36} />).container
     expect(idle.querySelector(".paper-avatar--working")).toBeNull()
     expect(idle.querySelector("svg.paper-avatar")).not.toBeNull()
+  })
+})
+
+// DITTO-1901: avatars stay crisp on high-density screens.
+// vitest runs from the repository root; jsdom's import.meta.url is not a file URL.
+const css = readFileSync("src/components/shell/BotSidebar.css", "utf8").replace(
+  /\/\*[\s\S]*?\*\//g,
+  ""
+)
+describe("PaperAvatar sharpness", () => {
+  it("centres a mark on whole pixels at every avatar size", () => {
+    for (let box = 16; box <= 96; box++)
+      for (const ratio of [0.6, 0.62, 0.78]) {
+        const mark = centeredMarkSize(box, ratio)
+        expect((box - mark) % 2, `${box}px at ${ratio}`).toBe(0)
+        expect(Math.abs(mark - box * ratio)).toBeLessThanOrEqual(1)
+      }
+  })
+
+  it("draws the working face on whole pixels and rocks it inside the SVG", () => {
+    for (const size of [24, 28, 32, 36, 40, 56]) {
+      const { container, unmount } = render(() => (
+        <PaperAvatar id="ops" size={size} working />
+      ))
+      const body = container.querySelector<HTMLElement>(".paper-avatar__body")!
+      for (const value of [body.style.left, body.style.width])
+        expect(Number.isInteger(parseFloat(value)), `${size}: ${value}`).toBe(
+          true
+        )
+      const svg = body.querySelector("svg")!
+      expect(svg.getAttribute("width")).toBe(
+        String(parseFloat(body.style.width))
+      )
+      // The moving part is an SVG group, repainted as vectors; no HTML box
+      // inside the avatar is the motion target.
+      const sway = svg.querySelector(":scope > g[data-sway]")
+      expect(sway).not.toBeNull()
+      expect(container.querySelectorAll("[data-sway]")).toHaveLength(1)
+      unmount()
+    }
+  })
+
+  it("rocks with 2D transforms only, on SVG groups only", () => {
+    // A 3D transform or a transformed HTML box is composited as a bitmap and
+    // resampled each frame: that is the blur this guards against.
+    const keyframes = css.slice(css.indexOf("@keyframes paper-work-body"))
+    const body = keyframes.slice(0, keyframes.indexOf("@keyframes", 1))
+    expect(body).toMatch(/transform:/)
+    expect(body).not.toMatch(
+      /rotate[XYZ]|rotate3d|matrix3d|perspective|translate[Z3]|scale[Z3]/i
+    )
+    const users = [
+      ...css.matchAll(/([^{}]+)\{[^}]*animation:\s*paper-work-body/g),
+    ]
+    expect(users.length).toBeGreaterThan(0)
+    for (const [, selector] of users)
+      for (const part of selector.split(","))
+        expect(part.trim(), "animated selector").toMatch(/\[data-sway\]$/)
+    expect(css).not.toMatch(/perspective\s*:/)
+  })
+
+  it("stops every sway for reduced motion", () => {
+    // The reduced-motion override must name each animated selector itself; a
+    // broader `*` rule loses to the more specific rule that starts it.
+    const stop = [...css.matchAll(/([^{}]+)\{\s*animation:\s*none/g)].find(
+      ([, selector]) => selector.includes(".paper-avatar--working *")
+    )
+    expect(stop).toBeDefined()
+    const stopped = stop![1].split(",").map((part) => part.trim())
+    const animated = [
+      ...css.matchAll(/([^{}]+)\{[^}]*animation:\s*paper-work-body/g),
+    ].flatMap(([, selector]) => selector.split(",").map((part) => part.trim()))
+    expect(animated.length).toBeGreaterThan(0)
+    for (const selector of animated) expect(stopped).toContain(selector)
   })
 })

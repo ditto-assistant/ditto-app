@@ -89,7 +89,8 @@ export default function AppInviteAccept() {
                 <p class="text-sm">
                   <T>
                     Connected. The app now has its own isolated memory for you.
-                    It will ask separately before it can read your main memory.
+                    It will ask separately before it can read your personal
+                    Space.
                   </T>
                 </p>
                 <Button onClick={() => navigate("/")}>
@@ -116,7 +117,8 @@ export default function AppInviteAccept() {
                     <T>
                       You've been invited to try an app on Ditto. Accepting
                       creates an isolated memory the app can use for you — your
-                      main memory stays private until you separately approve it.
+                      personal Space stays private until you separately approve
+                      it.
                     </T>
                   </p>
                 }
@@ -138,7 +140,7 @@ export default function AppInviteAccept() {
                   <p class="pt-1 text-xs text-muted-foreground">
                     <T>
                       Accepting creates an isolated memory for this app. It must
-                      ask separately before it can touch your main memory.
+                      ask separately before it can touch your personal Space.
                     </T>
                   </p>
                 </div>

@@ -18,12 +18,23 @@ import {
 import { Button } from "@/components/ui/button"
 import { firebaseConfig } from "@/firebaseConfig"
 import { msg, useT } from "@/i18n"
+import {
+  isMicrosoftSignInEnabled,
+  MICROSOFT_PROVIDER_ID,
+  type MicrosoftHandoffPayload,
+  microsoftProvider,
+} from "@/lib/microsoftSignIn"
 
 const POPUP_APP_NAME = "ditto-desktop-sign-in-handoff"
 
 type Phase = "confirm" | "working" | "sent" | "error" | "account-exists"
 
-export type DesktopSignInProvider = "google" | "apple" | "github" | "twitter"
+export type DesktopSignInProvider =
+  | "google"
+  | "apple"
+  | "github"
+  | "twitter"
+  | "microsoft"
 
 export type DesktopHandoffRequest = {
   provider: DesktopSignInProvider
@@ -32,10 +43,23 @@ export type DesktopHandoffRequest = {
   pairingCode: string
 }
 
+/** The fields posted to the desktop app's loopback listener. */
+type Handoff = {
+  /** `OAuthCredential.toJSON()`, or a MicrosoftHandoffPayload, as JSON. */
+  credential: string
+  // Desktop 3.5.3 reads these two fields for Google.
+  idToken?: string
+  accessToken?: string
+}
+
 type ProviderSetup = {
   label: string
   create(): AuthProvider
-  credentialFromResult(result: UserCredential): OAuthCredential | null
+  handoff(result: UserCredential): Promise<Handoff | null>
+}
+
+function oauthHandoff(credential: OAuthCredential | null): Handoff | null {
+  return credential ? { credential: JSON.stringify(credential.toJSON()) } : null
 }
 
 const PROVIDERS: Record<DesktopSignInProvider, ProviderSetup> = {
@@ -48,8 +72,15 @@ const PROVIDERS: Record<DesktopSignInProvider, ProviderSetup> = {
       provider.setCustomParameters({ prompt: "select_account" })
       return provider
     },
-    credentialFromResult: (result) =>
-      GoogleAuthProvider.credentialFromResult(result),
+    handoff: async (result) => {
+      const credential = GoogleAuthProvider.credentialFromResult(result)
+      if (!credential) return null
+      return {
+        credential: JSON.stringify(credential.toJSON()),
+        idToken: credential.idToken,
+        accessToken: credential.accessToken,
+      }
+    },
   },
   apple: {
     label: "Apple",
@@ -59,8 +90,8 @@ const PROVIDERS: Record<DesktopSignInProvider, ProviderSetup> = {
       provider.addScope("name")
       return provider
     },
-    credentialFromResult: (result) =>
-      OAuthProvider.credentialFromResult(result),
+    handoff: async (result) =>
+      oauthHandoff(OAuthProvider.credentialFromResult(result)),
   },
   github: {
     label: "GitHub",
@@ -69,18 +100,34 @@ const PROVIDERS: Record<DesktopSignInProvider, ProviderSetup> = {
       provider.setCustomParameters({ prompt: "select_account" })
       return provider
     },
-    credentialFromResult: (result) =>
-      GithubAuthProvider.credentialFromResult(result),
+    handoff: async (result) =>
+      oauthHandoff(GithubAuthProvider.credentialFromResult(result)),
   },
   twitter: {
     label: "X.com",
     create: () => new TwitterAuthProvider(),
-    credentialFromResult: (result) =>
-      TwitterAuthProvider.credentialFromResult(result),
+    handoff: async (result) =>
+      oauthHandoff(TwitterAuthProvider.credentialFromResult(result)),
+  },
+  // Firebase refuses Microsoft OAuth credentials in signInWithCredential, so
+  // the app gets this sign-in's Firebase ID token and exchanges it with the
+  // backend for a custom token. It is fresh: the backend only exchanges a
+  // sign-in from the last five minutes.
+  microsoft: {
+    label: "Microsoft",
+    create: microsoftProvider,
+    handoff: async (result) => {
+      const payload: MicrosoftHandoffPayload = {
+        providerId: MICROSOFT_PROVIDER_ID,
+        firebaseIdToken: await result.user.getIdToken(),
+      }
+      return { credential: JSON.stringify(payload) }
+    },
   },
 }
 
 function isProvider(value: string): value is DesktopSignInProvider {
+  if (value === "microsoft" && !isMicrosoftSignInEnabled()) return false
   return Object.hasOwn(PROVIDERS, value)
 }
 
@@ -105,21 +152,14 @@ export function parseDesktopHandoffRequest(
  * Hands the credential to the desktop app's one-time loopback listener. A
  * top-level form POST keeps the tokens out of the URL and browser history.
  */
-function sendToDesktop(
-  request: DesktopHandoffRequest,
-  credential: OAuthCredential
-): void {
+function sendToDesktop(request: DesktopHandoffRequest, handoff: Handoff): void {
   const form = document.createElement("form")
   form.method = "POST"
   form.action = `http://127.0.0.1:${request.port}/callback`
   form.hidden = true
   const fields: Record<string, string | undefined> = {
     state: request.state,
-    credential: JSON.stringify(credential.toJSON()),
-    // Desktop 3.5.3 reads these two fields for Google.
-    idToken: request.provider === "google" ? credential.idToken : undefined,
-    accessToken:
-      request.provider === "google" ? credential.accessToken : undefined,
+    ...handoff,
   }
   for (const [name, value] of Object.entries(fields)) {
     if (!value) continue
@@ -140,7 +180,7 @@ function sendToDesktop(
  */
 async function popupCredential(
   provider: DesktopSignInProvider
-): Promise<OAuthCredential> {
+): Promise<Handoff> {
   // Everything before signInWithPopup stays synchronous: Safari only lets a
   // click open a popup if nothing was awaited first.
   const existing = getApps().find((app) => app.name === POPUP_APP_NAME)
@@ -153,11 +193,11 @@ async function popupCredential(
   const setup = PROVIDERS[provider]
   try {
     const result = await signInWithPopup(auth, setup.create())
-    const credential = setup.credentialFromResult(result)
-    if (!credential) {
+    const handoff = await setup.handoff(result)
+    if (!handoff) {
       throw new Error("Sign-in returned without an OAuth credential.")
     }
-    return credential
+    return handoff
   } finally {
     await auth.signOut().catch(() => undefined)
   }
@@ -188,9 +228,9 @@ export default function DesktopSignInHandoff() {
     if (!request) return
     setPhase("working")
     try {
-      const credential = await popupCredential(request.provider)
+      const handoff = await popupCredential(request.provider)
       setPhase("sent")
-      sendToDesktop(request, credential)
+      sendToDesktop(request, handoff)
     } catch (error) {
       const code = errorCode(error)
       console.info("[desktop-sign-in] sign-in did not finish", code ?? error)

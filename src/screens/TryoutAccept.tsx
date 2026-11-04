@@ -84,7 +84,8 @@ export default function TryoutAccept() {
                 <p class="text-sm">
                   <T>
                     Connected. The app now has its own isolated memory for you.
-                    It will ask separately before it can read your main memory.
+                    It will ask separately before it can read your personal
+                    Space.
                   </T>
                 </p>
                 <Button onClick={() => navigate("/")}>
@@ -107,8 +108,8 @@ export default function TryoutAccept() {
               <p class="text-sm text-muted-foreground">
                 <T>
                   You've been invited to try an app on Ditto. Accepting creates
-                  an isolated memory the app can use for you. Your main memory
-                  stays private until you separately approve it.
+                  an isolated memory the app can use for you. Your personal
+                  Space stays private until you separately approve it.
                 </T>
               </p>
               <Button

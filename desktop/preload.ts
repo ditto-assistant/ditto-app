@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron"
 import type { IpcRendererEvent } from "electron"
+import { BROWSER_SIGN_IN_PROVIDERS } from "./browserSignInProviders"
 import { capabilitiesBridge } from "./capabilitiesPreload"
 import { identityBridge } from "./identity/preload"
 import { computerLivePreload } from "./preloadComputerLive"
@@ -59,6 +60,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   computerLive: computerLivePreload,
   auth: {
+    browserSignInProviders: Object.keys(BROWSER_SIGN_IN_PROVIDERS),
     browserSignIn: (options: { provider: string; pairingCode: string }) =>
       ipcRenderer.invoke("desktop:browser-sign-in", {
         provider: String(options.provider),

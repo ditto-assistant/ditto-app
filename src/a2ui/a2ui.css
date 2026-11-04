@@ -24,10 +24,16 @@
    product decision, not something this suite should do implicitly.
 
    `@reference` gives this standalone stylesheet the Tailwind theme that
-   luma's `@apply` rules compile against, without emitting duplicate CSS. */
+   luma's `@apply` rules compile against, without emitting duplicate CSS.
+
+   This stylesheet ships with the chat bundle, not only with A2UI surfaces,
+   so luma is a vendored copy without its A2UI-only component sections: their
+   non-subject :has() rules made every feed insertion restyle the whole app
+   (ditto-app#3755). Those sections attach while a surface is mounted; see
+   a2uiComponentStyles.ts and the vendored header. */
 @reference "tailwindcss";
 @reference "basecoat-css/base";
-@import "basecoat-css/styles/luma";
+@import "./vendor/basecoat-luma.css";
 
 /* The V2 shell owns the palette. A2UI surfaces are V2 portal surfaces, so
    everything below DERIVES from `--app-*` rather than restating hex values —

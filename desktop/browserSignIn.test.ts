@@ -86,6 +86,22 @@ describe("desktop sign-in in the default browser", () => {
     }
   )
 
+  it("returns Microsoft's Firebase ID token handoff unchanged", async () => {
+    const { handle, opened } = begin({ provider: "microsoft" })
+    const url = await opened
+    expect(url.searchParams.get("provider")).toBe("microsoft")
+    const sent = JSON.stringify({
+      providerId: "microsoft.com",
+      firebaseIdToken: "firebase-id-token",
+    })
+    const response = await post(url, { state: STATE, credential: sent }, "null")
+    expect(response.status).toBe(200)
+    await expect(handle.result).resolves.toEqual({
+      ok: true,
+      credential: sent,
+    })
+  })
+
   it("refuses a credential for a different provider than the one requested", async () => {
     const { handle, opened } = begin({ provider: "apple" })
     const url = await opened

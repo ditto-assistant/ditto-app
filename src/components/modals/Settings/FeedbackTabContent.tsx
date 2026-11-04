@@ -7,8 +7,6 @@ import {
   isFeedbackOpen,
   ticketLabel,
 } from "@/api/feedbackReports"
-import { useComposeContext } from "@/contexts/ComposeContext"
-import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
 import {
   FeedbackEngineeringBadge,
   FeedbackReportDialog,
@@ -26,11 +24,7 @@ import {
   useFeedbackReports,
   useFeedbackSummary,
 } from "@/hooks/useFeedbackReports"
-import { requestNewChat } from "@/hooks/useHomeScreen"
-import { useThreads } from "@/hooks/useThreads"
-import { useAuth } from "@/hooks/useAuth"
-import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
-import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -74,9 +68,6 @@ function hasUnreadTeamReply(r: FeedbackReport): boolean {
  */
 const FeedbackTabContent: Component = () => {
   const t = useT()
-  const compose = useComposeContext()
-  const threads = useThreads()
-  const { user } = useAuth()
   const [filter, setFilter] = createSignal<Filter>("all")
   const [selectedId, setSelectedId] = createSignal<string | undefined>()
   const reports = useFeedbackReports()
@@ -95,30 +86,7 @@ const FeedbackTabContent: Component = () => {
   const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
   const selectedReport = () =>
     selected.isSuccess ? queryData(selected) : undefined
-  const startReportInChat = () => {
-    if (!user()?.uid) return
-    runAfterSurfaceLeave(() => {
-      const uid = user()?.uid
-      if (!uid) return
-      const prompt = t(
-        msg(
-          "Help me draft a report about a problem or idea. Don't send it yet."
-        )
-      )
-      const switchingFromThread = !!threads.activeThreadId()
-      if (switchingFromThread) {
-        queueComposerPrefill(uid, MAIN_SESSION_ID, prompt, {
-          onBlocked: "discard",
-        })
-        threads.setActiveThreadId(null)
-        requestNewChat()
-      } else {
-        requestNewChat()
-        if (!compose.message().trim()) compose.setMessage(prompt)
-      }
-      requestAnimationFrame(() => compose.focusMainInput())
-    })
-  }
+  const startReportInChat = useStartFeedbackReport()
 
   return (
     <SettingsPage>

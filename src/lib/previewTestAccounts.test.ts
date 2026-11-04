@@ -6,6 +6,7 @@ import {
   backendPreviewScope,
   backroomPreviewScope,
   confirmedPreviewFixture,
+  connectionsNotConnectedMessage,
   decodeCommentState,
   defaultOrgSlug,
   deriveAccounts,
@@ -16,6 +17,7 @@ import {
   missingGrantedFeatures,
   missingRequiredFeatures,
   parseRoster,
+  provisionRequestBody,
   prScope,
   publicProvisionFailure,
   renderComment,
@@ -893,5 +895,84 @@ describe("preview consent fixtures", () => {
         "ready"
       )
     ).toBe(false)
+  })
+})
+
+describe("simulated connected apps (connections)", () => {
+  it("canonicalizes keys and aliases, and refuses unknown apps", () => {
+    const parsed = parseRoster({
+      accounts: [
+        { handle: "qa", connections: [" Gmail ", "calendar", "gmail", "mcp"] },
+        { handle: "plain" },
+      ],
+    }).accounts
+    expect(parsed[0].connections).toEqual(["gmail", "googlecalendar", "mcp"])
+    expect(parsed[1].connections).toBeUndefined()
+    for (const connections of [
+      "gmail",
+      ["slack"],
+      [42],
+      Array.from({ length: 11 }, () => "gmail"),
+    ]) {
+      expect(() =>
+        parseRoster({ accounts: [{ handle: "qa", connections }] })
+      ).toThrow(/connections/)
+    }
+  })
+
+  it("sends the apps to the backend and requires them echoed back", () => {
+    const roster = rosterFromPRBody(
+      '<!-- preview-accounts {"accounts":[{"handle":"qa","planTier":"hero","connections":["gmail","notion"]}]} -->'
+    )
+    const [account] = deriveAccounts(roster!, "pr2213", secret)
+    expect(provisionRequestBody(account, "pr2213")).toHaveProperty(
+      "connections",
+      ["gmail", "notion"]
+    )
+    expect(
+      missingGrantedFeatures(account.connections, ["gmail", "notion"])
+    ).toEqual([])
+    expect(missingGrantedFeatures(account.connections, undefined)).toEqual([
+      "gmail",
+      "notion",
+    ])
+    expect(
+      publicProvisionFailure(
+        new Error(connectionsNotConnectedMessage(["gmail", "<script>"]))
+      )
+    ).toBe(
+      "Simulated apps: backend did not connect `gmail` — rebase the backend branch onto main"
+    )
+  })
+
+  it("lists the connected apps in the sticky comment", () => {
+    const body = renderComment({
+      pr: 2213,
+      scope: "pr2213",
+      apiURL: "https://pr-2213-api.heyditto.ai",
+      previewURL: "https://ditto-app-dev--pr2213-x.web.app",
+      backendBranch: "omar/ditto-2213-sim-apps",
+      backendSHA: "abcdef1234567890",
+      password: "Pv-secret",
+      outcomes: [
+        {
+          handle: "qa",
+          email: "pr2213-qa@preview-test.heyditto.ai",
+          uid: "preview-pr2213-qa",
+          planTier: "hero",
+          status: "ready",
+          connections: ["gmail", "mcp"],
+        },
+        {
+          handle: "plain",
+          email: "pr2213-plain@preview-test.heyditto.ai",
+          uid: "preview-pr2213-plain",
+          planTier: "free",
+          status: "ready",
+        },
+      ],
+    })
+    expect(body).toContain(" Simulated apps |")
+    expect(body).toContain("`gmail`, `mcp`")
   })
 })

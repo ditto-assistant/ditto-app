@@ -79,6 +79,7 @@ import {
   type BackroomLinkEvidence,
   COMMENT_MARKER,
   confirmedPreviewFixture,
+  connectionsNotConnectedMessage,
   decodeCommentState,
   deriveAccounts,
   type DerivedAccount,
@@ -573,6 +574,7 @@ interface ProvisionResponse {
   orgRole?: string
   orgSlug?: string
   features?: string[]
+  connections?: string[]
 }
 
 async function provision(
@@ -1125,6 +1127,17 @@ async function seed() {
         )
         if (missing.length) throw new Error(featuresNotGrantedMessage(missing))
         outcome.features = account.features
+      }
+      if (account.connections?.length) {
+        // A backend branch that predates simulated apps ignores the field; an
+        // account minted without them cannot exercise the flow under test.
+        const missing = missingGrantedFeatures(
+          account.connections,
+          result.connections
+        )
+        if (missing.length)
+          throw new Error(connectionsNotConnectedMessage(missing))
+        outcome.connections = account.connections
       }
       // The account's own flags are checked too, as on the restored path: a
       // flag echoed back by provisioning may still not take effect.

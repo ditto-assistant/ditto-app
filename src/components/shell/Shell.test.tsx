@@ -1,4 +1,10 @@
 import { flush } from "solid-js"
+vi.mock("@/hooks/useHasConnectedApps", () => ({
+  useHasConnectedApps: () => () => true,
+}))
+vi.mock("@/hooks/useStartFeedbackReport", () => ({
+  useStartFeedbackReport: () => () => {},
+}))
 vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => [],
@@ -958,8 +964,8 @@ describe("Shell desktop sidebar", () => {
       within(sidebar).queryByRole("button", { name: "New chat" })
     ).toBeNull()
     expect(
-      within(sidebar).getByRole("button", { name: /^Connect apps/ })
-    ).toBeVisible()
+      within(sidebar).queryByRole("button", { name: /^Connect apps/ })
+    ).toBeNull()
     expect(within(sidebar).queryByRole("button", { name: "Create" })).toBeNull()
     expect(
       within(sidebar).getByRole("button", { name: "Settings" })
@@ -2101,8 +2107,8 @@ describe("Shell desktop sidebar", () => {
         within(menu).getByRole("button", { name: "New chat" })
       ).toBeVisible()
       expect(
-        within(menu).getByRole("button", { name: /^Connect apps/ })
-      ).toBeVisible()
+        within(menu).queryByRole("button", { name: /^Connect apps/ })
+      ).toBeNull()
       expect(
         within(menu).queryByRole("region", {
           name: /Sidebar context|Settings sections/,
@@ -3288,10 +3294,19 @@ describe("Shell desktop sidebar", () => {
         .getAllByRole("tab")
         .map((element) => element.id.replace("studio-settings-tab-", ""))
       // Ungated sections of both halves, one list (flags are all off here).
-      for (const id of ["agents", "groups", "workflows", "models"])
+      // Ditto Code is in the Ditto group with Teleport inside it (DITTO-2124);
+      // Secrets and Private storage are in Settings (DITTO-2126).
+      for (const id of [
+        "agents",
+        "groups",
+        "workflows",
+        "models",
+        "ditto-code",
+      ])
         expect(ids).toContain(id)
-      for (const id of ["mcp", "ditto-code", "teleport", "storage", "secrets"])
-        expect(ids).toContain(id)
+      expect(ids).toContain("mcp")
+      for (const id of ["teleport", "storage", "secrets"])
+        expect(ids).not.toContain(id)
       expect(ids).not.toContain("general")
       expect(
         document.getElementById(`studio-settings-tab-${tab}`)

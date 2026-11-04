@@ -15,10 +15,6 @@ import {
   ThreadCompactionsSchema,
   threadCompactionsUrl,
 } from "@/api/threadCompaction"
-import {
-  captureChatScrollState,
-  restoreReaderScrollAfterLayout,
-} from "@/lib/chat-scroll"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -145,7 +141,6 @@ export function handleCompactionStatusEvent(
       anchorTimestamp: payload?.anchorTimestamp ?? null,
       compactedState: payload?.compactedState ?? null,
     }
-    const snapshot = captureChatScrollState()
     queryClient.setQueriesData<ThreadCompactions>(
       { queryKey: cacheKey, exact: true },
       (old) => {
@@ -155,7 +150,6 @@ export function handleCompactionStatusEvent(
         return { threadID: threadId, items: [entry, ...items] }
       }
     )
-    restoreReaderScrollAfterLayout(snapshot, { frames: 2 })
   }
   if (terminal) {
     void queryClient.invalidateQueries({

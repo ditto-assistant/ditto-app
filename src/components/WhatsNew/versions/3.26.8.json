@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigation and privacy",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Home navigation and desktop log privacy",
+          "description": "Home navigation works again. Desktop logs now redact credentials and sensitive query details in URLs, helping keep private information out of diagnostic logs."
+        }
+      ]
+    }
+  ]
+}

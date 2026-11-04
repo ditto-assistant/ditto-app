@@ -282,6 +282,7 @@ function renderComposer(
         answer.mutate({ promptId, value }),
       catalog: () => untrackedQueryData(catalog),
       query: { isPending: false, isError: false },
+      gone: () => false,
       refetch: vi.fn(),
       checkConnection: (...args: unknown[]) => mocks.checkConnection(...args),
       accessOpen,

@@ -87,3 +87,10 @@ export async function listSignedInUsers(): Promise<
 > {
   return []
 }
+
+// Mirrors lib/firebase: the single fake account is the only one that restores.
+export async function restoreAccountSessionUser(
+  accountID: string
+): Promise<unknown> {
+  return accountID === "default" ? fakeUser : null
+}

@@ -30,8 +30,11 @@ package version, not the latest tag: tags normally advance ahead of package.json
 A fresh publish job recomputes the allowed targets, checks them against an immutable
 plan artifact uploaded before the agent ran, copies only missing notes, formats
 and validates every new entry, and updates only package.json's version line.
-If a newer release appeared during drafting, publication fails rather than
-mislabeling the draft. A new trigger or manual rerun plans the latest backlog.
+If a newer release appears during drafting, publication can proceed only for
+the drafted version and its still-missing, unchanged tagged ranges. The PR and
+package version remain bounded by the drafted version; the next run handles
+newer releases. Changed or newly discovered earlier ranges, a missing drafted
+tip, and an advancing recovery run still fail closed and require a fresh run.
 
 After applying the notes, publication extracts their headings and descriptions
 alongside the app strings. A generated extraction-only marker file lives under

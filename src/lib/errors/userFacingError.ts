@@ -156,6 +156,22 @@ type Verdict = Omit<
   "code" | "status" | "referenceId" | "technical"
 >
 
+const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
+  "connection_sync_running",
+  "connection_busy",
+  "send_in_progress",
+  "send_receipt_pending",
+])
+
+/**
+ * A connected-chat refusal the backend sends on purpose while a connection is
+ * syncing, reconnecting or still settling a send. It clears on its own, so a
+ * surface shows its own copy instead of a generic failure (DITTO-1228).
+ */
+export function isExpectedConnectorConflict(code: string | undefined): boolean {
+  return !!code && EXPECTED_CONNECTOR_CONFLICTS.has(code)
+}
+
 /**
  * Turn anything thrown into copy a person can act on. Classification reads the
  * backend's machine fields (`code`, `action`, `retryable`, status) — never its
@@ -218,6 +234,57 @@ function classify(
       title: t(msg("You're signed out")),
       message: t(msg("Sign in again to continue.")),
       action: "sign_in",
+      retryable: false,
+      reportable: false,
+    }
+  }
+
+  if (code === "organization_uses_owner_funding") {
+    return {
+      title: t(msg("This org uses its owner's funding")),
+      message: t(
+        msg("Review automatic refills in the owner's billing settings.")
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_limit_reached") {
+    return {
+      title: t(msg("Your Pro org slot is in use")),
+      message: t(
+        msg(
+          "Review the org already funded by your Pro plan before switching funding."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_reconciliation_required") {
+    return {
+      title: t(msg("Review org billing before switching")),
+      message: t(
+        msg(
+          "Your org's existing billing needs attention before it can use your Pro plan. Your credits have not changed."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_required") {
+    return {
+      title: t(msg("Pro is required to fund this org")),
+      message: t(
+        msg(
+          "Choose an active Pro plan before sharing its credits with your org."
+        )
+      ),
+      action: "upgrade",
       retryable: false,
       reportable: false,
     }
@@ -342,6 +409,47 @@ function classify(
       reportable: false,
     }
   }
+  // A Space's public handle (PUT /api/v5/agents/{agent}/artifacts/{id}/share
+  // with a handle, DITTO-2028). Same inline contract as the username codes.
+  if (code === "public_handle_reserved") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is reserved. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_taken") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is already taken. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_invalid") {
+    return {
+      title: t(msg("Check the handle")),
+      message: t(msg("Use 3-30 lowercase letters, numbers, or hyphens.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_denied") {
+    return {
+      title: t(msg("You can't change this handle")),
+      message: t(
+        msg(
+          "Only a Space owner or company manager can change its public handle."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
   const connect = connectRefusal(error, code, t)
   if (connect) return connect
   if (code === "generation_failed" || code === "response_not_saved") {
@@ -408,6 +516,79 @@ function classify(
       action: "retry",
       retryable: true,
       reportable: true,
+    }
+  }
+  // A teammate's queued message in a shared chat: only its sender may change
+  // it, and only the sender or a workspace admin may move or cancel it.
+  if (code === "turn_not_owned") {
+    return {
+      title: t(msg("That message isn't yours to change")),
+      message: t(
+        msg(
+          "A teammate sent it. Only they can edit it; they or a workspace admin can move or cancel it."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // A connected chat app mid-lifecycle (DITTO-1228). These 409s protect the
+  // connection on purpose; each clears on its own, so the copy says to wait
+  // rather than "something changed" (the generic 409 below).
+  if (code === "connection_sync_running") {
+    return {
+      title: t(msg("This connection is already syncing")),
+      message: t(msg("Try again in a moment, once the sync finishes.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connection_busy") {
+    return {
+      title: t(msg("This connection is reconnecting or disconnecting")),
+      message: t(msg("Wait for it to finish, then try again in a moment.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "send_in_progress") {
+    return {
+      title: t(msg("Still sending your message")),
+      message: t(msg("Wait a moment before sending it again.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "send_receipt_pending") {
+    return {
+      title: t(msg("Your message may already be sent")),
+      message: t(
+        msg(
+          "Its confirmation hasn't arrived yet. Wait a moment before sending it again."
+        )
+      ),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connector_send_rejected") {
+    return {
+      title: t(msg("Nothing was sent")),
+      message: t(msg("The chat app didn't accept the message. Try again.")),
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connector_delete_rejected") {
+    return {
+      title: t(msg("The delete didn't go through")),
+      message: t(msg("The chat app didn't accept it. Try again.")),
+      retryable: true,
+      reportable: false,
     }
   }
   // Moving a conversation to a new chat. Each refusal says why and, where
@@ -590,6 +771,22 @@ function classify(
       reportable: true,
     }
   }
+  // FB-75: Live setup did not fit even after the backend left out overflow
+  // connected-app tools. Retrying unchanged fails the same way, so say what
+  // to shorten; the ref finds the logged sizes.
+  if (code === "live_setup_too_large") {
+    return {
+      title: t(msg("Live Mode couldn't start")),
+      message: t(
+        msg(
+          "Your instructions are too long for a voice call. Shorten your custom instructions or turn off some connected apps, then try again."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
   if (status !== undefined && status >= 400 && status < 500) {
     return {
       title: t(msg("That request didn't go through")),
@@ -761,6 +958,10 @@ const HANDLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "username_taken",
   "username_invalid",
   "username_cooldown",
+  "public_handle_reserved",
+  "public_handle_taken",
+  "public_handle_invalid",
+  "public_handle_denied",
 ])
 
 /**

@@ -13,8 +13,10 @@ import { listDecidableToolApprovals } from "@/api/toolApprovals"
 import { FLAG_NOTIFICATIONS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
+import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
 import { queryClient } from "@/lib/queryClient"
+import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { setErrorInboxSink } from "@/lib/errors/errorInbox"
 import {
   errorDetailFromMetadata,
@@ -206,14 +208,19 @@ function toStoreEntry(
         ? ((row.metadata?.toolName as string | undefined) ?? "")
         : undefined,
     threadKey:
-      row.agentId || row.kgId ? `${row.kgId}:${row.agentId}` : undefined,
+      row.agentId || row.kgId
+        ? `${notificationGraphId(row.kgId, userId)}:${row.agentId}`
+        : undefined,
     // A turn notification is ABOUT a conversation, so the row should open it.
     // Only set when there is a session to open — a file share carries an
     // agentId too, but it means the sharer's session, which the recipient
     // cannot navigate to.
     thread:
       row.kind === "turn_completed" && row.agentId
-        ? { graphId: row.kgId, sessionId: row.agentId }
+        ? {
+            graphId: notificationGraphId(row.kgId, userId),
+            sessionId: row.agentId,
+          }
         : undefined,
     // An error entry opens its own detail — what went wrong, where, and the
     // reference — rather than navigating anywhere.
@@ -419,6 +426,10 @@ export function refreshNotificationInbox(): void {
   // row at all, only whether it is still answerable, so invalidating the inbox
   // alone would re-render the same live buttons on a settled approval.
   void queryClient.invalidateQueries({ queryKey: decidableApprovalsKey })
+  // And the agent pane's "needs you" counts: a park or a decision moves them,
+  // and the agent that parked a call is the one that was just active, so the
+  // directory's first page is enough.
+  void refreshAgentDirectoryHeads(queryClient)
 }
 
 /**

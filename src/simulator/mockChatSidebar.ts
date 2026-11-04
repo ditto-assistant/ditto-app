@@ -68,7 +68,22 @@ const sidebarRequests: Array<{ path: string; method: string }> = []
 
 export const simulatorSidebarRequests = () => [...sidebarRequests]
 
+/**
+ * Tool calls each agent has parked and that still wait for a decision, by
+ * agent id. The simulator parks none on its own; QA sets them through
+ * `__dittoSimulator.setAgentPendingApprovals` to exercise the "needs you" row.
+ */
+const pendingApprovalsByAgent = new Map<string, number>()
+export function setSimulatorAgentPendingApprovals(
+  agentId: string,
+  count: number
+): void {
+  if (count > 0) pendingApprovalsByAgent.set(agentId, count)
+  else pendingApprovalsByAgent.delete(agentId)
+}
+
 export function resetMockChatSidebarState() {
+  pendingApprovalsByAgent.clear()
   readStates.clear()
   sidebarRequests.length = 0
 }
@@ -150,10 +165,14 @@ function withCursorErrors(body: () => unknown): MockChatSidebarResult {
 
 export function simulatorSessionsForGraph(kgID: string) {
   const scope = MAIN_KG_SCOPES.has(kgID) ? "" : kgID
+  // The fixture arrays can change during a session, so build this index for
+  // each request. Preserve Array.find's first-match behavior for duplicate IDs.
+  const agentsById = new Map<string, (typeof simulatorChatAgentRows)[number]>()
+  for (const agent of simulatorChatAgentRows) {
+    if (!agentsById.has(agent.id)) agentsById.set(agent.id, agent)
+  }
   return simulatorSessions.filter((session) => {
-    const row = simulatorChatAgentRows.find(
-      (agent) => agent.id === simulatorSessionAgentId(session)
-    )
+    const row = agentsById.get(simulatorSessionAgentId(session))
     return (
       String(session.kgID ?? session.metadata?.kgId ?? row?.kgId ?? "") ===
       scope
@@ -529,6 +548,7 @@ function withDirectoryActivity(
     ...agent,
     unreadChats,
     unreadMessages,
+    pendingApprovals: pendingApprovalsByAgent.get(agent.id) ?? 0,
     lastMessage:
       memory && latest && (reply || prompt)
         ? {

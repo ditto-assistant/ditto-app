@@ -52,6 +52,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ThreadTitle } from "./ThreadTitle"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useThinkingLabel } from "@/hooks/useThinkingAgentName"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
@@ -192,6 +193,10 @@ export default function ChatContactsSidebar(props: {
   }): boolean => isThreadStreaming(conversation.id ?? "main")
   const isContactStreaming = (contact: ChatContact): boolean =>
     contact.conversations.some(isConversationStreaming)
+  // The chat whose reply is in flight names who is thinking on the row.
+  const streamingConversationID = (contact: ChatContact): string =>
+    contact.conversations.find(isConversationStreaming)?.id ?? "main"
+  const thinkingLabel = useThinkingLabel()
   const surfaces = useSurfaceCoordinator()
   const connectionsQuery = useDittoQuery({
     queryKey: "chat-sidebar-connections",
@@ -1357,6 +1362,9 @@ export default function ChatContactsSidebar(props: {
                                   >
                                     <StreamingSubtitle
                                       streaming={isContactStreaming(contact)}
+                                      streamingLabel={thinkingLabel(
+                                        streamingConversationID(contact)
+                                      )}
                                       text={subtitleFor(contact)}
                                     />
                                   </Show>
@@ -1926,6 +1934,7 @@ function ConversationList(props: {
   containerClass?: string
 }) {
   const { isThreadUnread } = useThreads()
+  const thinkingLabel = useThinkingLabel()
   return (
     <div class={props.containerClass ?? "chat-contact-conversations"}>
       <For each={props.conversations}>
@@ -1962,6 +1971,7 @@ function ConversationList(props: {
                 />
                 <StreamingSubtitle
                   streaming={props.isStreaming(conversation)}
+                  streamingLabel={thinkingLabel(conversation.id ?? "main")}
                   text={conversationSubtitle(conversation)}
                 />
               </span>
@@ -1983,14 +1993,21 @@ function ConversationList(props: {
   )
 }
 
-/** The row's second line: "Streaming" while a reply is in flight, else `text`. */
-function StreamingSubtitle(props: { streaming: boolean; text: string }) {
+/**
+ * The row's second line: "<agent> is thinking…" while a reply is in flight
+ * (DITTO-1996), else `text`.
+ */
+function StreamingSubtitle(props: {
+  streaming: boolean
+  streamingLabel: string
+  text: string
+}) {
   return (
     <Show when={props.streaming || props.text}>
       <small class={{ "is-streaming": props.streaming }}>
         <Show when={props.streaming} fallback={props.text}>
           <span class="streaming-dot" aria-hidden="true" />
-          Streaming
+          {props.streamingLabel}
         </Show>
       </small>
     </Show>

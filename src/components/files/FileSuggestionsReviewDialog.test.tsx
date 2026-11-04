@@ -42,7 +42,7 @@ describe("V2 file suggestion review dialog", () => {
     })
     requestFileSuggestionReview({
       kgID: "",
-      workspaceName: "Main Memory",
+      workspaceName: "Personal Space",
       canWrite: true,
       accessState: "available",
     })

@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { type Accessor, createEffect, createMemo } from "solid-js"
 import {
   findKnowledgeGraphByAlias,
@@ -41,6 +42,12 @@ export interface ActiveGraphState {
   label: string
   /** False for unresolved aliases and resolved read-only workspaces. */
   canWrite: boolean
+  /**
+   * The viewer may moderate the graph (owner or admin): the backend lets them
+   * cancel, promote, steer and reorder a teammate's queued turn, but never
+   * edit it. Personal Main is the viewer's own graph.
+   */
+  canAdminister?: boolean
   // Convenience: true only when the kgID is authoritative (main or resolved).
   ready: boolean
   companyID?: string
@@ -98,7 +105,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       return false
     }
     return !findKnowledgeGraphByAlias(
-      queryData(accessible)?.knowledgeGraphs ?? [],
+      untrackedQueryData(accessible)?.knowledgeGraphs ?? [],
       requested
     )
   }
@@ -132,8 +139,9 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         alias: "main",
         kgID: "",
         status: "main",
-        label: "Main Memory",
+        label: "Personal Space",
         canWrite: true,
+        canAdminister: true,
         ready: true,
       }
     }
@@ -150,7 +158,14 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         ready: false,
       }
     }
-    const list = queryData(accessible)?.knowledgeGraphs ?? []
+    // Read the access list untracked (DITTO-2142). This memo runs inside every
+    // space switch, and the switch mounts readers that refetch an access list
+    // older than ACCESS_REMOUNT_FRESH_MS. A tracked `.data` read of that
+    // refetching query went pending under the switch's navigation and never
+    // settled: the URL changed, the app stayed on the old space and every
+    // later switch was ignored until a reload. `dataUpdatedAt`/`status`/
+    // `fetchStatus` still recompute this when the refetched answer lands.
+    const list = untrackedQueryData(accessible)?.knowledgeGraphs ?? []
     let match = findKnowledgeGraphByAlias(list, requestedAlias)
     if (!match && shouldResolveRedirect()) {
       if (redirected.isPending) {
@@ -182,6 +197,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       status: "resolved",
       label: match.name?.trim() || match.alias,
       canWrite: match.canWrite,
+      canAdminister: match.role === "owner" || match.role === "admin",
       ready: true,
       companyID: match.companyID,
       companySlug: match.companySlug,

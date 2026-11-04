@@ -86,14 +86,14 @@ describe("mobile Settings section picker", () => {
       <SettingsSectionSelector
         items={visibleNavigationSpaceItems("ai", () => true)}
         activeTab="models"
-        contextLabel="Agents & AI"
-        label="Agents & AI section"
+        contextLabel="Customize"
+        label="Customize section"
         onSelect={change}
       />
     ))
-    const trigger = screen.getByRole("button", { name: "Agents & AI section" })
+    const trigger = screen.getByRole("button", { name: "Customize section" })
     expect(trigger).toHaveAccessibleDescription("Models")
-    expect(trigger).toHaveTextContent("Agents & AI")
+    expect(trigger).toHaveTextContent("Customize")
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     expect(
       await screen.findByRole("menuitemradio", { name: "Models" })

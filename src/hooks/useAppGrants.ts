@@ -28,15 +28,15 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 export function scopeLabel(scope: string): string {
   switch (scope) {
     case "memories:read:main":
-      return msg("Read your main memory")
+      return msg("Read your personal Space")
     case "memories:create:main":
-      return msg("Save new memories to your main memory")
+      return msg("Save new memories to your personal Space")
     case "memories:update:main":
-      return msg("Update your existing main memories")
+      return msg("Update existing memories in your personal Space")
     case "memories:delete:main":
-      return msg("Delete your main memories")
+      return msg("Delete memories in your personal Space")
     case "memories:archive:main":
-      return msg("Archive your main memories")
+      return msg("Archive memories in your personal Space")
     case "memories:read:app":
       return msg("Read its own app memory")
     case "memories:create:app":
@@ -49,7 +49,7 @@ export function scopeLabel(scope: string): string {
       return msg("Archive its app memories")
     // Legacy: pre-split "write" grants (migrated to the granular verbs).
     case "memories:write:main":
-      return msg("Write to your main memory")
+      return msg("Write to your personal Space")
     case "memories:write:app":
       return msg("Write to its own app memory")
     case "memories:read:subscriptions":
@@ -68,53 +68,49 @@ export function scopeLabel(scope: string): string {
 export function scopeDescription(scope: string): string {
   switch (scope) {
     case "memories:read:main":
-      return msg(
-        "The app can read everything in your personal memory — your main, private workspace."
-      )
+      return msg("The app can read everything in your personal Space.")
     case "memories:create:main":
       return msg(
-        "The app can save NEW memories into your personal main workspace. It cannot change or remove existing ones."
+        "The app can save NEW memories into your personal Space. It cannot change or remove existing ones."
       )
     case "memories:update:main":
       return msg(
-        "The app can modify your EXISTING main memories. This is sensitive — it can rewrite what you've stored."
+        "The app can modify EXISTING memories in your personal Space. This is sensitive — it can rewrite what you've stored."
       )
     case "memories:delete:main":
       return msg(
-        "The app can permanently DELETE memories from your main workspace. This is sensitive."
+        "The app can permanently DELETE memories from your personal Space. This is sensitive."
       )
     case "memories:archive:main":
       return msg(
-        "The app can ARCHIVE memories in your main workspace, removing them from active use."
+        "The app can ARCHIVE memories in your personal Space, removing them from active use."
       )
     case "memories:read:app":
       return msg(
-        "The app can read the isolated memory it keeps just for you. It cannot see your main memory."
+        "The app can read the isolated memory it keeps just for you. It cannot see your personal Space."
       )
     case "memories:create:app":
       return msg(
-        "The app can save new memories into the isolated memory it keeps just for you. It cannot touch your main memory."
+        "The app can save new memories into the isolated memory it keeps just for you. It cannot touch your personal Space."
       )
     case "memories:update:app":
       return msg(
-        "The app can update memories in the isolated memory it keeps just for you. It cannot touch your main memory."
+        "The app can update memories in the isolated memory it keeps just for you. It cannot touch your personal Space."
       )
     case "memories:delete:app":
       return msg(
-        "The app can delete memories from the isolated memory it keeps just for you. It cannot touch your main memory."
+        "The app can delete memories from the isolated memory it keeps just for you. It cannot touch your personal Space."
       )
     case "memories:archive:app":
       return msg(
-        "The app can archive memories in the isolated memory it keeps just for you. It cannot touch your main memory."
+        "The app can archive memories in the isolated memory it keeps just for you. It cannot touch your personal Space."
       )
     // Legacy: pre-split "write" grants (migrated to the granular verbs).
     case "memories:write:main":
-      return msg(
-        "The app can add to and change your personal memory — your main, private workspace."
-      )
+      return msg("The app can add to and change your personal Space.")
     case "memories:write:app":
       return msg(
-        "The app can write to the isolated memory it keeps just for you. It cannot touch your main memory."
+        "The app can write to the isolated memory it keeps just for you. It cannot touch your personal Space."
       )
     case "memories:read:subscriptions":
       return msg(
