@@ -533,6 +533,37 @@ export const FEED_FIXTURES: FeedFixture[] = [
     expect: { text: ["PR #42 is open"] },
   },
   {
+    id: "discord-read-transcript",
+    covers: ["tool:generic"],
+    note: "A connected-chat read (DITTO-2216): one collapsed tool row whose expanded result is transcript bubbles, not JSON.",
+    items: [
+      pair("qa-discord-1", "What's going on in #miners?", [
+        call("qa-dc-1", "discord_read_messages", {
+          connection_id: "702d16c8-402f-479c-bf45-907fbc26c756",
+          account_binding: "qa-binding",
+          session_id: "chan-miners",
+        }),
+        result(
+          "qa-dc-1",
+          {
+            messages: [
+              { text: "Restarted it, back up now", sender_name: "Sam" },
+              { text: "Logs show an OOM at 03:12", sender_name: "Sam" },
+              { text: "Miner 7 is down again", sender_name: "Priya" },
+            ],
+            has_more: false,
+            synced_mirror_only: true,
+          },
+          "discord_read_messages"
+        ),
+        text(
+          "Miner 7 went down after an OOM; Sam restarted it and it is back up."
+        ),
+      ]),
+    ],
+    expect: { text: ["Read Discord messages", "Sam restarted it"] },
+  },
+  {
     id: "tool-error-orphan",
     covers: ["result:error"],
     note: "A tool result carrying an error object, with its call missing.",
