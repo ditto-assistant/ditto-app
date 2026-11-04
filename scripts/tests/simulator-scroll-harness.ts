@@ -4402,7 +4402,9 @@ async function main() {
             !drawerMetrics.owned ||
             drawerMetrics.layout !== "model" ||
             drawerMetrics.portalCount !== 0 ||
-            drawerMetrics.position !== "relative" ||
+            // The deck sits in the card's action line and stays static, so
+            // the drawer anchors to the card, not the chips (DITTO-2180).
+            drawerMetrics.position !== "static" ||
             drawerMetrics.drawerPosition !== "absolute" ||
             drawerMetrics.borderWidth !== "0px" ||
             !contextBox ||
@@ -4426,7 +4428,8 @@ async function main() {
                 box.right > drawerMetrics.viewportWidth + 1 ||
                 box.bottom > drawerMetrics.viewportHeight + 1
             ) ||
-            // The drawer opens above its handle row, outside the composer.
+            // The drawer opens above the card, never over the field.
+            drawerMetrics.drawer.bottom > drawerMetrics.form.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.deck.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.context.top + 1 ||
             Math.abs(drawerMetrics.context.bottom - drawerMetrics.deck.bottom) >
@@ -12279,9 +12282,11 @@ async function main() {
               throw new Error(
                 `Destination toggle moved when switching modes: ${JSON.stringify(toggleBefore)} -> ${JSON.stringify(after)}`
               )
+            // The private Ditto composer is a card whose action line sits
+            // under its field (DITTO-2180), so the toggle follows the card.
             const input = await page
               .locator(
-                `${CONNECTOR_FIELD}:visible, [data-testid="chat-composer-textarea"]:visible`
+                `${CONNECTOR_FIELD}:visible, .primary-compose-shell .composer-form-body:visible`
               )
               .boundingBox()
             if (!input || after.y < input.y + input.height)
@@ -12381,10 +12386,44 @@ async function main() {
           await page.getByTestId("composer-mode-thread").click()
           await assertTogglePosition()
           await page.getByTestId("composer-mode-ditto").click()
+          const connectorGeometry = () =>
+            page.evaluate(() => {
+              const root = document.querySelector<HTMLElement>(
+                ".chat-feed-container.has-inline-connector"
+              )!
+              const scroller = root.querySelector<HTMLElement>(
+                ".connector-chat-scroll"
+              )!
+              const region = root.querySelector<HTMLElement>(
+                ".mobile-command-region:not(.is-composer-hidden)"
+              )!
+              return {
+                feedHeight: scroller.clientHeight,
+                regionTop: region.getBoundingClientRect().top,
+                marginTop: getComputedStyle(region).marginTop,
+                dockOverlap: getComputedStyle(root)
+                  .getPropertyValue("--connector-dock-overlap")
+                  .trim(),
+                growth: root.style.getPropertyValue("--composer-growth"),
+              }
+            })
+          const connectorBeforeGrowth = await connectorGeometry()
           await page
             .getByTestId("chat-composer-textarea")
             .fill(Array(16).fill("Long private draft").join("\n"))
           await page.waitForTimeout(300)
+          const connectorAfterGrowth = await connectorGeometry()
+          if (
+            viewport.id !== "desktop" &&
+            (connectorBeforeGrowth.feedHeight <= 0 ||
+              connectorAfterGrowth.feedHeight !==
+                connectorBeforeGrowth.feedHeight ||
+              connectorAfterGrowth.regionTop >
+                connectorBeforeGrowth.regionTop - 40)
+          )
+            throw new Error(
+              `Growing private draft resized the connector transcript or failed to lift: ${JSON.stringify({ connectorBeforeGrowth, connectorAfterGrowth })}`
+            )
           toggleBefore = await toggle.boundingBox()
           await assertTogglePosition(false)
           await page.getByTestId("composer-mode-thread").click()
@@ -12532,7 +12571,13 @@ async function main() {
             throw new Error("Returning to provider replaced the timeline")
           if ((await pair.count()) !== 1)
             throw new Error("Private pair disappeared on provider toggle")
-          return { platformRows: rows, privatePairs: await pair.count() }
+          return {
+            platformRows: rows,
+            privatePairs: await pair.count(),
+            connectorBeforeGrowth,
+            connectorAfterGrowth,
+            jumpHit,
+          }
         },
       },
       {
