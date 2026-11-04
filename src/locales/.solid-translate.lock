@@ -42749,6 +42749,14 @@
     "When you connect or reconnect an app from a conversation, Ditto now returns the setup response to the chat where you started.": {
       "hash": "88c14cff80799ad4",
       "source": "When you connect or reconnect an app from a conversation, Ditto now returns the setup response to the chat where you started."
+    },
+    "A message that starts replying right away no longer briefly appears in the queue panel.": {
+      "hash": "f31404a742fc6c45",
+      "source": "A message that starts replying right away no longer briefly appears in the queue panel."
+    },
+    "Keep new replies out of the queue": {
+      "hash": "82d328b213321b8a",
+      "source": "Keep new replies out of the queue"
     }
   }
 }
