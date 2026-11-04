@@ -4243,3 +4243,100 @@ describe("chat app connection actions", () => {
     expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
   })
 })
+
+describe("MessagePartsRenderer connected-chat read results", () => {
+  const discordRead = (id: string, output: unknown): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id,
+        name: "discord_read_messages",
+        args: `{"session_id":"chan-1"}`,
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id, output: JSON.stringify(output) },
+    },
+  ]
+
+  it("keeps the read collapsed in its tool row and shows the conversation on expand", () => {
+    const parts = discordRead("call-discord", {
+      messages: [
+        { text: "restarted it, back up", sender_name: "Sam" },
+        { text: "miner 7 is down", sender_name: "Priya" },
+      ],
+      synced_mirror_only: true,
+    })
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="discord-read" />
+    ))
+    openActivity()
+
+    // The same one-row status as any tool: no new card, nothing open yet.
+    const row = screen.getAllByText("Read Discord messages")
+    expect(row.length).toBeGreaterThan(0)
+    expect(screen.queryByText("miner 7 is down")).not.toBeInTheDocument()
+
+    const trigger = row
+      .map((el) => el.closest("button"))
+      .find((b) => b?.getAttribute("aria-expanded") === "false")
+    expect(trigger).toBeTruthy()
+    fireEvent.click(trigger!)
+    flush()
+
+    const transcript = container.querySelector(
+      '[data-tool-result-transcript="call-discord"] .connector-transcript'
+    )
+    expect(transcript).not.toBeNull()
+    expect(transcript).toHaveAttribute("data-platform", "discord")
+    // Oldest first, as a conversation reads; the JSON encoding is gone.
+    const bubbles = [...transcript!.querySelectorAll(".connector-bubble")].map(
+      (b) => b.textContent?.trim()
+    )
+    expect(bubbles).toEqual([
+      "Priya: miner 7 is down",
+      "Sam: restarted it, back up",
+    ])
+    expect(container.textContent).not.toContain("synced_mirror_only")
+  })
+
+  it("falls back to the JSON result when a connector result is not a message page", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-channels",
+          name: "discord_list_channels",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-channels",
+          output: JSON.stringify({ channels: [{ title: "#miners" }] }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="discord-channels" />
+    ))
+    openActivity()
+    const trigger = screen
+      .getAllByText("Listed Discord channels")
+      .map((el) => el.closest("button"))
+      .find((b) => b?.getAttribute("aria-expanded") === "false")
+    fireEvent.click(trigger!)
+    flush()
+
+    expect(container.querySelector("[data-tool-result-transcript]")).toBeNull()
+    expect(container.textContent).toContain('"#miners"')
+  })
+})

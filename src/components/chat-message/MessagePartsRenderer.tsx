@@ -137,6 +137,8 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { parseTurnCompaction } from "@/api/turnCompaction"
 import { TurnCompactionPart } from "./TurnCompactionPart"
+import ConnectorTranscript from "./ConnectorTranscript"
+import { parseConnectorToolMessages } from "@/lib/connectorToolMessages"
 import { useThinkingAgentName } from "./thinkingAgentContext"
 import {
   SaveAsWorkflowButton,
@@ -168,6 +170,26 @@ const TOOL_META: Record<
     icon: AtSign,
     activeLabel: msg("Searching X..."),
     doneLabel: msg("Searched X"),
+  },
+  discord_list_connections: {
+    icon: Hash,
+    activeLabel: msg("Checking Discord connection..."),
+    doneLabel: msg("Checked Discord connection"),
+  },
+  discord_list_channels: {
+    icon: Hash,
+    activeLabel: msg("Listing Discord channels..."),
+    doneLabel: msg("Listed Discord channels"),
+  },
+  discord_read_messages: {
+    icon: Hash,
+    activeLabel: msg("Reading Discord messages..."),
+    doneLabel: msg("Read Discord messages"),
+  },
+  discord_search_messages: {
+    icon: Hash,
+    activeLabel: msg("Searching Discord messages..."),
+    doneLabel: msg("Searched Discord messages"),
   },
   search_instagram: {
     icon: Camera,
@@ -1589,25 +1611,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             name
           )
         }
-        const absorbedResultText = () => {
+        // Backend MCP successes arrive wrapped as {"result": ...}; read the
+        // payload, not the envelope.
+        const absorbedPayload = (): { isString: boolean; value: unknown } => {
           const result = absorbedResult()
-          if (!result || resultError()) return ""
+          if (!result || resultError()) return { isString: true, value: "" }
           const { parsedOutput, isStringFallback } =
             parseToolResultOutput(result)
-          if (isStringFallback) {
-            return typeof parsedOutput === "string" ? parsedOutput.trim() : ""
-          }
-          // Backend MCP successes arrive wrapped as {"result": ...}; show the
-          // payload, not the envelope.
+          if (isStringFallback) return { isString: true, value: parsedOutput }
           const record = parseStructuredRecord(parsedOutput)
-          const inner =
+          const value =
             record && "result" in record && Object.keys(record).length === 1
               ? record.result
               : parsedOutput
-          if (inner == null || inner === "") return ""
-          return typeof inner === "string"
-            ? inner.trim()
-            : JSON.stringify(inner, null, 2)
+          return { isString: false, value }
+        }
+        // A connected-chat read result is a conversation: show it as the
+        // same transcript bubbles a synced chat uses, in place of its JSON.
+        const absorbedConversation = createMemo(() => {
+          const payload = absorbedPayload()
+          return payload.isString
+            ? null
+            : parseConnectorToolMessages(name, payload.value)
+        })
+        const absorbedResultText = () => {
+          const { isString, value } = absorbedPayload()
+          if (isString) return typeof value === "string" ? value.trim() : ""
+          if (value == null || value === "") return ""
+          return typeof value === "string"
+            ? value.trim()
+            : JSON.stringify(value, null, 2)
         }
         // A failed call must not read as its success label ("Deleted artifact"
         // when the delete errored) — use the error title instead.
@@ -1793,9 +1826,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <div class="text-xs font-medium text-muted-foreground">
                         <T>Result</T>
                       </div>
-                      <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded bg-muted/50 p-2 font-mono text-xs">
-                        {absorbedResultText()}
-                      </pre>
+                      <Show
+                        when={absorbedConversation()}
+                        fallback={
+                          <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded bg-muted/50 p-2 font-mono text-xs">
+                            {absorbedResultText()}
+                          </pre>
+                        }
+                      >
+                        {(conversation) => (
+                          <div
+                            class="max-h-96 overflow-auto"
+                            data-tool-result-transcript={part.toolCall?.id}
+                          >
+                            <ConnectorTranscript
+                              messages={conversation().messages}
+                              platform={conversation().platform}
+                            />
+                          </div>
+                        )}
+                      </Show>
                     </div>
                   </Show>
                 </div>
