@@ -48,6 +48,8 @@
     "test:friend-search-layout:ci": "bash scripts/tests/run-simulator-friend-search-layout-ci.sh",
     "test:simulator-empty-account": "bun scripts/tests/simulator-empty-account.ts",
     "test:simulator-empty-account:ci": "bash scripts/tests/run-simulator-empty-account-ci.sh",
+    "test:simulator-settings-exit": "bun scripts/tests/simulator-settings-exit.ts",
+    "test:simulator-settings-exit:ci": "bash scripts/tests/run-simulator-settings-exit-ci.sh",
     "test:simulator-new-account-sidebar": "bun scripts/tests/simulator-new-account-sidebar.ts",
     "test:simulator-new-account-sidebar:ci": "bash scripts/tests/run-simulator-new-account-sidebar-ci.sh",
     "test:simulator-workflow-from-chat": "bun scripts/tests/simulator-workflow-from-chat.ts",

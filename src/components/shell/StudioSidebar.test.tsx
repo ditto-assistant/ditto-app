@@ -143,6 +143,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   agentTasksView: () => codeView.value,
   mainSurface: () => mocks.readSurface?.() ?? mocks.surface,
   settingsSurfaceTab: () => mocks.readTab(),
+  settingsReturnSurface: () => "chat",
   returnFromSettings: mocks.returnFromSettings,
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -512,7 +513,13 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       document.getElementById("desktop-context-pane")
     ).toHaveAccessibleName("Customize")
-    expect(screen.getByRole("button", { name: "Back to agents" })).toBeVisible()
+    // Customize leaves like Settings: back to the chat it was opened from.
+    expect(screen.queryByRole("button", { name: "Back to agents" })).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to Chats" })
+    )
+    flush()
+    expect(mocks.returnFromSettings).toHaveBeenCalled()
   })
   it("keeps Settings on other surfaces and turns it into Exit settings on Settings", async () => {
     render(() => <StudioSidebar />)

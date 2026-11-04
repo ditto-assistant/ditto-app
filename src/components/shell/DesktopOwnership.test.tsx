@@ -319,6 +319,7 @@ vi.mock("@/hooks/useHomeScreen", async () => {
     mainSurface: () => mocks.mainSurface,
     memoriesTab: () => "subjects",
     settingsSurfaceTab: () => "general",
+    settingsReturnSurface: () => "chat",
     requestAgentTasks: mocks.requestAgentTasks,
     requestFiles: mocks.requestFiles,
     requestMainAgent: mocks.requestMainAgent,
