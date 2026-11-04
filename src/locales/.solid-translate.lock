@@ -42925,6 +42925,30 @@
     "Your instructions are too long for a voice call. Shorten your custom instructions or turn off some connected apps, then try again.": {
       "hash": "d12c340ba7fe4542",
       "source": "Your instructions are too long for a voice call. Shorten your custom instructions or turn off some connected apps, then try again."
+    },
+    "Copy a table or comparison card as a Markdown table, ready to paste into a document or message.": {
+      "hash": "acd809877e247a59",
+      "source": "Copy a table or comparison card as a Markdown table, ready to paste into a document or message."
+    },
+    "Copy table cards as Markdown": {
+      "hash": "cf6b07f5b45353a8",
+      "source": "Copy table cards as Markdown"
+    },
+    "Ended sessions stop checking for updates": {
+      "hash": "1255a6cc33e6d271",
+      "source": "Ended sessions stop checking for updates"
+    },
+    "Remote control": {
+      "hash": "7fb5d22a16703781",
+      "source": "Remote control"
+    },
+    "This session has ended or is no longer available.": {
+      "hash": "2fd4ea9bff947c2c",
+      "source": "This session has ended or is no longer available."
+    },
+    "When a remote session ends or is no longer available, its open thread now stops checking repeatedly and shows that the session has ended. You can still check access manually.": {
+      "hash": "17629f178ac55034",
+      "source": "When a remote session ends or is no longer available, its open thread now stops checking repeatedly and shows that the session has ended. You can still check access manually."
     }
   }
 }
