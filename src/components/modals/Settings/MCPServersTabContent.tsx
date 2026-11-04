@@ -1,3 +1,4 @@
+import { useSearchParams } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   Check,
@@ -61,6 +62,10 @@ function formatDate(date: Date): string {
   }).format(new Date(date))
 }
 
+/** DOM id of one server's row, the target of ?reconnect=<id>. */
+export const mcpServerRowId = (serverId: string) =>
+  `mcp-server-${serverId.replace(/[^A-Za-z0-9_-]/g, "_")}`
+
 const ServerRow: Component<{
   server: MCPServer
   onEdit: (server: MCPServer) => void
@@ -71,6 +76,8 @@ const ServerRow: Component<{
   onDisconnectOAuth: (id: string) => void
   isConnecting: boolean
   isExpanded: boolean
+  /** Opened from a "reconnect this server" notice (?reconnect=<id>). */
+  isReconnectTarget?: boolean
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
@@ -143,201 +150,221 @@ const ServerRow: Component<{
   }
 
   return (
-    <SettingsDisclosure
-      open={props.isExpanded}
-      onOpenChange={() => props.onToggleExpand(props.server.id)}
-      label={t(
-        props.isExpanded
-          ? msg("Collapse details for {{name}}")
-          : msg("Expand details for {{name}}"),
-        { name: props.server.name }
+    <div
+      id={mcpServerRowId(props.server.id)}
+      data-reconnect-target={props.isReconnectTarget ? "" : undefined}
+      class={cn(
+        "rounded-lg",
+        props.isReconnectTarget && "ring-2 ring-primary ring-offset-2"
       )}
-      title={
-        <span class="flex min-w-0 flex-wrap items-center gap-2">
-          <span class="truncate">{props.server.name}</span>
-          <Show when={!props.server.enabled}>
-            <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-              <T>Disabled</T>
-            </span>
-          </Show>
-          <Show when={isOAuth()}>
-            <span
-              class={cn(
-                "whitespace-nowrap rounded px-1.5 py-0.5 text-xs",
-                oauthStatus() === "connected"
-                  ? "bg-foreground/8 text-foreground"
-                  : "bg-muted text-muted-foreground"
-              )}
-            >
-              {oauthStatusLabel()}
-            </span>
-          </Show>
-        </span>
-      }
-      description={
-        <span class="flex min-w-0 flex-col gap-1">
-          <span class="truncate">{configSummary()}</span>
-          <Show when={props.server.description}>
-            <span>{props.server.description}</span>
-          </Show>
-        </span>
-      }
-      icon={
-        <Server
-          class={cn(
-            "h-4 w-4",
-            props.server.enabled ? "text-foreground" : "text-muted-foreground"
-          )}
-        />
-      }
-      action={
-        <span class="flex items-center gap-1">
-          <Show when={isOAuth() && oauthStatus() !== "connected"}>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-8 px-2 text-primary"
-              onClick={() => props.onConnectOAuth(props.server.id)}
-              disabled={props.isConnecting}
-              aria-label="Connect via OAuth"
-            >
-              <Link2 class="h-4 w-4 mr-1" />
-              Connect
-            </Button>
-          </Show>
-          <Button
-            variant="ghost"
-            size="sm"
-            class={cn(
-              "h-11 w-11 p-0",
-              props.server.enabled
-                ? "text-foreground hover:text-foreground/75"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-            onClick={() => props.onToggleEnabled(props.server)}
-            aria-label={
-              props.server.enabled
-                ? t(msg("Disable server"))
-                : t(msg("Enable server"))
-            }
-          >
-            <Show when={props.server.enabled} fallback={<X class="h-4 w-4" />}>
-              <Check class="h-4 w-4" />
-            </Show>
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            class="h-11 w-11 p-0"
-            onClick={() => props.onEdit(props.server)}
-            aria-label={t(msg("Edit server"))}
-          >
-            <ExternalLink class="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            class="h-11 w-11 p-0 text-muted-foreground hover:text-destructive"
-            onClick={() => props.onDelete(props.server.id)}
-            aria-label={t(msg("Delete server"))}
-          >
-            <Trash2 class="h-4 w-4" />
-          </Button>
-        </span>
-      }
-      contentClass="space-y-2 bg-muted/30 p-4"
     >
-      <div class="text-xs space-y-1">
-        <div class="flex justify-between">
-          <span class="text-muted-foreground">
-            <T>Created:</T>
-          </span>
-          <span>{formatDate(props.server.created_at)}</span>
-        </div>
-        <Show when={props.server.last_used_at}>
-          {(lastUsed) => (
-            <div class="flex justify-between">
-              <span class="text-muted-foreground">
-                <T>Last Used:</T>
+      <SettingsDisclosure
+        open={props.isExpanded}
+        onOpenChange={() => props.onToggleExpand(props.server.id)}
+        label={t(
+          props.isExpanded
+            ? msg("Collapse details for {{name}}")
+            : msg("Expand details for {{name}}"),
+          { name: props.server.name }
+        )}
+        title={
+          <span class="flex min-w-0 flex-wrap items-center gap-2">
+            <span class="truncate">{props.server.name}</span>
+            <Show when={!props.server.enabled}>
+              <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                <T>Disabled</T>
               </span>
-              <span>{formatDate(lastUsed())}</span>
-            </div>
-          )}
-        </Show>
-      </div>
-
-      <Show when={isOAuth()}>
-        <div class="flex items-center justify-between">
-          <span class="text-xs text-muted-foreground">OAuth connection</span>
-          <div class="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2 text-xs"
-              onClick={() => props.onConnectOAuth(props.server.id)}
-              disabled={props.isConnecting}
-            >
-              <Link2 class="h-3.5 w-3.5 mr-1" />
-              {oauthStatus() === "connected" ? "Reconnect" : "Connect"}
-            </Button>
-            <Show when={oauthStatus() !== "not_connected"}>
+            </Show>
+            <Show when={isOAuth()}>
+              <span
+                class={cn(
+                  "whitespace-nowrap rounded px-1.5 py-0.5 text-xs",
+                  oauthStatus() === "connected"
+                    ? "bg-foreground/8 text-foreground"
+                    : "bg-muted text-muted-foreground"
+                )}
+              >
+                {oauthStatusLabel()}
+              </span>
+            </Show>
+          </span>
+        }
+        description={
+          <span class="flex min-w-0 flex-col gap-1">
+            <span class="truncate">{configSummary()}</span>
+            <Show when={props.server.description}>
+              <span>{props.server.description}</span>
+            </Show>
+          </span>
+        }
+        icon={
+          <Server
+            class={cn(
+              "h-4 w-4",
+              props.server.enabled ? "text-foreground" : "text-muted-foreground"
+            )}
+          />
+        }
+        action={
+          <span class="flex items-center gap-1">
+            <Show when={isOAuth() && oauthStatus() !== "connected"}>
               <Button
                 variant="ghost"
                 size="sm"
-                class="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
-                onClick={() => props.onDisconnectOAuth(props.server.id)}
+                class="h-8 px-2 text-primary"
+                onClick={() => props.onConnectOAuth(props.server.id)}
+                disabled={props.isConnecting}
+                aria-label={
+                  props.isReconnectTarget
+                    ? t(msg("Reconnect {{name}}"), { name: props.server.name })
+                    : "Connect via OAuth"
+                }
+                data-mcp-reconnect=""
               >
-                <Unlink class="h-3.5 w-3.5 mr-1" />
-                Disconnect
+                <Link2 class="h-4 w-4 mr-1" />
+                <Show when={props.isReconnectTarget} fallback="Connect">
+                  <T>Reconnect</T>
+                </Show>
               </Button>
             </Show>
-          </div>
-        </div>
-      </Show>
-
-      <Show when={props.server.enabled}>
-        <div class="mt-3">
-          <div class="text-xs font-medium mb-1">
-            <T>Available Tools:</T>
-          </div>
-          <Switch>
-            <Match when={toolsQuery.isPending && !toolsResolved()}>
-              <Skeleton class="h-8 w-full" />
-            </Match>
-            <Match when={toolsQuery.error && !toolsResolved()}>
-              <div class="text-xs text-destructive">
-                <T>Failed to load tools</T>
-              </div>
-            </Match>
-            <Match when={toolsResolved()}>
+            <Button
+              variant="ghost"
+              size="sm"
+              class={cn(
+                "h-11 w-11 p-0",
+                props.server.enabled
+                  ? "text-foreground hover:text-foreground/75"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+              onClick={() => props.onToggleEnabled(props.server)}
+              aria-label={
+                props.server.enabled
+                  ? t(msg("Disable server"))
+                  : t(msg("Enable server"))
+              }
+            >
               <Show
-                when={tools().length > 0}
-                fallback={
-                  <div class="text-xs text-muted-foreground">
-                    <T>No tools available</T>
-                  </div>
-                }
+                when={props.server.enabled}
+                fallback={<X class="h-4 w-4" />}
               >
-                <div class="space-y-1">
-                  <For each={tools()}>
-                    {(tool) => (
-                      <div class="text-xs bg-background rounded px-2 py-1">
-                        <div class="font-mono">{tool.name}</div>
-                        <Show when={tool.description}>
-                          <div class="text-muted-foreground mt-0.5">
-                            {tool.description}
-                          </div>
-                        </Show>
-                      </div>
-                    )}
-                  </For>
-                </div>
+                <Check class="h-4 w-4" />
               </Show>
-            </Match>
-          </Switch>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-11 w-11 p-0"
+              onClick={() => props.onEdit(props.server)}
+              aria-label={t(msg("Edit server"))}
+            >
+              <ExternalLink class="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-11 w-11 p-0 text-muted-foreground hover:text-destructive"
+              onClick={() => props.onDelete(props.server.id)}
+              aria-label={t(msg("Delete server"))}
+            >
+              <Trash2 class="h-4 w-4" />
+            </Button>
+          </span>
+        }
+        contentClass="space-y-2 bg-muted/30 p-4"
+      >
+        <div class="text-xs space-y-1">
+          <div class="flex justify-between">
+            <span class="text-muted-foreground">
+              <T>Created:</T>
+            </span>
+            <span>{formatDate(props.server.created_at)}</span>
+          </div>
+          <Show when={props.server.last_used_at}>
+            {(lastUsed) => (
+              <div class="flex justify-between">
+                <span class="text-muted-foreground">
+                  <T>Last Used:</T>
+                </span>
+                <span>{formatDate(lastUsed())}</span>
+              </div>
+            )}
+          </Show>
         </div>
-      </Show>
-    </SettingsDisclosure>
+
+        <Show when={isOAuth()}>
+          <div class="flex items-center justify-between">
+            <span class="text-xs text-muted-foreground">OAuth connection</span>
+            <div class="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs"
+                onClick={() => props.onConnectOAuth(props.server.id)}
+                disabled={props.isConnecting}
+                data-mcp-reconnect=""
+              >
+                <Link2 class="h-3.5 w-3.5 mr-1" />
+                {oauthStatus() === "connected" ? "Reconnect" : "Connect"}
+              </Button>
+              <Show when={oauthStatus() !== "not_connected"}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+                  onClick={() => props.onDisconnectOAuth(props.server.id)}
+                >
+                  <Unlink class="h-3.5 w-3.5 mr-1" />
+                  Disconnect
+                </Button>
+              </Show>
+            </div>
+          </div>
+        </Show>
+
+        <Show when={props.server.enabled}>
+          <div class="mt-3">
+            <div class="text-xs font-medium mb-1">
+              <T>Available Tools:</T>
+            </div>
+            <Switch>
+              <Match when={toolsQuery.isPending && !toolsResolved()}>
+                <Skeleton class="h-8 w-full" />
+              </Match>
+              <Match when={toolsQuery.error && !toolsResolved()}>
+                <div class="text-xs text-destructive">
+                  <T>Failed to load tools</T>
+                </div>
+              </Match>
+              <Match when={toolsResolved()}>
+                <Show
+                  when={tools().length > 0}
+                  fallback={
+                    <div class="text-xs text-muted-foreground">
+                      <T>No tools available</T>
+                    </div>
+                  }
+                >
+                  <div class="space-y-1">
+                    <For each={tools()}>
+                      {(tool) => (
+                        <div class="text-xs bg-background rounded px-2 py-1">
+                          <div class="font-mono">{tool.name}</div>
+                          <Show when={tool.description}>
+                            <div class="text-muted-foreground mt-0.5">
+                              {tool.description}
+                            </div>
+                          </Show>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </Match>
+            </Switch>
+          </div>
+        </Show>
+      </SettingsDisclosure>
+    </div>
   )
 }
 
@@ -659,6 +686,47 @@ const MCPServersTabContent: Component = () => {
   }>({ items: [] })
   const [serversResolved, setServersResolved] = createSignal(false)
   const servers = () => serverRecords.items
+
+  // A "reconnect this server" notice (push, inbox, or a coding session's
+  // link) opens /connections/mcp?reconnect=<id> (DITTO-1639). Land on that
+  // server: expand it, mark it, scroll to it and focus its Reconnect button,
+  // so one tap starts the sign-in. The tap has to be the person's own — a
+  // sign-in popup opened without a gesture is blocked.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [reconnectTargetId, setReconnectTargetId] = createSignal<string | null>(
+    null
+  )
+  const reconnectRequest = () => {
+    const value = searchParams.reconnect
+    return typeof value === "string" ? value.trim() : ""
+  }
+  createEffect(
+    () => ({
+      requested: reconnectRequest(),
+      resolved: serversResolved(),
+      known: servers().some((server) => server.id === reconnectRequest()),
+    }),
+    ({ requested, resolved, known }) => {
+      if (!requested || !resolved) return
+      // The URL asked once; consume it so Back or a reload does not re-run it.
+      setSearchParams(
+        { reconnect: undefined },
+        { replace: true, scroll: false }
+      )
+      if (!known) return
+      setExpandedServerId(requested)
+      setReconnectTargetId(requested)
+      queueMicrotask(() => {
+        const row = document.getElementById(mcpServerRowId(requested))
+        row?.scrollIntoView?.({ block: "center" })
+        row
+          ?.querySelector<HTMLButtonElement>(
+            "button[data-mcp-reconnect]:not([disabled])"
+          )
+          ?.focus()
+      })
+    }
+  )
   let serversUID = auth.user()?.uid
 
   // Keep the mounted rows and their expanded editor stable through warm query
@@ -1000,6 +1068,7 @@ const MCPServersTabContent: Component = () => {
                         onDisconnectOAuth={handleDisconnectOAuth}
                         isConnecting={startOAuthMutation.isPending}
                         isExpanded={expandedServerId() === server.id}
+                        isReconnectTarget={reconnectTargetId() === server.id}
                       />
                     )}
                   </For>
