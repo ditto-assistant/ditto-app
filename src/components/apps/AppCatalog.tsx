@@ -887,6 +887,8 @@ export const AppCatalog: Component<{
     const slug = managedAppSlug() ?? ""
     const linked = linkedApp()
     return (
+      (linked?.slug === slug ? linked : undefined) ??
+      apps().find((app) => app.slug === slug) ??
       (linked && matchesComposioConnectSlug(linked.slug, slug)
         ? linked
         : undefined) ??

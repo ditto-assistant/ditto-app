@@ -2239,6 +2239,31 @@ describe("AppCatalog", () => {
     )
   })
 
+  it("manages the exact selected app when normalized catalog slugs collide", async () => {
+    const variant = (slug: string, name: string): ComposioApp => ({
+      ...structuredClone(apps.find((app) => app.slug === "notion")!),
+      slug,
+      name,
+      connectionStatus: "connected",
+      connections: [{ id: `ca-${slug}`, status: "ACTIVE", alias: name }],
+    })
+    mocks.catalogApps = [
+      variant("google-calendar", "Calendar hyphen"),
+      variant("google_calendar", "Calendar underscore"),
+    ]
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open Calendar underscore" })
+    )
+    flush()
+    await screen.findByRole("heading", {
+      name: "Manage Calendar underscore accounts",
+    })
+    expect(
+      screen.queryByRole("heading", { name: "Manage Calendar hyphen accounts" })
+    ).toBeNull()
+  })
+
   it("keeps account management open across equivalent catalog slug variants", async () => {
     const notion = {
       ...structuredClone(apps.find((app) => app.slug === "notion")!),
