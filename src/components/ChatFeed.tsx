@@ -2773,6 +2773,8 @@ const TurnRow: Component<TurnRowProps> = (props) => {
           fallback={
             <span
               data-virtual-find-proxy
+              tabindex={0}
+              onFocus={() => virtual.revealForKeyboard()}
               style={{
                 position: "absolute",
                 inset: "0",

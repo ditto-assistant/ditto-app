@@ -133,6 +133,28 @@ describe("Pulse query diagnostics", () => {
 
     expect(badge).toHaveBeenCalledOnce()
   })
+
+  it("mirrors synthetic feed seeding and append controls", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const seed = vi.fn(() => "thread-1")
+    const append = vi.fn()
+    vi.stubGlobal("__dittoSimulator", {
+      seedFeedFixture: seed,
+      appendFeedFixture: append,
+    })
+    try {
+      setup(pulse)
+      const rows = [{ id: "pair-1" }]
+      expect(
+        await pulse.run("ditto.seedFeedFixture", { args: ["QA", rows] })
+      ).toMatchObject({ ok: true, value: "thread-1" })
+      await pulse.run("ditto.appendFeedFixture", { args: ["thread-1", rows] })
+      expect(seed).toHaveBeenCalledWith("QA", rows)
+      expect(append).toHaveBeenCalledWith("thread-1", rows)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 it.each(['{"dom":true}', '{"queryOverlay":false}'])(

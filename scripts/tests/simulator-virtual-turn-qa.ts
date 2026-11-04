@@ -158,6 +158,67 @@ try {
     (url.includes("virtualTurns=1") && !report.findAfter.visible)
   )
     throw new Error("Find or selection did not cover all loaded turns")
+
+  // A background refetch can replace an old turn while it is offscreen.
+  // Search text must follow the new authoritative pair, not its old snapshot.
+  const scroller = page.locator(".messages-scroll-view")
+  const box = await scroller.boundingBox()
+  if (!box) throw new Error("missing chat scroller")
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, 5_000_000)
+  await page.waitForTimeout(500)
+  const targetRow = page.locator('[data-message-id="virtual-qa-25"]')
+  const beforeKeyboard = await targetRow.getAttribute("data-virtual-turn")
+  if (url.includes("virtualTurns=1")) {
+    if (beforeKeyboard !== "placeholder")
+      throw new Error("Inconclusive: keyboard target was not offscreen")
+    await targetRow.locator("[data-virtual-find-proxy]").focus()
+    await page.waitForFunction(
+      () => {
+        const active = document.activeElement as HTMLElement | null
+        return (
+          active?.tagName === "BUTTON" &&
+          active.closest<HTMLElement>(".message-pair")?.dataset.messageId ===
+            "virtual-qa-25"
+        )
+      },
+      undefined,
+      { timeout: 5_000 }
+    )
+  }
+  const composer = page.getByTestId("chat-composer-textarea")
+  await composer.fill("synthetic unsent draft")
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, 5_000_000)
+  await page.waitForTimeout(500)
+  if ((await composer.inputValue()) !== "synthetic unsent draft")
+    throw new Error("Composer draft changed while scrolling")
+  const beforeUpdate = await targetRow.getAttribute("data-virtual-turn")
+  if (url.includes("virtualTurns=1") && beforeUpdate !== "placeholder")
+    throw new Error("Inconclusive: updated turn was not offscreen")
+  const updated = {
+    ...items[25],
+    output: [{ type: "text", content: "Virtual updated answer 25" }],
+  }
+  const replaced = await page.evaluate(
+    async ({ thread, updated }) => {
+      const sim = window.__dittoSimulator!
+      const ok = sim.replaceFeedFixture(thread, "virtual-qa-25", updated)
+      await sim.refetchConversations()
+      return ok
+    },
+    { thread: id, updated }
+  )
+  if (!replaced) throw new Error("Synthetic pair was not replaced")
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('[data-message-id="virtual-qa-25"]')
+        ?.textContent?.includes("Virtual updated answer 25"),
+    undefined,
+    { timeout: 15_000 }
+  )
+  console.log(JSON.stringify({ updateReflected: true, beforeUpdate }))
 } finally {
   await browser.close()
 }

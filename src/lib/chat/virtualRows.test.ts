@@ -1,6 +1,7 @@
 import { createRoot, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createVirtualRows } from "./virtualRows"
+import { revealElement } from "./scrollController"
 
 vi.mock("./scrollController", () => ({ revealElement: vi.fn() }))
 
@@ -201,6 +202,41 @@ describe("experimental virtual turn window", () => {
       row.textContent = "searchable text"
       frame?.(0)
       expect(selection.toString()).toBe("")
+      detach()
+      turn.dispose()
+      dispose()
+    })
+  })
+
+  it("moves keyboard focus from an offscreen proxy to a real message action", async () => {
+    vi.stubGlobal("IntersectionObserver", Observer)
+    vi.stubGlobal("ResizeObserver", undefined)
+    let frame: FrameRequestCallback | undefined
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frame = callback
+      return 1
+    })
+    const root = document.createElement("div")
+    const row = document.createElement("div")
+    row.getBoundingClientRect = () => ({ height: 100 }) as DOMRect
+    document.body.append(root)
+    root.append(row)
+    await createRoot(async (dispose) => {
+      const windowing = createVirtualRows(true)
+      const turn = windowing.register("row")
+      turn.ref(row)
+      const detach = windowing.attach(root)
+      emit([{ target: row, isIntersecting: false }])
+      await flush()
+      expect(turn.mounted()).toBe(false)
+      turn.revealForKeyboard()
+      await flush()
+      const button = document.createElement("button")
+      button.getClientRects = () => ({ length: 1 }) as DOMRectList
+      row.replaceChildren(button)
+      frame?.(0)
+      expect(document.activeElement).toBe(button)
+      expect(revealElement).toHaveBeenCalledWith(button, { block: "nearest" })
       detach()
       turn.dispose()
       dispose()

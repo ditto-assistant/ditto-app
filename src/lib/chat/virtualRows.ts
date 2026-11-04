@@ -11,6 +11,7 @@ export interface VirtualTurn {
   mounted: Accessor<boolean>
   height: Accessor<number>
   searchableText: Accessor<string>
+  revealForKeyboard: () => void
   ref: (element: HTMLElement) => void
   dispose: () => void
 }
@@ -267,6 +268,34 @@ export function createVirtualRows(enabled: boolean) {
       mounted,
       height,
       searchableText,
+      revealForKeyboard() {
+        const row = turn.element
+        if (!row || turn.mounted) return
+        turn.findPending = true
+        turn.mounted = true
+        turn.setMounted(true)
+        const version = interactionVersion
+        requestAnimationFrame(() => {
+          if (!row.isConnected) return
+          if (interactionVersion === version) {
+            const candidates = row.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+            )
+            const target = [...candidates].find(
+              (element) =>
+                !element.closest('[aria-hidden="true"], [hidden], [inert]') &&
+                getComputedStyle(element).visibility !== "hidden" &&
+                element.getClientRects().length > 0
+            )
+            if (target) {
+              target.focus({ preventScroll: true })
+              revealElement(target, { block: "nearest" })
+            }
+          }
+          turn.findPending = false
+          reconcile([turn])
+        })
+      },
       ref(element) {
         turn.element = element
         elements.set(element, turn)

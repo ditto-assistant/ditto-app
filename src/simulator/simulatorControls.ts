@@ -426,6 +426,12 @@ declare global {
       seedFeedFixture: (title: string, items: unknown[]) => string
       /** Put raw `items` at the newest end of a seeded thread's history. */
       appendFeedFixture: (threadId: string, items: unknown[]) => void
+      /** Replace one existing synthetic pair; false means the pair was absent. */
+      replaceFeedFixture: (
+        threadId: string,
+        pairId: string,
+        item: unknown
+      ) => boolean
       /**
        * Run a named action of the in-page scenario engine (`?simWs=1`), e.g.
        * `routerTurn` to stream a Ditto Router turn on a code task's thread.
@@ -1574,6 +1580,17 @@ export function installSimulatorControls(
         ...(structuredClone(items) as Memory[]),
         ...(simulatorConversationsBySession.get(threadId) ?? []),
       ])
+    },
+    replaceFeedFixture: (threadId, pairId, item) => {
+      const current = simulatorConversationsBySession.get(threadId)
+      const index = current?.findIndex((memory) => memory.id === pairId) ?? -1
+      if (!current || index < 0) return false
+      const replacement = structuredClone(item) as Memory
+      if (replacement.id !== pairId) return false
+      const next = current.slice()
+      next[index] = replacement
+      simulatorConversationsBySession.set(threadId, next)
+      return true
     },
     emitChatFrame: (frame) => {
       const emitted = emitSimulatorChatFrame(frame)
