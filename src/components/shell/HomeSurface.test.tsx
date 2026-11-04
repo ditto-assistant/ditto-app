@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import HomeSurface, { ThreadEmptyState } from "./HomeSurface"
 import { setTestFlags } from "@/test/featureFlags"
 import { setMainSurface } from "@/hooks/useHomeScreen"
-import { ConnectorSchema, type Connector } from "@/api/connectors"
+import { type Connector, ConnectorSchema } from "@/api/connectors"
 import {
   clearPendingAgentThread,
   pendingAgentThread,
