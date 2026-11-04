@@ -21,4 +21,5 @@ ditto -x -k "$qa/Ditto-1.0.1-mac-arm64.zip" "$qa/new"
 codesign --verify --deep --strict "$qa/new/Ditto.app"
 spctl --assess --type execute "$qa/new/Ditto.app"
 xcrun stapler validate "$qa/new/Ditto.app"
+unset CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
 node scripts/tests/desktop-signed-update-qa.mjs "$qa"

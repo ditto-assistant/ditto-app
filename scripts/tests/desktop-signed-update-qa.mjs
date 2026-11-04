@@ -77,7 +77,11 @@ const waitFor = async (name, fn, timeout = 180_000) => {
 const start = () =>
   spawn(join(dir, "Ditto.app/Contents/MacOS/Ditto"), [], {
     env: {
-      ...process.env,
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    TMPDIR: process.env.TMPDIR,
+    USER: process.env.USER,
+    LOGNAME: process.env.LOGNAME,
       DITTO_UPDATE_QA_DIR: dir,
       DITTO_DESKTOP_USER_DATA_DIR: join(dir, "profile"),
       DITTO_DESKTOP_URL: "http://127.0.0.1:39784/",
