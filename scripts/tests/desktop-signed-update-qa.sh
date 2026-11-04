@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+test "$(uname -m)" = arm64
+: "${RUNNER_TEMP:?}" "${CSC_LINK:?}" "${CSC_KEY_PASSWORD:?}" "${APPLE_API_KEY:?}" "${APPLE_API_KEY_ID:?}" "${APPLE_API_ISSUER:?}"
+qa="$RUNNER_TEMP/ditto-signed-update-qa"
+mkdir -p "$qa"
+node scripts/tests/desktop-update-qa-overlay.mjs
+node -e 'const fs=require("fs");const p=require("./package.json");p.version="1.0.0";fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
+export DITTO_DESKTOP_URL=http://127.0.0.1:39784/
+bun run desktop:dist
+ditto release/desktop/mac-arm64/Ditto.app "$qa/Ditto.app"
+codesign --verify --deep --strict "$qa/Ditto.app"
+spctl --assess --type execute "$qa/Ditto.app"
+xcrun stapler validate "$qa/Ditto.app"
+node -e 'const fs=require("fs");const p=require("./package.json");p.version="1.0.1";fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
+node scripts/stage-desktop-package.mjs --release
+ditto release/desktop/Ditto-1.0.1-mac-arm64.zip "$qa/Ditto-1.0.1-mac-arm64.zip"
+node scripts/desktop-update-metadata.mjs 1.0.1 "$qa/Ditto-1.0.1-mac-arm64.zip" "$qa/latest-mac.yml"
+mkdir "$qa/new"
+ditto -x -k "$qa/Ditto-1.0.1-mac-arm64.zip" "$qa/new"
+codesign --verify --deep --strict "$qa/new/Ditto.app"
+spctl --assess --type execute "$qa/new/Ditto.app"
+xcrun stapler validate "$qa/new/Ditto.app"
+node scripts/tests/desktop-signed-update-qa.mjs "$qa"
