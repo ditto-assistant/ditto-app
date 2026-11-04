@@ -378,19 +378,35 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
         .find({ queryKey: key, exact: true })
       const observedUpdates =
         queryClient.getQueryState(key)?.dataUpdateCount ?? 0
+      let cacheRemoved = false
+      const stopWatchingCache = queryClient
+        .getQueryCache()
+        .subscribe((event) => {
+          if (
+            event.type === "removed" &&
+            event.query.queryKey.length === key.length &&
+            event.query.queryKey.every((part: unknown, index: number) =>
+              Object.is(part, key[index])
+            )
+          )
+            cacheRemoved = true
+        })
       let fresh: RemoteSessionControl
       try {
         fresh = await getRemoteSessionControl(captured, captured.user)
+        await queryClient.cancelQueries({ queryKey: key, exact: true })
       } catch (error) {
         if (isRemoteSessionGone(error) && isCurrent(captured))
           void queryClient.invalidateQueries({
             queryKey: ["remoteSessionDirectory"],
           })
         throw error
+      } finally {
+        stopWatchingCache()
       }
-      await queryClient.cancelQueries({ queryKey: key, exact: true })
       if (!isCurrent(captured)) return undefined
       if (
+        cacheRemoved ||
         queryClient.getQueryCache().find({ queryKey: key, exact: true }) !==
           observedQuery ||
         (queryClient.getQueryState(key)?.dataUpdateCount ?? 0) !==

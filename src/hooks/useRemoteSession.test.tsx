@@ -249,6 +249,33 @@ it("keeps a replacement query's newer answer even if its update count matches", 
   expect((await checking)?.online).toBe(false)
 })
 
+it("leaves connectivity unverified after repeated cache replacement races", async () => {
+  const h = mount()
+  await waitFor(() => expect(h.remote.control()).toBeDefined())
+  const first = deferred<RemoteSessionControl>()
+  const second = deferred<RemoteSessionControl>()
+  mocks.getControl
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+  const checking = h.remote.checkConnection()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  const current = h.remote.scope()!
+  const key = [
+    ...remoteSessionScopeKey("sessionControl", current),
+    current.generation,
+  ]
+  h.client.removeQueries({ queryKey: key, exact: true })
+  first.resolve({ ...control(), online: true })
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(3))
+  h.client.setQueryData(key, {
+    generation: current.generation,
+    control: { ...control(), online: false },
+  })
+  h.client.removeQueries({ queryKey: key, exact: true })
+  second.resolve({ ...control(), online: true })
+  expect(await checking).toBeUndefined()
+})
+
 it("does not publish an old graph response after A → B → A", async () => {
   const first = deferred<RemoteSessionControl>(),
     other = deferred<RemoteSessionControl>(),
