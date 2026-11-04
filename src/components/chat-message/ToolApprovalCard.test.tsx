@@ -41,6 +41,14 @@ vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
   }
 })
 
+const retryReply = vi.hoisted(() => ({
+  request: vi.fn(async (_: { prompt: string }) => ({ status: "started" })),
+}))
+
+vi.mock("@/lib/retryReply", () => ({
+  requestRetryReply: retryReply.request,
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => api.user() }),
 }))
@@ -455,5 +463,143 @@ describe("ToolApprovalCard", () => {
     expect(
       screen.queryByText("Approved", { exact: true })
     ).not.toBeInTheDocument()
+  })
+
+  // ditto-app#3746 (FB-66): after approving a GroupMe send the card read
+  // "Approved and done" whatever GroupMe answered.
+  describe("GroupMe delivery outcome", () => {
+    const groupMe = (
+      status: ToolApproval["status"],
+      extra: Partial<ToolApproval> = {}
+    ) =>
+      row(status, {
+        toolName: "groupme_send_message",
+        toolTitle: "Send GroupMe group message",
+        arguments: { text: "Practice moved to 6pm", group_id: "12345" },
+        ...extra,
+      })
+
+    it("reports a delivered message after approval", async () => {
+      api.get.mockResolvedValue(groupMe("pending"))
+      api.approve.mockResolvedValue({
+        ok: groupMe("applied", {
+          result: { status: "succeeded", message_id: "1777" },
+          delivery: { status: "delivered", messageId: "1777" },
+        }),
+      })
+      renderCards()
+      await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+      fireEvent.click(approveButtons()[0])
+      flush()
+      await waitFor(() =>
+        expect(
+          screen.getByText("GroupMe message delivered")
+        ).toBeInTheDocument()
+      )
+      expect(screen.queryByText("Approved and done")).toBeNull()
+      expect(api.approve).toHaveBeenCalledTimes(1)
+    })
+
+    it("reports a rejected send as failed with its reference and a retry", async () => {
+      api.get.mockResolvedValue(
+        groupMe("failed", {
+          error: "groupme: 400 Bad Request https://api.groupme.com/v3",
+          errorRef: "ref-abc123",
+          delivery: { status: "failed" },
+        })
+      )
+      renderCards()
+      await waitFor(() =>
+        expect(
+          screen.getByText(
+            "GroupMe didn't deliver this message. Nothing was sent."
+          )
+        ).toBeInTheDocument()
+      )
+      expect(screen.getByText("ref-abc123")).toBeInTheDocument()
+      // The raw provider error is never drawn.
+      expect(screen.queryByText(/api\.groupme\.com/)).toBeNull()
+      expect(screen.queryByText("Approved and done")).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: /try again/i }))
+      await waitFor(() => expect(retryReply.request).toHaveBeenCalledTimes(1))
+      const prompt = retryReply.request.mock.calls[0][0].prompt
+      expect(prompt).toContain("new operation ID")
+      expect(prompt).toContain("Reference: ref-abc123")
+      expect(api.approve).not.toHaveBeenCalled()
+    })
+
+    it("an applied call whose receipt says failed is not done", async () => {
+      api.get.mockResolvedValue(
+        groupMe("applied", {
+          result: { status: "failed" },
+          delivery: { status: "failed" },
+        })
+      )
+      renderCards()
+      await waitFor(() =>
+        expect(
+          screen.getByText(
+            "GroupMe didn't deliver this message. Nothing was sent."
+          )
+        ).toBeInTheDocument()
+      )
+      expect(screen.queryByText("Approved and done")).toBeNull()
+    })
+
+    it("an uncertain receipt reads pending, never failed, and offers no resend", async () => {
+      api.get.mockResolvedValue(
+        groupMe("failed", {
+          error: "groupme: uncertain",
+          errorRef: "ref-unc",
+          delivery: { status: "pending" },
+        })
+      )
+      renderCards()
+      await waitFor(() =>
+        expect(
+          screen.getByText(
+            "Delivery not confirmed yet. Check the GroupMe conversation before sending again."
+          )
+        ).toBeInTheDocument()
+      )
+      expect(
+        screen.queryByText("The approved action could not be completed.")
+      ).toBeNull()
+      expect(
+        screen.queryByText("The action failed and was not retried")
+      ).toBeNull()
+      expect(screen.queryByRole("button", { name: /try again/i })).toBeNull()
+      // Check again re-reads the row; a settled receipt then reads delivered.
+      api.get.mockResolvedValue(
+        groupMe("failed", { delivery: { status: "delivered" } })
+      )
+      fireEvent.click(screen.getByRole("button", { name: /check again/i }))
+      await waitFor(() =>
+        expect(
+          screen.getByText("GroupMe message delivered")
+        ).toBeInTheDocument()
+      )
+    })
+
+    it("shows the approve call's reference before the row carries one", async () => {
+      api.get
+        .mockResolvedValueOnce(groupMe("pending"))
+        .mockResolvedValue(
+          groupMe("failed", { delivery: { status: "failed" } })
+        )
+      api.approve.mockResolvedValue({
+        ok: undefined,
+        err: new DittoHTTPError(502, "HTTP 502", {
+          payload: { status: 502, ref: "ref-from-response" },
+        }),
+      })
+      renderCards()
+      await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+      fireEvent.click(approveButtons()[0])
+      flush()
+      await waitFor(() =>
+        expect(screen.getByText("ref-from-response")).toBeInTheDocument()
+      )
+    })
   })
 })
