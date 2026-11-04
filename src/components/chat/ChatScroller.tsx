@@ -11,6 +11,7 @@ import { ChevronDown } from "@/components/shell/AppIcons"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
 import {
   type ChatScrollController,
   type ChatScrollPosition,
@@ -136,6 +137,8 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     controller?.toLatest({ smooth: true })
   }
 
+  const jumpPress = createJumpLatestPress()
+
   const jumpLabel = () =>
     props.isStreaming
       ? t(msg("Assistant is responding — jump to latest"))
@@ -210,13 +213,14 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
           )}
           data-testid="chat-jump-to-latest"
           aria-label={jumpLabel()}
-          // Keep focus (and the keyboard) in the composer: on iOS a press
-          // that blurs it closes the keyboard, the pill moves before the
-          // finger lifts, and Safari drops the click.
-          onMouseDown={(event) => event.preventDefault()}
+          // Leaves the soft keyboard as it was: open stays open, hidden
+          // stays hidden (see jumpLatestPress).
+          onPointerDown={jumpPress.onPointerDown}
+          onMouseDown={jumpPress.onMouseDown}
           onClick={(event) => {
             event.preventDefault()
             jumpToLatest()
+            jumpPress.release()
           }}
         >
           <ChevronDown size={16} aria-hidden="true" />
