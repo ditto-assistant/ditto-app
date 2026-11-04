@@ -4,34 +4,40 @@ import { describe, expect, it, vi } from "vitest"
 import InferenceTraceTurn from "./InferenceTraceTurn"
 import type { InferenceContext } from "@/lib/inferenceTrace"
 
-const mocks = vi.hoisted(() => ({ getContent: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  getContent: vi.fn(),
+  observeTraces: vi.fn(),
+}))
 vi.mock("@/api/inferenceEndpoints", () => ({
   getInferenceTraceContent: mocks.getContent,
 }))
 vi.mock("@/hooks/useInferenceEndpoints", () => ({
-  useInferenceTraces: () => ({
-    isPending: false,
-    data: {
-      traces: [
-        {
-          id: "trace-2",
-          createdAt: "2026-09-06T12:01:00Z",
-          kind: "tool_round",
-          model: "Claude",
-          promptTokens: 20,
-          completionTokens: 5,
-        },
-        {
-          id: "trace-1",
-          createdAt: "2026-09-06T12:00:00Z",
-          kind: "chat",
-          model: "Claude",
-          promptTokens: 10,
-          completionTokens: 3,
-        },
-      ],
-    },
-  }),
+  useInferenceTraces: () => (
+    mocks.observeTraces(),
+    {
+      isPending: false,
+      data: {
+        traces: [
+          {
+            id: "trace-2",
+            createdAt: "2026-09-06T12:01:00Z",
+            kind: "tool_round",
+            model: "Claude",
+            promptTokens: 20,
+            completionTokens: 5,
+          },
+          {
+            id: "trace-1",
+            createdAt: "2026-09-06T12:00:00Z",
+            kind: "chat",
+            model: "Claude",
+            promptTokens: 10,
+            completionTokens: 3,
+          },
+        ],
+      },
+    }
+  ),
 }))
 vi.mock("./MessagePartsRenderer", () => ({
   default: (props: { parts: { content?: string }[] }) => (
@@ -51,6 +57,38 @@ const context: InferenceContext = {
 }
 
 describe("InferenceTraceTurn", () => {
+  it("observes session traces only while open and retains the selected trace on reopen", async () => {
+    mocks.observeTraces.mockClear()
+    mocks.getContent
+      .mockReset()
+      .mockResolvedValue({ ok: { trace: {}, systemPrompt: "" } })
+    render(() => (
+      <InferenceTraceTurn context={context} input={[]} output={[]} />
+    ))
+    expect(mocks.observeTraces).not.toHaveBeenCalled()
+    const toggle = screen.getByRole("button", { name: "System prompt & trace" })
+    fireEvent.click(toggle)
+    flush()
+    await waitFor(() => expect(mocks.observeTraces).toHaveBeenCalledTimes(1))
+    const details = screen.getByText("Session requests (2)").closest("details")!
+    details.open = true
+    fireEvent(details, new Event("toggle"))
+    flush()
+    fireEvent.click(screen.getByText("20 in / 5 out"))
+    await waitFor(() =>
+      expect(mocks.getContent).toHaveBeenCalledWith("trace-2")
+    )
+    fireEvent.click(toggle)
+    flush()
+    expect(screen.queryByLabelText("Request inspector")).toBeNull()
+    mocks.getContent.mockClear()
+    fireEvent.click(toggle)
+    flush()
+    await waitFor(() =>
+      expect(mocks.getContent).toHaveBeenCalledWith("trace-2")
+    )
+    expect(mocks.observeTraces).toHaveBeenCalledTimes(2)
+  })
   it("shows consecutive activity and opens traces after persisted cache restores dates as strings", async () => {
     mocks.getContent.mockReset().mockResolvedValue({
       ok: {
