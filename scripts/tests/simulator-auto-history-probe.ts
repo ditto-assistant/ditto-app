@@ -116,15 +116,7 @@ try {
     const row = [
       ...view.querySelectorAll<HTMLElement>(".message-pair[data-message-id]"),
     ].find((el) => el.getBoundingClientRect().bottom > top + 10)!
-    const button = document.querySelector<HTMLElement>(
-      '[data-testid="header-load-older-messages"]'
-    )
-    const buttonVisible =
-      !!button &&
-      button.getBoundingClientRect().height > 0 &&
-      getComputedStyle(button).visibility !== "hidden"
     return {
-      buttonVisible,
       id: row.dataset.messageId,
       top: row.getBoundingClientRect().top,
       fromOldest: view.scrollHeight - view.clientHeight + view.scrollTop,
@@ -156,8 +148,6 @@ try {
     before.fromOldest <= 0
   )
     throw new Error("Reached the top before the prefetch assertion")
-  if (expectedAuto && before.fromOldest <= 150 && before.buttonVisible)
-    throw new Error("Loading control appeared during automatic paging")
   const autoLoaded = after.rows > before.rows
   if (autoLoaded && after.olderIds.length !== 5)
     throw new Error(`Did not render delayed response: ${JSON.stringify(after)}`)

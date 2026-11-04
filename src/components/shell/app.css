@@ -13379,41 +13379,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   text-overflow: ellipsis;
 }
 
-.product-shell .chat-history-pill {
-  display: inline-flex;
-  min-height: var(--app-target-min);
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 0;
-  border-radius: var(--app-radius-pill);
-  padding: 0 16px;
-  background: color-mix(in srgb, var(--app-raised) 50%, transparent);
-  color: var(--app-muted);
-  cursor: pointer;
-  font-size: var(--app-font-control);
-  font-weight: 500;
-  transition:
-    background-color var(--app-motion-fast) var(--app-ease-out-quart),
-    color var(--app-motion-fast) var(--app-ease-out-quart),
-    box-shadow var(--app-motion-fast) var(--app-ease-out-quart);
-}
-
-.product-shell .chat-history-pill:is(:hover, :focus-visible) {
-  background: var(--app-raised);
-  color: var(--app-ink);
-}
-
-.product-shell .chat-history-pill:focus-visible {
-  outline: 0;
-  box-shadow: var(--app-focus-ring);
-}
-
-.product-shell .chat-history-pill:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
 @media (min-width: 1024px) {
   /* Desktop reveals context in the upper half of the same composer card.
      Jump to latest is an overlay on the feed (ChatFeed.css), not a deck. */
@@ -17246,12 +17211,7 @@ html:is(.dark, :not(.dark))
   height: 18px !important;
 }
 
-/* Chat history header shelf -------------------------------------------------
-   The top and bottom edges of chat now use the same physical model: one
-   persistent card with a boundary action that reveals inside the card. The
-   footer owns Jump to latest; this header owns Load older messages. Keeping
-   pagination outside the scrolling transcript makes its appearance stable and
-   lets the control retract after anchor-preserving pagination. */
+/* Chat header -------------------------------------------------------------- */
 .shell-header {
   grid-template-rows: minmax(var(--app-target-min), 1fr) 0px;
   row-gap: 0;
@@ -17274,10 +17234,6 @@ html:is(.dark, :not(.dark))
   overflow: visible;
 }
 
-.shell-header[data-history-layout="history"] {
-  grid-template-rows: minmax(var(--app-target-min), 1fr) 60px;
-}
-
 .shell-header
   > :is(
     .profile-menu-trigger,
@@ -17288,51 +17244,6 @@ html:is(.dark, :not(.dark))
     .card-indicator-anchor
   ) {
   grid-row: 1;
-}
-
-.header-history-deck {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  height: 0;
-  overflow: hidden;
-}
-
-.shell-header[data-history-layout="history"] .header-history-deck {
-  height: 60px;
-}
-
-.header-history-panel {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  padding: 8px;
-  visibility: hidden;
-  opacity: 0;
-  pointer-events: none;
-  transform: translate3d(0, -8px, 0) scale(0.985);
-  transition:
-    opacity var(--app-motion-state) var(--app-ease-out-quart),
-    transform var(--app-motion-surface) var(--app-ease-out-expo),
-    visibility 0s linear var(--app-motion-state);
-}
-
-.header-history-panel[data-active="true"] {
-  visibility: visible;
-  opacity: 1;
-  pointer-events: auto;
-  transform: translate3d(0, 0, 0) scale(1);
-  transition-delay: 0s;
-}
-
-.product-shell .header-history-chip {
-  width: auto;
-  max-width: calc(100% - 16px);
 }
 
 /* The header card owns Memory on every viewport. On mobile the drawer spans
@@ -17494,10 +17405,6 @@ html:is(.dark, :not(.dark))
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-  }
-
-  .shell-header[data-history-layout="history"] {
-    grid-template-rows: 52px 60px;
   }
 
   .shell-header .header-title.is-desktop {
@@ -19944,18 +19851,12 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     grid-template-rows: 52px 0;
     padding-inline: 8px;
   }
-  .shell-header[data-device="mobile"][data-mobile-thread-layout="connector"][data-history-layout="history"] {
-    grid-template-rows: 52px 60px;
-  }
   .shell-header[data-mobile-thread-layout="connector"] > .workspace-context {
     grid-column: 2;
   }
   .shell-header[data-mobile-thread-layout="connector"]
     > .card-indicator-anchor {
     grid-column: 3;
-  }
-  .shell-header[data-mobile-thread-layout="connector"] > .header-history-deck {
-    grid-row: 2;
   }
 }
 
@@ -20258,10 +20159,6 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   .shell-header[data-device="mobile"][data-mobile-thread-layout] {
     grid-template-rows: 63px 0;
     row-gap: 0;
-  }
-
-  .shell-header[data-device="mobile"][data-mobile-thread-layout][data-history-layout="history"] {
-    grid-template-rows: 63px 60px;
   }
 
   .shell-header[data-device="mobile"] {

@@ -3436,7 +3436,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     props.session.metadata?.provider?.toLowerCase() === "whatsapp" &&
     thread.messages().length > 0 &&
     !thread.hasMore() &&
-    whatsAppBackfill() !== "unavailable"
+    whatsAppBackfill() !== "unavailable" &&
+    whatsAppBackfill() !== "error"
   createEffect(
     () => ({
       key: `${user()?.uid ?? ""}:${props.session.id}`,
@@ -3624,6 +3625,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    * v2-connector-message-parity caught.
    */
   let lastUserScrollIntentAt = Number.NEGATIVE_INFINITY
+  let olderIntentUntil = 0
+  let lastObservedScrollTop = 0
+  let touchStartY: number | undefined
+  let olderLoadFailed = false
+  let olderFailureAt = 0
   // A cold open follows layout growth until the reader actually scrolls.
   // Browser scroll events while rows or media settle are not user intent and
   // can otherwise clear `pinned` before the newest row has finished landing.
@@ -3631,13 +3637,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   let lastFollowHeight = 0
   let lastFollowViewport = 0
   let lastFollowTop = 0
-  let pagingAnchor: {
+  type PagingAnchor = {
     sessionID: string
     readerKey: string
     scroller: HTMLElement
     fallback: { node: HTMLElement; top: number } | null
     row: ReturnType<typeof captureConnectorScrollAnchor>
-  } | null = null
+  }
+  let pagingAnchor: PagingAnchor | null = null
+  let pendingPaging: PagingAnchor | null = null
+  let gestureScrollPending = false
   // True means the pending page owns landing, even while its DOM anchor is
   // temporarily unmeasurable. Falling through would run bottom-follow logic
   // and move the reader before the anchor can be measured again.
@@ -3679,13 +3688,42 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         "End",
         " ",
       ].includes(event.key)
+    const touchEvent =
+      typeof TouchEvent !== "undefined" && event instanceof TouchEvent
+    if (touchEvent && event.type === "touchstart") {
+      touchStartY = event.touches[0]?.clientY
+    }
+    const towardOlder =
+      (typeof WheelEvent !== "undefined" &&
+        event instanceof WheelEvent &&
+        event.deltaY < 0) ||
+      (event instanceof KeyboardEvent &&
+        (event.key === "ArrowUp" ||
+          event.key === "PageUp" ||
+          event.key === "Home" ||
+          (event.key === " " && event.shiftKey))) ||
+      (touchEvent &&
+        event.type === "touchmove" &&
+        touchStartY !== undefined &&
+        (event.touches[0]?.clientY ?? touchStartY) > touchStartY + 8)
+    if (towardOlder && !interactiveTarget) {
+      if (olderLoadFailed && Date.now() - olderFailureAt > 3000)
+        olderLoadFailed = false
+      olderIntentUntil = Date.now() + 3000
+      // A gesture at the end of a short feed produces no scroll event.
+      if (scrollRef && scrollRef.scrollTop <= 1) {
+        queueMicrotask(() => maybeLoadOlder(scrollRef))
+      }
+    }
     if (
       event.type === "wheel" ||
       event.type === "touchmove" ||
       (event.type === "pointerdown" && !interactiveTarget) ||
       (scrollKey && !interactiveTarget)
-    )
+    ) {
       pagingAnchor = null
+      gestureScrollPending = true
+    }
     lastUserScrollIntentAt = Date.now()
     coldOpenFollow = false
     followingPrivateTurn = false
@@ -4000,6 +4038,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   onCleanup(() => {
     landingToken += 1
     pagingAnchor = null
+    pendingPaging = null
   })
   /** The remembered row is among the loaded rows (so a restore can succeed). */
   const anchorRowLoaded = (): boolean => {
@@ -4042,11 +4081,18 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     ({ sessionID, count }) => {
       if (sessionID !== landedSessionID) {
         pagingAnchor = null
+        pendingPaging = null
+        gestureScrollPending = false
         landedSessionID = sessionID
         // Nothing the previous thread left behind applies here.
         setPinned(true)
         followSendUntil = 0
         lastUserScrollIntentAt = Number.NEGATIVE_INFINITY
+        olderIntentUntil = 0
+        lastObservedScrollTop = 0
+        touchStartY = undefined
+        olderLoadFailed = false
+        olderFailureAt = 0
         lastUnconsentedRecoveryAt = 0
         anchorRestoreFramesLeft = 0
         anchorRestorePending = connectorScrollAnchor(readerKey()) !== undefined
@@ -4083,7 +4129,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       !el ||
       thread.isFetchingOlder() ||
       props.isLoadingOlderPrivateMessages ||
-      whatsAppBackfill() === "loading"
+      whatsAppBackfill() === "loading" ||
+      olderLoadFailed ||
+      (!thread.hasMore() &&
+        !props.hasOlderPrivateMessages &&
+        !canRequestWhatsAppOlder())
     )
       return
     // A DOM anchor also covers private rows without a provider message ID.
@@ -4110,7 +4160,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     // visible row anchored throughout that interval, including a failed reply.
     declareIntentionalScroll()
     pagingAnchor = anchor
-    void Promise.all([
+    pendingPaging = anchor
+    void Promise.allSettled([
       thread.hasMore()
         ? thread.fetchOlder()
         : canRequestWhatsAppOlder()
@@ -4122,21 +4173,47 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         ? props.onLoadOlderPrivateMessages?.()
         : undefined,
     ])
-      .catch((error) =>
+      .then((results) => {
+        const failed = results.find((result) => result.status === "rejected")
+        if (failed?.status === "rejected") throw failed.reason
+      })
+      .catch((error) => {
+        if (props.session.id !== anchor.sessionID || pendingPaging !== anchor)
+          return
+        olderLoadFailed = true
+        olderFailureAt = Date.now()
         notifyError(error, t, {
           operation: t(msg("Couldn't load older messages")),
           where: "Connected chat history",
+          onRetry: () => {
+            if (props.session.id !== anchor.sessionID) return
+            olderLoadFailed = false
+            loadOlder()
+          },
         })
-      )
+      })
       .finally(() => {
         requestAnimationFrame(() => {
-          if (pagingAnchor !== anchor) return
-          holdPagingPosition()
+          if (pendingPaging !== anchor) return
+          if (pagingAnchor === anchor) holdPagingPosition()
           pagingAnchor = null
+          pendingPaging = null
           rememberReaderAnchor()
           refreshScrollControl()
         })
       })
+  }
+
+  const maybeLoadOlder = (el: HTMLElement | undefined): void => {
+    if (
+      !el ||
+      el !== scrollRef ||
+      anchorRestorePending ||
+      Date.now() > olderIntentUntil ||
+      el.scrollTop > el.clientHeight * 2
+    )
+      return
+    loadOlder()
   }
 
   const [refreshingGroupMe, setRefreshingGroupMe] = createSignal(false)
@@ -4789,6 +4866,28 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         class="connector-chat-scroll"
         onScroll={(event) => {
           const el = event.currentTarget
+          const movingOlder = el.scrollTop < lastObservedScrollTop - 0.5
+          lastObservedScrollTop = el.scrollTop
+          if (gestureScrollPending && pendingPaging?.scroller === el) {
+            const viewportTop = el.getBoundingClientRect().top
+            const visible = [
+              ...el.querySelectorAll<HTMLElement>(
+                '[data-message-id], [data-testid="connector-private-pair"]'
+              ),
+            ].find((node) => {
+              const rect = node.getBoundingClientRect()
+              return rect.height > 0 && rect.bottom > viewportTop + 1
+            })
+            pendingPaging.fallback = visible
+              ? { node: visible, top: visible.getBoundingClientRect().top }
+              : null
+            pendingPaging.row = captureConnectorScrollAnchor(
+              el,
+              PIN_THRESHOLD_PX
+            )
+            pagingAnchor = pendingPaging
+          }
+          gestureScrollPending = false
           refreshScrollControl()
           if (coldOpenFollow && !anchorRestorePending) {
             // A stable-height move away from the bottom is a deliberate
@@ -4820,6 +4919,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           }
           setPinned(isAtBottom(el))
           rememberReaderAnchor()
+          if (movingOlder) maybeLoadOlder(el)
         }}
         tabindex="0"
         aria-label={t(msg("Message history"))}
@@ -4853,37 +4953,18 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         </Show>
         <Show
           when={
-            thread.hasMore() ||
-            props.hasOlderPrivateMessages ||
-            canRequestWhatsAppOlder()
+            props.session.metadata?.provider?.toLowerCase() === "whatsapp" &&
+            thread.messages().length > 0 &&
+            whatsAppBackfill() === "error"
           }
         >
-          <div class="connector-load-older">
-            <button
-              type="button"
-              onClick={loadOlder}
-              disabled={
-                thread.isFetchingOlder() ||
-                props.isLoadingOlderPrivateMessages ||
-                whatsAppBackfill() === "loading"
-              }
-              aria-label={t(msg("Load older messages"))}
-            >
-              <Show
-                when={
-                  thread.isFetchingOlder() ||
-                  props.isLoadingOlderPrivateMessages ||
-                  whatsAppBackfill() === "loading"
-                }
-                fallback={<span>{t(msg("Load older messages"))}</span>}
-              >
-                <Loader2 size={14} class="animate-spin" aria-hidden="true" />
-                <span>{t(msg("Loading…"))}</span>
-              </Show>
+          <div class="connector-history-status" role="alert">
+            <p>{whatsAppBackfillFailure()?.message}</p>
+            <button type="button" onClick={() => void requestWhatsAppHistory()}>
+              {t(msg("Try again"))}
             </button>
           </div>
         </Show>
-
         <Show
           when={
             props.session.metadata?.provider?.toLowerCase() === "whatsapp" &&

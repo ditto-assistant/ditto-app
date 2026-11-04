@@ -2333,7 +2333,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Fetch from server AND increment visiblePageCount so new page is shown
     // (slice handles visiblePageCount > pages.length gracefully)
     setVisiblePageCount((prev) => prev + 1)
-    await query.fetchNextPage()
+    await query.fetchNextPage({ cancelRefetch: false, throwOnError: true })
   }
 
   const loadMoreIfIdle = async (): Promise<void> => {

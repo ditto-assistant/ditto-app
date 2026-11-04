@@ -133,3 +133,7 @@ SIMULATOR_URL="${SIMULATOR_URL%/}/?scenario=large-account" \
 SIMULATOR_URL="${SIMULATOR_URL%/}/?scenario=large-account" \
   bun run test:simulator-underfilled-history 2>&1 \
   | tee artifacts/simulator-underfilled-history-report.txt
+
+SIMULATOR_URL="${SIMULATOR_URL%/}/?scenario=large-account" \
+  SCROLL_INPUT=touch bun run test:simulator-connector-auto-history 2>&1 \
+  | tee artifacts/simulator-connector-auto-history-report.txt

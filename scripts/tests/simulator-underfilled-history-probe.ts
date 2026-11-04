@@ -35,7 +35,7 @@ try {
   )
   await page.waitForFunction(
     () =>
-      document.querySelectorAll(".message-pair[data-message-id]").length >= 10
+      document.querySelectorAll(".message-pair[data-message-id]").length === 20
   )
   await page.waitForTimeout(1000)
   const before = await page.evaluate(() => {
@@ -45,16 +45,13 @@ try {
       rows: view.querySelectorAll(".message-pair[data-message-id]").length,
     }
   })
-  if (before.maxScroll !== 0 || before.rows !== 10)
+  if (before.rows !== 20)
     throw new Error(
-      `Expected exactly one extra page in an underfilled viewport: ${JSON.stringify(before)}`
+      `Expected automatic loading to continue in an underfilled viewport: ${JSON.stringify(before)}`
     )
-  await page.getByRole("button", { name: "Load older messages" }).click()
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll(".message-pair[data-message-id]").length === 15
-  )
-  console.log(JSON.stringify({ before, manualFallbackRows: 15 }))
+  if (await page.getByRole("button", { name: "Load older messages" }).count())
+    throw new Error("Obsolete history button is still present")
+  console.log(JSON.stringify({ final: before }))
 } finally {
   await browser.close()
 }

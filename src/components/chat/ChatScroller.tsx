@@ -82,6 +82,9 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     // Covers a touch fling after the finger lifts, without interpreting later
     // programmatic scroll or layout changes as a request for older history.
     olderIntentUntil = performance.now() + 3000
+    if (scrollRef && readChatScroll(scrollRef).maxScroll === 0) {
+      queueMicrotask(() => props.onApproachingOlder?.())
+    }
   }
   const measure = () => {
     measureFrame = undefined

@@ -58,6 +58,7 @@
     "test:simulator-scroll": "bun scripts/tests/simulator-scroll-harness.ts",
     "test:simulator-auto-history": "bun scripts/tests/simulator-auto-history-probe.ts",
     "test:simulator-underfilled-history": "bun scripts/tests/simulator-underfilled-history-probe.ts",
+    "test:simulator-connector-auto-history": "bun scripts/tests/simulator-connector-auto-history.ts",
     "test:simulator-atlas-refresh": "bun scripts/tests/simulator-atlas-refresh.ts",
     "test:simulator-summary-swipe": "bun scripts/tests/simulator-summary-swipe.ts",
     "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",
