@@ -139,11 +139,19 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   // failed before it said anything and the backend fell back. Said beside the
   // cost, not only in the details, or the reply reads as if the model setting
   // was ignored (backend#2306). Under Auto it replaces the Auto label, which
-  // would otherwise credit Auto with the fallback model.
+  // would otherwise credit Auto with the fallback model. A model mismatch
+  // alone is not proof: the attempts must record the fallback, so a requested
+  // alias such as "ditto/auto" is never reported as one.
   const shortModel = (model: string) => model.slice(model.lastIndexOf("/") + 1)
-  const fallbackModel = createMemo(() =>
-    requestedMismatch() ? shortModel(execution()?.finalModel ?? "") : ""
-  )
+  const fallbackModel = createMemo(() => {
+    if (!requestedMismatch()) return ""
+    const fellBack = (execution()?.attempts ?? []).some(
+      (attempt) =>
+        attempt.fallbackReason === "model_fallback" ||
+        attempt.routeKind === "stable_cross_model"
+    )
+    return fellBack ? shortModel(execution()?.finalModel ?? "") : ""
+  })
   // The single model line repeats what one clean attempt would say, so the
   // attempt list appears only when there is a story to tell: a retry, a
   // failure, a fallback, or attempts the backend did not list.

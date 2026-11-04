@@ -342,6 +342,24 @@ describe("TokenUsageDisplay", () => {
     expect(screen.queryByTestId("token-usage-auto-summary")).toBeNull()
   })
 
+  it("does not call an Auto pick a fallback when only the names differ", () => {
+    // Auto's requested model can be the "ditto/auto" alias. With one clean
+    // attempt there was no fallback, whatever the final model is called.
+    const execution = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: { ...execution, requestedModel: "ditto/auto" },
+        }}
+      />
+    ))
+    expect(screen.queryByTestId("token-usage-fallback-summary")).toBeNull()
+    expect(screen.getByTestId("token-usage-auto-summary")).toHaveTextContent(
+      "· gpt-6.1-sol"
+    )
+  })
+
   it("names no fallback when the requested model answered", () => {
     const { routing: _routing, ...picked } = autoExecution("hard")
     render(() => (
