@@ -42757,6 +42757,14 @@
     "Keep new replies out of the queue": {
       "hash": "82d328b213321b8a",
       "source": "Keep new replies out of the queue"
+    },
+    "Opening trace details avoids an unnecessary scroll reset, keeping the conversation more responsive as it grows.": {
+      "hash": "b99655f75079c5d4",
+      "source": "Opening trace details avoids an unnecessary scroll reset, keeping the conversation more responsive as it grows."
+    },
+    "Smoother trace details": {
+      "hash": "f0a06013faa27185",
+      "source": "Smoother trace details"
     }
   }
 }
