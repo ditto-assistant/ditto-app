@@ -268,6 +268,30 @@ describe("BotSidebar", () => {
     vi.clearAllMocks()
   })
 
+  it("mounts a first screenful of agent rows at once and the rest a slice per frame", async () => {
+    // A few hundred rows built in one task held the composer dead for
+    // seconds on a heavy account's first load (DITTO-2237).
+    const many = Array.from({ length: 60 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    mocks.agents = () => [
+      agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+      ...many,
+    ]
+    render(() => <BotSidebar />)
+    const rowNames = () =>
+      [...document.querySelectorAll(".bot-list .bot-row__name")].map(
+        (el) => el.textContent
+      )
+    expect(rowNames()).toEqual(many.slice(0, 16).map((a) => a.name))
+    const firstRow = document.querySelector(".bot-list .bot-row")
+
+    await vi.waitFor(() => expect(rowNames()).toHaveLength(60))
+    // Same order as the directory, and the rows built first were kept.
+    expect(rowNames()).toEqual(many.map((a) => a.name))
+    expect(document.querySelector(".bot-list .bot-row")).toBe(firstRow)
+  })
+
   it("requests a section and agent placement in one action", () => {
     mocks.agentsAvailable = true
     mocks.createForAgent.mockResolvedValue({
