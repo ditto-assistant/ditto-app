@@ -1,0 +1,1065 @@
+/**
+ * Run the BUILT auth target against an independent loopback API fixture:
+ *   bun run build:auth
+ *   node --experimental-strip-types scripts/tests/run-browser-test.ts scripts/tests/auth-ssr-smoke.ts
+ *
+ * Boat only. No Firebase credential or production identity is used. The API
+ * fixture records the actual wire requests instead of invoking the form parser.
+ */
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
+import { existsSync } from "node:fs"
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises"
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http"
+import { createServer as createPortServer } from "node:net"
+import { resolve } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
+import { type BrowserContext, chromium, type Page } from "playwright"
+
+type WireCall = {
+  method: string
+  path: string
+  actor: string
+  origin: string
+  cookieNames: string[]
+  body: Record<string, unknown>
+}
+
+const output = resolve(process.env.AUTH_SMOKE_OUTPUT || ".tmp/auth-ssr-smoke")
+const artifact = resolve("apps/auth/dist/server/node.js")
+const built = await stat(artifact)
+async function sourceFiles(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true })
+  return (
+    await Promise.all(
+      entries.map((entry) =>
+        entry.isDirectory()
+          ? sourceFiles(resolve(directory, entry.name))
+          : Promise.resolve(
+              /\.test\./.test(entry.name)
+                ? []
+                : [resolve(directory, entry.name)]
+            )
+      )
+    )
+  ).flat()
+}
+const watched = [
+  ...(await sourceFiles(resolve("apps/auth/src"))),
+  resolve("apps/auth/vite.config.ts"),
+  ...["button", "card", "input"].map((name) =>
+    resolve(`src/components/ui/${name}.tsx`)
+  ),
+  ...[
+    "cn",
+    "agentConnectionValue",
+    "appConsentScopes",
+    "connectionDuration",
+    "oauthConsent",
+    "oauthRedirect",
+    "oauthOptInScopes",
+    "oauthSpendingConsent",
+  ].map((name) => resolve(`src/lib/${name}.ts`)),
+]
+const sourceTimes = await Promise.all(
+  watched.map(async (path) => ({ path, modified: (await stat(path)).mtimeMs }))
+)
+const newestSource = sourceTimes.reduce((latest, entry) =>
+  entry.modified > latest.modified ? entry : latest
+)
+assert.ok(
+  built.mtimeMs >= newestSource.modified,
+  `Stale auth artifact: rebuild after ${newestSource.path}`
+)
+await mkdir(output, { recursive: true })
+const calls: WireCall[] = []
+const callbackReferrers: string[] = []
+const cases: Array<{
+  name: string
+  status: "pass" | "fail"
+  assertions: number
+  error?: string
+}> = []
+let assertions = 0
+let currentPage: Page | undefined
+let authOrigin = ""
+let apiOrigin = ""
+let leakedRequests = 0
+let runtimeLog = ""
+let completed = false
+let bfcacheRestores = 0
+const sentinel = "UPSTREAM_PRIVATE_SQL_SENTINEL_2294"
+const accounts = {
+  "person-a": { email: "a@fixture.invalid", displayName: "Fixture A" },
+  "person-b": { email: "b@fixture.invalid", displayName: "Fixture B" },
+}
+
+function check(condition: unknown, message: string): asserts condition {
+  assertions++
+  assert.ok(condition, message)
+}
+
+async function runCase(name: string, run: () => Promise<void>) {
+  const before = assertions
+  try {
+    await run()
+    cases.push({ name, status: "pass", assertions: assertions - before })
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    cases.push({
+      name,
+      status: "fail",
+      assertions: assertions - before,
+      error: detail,
+    })
+    if (currentPage && !currentPage.isClosed())
+      await currentPage
+        .screenshot({
+          path: `${output}/failure-${cases.length}.png`,
+          fullPage: true,
+        })
+        .catch(() => {})
+    throw error
+  }
+}
+
+function cookieJar(request: IncomingMessage): Map<string, string> {
+  return new Map(
+    (request.headers.cookie || "").split(";").flatMap((pair) => {
+      const split = pair.indexOf("=")
+      return split > 0
+        ? [[pair.slice(0, split).trim(), pair.slice(split + 1).trim()]]
+        : []
+    })
+  )
+}
+
+async function requestJSON(
+  request: IncomingMessage
+): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = []
+  for await (const chunk of request) chunks.push(Buffer.from(chunk))
+  if (!chunks.length) return {}
+  return JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>
+}
+
+function json(
+  response: ServerResponse,
+  status: number,
+  body: unknown,
+  cookies?: string[]
+) {
+  response.writeHead(status, {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+    "Request-Id": "fixture-ref-2294",
+    ...(cookies ? { "Set-Cookie": cookies } : {}),
+  })
+  response.end(JSON.stringify(body))
+}
+
+const fixture = createServer(async (request, response) => {
+  try {
+    const url = new URL(request.url || "/", apiOrigin || "http://127.0.0.1")
+    if (url.pathname === "/callback") {
+      callbackReferrers.push(request.headers.referer || "")
+      response.writeHead(200, { "Content-Type": "text/plain" })
+      response.end("Fixture authorization callback")
+      return
+    }
+    if (url.pathname === "/pwa-shell") {
+      response.writeHead(200, { "Content-Type": "text/html" })
+      response.end(
+        '<!doctype html><html><body><div id="root"></div><script type="module" src="/assets/app.js"></script></body></html>'
+      )
+      return
+    }
+    const jar = cookieJar(request)
+    const actor = jar.get("__session") || ""
+    const body = request.method === "GET" ? {} : await requestJSON(request)
+    calls.push({
+      method: request.method || "GET",
+      path: url.pathname,
+      actor,
+      origin: request.headers.origin || "",
+      cookieNames: [...jar.keys()],
+      body,
+    })
+    const roster = new Set(
+      [...jar]
+        .filter(([name]) => name.startsWith("__session_a_"))
+        .map(([, value]) => value)
+    )
+    if (actor in accounts) roster.add(actor)
+    if (url.pathname === "/api/v5/auth/session" && request.method === "GET") {
+      if (!(actor in accounts) && roster.size === 0) {
+        json(response, 401, { code: "unauthorized" })
+        return
+      }
+      json(response, 200, {
+        userID: actor,
+        email: accounts[actor as keyof typeof accounts]?.email || "",
+        emailVerified: true,
+        canAccess: true,
+        accounts: [...roster]
+          .filter((id) => id in accounts)
+          .map((id) => ({
+            userID: id,
+            ...accounts[id as keyof typeof accounts],
+            emailVerified: true,
+            canAccess: true,
+            active: id === actor,
+          })),
+      })
+      return
+    }
+    if (
+      url.pathname === "/api/v5/auth/session/switch" &&
+      request.method === "POST"
+    ) {
+      const target = typeof body.userID === "string" ? body.userID : ""
+      if (!roster.has(target)) {
+        json(response, 401, { code: "session_ended" })
+        return
+      }
+      json(response, 200, { userID: target }, [
+        `__session=${target}; Path=/; HttpOnly; SameSite=Lax`,
+      ])
+      return
+    }
+    if (url.pathname.startsWith("/api/v5/consent-profile/")) {
+      json(response, 200, {
+        appID: "fixture-app",
+        name: "Fixture Application",
+        enabled: true,
+        ownerName: "Fixture Organization",
+        description: "A fixture requesting consent",
+        rationale: {},
+        endpoints: [],
+      })
+      return
+    }
+    if (url.pathname === "/api/v2/oauth/consent-context") {
+      json(response, 200, {
+        isApp: true,
+        allowed: true,
+        member: false,
+        external: true,
+        trusted: false,
+        canLinkAccounts: false,
+        visibility: "public",
+        ownerName: "Fixture Organization",
+      })
+      return
+    }
+    if (url.pathname === "/api/v5/chat-agents") {
+      const prefix = actor === "person-b" ? "b" : "a"
+      json(response, 200, {
+        agents: [
+          { id: "main", name: "Main Agent", kind: "main", status: "active" },
+          {
+            id: `${prefix}-research`,
+            name: `${prefix.toUpperCase()} Research`,
+            kind: "chat",
+            status: "active",
+          },
+          {
+            id: "hidden-inference",
+            name: "Should not be attachable",
+            kind: "inference_endpoint",
+            status: "active",
+          },
+        ],
+      })
+      return
+    }
+    if (url.pathname === "/api/v5/features") {
+      json(response, 200, { features: { partner_program: true } })
+      return
+    }
+    if (/^\/api\/v5\/consent-requests\/[^/]+$/.test(url.pathname)) {
+      json(response, 200, {
+        consentRequest: {
+          consentID: "fixture-request",
+          appID: "fixture-app",
+          appName: "Fixture Application",
+          adminEmail: "admin@fixture.invalid",
+          status: "pending",
+          requestedScopes: ["memories:read:main", "memories:create:app"],
+          approvedScopes: [],
+        },
+      })
+      return
+    }
+    if (
+      /^\/api\/v5\/consent-requests\/[^/]+\/(approve|decline)$/.test(
+        url.pathname
+      )
+    ) {
+      json(response, 200, {
+        ok: true,
+        status: url.pathname.endsWith("/approve") ? "approved" : "declined",
+        approvedScopes: body.approvedScopes || [],
+        consentID: "fixture-request",
+      })
+      return
+    }
+    if (
+      url.pathname === "/api/v2/oauth/authorize" ||
+      url.pathname === "/api/v2/oauth/deny"
+    ) {
+      if (body.client_id === "upstream-error") {
+        json(response, 500, {
+          message: sentinel,
+          detail: sentinel,
+          ref: "fixture-ref-2294",
+        })
+        return
+      }
+      const target = new URL(String(body.redirect_uri))
+      target.searchParams.set(
+        url.pathname.endsWith("/deny") ? "error" : "code",
+        url.pathname.endsWith("/deny")
+          ? "access_denied"
+          : "fixture-authorization-code"
+      )
+      target.searchParams.set("state", String(body.state))
+      json(response, 200, {
+        redirect_url: target.href,
+        account_links: Array.from(
+          { length: Number(body.link_accounts || 0) },
+          (_, index) => ({ user_code: `fixture-link-${index}` })
+        ),
+      })
+      return
+    }
+    if (url.pathname === "/api/v2/mcp/device-verify") {
+      json(response, 200, { success: true })
+      return
+    }
+    json(response, 404, { code: "fixture_route_not_implemented" })
+  } catch {
+    json(response, 500, { code: "fixture_failure" })
+  }
+})
+
+const trap = createServer((_request, response) => {
+  leakedRequests++
+  response.writeHead(500)
+  response.end("Credentials reached the leak trap")
+})
+
+async function listen(
+  server: ReturnType<typeof createServer>
+): Promise<string> {
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  const address = server.address()
+  assert.ok(address && typeof address !== "string")
+  return `http://127.0.0.1:${address.port}`
+}
+
+async function freePort(): Promise<number> {
+  const server = createPortServer()
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  const address = server.address()
+  assert.ok(address && typeof address !== "string")
+  await new Promise<void>((done, reject) =>
+    server.close((error) => (error ? reject(error) : done()))
+  )
+  return address.port
+}
+
+function oauthPath(
+  scope = "memory:read memory:write offline_access",
+  client = "fixture-client"
+): string {
+  return (
+    "/oauth/consent?" +
+    new URLSearchParams({
+      client_id: client,
+      redirect_uri: `${apiOrigin}/callback`,
+      response_type: "code",
+      state: "fixture-state",
+      nonce: "fixture-nonce",
+      code_challenge: "fixture-pkce-S256",
+      code_challenge_method: "S256",
+      scope,
+      resource: "https://api.heyditto.ai/mcp",
+    })
+  )
+}
+
+function meaningfulOAuthHTML(html: string): void {
+  const text = html
+    .replace(/<!--[^]*?-->/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+  assert.match(html, /data-testid="auth-oauth-consent"/)
+  assert.match(html, /name="csrfToken"/)
+  assert.match(html, /name="actingUserID"[^>]*value="person-a"/)
+  assert.match(text, /Fixture Application/)
+  assert.match(text, /Read your memories/)
+  assert.match(text, /a@fixture\.invalid/)
+}
+
+const mutationCalls = () => calls.filter((call) => call.method !== "GET")
+const latestCall = (path: string) =>
+  calls.filter((call) => call.path === path && call.method === "POST").at(-1)
+const contexts: BrowserContext[] = []
+const authPort = await freePort()
+apiOrigin = await listen(fixture)
+const trapOrigin = await listen(trap)
+authOrigin = `http://127.0.0.1:${authPort}`
+const runtime = spawn(process.execPath, [artifact], {
+  env: {
+    ...process.env,
+    HOST: "127.0.0.1",
+    PORT: String(authPort),
+    AUTH_PUBLIC_ORIGIN: authOrigin,
+    AUTH_API_BASE_URL: apiOrigin,
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+})
+runtime.stdout.on("data", (chunk) => {
+  runtimeLog += String(chunk).slice(0, 8000)
+})
+runtime.stderr.on("data", (chunk) => {
+  runtimeLog += String(chunk).slice(0, 8000)
+})
+const chrome = [
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+  process.env.CHROME_BIN,
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  chromium.executablePath(),
+].find((path) => path && existsSync(path))
+let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
+
+async function context(javaScriptEnabled = false): Promise<BrowserContext> {
+  assert.ok(browser)
+  const created = await browser.newContext({
+    javaScriptEnabled,
+    viewport: { width: 1280, height: 900 },
+    locale: "en-US",
+  })
+  await created.addCookies([
+    {
+      name: "__session",
+      value: "person-a",
+      url: authOrigin,
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+    {
+      name: "__session_a_0000000000000001",
+      value: "person-a",
+      url: authOrigin,
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+    {
+      name: "__session_a_0000000000000002",
+      value: "person-b",
+      url: authOrigin,
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+    { name: "unrelated_cookie", value: "must-not-forward", url: authOrigin },
+  ])
+  contexts.push(created)
+  return created
+}
+
+async function open(
+  path: string,
+  javaScriptEnabled = false
+): Promise<{ context: BrowserContext; page: Page }> {
+  const created = await context(javaScriptEnabled)
+  const page = await created.newPage()
+  currentPage = page
+  const response = await page.goto(authOrigin + path)
+  check(response?.status() === 200, `auth GET should render 200: ${path}`)
+  return { context: created, page }
+}
+
+try {
+  for (let attempt = 0; ; attempt++) {
+    if (runtime.exitCode !== null)
+      throw new Error(`Auth runtime exited before startup: ${runtimeLog}`)
+    try {
+      if ((await fetch(authOrigin)).status === 200) break
+    } catch {
+      /* Wait for our child only. */
+    }
+    if (attempt >= 150)
+      throw new Error(`Auth runtime did not start: ${runtimeLog}`)
+    await delay(100)
+  }
+  browser = await chromium.launch({
+    headless: true,
+    executablePath: chrome,
+    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+  })
+
+  await runCase("SSR assertion rejects an empty PWA shell", async () => {
+    const empty = await (await fetch(`${apiOrigin}/pwa-shell`)).text()
+    let rejected = false
+    try {
+      meaningfulOAuthHTML(empty)
+    } catch {
+      rejected = true
+    }
+    check(rejected, "the SSR assertion must fail on a script-only PWA shell")
+  })
+
+  await runCase(
+    "JS-disabled OAuth renders app, identity, permissions and native approval",
+    async () => {
+      const { page } = await open(oauthPath())
+      meaningfulOAuthHTML(await page.content())
+      check(
+        await page.locator('input[name="agent_ids"][value="main"]').isChecked(),
+        "Main Agent is the fresh default"
+      )
+      check(
+        (await page
+          .locator('input[name="agent_ids"][value="hidden-inference"]')
+          .count()) === 0,
+        "unattachable active agents must not be offered"
+      )
+      await page.screenshot({ path: `${output}/oauth-ssr.png`, fullPage: true })
+      const csrf = await page.locator('form[action="/auth/oauth/approve"] input[name="csrfToken"]').inputValue()
+      const cookie = (await page.context().cookies(authOrigin)).find((item) => item.name === "ditto_auth_csrf")
+      check(cookie?.value === csrf, `native form CSRF must match its cookie (cookie present: ${!!cookie})`)
+      const nativeSubmit = await page.getByRole("button", { name: "Continue", exact: true }).evaluate((element) => {
+        const button = element as HTMLButtonElement
+        return { type: button.type, form: !!button.form, valid: button.form?.checkValidity() }
+      })
+      check(nativeSubmit.type === "submit" && nativeSubmit.form && nativeSubmit.valid,
+        `Continue must be a valid native submit button: ${JSON.stringify(nativeSubmit)}`)
+      let blockedRequest = ""
+      let cspFormAction = false
+      page.on("requestfailed", (request) => {
+        if (new URL(request.url()).pathname === "/auth/oauth/approve") blockedRequest = request.failure()?.errorText || "unknown"
+      })
+      page.on("console", (message) => {
+        if (message.text().includes("form-action")) cspFormAction = true
+      })
+      const [decision] = await Promise.all([
+        page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/auth/oauth/approve", { timeout: 5000 }).catch(() => null),
+        page.getByRole("button", { name: "Continue", exact: true }).click(),
+      ])
+      check(decision, `native POST response missing: requestFailed=${blockedRequest}, CSP form-action=${cspFormAction}`)
+      const decisionRequest = decision.request()
+      const posted = new URLSearchParams(decisionRequest.postData() || "")
+      check(decision.status() >= 200 && decision.status() < 400,
+        `native approve status=${decision.status()}, origin=${decisionRequest.headers().origin}, contentType=${decisionRequest.headers()["content-type"]}, csrfMatches=${posted.get("csrfToken") === csrf}`)
+      await page.waitForURL(`${apiOrigin}/callback?**`)
+      const callbackReferrer = callbackReferrers.at(-1)
+      check(callbackReferrer === authOrigin + "/", "strict-origin callback referrer contains only the auth origin, never OAuth path or parameters")
+      const call = latestCall("/api/v2/oauth/authorize")
+      check(
+        call?.actor === "person-a",
+        "approval acts as the displayed account"
+      )
+      check(
+        call?.body.code_challenge === "fixture-pkce-S256" &&
+          call.body.nonce === "fixture-nonce",
+        "PKCE and nonce survive native POST"
+      )
+      check(
+        call?.body.state === "fixture-state" &&
+          call.body.resource === "https://api.heyditto.ai/mcp",
+        "state and resource survive native POST"
+      )
+      check(call?.body.agent_id === "main", "the selected destination is sent")
+    }
+  )
+
+  await runCase(
+    "JS-disabled deny returns the backend access_denied callback",
+    async () => {
+      const { page } = await open(oauthPath())
+      await page.getByRole("button", { name: "Deny", exact: true }).click()
+      await page.waitForURL(`${apiOrigin}/callback?**`)
+      check(
+        new URL(page.url()).searchParams.get("error") === "access_denied",
+        "deny follows backend error redirect"
+      )
+      check(
+        latestCall("/api/v2/oauth/deny")?.body.state === "fixture-state",
+        "deny retains request state"
+      )
+    }
+  )
+
+  await runCase(
+    "credit spending defaults off and exact opted-in cap reaches the API",
+    async () => {
+      const first = await open(oauthPath("openid credits:spend"))
+      check(
+        !(await first.page
+          .locator('input[name="spending_enabled"]')
+          .isChecked()),
+        "spending must start unchecked"
+      )
+      await first.page
+        .getByRole("button", { name: "Continue", exact: true })
+        .click()
+      await first.page.waitForURL(`${apiOrigin}/callback?**`)
+      const unchecked = latestCall("/api/v2/oauth/authorize")
+      check(
+        unchecked?.body.scope === "openid" &&
+          unchecked.body.spend_limit_tokens === undefined,
+        "unchecked spending never grants a cap"
+      )
+      const second = await open(oauthPath("openid credits:spend"))
+      await second.page.locator('input[name="spending_enabled"]').check()
+      await second.page
+        .locator('input[name="daily_spend_usd"]')
+        .fill("1.123456789")
+      await second.page
+        .getByRole("button", { name: "Continue", exact: true })
+        .click()
+      await second.page.waitForURL(`${apiOrigin}/callback?**`)
+      const checked = latestCall("/api/v2/oauth/authorize")
+      check(
+        checked?.body.spend_limit_tokens === 1123456789,
+        "daily cap is exact integer tokens"
+      )
+      check(
+        checked?.body.scope === "openid credits:spend",
+        "explicit spending preserves only requested scopes"
+      )
+    }
+  )
+
+  await runCase(
+    "account switch resets scoped choices and replaces owned-agent options",
+    async () => {
+      const { page } = await open(
+        oauthPath("mcp:write credits:spend partner:crm:read")
+      )
+      await page.locator('input[name="spending_enabled"]').check()
+      await page
+        .locator('input[name="confirmed_scope"][value="partner:crm:read"]')
+        .check()
+      await page.locator('input[name="daily_spend_usd"]').fill("7")
+      await page
+        .locator('input[name="new_agent_name"]')
+        .fill("Account A private name")
+      await page.getByText("Switch account", { exact: true }).click()
+      await page
+        .locator('form[action="/auth/switch"]')
+        .filter({ has: page.locator('input[name="userID"][value="person-b"]') })
+        .getByRole("button")
+        .click()
+      await page.waitForLoadState("load")
+      check(
+        (await page.locator('input[name="actingUserID"]').inputValue()) ===
+          "person-b",
+        "new page captures account B"
+      )
+      check(
+        !(await page.locator('input[name="spending_enabled"]').isChecked()),
+        "switch clears spending consent"
+      )
+      check(
+        !(await page
+          .locator('input[name="confirmed_scope"][value="partner:crm:read"]')
+          .isChecked()),
+        "switch clears optional access"
+      )
+      check(
+        (await page.locator('input[name="daily_spend_usd"]').inputValue()) ===
+          "1",
+        "switch restores default cap"
+      )
+      check(
+        (await page.locator('input[name="new_agent_name"]').inputValue()) ===
+          "",
+        "switch clears account A draft choices"
+      )
+      check(
+        (await page
+          .locator('input[name="agent_ids"][value="a-research"]')
+          .count()) === 0 &&
+          (await page
+            .locator('input[name="agent_ids"][value="b-research"]')
+            .count()) === 1,
+        "agent options are scoped to account B"
+      )
+    }
+  )
+
+  await runCase(
+    "a concurrent browser account switch cannot retarget a displayed consent",
+    async () => {
+      const { context: created, page } = await open(
+        oauthPath("openid credits:spend")
+      )
+      await page.locator('input[name="spending_enabled"]').check()
+      await page.locator('input[name="daily_spend_usd"]').fill("2")
+      await created.addCookies([
+        {
+          name: "__session",
+          value: "person-b",
+          url: authOrigin,
+          httpOnly: true,
+          sameSite: "Lax",
+        },
+      ])
+      await page.getByRole("button", { name: "Continue", exact: true }).click()
+      await page.waitForURL(`${apiOrigin}/callback?**`)
+      check(
+        latestCall("/api/v2/oauth/authorize")?.actor === "person-a",
+        "form snapshot retains account A authority"
+      )
+      check(
+        (await created.cookies(authOrigin)).find(
+          (cookie) => cookie.name === "__session"
+        )?.value === "person-b",
+        "internal actor selection must not switch the browser back"
+      )
+    }
+  )
+
+  await runCase(
+    "JS-disabled app consent defaults private scopes off and approves an exact subset",
+    async () => {
+      const { page } = await open("/apps/consent/fixture-request")
+      check(
+        (await page.locator('[data-testid="auth-app-consent"]').count()) === 1,
+        "app consent is SSR markup"
+      )
+      check(
+        !(await page
+          .locator('input[name="approved_scope"][value="memories:read:main"]')
+          .isChecked()),
+        "private Space read starts unchecked"
+      )
+      check(
+        await page
+          .locator('input[name="approved_scope"][value="memories:create:app"]')
+          .isChecked(),
+        "isolated app memory starts checked"
+      )
+      await page.screenshot({
+        path: `${output}/app-consent-ssr.png`,
+        fullPage: true,
+      })
+      await page.getByRole("button", { name: "Approve", exact: true }).click()
+      await page.waitForLoadState("load")
+      const call = latestCall(
+        "/api/v5/consent-requests/fixture-request/approve"
+      )
+      check(
+        JSON.stringify(call?.body.approvedScopes) ===
+          JSON.stringify(["memories:create:app"]),
+        "only checked app scope reaches approval"
+      )
+      check(call?.actor === "person-a", "app approval uses displayed account")
+      check(
+        /connected/i.test(await page.locator("#auth-result-title").innerText()),
+        "approval renders a successful completion state"
+      )
+    }
+  )
+
+  await runCase(
+    "JS-disabled app consent decline reaches the correct backend route",
+    async () => {
+      const { page } = await open("/apps/consent/fixture-request")
+      await page.getByRole("button", { name: "Decline", exact: true }).click()
+      await page.waitForLoadState("load")
+      check(
+        latestCall("/api/v5/consent-requests/fixture-request/decline")
+          ?.actor === "person-a",
+        "app decline reaches backend with displayed actor"
+      )
+      check(
+        /declined/i.test(await page.locator("#auth-result-title").innerText()),
+        "decline renders its final state"
+      )
+    }
+  )
+
+  await runCase(
+    "wrong-origin and wrong-CSRF POSTs perform no backend mutation",
+    async () => {
+      const { context: created, page } = await open(oauthPath())
+      const csrf = await page
+        .locator('input[name="csrfToken"]')
+        .last()
+        .inputValue()
+      const snapshot = mutationCalls().length
+      for (const invalid of [
+        { origin: "https://attacker.invalid", token: csrf },
+        { origin: authOrigin, token: "0".repeat(64) },
+      ]) {
+        const response = await created.request.post(
+          `${authOrigin}/auth/oauth/approve`,
+          {
+            headers: {
+              Origin: invalid.origin,
+              "Content-Type": "application/x-www-form-urlencoded",
+            },
+            data: new URLSearchParams({
+              csrfToken: invalid.token,
+              actingUserID: "person-a",
+              returnTo: oauthPath(),
+            }).toString(),
+          }
+        )
+        check(
+          response.status() === 403,
+          "invalid CSRF/origin should return 403"
+        )
+      }
+      check(
+        mutationCalls().length === snapshot,
+        "rejected browser writes must not invoke even an internal account switch"
+      )
+    }
+  )
+
+  await runCase(
+    "link-controlled API origins never receive session cookies",
+    async () => {
+      const { page } = await open(
+        `${oauthPath()}&_api_base=${encodeURIComponent(trapOrigin)}`
+      )
+      meaningfulOAuthHTML(await page.content())
+      check(
+        leakedRequests === 0,
+        "the _api_base leak trap received no requests"
+      )
+      check(
+        calls.every((call) => !call.cookieNames.includes("unrelated_cookie")),
+        "only the auth session namespace is forwarded"
+      )
+      check(
+        calls
+          .filter((call) => call.path.startsWith("/api/"))
+          .every((call) => call.origin === authOrigin),
+        "server calls use the trusted auth origin"
+      )
+    }
+  )
+
+  await runCase(
+    "upstream failures expose a reference without private upstream text",
+    async () => {
+      const { page } = await open(oauthPath("openid", "upstream-error"))
+      await page.getByRole("button", { name: "Continue", exact: true }).click()
+      await page.waitForLoadState("load")
+      const html = await page.content()
+      check(
+        html.includes("fixture-ref-2294"),
+        "safe error carries the upstream request reference"
+      )
+      check(
+        !html.includes(sentinel),
+        "raw upstream sentinel must not reach HTML"
+      )
+    }
+  )
+
+  await runCase(
+    "JS-enabled consent downloads only the small auth client and registers no PWA",
+    async () => {
+      const created = await context(true)
+      const page = await created.newPage()
+      currentPage = page
+      const requests: string[] = []
+      const scripts: Array<Promise<{ url: string; bytes: number }>> = []
+      const sockets: string[] = []
+      page.on("request", (request) => {
+        requests.push(request.url())
+      })
+      page.on("websocket", (socket) => {
+        sockets.push(socket.url())
+      })
+      page.on("response", (response) => {
+        if (response.request().resourceType() === "script")
+          scripts.push(
+            response
+              .body()
+              .then((body) => ({ url: response.url(), bytes: body.length }))
+          )
+      })
+      const response = await page.goto(authOrigin + oauthPath())
+      await page.waitForLoadState("networkidle")
+      check(
+        response?.headers()["cache-control"]?.includes("no-store"),
+        "private auth HTML cannot be cached"
+      )
+      const downloaded = await Promise.all(scripts)
+      const bytes = downloaded.reduce((sum, script) => sum + script.bytes, 0)
+      check(
+        downloaded.length > 0 && bytes < 150_000,
+        `auth boot should stay small: ${downloaded.length} scripts, ${bytes} bytes`
+      )
+      check(
+        requests.every(
+          (url) =>
+            !/FullApp|ChatFeed|useConversationHistory|firebase|identitytoolkit|securetoken|service-worker|sw\.js/i.test(
+              url
+            )
+        ),
+        "no PWA/chat/Firebase script or request at boot"
+      )
+      check(sockets.length === 0, "consent opens no chat websocket")
+      check(
+        (await page.evaluate(() =>
+          navigator.serviceWorker.getRegistrations().then((rows) => rows.length)
+        )) === 0,
+        "auth registers no service worker"
+      )
+      check(
+        created.serviceWorkers().length === 0,
+        "browser has no service worker process"
+      )
+      await writeFile(
+        `${output}/network.json`,
+        JSON.stringify(
+          { authOrigin, apiOrigin, scripts: downloaded, requests, sockets },
+          null,
+          2
+        ) + "\n"
+      )
+    }
+  )
+  await runCase("Back permits a new native decision; persisted-pageshow guard has a failing control", async () => {
+    const created = await context(true)
+    await created.addInitScript(() => {
+      window.addEventListener("pageshow", (event) => {
+        ;(window as Window & { authSmokeRestored?: boolean }).authSmokeRestored = event.persisted
+      })
+    })
+    const page = await created.newPage()
+    currentPage = page
+    await page.goto(authOrigin + oauthPath())
+    await page.waitForLoadState("networkidle")
+    const first = await page.evaluate(() => {
+      const form = document.querySelector<HTMLFormElement>('form[action="/auth/oauth/approve"]')!
+      // Suppress the app's reset only in this negative-control arm.
+      const block = (event: Event) => event.stopImmediatePropagation()
+      window.addEventListener("pageshow", block, { capture: true })
+      form.dataset.authSubmitted = "true"
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))
+      const rejected = !form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }))
+      window.removeEventListener("pageshow", block, { capture: true })
+      form.dataset.authSubmitted = "true"
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))
+      const reset = form.dataset.authSubmitted !== "true"
+      return { rejected, reset }
+    })
+    check(first.rejected, "negative control blocks a second submit when pageshow reset is suppressed")
+    check(first.reset, "persisted pageshow clears the stale submission guard")
+    await page.locator('input[name="connection_name"]').fill("Back navigation QA")
+    await page.getByRole("button", { name: "Continue", exact: true }).click()
+    await page.waitForURL(`${apiOrigin}/callback?**`)
+    await page.goBack()
+    await page.waitForLoadState("networkidle")
+    const restored = await page.evaluate(() =>
+      (window as Window & { authSmokeRestored?: boolean }).authSmokeRestored === true)
+    if (restored) bfcacheRestores++
+    if (restored)
+      check(await page.locator('input[name="connection_name"]').inputValue() === "Back navigation QA", "actual BFCache restore preserves native choices")
+    await page.locator('input[name="connection_name"]').fill("Back navigation QA again")
+    const before = calls.filter((call) => call.path === "/api/v2/oauth/authorize").length
+    await page.getByRole("button", { name: "Continue", exact: true }).click()
+    await page.waitForURL(`${apiOrigin}/callback?**`)
+    check(calls.filter((call) => call.path === "/api/v2/oauth/authorize").length === before + 1,
+      "Back followed by Continue performs a new decision")
+  })
+  await runCase("old no-referrer policy rejects the same valid native form", async () => {
+    const created = await context(false)
+    let metaReplacements = 0
+    let originalHeader = ""
+    await created.route("**/oauth/consent?**", async (route) => {
+      if (route.request().method() !== "GET") { await route.continue(); return }
+      const response = await route.fetch()
+      const headers = response.headers()
+      originalHeader = headers["referrer-policy"] || ""
+      const html = await response.text()
+      const pattern = /(<meta\b[^>]*name="referrer"[^>]*content=")strict-origin(")/g
+      metaReplacements += [...html.matchAll(pattern)].length
+      await route.fulfill({ response, headers: { ...headers, "referrer-policy": "no-referrer" },
+        body: html.replace(pattern, "$1no-referrer$2") })
+    })
+    const page = await created.newPage()
+    currentPage = page
+    await page.goto(authOrigin + oauthPath())
+    check(originalHeader === "strict-origin" && metaReplacements === 1,
+      "counterfactual must replace exactly the actual header and one referrer meta")
+    const csrf = await page.locator('form[action="/auth/oauth/approve"] input[name="csrfToken"]').inputValue()
+    check((await created.cookies(authOrigin)).find((cookie) => cookie.name === "ditto_auth_csrf")?.value === csrf,
+      "counterfactual still has valid CSRF cookie/form binding")
+    const before = mutationCalls().length
+    const [decision] = await Promise.all([
+      page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/auth/oauth/approve"),
+      page.getByRole("button", { name: "Continue", exact: true }).click(),
+    ])
+    check(decision.request().headers().origin === "null" && decision.status() === 403,
+      "old policy must reproduce an opaque Origin and rejection")
+    check(mutationCalls().length === before, "old-policy rejection happens before backend mutation")
+  })
+  completed = true
+} finally {
+  await Promise.all(contexts.map((created) => created.close()))
+  await browser?.close()
+  const ownedPID = runtime.pid
+  runtime.kill("SIGTERM")
+  await Promise.race([once(runtime, "exit"), delay(3000)])
+  if (runtime.exitCode === null) runtime.kill("SIGKILL")
+  fixture.closeAllConnections()
+  trap.closeAllConnections()
+  await Promise.all([
+    new Promise<void>((done) => fixture.close(() => done())),
+    new Promise<void>((done) => trap.close(() => done())),
+  ])
+  const report = {
+    status:
+      completed &&
+      cases.length === 14 &&
+      cases.every((entry) => entry.status === "pass")
+        ? "pass"
+        : "fail",
+    artifact,
+    artifactMtime: built.mtime.toISOString(),
+    newestSource,
+    authOrigin,
+    apiOrigin,
+    cases: cases.length,
+    assertions,
+    negativeControls: cases.filter(
+      (entry) =>
+        entry.name.startsWith("SSR assertion") && entry.status === "pass"
+    ).length,
+    backendCalls: calls.length,
+    backendMutations: mutationCalls().length,
+    leakedRequests,
+    bfcacheRestores,
+    syntheticPersistedPageShowChecks: cases.filter((entry) => entry.name.startsWith("Back permits") && entry.status === "pass").length,
+    teardown: {
+      inspected: ownedPID ? 1 : 0,
+      killed: ownedPID ? 1 : 0,
+      spared: 0,
+    },
+    checks: cases,
+  }
+  await writeFile(
+    `${output}/report.json`,
+    JSON.stringify(report, null, 2) + "\n"
+  )
+  console.log(JSON.stringify(report))
+}
