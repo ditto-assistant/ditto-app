@@ -42949,6 +42949,22 @@
     "When a remote session ends or is no longer available, its open thread now stops checking repeatedly and shows that the session has ended. You can still check access manually.": {
       "hash": "17629f178ac55034",
       "source": "When a remote session ends or is no longer available, its open thread now stops checking repeatedly and shows that the session has ended. You can still check access manually."
+    },
+    "Connect Slack from its setup tile": {
+      "hash": "5ca4998e77bba015",
+      "source": "Connect Slack from its setup tile"
+    },
+    "Reconnect from a sign-in notice": {
+      "hash": "148a196a6ad7eabd",
+      "source": "Reconnect from a sign-in notice"
+    },
+    "The Slack tile in Get started now opens Ditto’s Slack connection flow, so you can connect Slack directly from setup.": {
+      "hash": "20572b57afb423dd",
+      "source": "The Slack tile in Get started now opens Ditto’s Slack connection flow, so you can connect Slack directly from setup."
+    },
+    "When an MCP server needs you to sign in again, its notice takes you to that server in Settings and focuses its Reconnect button. Tap it to start signing in.": {
+      "hash": "1836dcf4278a3d6a",
+      "source": "When an MCP server needs you to sign in again, its notice takes you to that server in Settings and focuses its Reconnect button. Tap it to start signing in."
     }
   }
 }
