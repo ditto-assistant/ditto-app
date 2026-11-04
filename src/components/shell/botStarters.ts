@@ -92,10 +92,9 @@ const connectURL = (slug: string, source: "ditto" | "composio") =>
   `/connections/apps?connect=${encodeURIComponent(slug)}&connectSource=${source}`
 
 /**
- * The apps chat-first onboarding offers in Ditto's greeting. Gmail, Calendar
- * and Slack connect in one tap (Composio); Google Messages and Telegram open
- * their Ditto connector in Settings › Apps. Each tile reads its live status,
- * so one that is already connected shows as a receipt.
+ * The apps chat-first onboarding offers in Ditto's greeting. Gmail and Calendar
+ * connect in one tap (Composio); Slack, Google Messages and Telegram open
+ * their Ditto connector in Settings › Apps.
  */
 export const CHAT_ONBOARDING_APPS: ChatAppDiscoveryApp[] = [
   {
@@ -115,9 +114,9 @@ export const CHAT_ONBOARDING_APPS: ChatAppDiscoveryApp[] = [
   {
     slug: "slack",
     name: "Slack",
-    source: "composio",
+    source: "ditto",
     connectionStatus: "available",
-    connectUrl: connectURL("slack", "composio"),
+    connectUrl: connectURL("slack", "ditto"),
   },
   {
     slug: "googlemessages",
