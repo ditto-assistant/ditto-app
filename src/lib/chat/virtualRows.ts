@@ -27,6 +27,7 @@ interface TurnState {
   findPending: boolean
   dirty: boolean
   retainedProxy: boolean
+  interacted: boolean
   setMounted: (mounted: boolean) => void
   setRetainedProxy: (retained: boolean) => void
   setHeight: (height: number) => void
@@ -60,10 +61,20 @@ export function createVirtualRows(enabled: boolean) {
       overlayOpen ||
       turn.key === tailKey ||
       turn.findPending ||
+      turn.interacted ||
       !turn.mayUnmount()
     )
       return true
     if (element.contains(document.activeElement)) return true
+    // A text part can still render a stateful Markdown control. Only the
+    // ordinary message-action rail is eligible for deferred mounting.
+    if (
+      turn.mounted &&
+      [...element.querySelectorAll('button, [role="button"]')].some(
+        (control) => !control.closest(".response-actions")
+      )
+    )
+      return true
     // Preserve media, editable drafts and expanded controls while the
     // prototype only handles ordinary text turns. Avatars are decorative.
     if (
@@ -79,7 +90,11 @@ export function createVirtualRows(enabled: boolean) {
   // A find match can land in a placeholder's clipped text. Restore that
   // match in the real row before revealing it through the one scroll owner.
   // The range may span several markdown text nodes.
-  const rangeForText = (element: HTMLElement, text: string) => {
+  const rangeForText = (
+    element: HTMLElement,
+    text: string,
+    occurrence: number
+  ) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
     const nodes: Text[] = []
     let content = ""
@@ -88,7 +103,11 @@ export function createVirtualRows(enabled: boolean) {
       nodes.push(node as Text)
       content += node.textContent ?? ""
     }
-    const start = content.indexOf(text)
+    let start = -1
+    for (let index = 0; index <= occurrence; index++) {
+      start = content.indexOf(text, start + 1)
+      if (start < 0) break
+    }
     if (start < 0) return undefined
     const end = start + text.length
     let offset = 0
@@ -128,6 +147,22 @@ export function createVirtualRows(enabled: boolean) {
     const turn = row && elements.get(row)
     const text = selection.toString()
     if (!turn || !row || !text || turn.findPending) return false
+    const before = document.createRange()
+    before.setStart(first, 0)
+    before.setEnd(
+      selection.getRangeAt(0).startContainer,
+      selection.getRangeAt(0).startOffset
+    )
+    const prefix = before.toString()
+    let occurrence = 0
+    for (
+      let from = 0, at = prefix.indexOf(text, from);
+      at >= 0;
+      at = prefix.indexOf(text, from)
+    ) {
+      occurrence++
+      from = at + 1
+    }
     turn.findPending = true
     turn.mounted = true
     turn.setMounted(true)
@@ -138,7 +173,7 @@ export function createVirtualRows(enabled: boolean) {
       const changed =
         interactionVersion !== version ||
         (current && !current.isCollapsed && current.toString() !== text)
-      const range = changed ? undefined : rangeForText(row, text)
+      const range = changed ? undefined : rangeForText(row, text, occurrence)
       if (range && current) {
         if (turn.retainedProxy) {
           turn.retainedProxy = false
@@ -268,6 +303,25 @@ export function createVirtualRows(enabled: boolean) {
         signal: abort.signal,
       })
     }
+    const pinInteractedRow = (event: Event) => {
+      const target = event.target
+      if (
+        !(target instanceof Element) ||
+        !target.closest(
+          'button, [role="button"], a[href], input, textarea, select, [contenteditable="true"]'
+        )
+      )
+        return
+      const row = target.closest(".message-pair")
+      const turn = row && elements.get(row)
+      if (turn) turn.interacted = true
+    }
+    for (const type of ["pointerdown", "keydown", "click"]) {
+      element.addEventListener(type, pinInteractedRow, {
+        capture: true,
+        signal: abort.signal,
+      })
+    }
     element.addEventListener("focusin", refreshPins, { signal: abort.signal })
     element.addEventListener("focusout", refreshPins, { signal: abort.signal })
     document.addEventListener(
@@ -317,6 +371,7 @@ export function createVirtualRows(enabled: boolean) {
       findPending: false,
       dirty: false,
       retainedProxy: false,
+      interacted: false,
       setMounted: (value) => setMounted(value),
       setRetainedProxy: (value) => setRetainedProxy(value),
       setHeight: (value) => setHeight(value),

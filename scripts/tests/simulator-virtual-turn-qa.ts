@@ -246,6 +246,7 @@ try {
   })
   if (!selectedBeforeUpdate.includes("Virtual probe answer 25"))
     throw new Error("Inconclusive: selected range missed the updated turn")
+  console.log(JSON.stringify({ selectedBeforeUpdate }))
   const replaced = await page.evaluate(
     async ({ thread, updated }) => {
       const sim = window.__dittoSimulator!

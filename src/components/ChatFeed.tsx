@@ -2725,6 +2725,15 @@ const TurnRow: Component<TurnRowProps> = (props) => {
           memory?.seedMemories,
           memory?.messageOrigin,
           memory?.interrupted,
+          memory?.timestamp,
+          memory?.authorUID,
+          memory?.source,
+          memory?.sourceContext,
+          memory?.agentSaved,
+          memory?.retrievalMetadata,
+          memory?.tokenUsage,
+          memory?.feedbackType,
+          memory?.feedbackComment,
         ])
       },
       (current, previous) => {

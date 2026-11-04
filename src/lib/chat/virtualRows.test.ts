@@ -34,8 +34,11 @@ describe("experimental virtual turn window", () => {
     document.body.append(root)
     const element = document.createElement("div")
     const input = document.createElement("button")
+    const rail = document.createElement("div")
+    rail.className = "response-actions"
+    rail.append(input)
     const text = document.createTextNode("selected message")
-    element.append(input, text)
+    element.append(rail, text)
     root.append(element)
     element.getBoundingClientRect = () => ({ height: 345 }) as DOMRect
 
@@ -129,6 +132,51 @@ describe("experimental virtual turn window", () => {
       expect(turns.map((turn) => turn.mounted())).toEqual([true, true, true])
       detach()
       turns.forEach((turn) => turn.dispose())
+      dispose()
+    })
+  })
+
+  it("pins interactive Markdown and a message-action row after interaction", async () => {
+    vi.stubGlobal("IntersectionObserver", Observer)
+    vi.stubGlobal("ResizeObserver", undefined)
+    const root = document.createElement("div")
+    const markdown = document.createElement("div")
+    const actionRow = document.createElement("div")
+    markdown.className = actionRow.className = "message-pair"
+    const markdownButton = document.createElement("button")
+    markdown.append(markdownButton)
+    const rail = document.createElement("div")
+    rail.className = "response-actions"
+    const actionButton = document.createElement("button")
+    rail.append(actionButton)
+    actionRow.append(rail)
+    for (const row of [markdown, actionRow])
+      row.getBoundingClientRect = () => ({ height: 100 }) as DOMRect
+    root.append(markdown, actionRow)
+    document.body.append(root)
+    await createRoot(async (dispose) => {
+      const windowing = createVirtualRows(true)
+      const richTurn = windowing.register("markdown")
+      const actionTurn = windowing.register("action")
+      richTurn.ref(markdown)
+      actionTurn.ref(actionRow)
+      const detach = windowing.attach(root)
+      emit([
+        { target: markdown, isIntersecting: false },
+        { target: actionRow, isIntersecting: false },
+      ])
+      await flush()
+      expect(richTurn.mounted()).toBe(true)
+      expect(actionTurn.mounted()).toBe(false)
+      emit([{ target: actionRow, isIntersecting: true }])
+      await flush()
+      actionButton.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+      emit([{ target: actionRow, isIntersecting: false }])
+      await flush()
+      expect(actionTurn.mounted()).toBe(true)
+      detach()
+      richTurn.dispose()
+      actionTurn.dispose()
       dispose()
     })
   })
@@ -239,6 +287,49 @@ describe("experimental virtual turn window", () => {
       expect(turn.mounted()).toBe(true)
       expect(turn.retainedProxy()).toBe(true)
       expect(selection.toString()).toBe("searchable text")
+      detach()
+      turn.dispose()
+      dispose()
+    })
+  })
+
+  it("restores the selected occurrence when the same find text appears twice", async () => {
+    vi.stubGlobal("IntersectionObserver", Observer)
+    vi.stubGlobal("ResizeObserver", undefined)
+    let frame: FrameRequestCallback | undefined
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frame = callback
+      return 1
+    })
+    const root = document.createElement("div")
+    const row = document.createElement("div")
+    row.className = "message-pair"
+    row.textContent = "repeat repeat"
+    row.getBoundingClientRect = () => ({ height: 100 }) as DOMRect
+    document.body.append(root)
+    root.append(row)
+    await createRoot(async (dispose) => {
+      const windowing = createVirtualRows(true)
+      const turn = windowing.register("row")
+      turn.ref(row)
+      const detach = windowing.attach(root)
+      emit([{ target: row, isIntersecting: false }])
+      await flush()
+      const proxy = document.createElement("span")
+      proxy.setAttribute("data-virtual-find-proxy", "")
+      proxy.textContent = "repeat repeat"
+      row.replaceChildren(proxy)
+      const selection = document.getSelection()!
+      const range = document.createRange()
+      range.setStart(proxy.firstChild!, 7)
+      range.setEnd(proxy.firstChild!, 13)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      document.dispatchEvent(new Event("selectionchange"))
+      row.textContent = "repeat repeat"
+      frame?.(0)
+      expect(selection.toString()).toBe("repeat")
+      expect(selection.getRangeAt(0).startOffset).toBe(7)
       detach()
       turn.dispose()
       dispose()
