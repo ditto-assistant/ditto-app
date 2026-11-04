@@ -26,7 +26,8 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && vars.IOS_RELEASE_ENABLED == 'true') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' &&
-       vars.IOS_RELEASE_ENABLED == 'true' && vars.IOS_TESTFLIGHT_UPLOAD_ENABLED == 'true') ||
+       vars.IOS_RELEASE_ENABLED == 'true' && vars.IOS_TESTFLIGHT_UPLOAD_ENABLED == 'true' &&
+       vars.IOS_AUTOMATIC_RELEASE_ENABLED == 'true') ||
       (github.event_name == 'pull_request' && github.event.pull_request.number == 3646 &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref == 'nallen/ditto-1916-ios-release' &&

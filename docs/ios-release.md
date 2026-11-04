@@ -4,11 +4,12 @@ Like Android, this workflow runs after the Firebase merge workflow and uploads
 only when that exact main merge commit received a new release tag. It also
 supports manual builds of a ref with publishing opt-in. A PR-only test is
 limited to an explicitly selected head SHA. Both `IOS_RELEASE_ENABLED` and
-`IOS_TESTFLIGHT_UPLOAD_ENABLED` are normally unset; automatic release requires
-both. A manual artifact-only build requires the first, and a manual upload
-requires both and `publish=true`. Do not enable or attempt upload until the
-owner explicitly authorizes it. Once enabled, future tagged releases can
-upload automatically, so disable both variables after a one-time test.
+`IOS_TESTFLIGHT_UPLOAD_ENABLED` are normally unset. Automatic releases also
+require `IOS_AUTOMATIC_RELEASE_ENABLED=true`, which must remain unset during a
+one-time manual test. A manual artifact-only build requires the first, and a
+manual upload requires the first two and `publish=true`. Do not enable or
+attempt upload until the owner explicitly authorizes it. Disable the two
+manual-test variables after the run and before enabling automatic releases.
 
 ## Signing and artifact validation
 
