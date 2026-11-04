@@ -1,4 +1,11 @@
-import { type Accessor, createMemo, createSignal, onCleanup } from "solid-js"
+import {
+  type Accessor,
+  createContext,
+  createMemo,
+  createSignal,
+  onCleanup,
+  useContext,
+} from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { type FeaturesResponse, FeaturesResponseSchema } from "@/api/features"
@@ -18,6 +25,12 @@ export function useFeatures() {
     staleTime: FEATURES_STALE_TIME,
   })
 }
+
+// A feed can contain many flag-consuming cards. They may share the feed's
+// query observer while each accessor keeps its own uid-scoped cache listener.
+export const FeaturesQueryContext = createContext<ReturnType<
+  typeof useFeatures
+> | null>(null)
 
 /**
  * Whether the flags this component sees are a current answer: fetched since
@@ -149,7 +162,7 @@ export function featuresQueryKey(uid: string | undefined): readonly unknown[] {
  * storing — so the cache holds exactly what `.data` would return.
  */
 export function useFeature(key: string): Accessor<boolean> {
-  const q = useFeatures()
+  const q = useContext(FeaturesQueryContext) ?? useFeatures()
   const client = useQueryClient()
   const { user: authUser } = useAuth()
   const [revision, setRevision] = createSignal(0, {
