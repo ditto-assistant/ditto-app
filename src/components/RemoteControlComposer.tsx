@@ -109,7 +109,6 @@ export default function RemoteControlComposer(
     key: string
     turnId: string
     queued: boolean
-    previousTurnId?: string
   }>()
   const [continuing, setContinuing] = createSignal(false)
   const tierName = usePlanTierName(REMOTE_CONTROL_TIER)
@@ -452,14 +451,23 @@ export default function RemoteControlComposer(
       previousConnection = next
     }
   )
+  // A different writer can advance the snapshot before our accepted turn is
+  // visible. Retain its receipt until that exact turn has been observed.
+  createEffect(
+    () => ({
+      receipt: submissionReceipt(),
+      key: connectionKey(),
+      turn: control().lastTurn,
+    }),
+    ({ receipt, key, turn }) => {
+      if (receipt?.key === key && turn?.turnId === receipt.turnId)
+        setSubmissionReceipt(undefined)
+    }
+  )
   const hasAcceptedQueue = () => {
     const receipt = submissionReceipt()
     const last = control().lastTurn
-    if (
-      receipt?.key === connectionKey() &&
-      last?.turnId !== receipt.turnId &&
-      last?.turnId === receipt.previousTurnId
-    )
+    if (receipt?.key === connectionKey() && last?.turnId !== receipt.turnId)
       return receipt.queued
     return (
       last?.queued === true &&
@@ -814,18 +822,24 @@ export default function RemoteControlComposer(
       return
     }
     try {
-      const previousTurnId = control().lastTurn?.turnId
       const res = await submit.mutate(params)
       if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
       setSubmissionReceipt({
         key: connectionKey(),
         turnId: res.turnId,
         queued: res.queued ?? res.status === "queued",
-        previousTurnId,
       })
       if (res.status === "host_offline") {
         markOffline(connectionKey(), true)
         if (!res.queued) {
+          if (!isLocal())
+            toast.warning(
+              t(
+                msg(
+                  "Your message was not sent. Check the connection and try again."
+                )
+              )
+            )
           if (intent) {
             await releaseRemoteSubmissionIntent(
               intent,

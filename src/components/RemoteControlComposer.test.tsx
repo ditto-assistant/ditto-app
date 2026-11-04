@@ -587,6 +587,72 @@ describe("RemoteControlComposer", () => {
     expect(screen.getByTestId("remote-control-continue-cloud")).toBeDisabled()
   })
 
+  it("reports a refused cloud send and preserves the draft", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "refused",
+      status: "host_offline",
+      queued: false,
+    })
+    renderComposer({
+      ...localOnline,
+      placement: { kind: "cloud", executionRef: "cloud" },
+      host: undefined,
+    })
+    fireEvent.input(input(), { target: { value: "keep cloud draft" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(mocks.toast.warning).toHaveBeenCalledWith(
+        "Your message was not sent. Check the connection and try again."
+      )
+    )
+    expect(input().value).toBe("keep cloud draft")
+  })
+
+  it("retains a queued receipt across another turn until its own turn is observed", async () => {
+    const [view, setView] = createSignal<SessionControl>({
+      ...localOnline,
+      lastTurn: { turnId: "prior", status: "finished" },
+    })
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "accepted",
+      status: "queued",
+      queued: true,
+    })
+    renderComposer(localOnline, session, undefined, () => true, view)
+    fireEvent.input(input(), { target: { value: "accepted message" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(input().value).toBe(""))
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "other", status: "finished" },
+    })
+    flush()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain("Your message is queued for this session.")
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "accepted", status: "queued", queued: true },
+    })
+    flush()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain("Your message is queued for this session.")
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "later", status: "finished" },
+    })
+    flush()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).not.toContain("Your message is queued for this session.")
+  })
+
   it("does not evict an earlier offline failure after visiting 129 other sessions", async () => {
     const first: RemoteSessionScope = {
       threadId: "external:inference-abc",
