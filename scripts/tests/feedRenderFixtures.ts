@@ -1481,9 +1481,11 @@ export const FEED_FIXTURES: FeedFixture[] = [
     ],
     expect: {
       selector: ['[data-testid="chat-platform-activity"]'],
-      text: ["Mentioned in Discord, agent replied"],
-      // Collapsed: the exchange itself stays hidden until the row is opened.
-      absentText: [
+      // The harness opens every disclosure before checking, so the exchange
+      // is read through the opened row. That it starts collapsed is pinned by
+      // ChatPlatformActivityRow.test.tsx.
+      text: [
+        "Mentioned in Discord, agent replied",
         "QA discord mention: is the miner down?",
         "QA discord reply: checking the logs",
       ],
