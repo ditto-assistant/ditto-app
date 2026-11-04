@@ -233,7 +233,10 @@ export function useCreateAutomation(
   }))
 }
 
-export function useUpdateAutomation() {
+export function useUpdateAutomation(
+  // The caller shows the failure itself, with its reference and a retry.
+  opts: { quietError?: boolean } = {}
+) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
@@ -250,15 +253,20 @@ export function useUpdateAutomation() {
       track("automations", { action: "update", context: vars.id })
       toast.success(t(msg("Schedule updated")))
     },
-    onError: (e) =>
+    onError: (e) => {
+      if (opts.quietError) return
       notifyError(e, t, {
         operation: t(msg("Couldn't update the schedule")),
         where: "Workflows › schedule",
-      }),
+      })
+    },
   }))
 }
 
-export function useDeleteAutomation() {
+export function useDeleteAutomation(
+  // The caller shows the failure itself, with its reference and a retry.
+  opts: { quietError?: boolean } = {}
+) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
@@ -270,11 +278,13 @@ export function useDeleteAutomation() {
       track("automations", { action: "delete", context: id })
       toast.success(t(msg("Schedule removed")))
     },
-    onError: (e) =>
+    onError: (e) => {
+      if (opts.quietError) return
       notifyError(e, t, {
         operation: t(msg("Couldn't remove the schedule")),
         where: "Workflows › schedule",
-      }),
+      })
+    },
   }))
 }
 

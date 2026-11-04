@@ -247,6 +247,8 @@ export function useRecordChatCardDecision() {
 export interface RecipeSaveOptions {
   invalidInline?: boolean
   quietSuccess?: boolean
+  /** The caller shows every failure itself (with its reference and a retry). */
+  quietError?: boolean
 }
 
 export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
@@ -273,6 +275,7 @@ export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
       if (!opts.quietSuccess) toast.success(t(msg("Workflow created")))
     },
     onError: (e) => {
+      if (opts.quietError) return
       if (opts.invalidInline && workflowInvalidReason(e)) return
       notifyError(e, t, {
         operation: t(msg("Couldn't create the workflow")),
@@ -299,6 +302,7 @@ export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
         if (!opts.quietSuccess) toast.success(t(msg("Workflow updated")))
       },
       onError: (e) => {
+        if (opts.quietError) return
         if (opts.invalidInline && workflowInvalidReason(e)) return
         notifyError(e, t, {
           operation: t(msg("Couldn't update the workflow")),
