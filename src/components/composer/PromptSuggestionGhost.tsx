@@ -95,10 +95,15 @@ export function PromptSuggestionGhost(props: {
               )
             : 0
         // Reveal a suggestion typed at the end of the draft, and keep following
-        // it as it streams until the reader scrolls back up to reread.
+        // it as it streams until the reader scrolls back up to reread. Keeping
+        // the caret in view leaves the bottom padding hidden, so "at the end"
+        // means the last line of text is showing, not the scroll maximum.
+        const textBottom =
+          textarea.scrollHeight - appliedTail - basePaddingBottom
         const follow =
           revealedScrollTop === undefined
-            ? textarea.selectionEnd === textarea.value.length
+            ? textarea.selectionEnd === textarea.value.length &&
+              textarea.scrollTop + textarea.clientHeight >= textBottom - 2
             : textarea.scrollTop >= revealedScrollTop - 2
         if (tail !== appliedTail) {
           if (tail > 0)
