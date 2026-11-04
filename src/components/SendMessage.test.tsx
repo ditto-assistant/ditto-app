@@ -12051,6 +12051,66 @@ describe("Code mode new-task composer", () => {
     unregister()
   })
 
+  it("clears a started task's prompt when the keyboard re-emits the same text", async () => {
+    // Mobile keyboards commit autocorrect/composition as Send blurs the box,
+    // firing an input event with the unchanged text. That is not an edit, so
+    // the sent prompt must still clear once the task is accepted.
+    let resolve!: (result: { status: "started"; jobId: string }) => void
+    const starter = vi.fn(
+      () =>
+        new Promise<{ status: "started"; jobId: string }>((done) => {
+          resolve = done
+        })
+    )
+    const unregister = registerCodeTaskStarter(starter)
+    requestCode()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Write the changelog" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+    await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+    fireEvent.input(textarea, { target: { value: "Write the changelog" } })
+    resolve({ status: "started", jobId: "new-run" })
+    await waitFor(() => expect(codeTaskDraft()).toBe(""))
+    expect(textarea.value).toBe("")
+    unregister()
+  })
+
+  it("shows Send as busy while a code task starts", async () => {
+    let resolve!: (result: { status: "started"; jobId: string }) => void
+    const starter = vi.fn(
+      () =>
+        new Promise<{ status: "started"; jobId: string }>((done) => {
+          resolve = done
+        })
+    )
+    const unregister = registerCodeTaskStarter(starter)
+    requestCode()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Bump the deps" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+    await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+    try {
+      const busy = await screen.findByLabelText("Starting task...")
+      expect(busy).toBeDisabled()
+      // A second Enter while it starts sends nothing more.
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      expect(starter).toHaveBeenCalledTimes(1)
+    } finally {
+      // Settle the start even on failure, or it leaks into the next test.
+      resolve({ status: "started", jobId: "busy-run" })
+      await waitFor(() =>
+        expect(screen.getByLabelText("Send message")).not.toBeDisabled()
+      )
+      unregister()
+    }
+  })
+
   it.each(["substring", "retyped"])(
     "keeps a %s draft edited while a code task starts",
     async (kind) => {

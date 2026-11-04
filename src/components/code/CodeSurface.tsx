@@ -29,10 +29,15 @@ import { addRecentRepo } from "@/lib/recentRepos"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { codeGateAllowsStart } from "./codeGate"
 import {
+  codeTaskDraft,
+  codeTaskStartFailure,
+  codeTaskStarting,
   type CodeTaskStartInput,
   type CodeTaskStartResult,
   registerCodeTaskStarter,
+  resubmitCodeTask,
   setCodeGithubReady,
+  setCodeTaskStartFailure,
 } from "./codeComposer"
 import {
   clearCodeTask,
@@ -217,6 +222,7 @@ export function CodeSurface(props: {
       slowStartNotice()
       return { status: "blocked", reason: "The task may already be starting." }
     }
+    setCodeTaskStartFailure(null)
     const picked = codeWorkspace(account.uid)
     const workspace = picked.repos
     const repos = codeTaskRepos(workspace, input.contextMentions)
@@ -261,13 +267,45 @@ export function CodeSurface(props: {
         startTimeout.hold(account.uid, target.kgID, input.prompt)
         invalidateAgentJobScope(account.uid, target.kgID)
         slowStartNotice()
+        setCodeTaskStartFailure({
+          message: t(
+            msg(
+              "Ditto Code is taking longer than usual to start this task. Check your tasks before trying again."
+            )
+          ),
+          retry: false,
+        })
         return { status: "failed", reason: "The task is taking long to start." }
       }
-      notifyError(err, t, { operation: t(msg("Couldn't start the task")) })
+      const ue = notifyError(err, t, {
+        operation: t(msg("Couldn't start the task")),
+        where: "Code › start task",
+        onRetry: resubmitCodeTask,
+      })
+      // Nothing was created, so sending the kept draft again is safe.
+      setCodeTaskStartFailure({
+        message: ue.message ? `${ue.title}. ${ue.message}` : ue.title,
+        ...(ue.referenceId ? { ref: ue.referenceId } : {}),
+        retry: true,
+      })
       return { status: "failed", reason: "The task could not start." }
     }
   }
   onCleanup(registerCodeTaskStarter(startTask))
+  // An edited prompt is a new request: the old failure no longer describes it.
+  let failedDraft: string | null = null
+  createEffect(
+    () => ({ failure: codeTaskStartFailure(), draft: codeTaskDraft() }),
+    ({ failure, draft }) => {
+      if (!failure) {
+        failedDraft = null
+        return
+      }
+      if (failedDraft === null) failedDraft = draft
+      else if (draft !== failedDraft) setCodeTaskStartFailure(null)
+    }
+  )
+  onCleanup(() => setCodeTaskStartFailure(null))
 
   return (
     <section
@@ -306,6 +344,7 @@ export function CodeSurface(props: {
                   </T>
                 </p>
               </header>
+              <CodeStartStatus />
               <CodeGateCard gate={gate} />
               <Show when={!isDesktop()}>
                 <div class="code-start-list">
@@ -328,5 +367,54 @@ export function CodeSurface(props: {
         </Show>
       </div>
     </section>
+  )
+}
+
+/**
+ * The start view's honest progress line: "Starting…" while the request is in
+ * flight (the task view opens once Ditto Code accepts it, where its own status
+ * takes over), or why the last start ended without a task, with its reference
+ * and a retry when sending again is safe.
+ */
+function CodeStartStatus(): JSX.Element {
+  const t = useT()
+  return (
+    <div class="code-start-status" role="status" aria-live="polite">
+      <Show
+        when={codeTaskStarting()}
+        fallback={
+          <Show when={codeTaskStartFailure()}>
+            {(failure) => (
+              <div
+                class="code-start-status-failure"
+                data-testid="code-start-failure"
+              >
+                <p>{failure().message}</p>
+                <Show when={failure().ref}>
+                  {(ref) => (
+                    <p class="code-start-status-ref">
+                      <T>Reference</T>: <code>{ref()}</code>
+                    </p>
+                  )}
+                </Show>
+                <Show when={failure().retry}>
+                  <button
+                    type="button"
+                    class="code-start-status-retry"
+                    onClick={resubmitCodeTask}
+                  >
+                    <T>Try again</T>
+                  </button>
+                </Show>
+              </div>
+            )}
+          </Show>
+        }
+      >
+        <p class="code-start-status-pending" data-testid="code-start-pending">
+          {t(msg("Starting your task…"))}
+        </p>
+      </Show>
+    </div>
   )
 }
