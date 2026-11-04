@@ -162,9 +162,34 @@ export function featuresQueryKey(uid: string | undefined): readonly unknown[] {
  * storing — so the cache holds exactly what `.data` would return.
  */
 export function useFeature(key: string): Accessor<boolean> {
-  const q = useContext(FeaturesQueryContext) ?? useFeatures()
+  const shared = useContext(FeaturesQueryContext)
+  const q = shared ?? useFeatures()
   const client = useQueryClient()
   const { user: authUser } = useAuth()
+  // A new standalone observer normally refetches stale flags on mount. A
+  // shared observer must preserve that trigger without adding an observer per
+  // card. Inspect the cache at mount time, and let an existing fetch finish.
+  if (shared) {
+    let mounted = true
+    onCleanup(() => {
+      mounted = false
+    })
+    queueMicrotask(() => {
+      if (!mounted) return
+      const uid = authUser()?.uid
+      if (!uid) return
+      const query = client.getQueryCache().find({
+        queryKey: featuresQueryKey(uid),
+        exact: true,
+      })
+      if (
+        query?.state.fetchStatus === "idle" &&
+        query.isStaleByTime(FEATURES_STALE_TIME)
+      ) {
+        void q.refetch({ cancelRefetch: false })
+      }
+    })
+  }
   const [revision, setRevision] = createSignal(0, {
     // Bumped from query-cache events, which query-core can emit while a
     // query compute builds its cache entry, i.e. inside an owned scope.

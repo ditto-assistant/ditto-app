@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, flush, For } from "solid-js"
+import { createSignal, flush, For, Show } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   FeaturesQueryContext,
@@ -159,6 +159,78 @@ describe("shared feature query observer", () => {
       expect(
         screen
           .getAllByTestId("flag")
+          .every((node) => node.textContent === "false")
+      ).toBe(true)
+    )
+  })
+
+  it("refreshes stale flags when a later card mounts", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(featuresQueryKey("first"), { features: { apps: true } })
+    const [show, setShow] = createSignal(false)
+    const Card = () => {
+      const apps = useFeature("apps")
+      return <span data-testid="late-flag">{String(apps())}</span>
+    }
+    const Feed = () => {
+      const query = useFeatures()
+      return (
+        <FeaturesQueryContext value={query}>
+          <Show when={show()}>
+            <For each={Array.from({ length: 10 }, (_, i) => i)}>
+              {() => <Card />}
+            </For>
+          </Show>
+        </FeaturesQueryContext>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Feed />
+      </QueryClientProvider>
+    ))
+    await waitFor(() =>
+      expect(
+        client
+          .getQueryCache()
+          .find({ queryKey: featuresQueryKey("first"), exact: true })
+          ?.getObserversCount()
+      ).toBe(1)
+    )
+    fetchFlags.mockClear()
+    client.setQueryData(
+      featuresQueryKey("first"),
+      { features: { apps: true } },
+      { updatedAt: Date.now() - 31_000 }
+    )
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    fetchFlags.mockImplementationOnce(async () => {
+      await pending
+      return { features: { apps: false } }
+    })
+    setShow(true)
+    flush()
+    try {
+      await waitFor(() => expect(fetchFlags).toHaveBeenCalledTimes(1))
+      expect(screen.getAllByTestId("late-flag")).toHaveLength(10)
+      expect(
+        client
+          .getQueryCache()
+          .find({ queryKey: featuresQueryKey("first"), exact: true })
+          ?.getObserversCount()
+      ).toBe(1)
+    } finally {
+      finish()
+    }
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByTestId("late-flag")
           .every((node) => node.textContent === "false")
       ).toBe(true)
     )
