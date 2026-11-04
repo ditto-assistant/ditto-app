@@ -1356,13 +1356,19 @@ function reconcileQueueSnapshot(
 ): ChatSocketEvent[] {
   if (previous.length === 0) return snapshot
   return snapshot.map((row) => {
-    const cached = previous.find((candidate) =>
-      isSameQueueMessage(candidate, row)
-    )
-    if (!cached) return row
-    return isNewerQueueRow(cached, row)
-      ? mergeQueueIdentity(row, cached)
-      : mergeQueueIdentity(cached, row)
+    // The cache can still hold more than one row for this message (an
+    // optimistic row and a live row cached before any frame named both), so
+    // compare against the newest of them, not whichever came first.
+    let newest: ChatSocketEvent | undefined
+    let identity = row
+    for (const candidate of previous) {
+      if (!isSameQueueMessage(candidate, row)) continue
+      identity = mergeQueueIdentity(candidate, identity)
+      if (!newest || isNewerQueueRow(candidate, newest)) newest = candidate
+      else if (!Number.isFinite(queueRowUpdatedAt(newest))) newest = candidate
+    }
+    if (!newest || !isNewerQueueRow(newest, row)) return identity
+    return mergeQueueIdentity(identity, newest)
   })
 }
 

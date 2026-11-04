@@ -2645,6 +2645,38 @@ describe("queue row identity across snapshots and live frames (#3747)", () => {
     expect(state.queuedCount).toBe(0)
   })
 
+  it("compares a late snapshot with the newest of several cached copies", () => {
+    // An optimistic row (no stamp) and a live running row (stamped) cached
+    // separately because neither frame carried the other's id.
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", clientMessageID: CLIENT_ID, status: "queued" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "message",
+        messageID: SERVER_ID,
+        status: "running",
+        updatedAt: "2026-11-03T10:00:02Z",
+      })
+    )
+    expect(state.items).toHaveLength(2)
+    state = applyQueueMessages(state, "main", [
+      server({ updatedAt: "2026-11-03T10:00:00Z" }),
+    ])
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0]).toMatchObject({
+      id: SERVER_ID,
+      clientMessageID: CLIENT_ID,
+      status: "running",
+    })
+    expect(state.runningCount).toBe(1)
+    expect(state.queuedCount).toBe(0)
+  })
+
   it("lets a newer snapshot row replace the cached one", () => {
     let state = applyQueueMessages(undefined, "main", [
       server({ status: "running", updatedAt: "2026-11-03T10:00:02Z" }),
