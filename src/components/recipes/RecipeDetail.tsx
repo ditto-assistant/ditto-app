@@ -2,6 +2,7 @@ import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
+import type { Automation } from "@/api/automations"
 import {
   Component,
   createMemo,
@@ -9,6 +10,7 @@ import {
   For,
   Show,
   snapshot,
+  untrack,
 } from "solid-js"
 import {
   emptyRunTone,
@@ -74,7 +76,8 @@ import {
 import { cn } from "@/lib/utils"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
-import { RecipeForm } from "./RecipeForm"
+import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
+import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
 import { RecipeIssues } from "./RecipeIssues"
 import {
   RecipeCanvas,
@@ -117,6 +120,14 @@ function conditionSummary(
 
 export const RecipeDetail: Component<{
   recipe: Recipe
+  // Undefined means the automation list has not loaded. Editing while it is
+  // unknown could mistake an existing schedule for a new one.
+  schedules?: Automation[]
+  schedulesError?: boolean
+  onRetrySchedules?: () => void
+  // Reads the schedules again before Edit seeds from them. undefined = the read
+  // failed, so the editor does not open.
+  onRefreshSchedules?: () => Promise<Automation[] | undefined>
   onBack: () => void
   onSelectRun: (runId: string) => void
   onDeleted: () => void
@@ -129,6 +140,10 @@ export const RecipeDetail: Component<{
   // is NEVER seeded from the partial list row (which omits steps/edges/inputs);
   // seeding from that and saving would wipe the whole graph.
   const [editSnapshot, setEditSnapshot] = createSignal<Recipe | null>(null)
+  const [editSchedule, setEditSchedule] = createSignal<Automation>()
+  // The recipe whose last fresh read still found several schedules. The cached
+  // count alone may be stale, so the message waits for this when a read exists.
+  const [ambiguousFor, setAmbiguousFor] = createSignal<string>()
   // The list omits steps/edges, so fetch the full recipe for the flow graph and
   // step bodies — falling back to the list row for read-only display only
   // (never for editing). InputSchema is present on list rows so the list-level
@@ -180,15 +195,41 @@ export const RecipeDetail: Component<{
     return false
   })
 
-  const startEdit = () => {
-    // Only reachable when detail.isSuccess (the button is disabled otherwise),
-    // so detail.data is the fully-loaded recipe.
-    setEditSnapshot(snapshot(detail.isSuccess ? detail.data : props.recipe))
-    setEditing(true)
+  // One Edit read at a time. A second click while the first is in flight must
+  // not reopen the editor after the person has closed it.
+  let editStarting = false
+  const startEdit = async () => {
+    if (editStarting) return
+    editStarting = true
+    try {
+      // The fully-loaded recipe. The form is never seeded from the partial list
+      // row, which lacks steps and edges.
+      const full = detail.isSuccess ? detail.data : undefined
+      if (!props.schedules || !full) return
+      // Taken before the read below, which is async: the selection may move
+      // while it is in flight.
+      const loaded = snapshot(full)
+      const recipeId = props.recipe.id
+      // The cached list can predate a schedule made elsewhere, so its count and
+      // its emptiness both prove nothing. Decide from a fresh read.
+      const schedules = props.onRefreshSchedules
+        ? await props.onRefreshSchedules()
+        : props.schedules
+      if (!schedules || props.recipe.id !== recipeId) return
+      // A read that still finds several schedules says so beside Edit.
+      setAmbiguousFor(schedules.length > 1 ? recipeId : undefined)
+      if (schedules.length > 1) return
+      setEditSnapshot(loaded)
+      setEditSchedule(schedules[0])
+      setEditing(true)
+    } finally {
+      editStarting = false
+    }
   }
   const stopEdit = () => {
     setEditing(false)
     setEditSnapshot(null)
+    setEditSchedule(undefined)
   }
 
   const startRun = (inputs?: Record<string, unknown>) => {
@@ -210,7 +251,29 @@ export const RecipeDetail: Component<{
     <Show
       when={!editing()}
       fallback={
-        <RecipeForm recipe={editSnapshot() ?? recipe()} onDone={stopEdit} />
+        <Show when={editSnapshot()}>
+          {(snapshot) => {
+            // A one-time seed: the editor is built from the values at Edit-click
+            // time, so the reads must not subscribe this callback to later changes.
+            const seed = untrack(() =>
+              workflowEditSeed(snapshot(), editSchedule())
+            )
+            return (
+              <WorkflowEditor
+                seedName={seed.name}
+                seedSteps={seed.steps}
+                seedInputs={seed.inputs}
+                seedDescription={seed.description}
+                seedPlan={snapshot().plan ?? undefined}
+                seedAdvancedSpec={seed.advancedSpec}
+                seedSchedule={seed.schedule}
+                seedRunsInChat={seed.runsInChat}
+                existing={seed.existing}
+                onDone={stopEdit}
+              />
+            )
+          }}
+        </Show>
       }
     >
       <div class={viewStack}>
@@ -285,11 +348,49 @@ export const RecipeDetail: Component<{
             <SecondaryAction
               // Disabled until the full recipe has loaded — editing a partial
               // list row (no steps/edges) and saving would wipe the graph.
-              disabled={!detail.isSuccess}
-              onClick={startEdit}
+              disabled={
+                !detail.isSuccess ||
+                !props.schedules ||
+                // A cached count above one may be stale. With a fresh read
+                // available, Edit tries it and the fresh count decides.
+                (props.schedules.length > 1 && !props.onRefreshSchedules)
+              }
+              onClick={() => void startEdit()}
             >
               <T>Edit</T>
             </SecondaryAction>
+            <Show
+              when={
+                props.schedules &&
+                (props.onRefreshSchedules
+                  ? ambiguousFor() === props.recipe.id
+                  : props.schedules.length > 1)
+              }
+            >
+              <p class={helperText}>
+                <T>
+                  This workflow has multiple schedules. Edit it from the
+                  schedule you want to change.
+                </T>
+              </p>
+            </Show>
+            <Show when={!props.schedules}>
+              <Show
+                when={props.schedulesError}
+                fallback={
+                  <p class={helperText} role="status">
+                    <T>Loading schedules…</T>
+                  </p>
+                }
+              >
+                <p class={helperText} role="alert">
+                  <T>Couldn't load schedules. Try again.</T>
+                </p>
+                <SecondaryAction onClick={() => props.onRetrySchedules?.()}>
+                  <T>Try again</T>
+                </SecondaryAction>
+              </Show>
+            </Show>
             <Show when={isGuide()}>
               <SecondaryAction
                 disabled={!exportableGuide()}
