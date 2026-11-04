@@ -329,7 +329,7 @@ export function viewToA2UI(view: ViewValue): BridgeResult {
 }
 
 /** A column whose every non-empty cell starts like a number reads right-aligned. */
-function isNumericColumn(rows: string[][], i: number): boolean {
+export function isNumericColumn(rows: string[][], i: number): boolean {
   const cells = rows.map((row) => row[i]?.trim() ?? "").filter(Boolean)
   return (
     cells.length > 0 &&
