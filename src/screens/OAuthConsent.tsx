@@ -78,13 +78,18 @@ type ConsentState =
   // redirect waits for the person to read which.
   | "linkIncomplete"
 
-/** The backend caps an authorization at 30 days, so `never` is not offered. */
+/**
+ * The backend takes up to 30 days, or until revoked. `never` keeps a
+ * connection that is in use from ever asking to reconnect; one left unused for
+ * 90 days still lapses.
+ */
 export const CONSENT_DURATIONS: readonly ConnectionDuration[] = [
   "1h",
   "8h",
   "1d",
   "1w",
   "1mo",
+  "never",
 ]
 
 /**
@@ -505,9 +510,14 @@ export function buildConsentRequest(
   automaticRouting = false,
   confirmedOptIns: readonly string[] = []
 ): OAuthAuthorizeRequest | null {
+  const untilRevoked = connection.duration === "never"
   const seconds = connectionDurationSeconds(connection.duration)
   const withAgent = usesAgentConnection(params.scope) && !automaticRouting
-  if (seconds === null || (withAgent && !agentConnectionValueValid(connection)))
+  if (
+    !CONSENT_DURATIONS.includes(connection.duration) ||
+    (seconds === null && !untilRevoked) ||
+    (withAgent && !agentConnectionValueValid(connection))
+  )
     return null
   const spending = spendingConsentFields(
     params.scope,
@@ -533,7 +543,9 @@ export function buildConsentRequest(
     ...params,
     ...spending,
     ...optIns,
-    authorization_duration_seconds: seconds,
+    ...(untilRevoked
+      ? { authorization_until_revoked: true as const }
+      : { authorization_duration_seconds: seconds ?? undefined }),
     connection_name: connection.name.trim() || undefined,
     ...(target
       ? {

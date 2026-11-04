@@ -199,19 +199,28 @@ describe("buildConsentRequest", () => {
     expect(ticked?.confirmed_scopes).toEqual(["partner:crm:read"])
   })
 
-  it("refuses an invalid value and never offers a non-expiring grant", async () => {
+  it("refuses an invalid value", async () => {
     expect(
       buildConsentRequest(
         params,
         defaultAgentConnectionValue({ agentId: NEW_AGENT_ID, newAgentName: "" })
       )
     ).toBeNull()
-    expect(CONSENT_DURATIONS).not.toContain("never")
     expect(
       buildConsentRequest(
         params,
-        defaultAgentConnectionValue({ duration: "never" })
+        defaultAgentConnectionValue({ agentId: "work", duration: "1y" })
       )
     ).toBeNull()
+  })
+
+  it("asks for a connection kept until revoked without a duration", async () => {
+    expect(CONSENT_DURATIONS).toContain("never")
+    const body = buildConsentRequest(
+      params,
+      defaultAgentConnectionValue({ agentId: "work", duration: "never" })
+    )
+    expect(body?.authorization_until_revoked).toBe(true)
+    expect(body).not.toHaveProperty("authorization_duration_seconds")
   })
 })
