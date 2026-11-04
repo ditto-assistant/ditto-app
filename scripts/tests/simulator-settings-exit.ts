@@ -55,9 +55,7 @@ async function snapshot(page: Page): Promise<Snapshot> {
       .filter((node) => (node as HTMLElement).checkVisibility())
       .map((node) => node.getAttribute("data-main-surface") ?? ""),
     url: location.pathname + location.search,
-    chat: !!document
-      .querySelector(".messages-scroll-view")
-      ?.checkVisibility(),
+    chat: !!document.querySelector(".messages-scroll-view")?.checkVisibility(),
   }))
 }
 

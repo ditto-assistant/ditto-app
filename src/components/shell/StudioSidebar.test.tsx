@@ -515,9 +515,7 @@ describe("Studio sidebar: the agents pane", () => {
     ).toHaveAccessibleName("Customize")
     // Customize leaves like Settings: back to the chat it was opened from.
     expect(screen.queryByRole("button", { name: "Back to agents" })).toBeNull()
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Back to Chats" })
-    )
+    await fireEvent.click(screen.getByRole("button", { name: "Back to Chats" }))
     flush()
     expect(mocks.returnFromSettings).toHaveBeenCalled()
   })

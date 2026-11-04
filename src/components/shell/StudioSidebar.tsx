@@ -245,9 +245,7 @@ function StudioDesktopSidebar(props: {
         <Show when={settingsActive()}>
           <StudioSidebarSettings onNavigate={props.onNavigate} />
         </Show>
-        <Show
-          when={!agentsActive() && !settingsActive() && !customizeActive()}
-        >
+        <Show when={!agentsActive() && !settingsActive() && !customizeActive()}>
           <BackToAgents onNavigate={props.onNavigate} />
         </Show>
         <Show when={customizeActive()}>
