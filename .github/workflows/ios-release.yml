@@ -1,15 +1,23 @@
 name: iOS Release Artifact
 
-# Manual artifact-only preparation. No upload or automatic release triggers.
+# The PR test is enabled only for the explicitly approved head SHA.
 on:
   workflow_dispatch:
+  pull_request:
+    types: [synchronize]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: vars.IOS_RELEASE_ENABLED == 'true'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && vars.IOS_RELEASE_ENABLED == 'true') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.number == 3646 &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'nallen/ditto-1916-ios-release' &&
+       github.event.pull_request.head.sha == vars.IOS_ARTIFACT_TEST_SHA)
     concurrency:
       group: ios-release
       cancel-in-progress: false
@@ -23,7 +31,7 @@ jobs:
       - name: Checkout release commit
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Resolve version
@@ -83,6 +91,10 @@ jobs:
         env:
           DITTO_APP_VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/ios-release/archive.sh
+      - name: Verify exported signatures and versions
+        env:
+          DITTO_APP_VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/ios-release/verify.sh
       - name: Save IPA
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
