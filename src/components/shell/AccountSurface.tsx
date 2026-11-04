@@ -20,9 +20,7 @@ import {
 } from "@/hooks/useAgentAccounts"
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
-import {
-  useGoogleWorkspaceBundle,
-} from "@/components/apps/GoogleWorkspaceBundle"
+import { useGoogleWorkspaceBundle } from "@/components/apps/GoogleWorkspaceBundle"
 import {
   describeGoogleWorkspace,
   isGoogleWorkspaceConnected,

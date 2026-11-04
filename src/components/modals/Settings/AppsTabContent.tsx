@@ -142,9 +142,12 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const workspace = useGoogleWorkspaceBundle()
   const workspaceStatus = (): SettingsAppStatus => {
     if (workspace.summary().needsAttention) return "attention"
-    return isGoogleWorkspaceConnected(workspace.summary()) ? "connected" : "available"
+    return isGoogleWorkspaceConnected(workspace.summary())
+      ? "connected"
+      : "available"
   }
-  const workspaceSummary = (): string => describeGoogleWorkspace(workspace.summary(), t, {
+  const workspaceSummary = (): string =>
+    describeGoogleWorkspace(workspace.summary(), t, {
       isError: workspace.isError(),
     })
   const disconnectAllGoogleAccounts = useDisconnectAllGoogleAccounts()
