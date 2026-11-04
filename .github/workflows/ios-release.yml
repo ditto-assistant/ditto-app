@@ -3,6 +3,11 @@ name: iOS Release Artifact
 # The PR test is enabled only for the explicitly approved head SHA.
 on:
   workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload this exact release tag to TestFlight (requires explicit owner authorization)
+        type: boolean
+        default: false
   pull_request:
     types: [synchronize]
 
@@ -27,6 +32,9 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - name: Checkout release commit
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -96,9 +104,87 @@ jobs:
           DITTO_APP_VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/ios-release/verify.sh
       - name: Save IPA
+        id: artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios-${{ steps.version.outputs.version }}-${{ github.run_id }}
           path: ${{ runner.temp }}/ios-export/*.ipa
           if-no-files-found: error
           retention-days: 30
+
+  upload:
+    needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.upload &&
+      vars.IOS_TESTFLIGHT_UPLOAD_ENABLED == 'true'
+    concurrency:
+      group: ios-testflight-upload
+      cancel-in-progress: false
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - name: Checkout exact release commit
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require an exact release tag on main
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$REF" == "refs/tags/v$VERSION" ]] || { echo "::error::Dispatch the exact v$VERSION release tag"; exit 1; }
+          [[ "$(git rev-parse "refs/tags/v$VERSION^{commit}")" == "$(git rev-parse HEAD)" ]]
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::Release commit is not on main"; exit 1; }
+      - name: Download verified IPA from this run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: ${{ runner.temp }}/ios-export
+      - name: Verify upload prerequisites
+        env:
+          API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          [[ -n "$API_KEY" && "$KEY_ID" =~ ^[A-Za-z0-9]+$ && "$ISSUER" =~ ^[A-Fa-f0-9-]+$ ]] || { echo "::error::Missing or invalid App Store Connect credentials"; exit 1; }
+          shopt -s nullglob
+          ipas=("$RUNNER_TEMP"/ios-export/*.ipa)
+          [[ ${#ipas[@]} == 1 ]] || { echo "::error::Expected one IPA"; exit 1; }
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          umask 077
+          printf '%s' "$API_KEY" | base64 -D > "$HOME/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8"
+          openssl pkey -in "$HOME/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8" -noout
+      - name: Claim version before upload
+        id: claim
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/ios-release/claim.sh
+      - name: Upload IPA to App Store Connect
+        id: upload
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ipas=("$RUNNER_TEMP"/ios-export/*.ipa)
+          [[ ${#ipas[@]} == 1 ]]
+          xcrun altool --upload-app -f "${ipas[0]}" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER"
+      - name: Explain uncertain upload
+        if: failure() && steps.claim.outcome == 'success'
+        run: echo "::error::The claim remains. Check App Store Connect and follow docs/ios-release.md before retrying."
+      - name: Remove App Store Connect key
+        if: always()
+        run: rm -rf "$HOME/.appstoreconnect/private_keys"
