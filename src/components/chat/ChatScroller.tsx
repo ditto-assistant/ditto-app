@@ -12,6 +12,7 @@ import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
+import { isScrollbarPointerDown } from "@/lib/chat/scrollbarGesture"
 import {
   type ChatScrollController,
   type ChatScrollPosition,
@@ -232,7 +233,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
         onPointerDown={(event) => {
           // A scrollbar drag starts on the scroll container itself. Wait for
           // actual movement before requesting history.
-          if (event.target === event.currentTarget)
+          if (isScrollbarPointerDown(event, event.currentTarget))
             olderIntentUntil = performance.now() + 3000
         }}
         onWheel={(event) => {

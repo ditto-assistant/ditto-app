@@ -118,8 +118,24 @@ describe("ChatScroller", () => {
       scrollHeight: { configurable: true, value: 5000 },
       clientHeight: { configurable: true, value: 500 },
     })
+    vi.spyOn(view, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      right: 400,
+      top: 0,
+      bottom: 500,
+      width: 400,
+      height: 500,
+    } as DOMRect)
     await new Promise((resolve) => requestAnimationFrame(resolve))
-    fireEvent.pointerDown(view)
+    fireEvent(
+      view,
+      new MouseEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: 396,
+        clientY: 250,
+      })
+    )
     view.scrollTop = -3600
     fireEvent.scroll(view)
     await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))

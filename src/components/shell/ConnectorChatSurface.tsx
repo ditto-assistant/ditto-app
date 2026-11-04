@@ -78,6 +78,7 @@ import type { GroupMeRichReference } from "@/api/groupme"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { useComposerCamera } from "@/components/composer/useComposerCamera"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
+import { isScrollbarPointerDown } from "@/lib/chat/scrollbarGesture"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { hasRestorableMeta } from "@/lib/composerDrafts"
 import {
@@ -3683,6 +3684,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     return true
   }
   const noteUserScrollIntent = (event: Event): void => {
+    if (
+      event.type === "pointerdown" &&
+      event instanceof MouseEvent &&
+      event.button !== 0
+    )
+      return
     const interactiveTarget =
       event.target instanceof Element &&
       event.target.closest("button, a, input, textarea, [contenteditable]")
@@ -3717,7 +3724,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         (event.touches[0]?.clientY ?? touchStartY) > touchStartY + 8)
     // Scrollbar drags begin on the scroller, then report direction through
     // scroll events. Do not fetch until the position actually moves older.
-    if (event.type === "pointerdown" && event.target === scrollRef) {
+    const scrollbarPress = !!(
+      event.type === "pointerdown" &&
+      event instanceof MouseEvent &&
+      scrollRef &&
+      isScrollbarPointerDown(event, scrollRef)
+    )
+    if (scrollbarPress) {
       scrollbarDragging = true
       if (olderLoadFailed && Date.now() - olderFailureAt > 3000)
         olderLoadFailed = false
@@ -3735,7 +3748,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     if (
       event.type === "wheel" ||
       event.type === "touchmove" ||
-      (event.type === "pointerdown" && !interactiveTarget) ||
+      (event.type === "pointerdown" &&
+        event instanceof MouseEvent &&
+        event.button === 0 &&
+        !interactiveTarget &&
+        (event.target !== scrollRef || scrollbarPress)) ||
       (scrollKey && !interactiveTarget)
     ) {
       pagingAnchor = null
