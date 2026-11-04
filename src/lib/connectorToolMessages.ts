@@ -20,7 +20,7 @@ import type {
 const TOOL_PREFIXES: readonly [string, ConnectorPlatform][] = [
   ["discord_", "discord"],
   ["telegram_", "telegram"],
-  ["slack_personal_", "slack"],
+  ["slack_", "slack"],
   ["whatsapp_", "whatsapp"],
   ["groupme_", "groupme"],
 ]
@@ -43,7 +43,7 @@ function stringField(
 ): string {
   for (const key of keys) {
     const value = record[key]
-    if (typeof value === "string" && value.trim()) return value
+    if (typeof value === "string" && value.trim()) return value.trim()
   }
   return ""
 }

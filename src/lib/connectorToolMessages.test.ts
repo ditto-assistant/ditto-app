@@ -42,6 +42,28 @@ describe("parseConnectorToolMessages", () => {
     ).toEqual([{ speaker: "", text: "ok", continuation: false }])
   })
 
+  it("trims sender names so padded duplicates still group", () => {
+    expect(
+      parseConnectorToolMessages("discord_read_messages", {
+        messages: [
+          { text: "two", sender_name: "Sam " },
+          { text: "one", sender_name: " Sam" },
+        ],
+      })?.messages
+    ).toEqual([
+      { speaker: "Sam", text: "one", continuation: false },
+      { speaker: "Sam", text: "two", continuation: true },
+    ])
+  })
+
+  it("recognizes every Slack read tool, not only the personal ones", () => {
+    expect(
+      parseConnectorToolMessages("slack_search_messages", {
+        messages: [{ text: "found it", senderName: "Lee" }],
+      })?.platform
+    ).toBe("slack")
+  })
+
   it("returns null for anything that is not a connector message page", () => {
     for (const [name, output] of [
       ["discord_list_channels", { channels: [{ title: "#a" }] }],
