@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  captureConnectorPagingAnchor,
   connectorReaderKey,
   connectorScrollAnchor,
   forgetConnectorScrollAnchors,
@@ -7,6 +8,45 @@ import {
 } from "./connectorScrollMemory"
 
 afterEach(() => forgetConnectorScrollAnchors())
+
+describe("captureConnectorPagingAnchor", () => {
+  it("captures the visible private fallback and provider row in one traversal", () => {
+    const scroller = document.createElement("div")
+    const hidden = document.createElement("div")
+    const privateRow = document.createElement("div")
+    const provider = document.createElement("div")
+    hidden.dataset.messageId = "hidden"
+    privateRow.dataset.testid = "connector-private-pair"
+    provider.dataset.messageId = "visible"
+    scroller.append(hidden, privateRow, provider)
+    Object.defineProperties(scroller, {
+      scrollHeight: { value: 2000 },
+      clientHeight: { value: 500 },
+      scrollTop: { value: 500 },
+    })
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+    } as DOMRect)
+    vi.spyOn(hidden, "getBoundingClientRect").mockReturnValue({
+      top: 0,
+      bottom: 90,
+      height: 90,
+    } as DOMRect)
+    vi.spyOn(privateRow, "getBoundingClientRect").mockReturnValue({
+      top: 80,
+      bottom: 140,
+      height: 60,
+    } as DOMRect)
+    const measureProvider = vi
+      .spyOn(provider, "getBoundingClientRect")
+      .mockReturnValue({ top: 140, bottom: 200, height: 60 } as DOMRect)
+    expect(captureConnectorPagingAnchor(scroller, 48)).toEqual({
+      row: { messageId: "visible", offset: -40 },
+      fallback: { node: privateRow, top: 80 },
+    })
+    expect(measureProvider).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe("connectorReaderKey", () => {
   it("keeps two accounts' places in the same thread apart", () => {

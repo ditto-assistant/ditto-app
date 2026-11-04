@@ -383,11 +383,15 @@ interface ConversationContextType {
   isError: Accessor<boolean>
   /** Currently fetching the next page of older messages */
   isFetchingNextPage: Accessor<boolean>
+  /** Any conversation request is in flight. */
+  isFetching: Accessor<boolean>
   /** Has more pages to load (cached or from server) */
   hasNextPage: Accessor<boolean>
   /** Has cached pages not yet revealed (progressive reveal) */
   hasUnrevealedPages: Accessor<boolean>
   fetchNextPage: () => Promise<void>
+  /** Automatic paging must not cancel an in-flight conversation refresh. */
+  fetchNextPageIfIdle: () => Promise<boolean>
   refetch: InfiniteQueryResult["refetch"]
   setRollbackData: (data: RollbackData | null) => void
   addOptimisticMessage: (
@@ -2296,15 +2300,29 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   // Smart "load more" that reveals cached pages first, then fetches from server
-  const loadMore = async (): Promise<void> => {
+  const loadMore = async (throwOnError = false): Promise<boolean> => {
     if (checkHasUnrevealedPages()) {
       // Revealing a cached older page prepends rows at the visual top; in
       // the column-reverse feed they land beyond the scroll origin, so the
       // reader's position needs no restore.
-      setVisiblePageCount((prev) => prev + 1)
-      return
+      const pages =
+        queryClient.getQueryData<InfiniteData<ConversationResponse>>(
+          conversationKeys.list(
+            user()?.uid ?? "",
+            activeConversationGraphID(),
+            currentConversationSessionId()
+          )
+        )?.pages ?? []
+      if (pages.length === 0) return false
+      let next = visiblePageCount()
+      while (next < pages.length && pages[next].items.length === 0) next += 1
+      if (next < pages.length) {
+        setVisiblePageCount(next + 1)
+        return true
+      }
+      setVisiblePageCount(pages.length)
     }
-    if (!query.hasNextPage) return
+    if (!query.hasNextPage) return false
 
     // If every cached page is empty (user deleted all visible messages), the
     // stored cursors anchor on now-deleted records, so `fetchNextPage` would
@@ -2325,13 +2343,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           activeThreadId() ?? "main"
         ),
       })
-      return
+      return true
     }
 
     // Fetch from server AND increment visiblePageCount so new page is shown
     // (slice handles visiblePageCount > pages.length gracefully)
     setVisiblePageCount((prev) => prev + 1)
-    await query.fetchNextPage()
+    await query.fetchNextPage({ cancelRefetch: false, throwOnError })
+    return true
+  }
+
+  const loadMoreIfIdle = async (): Promise<boolean> => {
+    if (query.isFetching) return false
+    return loadMore(true)
   }
 
   // Listen for memory updates (deletions) — optimistically remove from cache
@@ -5098,6 +5122,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         )
       ) !== undefined,
     isError: () => query.isError,
+    isFetching: () => query.isFetching,
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server
@@ -5109,7 +5134,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (query.isPending) return false
       return visiblePageCount() < cachedPageCount()
     },
-    fetchNextPage: loadMore,
+    fetchNextPage: async () => {
+      await loadMore()
+    },
+    fetchNextPageIfIdle: loadMoreIfIdle,
     refetch: query.refetch,
     setRollbackData,
     addOptimisticMessage,
