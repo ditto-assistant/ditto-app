@@ -73,6 +73,20 @@ describe("desktop updater wiring", () => {
     ;(autoUpdater as unknown as EventEmitter).removeAllListeners()
   })
 
+  it("handles native errors outside a download without crashing", () => {
+    const logError = vi.fn()
+    installDesktopUpdater({
+      nativeRequire: vi.fn(),
+      releaseChannel: "production",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError,
+    })
+    const error = new Error("late native failure")
+    ;(autoUpdater as unknown as EventEmitter).emit("error", error)
+    expect(logError).toHaveBeenCalledWith("Native updater error", error)
+  })
+
   it("does not download without consent and waits for native verification after consent", async () => {
     let complete!: () => void
     const native = autoUpdater as unknown as EventEmitter

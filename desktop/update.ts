@@ -31,6 +31,12 @@ export function installDesktopUpdater(options: {
   )
     return
 
+  // Native updater errors can arrive before the first check or after its
+  // one-shot staging listeners have been removed.
+  autoUpdater.on("error", (error) =>
+    options.logError("Native updater error", error)
+  )
+
   let updater: MacUpdater | undefined
   let dialogOpen = false
   let declinedVersion: string | undefined

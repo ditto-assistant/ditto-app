@@ -131,6 +131,15 @@ try {
     !readEvents().some((e) => e.event === "Update ready"),
     "tampered update became ready"
   )
+  assert(
+    readEvents().some(
+      (e) => e.event === "error" && /sha512|checksum/i.test(e.detail)
+    ),
+    "checksum rejection was not observed"
+  )
+  const errorsBeforeAdhoc = readEvents().filter(
+    (e) => e.event === "error"
+  ).length
   artifact = "adhoc"
   writeFileSync(join(dir, "retry"), "yes")
   await waitFor(
@@ -145,6 +154,15 @@ try {
   assert(
     !readEvents().some((e) => e.event === "Update ready"),
     "untrusted signature became ready"
+  )
+  const adhocErrors = readEvents()
+    .filter((e) => e.event === "error")
+    .slice(errorsBeforeAdhoc)
+  assert(
+    adhocErrors.some((e) =>
+      /sign|verif|trust|certificate|squirrel|sqrl/i.test(e.detail)
+    ),
+    `no native signature rejection: ${JSON.stringify(adhocErrors)}`
   )
   artifact = "valid"
   writeFileSync(join(dir, "retry"), "yes")
@@ -183,11 +201,17 @@ try {
     () => installedVersion() === "1.0.1",
     120_000
   )
+  assert.equal(
+    readEvents().filter((e) => e.event === "started").length,
+    startsBeforeReopen,
+    "updater relaunched after installation"
+  )
+  const loadsBeforeReopen = fixtureLoads.length
   child = start()
   await waitFor("updated app launch", () =>
     readEvents().some((e) => e.event === "started" && e.version === "1.0.1")
   )
-  await waitFor("fixture reload", () => fixtureLoads.length >= 2)
+  await waitFor("fixture reload", () => fixtureLoads.length > loadsBeforeReopen)
   const params = new URL(fixtureLoads.at(-1), "http://127.0.0.1").searchParams
   assert.equal(
     params.get("found"),

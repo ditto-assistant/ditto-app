@@ -73,7 +73,10 @@ version. Removing or replacing an asset is not a rollback for people who
 already downloaded it, and the client will not install a downgrade. Keep the
 last good DMG and its checksums available for a user-assisted recovery. Record
 the deployed tag, metadata and artifact hashes, and separately verify a real
-installed upgrade before treating distribution as active.
+installed upgrade before treating distribution as active. Before each stable
+publication, test a profile from the previously published version with the
+candidate and verify real drafts, sessions and local runtime/mirror migrations;
+record the result with the candidate tag and artifact hashes.
 
 ## One-time owner setup
 

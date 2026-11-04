@@ -22,12 +22,12 @@ replace(
 replace(
   "desktop/update.ts",
   'import { selectUpdateRelease } from "./updateRelease"',
-  'import { selectUpdateRelease } from "./updateRelease"\nimport { qaMessageBox, qaInit, qaRetry } from "./qaUpdateHarness"'
+  'import { selectUpdateRelease } from "./updateRelease"\nimport { qaMessageBox, qaInit, qaRetry, qaError } from "./qaUpdateHarness"'
 )
 replace(
   "desktop/update.ts",
   "  let updater: MacUpdater | undefined",
-  "  qaInit()\n  let updater: MacUpdater | undefined"
+  "  qaInit()\n  const originalLogError = options.logError\n  options.logError = (message, error) => { qaError(message, error); originalLogError(message, error) }\n  let updater: MacUpdater | undefined"
 )
 replace(
   "desktop/update.ts",
@@ -60,6 +60,7 @@ import { appendFileSync, existsSync, unlinkSync } from "node:fs"
 import { join } from "node:path"
 const dir = process.env.DITTO_UPDATE_QA_DIR!
 const record = (event: string) => appendFileSync(join(dir, "events.jsonl"), JSON.stringify({event, version: app.getVersion()}) + "\\n")
+export function qaError(message: string, error: unknown) { appendFileSync(join(dir, "events.jsonl"), JSON.stringify({event:"error", message, detail:String(error)}) + "\\n") }
 const wait = async (name: string) => { while (!existsSync(join(dir, name))) await new Promise(resolve => setTimeout(resolve, 100)) }
 export function qaInit() { record("started") }
 export function qaRetry(check: () => void) { setInterval(() => { const file=join(dir,"retry"); if (existsSync(file)) { unlinkSync(file); check() } }, 100).unref() }
