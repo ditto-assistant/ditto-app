@@ -2036,6 +2036,48 @@ describe("native connector private history", () => {
 })
 
 describe("cached conversation startup", () => {
+  it("skips empty cached pages and reports when no older page remains", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    const pages = [
+      { items: [pair("newest")], nextCursor: "1" },
+      ...Array.from({ length: 12 }, (_, i) => ({
+        items: [],
+        nextCursor: String(i + 2),
+      })),
+      { items: [pair("older")], nextCursor: "" },
+    ]
+    queryClient.setQueryData(["conversations", "user-1", "", "main"], {
+      pages,
+      pageParams: pages.map((_, i) => String(i)),
+    })
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const cursor = new URL(url(), "https://example.test").searchParams.get(
+        "cursor"
+      )
+      return pages[cursor ? Number(cursor) : 0]
+    })
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().hasUnrevealedPages()).toBe(true))
+    await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["newest", "older"])
+    )
+    expect(await ctx().fetchNextPageIfIdle()).toBe(false)
+  })
+
   it.each([false, true])(
     "preserves manual and automatic page failure contracts (automatic=%s)",
     async (automatic) => {

@@ -141,7 +141,9 @@ SIMULATOR_URL="$LARGE_ACCOUNT_URL" \
   | tee artifacts/simulator-connector-auto-history-report.txt
 
 SIMULATOR_URL="$LARGE_ACCOUNT_URL" \
-  SCROLL_INPUT=scrollbar bun run test:simulator-connector-auto-history
+  SCROLL_INPUT=scrollbar bun run test:simulator-connector-auto-history 2>&1 \
+  | tee artifacts/simulator-connector-scrollbar-history-report.txt
 
 SIMULATOR_URL="$LARGE_ACCOUNT_URL" EXPECT_AUTO=1 \
-  SCROLL_INPUT=scrollbar bun run test:simulator-auto-history
+  SCROLL_INPUT=scrollbar bun run test:simulator-auto-history 2>&1 \
+  | tee artifacts/simulator-scrollbar-history-report.txt

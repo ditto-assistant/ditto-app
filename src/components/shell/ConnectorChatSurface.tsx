@@ -3648,6 +3648,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   let pagingAnchor: PagingAnchor | null = null
   let pendingPaging: PagingAnchor | null = null
   let gestureScrollPending = false
+  let scrollbarDragging = false
+  const followPagingGesture = (el: HTMLElement): void => {
+    if (pendingPaging?.scroller !== el) return
+    const { fallback, row } = captureConnectorPagingAnchor(el, PIN_THRESHOLD_PX)
+    pendingPaging.fallback = fallback
+    pendingPaging.row = row
+    pagingAnchor = pendingPaging
+  }
   // True means the pending page owns landing, even while its DOM anchor is
   // temporarily unmeasurable. Falling through would run bottom-follow logic
   // and move the reader before the anchor can be measured again.
@@ -3710,6 +3718,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     // Scrollbar drags begin on the scroller, then report direction through
     // scroll events. Do not fetch until the position actually moves older.
     if (event.type === "pointerdown" && event.target === scrollRef) {
+      scrollbarDragging = true
       if (olderLoadFailed && Date.now() - olderFailureAt > 3000)
         olderLoadFailed = false
       olderIntentUntil = Date.now() + 3000
@@ -3981,10 +3990,21 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     for (const name of USER_SCROLL_EVENTS) {
       scrollRef.addEventListener(name, noteUserScrollIntent, { passive: true })
     }
+    const ownerDocument = scrollRef.ownerDocument
+    const endScrollbarDrag = () => {
+      if (scrollbarDragging && scrollRef) followPagingGesture(scrollRef)
+      scrollbarDragging = false
+    }
+    ownerDocument.addEventListener("pointerup", endScrollbarDrag)
+    ownerDocument.addEventListener("pointercancel", endScrollbarDrag)
+    ownerDocument.defaultView?.addEventListener("blur", endScrollbarDrag)
     const cleanup = () => {
       for (const name of USER_SCROLL_EVENTS) {
         scrollRef?.removeEventListener(name, noteUserScrollIntent)
       }
+      ownerDocument.removeEventListener("pointerup", endScrollbarDrag)
+      ownerDocument.removeEventListener("pointercancel", endScrollbarDrag)
+      ownerDocument.defaultView?.removeEventListener("blur", endScrollbarDrag)
     }
 
     // The container reaches its final size a few frames after mount (surface
@@ -4091,6 +4111,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         pagingAnchor = null
         pendingPaging = null
         gestureScrollPending = false
+        scrollbarDragging = false
         landedSessionID = sessionID
         // Nothing the previous thread left behind applies here.
         setPinned(true)
@@ -4866,15 +4887,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           const el = event.currentTarget
           const movingOlder = el.scrollTop < lastObservedScrollTop - 0.5
           lastObservedScrollTop = el.scrollTop
-          if (gestureScrollPending && pendingPaging?.scroller === el) {
-            const { fallback, row } = captureConnectorPagingAnchor(
-              el,
-              PIN_THRESHOLD_PX
-            )
-            pendingPaging.fallback = fallback
-            pendingPaging.row = row
-            pagingAnchor = pendingPaging
-          }
+          if (gestureScrollPending || scrollbarDragging) followPagingGesture(el)
           gestureScrollPending = false
           refreshScrollControl()
           if (coldOpenFollow && !anchorRestorePending) {
