@@ -1,11 +1,14 @@
 # iOS releases (DITTO-1916)
 
-The workflow builds a signed IPA on a GitHub-hosted Mac. A PR-only test is
-limited to an explicitly selected head SHA. A manual dispatch requires
-`IOS_RELEASE_ENABLED=true`. TestFlight upload additionally requires a manual
-dispatch with `upload=true` and `IOS_TESTFLIGHT_UPLOAD_ENABLED=true`. Both
-variables are normally unset. Do not enable or attempt upload until the owner
-explicitly authorizes that upload. No automatic release trigger is configured.
+Like Android, this workflow runs after the Firebase merge workflow and uploads
+only when that exact main merge commit received a new release tag. It also
+supports manual builds of a ref with publishing opt-in. A PR-only test is
+limited to an explicitly selected head SHA. Both `IOS_RELEASE_ENABLED` and
+`IOS_TESTFLIGHT_UPLOAD_ENABLED` are normally unset; automatic release requires
+both. A manual artifact-only build requires the first, and a manual upload
+requires both and `publish=true`. Do not enable or attempt upload until the
+owner explicitly authorizes it. Once enabled, future tagged releases can
+upload automatically, so disable both variables after a one-time test.
 
 ## Signing and artifact validation
 
@@ -32,7 +35,7 @@ App Store Connect and greater than the previous build for that version.
 
 Once the owner authorizes a specific upload and after this workflow is merged
 with separate merge authorization, enable the two variables, dispatch the
-exact release tag with `upload=true`, and remove both variables afterward.
+exact release tag with `publish=true`, and remove both variables afterward.
 The build is signed and checked before the upload job receives the IPA from
 the same workflow run. The upload command sends the IPA to App Store Connect
 for TestFlight processing; it does not submit an App Store release. Confirm
