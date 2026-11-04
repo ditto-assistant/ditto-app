@@ -1087,6 +1087,48 @@ describe("Login", () => {
       await waitFor(() => expect(mocks.linkWithPopup).toHaveBeenCalledOnce())
     })
 
+    it("lets the person continue without claiming the selected identity was linked when the provider is already linked", async () => {
+      mocks.signInWithPopup.mockRejectedValueOnce(conflict())
+      mocks.linkWithPopup.mockRejectedValueOnce(
+        new FirebaseError("auth/provider-already-linked", "already linked")
+      )
+      mocks.signInWithEmailAndPassword.mockImplementation(async () => {
+        mocks.authUser = {
+          uid: "existing",
+          email: "person@example.com",
+          emailVerified: true,
+          providerData: [],
+        }
+        return { user: mocks.authUser }
+      })
+      render(() => <Login />)
+      fireEvent.click(microsoftButton()!)
+      await screen.findByRole("heading", { name: "Sign in and link" })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with email" })
+      )
+      flush()
+      fillInput("Password", "test-password")
+      fireEvent.click(screen.getByRole("button", { name: "Sign in and link" }))
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Link Microsoft" })
+        ).toBeEnabled()
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Link Microsoft" }))
+      await waitFor(() => expect(mocks.linkWithPopup).toHaveBeenCalledOnce())
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Continue without linking" })
+        ).toBeEnabled()
+      )
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue without linking" })
+      )
+      expect(mocks.navigate).toHaveBeenCalledWith("/")
+    })
+
     it.each(["Apple", "Google", "GitHub", "X.com", "Microsoft"])(
       "offers account recovery after a %s conflict",
       async (provider) => {
