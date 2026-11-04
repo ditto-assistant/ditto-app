@@ -43017,6 +43017,14 @@
     "Typing stays responsive as suggestions update": {
       "hash": "2fe68ee682bda1ba",
       "source": "Typing stays responsive as suggestions update"
+    },
+    "Close sign-in windows when connection setup fails": {
+      "hash": "45b0ffeea82165fb",
+      "source": "Close sign-in windows when connection setup fails"
+    },
+    "If an app connection can't start, Ditto now closes its sign-in window instead of leaving a blank window open.": {
+      "hash": "3d36060d3ea35d1f",
+      "source": "If an app connection can't start, Ditto now closes its sign-in window instead of leaving a blank window open."
     }
   }
 }
