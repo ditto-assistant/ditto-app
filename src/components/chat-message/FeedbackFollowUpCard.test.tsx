@@ -46,7 +46,8 @@ const withQuery = (client: QueryClient, ui: () => JSX.Element) => () => (
 const newClient = () =>
   new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
-const sendButton = () => screen.queryByRole("button", { name: /send follow-up/i })
+const sendButton = () =>
+  screen.queryByRole("button", { name: /send follow-up/i })
 
 describe("FeedbackFollowUpCard", () => {
   beforeEach(() => {
@@ -58,7 +59,10 @@ describe("FeedbackFollowUpCard", () => {
   it("shows a card the stored history marks sent as sent, without Send (reload, another device)", () => {
     render(
       withQuery(newClient(), () => (
-        <FeedbackFollowUpCard proposal={proposal("applied")} toolCallId="tc-1" />
+        <FeedbackFollowUpCard
+          proposal={proposal("applied")}
+          toolCallId="tc-1"
+        />
       ))
     )
     expect(screen.getByText(/follow-up sent to the ditto team/i)).toBeTruthy()
