@@ -1,6 +1,8 @@
 import { queryData } from "@/lib/queryData"
+import { getAPIBaseURL } from "@/lib/apiBase"
+import { MarkdownRenderCacheContext } from "@/lib/markdownRenderCache"
 import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
-import { marked, Marked, type Tokens } from "marked"
+import { marked, Marked, type MarkedExtension, type Tokens } from "marked"
 import { closeStreamingMarkdown } from "@/lib/streamingMarkdown"
 import {
   createEffect,
@@ -10,6 +12,7 @@ import {
   For,
   onCleanup,
   Show,
+  useContext,
 } from "solid-js"
 import {
   BlockHtmlCache,
@@ -620,7 +623,7 @@ export const isSafeImageSrc = (src: string) =>
   isSafeUrl(src, allowedImageSchemes)
 
 // Configure marked with custom renderer using marked.use() (v5+ API)
-marked.use({
+const markdownRendererOptions: MarkedExtension = {
   gfm: true,
   breaks: true,
   renderer: {
@@ -745,12 +748,21 @@ marked.use({
       return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" /></div>`
     },
   },
-})
+}
+
+// Keep copy behavior on the shared parser, but render with private instances
+// so unrelated marked extensions or sanitizer hooks cannot change cached HTML.
+const isolatedMarkdown = new Marked()
+marked.use(markdownRendererOptions)
+isolatedMarkdown.use(markdownRendererOptions)
+const markdownPurifier = DOMPurify(window)
+const markdownRendererVersion = {}
 
 // Typeset \(…\), $…$, \[…\] and $$…$$ (DITTO-1496). Registered on the
 // shared instance but inert outside withMath, which the `math` prop and chat
 // copy (MessageActions) turn on.
 marked.use(markdownMath())
+isolatedMarkdown.use(markdownMath())
 
 // Last line of defence over the whole rendered string. The renderers above
 // already escape and allowlist, so this should be a no-op; it exists so one
@@ -766,7 +778,7 @@ const renderedMarkdownPurifyConfig: DOMPurifyConfig = {
 }
 
 const sanitizeRenderedMarkdown = (parsed: string) =>
-  DOMPurify.sanitize(
+  markdownPurifier.sanitize(
     repairStyledInlineSpansInParsedMarkdown(parsed),
     renderedMarkdownPurifyConfig
   )
@@ -789,14 +801,17 @@ export const renderMarkdownBlocks = (source: string, math = false) => {
     const preprocessed = decorateContextMentionsForMarkdown(
       sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
     )
-    const tokens = marked.lexer(preprocessed)
+    const tokens = isolatedMarkdown.lexer(preprocessed)
     const links = Object.keys(tokens.links ?? {}).length
       ? JSON.stringify(tokens.links)
       : ""
     const mode = math ? (mathRendererReady() ? "math+" : "math") : "plain"
+    const apiBase = getAPIBaseURL()
     return tokens.map((token) =>
-      blockHtmlCache.get(`${mode}\u0000${links}\u0000${token.raw}`, () =>
-        sanitizeRenderedMarkdown(marked.parser([token]) as string)
+      blockHtmlCache.get(
+        `${apiBase}\u0000${mode}\u0000${links}\u0000${token.raw}`,
+        () =>
+          sanitizeRenderedMarkdown(isolatedMarkdown.parser([token]) as string)
       )
     )
   }
@@ -876,6 +891,7 @@ interface MarkdownRendererProps {
 
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const t = useT()
+  const renderCache = useContext(MarkdownRenderCacheContext)
   const cssClass = () => props.class || props.className || ""
 
   // Use the shared viewer hooks for handling memory and subject links
@@ -927,7 +943,18 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const source = parseSource()
     if (!source) return [] as string[]
     const markdown = props.streaming ? closeStreamingMarkdown(source) : source
-    return renderMarkdownBlocks(markdown, !!props.math)
+    const math = !!props.math
+    if (!props.streaming && source.length >= 16_384 && renderCache) {
+      const mode = math ? (mathRendererReady() ? "math+" : "math") : "plain"
+      return renderCache.cache.get(
+        renderCache.scope(),
+        markdownRendererVersion,
+        mode,
+        markdown,
+        () => renderMarkdownBlocks(markdown, math)
+      )
+    }
+    return renderMarkdownBlocks(markdown, math)
   })
   // The whole rendered document; it changes whenever a block does, which is
   // when the mention hydrators below must look at the DOM again.

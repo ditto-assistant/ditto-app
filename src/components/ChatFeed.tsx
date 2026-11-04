@@ -1,3 +1,8 @@
+import { getAPIBaseURL } from "@/lib/apiBase"
+import {
+  MarkdownRenderCache,
+  MarkdownRenderCacheContext,
+} from "@/lib/markdownRenderCache"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
 import { registerGenUIDeckCard } from "@/components/shell/genUIDeckIndex"
@@ -2025,6 +2030,24 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
  * thinking…", DITTO-1996) for the rows below it.
  */
 const ChatFeed: Component<ChatFeedProps> = (props) => {
+  const auth = useAuth()
+  const renderCache = new MarkdownRenderCache()
+  const cacheScope = () => ({
+    uid: auth.isLoading() ? null : (auth.user()?.uid ?? null),
+    accountID: auth.activeAccountID(),
+    accountVersion: auth.accountScopedStateVersion(),
+    apiBase: getAPIBaseURL(),
+  })
+  createEffect(
+    () => [
+      auth.isLoading(),
+      auth.user()?.uid,
+      auth.activeAccountID(),
+      auth.accountScopedStateVersion(),
+    ],
+    () => renderCache.clear()
+  )
+  onCleanup(() => renderCache.clear())
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const activeKgID = useActiveGraphKgID()
   const thinkingName = createMemo(() =>
@@ -2036,9 +2059,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
   return (
-    <ThinkingAgentNameContext value={thinkingName}>
-      <ChatFeedSurface {...props} />
-    </ThinkingAgentNameContext>
+    <MarkdownRenderCacheContext
+      value={{ cache: renderCache, scope: cacheScope }}
+    >
+      <ThinkingAgentNameContext value={thinkingName}>
+        <ChatFeedSurface {...props} />
+      </ThinkingAgentNameContext>
+    </MarkdownRenderCacheContext>
   )
 }
 
