@@ -48,6 +48,9 @@ const mocks = vi.hoisted(() => ({
   },
   signInWithEmailAndPassword: vi.fn(),
   signInWithPopup: vi.fn(),
+  fetchSignInMethodsForEmail: vi.fn(),
+  credentialFromError: vi.fn(),
+  linkWithCredential: vi.fn(),
   linkWithPopup: vi.fn(),
   sendEmailVerification: vi.fn(),
   shouldFallbackGooglePopupToRedirect: false,
@@ -121,7 +124,7 @@ vi.mock("@capacitor-firebase/authentication", () => ({
 vi.mock("firebase/auth", () => ({
   GithubAuthProvider: class {
     static credentialFromError() {
-      return null
+      return mocks.credentialFromError()
     }
   },
   GoogleAuthProvider: class {
@@ -129,7 +132,7 @@ vi.mock("firebase/auth", () => ({
       return {}
     }
     static credentialFromError() {
-      return null
+      return mocks.credentialFromError()
     }
     setCustomParameters(params: Record<string, string>) {
       mocks.googleCustomParameters(params)
@@ -144,7 +147,7 @@ vi.mock("firebase/auth", () => ({
       mocks.oauthProviders.push(this)
     }
     static credentialFromError() {
-      return null
+      return mocks.credentialFromError()
     }
     addScope(scope: string) {
       this.scopes.push(scope)
@@ -161,12 +164,14 @@ vi.mock("firebase/auth", () => ({
       return {}
     }
     static credentialFromError() {
-      return null
+      return mocks.credentialFromError()
     }
   },
   createUserWithEmailAndPassword: (...args: unknown[]) =>
     mocks.createUserWithEmailAndPassword(...args),
-  linkWithCredential: vi.fn(),
+  fetchSignInMethodsForEmail: (...args: unknown[]) =>
+    mocks.fetchSignInMethodsForEmail(...args),
+  linkWithCredential: (...args: unknown[]) => mocks.linkWithCredential(...args),
   linkWithPopup: (...args: unknown[]) => mocks.linkWithPopup(...args),
   sendEmailVerification: (...args: unknown[]) =>
     mocks.sendEmailVerification(...args),
@@ -261,6 +266,9 @@ describe("Login", () => {
     })
     mocks.signInWithEmailAndPassword.mockReset()
     mocks.signInWithPopup.mockReset()
+    mocks.fetchSignInMethodsForEmail.mockReset().mockResolvedValue([])
+    mocks.credentialFromError.mockReset().mockReturnValue(null)
+    mocks.linkWithCredential.mockReset().mockResolvedValue({})
     mocks.linkWithPopup.mockReset().mockResolvedValue({})
     mocks.sendEmailVerification.mockReset()
     mocks.shouldFallbackGooglePopupToRedirect = false
@@ -920,12 +928,18 @@ describe("Login", () => {
       render(() => <Login />)
       fireEvent.click(microsoftButton()!)
       expect(
-        await screen.findByText("Link Microsoft to your existing account")
+        await screen.findByRole("heading", { name: "Sign in and link" })
       ).toBeInTheDocument()
-      expect(screen.getByLabelText("Email")).toHaveValue("person@example.com")
+      expect(screen.getByText("person@example.com")).toBeInTheDocument()
       expect(screen.queryByText(/auth\/account-exists/)).not.toBeInTheDocument()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with email" })
+      )
+      flush()
       fillInput("Password", "test-password")
-      fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }))
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Sign in and link$/ })
+      )
       expect(
         await screen.findByRole("button", { name: "Link Microsoft" })
       ).toBeInTheDocument()
@@ -935,6 +949,79 @@ describe("Login", () => {
       await waitFor(() => expect(mocks.linkWithPopup).toHaveBeenCalledOnce())
       await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
     })
+
+    it("shows only returned methods when Firebase provides them", async () => {
+      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
+      mocks.signInWithPopup.mockRejectedValueOnce(conflict())
+      mocks.fetchSignInMethodsForEmail.mockResolvedValue(["google.com"])
+      render(() => <Login />)
+      fireEvent.click(microsoftButton()!)
+      await screen.findByRole("heading", { name: "Sign in and link" })
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: "Continue with email" })
+        ).not.toBeInTheDocument()
+      )
+      expect(
+        screen.getByRole("button", { name: "Continue with Google" })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Continue with GitHub" })
+      ).not.toBeInTheDocument()
+    })
+
+    it("links an available pending credential after the existing account signs in", async () => {
+      const credential = { providerId: "github.com" }
+      mocks.credentialFromError.mockReturnValue(credential)
+      mocks.signInWithPopup.mockRejectedValueOnce(conflict())
+      mocks.signInWithEmailAndPassword.mockImplementation(async () => {
+        mocks.authUser = {
+          uid: "existing",
+          email: "person@example.com",
+          emailVerified: true,
+          providerData: [],
+        }
+        return { user: mocks.authUser }
+      })
+      render(() => <Login />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with GitHub" })
+      )
+      await screen.findByRole("heading", { name: "Sign in and link" })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with email" })
+      )
+      flush()
+      fillInput("Password", "test-password")
+      fireEvent.click(screen.getByRole("button", { name: "Sign in and link" }))
+      await waitFor(() =>
+        expect(mocks.linkWithCredential).toHaveBeenCalledWith(
+          mocks.authUser,
+          credential
+        )
+      )
+      expect(mocks.linkWithPopup).not.toHaveBeenCalled()
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+    })
+
+    it.each(["Apple", "Google", "GitHub", "X.com", "Microsoft"])(
+      "offers account recovery after a %s conflict",
+      async (provider) => {
+        vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
+        mocks.signInWithPopup.mockRejectedValueOnce(conflict())
+        render(() => <Login />)
+        fireEvent.click(
+          screen.getByRole("button", { name: `Continue with ${provider}` })
+        )
+        expect(
+          await screen.findByRole("heading", { name: "Sign in and link" })
+        ).toBeInTheDocument()
+        expect(screen.getByText("person@example.com")).toBeInTheDocument()
+        expect(
+          screen.getByRole("button", { name: "Continue with email" })
+        ).toBeInTheDocument()
+      }
+    )
 
     it("does not offer linking after signing in to a different account", async () => {
       vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
@@ -950,10 +1037,15 @@ describe("Login", () => {
       })
       render(() => <Login />)
       fireEvent.click(microsoftButton()!)
-      await screen.findByText("Link Microsoft to your existing account")
-      fillInput("Email", "other@example.com")
+      await screen.findByRole("heading", { name: "Sign in and link" })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with email" })
+      )
+      flush()
       fillInput("Password", "test-password")
-      fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }))
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Sign in and link$/ })
+      )
       await waitFor(() =>
         expect(mocks.signInWithEmailAndPassword).toHaveBeenCalled()
       )
@@ -977,9 +1069,15 @@ describe("Login", () => {
       })
       render(() => <Login />)
       fireEvent.click(microsoftButton()!)
-      await screen.findByText("Link Microsoft to your existing account")
+      await screen.findByRole("heading", { name: "Sign in and link" })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with email" })
+      )
+      flush()
       fillInput("Password", "test-password")
-      fireEvent.click(screen.getByRole("button", { name: /^Sign in$/ }))
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Sign in and link$/ })
+      )
       await screen.findByRole("button", { name: "Link Microsoft" })
       mocks.authUser = {
         uid: "other",
@@ -999,8 +1097,8 @@ describe("Login", () => {
     it("resumes the link offer after Google redirect sign-in", async () => {
       vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
       sessionStorage.setItem(
-        "ditto:pending-microsoft-link",
-        "person@example.com"
+        "ditto:pending-provider-link",
+        JSON.stringify({ email: "person@example.com", method: "microsoft" })
       )
       mocks.hasPendingGoogleRedirect = true
       mocks.completeGoogleRedirectSignIn.mockImplementation(async () => {
@@ -1017,7 +1115,28 @@ describe("Login", () => {
         await screen.findByRole("button", { name: "Link Microsoft" })
       ).toBeInTheDocument()
       expect(mocks.linkWithPopup).not.toHaveBeenCalled()
-      expect(sessionStorage.getItem("ditto:pending-microsoft-link")).toBeNull()
+      expect(sessionStorage.getItem("ditto:pending-provider-link")).toBeNull()
+    })
+
+    it("preserves only the link intent when mobile Google sign-in redirects", async () => {
+      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
+      mocks.signInWithPopup.mockRejectedValueOnce(conflict())
+      render(() => <Login />)
+      fireEvent.click(microsoftButton()!)
+      await screen.findByRole("heading", { name: "Sign in and link" })
+      mocks.platform.isMobile = true
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      )
+      await waitFor(() =>
+        expect(mocks.beginGoogleRedirectSignIn).toHaveBeenCalledOnce()
+      )
+      expect(
+        JSON.parse(sessionStorage.getItem("ditto:pending-provider-link")!)
+      ).toEqual({
+        email: "person@example.com",
+        method: "microsoft",
+      })
     })
 
     it("bridges a native Microsoft sign-in through a custom token", async () => {
