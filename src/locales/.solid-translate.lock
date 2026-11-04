@@ -43025,6 +43025,38 @@
     "If an app connection can't start, Ditto now closes its sign-in window instead of leaving a blank window open.": {
       "hash": "3d36060d3ea35d1f",
       "source": "If an app connection can't start, Ditto now closes its sign-in window instead of leaving a blank window open."
+    },
+    "Agent avatars and connected-app logos now stay crisp on high-resolution displays, including while an agent is working.": {
+      "hash": "1e3d8ec5f6dd18e7",
+      "source": "Agent avatars and connected-app logos now stay crisp on high-resolution displays, including while an agent is working."
+    },
+    "Avatars": {
+      "hash": "fedfdc14d4f7bbb0",
+      "source": "Avatars"
+    },
+    "Chat stays responsive as replies stream": {
+      "hash": "f51833f94c804af3",
+      "source": "Chat stays responsive as replies stream"
+    },
+    "Find ready-to-use chat connectors": {
+      "hash": "c9439edb4ea4363e",
+      "source": "Find ready-to-use chat connectors"
+    },
+    "Get started": {
+      "hash": "61e8d44ad423a4a0",
+      "source": "Get started"
+    },
+    "Get started now offers chat connectors that are ready to use, making it easier to continue with a connected service.": {
+      "hash": "2b47f87bdcf28c4b",
+      "source": "Get started now offers chat connectors that are ready to use, making it easier to continue with a connected service."
+    },
+    "Sending messages and following a streaming reply now feels more responsive, including in chats with rich interactive content.": {
+      "hash": "c68d76850bf6e6b5",
+      "source": "Sending messages and following a streaming reply now feels more responsive, including in chats with rich interactive content."
+    },
+    "Sharper avatars on high-resolution screens": {
+      "hash": "56263bac3fdc8ec5",
+      "source": "Sharper avatars on high-resolution screens"
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Avatars",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sharper avatars on high-resolution screens",
+          "description": "Agent avatars and connected-app logos now stay crisp on high-resolution displays, including while an agent is working."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Chat stays responsive as replies stream",
+          "description": "Sending messages and following a streaming reply now feels more responsive, including in chats with rich interactive content."
+        }
+      ]
+    },
+    {
+      "title": "Get started",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find ready-to-use chat connectors",
+          "description": "Get started now offers chat connectors that are ready to use, making it easier to continue with a connected service."
+        }
+      ]
+    }
+  ]
+}
