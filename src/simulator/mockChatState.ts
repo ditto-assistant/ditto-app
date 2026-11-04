@@ -1974,8 +1974,11 @@ export const addSimulatorPartsConversation = (
     output,
     new Date().toISOString()
   )
-  const list = simulatorConversationsBySession.get(sessionId) ?? []
-  simulatorConversationsBySession.set(sessionId, [memory, ...list])
+  const store = isNewUserScenario()
+    ? newUserConversations
+    : simulatorConversationsBySession
+  const list = store.get(sessionId) ?? []
+  store.set(sessionId, [memory, ...list])
   updateSimulatorSession(sessionId, {})
   return memory
 }

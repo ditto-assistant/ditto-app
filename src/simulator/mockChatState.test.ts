@@ -1,0 +1,95 @@
+import { afterEach, describe, expect, it } from "vitest"
+import {
+  addSimulatorConversation,
+  addSimulatorPartsConversation,
+  createSimulatorSession,
+  listSimulatorConversations,
+} from "./mockChatState"
+import { resetSimulatorScenarioCache } from "./simulatorScenario"
+
+const selectScenario = (scenario: string) => {
+  history.replaceState(null, "", `/?scenario=${scenario}`)
+  resetSimulatorScenarioCache()
+}
+
+afterEach(() => {
+  sessionStorage.clear()
+  selectScenario("default")
+})
+
+describe("structured simulator conversation history", () => {
+  for (const scenario of ["new-user", "empty", "default"]) {
+    it(`lists structured turns alongside plain turns in ${scenario}`, () => {
+      selectScenario(scenario)
+      const session = createSimulatorSession({ title: "Parts history" })
+      const plain = addSimulatorConversation(
+        session.id,
+        [{ type: "text", content: "First prompt" }],
+        "First response"
+      )
+      const input = [{ type: "text" as const, content: "Structured prompt" }]
+      const output = [
+        { type: "text" as const, content: "Before the tool" },
+        {
+          type: "tool_call" as const,
+          content: "",
+          toolCall: {
+            id: "history-tool",
+            name: "read_file",
+            args: '{"path":"README.md"}',
+          },
+        },
+        {
+          type: "tool_result" as const,
+          content: "",
+          toolCallResponse: {
+            id: "history-tool",
+            output: "Fixture read result",
+          },
+        },
+        { type: "text" as const, content: "After the tool" },
+      ]
+      const parts = addSimulatorPartsConversation(session.id, input, output)
+      const first = listSimulatorConversations(
+        session.id,
+        new URLSearchParams({ limit: "1" })
+      )
+      expect(first.items).toEqual([parts])
+      expect(first.items[0]?.input).toEqual(input)
+      expect(first.items[0]?.output).toEqual(output)
+      expect(first.nextCursor).toBe("1")
+      expect(
+        listSimulatorConversations(
+          session.id,
+          new URLSearchParams({ limit: "1", cursor: first.nextCursor })
+        )
+      ).toEqual({ items: [plain], nextCursor: "" })
+      // A different thread cannot inherit a just-recorded structured pair.
+      expect(
+        listSimulatorConversations(`${session.id}-other`, new URLSearchParams())
+          .items
+      ).toEqual([])
+    })
+  }
+
+  it("keeps fresh-account structured turns out of established-account fixtures", () => {
+    selectScenario("new-user")
+    const session = createSimulatorSession({ title: "Fresh isolation" })
+    const parts = addSimulatorPartsConversation(
+      session.id,
+      [{ type: "text", content: "Fresh prompt" }],
+      [{ type: "text", content: "Fresh response" }]
+    )
+    expect(
+      listSimulatorConversations(session.id, new URLSearchParams()).items
+    ).toEqual([parts])
+    selectScenario("default")
+    expect(
+      listSimulatorConversations(session.id, new URLSearchParams()).items
+    ).toEqual([])
+    selectScenario("new-user")
+    expect(
+      listSimulatorConversations(session.id, new URLSearchParams()).items
+    ).toEqual([parts])
+  })
+})
