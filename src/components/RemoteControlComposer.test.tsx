@@ -510,7 +510,9 @@ describe("RemoteControlComposer", () => {
     await waitFor(() => expect(input().value).toBe(""))
     expect(
       screen.getByTestId("remote-control-host-offline").textContent
-    ).toContain("queued for this session.")
+    ).toContain(
+      "Your message was accepted. Check the session before resending."
+    )
     expect(screen.getByTestId("remote-control-continue-cloud")).toBeDisabled()
     expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
   })
@@ -609,7 +611,7 @@ describe("RemoteControlComposer", () => {
     expect(input().value).toBe("keep cloud draft")
   })
 
-  it("retains a queued receipt across another turn until its own turn is observed", async () => {
+  it("retains a queued receipt across other turns until its own turn leaves the queue", async () => {
     const [view, setView] = createSignal<SessionControl>({
       ...localOnline,
       lastTurn: { turnId: "prior", status: "finished" },
@@ -632,7 +634,9 @@ describe("RemoteControlComposer", () => {
     flush()
     expect(
       screen.getByTestId("remote-control-host-offline").textContent
-    ).toContain("Your message is queued for this session.")
+    ).toContain(
+      "Your message was accepted. Check the session before resending."
+    )
     setView({
       ...localOnline,
       online: false,
@@ -650,7 +654,26 @@ describe("RemoteControlComposer", () => {
     flush()
     expect(
       screen.getByTestId("remote-control-host-offline").textContent
-    ).not.toContain("Your message is queued for this session.")
+    ).toContain(
+      "Your message was accepted. Check the session before resending."
+    )
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "accepted", status: "finished" },
+    })
+    flush()
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "later", status: "finished" },
+    })
+    flush()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).not.toContain(
+      "Your message was accepted. Check the session before resending."
+    )
   })
 
   it("does not evict an earlier offline failure after visiting 129 other sessions", async () => {

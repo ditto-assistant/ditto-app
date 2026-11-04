@@ -451,8 +451,8 @@ export default function RemoteControlComposer(
       previousConnection = next
     }
   )
-  // A different writer can advance the snapshot before our accepted turn is
-  // visible. Retain its receipt until that exact turn has been observed.
+  // A different writer can advance the snapshot while our turn remains queued.
+  // Retain the receipt until that exact turn is observed leaving the queue.
   createEffect(
     () => ({
       receipt: submissionReceipt(),
@@ -460,18 +460,30 @@ export default function RemoteControlComposer(
       turn: control().lastTurn,
     }),
     ({ receipt, key, turn }) => {
-      if (receipt?.key === key && turn?.turnId === receipt.turnId)
+      if (
+        receipt?.key === key &&
+        turn?.turnId === receipt.turnId &&
+        turn.status !== "queued" &&
+        !(turn.status === "host_offline" && turn.queued === true)
+      )
         setSubmissionReceipt(undefined)
     }
   )
   const hasAcceptedQueue = () => {
     const receipt = submissionReceipt()
     const last = control().lastTurn
-    if (receipt?.key === connectionKey() && last?.turnId !== receipt.turnId)
-      return receipt.queued
+    if (receipt?.key === connectionKey() && receipt.queued) return true
     return (
-      last?.queued === true &&
-      (last.status === "host_offline" || last.status === "queued")
+      last?.status === "queued" ||
+      (last?.status === "host_offline" && last.queued === true)
+    )
+  }
+  const acceptedQueueUnconfirmed = () => {
+    const receipt = submissionReceipt()
+    return (
+      receipt?.key === connectionKey() &&
+      receipt.queued &&
+      control().lastTurn?.turnId !== receipt.turnId
     )
   }
   const refreshConnection = async () => {
@@ -1410,7 +1422,14 @@ export default function RemoteControlComposer(
                 </Show>
               }
             >
-              <T>Your message is queued for this session.</T>
+              <Show
+                when={acceptedQueueUnconfirmed()}
+                fallback={<T>Your message is queued for this session.</T>}
+              >
+                <T>
+                  Your message was accepted. Check the session before resending.
+                </T>
+              </Show>
             </Show>
           </span>
           <button
