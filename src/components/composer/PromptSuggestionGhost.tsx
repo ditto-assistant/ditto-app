@@ -221,7 +221,9 @@ export function PromptSuggestionGhost(props: {
         class="prompt-suggestion-ghost composer-mention-overlay"
         data-testid="prompt-suggestion-ghost"
         data-mode={current()?.mode}
-        data-streaming={complete() ? "false" : "true"}
+        // Absent while idle: the ghost is always mounted, and other surfaces
+        // (and the scroll harness) query [data-streaming="true"] page-wide.
+        data-streaming={current() ? (complete() ? "false" : "true") : undefined}
         aria-hidden="true"
         data-prompt-suggestion-idle={current() ? undefined : ""}
       >
@@ -258,6 +260,8 @@ export function PromptSuggestionGhost(props: {
           // pseudo-class change, and app.css has a `:has(... :disabled)` rule,
           // so the real attribute restyled the whole shell on every completion.
           aria-disabled={complete() ? undefined : "true"}
+          // Not a tab stop until it can act, as native `disabled` was.
+          tabindex={complete() ? undefined : -1}
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => {
             if (complete()) props.onAccept()

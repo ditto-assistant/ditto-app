@@ -2020,6 +2020,8 @@ describe("prompt autocomplete in the real composer", () => {
     renderSendMessage()
     const ghost = screen.getByTestId("prompt-suggestion-ghost")
     expect(ghost).toHaveAttribute("data-prompt-suggestion-idle")
+    // An idle ghost must not look like a stream to page-wide queries.
+    expect(document.querySelector('[data-streaming="true"]')).toBeNull()
     const accept = screen.getByTestId("prompt-suggestion-accept")
     const scope = ghost.parentElement!
     const structural: string[] = []
@@ -2052,17 +2054,20 @@ describe("prompt autocomplete in the real composer", () => {
     delta(" checklist")
     await waitFor(() => expect(shownGhost()).not.toBeNull())
     expect(accept).toHaveAttribute("aria-disabled", "true")
+    expect(accept).toHaveAttribute("tabindex", "-1")
     delta(" of the decisions.")
     finished.resolve(true)
     await waitFor(() =>
       expect(ghost.getAttribute("data-streaming")).toBe("false")
     )
     expect(accept).not.toHaveAttribute("aria-disabled")
+    expect(accept).not.toHaveAttribute("tabindex")
     expect(screen.getByTestId("prompt-suggestion-text")).toHaveTextContent(
       "checklist of the decisions."
     )
     fireEvent.input(textarea, { target: { value: "Make a list" } })
     await waitFor(() => expect(shownGhost()).toBeNull())
+    expect(ghost).not.toHaveAttribute("data-streaming")
     observer.disconnect()
     expect(screen.getByTestId("prompt-suggestion-ghost")).toBe(ghost)
     expect(structural).toEqual([])
