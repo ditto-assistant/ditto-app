@@ -1,3 +1,4 @@
+import { MessageContextSchema } from "@/types/messageContext"
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { formatTimestamp } from "@/lib/time"
@@ -91,6 +92,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   agentSaved: z.boolean().optional(),
   // Server-owned delivery provenance ("mcp", "app_connected", "agent_welcome"); see
   // Memory.messageOrigin.
+  messageContext: MessageContextSchema.optional().catch(undefined),
   messageOrigin: z
     .enum(["mcp", "app_connected", "agent_welcome"])
     .optional()
