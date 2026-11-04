@@ -56,6 +56,8 @@
     "test:native-ios-touch-highlight": "bun scripts/tests/native-ios-touch-highlight-smoke.ts",
     "test:native-ios-notification-layout": "bun scripts/tests/native-ios-notification-layout.ts",
     "test:simulator-scroll": "bun scripts/tests/simulator-scroll-harness.ts",
+    "bench:simulator-lazy-turns": "bun scripts/tests/simulator-lazy-turn-benchmark.ts",
+    "test:simulator-lazy-turn-cards": "bun scripts/tests/simulator-lazy-turn-cards.ts",
     "test:simulator-atlas-refresh": "bun scripts/tests/simulator-atlas-refresh.ts",
     "test:simulator-summary-swipe": "bun scripts/tests/simulator-summary-swipe.ts",
     "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",
