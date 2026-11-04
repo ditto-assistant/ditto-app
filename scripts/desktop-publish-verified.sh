@@ -9,7 +9,13 @@ version="${TAG#desktop-v}"
 version="${version%-*}"
 zip="Ditto-$version-mac-arm64.zip"
 cd "$RUNNER_TEMP"
-gh api "repos/$repo/releases/tags/$TAG" > draft.json
+# GitHub's by-tag REST endpoint excludes drafts until their tag is created.
+# List all pages and require exactly one matching draft before verifying it.
+read_draft() {
+  gh api --paginate --slurp "repos/$repo/releases?per_page=100" |
+    jq -e --arg tag "$TAG" '[.[][] | select(.tag_name == $tag and .draft == true)] | if length == 1 then .[0] else error("expected exactly one draft release") end' > "$1"
+}
+read_draft draft.json
 gh release download "$TAG" -R "$repo" --pattern "$zip" --pattern latest-mac.yml
 node "$GITHUB_WORKSPACE/scripts/desktop-verify-release.mjs" draft.json latest-mac.yml "$zip" "$TAG" "$SOURCE" "$ZIP_SHA256"
 mkdir extracted
@@ -40,6 +46,6 @@ else
   echo "::error::Cannot verify the latest stable release (HTTP $status)."
   exit 1
 fi
-gh api "repos/$repo/releases/tags/$TAG" > final-draft.json
+read_draft final-draft.json
 node "$GITHUB_WORKSPACE/scripts/desktop-verify-release.mjs" final-draft.json latest-mac.yml "$zip" "$TAG" "$SOURCE" "$ZIP_SHA256"
 gh release edit "$TAG" -R "$repo" --draft=false --latest

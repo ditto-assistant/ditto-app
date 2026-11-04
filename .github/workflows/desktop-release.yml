@@ -4,10 +4,8 @@ name: Desktop Release
 # package snapshot the local smokes use, signs and notarizes it, and uploads it
 # as a DRAFT release to the public ditto-assistant/ditto-desktop-releases repo
 # (ditto-app is private, so its own release assets are not anonymously
-# downloadable). A person publishes the draft; nothing here makes it public.
-#
-# Manual only (DITTO-843 CI cost pause): a macOS runner is spent only when
-# someone dispatches this workflow.
+# downloadable). Stable builds may dispatch the independent verifier and
+# publisher when desktop release automation is enabled on main.
 #
 # Required secrets (owner setup, see docs/desktop-release.md):
 #   - MAC_CSC_LINK / MAC_CSC_KEY_PASSWORD: Developer ID Application certificate
@@ -54,6 +52,10 @@ jobs:
     if: ${{ !inputs.signed_update_qa }}
     runs-on: macos-15
     timeout-minutes: 75
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      source: ${{ steps.version.outputs.source }}
+      zip_sha256: ${{ steps.checksum.outputs.zip_sha256 }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -219,6 +221,13 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: node scripts/desktop-update-metadata.mjs "$VERSION" "release/desktop/Ditto-$VERSION-mac-arm64.zip" release/desktop/latest-mac.yml
 
+      - name: Record the update ZIP digest
+        id: checksum
+        if: ${{ inputs.signed && !inputs.prerelease }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: echo "zip_sha256=$(shasum -a 256 "release/desktop/Ditto-$VERSION-mac-arm64.zip" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
       - name: Packaged default-deny smoke
         run: |
           DITTO_DESKTOP_EXECUTABLE="$PWD/release/desktop/mac-arm64/Ditto.app/Contents/MacOS/Ditto" \
@@ -270,6 +279,26 @@ jobs:
           gh release create "$TAG" -R ditto-assistant/ditto-desktop-releases "${flags[@]}" \
             "${assets[@]}"
           echo "Draft release $TAG created on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+
+  dispatch_publisher:
+    needs: build
+    if: ${{ github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch independent release verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          SOURCE: ${{ needs.build.outputs.source }}
+          ZIP_SHA256: ${{ needs.build.outputs.zip_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{9}$ ]]
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ && "$ZIP_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          gh workflow run desktop-publish.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f tag="$TAG" -f source="$SOURCE" -f zip_sha256="$ZIP_SHA256" -f team_id=HS4W876DT9
 
   signed-update-qa:
     if: ${{ inputs.signed_update_qa }}
