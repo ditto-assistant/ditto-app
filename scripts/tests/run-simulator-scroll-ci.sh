@@ -18,6 +18,7 @@ export SCROLL_HARNESS_SCENARIOS
 
 SIMULATOR_PID=""
 REMOVE_SIMULATOR_LOG=false
+SIMULATOR_URL=""
 
 if [[ -z "${SIMULATOR_LOG_FILE:-}" ]]; then
   SIMULATOR_LOG_FILE="$(mktemp "${TEMP_DIR}/ditto-simulator-scroll.XXXXXX")"
@@ -125,15 +126,22 @@ SIMULATOR_URL="$SIMULATOR_URL" \
   | tee artifacts/simulator-atlas-refresh-report.txt
 
 # Exercise automatic older-history loading using mobile touch gestures.
-SIMULATOR_URL="${SIMULATOR_URL%/}/?scenario=large-account" \
+LARGE_ACCOUNT_URL="$(node -e 'const url = new URL(process.argv[1]); url.searchParams.set("scenario", "large-account"); process.stdout.write(url.href)' "$SIMULATOR_URL")"
+SIMULATOR_URL="$LARGE_ACCOUNT_URL" \
   EXPECT_AUTO=1 SCROLL_INPUT=touch \
   bun run test:simulator-auto-history 2>&1 \
   | tee artifacts/simulator-auto-history-report.txt
 
-SIMULATOR_URL="${SIMULATOR_URL%/}/?scenario=large-account" \
+SIMULATOR_URL="$LARGE_ACCOUNT_URL" \
   bun run test:simulator-underfilled-history 2>&1 \
   | tee artifacts/simulator-underfilled-history-report.txt
 
-SIMULATOR_URL="${SIMULATOR_URL%/}/?scenario=large-account" \
+SIMULATOR_URL="$LARGE_ACCOUNT_URL" \
   SCROLL_INPUT=touch bun run test:simulator-connector-auto-history 2>&1 \
   | tee artifacts/simulator-connector-auto-history-report.txt
+
+SIMULATOR_URL="$LARGE_ACCOUNT_URL" \
+  SCROLL_INPUT=scrollbar bun run test:simulator-connector-auto-history
+
+SIMULATOR_URL="$LARGE_ACCOUNT_URL" EXPECT_AUTO=1 \
+  SCROLL_INPUT=scrollbar bun run test:simulator-auto-history

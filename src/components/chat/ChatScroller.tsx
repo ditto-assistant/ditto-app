@@ -229,6 +229,12 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
           scrollPending = true
           scheduleMeasure()
         }}
+        onPointerDown={(event) => {
+          // A scrollbar drag starts on the scroll container itself. Wait for
+          // actual movement before requesting history.
+          if (event.target === event.currentTarget)
+            olderIntentUntil = performance.now() + 3000
+        }}
         onWheel={(event) => {
           if (event.deltaY < 0) noteOlderIntent()
         }}

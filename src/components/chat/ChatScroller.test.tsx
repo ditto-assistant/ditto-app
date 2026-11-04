@@ -98,6 +98,33 @@ describe("ChatScroller", () => {
     await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
   })
 
+  it("loads near the oldest edge after a scrollbar-style pointer drag", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      scrollHeight: { configurable: true, value: 5000 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    fireEvent.pointerDown(view)
+    view.scrollTop = -3600
+    fireEvent.scroll(view)
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
+  })
+
   it("signals approaching older history only while moving toward it", async () => {
     vi.stubGlobal(
       "ResizeObserver",

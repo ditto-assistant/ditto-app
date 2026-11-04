@@ -818,7 +818,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const autoLoadPending = new Set<string>()
   const autoLoadFailed = new Map<string, number>()
   const underfillRounds = new Map<string, number>()
-  const fetchApproachingOlderMessages = async (userGesture = false) => {
+  const fetchApproachingOlderMessages = async (
+    userGesture = false,
+    underfill = false
+  ) => {
     const scope = feedKey()
     if (userGesture) underfillRounds.delete(scope)
     const failure = autoLoadFailed.get(scope)
@@ -835,11 +838,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     autoLoadPending.add(scope)
     let succeeded = false
     try {
-      await conversationHistory.fetchNextPageIfIdle()
-      succeeded = true
+      succeeded = await conversationHistory.fetchNextPageIfIdle()
+      if (succeeded && underfill && feedKey() === scope)
+        underfillRounds.set(scope, (underfillRounds.get(scope) ?? 0) + 1)
     } catch (error) {
-      autoLoadFailed.set(scope, Date.now())
       if (feedKey() === scope) {
+        autoLoadFailed.set(scope, Date.now())
         notifyError(error, t, {
           operation: t(msg("Couldn't load older messages")),
           where: "Chat history",
@@ -875,8 +879,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       !conversationHistory.hasNextPage()
     )
       return
-    underfillRounds.set(scope, (underfillRounds.get(scope) ?? 0) + 1)
-    void fetchApproachingOlderMessages()
+    void fetchApproachingOlderMessages(false, true)
   }
 
   const isComposerFocused = () => {
@@ -1353,6 +1356,25 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     () =>
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
+
+  // A refresh can temporarily make an automatic page request a no-op.
+  // Recheck once it completes even when the feed's dimensions did not change.
+  createEffect(
+    () =>
+      [feedKey(), feedScrollReady(), conversationHistory.isFetching()] as const,
+    ([scope, ready, fetching]) => {
+      if (!ready || fetching) return
+      requestAnimationFrame(() => {
+        if (
+          feedKey() === scope &&
+          feedScroll?.element.isConnected &&
+          feedScroll.metrics().maxScroll === 0 &&
+          feedScroll.element.querySelector(".message-pair[data-message-id]")
+        )
+          fillUnderfilledHistory()
+      })
+    }
+  )
   createEffect(feedKey, (key) => {
     setActiveChatFeedKey(key)
   })
@@ -1375,6 +1397,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     feedKey,
     () => {
       setReserveLatestTurn(false)
+      autoLoadFailed.clear()
+      underfillRounds.clear()
     },
     { defer: true }
   )

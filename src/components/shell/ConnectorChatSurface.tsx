@@ -81,6 +81,7 @@ import { useComposerDraft } from "@/hooks/useComposerDraft"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { hasRestorableMeta } from "@/lib/composerDrafts"
 import {
+  captureConnectorPagingAnchor,
   captureConnectorScrollAnchor,
   connectorReaderKey,
   connectorScrollAnchor,
@@ -3706,6 +3707,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         event.type === "touchmove" &&
         touchStartY !== undefined &&
         (event.touches[0]?.clientY ?? touchStartY) > touchStartY + 8)
+    // Scrollbar drags begin on the scroller, then report direction through
+    // scroll events. Do not fetch until the position actually moves older.
+    if (event.type === "pointerdown" && event.target === scrollRef) {
+      if (olderLoadFailed && Date.now() - olderFailureAt > 3000)
+        olderLoadFailed = false
+      olderIntentUntil = Date.now() + 3000
+    }
     if (towardOlder && !interactiveTarget) {
       if (olderLoadFailed && Date.now() - olderFailureAt > 3000)
         olderLoadFailed = false
@@ -4138,23 +4146,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       return
     // A DOM anchor also covers private rows without a provider message ID.
     // Never infer prepend height from total growth: live rows can append below.
-    const viewportTop = el.getBoundingClientRect().top
-    const fallback = [
-      ...el.querySelectorAll<HTMLElement>(
-        '[data-message-id], [data-testid="connector-private-pair"]'
-      ),
-    ].find((node) => {
-      const rect = node.getBoundingClientRect()
-      return rect.height > 0 && rect.bottom > viewportTop + 1
-    })
+    const { fallback, row } = captureConnectorPagingAnchor(el, PIN_THRESHOLD_PX)
     const anchor = {
-      fallback: fallback
-        ? { node: fallback, top: fallback.getBoundingClientRect().top }
-        : null,
+      fallback,
       sessionID: props.session.id,
       readerKey: readerKey(),
       scroller: el,
-      row: captureConnectorScrollAnchor(el, PIN_THRESHOLD_PX),
+      row,
     }
     // Realtime rows can arrive before the page response. Keep the original
     // visible row anchored throughout that interval, including a failed reply.
@@ -4869,22 +4867,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           const movingOlder = el.scrollTop < lastObservedScrollTop - 0.5
           lastObservedScrollTop = el.scrollTop
           if (gestureScrollPending && pendingPaging?.scroller === el) {
-            const viewportTop = el.getBoundingClientRect().top
-            const visible = [
-              ...el.querySelectorAll<HTMLElement>(
-                '[data-message-id], [data-testid="connector-private-pair"]'
-              ),
-            ].find((node) => {
-              const rect = node.getBoundingClientRect()
-              return rect.height > 0 && rect.bottom > viewportTop + 1
-            })
-            pendingPaging.fallback = visible
-              ? { node: visible, top: visible.getBoundingClientRect().top }
-              : null
-            pendingPaging.row = captureConnectorScrollAnchor(
+            const { fallback, row } = captureConnectorPagingAnchor(
               el,
               PIN_THRESHOLD_PX
             )
+            pendingPaging.fallback = fallback
+            pendingPaging.row = row
             pagingAnchor = pendingPaging
           }
           gestureScrollPending = false

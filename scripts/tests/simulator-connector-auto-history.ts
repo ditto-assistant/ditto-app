@@ -9,12 +9,15 @@ const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.PLAYWRIGHT_CHROME_PATH,
   args: ["--no-sandbox"],
+  ignoreDefaultArgs:
+    process.env.SCROLL_INPUT === "scrollbar" ? ["--hide-scrollbars"] : [],
 })
 try {
+  const scrollbar = process.env.SCROLL_INPUT === "scrollbar"
   const page = await browser.newPage({
-    viewport: { width: 412, height: 915 },
-    isMobile: true,
-    hasTouch: true,
+    viewport: { width: scrollbar ? 1200 : 412, height: 915 },
+    isMobile: !scrollbar,
+    hasTouch: !scrollbar,
   })
   const cdp = await page.context().newCDPSession(page)
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 })
@@ -70,7 +73,27 @@ try {
   })
   await page.waitForTimeout(150)
   await scroll.hover()
-  if (process.env.SCROLL_INPUT === "touch") {
+  if (scrollbar) {
+    const geometry = await scroll.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const thumbHeight = Math.max(20, el.clientHeight ** 2 / el.scrollHeight)
+      return {
+        x: rect.right - 4,
+        y:
+          rect.top +
+          (el.scrollTop / (el.scrollHeight - el.clientHeight)) *
+            (el.clientHeight - thumbHeight) +
+          thumbHeight / 2,
+        delta:
+          (350 / (el.scrollHeight - el.clientHeight)) *
+          (el.clientHeight - thumbHeight),
+      }
+    })
+    await page.mouse.move(geometry.x, geometry.y)
+    await page.mouse.down()
+    await page.mouse.move(geometry.x, geometry.y - geometry.delta, { steps: 5 })
+    await page.mouse.up()
+  } else if (process.env.SCROLL_INPUT === "touch") {
     const box = await scroll.boundingBox()
     if (!box) throw new Error("Missing connector scroller")
     const x = box.x + box.width / 2

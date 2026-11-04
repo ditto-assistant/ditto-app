@@ -4,17 +4,19 @@ import { pair } from "./feedRenderFixtures"
 const address =
   process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/?scenario=large-account"
 const expectedAuto = process.env.EXPECT_AUTO !== "0"
+const scrollbar = process.env.SCROLL_INPUT === "scrollbar"
 if (!["127.0.0.1", "localhost"].includes(new URL(address).hostname))
   throw new Error("Simulator only")
 const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.PLAYWRIGHT_CHROME_PATH,
   args: ["--no-sandbox"],
+  ignoreDefaultArgs: scrollbar ? ["--hide-scrollbars"] : [],
 })
 const page = await browser.newPage({
-  viewport: { width: 412, height: 915 },
-  isMobile: true,
-  hasTouch: true,
+  viewport: { width: scrollbar ? 1200 : 412, height: 915 },
+  isMobile: !scrollbar,
+  hasTouch: !scrollbar,
 })
 const cdp = await page.context().newCDPSession(page)
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 })
@@ -83,7 +85,29 @@ try {
     throw new Error(
       `Fixture did not overflow enough: ${JSON.stringify(geometry)}`
     )
-  if (process.env.SCROLL_INPUT === "touch") {
+  if (scrollbar) {
+    // The product shell hides this scrollbar; expose it to exercise desktop
+    // platforms and other surfaces where it can be dragged.
+    await page.addStyleTag({
+      content:
+        ".product-shell .messages-scroll-view { scrollbar-width: thin !important; } .product-shell .messages-scroll-view::-webkit-scrollbar { display: block !important; width: 8px !important; }",
+    })
+    const drag = await scroller.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const max = el.scrollHeight - el.clientHeight
+      const thumb = Math.max(20, el.clientHeight ** 2 / el.scrollHeight)
+      return {
+        x: rect.right - 4,
+        y: rect.top + el.clientHeight - thumb / 2,
+        delta:
+          ((max - el.clientHeight * 1.5) / max) * (el.clientHeight - thumb),
+      }
+    })
+    await page.mouse.move(drag.x, drag.y)
+    await page.mouse.down()
+    await page.mouse.move(drag.x, drag.y - drag.delta, { steps: 8 })
+    await page.mouse.up()
+  } else if (process.env.SCROLL_INPUT === "touch") {
     for (let attempt = 0; attempt < 40; attempt++) {
       const g = await scroller.evaluate((el) => ({
         fromOldest: el.scrollHeight - el.clientHeight + el.scrollTop,
@@ -160,6 +184,25 @@ try {
     throw new Error(
       `Reading anchor moved: ${JSON.stringify({ before, after })}`
     )
+  if (autoLoaded) {
+    await scroller.evaluate((el) => {
+      el.scrollTop = -(el.scrollHeight - el.clientHeight)
+    })
+    await page.waitForTimeout(300)
+    const clearance = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>(
+        '[data-testid="chat-time-position-trigger"]'
+      )
+      const first = document.querySelector<HTMLElement>(
+        ".messages-scroll-view .message-pair[data-message-id]"
+      )
+      return bar && first
+        ? first.getBoundingClientRect().top - bar.getBoundingClientRect().bottom
+        : null
+    })
+    if (clearance === null || clearance < -1)
+      throw new Error(`Oldest message overlaps the time bar: ${clearance}`)
+  }
   console.log(
     JSON.stringify({
       expectedAuto,
@@ -168,7 +211,7 @@ try {
       autoLoaded,
       anchorDrift: after.top - before.top,
       cpu: 4,
-      viewport: "412x915",
+      viewport: scrollbar ? "1200x915" : "412x915",
       input: process.env.SCROLL_INPUT ?? "wheel",
       delayMs: 1000,
     })

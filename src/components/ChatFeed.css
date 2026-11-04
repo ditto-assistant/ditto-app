@@ -416,6 +416,14 @@
   box-sizing: border-box;
 }
 
+/* Keep the oldest message below the floating time-position control. The
+   padding lives beyond the reverse scroller's origin, away from the newest. */
+.messages-container:has(> [data-testid="chat-time-position"])
+  > .messages-scroll-view
+  > .chat-scroll-content {
+  padding-top: 48px;
+}
+
 body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   overflow-y: hidden !important;
 }

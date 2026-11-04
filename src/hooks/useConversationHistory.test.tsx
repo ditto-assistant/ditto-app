@@ -2036,6 +2036,37 @@ describe("native connector private history", () => {
 })
 
 describe("cached conversation startup", () => {
+  it.each([false, true])(
+    "preserves manual and automatic page failure contracts (automatic=%s)",
+    async (automatic) => {
+      fetchMock.mockImplementation(async (url: () => string) => {
+        if (new URL(url(), "https://example.test").searchParams.get("cursor"))
+          throw new Error("older page unavailable")
+        return {
+          items: [
+            {
+              id: "newest",
+              input: [],
+              output: [],
+              timestamp: new Date(),
+              score: 0,
+              vector_distance: 0,
+              depth: 0,
+            },
+          ],
+          nextCursor: "older-cursor",
+        }
+      })
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().hasNextPage()).toBe(true))
+      if (automatic)
+        await expect(ctx().fetchNextPageIfIdle()).rejects.toThrow(
+          "older page unavailable"
+        )
+      else await expect(ctx().fetchNextPage()).resolves.toBeUndefined()
+    }
+  )
+
   it("does not start automatic older paging while a refresh is in flight", async () => {
     const pair = (id: string) => ({
       id,
@@ -2074,12 +2105,12 @@ describe("cached conversation startup", () => {
     const beforeRefresh = cursors.length
     const refresh = ctx().refetch()
     await waitFor(() => expect(cursors.length).toBeGreaterThan(beforeRefresh))
-    await ctx().fetchNextPageIfIdle()
+    expect(await ctx().fetchNextPageIfIdle()).toBe(false)
     expect(cursors).not.toContain("older-cursor")
     blockRefresh = false
     releaseRefresh()
     await refresh
-    await ctx().fetchNextPageIfIdle()
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
     await waitFor(() =>
       expect(
         ctx()
