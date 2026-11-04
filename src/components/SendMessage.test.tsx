@@ -63,6 +63,7 @@ import {
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 
 import { rememberCodeThread, setActiveCodeThreadId } from "@/lib/codeThreads"
+import { liveDockObstacles } from "@/lib/liveDockObstacles"
 const codeJobs = vi.hoisted(() => ({ list: vi.fn(), cancel: vi.fn() }))
 vi.mock("@/api/agentJobs", () => ({
   listAgentJobs: codeJobs.list,
@@ -12280,6 +12281,22 @@ describe("SendMessage", () => {
 // Temporary Chats composer: the temporary draft and the chat draft have
 // independent lifecycles
 // ============================================================================
+
+describe("SendMessage live dock", () => {
+  // FB-3: while a Live call is minimized the orb floats bottom-right and must
+  // lift above this composer, so the composer has to register itself.
+  it("registers the composer so the minimized Live orb clears Send", () => {
+    const { container, unmount } = renderSendMessage()
+
+    const shell = container.querySelector(".composer-shell-root")
+    expect(shell).toBeInstanceOf(HTMLElement)
+    expect(liveDockObstacles().has(shell as HTMLElement)).toBe(true)
+
+    unmount()
+    flush()
+    expect(liveDockObstacles().has(shell as HTMLElement)).toBe(false)
+  })
+})
 
 describe("Temporary Chats composer text lifecycle", () => {
   const openTemporarySurface = () => {
