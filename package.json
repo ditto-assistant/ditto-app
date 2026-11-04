@@ -171,6 +171,7 @@
     "docx-preview": "^0.3.7",
     "dompurify": "^3.4.14",
     "effect": "4.0.5",
+    "electron-updater": "6.8.1",
     "exceljs": "^4.4.0",
     "fast-formula-parser": "^1.0.19",
     "fflate": "^0.8.3",

@@ -8,6 +8,7 @@ interface DesktopMenuOptions {
   isPackaged: boolean
   onCommand: (command: DesktopCommand) => void
   onOpenDocs: () => void
+  onCheckUpdates?: () => void
 }
 
 interface DesktopContextMenuOptions {
@@ -28,6 +29,7 @@ export function buildDesktopMenuTemplate({
   isPackaged,
   onCommand,
   onOpenDocs,
+  onCheckUpdates,
 }: DesktopMenuOptions): MenuItemConstructorOptions[] {
   return [
     ...(isMac
@@ -36,6 +38,9 @@ export function buildDesktopMenuTemplate({
             label: appName,
             submenu: [
               { role: "about" as const },
+              ...(onCheckUpdates
+                ? [{ label: "Check for Updates…", click: onCheckUpdates }]
+                : []),
               { type: "separator" as const },
               {
                 accelerator: "CmdOrCtrl+,",
