@@ -118,6 +118,8 @@ import {
   AGENT_WELCOME_ORIGIN,
   agentWelcomeMarker,
 } from "@/lib/agentWelcomeEvent"
+import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
+import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
   parseInferenceContext,
   projectInferenceTurns,
@@ -2460,6 +2462,20 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     if (origin !== AGENT_WELCOME_ORIGIN && !ownTurn) return null
     return agentWelcomeMarker(getMemoryText(props.message).prompt, origin)
   })
+  // A Discord exchange the agent's bot already answered: neither half is
+  // something the viewer said, so the whole pair folds into one row. Only the
+  // server-owned origin selects it (no text fallback).
+  const platformActivity = createMemo(() => {
+    if (props.message.messageOrigin !== "chat_platform") return null
+    const text = getMemoryText(props.message)
+    return chatPlatformActivity({
+      messageOrigin: props.message.messageOrigin,
+      source: props.message.source,
+      sourceContext: props.message.sourceContext,
+      prompt: text.prompt,
+      response: text.response,
+    })
+  })
   // Turns recorded through an inference endpoint carry their provenance in
   // sourceContext; other pairs parse to null and render as usual.
   const inferenceContext = createMemo(() =>
@@ -2577,7 +2593,15 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           />
         )}
       </Show>
-      <Show when={!inferenceContext()}>
+      <Show when={!inferenceContext() && platformActivity()}>
+        {(activity) => (
+          <ChatPlatformActivityRow
+            activity={activity()}
+            pairId={props.message.id}
+          />
+        )}
+      </Show>
+      <Show when={!inferenceContext() && !platformActivity()}>
         <Show when={appConnected()}>
           {(marker) => (
             <p class="app-connected-marker" data-app-connected-marker>

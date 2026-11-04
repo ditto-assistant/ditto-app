@@ -1464,6 +1464,32 @@ export const FEED_FIXTURES: FeedFixture[] = [
     expect: { text: ["QA welcome reply", "QA connected reply"] },
   },
   {
+    id: "chat-platform-activity",
+    covers: ["origin:chat_platform"],
+    note: "A Discord mention the agent's bot answered, folded into one row.",
+    items: [
+      pair(
+        "qa-discord-1",
+        "QA discord mention: is the miner down?",
+        "QA discord reply: checking the logs",
+        {
+          messageOrigin: "chat_platform",
+          source: "discord",
+          sourceContext: "discord channel 123",
+        }
+      ),
+    ],
+    expect: {
+      selector: ['[data-testid="chat-platform-activity"]'],
+      text: ["Mentioned in Discord, agent replied"],
+      // Collapsed: the exchange itself stays hidden until the row is opened.
+      absentText: [
+        "QA discord mention: is the miner down?",
+        "QA discord reply: checking the logs",
+      ],
+    },
+  },
+  {
     id: "connector-transcript",
     covers: ["row:connector-transcript"],
     note: "A Slack-sourced user turn and its transcript reply.",
