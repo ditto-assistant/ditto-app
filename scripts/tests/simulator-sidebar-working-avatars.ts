@@ -61,10 +61,9 @@ async function sample(page: Page): Promise<Row[]> {
         ".bot-primary .agent-avatar, .bot-row .agent-avatar"
       ),
     ].filter((el) => el.getBoundingClientRect().width > 0)
+    // The rocking group inside the face's SVG (DITTO-1901).
     const moving = (el: HTMLElement) =>
-      el.querySelector<Element>(".paper-avatar__body") ??
-      el.firstElementChild ??
-      el
+      el.querySelector<Element>("[data-sway]") ?? el.firstElementChild ?? el
     const frame = () => new Promise((r) => requestAnimationFrame(r))
     const transforms = avatars.map(() => [] as string[])
     for (let i = 0; i < 6; i++) {

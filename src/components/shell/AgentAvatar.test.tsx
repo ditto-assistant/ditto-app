@@ -55,6 +55,19 @@ describe("AgentAvatar", () => {
     expect(root.getAttribute("data-motion")).toBe("running")
   })
 
+  it("centres Ditto's mark on whole pixels and groups it for the sway", () => {
+    for (const size of [24, 28, 32, 36, 40, 56]) {
+      const { container, unmount } = render(() => (
+        <AgentAvatar agent={agent({ id: "main", kind: "main" })} size={size} />
+      ))
+      const mark = container.querySelector("svg.app-mark")!
+      const side = Number(mark.getAttribute("width"))
+      expect((size - side) % 2, `${size}px avatar, ${side}px mark`).toBe(0)
+      expect(mark.querySelector(":scope > g[data-sway]")).not.toBeNull()
+      unmount()
+    }
+  })
+
   it("leaves motion state to the paper face and to idle avatars", () => {
     const paper = render(() => (
       <AgentAvatar agent={agent({})} size={36} working />
