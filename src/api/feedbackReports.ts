@@ -346,14 +346,24 @@ export function listFeedbackMessages(
   )
 }
 
+/**
+ * Send a follow-up to the team. `sourceToolCallId` is the in-chat card's
+ * send_feedback_followup call: with it the backend sends that card at most
+ * once (a repeat returns the message already sent) and marks the stored card
+ * sent, so a reload or another device shows it as sent.
+ */
 export function sendFeedbackFollowUp(
   userId: string,
   reportId: string,
-  body: string
+  body: string,
+  sourceToolCallId?: string
 ): Promise<FeedbackMessage> {
   return fetchDittoAPIOrThrow(
     `${base(userId)}/${encodeURIComponent(reportId)}/messages`,
     FeedbackMessageSchema,
-    { method: "POST", body: { body } }
+    {
+      method: "POST",
+      body: sourceToolCallId ? { body, sourceToolCallId } : { body },
+    }
   )
 }

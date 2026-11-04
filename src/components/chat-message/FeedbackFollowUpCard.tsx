@@ -2,7 +2,11 @@ import { Check, Loader2, MessageSquareReply, Send, X } from "lucide-solid"
 import { Component, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
-import { useSendFeedbackFollowUp } from "@/hooks/useFeedbackReports"
+import {
+  useDismissFeedbackFollowUp,
+  useFeedbackFollowUpCardDecision,
+  useSendFeedbackFollowUp,
+} from "@/hooks/useFeedbackReports"
 import { msg, T, useT, Var } from "@/i18n"
 
 /**
@@ -30,29 +34,61 @@ export function parseFeedbackFollowUpProposal(
   return result.success ? result.data : null
 }
 
+type FollowUpCardState = "pending" | "sending" | "sent" | "cancelled" | "error"
+
+/** The decision already on record for this card, from the stored card. */
+function persistedState(status: string): FollowUpCardState | null {
+  if (status === "applied") return "sent"
+  if (status === "dismissed") return "cancelled"
+  return null
+}
+
 export const FeedbackFollowUpCard: Component<{
   proposal: FeedbackFollowUpProposal
+  /** The send_feedback_followup tool call. It keys the persisted decision
+   * and makes Send idempotent on the backend. */
+  toolCallId?: string
 }> = (props) => {
   const t = useT()
   const send = useSendFeedbackFollowUp()
-  const [state, setState] = createSignal<
-    "pending" | "sending" | "sent" | "cancelled" | "error"
-  >("pending")
+  const dismiss = useDismissFeedbackFollowUp()
+  const sessionDecision = useFeedbackFollowUpCardDecision(
+    () => props.toolCallId
+  )
+  // The in-flight click; null = derive from what is on record.
+  const [local, setLocal] = createSignal<FollowUpCardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+  // A decision is terminal, whichever surface made it: this session's (a
+  // remounted card), then the stored card's (a reload, another device).
+  const state = (): FollowUpCardState => {
+    const decided =
+      persistedState(sessionDecision.data ?? "") ??
+      persistedState(props.proposal.status)
+    if (decided === "sent") return "sent"
+    const l = local()
+    if (l === "sending" || l === "sent") return l
+    return decided ?? l ?? "pending"
+  }
   const onSend = async () => {
-    setState("sending")
+    if (state() === "sending" || state() === "sent") return
+    setLocal("sending")
     try {
       await send.mutate({
         reportId: props.proposal.reportId,
         body: props.proposal.body,
+        sourceToolCallId: props.toolCallId,
       })
-      setState("sent")
+      setLocal("sent")
     } catch (e) {
-      setState("error")
+      setLocal("error")
       setErrorMsg(
         e instanceof Error ? e.message : t(msg("Failed to send follow-up"))
       )
     }
+  }
+  const onDismiss = () => {
+    setLocal("cancelled")
+    void dismiss(props.toolCallId)
   }
   return (
     <div class="my-2 rounded-lg border border-border bg-card p-3">
@@ -110,7 +146,7 @@ export const FeedbackFollowUpCard: Component<{
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => setState("cancelled")}
+                onClick={onDismiss}
                 disabled={state() === "sending"}
               >
                 <X size={14} /> <T>Dismiss</T>

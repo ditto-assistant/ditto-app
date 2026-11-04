@@ -169,6 +169,65 @@ const automationProposalParts: ContentV2[] = [
   },
 ]
 
+// FB-82: a follow-up drafted by send_feedback_followup on a submitted report,
+// waiting for the user's Send.
+export const SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID = "sim-feedback-followup-call"
+const feedbackFollowUpParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID,
+      name: "send_feedback_followup",
+      args: "{}",
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID,
+      output: JSON.stringify({
+        kind: "feedback_followup_proposal",
+        status: "pending_approval",
+        message:
+          "Follow-up drafted but NOT sent. The user sees a card with a Send button.",
+        reportId: "sim-feedback-1",
+        ticketLabel: "FB-12",
+        title: "Voice input stops after a few seconds",
+        body: "It still stops after about three seconds on iOS 26.1, even with the screen awake.",
+      }),
+    },
+  },
+]
+
+/**
+ * Write a decision into a stored card, as the backend does (chat_card_status
+ * / the follow-up send): every surface that reads the history afterwards sees
+ * it. Applied is terminal.
+ */
+export const setSimulatorCardFields = (
+  toolCallId: string,
+  fields: Record<string, string>,
+  kind = "feedback_followup_proposal"
+) => {
+  for (const memories of simulatorConversationsBySession.values()) {
+    for (const memory of memories) {
+      for (const part of memory.output ?? []) {
+        const tcr = part.toolCallResponse
+        if (!tcr || tcr.id !== toolCallId || !tcr.output) continue
+        try {
+          const env = JSON.parse(tcr.output) as Record<string, unknown>
+          if (env.kind !== kind || env.status === "applied") continue
+          tcr.output = JSON.stringify({ ...env, ...fields })
+        } catch {
+          // not a JSON card
+        }
+      }
+    }
+  }
+}
+
 const workflowProposal = {
   kind: "recipe_proposal",
   status: "awaiting_confirmation",
@@ -568,6 +627,16 @@ export const simulatorSessions: Session[] = [
     metadata: null,
     createdAt: "2026-04-30T01:20:00.000Z",
     updatedAt: "2026-04-30T01:20:00.000Z",
+  },
+  {
+    id: "sim-feedback-followup",
+    type: "chat",
+    title: "Feedback Follow-up QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:24:00.000Z",
+    updatedAt: "2026-04-30T01:24:00.000Z",
   },
   {
     id: "sim-workflow-proposal",
@@ -1353,6 +1422,17 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           sessionId: "sim-session-1",
         }),
       },
+    ],
+  ],
+  [
+    "sim-feedback-followup",
+    [
+      makeSimulatorPartsMemory(
+        "sim-feedback-followup-memory",
+        [makeText("Tell the team the voice bug is still happening.")],
+        feedbackFollowUpParts,
+        "2026-04-30T01:24:00.000Z"
+      ),
     ],
   ],
   [
