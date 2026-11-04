@@ -589,7 +589,8 @@
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
-.chat-details-scroll pre {
+.chat-details-scroll pre,
+.chat-details-scroll [data-tool-result-transcript] {
   max-height: none;
 }
 
