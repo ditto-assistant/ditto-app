@@ -10783,7 +10783,9 @@ describe("SendMessage", () => {
         const uploads = mockUploadFile.mock.calls.length
 
         rejectBad = false
-        fireEvent.click(within(summary()).getByRole("button", { name: "Retry" }))
+        fireEvent.click(
+          within(summary()).getByRole("button", { name: "Retry" })
+        )
         await vi.waitFor(() =>
           expect(summary()).toHaveTextContent("All 2 ready to send")
         )

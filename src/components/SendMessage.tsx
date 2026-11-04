@@ -2394,13 +2394,15 @@ export default function SendMessage(props: SendMessageProps) {
               skill.name.toLowerCase().includes(q) ||
               skill.description.toLowerCase().includes(q))
         )
-        .map((skill): MentionOption => ({
-          key: `skill:${skill.name}`,
-          kind: "artifact",
-          label: `/${skill.name}`,
-          detail: skill.description,
-          token: `/${skill.name} `,
-        }))
+        .map(
+          (skill): MentionOption => ({
+            key: `skill:${skill.name}`,
+            kind: "artifact",
+            label: `/${skill.name}`,
+            detail: skill.description,
+            token: `/${skill.name} `,
+          })
+        )
     }
     const q = mentionQuery().trim().toLowerCase()
     const matches = (item: MentionOption) =>
