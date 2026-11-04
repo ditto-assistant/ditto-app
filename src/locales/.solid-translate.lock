@@ -42729,6 +42729,14 @@
     "When an autocomplete suggestion extends beyond the composer, the field now grows and scrolls to keep the suggestion visible. If you’ve scrolled up in your draft, a new suggestion won’t pull you away from where you’re reading.": {
       "hash": "97d38eceaa29f074",
       "source": "When an autocomplete suggestion extends beyond the composer, the field now grows and scrolls to keep the suggestion visible. If you’ve scrolled up in your draft, a new suggestion won’t pull you away from where you’re reading."
+    },
+    "Mention chips stay aligned as you type": {
+      "hash": "3fdbebc932e0ea9b",
+      "source": "Mention chips stay aligned as you type"
+    },
+    "Mentions in the composer now wrap with your text, keeping each chip aligned with the caret. This also works in long drafts and when the text field has a scrollbar.": {
+      "hash": "b045e4a697d7cca5",
+      "source": "Mentions in the composer now wrap with your text, keeping each chip aligned with the caret. This also works in long drafts and when the text field has a scrollbar."
     }
   }
 }
