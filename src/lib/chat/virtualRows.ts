@@ -12,6 +12,7 @@ export interface VirtualTurn {
   height: Accessor<number>
   searchableText: Accessor<string>
   revealForKeyboard: () => void
+  invalidate: () => void
   ref: (element: HTMLElement) => void
   dispose: () => void
 }
@@ -23,6 +24,7 @@ interface TurnState {
   near: boolean
   mounted: boolean
   findPending: boolean
+  dirty: boolean
   setMounted: (mounted: boolean) => void
   setHeight: (height: number) => void
   setSearchableText: (text: string) => void
@@ -37,6 +39,16 @@ export function createVirtualRows(enabled: boolean) {
   let resizeObserver: ResizeObserver | undefined
   let tailKey: string | undefined
   let interactionVersion = 0
+
+  const selected = (element: HTMLElement) => {
+    const selection = document.getSelection()
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0)
+      return false
+    for (let index = 0; index < selection.rangeCount; index++) {
+      if (selection.getRangeAt(index).intersectsNode(element)) return true
+    }
+    return false
+  }
 
   const pinned = (turn: TurnState, overlayOpen: boolean) => {
     const element = turn.element
@@ -58,13 +70,7 @@ export function createVirtualRows(enabled: boolean) {
       )
     )
       return true
-    const selection = document.getSelection()
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0)
-      return false
-    for (let index = 0; index < selection.rangeCount; index++) {
-      if (selection.getRangeAt(index).intersectsNode(element)) return true
-    }
-    return false
+    return selected(element)
   }
 
   // A find match can land in a placeholder's clipped text. Restore that
@@ -156,6 +162,9 @@ export function createVirtualRows(enabled: boolean) {
         element.getClientRects().length > 0
     )
     for (const turn of states) {
+      // IO or a queued pin refresh can run before selectionchange. Let that
+      // handler capture a find match before replacing its selected proxy.
+      if (!turn.mounted && turn.element && selected(turn.element)) continue
       const mounted = turn.near || pinned(turn, overlayOpen)
       if (mounted === turn.mounted) continue
       if (!mounted && turn.element) {
@@ -202,12 +211,33 @@ export function createVirtualRows(enabled: boolean) {
     }
   }
 
+  const refreshChangedTurn = (turn: TurnState) => {
+    const row = turn.element
+    if (!turn.dirty || !row || !row.isConnected || selected(row)) return
+    turn.dirty = false
+    if (turn.mounted) return
+    turn.findPending = true
+    turn.mounted = true
+    turn.setMounted(true)
+    requestAnimationFrame(() => {
+      if (!row.isConnected) return
+      turn.findPending = false
+      // The fresh subtree now supplies an exact new height and text. The
+      // existing scroll controller owns any resulting anchor correction.
+      reconcile([turn])
+    })
+  }
+
   const attach = (element: HTMLElement) => {
     if (!active) return () => {}
     root = element
     observe()
     const abort = new AbortController()
-    const refreshPins = () => queueMicrotask(() => reconcile(turns.values()))
+    const refreshPins = () =>
+      queueMicrotask(() => {
+        for (const turn of turns.values()) refreshChangedTurn(turn)
+        reconcile(turns.values())
+      })
     // A queued find restoration must not steal the user's newer click or key.
     for (const type of ["pointerdown", "keydown", "beforeinput"]) {
       document.addEventListener(type, () => interactionVersion++, {
@@ -259,6 +289,7 @@ export function createVirtualRows(enabled: boolean) {
       near: true,
       mounted: true,
       findPending: false,
+      dirty: false,
       setMounted: (value) => setMounted(value),
       setHeight: (value) => setHeight(value),
       setSearchableText: (value) => setSearchableText(value),
@@ -268,6 +299,10 @@ export function createVirtualRows(enabled: boolean) {
       mounted,
       height,
       searchableText,
+      invalidate() {
+        turn.dirty = true
+        refreshChangedTurn(turn)
+      },
       revealForKeyboard() {
         const row = turn.element
         if (!row || turn.mounted) return
@@ -290,6 +325,12 @@ export function createVirtualRows(enabled: boolean) {
             if (target) {
               target.focus({ preventScroll: true })
               revealElement(target, { block: "nearest" })
+            } else {
+              // Some read-only turns have no action. Keep the restored text
+              // reachable rather than dropping focus back to the document.
+              row.tabIndex = -1
+              row.focus({ preventScroll: true })
+              revealElement(row, { block: "nearest" })
             }
           }
           turn.findPending = false

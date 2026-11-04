@@ -1,5 +1,5 @@
 /**
- * Native-find and cross-row selection controls for the experimental virtual
+ * window.find and cross-row selection controls for the experimental virtual
  * turns. Run against the same simulator with and without ?virtualTurns=1.
  * The test intentionally fails while an unmounted turn cannot be found or
  * selected: a fast window that drops either behavior is not ready to ship.
@@ -161,6 +161,7 @@ try {
 
   // A background refetch can replace an old turn while it is offscreen.
   // Search text must follow the new authoritative pair, not its old snapshot.
+  await page.evaluate(() => document.getSelection()?.removeAllRanges())
   const scroller = page.locator(".messages-scroll-view")
   const box = await scroller.boundingBox()
   if (!box) throw new Error("missing chat scroller")
@@ -200,6 +201,28 @@ try {
     ...items[25],
     output: [{ type: "text", content: "Virtual updated answer 25" }],
   }
+  const selectedBeforeUpdate = await page.evaluate(() => {
+    const a = document.querySelector<HTMLElement>(
+      '[data-message-id="virtual-qa-24"]'
+    )
+    const b = document.querySelector<HTMLElement>(
+      '[data-message-id="virtual-qa-26"]'
+    )
+    if (!a || !b) throw new Error("Missing selection endpoints")
+    const [first, last] =
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+        ? [a, b]
+        : [b, a]
+    const range = document.createRange()
+    range.setStart(first, 0)
+    range.setEnd(last, last.childNodes.length)
+    const selection = document.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return selection.toString()
+  })
+  if (!selectedBeforeUpdate.includes("Virtual probe answer 25"))
+    throw new Error("Inconclusive: selected range missed the updated turn")
   const replaced = await page.evaluate(
     async ({ thread, updated }) => {
       const sim = window.__dittoSimulator!
@@ -210,6 +233,13 @@ try {
     { thread: id, updated }
   )
   if (!replaced) throw new Error("Synthetic pair was not replaced")
+  await page.waitForTimeout(500)
+  const selectedAfterUpdate = await page.evaluate(() =>
+    document.getSelection()?.toString()
+  )
+  if (selectedAfterUpdate !== selectedBeforeUpdate)
+    throw new Error("Background refetch changed the active cross-row selection")
+  await page.evaluate(() => document.getSelection()?.removeAllRanges())
   await page.waitForFunction(
     () =>
       document
@@ -218,7 +248,13 @@ try {
     undefined,
     { timeout: 15_000 }
   )
-  console.log(JSON.stringify({ updateReflected: true, beforeUpdate }))
+  console.log(
+    JSON.stringify({
+      updateReflected: true,
+      selectionRetainedDuringUpdate: true,
+      beforeUpdate,
+    })
+  )
 } finally {
   await browser.close()
 }

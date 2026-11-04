@@ -208,6 +208,42 @@ describe("experimental virtual turn window", () => {
     })
   })
 
+  it("does not replace a selected proxy when an observer runs before selectionchange", async () => {
+    vi.stubGlobal("IntersectionObserver", Observer)
+    vi.stubGlobal("ResizeObserver", undefined)
+    const root = document.createElement("div")
+    const row = document.createElement("div")
+    row.className = "message-pair"
+    row.textContent = "searchable text"
+    row.getBoundingClientRect = () => ({ height: 100 }) as DOMRect
+    document.body.append(root)
+    root.append(row)
+    await createRoot(async (dispose) => {
+      const windowing = createVirtualRows(true)
+      const turn = windowing.register("row")
+      turn.ref(row)
+      const detach = windowing.attach(root)
+      emit([{ target: row, isIntersecting: false }])
+      await flush()
+      const proxy = document.createElement("span")
+      proxy.setAttribute("data-virtual-find-proxy", "")
+      proxy.textContent = "searchable text"
+      row.replaceChildren(proxy)
+      const selection = document.getSelection()!
+      const range = document.createRange()
+      range.selectNodeContents(proxy)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      emit([{ target: row, isIntersecting: true }])
+      await flush()
+      expect(turn.mounted()).toBe(false)
+      expect(selection.toString()).toBe("searchable text")
+      detach()
+      turn.dispose()
+      dispose()
+    })
+  })
+
   it("moves keyboard focus from an offscreen proxy to a real message action", async () => {
     vi.stubGlobal("IntersectionObserver", Observer)
     vi.stubGlobal("ResizeObserver", undefined)
@@ -237,6 +273,54 @@ describe("experimental virtual turn window", () => {
       frame?.(0)
       expect(document.activeElement).toBe(button)
       expect(revealElement).toHaveBeenCalledWith(button, { block: "nearest" })
+      detach()
+      turn.dispose()
+      dispose()
+    })
+  })
+
+  it("refreshes changed offscreen text after an active selection is released", async () => {
+    vi.stubGlobal("IntersectionObserver", Observer)
+    vi.stubGlobal("ResizeObserver", undefined)
+    let frame: FrameRequestCallback | undefined
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frame = callback
+      return 1
+    })
+    const root = document.createElement("div")
+    const row = document.createElement("div")
+    row.textContent = "old answer"
+    row.getBoundingClientRect = () => ({ height: 100 }) as DOMRect
+    document.body.append(root)
+    root.append(row)
+    await createRoot(async (dispose) => {
+      const windowing = createVirtualRows(true)
+      const turn = windowing.register("row")
+      turn.ref(row)
+      const detach = windowing.attach(root)
+      emit([{ target: row, isIntersecting: false }])
+      await flush()
+      expect(turn.mounted()).toBe(false)
+      expect(turn.searchableText()).toBe("old answer")
+      const selection = document.getSelection()!
+      const range = document.createRange()
+      range.selectNodeContents(row)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      turn.invalidate()
+      await flush()
+      expect(turn.mounted()).toBe(false)
+      expect(selection.toString()).toBe("old answer")
+      selection.removeAllRanges()
+      document.dispatchEvent(new Event("selectionchange"))
+      await Promise.resolve()
+      await flush()
+      expect(turn.mounted()).toBe(true)
+      row.textContent = "updated answer"
+      frame?.(0)
+      await flush()
+      expect(turn.mounted()).toBe(false)
+      expect(turn.searchableText()).toBe("updated answer")
       detach()
       turn.dispose()
       dispose()

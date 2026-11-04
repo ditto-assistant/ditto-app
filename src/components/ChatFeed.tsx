@@ -2713,6 +2713,26 @@ const TurnRow: Component<TurnRowProps> = (props) => {
       props.memory?.id !== props.streamingAssistant?.pendingMessageId
   )
   onCleanup(() => virtual?.dispose())
+  if (virtual) {
+    createEffect(
+      () => {
+        if (virtual.mounted()) return null
+        const memory = props.memory
+        return JSON.stringify([
+          memory?.input,
+          memory?.output,
+          memory?.metadata,
+          memory?.seedMemories,
+          memory?.messageOrigin,
+          memory?.interrupted,
+        ])
+      },
+      (current, previous) => {
+        if (current !== null && previous != null && current !== previous)
+          virtual.invalidate()
+      }
+    )
+  }
   const messageId = () =>
     props.memory?.id ?? props.failed?.messageID ?? props.failed?.id ?? ""
   const isPending = () =>
