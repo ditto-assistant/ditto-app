@@ -6512,3 +6512,102 @@ describe("overlapping producers of one persisted remote pair", () => {
     ).toBe(false)
   })
 })
+
+// FB-79 (ditto-app#3756): the feed jumped and remounted rows while two turns
+// streamed into one thread at once.
+describe("concurrent turns in one thread", () => {
+  const otherDevice = { streamID: "other-stream", turnID: "other-turn" }
+  const ids = (get: () => ConversationContext) =>
+    get()
+      .messages()
+      .map((message) => message.id)
+  const textOf = (get: () => ConversationContext, id: string) =>
+    get()
+      .messages()
+      .find((message) => message.id === id)
+      ?.output?.map((part) => part.content)
+      .join("")
+
+  it("keeps another device's live reply drawn while this device's send awaits its acknowledgement", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "Asked on the phone", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "Phone reply so far", "", otherDevice)
+    flush()
+    expect(ids(get)).toContain("remote-other-turn")
+
+    // This device sends while that reply is still streaming.
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Asked here" }],
+      "main",
+      "cmid-fb79"
+    )
+    flush()
+
+    // The phone's reply was open before the send was drawn, so it cannot be
+    // the send's own reply: it stays on screen.
+    expect(ids(get)).toContain("sending-cmid-fb79")
+    expect(ids(get)).toContain("remote-other-turn")
+  })
+
+  it("still holds back a stream that starts after this device's send was drawn", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Asked here" }],
+      "main",
+      "cmid-fb79-held"
+    )
+    flush()
+    get().startRemoteStream("main", "Asked here", "", {
+      streamID: "own-stream",
+      turnID: "own-turn",
+    })
+    flush()
+    expect(ids(get)).toContain("sending-cmid-fb79-held")
+    expect(ids(get)).not.toContain("remote-own-turn")
+  })
+
+  it("keeps drawing a turn's text after a concurrent turn takes the live slot", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const newer = { streamID: "newer-stream", turnID: "newer-turn" }
+    get().startRemoteStream("main", "First", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "First part. ", "", otherDevice)
+    flush()
+    get().startRemoteStream("main", "Second", "", newer)
+    flush()
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-newer-turn"
+    )
+
+    get().appendRemoteStream("main", "Second part.", "", otherDevice)
+    get().appendRemoteStream("main", "Newer text", "", newer)
+    flush()
+
+    expect(textOf(get, "remote-other-turn")).toBe("First part. Second part.")
+    expect(get().streamingAssistant()?.output).toEqual([
+      { type: "text", content: "Newer text" },
+    ])
+    // Its saved pair then carries the whole text it streamed.
+    get().finishRemoteStream("main", "other-pair", "", otherDevice)
+    flush()
+    expect(textOf(get, "other-pair")).toBe("First part. Second part.")
+  })
+
+  it("ignores text for a stream it never saw", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "Live", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "stray", "", {
+      streamID: "unknown-stream",
+      turnID: "unknown-turn",
+    })
+    flush()
+    expect(ids(get)).not.toContain("remote-unknown-turn")
+    expect(get().streamingAssistant()?.output ?? []).toEqual([])
+  })
+})
