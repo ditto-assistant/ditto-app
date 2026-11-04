@@ -363,9 +363,43 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       ? t(msg("{{count}} chats"), { count: agent.threadCount })
       : "")
   const unreadOf = (agent: ChatAgent): number => agent.unreadMessages ?? 0
+  const needsYouOf = (agent: ChatAgent): number => agent.pendingApprovals ?? 0
+
+  // An agent waiting on a decision outranks unread replies: it cannot go on
+  // until you answer, so the row shows that instead of the message count.
+  // Opening the agent shows the waiting card; deciding it clears this on every
+  // device, because the count is the server's approvals queue.
+  const NeedsYou = (row: { agent: ChatAgent }) => (
+    <Show when={needsYouOf(row.agent) > 0}>
+      <span
+        class="bot-row__needs-you"
+        role="img"
+        aria-label={
+          needsYouOf(row.agent) === 1
+            ? t(msg("{{name}} needs your approval"), {
+                name: agentName(row.agent),
+              })
+            : t(msg("{{name}} needs {{count}} approvals"), {
+                name: agentName(row.agent),
+                count: needsYouOf(row.agent),
+              })
+        }
+      >
+        <span aria-hidden="true">
+          {needsYouOf(row.agent) > 1 ? (
+            t(msg("Needs you · {{count}}"), {
+              count: needsYouOf(row.agent) > 99 ? "99+" : needsYouOf(row.agent),
+            })
+          ) : (
+            <T>Needs you</T>
+          )}
+        </span>
+      </span>
+    </Show>
+  )
 
   const UnreadCount = (row: { agent: ChatAgent }) => (
-    <Show when={unreadOf(row.agent) > 0}>
+    <Show when={unreadOf(row.agent) > 0 && needsYouOf(row.agent) === 0}>
       <span
         class="bot-row__count"
         role="img"
@@ -490,6 +524,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     class="bot-primary__card"
                     aria-current={isActive(main()) ? "page" : undefined}
                     data-unread={unreadOf(main()) > 0 ? "" : undefined}
+                    data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
                     onClick={() => openBot(main())}
                   >
                     <AgentAvatar
@@ -502,6 +537,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                         <T>Ditto</T>
                       </span>
                     </span>
+                    <NeedsYou agent={main()} />
                     <UnreadCount agent={main()} />
                     <Show when={isThreadStreaming(mainThreadOf(main()))}>
                       <span
@@ -680,6 +716,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               data-unread={
                                 unreadOf(agent()) > 0 ? "" : undefined
                               }
+                              data-needs-you={
+                                needsYouOf(agent()) > 0 ? "" : undefined
+                              }
                               onClick={() => openBot(agent())}
                             >
                               <AgentAvatar
@@ -697,6 +736,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                   </span>
                                 </Show>
                               </span>
+                              <NeedsYou agent={agent()} />
                               <UnreadCount agent={agent()} />
                               <Show
                                 when={isThreadStreaming(mainThreadOf(agent()))}
