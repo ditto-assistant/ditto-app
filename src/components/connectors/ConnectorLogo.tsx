@@ -11,6 +11,8 @@ import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
 import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import discordSvg from "./brand-icons/discord.svg?raw"
 import githubSvg from "./brand-icons/github.svg?raw"
+import gmailSvg from "./brand-icons/gmail.svg?raw"
+import googleCalendarSvg from "./brand-icons/googlecalendar.svg?raw"
 import googleMessagesSvg from "./brand-icons/googlemessages.svg?raw"
 import messengerSvg from "./brand-icons/messenger.svg?raw"
 import signalSvg from "./brand-icons/signal.svg?raw"
@@ -37,6 +39,11 @@ const BRAND_SVGS: Record<string, string> = {
   signal: signalSvg,
   messenger: messengerSvg,
   google: googleSvg,
+  // Composio toolkits the first-run tiles offer: bundled so those tiles never
+  // wait on (or lose) a network icon. Their gradient ids are prefixed per
+  // file, so several inline copies on one page cannot collide.
+  gmail: gmailSvg,
+  googlecalendar: googleCalendarSvg,
 }
 
 const MCP_BRAND_SVGS: Record<string, string> = {
@@ -65,6 +72,11 @@ function resolveBrandSvg(
   return Object.hasOwn(BRAND_SVGS, normalized)
     ? BRAND_SVGS[normalized]
     : undefined
+}
+
+/** Whether a bundled brand logo exists for this provider or toolkit slug. */
+export function hasConnectorLogo(key: string | undefined): boolean {
+  return resolveBrandSvg(key) !== undefined
 }
 
 /**

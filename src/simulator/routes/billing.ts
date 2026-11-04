@@ -1,7 +1,13 @@
-import type { AutoTopUp } from "@/api/autoTopUp"
+import { type AutoTopUp, validAutoTopUpLimits } from "@/api/autoTopUp"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import catalog from "./billingCatalog.json"
-import { failure, route, type SimulatorRoute } from "./router"
+import { isNewUserScenario } from "../simulatorScenario"
+import {
+  failure,
+  route,
+  type RouteContext,
+  type SimulatorRoute,
+} from "./router"
 
 /** Auto-top-up is unavailable in the simulator, matching the default-off backend. */
 const unavailableAutoTopUp = (): AutoTopUp => ({
@@ -18,6 +24,61 @@ const unavailableAutoTopUp = (): AutoTopUp => ({
 
 const unavailablePayment = () =>
   failure(503, "Billing mutations are unavailable in the simulator")
+
+/**
+ * A fresh account (`?scenario=new-user` / `empty`) can put a card down and
+ * opt into auto top-up, so the onboarding card ask can be walked end to end:
+ * card setup "completes" the moment it starts (the hosted Stripe page cannot
+ * run here) and the setting saves like the backend's. Maya's established
+ * account keeps the default-off answer the Billing tab tests rely on.
+ */
+let newUserAutoTopUp: AutoTopUp | undefined
+const freshAutoTopUp = (): AutoTopUp => {
+  newUserAutoTopUp ??= {
+    ...unavailableAutoTopUp(),
+    status: "disabled",
+  }
+  return newUserAutoTopUp
+}
+const personalAutoTopUp = () =>
+  isNewUserScenario() ? freshAutoTopUp() : unavailableAutoTopUp()
+const setupPersonalAutoTopUp = () => {
+  if (!isNewUserScenario()) return unavailablePayment()
+  newUserAutoTopUp = { ...freshAutoTopUp(), paymentMethodReady: true }
+  return { url: "https://checkout.stripe.com/c/pay/simulator-setup" }
+}
+const updatePersonalAutoTopUp = ({ body: patch }: RouteContext) => {
+  if (!isNewUserScenario()) return unavailablePayment()
+  const current = freshAutoTopUp()
+  if (patch.enabled === true && !current.paymentMethodReady)
+    return failure(409, "Add a payment method before enabling auto-top-up")
+  const pick = (value: unknown, fallback: number) =>
+    typeof value === "number" ? value : fallback
+  if (
+    patch.enabled === true &&
+    !validAutoTopUpLimits(
+      pick(patch.amountCents, current.amountCents),
+      pick(patch.thresholdCents, current.thresholdCents),
+      pick(patch.monthlyBudgetCents, current.monthlyBudgetCents)
+    )
+  )
+    return failure(400, "Auto-top-up limits are out of range")
+  newUserAutoTopUp = {
+    ...current,
+    ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}),
+    ...(typeof patch.amountCents === "number"
+      ? { amountCents: patch.amountCents }
+      : {}),
+    ...(typeof patch.thresholdCents === "number"
+      ? { thresholdCents: patch.thresholdCents }
+      : {}),
+    ...(typeof patch.monthlyBudgetCents === "number"
+      ? { monthlyBudgetCents: patch.monthlyBudgetCents }
+      : {}),
+  }
+  newUserAutoTopUp.status = newUserAutoTopUp.enabled ? "ready" : "disabled"
+  return newUserAutoTopUp
+}
 
 const unavailableSubscription = () => ({
   available: false,
@@ -210,12 +271,16 @@ export const billingRoutes: SimulatorRoute[] = [
     "/api/v5/companies/:companyId/billing/funding/setup",
     unavailablePayment
   ),
-  route("GET", "/api/v5/users/:userId/billing/autotopup", unavailableAutoTopUp),
-  route("PATCH", "/api/v5/users/:userId/billing/autotopup", unavailablePayment),
+  route("GET", "/api/v5/users/:userId/billing/autotopup", personalAutoTopUp),
+  route(
+    "PATCH",
+    "/api/v5/users/:userId/billing/autotopup",
+    updatePersonalAutoTopUp
+  ),
   route(
     "POST",
     "/api/v5/users/:userId/billing/autotopup/setup",
-    unavailablePayment
+    setupPersonalAutoTopUp
   ),
   route(
     "GET",

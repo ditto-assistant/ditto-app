@@ -92,6 +92,12 @@ export type OnboardingProfilePatch = {
 
 export const ONBOARDING_PROFILE_PATH = "/api/v5/onboarding/profile"
 
+/**
+ * Set when an account finishes the chat-first welcome (DITTO-2144), so later
+ * steps of that flow, such as the card-on-file ask, reach only those accounts.
+ */
+export const CHAT_ONBOARDING_STEP = "chat-onboarding"
+
 export const getOnboardingProfile = () =>
   fetchDittoAPIOrThrow(ONBOARDING_PROFILE_PATH, OnboardingProfileSchema, {
     cache: "no-store",

@@ -1,7 +1,11 @@
 import { queryData } from "@/lib/queryData"
 import { useLocation } from "@solidjs/router"
 import { createEffect, createMemo, For, Show } from "solid-js"
-import { FLAG_CHAT_ONBOARDING } from "@/api/features"
+import {
+  FLAG_CHAT_CONNECTORS,
+  FLAG_CHAT_ONBOARDING,
+  FLAG_WHATSAPP,
+} from "@/api/features"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -26,7 +30,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { activeBotFor } from "./activeBot"
 import {
   botStarters,
-  CHAT_ONBOARDING_APPS,
+  chatOnboardingApps,
   connectAppsStarters,
 } from "./botStarters"
 import AgentAvatar from "./AgentAvatar"
@@ -126,6 +130,11 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
   // Chat-first onboarding: the greeting asks what to connect and carries the
   // connect tiles; Ditto replies in this chat once one is connected.
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  // The same two flags the Apps page needs before it shows WhatsApp: a tile
+  // without both would lead to a connector that isn't there.
+  const whatsappFlag = useFeature(FLAG_WHATSAPP)
+  const chatConnectors = useFeature(FLAG_CHAT_CONNECTORS)
+  const whatsapp = () => whatsappFlag() && chatConnectors()
   // Only Main's own chat: a pending draft for another agent keeps that
   // agent's heading and gets no connect tiles.
   const greetToConnect = () =>
@@ -213,7 +222,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
             <Show when={greetToConnect()}>
               <div class="thread-zero-connect" data-chat-onboarding-apps>
                 <ChatAppConnectionsCard
-                  apps={CHAT_ONBOARDING_APPS}
+                  apps={chatOnboardingApps({ whatsapp: whatsapp() })}
                   flag={FLAG_CHAT_ONBOARDING}
                   title={t(msg("Connect an app"))}
                 />

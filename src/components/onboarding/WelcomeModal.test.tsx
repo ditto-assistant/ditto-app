@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import WelcomeModal from "./WelcomeModal"
 
@@ -68,24 +69,90 @@ describe("WelcomeModal", () => {
     expect(terms.accept).not.toHaveBeenCalled()
   })
 
-  it("is only the consent and one Continue under chat-first onboarding", async () => {
+  it("is the overview and one Agree and continue under chat-first onboarding", async () => {
     const onDone = vi.fn()
     render(() => <WelcomeModal open needsTerms chat onDone={onDone} />)
 
     expect(
       screen.getByRole("heading", { name: "Meet Ditto" })
     ).toBeInTheDocument()
-    // The overview and Connect apps live in Ditto's chat now.
-    expect(screen.queryByText("Ditto is your main agent")).toBeNull()
+    // A page of its own, not a dialog boxed into the chat panel.
+    expect(screen.getByTestId("welcome-modal")).toHaveAttribute(
+      "data-layout",
+      "screen"
+    )
+    expect(screen.getByText("Ditto is your main agent")).toBeInTheDocument()
+    expect(screen.getByText("Connect your apps")).toBeInTheDocument()
+    expect(screen.queryByText("Add agents for the rest")).toBeNull()
+    // Connect apps lives in Ditto's chat; consent is the button (clickwrap),
+    // with no checkbox, full-Terms panel or email choices in the way.
     expect(screen.queryByTestId("welcome-connect-apps")).toBeNull()
-    expect(screen.getByTestId("welcome-modal-consent")).toBeInTheDocument()
+    expect(screen.queryByTestId("welcome-modal-consent")).toBeNull()
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.queryByText("Emails from Ditto")).toBeNull()
+    expect(screen.queryByText("Agree to the Terms to continue")).toBeNull()
+    expect(screen.getByTestId("welcome-modal-clickwrap")).toHaveTextContent(
+      "By continuing, you agree to the Terms of Service and Privacy Policy"
+    )
+    expect(
+      screen.getByRole("link", { name: "Terms of Service" })
+    ).toHaveAttribute("href", "https://heyditto.ai/terms")
+    expect(
+      screen.getByRole("button", { name: "What gets sent to AI providers" })
+    ).toBeInTheDocument()
 
     const next = screen.getByTestId("welcome-continue")
-    expect(next).toHaveAttribute("aria-disabled", "true")
-    await fireEvent.click(screen.getByRole("checkbox"))
+    expect(next).toHaveTextContent("Agree and continue")
+    expect(next).not.toHaveAttribute("aria-disabled")
     await fireEvent.click(next)
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("chat"))
     expect(terms.accept).toHaveBeenCalledTimes(1)
+  })
+
+  it("covers the app behind the full-screen welcome until it closes", async () => {
+    const root = document.createElement("div")
+    root.id = "root"
+    document.body.append(root)
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <WelcomeModal open={open()} needsTerms chat onDone={vi.fn()} />
+    ))
+
+    await waitFor(() => expect(root).toHaveAttribute("inert"))
+    setOpen(false)
+    await waitFor(() => expect(root).not.toHaveAttribute("inert"))
+    root.remove()
+  })
+
+  it("keeps focus inside the welcome: body-level portals are covered too", async () => {
+    const toasts = document.createElement("div")
+    const alreadyInert = document.createElement("div")
+    alreadyInert.setAttribute("inert", "")
+    document.body.append(toasts, alreadyInert)
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <WelcomeModal open={open()} needsTerms chat onDone={vi.fn()} />
+    ))
+
+    await waitFor(() => expect(toasts).toHaveAttribute("inert"))
+    const welcome = document.querySelector('[data-layout="screen"]')
+    expect(welcome?.closest("[inert]")).toBeNull()
+    setOpen(false)
+    await waitFor(() => expect(toasts).not.toHaveAttribute("inert"))
+    // Released only what it covered.
+    expect(alreadyInert).toHaveAttribute("inert")
+    toasts.remove()
+    alreadyInert.remove()
+  })
+
+  it("is the overview and a plain Continue when nothing is owed", () => {
+    render(() => <WelcomeModal open needsTerms={false} chat onDone={vi.fn()} />)
+
+    expect(screen.getByText("Ditto is your main agent")).toBeInTheDocument()
+    expect(screen.queryByTestId("welcome-modal-clickwrap")).toBeNull()
+    expect(screen.getByTestId("welcome-continue")).toHaveTextContent(
+      /^Continue$/
+    )
   })
 
   it("carries the Terms consent when it is still owed, and records it first", async () => {

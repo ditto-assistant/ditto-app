@@ -54,7 +54,8 @@ export function updateAutoTopUp(patch: AutoTopUpPatch, companyId?: string) {
   })
 }
 
-export function setupAutoTopUp(companyId?: string) {
+/** `returnUrl` is where Stripe sends the payer back; Settings › Usage by default. */
+export function setupAutoTopUp(companyId?: string, returnUrl?: string) {
   const url = autoTopUpURL(companyId)
   return fetchDittoAPIOrThrow(
     typeof url === "string"
@@ -63,7 +64,9 @@ export function setupAutoTopUp(companyId?: string) {
     z.object({ url: HttpsUrlSchema }),
     {
       method: "POST",
-      body: { returnUrl: `${window.location.origin}/settings/usage` },
+      body: {
+        returnUrl: returnUrl ?? `${window.location.origin}/settings/usage`,
+      },
     }
   )
 }

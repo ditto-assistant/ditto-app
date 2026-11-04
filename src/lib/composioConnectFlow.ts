@@ -209,6 +209,7 @@ export function onComposioConnectionComplete(
  * backend has minted a link.
  */
 export function openComposioConnectPopup(scope: string): Window | null {
+  if (import.meta.env.VITE_SIMULATOR) return simulatedConnectPopup()
   const popup = window.open(
     "",
     `ditto-composio-connect-${window.location.host}-${scope}`,
@@ -221,6 +222,39 @@ export function openComposioConnectPopup(scope: string): Window | null {
     // Some embedded browsers expose opener as read-only.
   }
   return popup
+}
+
+/**
+ * Simulator builds: the hosted consent cannot run (and an embedded browser
+ * may block the window outright), so a stand-in "approves" a moment after it
+ * is pointed at the provider. The mock recorded the connection when the
+ * connect request landed, so the closure that follows reads as connected.
+ */
+function simulatedConnectPopup(): Window {
+  let closed = false
+  let href = ""
+  const popup = {
+    get closed() {
+      return closed
+    },
+    close() {
+      closed = true
+    },
+    focus() {},
+    opener: null,
+    location: {
+      get href() {
+        return href
+      },
+      set href(next: string) {
+        href = next
+        window.setTimeout(() => {
+          closed = true
+        }, 1200)
+      },
+    },
+  }
+  return popup as unknown as Window
 }
 
 export type ComposioBundleStepState =
