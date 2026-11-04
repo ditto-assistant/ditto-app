@@ -1,3 +1,4 @@
+import { peerMessageFixture } from "./peerMessageFixture"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
@@ -1447,6 +1448,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           "2026-04-30T01:17:00Z"
         ),
         messageOrigin: "mcp",
+        messageContext: peerMessageFixture,
       },
       {
         ...makeSimulatorMemory(

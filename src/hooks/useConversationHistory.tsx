@@ -1,3 +1,4 @@
+import type { MessageContext } from "@/types/messageContext"
 import { queryData } from "@/lib/queryData"
 import { latestStoreSnapshot } from "@/lib/latestStoreSnapshot"
 import type { ToolCallResponse } from "@/types/memory"
@@ -266,6 +267,7 @@ interface ToolCallProgressData {
 // Per-session streaming slot. Mirrors the fields the previous single-session
 // store held (minus rollbackData, which is now top-level — see streamingStore).
 interface SessionStreamState {
+  messageContext?: MessageContext
   messageOrigin?: "mcp"
   sourceContext?: string
   pendingMessageId: string | null // temp ID of message in cache
@@ -318,6 +320,7 @@ interface SessionStreamState {
 // Streaming assistant state - only the assistant response is streaming,
 // the user message is already in the cache
 export interface StreamingAssistant {
+  messageContext?: MessageContext
   messageOrigin?: "mcp"
   pendingMessageId: string // temp ID of message in cache
   output: ContentV2[]
@@ -337,6 +340,7 @@ export interface StreamingAssistant {
 }
 
 export interface RemoteStreamIdentity {
+  messageContext?: MessageContext
   messageOrigin?: "mcp"
   streamID?: string
   turnID?: string
@@ -1269,6 +1273,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingMessageId: slot.pendingMessageId,
       sourceContext: slot.sourceContext,
       messageOrigin: slot.messageOrigin,
+      messageContext: slot.messageContext,
       localSend: slot.localSend,
       output: slot.output,
       pendingModerationText: slot.pendingModerationText,
@@ -2209,6 +2214,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         id: pendingId,
         sourceContext: slot.sourceContext,
         messageOrigin: slot.messageOrigin,
+        messageContext: slot.messageContext,
         input: slot.pendingInput,
         output: [],
         timestamp: new Date(),
@@ -3705,6 +3711,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         id: slot.pendingMessageId,
         sourceContext: slot.sourceContext,
         messageOrigin: slot.messageOrigin,
+        messageContext: slot.messageContext,
         input: slot.pendingInput,
         output: slot.output,
         timestamp: new Date(),
@@ -3903,7 +3910,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // unlabelled stream path, but keep provenance-only turns separate.
     const existingRemote =
       (!!(identity.streamID || identity.turnID) ||
-        (!identity.sourceContext && !identity.messageOrigin)) &&
+        (!identity.sourceContext &&
+          !identity.messageOrigin &&
+          !identity.messageContext)) &&
       remoteStreamMatches(existing, identity)
     const stableRemoteID =
       identity.turnID ||
@@ -3969,6 +3978,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         pendingMessageId: existingRemote
           ? existing.pendingMessageId
           : `remote-${stableRemoteID}`,
+        messageContext:
+          identity.messageContext ||
+          (existingRemote ? existing.messageContext : undefined),
         messageOrigin:
           identity.messageOrigin ||
           (existingRemote ? existing.messageOrigin : undefined),
@@ -4778,6 +4790,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         // refetch brought the recorded pair's sourceContext back.
         sourceContext: slot.sourceContext,
         messageOrigin: slot.messageOrigin,
+        messageContext: slot.messageContext,
         input: slot.pendingInput,
         output: terminalOutput,
         timestamp: new Date(),
@@ -4843,6 +4856,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             id: pendingID,
             sourceContext: slot.sourceContext,
             messageOrigin: slot.messageOrigin,
+            messageContext: slot.messageContext,
             input: slot.pendingInput,
             output: [],
             timestamp: new Date(),

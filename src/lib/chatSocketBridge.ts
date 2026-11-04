@@ -1,3 +1,4 @@
+import type { MessageContext } from "@/types/messageContext"
 /**
  * Pure bridge logic between chat-socket server events and solid-query cache.
  * Kept free of Solid/context imports so ChatSocketContext / SendMessage can stay
@@ -708,6 +709,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  *   the sanctioned background-completion path (a feed the user isn't viewing).
  */
 export interface StreamEventIdentity {
+  messageContext?: MessageContext
   messageOrigin?: "mcp"
   streamID?: string
   turnID?: string
@@ -868,11 +870,18 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
     event.type === "stream.start" && typeof data?.sourceContext === "string"
       ? data.sourceContext
       : undefined
-  return streamID || turnID || sourceContext || event.messageOrigin
+  return streamID ||
+    turnID ||
+    sourceContext ||
+    event.messageOrigin ||
+    event.messageContext
     ? {
         identity: {
           streamID,
           turnID,
+          ...(event.messageContext
+            ? { messageContext: event.messageContext }
+            : {}),
           ...(event.messageOrigin
             ? { messageOrigin: event.messageOrigin }
             : {}),
@@ -1294,6 +1303,7 @@ function queueEventForState(
     content: queueEvent.content || row.content,
     metadata: queueEvent.metadata ?? row.metadata,
     messageOrigin: queueEvent.messageOrigin ?? row.messageOrigin,
+    messageContext: queueEvent.messageContext ?? row.messageContext,
     createdAt: queueEvent.createdAt || row.createdAt,
     updatedAt: queueEvent.updatedAt || row.updatedAt,
   }
