@@ -121,9 +121,6 @@ try {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     // The long-reply inventory case can exceed 40,000 px by itself.
     await page.mouse.wheel(0, -5_000_000)
-    const load = page.getByRole("button", { name: "Load older messages" })
-    await load.waitFor({ state: "visible", timeout: 30_000 })
-    await load.click({ timeout: 30_000 })
     await page.waitForFunction(
       ({ selector, before }) =>
         document.querySelectorAll(selector).length > before,

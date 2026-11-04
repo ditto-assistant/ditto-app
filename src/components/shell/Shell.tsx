@@ -16,7 +16,6 @@ import {
 } from "solid-js"
 import { setTopDrawerHeaderBusy } from "@/lib/topDrawer"
 import QuickSearch from "@/components/QuickSearch"
-import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import ActivityIsland from "@/components/shell/ActivityIsland"
 import {
   notificationsPopoverOpen,
@@ -148,7 +147,6 @@ const DesktopChatSync = lazy(() =>
 
 interface ShellProps {
   chatFeed: JSX.Element
-  loadOlderMessagesControl?: LoadOlderMessagesControl | null
 }
 
 export default function Shell(props: ShellProps) {
@@ -854,7 +852,6 @@ export default function Shell(props: ShellProps) {
             onOpenQuickSearch={() => openQuickSearch("header")}
             onCloseQuickSearch={() => setQuickSearchOpen(false)}
             onDismissQuickSearch={dismissQuickSearch}
-            loadOlderMessagesControl={props.loadOlderMessagesControl}
           />
           <main id="main-content" class="main-content">
             {/* The boundary belongs INSIDE #main-content, not above it.
@@ -954,7 +951,6 @@ function ShellHeader(props: {
   onOpenQuickSearch: () => void
   onCloseQuickSearch: () => void
   onDismissQuickSearch: () => void
-  loadOlderMessagesControl?: LoadOlderMessagesControl | null
 }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
@@ -1176,15 +1172,7 @@ function ShellHeader(props: {
       : null
   }
 
-  const historyControl = () =>
-    props.loadOlderMessagesControl?.visible
-      ? props.loadOlderMessagesControl
-      : null
   const showWorkspaceInHeader = () => true
-  const visibleHistoryControl = () =>
-    memoryDrawerOpen() || notificationsPopoverOpen() || contextDrawerOpen()
-      ? null
-      : historyControl()
   createEffect(
     () => headerSearchOpen() || memoryDrawerOpen() || contextDrawerOpen(),
     (busy) => {
@@ -1201,9 +1189,7 @@ function ShellHeader(props: {
           ? "memory"
           : contextDrawerOpen()
             ? "context"
-            : visibleHistoryControl()
-              ? "history"
-              : "idle"
+            : "idle"
 
   createEffect(
     () =>
@@ -1258,7 +1244,6 @@ function ShellHeader(props: {
       data-mobile-thread-layout={
         !props.isDesktop && connectorSession() ? "connector" : "standard"
       }
-      data-history-layout={visibleHistoryControl() ? "history" : "idle"}
       data-header-drawer-layout={headerDrawerLayout()}
     >
       <StudioHeaderCard />
@@ -1475,48 +1460,6 @@ function ShellHeader(props: {
           </Loading>
         </section>
       </Show>
-      <div
-        class="header-history-deck"
-        aria-hidden={visibleHistoryControl() ? undefined : "true"}
-      >
-        <div
-          class="header-history-panel"
-          data-active={visibleHistoryControl() ? "true" : "false"}
-        >
-          <button
-            type="button"
-            data-testid="header-load-older-messages"
-            class="chat-history-pill header-history-chip"
-            aria-label={
-              visibleHistoryControl()?.isLoading
-                ? "Loading older messages"
-                : (visibleHistoryControl()?.label ?? "Load older messages")
-            }
-            aria-describedby="header-load-older-messages-description"
-            tabindex={visibleHistoryControl() ? 0 : -1}
-            disabled={
-              !visibleHistoryControl() || visibleHistoryControl()?.isLoading
-            }
-            onClick={() => visibleHistoryControl()?.activate()}
-          >
-            <Show
-              when={visibleHistoryControl()?.isLoading}
-              fallback={
-                <>
-                  <ChevronUp size={16} aria-hidden="true" />
-                  <span>Load older messages</span>
-                </>
-              }
-            >
-              <Loader2 size={16} class="animate-spin" aria-hidden="true" />
-              <span>Loading older messages</span>
-            </Show>
-            <span id="header-load-older-messages-description" class="sr-only">
-              {visibleHistoryControl()?.description}
-            </span>
-          </button>
-        </div>
-      </div>
       <Loading
         fallback={
           <Show when={headerSearchOpen()}>
