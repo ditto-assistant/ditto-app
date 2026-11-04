@@ -98,6 +98,42 @@ work, and is not a real-device or production measurement. These results support
 testing cache reuse and fewer mounted turns together; they do not prove how much
 an untrusted cross-device cache can avoid after its security checks.
 
+## Follow-up on the current paging implementation
+
+On main `5215ef22` (including automatic history paging), the same five-answer
+fixture produced Event Timing durations of 5,328, 5,168 and 5,128 ms with all
+five turns mounted, and 648, 664 and 640 ms with this simulator-only experiment
+enabled. The visible answer's rendered HTML matched the corresponding control
+answer and the draft survived. One independent synthetic card check ran while
+these comparisons were in progress, so they are directional, not isolated
+benchmark results. A separate, isolated alternating comparison of this
+experiment alone versus the experiment combined with the draft session-local
+Markdown cache gave 616/608/600 ms versus 616/600/576 ms. The cache did not
+materially change this warm case. Each run used an emulated 412 x 915 phone,
+4x CPU throttling, five 81,325-character answers, a synthetic key event during
+reopen, and the Event Timing self-test. These are not device or production
+measurements.
+
+A sampled Chrome CPU profile charged most of the remaining long task to the
+composer's synchronous geometry read in `publishComposerGrowth`; the read can
+force layout of the newly mounted content. That read protects the mobile feed
+from an intermediate size change, so the sample is a lead for further tracing,
+not evidence that removing the read would preserve responsiveness or scroll
+stability. An exploratory `content-visibility` rule shifted some work out of
+input dispatch but still had hundreds of milliseconds of event-to-paint delay;
+its scroll, height estimation, and browser compatibility are unproven.
+
+Eight focused mobile simulator scenarios passed with lazy turns enabled,
+covering surface return, streaming, automatic paging, and two approval-card
+layouts. A rich-card check also retained a selected generative card and image
+node while scrolling away and back. A scrollbar-drag test sometimes stopped
+outside its intended prefetch range on both variants, more often with estimated
+heights, so its initial failure cannot establish a product regression. When a
+separate drag actually reached the two-screen range, automatic paging loaded
+the expected rows and retained the reading anchor. These checks do not prove
+all cards, variable-height restoration, fast flings, native accessibility, or
+bounded memory. In particular, visited turns remain mounted.
+
 ## Required validation
 
 The simulator renderer inventory currently contains 67 synthetic fixtures,
