@@ -27,6 +27,7 @@ import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { addRecentRepo } from "@/lib/recentRepos"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { DittoHTTPError } from "@/types/errors"
 import { codeGateAllowsStart } from "./codeGate"
 import {
   codeTaskDraft,
@@ -277,12 +278,35 @@ export function CodeSurface(props: {
         })
         return { status: "failed", reason: "The task is taking long to start." }
       }
+      if (!startRefusedByBackend(err)) {
+        // No answer from the backend (a dropped connection, a gateway error,
+        // an unreadable reply): the POST may have created the task, so treat
+        // it like a timeout — refresh the list, hold the same prompt, and
+        // point at the tasks instead of offering to start it again.
+        startTimeout.hold(account.uid, target.kgID, input.prompt)
+        invalidateAgentJobScope(account.uid, target.kgID)
+        const ue = notifyError(err, t, {
+          operation: t(msg("Couldn't confirm the task started")),
+          where: "Code › start task",
+        })
+        setCodeTaskStartFailure({
+          message: t(
+            msg(
+              "Couldn't confirm the task started. If it did, it will appear in your tasks, so check there before trying again."
+            )
+          ),
+          ...(ue.referenceId ? { ref: ue.referenceId } : {}),
+          retry: false,
+        })
+        return { status: "failed", reason: "The task may have started." }
+      }
       const ue = notifyError(err, t, {
         operation: t(msg("Couldn't start the task")),
         where: "Code › start task",
         onRetry: resubmitCodeTask,
       })
-      // Nothing was created, so sending the kept draft again is safe.
+      // The backend refused it, so nothing was created and sending the kept
+      // draft again is safe.
       setCodeTaskStartFailure({
         message: ue.message ? `${ue.title}. ${ue.message}` : ue.title,
         ...(ue.referenceId ? { ref: ue.referenceId } : {}),
@@ -368,6 +392,19 @@ export function CodeSurface(props: {
       </div>
     </section>
   )
+}
+
+/**
+ * Whether the backend itself answered the start with an error, so no task was
+ * created. Gateway errors (502/503/504) come from the proxy in front of it and
+ * say nothing about whether the request was handled; anything without a
+ * status (a dropped connection, a reply that failed validation) is ambiguous
+ * too.
+ */
+function startRefusedByBackend(err: unknown): boolean {
+  if (!(err instanceof DittoHTTPError)) return false
+  const { status } = err
+  return status >= 400 && status !== 502 && status !== 503 && status !== 504
 }
 
 /**

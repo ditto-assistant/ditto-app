@@ -152,6 +152,30 @@ describe("Code task start progress", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
   })
 
+  it.each([
+    ["a dropped connection", new TypeError("Failed to fetch")],
+    [
+      "a gateway error",
+      new DittoHTTPError(502, "bad gateway", { referenceId: "req-gw-1" }),
+    ],
+  ])(
+    "offers no retry after %s, where the task may exist",
+    async (_kind, error) => {
+      mocks.createAgentJob.mockRejectedValue(error)
+      renderSurface()
+      const first = await startCodeTaskFromComposer(input("Ship it"))
+      expect(first.status).toBe("failed")
+      const failure = await screen.findByTestId("code-start-failure")
+      expect(failure).toHaveTextContent("Couldn't confirm the task started")
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+      expect(mocks.notifyError.mock.calls[0]![2].onRetry).toBeUndefined()
+      // Sending the same prompt again is held, as after a timeout.
+      const again = await startCodeTaskFromComposer(input("Ship it"))
+      expect(again.status).toBe("blocked")
+      expect(mocks.createAgentJob).toHaveBeenCalledOnce()
+    }
+  )
+
   it("drops the failure notice once the prompt is edited", async () => {
     mocks.createAgentJob.mockRejectedValue(
       new DittoHTTPError(500, "nope", { referenceId: "req-x" })
