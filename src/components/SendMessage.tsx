@@ -9295,7 +9295,7 @@ export default function SendMessage(props: SendMessageProps) {
                                   </Show>
                                   <div class="min-w-0 flex-1">
                                     <Show when={row.messageOrigin === "mcp"}>
-                                      <AgentMessageLabel compact />
+                                      <AgentMessageLabel compact messageContext={row.messageContext} />
                                     </Show>
                                     <ContextMentionText
                                       text={row.content}
@@ -9516,7 +9516,7 @@ export default function SendMessage(props: SendMessageProps) {
                             >
                               <div class="min-w-0 flex-1">
                                 <Show when={row.messageOrigin === "mcp"}>
-                                  <AgentMessageLabel compact />
+                                  <AgentMessageLabel compact messageContext={row.messageContext} />
                                 </Show>
                                 <input
                                   class="w-full min-w-0 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"

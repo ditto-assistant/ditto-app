@@ -2576,6 +2576,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             source={props.message.source}
             memoryMetadata={props.message.metadata}
             messageOrigin={props.message.messageOrigin}
+            messageContext={props.message.messageContext}
             isAgentSaved={isAgentSavedMemory()}
             inference={inferenceContext()}
             userAvatarSrc={props.userAvatarSrc}

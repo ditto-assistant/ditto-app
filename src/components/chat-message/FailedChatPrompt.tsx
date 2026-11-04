@@ -154,7 +154,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
         <div class="min-w-0 max-w-full">
           <Card class="chat-failed-turn-card gap-0 overflow-hidden rounded-2xl rounded-br-sm border-border bg-background py-0 shadow-none">
             <Show when={props.message.messageOrigin === "mcp"}>
-              <AgentMessageLabel />
+              <AgentMessageLabel messageContext={props.message.messageContext} />
             </Show>
             <CardContent class="space-y-3 p-3 sm:p-4">
               <div class="flex items-center gap-2 text-sm font-semibold text-destructive">
