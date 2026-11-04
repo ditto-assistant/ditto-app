@@ -164,6 +164,9 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     graphID?: string
   ) => {
     const key = threadKey(id, graphID)
+    // A flag set before the graph resolves could never be cleared under its
+    // resolved key; only an explicit graph may mark a thread busy then.
+    if (waiting && graphID === undefined && !activeGraph().ready) return
     setWaitingByAgentId((state) => {
       state[key] = waiting
     })

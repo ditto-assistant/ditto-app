@@ -998,6 +998,44 @@ describe("promptStatusThreadWaiting", () => {
     ).toEqual({ sessionId: "t-stream", graphID: company, waiting: false })
   })
 
+  it("reads a graph-less frame on the open thread as the open graph's", () => {
+    const company = "app_42_" + OWNER
+    const active = { sessionId: "t-stream", kgID: company }
+    // Legacy frame naming the open thread, no graphID: the open graph.
+    expect(
+      promptStatusThreadWaiting(
+        event({ type: "stream.start", topic: threadTopic(OWNER, "t-stream") }),
+        active
+      )
+    ).toEqual({ sessionId: "t-stream", graphID: company, waiting: true })
+    // Another thread without a graph stays the main graph's.
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "prompt.status",
+          data: { isStreaming: true, sessionID: "t-other" },
+        }),
+        active
+      )
+    ).toEqual({ sessionId: "t-other", graphID: "", waiting: true })
+    // A frame that names its graph keeps it.
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "stream.done",
+          graphID: "",
+          topic: threadTopic(OWNER, "t-stream"),
+          data: { graphID: "app_7_" + OWNER },
+        }),
+        active
+      )
+    ).toEqual({
+      sessionId: "t-stream",
+      graphID: "app_7_" + OWNER,
+      waiting: false,
+    })
+  })
+
   it("ignores non-prompt.status and frames without a streaming flag", () => {
     expect(
       promptStatusThreadWaiting(event({ type: "stream.start" }))

@@ -2974,7 +2974,10 @@ export default function SendMessage(props: SendMessageProps) {
 
   // This device's own stream is in the visible thread of the visible Ditto.
   // Thread ids repeat across graphs, so the graph is compared too.
+  // An unresolved graph reads kgID "" like Main, so nothing matches until it
+  // resolves.
   const isLocalStreamOnActiveAgent = () =>
+    activeGraph().ready &&
     isLocalStreamActive() &&
     localStreamAgentID() === activeAgentId() &&
     localStreamGraphID() === activeKgID()
@@ -4250,7 +4253,12 @@ export default function SendMessage(props: SendMessageProps) {
         // own session so background threads light up their "Streaming" pill even
         // while the user views a different thread. Independent of the local
         // composer lock below (which filters to same-session self-authored).
-        const threadWaiting = promptStatusThreadWaiting(event)
+        const threadWaiting = promptStatusThreadWaiting(
+          event,
+          activeGraph().ready
+            ? { sessionId: activeAgentId(), kgID: activeKgID() }
+            : undefined
+        )
         if (threadWaiting) {
           setThreadWaiting(
             threadWaiting.sessionId,
@@ -4318,15 +4326,18 @@ export default function SendMessage(props: SendMessageProps) {
           flush()
           if (activeCommandTurnID() === eventTurnID) setActiveCommandTurnID("")
           if (isWaitingForResponse())
-            setIsWaitingForResponse(isAnyThreadWaiting())
+            setIsWaitingForResponse(isAnyThreadWaitingInAnyGraph())
           return
         }
 
+        // Until the open Ditto resolves, no frame can be matched to it; a
+        // frame latched now could never be unlatched by its own graph's end.
+        if (!activeGraph().ready) return
         const intent = promptStatusComposerIntent(event, {
           selfUid: authUser()?.uid ?? "",
           sessionId: activeThreadId() ?? MAIN_SESSION_ID,
           // Another Ditto's "main" thread is not this one (ditto-app#2243).
-          kgID: activeGraph().ready ? activeKgID() : undefined,
+          kgID: activeKgID(),
         })
         if (intent === null) return
         if (isArtifactAssistantStreamActive()) return
@@ -4511,7 +4522,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (!isSessionStreaming(agentID)) {
           setThreadWaiting(agentID, false)
           flush()
-          setIsWaitingForResponse(isAnyThreadWaiting())
+          setIsWaitingForResponse(isAnyThreadWaitingInAnyGraph())
         }
         return
       }
@@ -4684,7 +4695,7 @@ export default function SendMessage(props: SendMessageProps) {
         flush()
         if (stillVisible()) {
           if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
-          setIsWaitingForResponse(isAnyThreadWaiting())
+          setIsWaitingForResponse(isAnyThreadWaitingInAnyGraph())
         }
         return
       }
@@ -6531,7 +6542,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (localStreamAgentID() === targetAgentID) clearLocalPromptStream()
         setThreadWaiting(targetAgentID, false, undefined, target.kgID)
         flush()
-        setIsWaitingForResponse(isAnyThreadWaiting())
+        setIsWaitingForResponse(isAnyThreadWaitingInAnyGraph())
       }
       const surfaceContext: ConversationSurfaceContext | undefined = undefined
       const shouldActivateTargetThread =

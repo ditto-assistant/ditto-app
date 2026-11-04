@@ -7092,6 +7092,25 @@ describe("SendMessage", () => {
       )
     })
 
+    it("ignores composer status frames until the open Ditto resolves", () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "",
+        status: "loading",
+        ready: false,
+      })
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "main",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+
     it("polls the stream status of the open Ditto's thread only", async () => {
       Object.assign(mockActiveGraph.state, {
         alias: "company",

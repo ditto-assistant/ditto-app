@@ -647,7 +647,15 @@ export function chatEventInvalidations(
  * clear the flag; otherwise a missed prompt.status false leaves every composer
  * permanently routing through Queue.
  */
-export function promptStatusThreadWaiting(event: ChatSocketEvent): {
+export function promptStatusThreadWaiting(
+  event: ChatSocketEvent,
+  /**
+   * The open (thread, graph), when resolved. A legacy frame that names the
+   * open thread but no graph is about the open graph, as in
+   * finalizedEventScope; otherwise a graph-less frame is the main graph's.
+   */
+  active?: { sessionId: string; kgID: string }
+): {
   sessionId: string
   /** The thread's graph kg_id ("" = main memory), from the frame. */
   graphID: string
@@ -660,15 +668,21 @@ export function promptStatusThreadWaiting(event: ChatSocketEvent): {
   const agentId = event.chatAgentID || undefined
   // Thread ids repeat across graphs ("main" exists in every Ditto), so the
   // flag is keyed by the frame's graph too. The backend omits graphID for the
-  // main graph, which is "" here as in the feed and streaming-store keys.
-  const graphID = eventGraphID(event)
+  // main graph, which is "" here as in the feed keys.
+  const graphFor = (sessionId: string) =>
+    eventGraphID(event) ||
+    (active && sessionId === active.sessionId ? active.kgID : "")
   if (event.type === "stream.start") {
     const sessionId = streamSessionIDForEvent(event)
-    return sessionId ? { sessionId, graphID, waiting: true, agentId } : null
+    return sessionId
+      ? { sessionId, graphID: graphFor(sessionId), waiting: true, agentId }
+      : null
   }
   if (event.type === "stream.done" || event.type === "stream.error") {
     const sessionId = streamSessionIDForEvent(event)
-    return sessionId ? { sessionId, graphID, waiting: false, agentId } : null
+    return sessionId
+      ? { sessionId, graphID: graphFor(sessionId), waiting: false, agentId }
+      : null
   }
   if (event.type !== "prompt.status") return null
   const isStreaming = promptStatusIsStreaming(event)
@@ -676,7 +690,12 @@ export function promptStatusThreadWaiting(event: ChatSocketEvent): {
   const { sessionID } = promptStatusAttribution(event)
   const parsed = event.topic ? parseThreadTopic(event.topic) : null
   const sessionId = sessionID || parsed?.threadID || MAIN_SESSION_ID
-  return { sessionId, graphID, waiting: isStreaming, agentId }
+  return {
+    sessionId,
+    graphID: graphFor(sessionId),
+    waiting: isStreaming,
+    agentId,
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -30,6 +30,7 @@ vi.mock("@/hooks/useAuth", () => ({
 
 const activeGraphMock = vi.hoisted(() => ({
   kgID: (() => "") as () => string,
+  ready: (() => true) as () => boolean,
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -37,7 +38,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     alias: activeGraphMock.kgID() || "main",
     kgID: activeGraphMock.kgID(),
     status: activeGraphMock.kgID() ? "resolved" : "main",
-    ready: true,
+    ready: activeGraphMock.ready(),
   }),
 }))
 
@@ -84,6 +85,7 @@ beforeEach(() => {
   authMock.user = () => ({ uid: "user-a" })
   authMock.accountScopedStateVersion = () => 0
   activeGraphMock.kgID = () => ""
+  activeGraphMock.ready = () => true
 })
 
 afterEach(() => {
@@ -584,6 +586,26 @@ describe("ComposeProvider graph-scoped thread waiting", () => {
     setKgID(COMPANY)
     flush()
     expect(compose().isThreadWaiting("main")).toBe(false)
+  })
+
+  it("never marks a thread busy under a graph that has not resolved", () => {
+    const [ready, setReady] = createSignal(false)
+    activeGraphMock.ready = ready
+    activeGraphMock.kgID = () => COMPANY
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("main", true)
+    flush()
+    expect(compose().isAnyThreadWaitingInAnyGraph()).toBe(false)
+    // An explicit graph still lands while the open one resolves.
+    compose().setThreadWaiting("main", true, undefined, COMPANY)
+    flush()
+    setReady(true)
+    flush()
+    expect(compose().isThreadWaiting("main")).toBe(true)
+    compose().setThreadWaiting("main", false)
+    flush()
+    expect(compose().isAnyThreadWaitingInAnyGraph()).toBe(false)
   })
 
   it("does not let the viewed graph clear another graph's flag", () => {
