@@ -269,6 +269,8 @@ export default defineConfig(({ mode }) => ({
                 // build — and the update prompt never reaches a one-off
                 // visitor arriving from another app's sign-in (DITTO-1057).
                 /^\/oauth\//,
+                // Returnable app-consent links must reach Hosting redirects too.
+                /^\/apps\/consent(?:\/|$)/,
                 // Firebase Hosting's reserved auth handler and helpers. The
                 // app shell must never answer them, or a sign-in that returns
                 // through this origin lands on "This link doesn't go anywhere".
