@@ -1524,6 +1524,7 @@ vi.mock("lucide-solid", () => ({
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
   Check: () => <span data-testid="icon-check" />,
+  Clock: () => <span data-testid="icon-clock" />,
   ChevronLeft: () => <span data-testid="icon-chevron-left" />,
   ChevronRight: () => <span data-testid="icon-chevron-right" />,
   Layers: () => <span data-testid="icon-layers" />,
@@ -10825,7 +10826,9 @@ describe("SendMessage", () => {
 
         fireEvent.click(screen.getByLabelText("Send message"))
         const bar = await screen.findByTestId("send-upload-progress")
-        expect(bar).toHaveTextContent("Finishing upload, then sending…")
+        expect(bar).toHaveTextContent(
+          "Finishing upload of big.pdf, then sending…"
+        )
         expect(bar.textContent ?? "").not.toMatch(/\d+(\.\d+)?\s?(B|KB|MB)\b/)
         expect(mockPrompt).not.toHaveBeenCalled()
 

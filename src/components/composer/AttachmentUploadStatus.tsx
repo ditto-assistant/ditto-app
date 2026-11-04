@@ -1,6 +1,6 @@
 import { Match, Show, Switch } from "solid-js"
 import {
-  AlertCircle,
+  AlertTriangle,
   Check,
   Clock,
   Loader2,
@@ -141,7 +141,7 @@ export function AttachmentUploadSummaryLine(props: {
           <span class="flex items-center gap-1.5 rounded-full border border-border bg-background/90 px-2.5 py-1 text-xs text-foreground/80 shadow-sm backdrop-blur-md">
             <Switch>
               <Match when={summary().kind === "failed"}>
-                <AlertCircle
+                <AlertTriangle
                   class="h-3.5 w-3.5 shrink-0 text-destructive"
                   aria-hidden="true"
                 />

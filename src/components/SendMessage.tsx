@@ -9113,7 +9113,14 @@ export default function SendMessage(props: SendMessageProps) {
                       />
                       <span class="truncate">
                         {progress().total === 1
-                          ? t(msg("Finishing upload, then sending…"))
+                          ? progress().currentFile
+                            ? t(
+                                msg(
+                                  "Finishing upload of {{name}}, then sending…"
+                                ),
+                                { name: progress().currentFile }
+                              )
+                            : t(msg("Finishing upload, then sending…"))
                           : t(
                               msg(
                                 "Finishing uploads, then sending… {{done}} of {{total}} ready"
