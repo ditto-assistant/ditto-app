@@ -214,24 +214,30 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   }
   const where = "Settings › Secrets"
   /**
-   * The rejection handler for one save, bound to the dialog session and form
-   * that started it. When the dialog was closed (or closed and reopened) while
-   * the save was in flight, the failure is no longer this dialog's to show, and
-   * the drawer is reachable again, so it is filed there.
+   * The outcome handlers for one save, bound to the dialog session and form
+   * that started it. If the dialog was closed (or closed and reopened) while
+   * the save was in flight, its outcome belongs to a session that no longer
+   * exists: a success must not close the reopened dialog, and a failure is
+   * filed with the global notifier instead of shown here.
    */
-  const saveFailureHandler = () => {
+  const saveHandlers = () => {
     const started = session
     const operation = isDiscord()
       ? t(msg("Couldn't save the bot token"))
       : isEdit()
         ? t(msg("Couldn't update the secret"))
         : t(msg("Couldn't save the secret"))
-    return (error: unknown) => {
-      if (started !== session) {
-        notifyError(error, t, { operation, where })
-        return
-      }
-      showSaveFailure(error, operation)
+    return {
+      saved: () => {
+        if (started === session) props.onClose()
+      },
+      failed: (error: unknown) => {
+        if (started !== session) {
+          notifyError(error, t, { operation, where })
+          return
+        }
+        showSaveFailure(error, operation)
+      },
     }
   }
   const showSaveFailure = (error: unknown, operation: string) => {
@@ -265,7 +271,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const submit = (e: Event) => {
     e.preventDefault()
     setProblem(null)
-    const saveFailed = saveFailureHandler()
+    const save = saveHandlers()
     if (!name().trim()) {
       showProblem(t(msg("Give the secret a name")))
       return
@@ -291,8 +297,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           allowedSurfaces: surfaces(),
           passphrase: widensAccess() ? passphrase() : undefined,
         })
-        .then(() => props.onClose())
-        .catch(saveFailed)
+        .then(save.saved)
+        .catch(save.failed)
       return
     }
     if (!value()) {
@@ -330,8 +336,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           description: description().trim(),
           provider: "discord",
         })
-        .then(() => props.onClose())
-        .catch(saveFailed)
+        .then(save.saved)
+        .catch(save.failed)
       return
     }
     void putSecret
@@ -346,8 +352,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         allowedHosts: parseList(hosts()),
         allowedSurfaces: surfaces(),
       })
-      .then(() => props.onClose())
-      .catch(saveFailed)
+      .then(save.saved)
+      .catch(save.failed)
   }
 
   return (

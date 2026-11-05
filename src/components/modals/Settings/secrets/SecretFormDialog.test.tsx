@@ -623,6 +623,40 @@ describe("a refused save shows why inside the dialog", () => {
     expect(feedback.notify).toHaveBeenCalledOnce()
   })
 
+  it("keeps a reopened dialog open when the earlier save succeeds late", async () => {
+    let resolve!: (value: unknown) => void
+    mutations.put.mockReturnValue(
+      new Promise((r) => {
+        resolve = r
+      })
+    )
+    const onClose = vi.fn()
+    const [open, setOpen] = createSignal(true)
+    render(() => <SecretFormDialog open={open()} onClose={onClose} />)
+    flush()
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "BLOCKMACHINE_API_KEY" },
+    })
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "synthetic-BlockMachine-Key-42" },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-test-passphrase" },
+    })
+    flush()
+    const form = screen.getByLabelText("Name").closest("form")
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    flush()
+    setOpen(false)
+    flush()
+    setOpen(true)
+    flush()
+    resolve({})
+    await settle()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it("never logs the response body of a refused save", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const RAW = "echoed synthetic-BlockMachine-Key-42"
