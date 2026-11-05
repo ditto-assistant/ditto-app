@@ -16,6 +16,8 @@ export const DiscordInstallSchema = z.object({
   createdAt: z.string().optional().default(""),
   /** "byob" when the server is connected through the user's own bot. */
   botIdentity: z.string().optional(),
+  /** That bot's Discord application id (public), with botIdentity "byob". */
+  botApplicationId: z.string().optional(),
 })
 
 export type DiscordInstall = z.infer<typeof DiscordInstallSchema>

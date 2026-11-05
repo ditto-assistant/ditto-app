@@ -221,6 +221,7 @@ export const appConnectionRoutes: SimulatorRoute[] = [
       status: "active",
       createdAt: CONNECTED_AT,
       botIdentity: "byob",
+      botApplicationId: bot.providerAccount?.id ?? "",
     })
   }),
 

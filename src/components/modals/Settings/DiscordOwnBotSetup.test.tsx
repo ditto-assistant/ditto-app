@@ -171,6 +171,7 @@ describe("Discord own-bot setup", () => {
         status: "active",
         createdAt: "",
         botIdentity: "byob",
+        botApplicationId: APP,
       },
     })
     fireEvent.click(connect)
@@ -194,6 +195,7 @@ describe("Discord own-bot setup", () => {
         status: "active",
         createdAt: "",
         botIdentity: "byob",
+        botApplicationId: APP,
       },
     ]
     api.guilds.mockResolvedValue({
@@ -289,6 +291,7 @@ describe("Discord own-bot setup", () => {
         status: "active",
         createdAt: "",
         botIdentity: "byob",
+        botApplicationId: APP,
       },
     ]
     api.guilds.mockResolvedValue({
@@ -312,6 +315,7 @@ describe("Discord own-bot setup", () => {
         status: "active",
         createdAt: "",
         botIdentity: "byob",
+        botApplicationId: APP,
       },
     ]
     api.guilds.mockResolvedValue({
@@ -333,6 +337,31 @@ describe("Discord own-bot setup", () => {
         scope: undefined,
         guildId: second.id,
       })
+    )
+  })
+  it("does not count another bot's servers as this bot's", async () => {
+    state.bots = [bot]
+    state.installs = [
+      {
+        id: "i9",
+        provider: "discord",
+        teamId: guild.id,
+        teamName: guild.name,
+        status: "active",
+        createdAt: "",
+        botIdentity: "byob",
+        botApplicationId: "222222222222222222",
+      },
+    ]
+    api.guilds.mockResolvedValue({
+      ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild] },
+    })
+    mount()
+    expect(
+      await screen.findByRole("button", { name: "Connect Northstar Builders" })
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("discord-own-bot-progress")).toHaveTextContent(
+      "Step 3 of 4"
     )
   })
 })

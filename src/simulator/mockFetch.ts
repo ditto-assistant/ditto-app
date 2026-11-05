@@ -117,6 +117,7 @@ let simulatorDiscordInstalls: {
   createdAt: string
   /** "byob": connected through the user's own bot. */
   botIdentity?: string
+  botApplicationId?: string
 }[] = []
 
 const simulatorSlackStatus = () => ({

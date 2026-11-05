@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   type Component,
-  createMemo,
   createEffect,
+  createMemo,
   createSignal,
   For,
   Match,
@@ -134,8 +134,15 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
 
   const appId = () =>
     applicationIdFromInviteURL(queryData(guilds)?.inviteUrl ?? "")
+  // Only this bot's servers: someone may have connected an earlier bot, and
+  // its servers say nothing about the one being set up now.
   const ownInstalls = createMemo(() =>
-    (queryData(status)?.installs ?? []).filter((i) => i.botIdentity === "byob")
+    (queryData(status)?.installs ?? []).filter(
+      (i) =>
+        i.botIdentity === "byob" &&
+        appId() !== "" &&
+        i.botApplicationId === appId()
+    )
   )
   const boundGuildIds = createMemo(
     () => new Set(ownInstalls().map((i) => i.teamId))
@@ -253,48 +260,52 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
     requestSettings("secrets")
   }
 
+  // Until the bot's servers are known, the step cannot be told either.
   const loading = () =>
-    keyring.isPending || secrets.isPending || status.isPending
+    keyring.isPending ||
+    secrets.isPending ||
+    status.isPending ||
+    (!!bot() && guilds.isPending && guilds.isFetching)
 
   // The section mounts when someone opens it (or an in-chat card does), far
-  // down a long dialog: bring it into view, move focus to its heading, and
-  // keep the step that needs them in view as the steps advance.
+  // down a long dialog. Once the step is known, bring the section and that
+  // step into view, and keep the step in view as the steps advance. The
+  // first scroll waits for the data: before it the dialog is not its final
+  // height, and a scroll then lands short.
   let section: HTMLElement | undefined
   let heading: HTMLHeadingElement | undefined
-  const showCurrentStep = () =>
-    requestAnimationFrame(() => {
-      section
-        ?.querySelector(
-          '[aria-current="step"], [data-testid="discord-own-bot-ready"]'
-        )
-        ?.scrollIntoView?.({ block: "nearest" })
-    })
-  onSettled(() => {
-    heading?.focus({ preventScroll: true })
-    section?.scrollIntoView?.({ block: "start" })
-    showCurrentStep()
-  })
   let shownStep: string | undefined
+  onSettled(() => heading?.focus({ preventScroll: true }))
   createEffect(
     () => (loading() ? undefined : current()),
     (step) => {
       if (step === undefined || step === shownStep) return
       const first = shownStep === undefined
       shownStep = step
-      if (!first) showCurrentStep()
+      requestAnimationFrame(() => {
+        if (first) section?.scrollIntoView?.({ block: "start" })
+        const target = section?.querySelector(
+          step === "ready"
+            ? '[data-testid="discord-own-bot-ready"]'
+            : '[aria-current="step"]'
+        )
+        target?.scrollIntoView?.({
+          block: step === "ready" ? "start" : "nearest",
+        })
+      })
     }
   )
 
   return (
     <section
-      ref={section}
+      ref={(el) => (section = el)}
       class="scroll-mt-4 space-y-3"
       aria-labelledby="discord-own-bot-title"
       data-testid="discord-own-bot-setup"
     >
       <div class="flex items-baseline justify-between gap-3">
         <h4
-          ref={heading}
+          ref={(el) => (heading = el)}
           id="discord-own-bot-title"
           tabindex="-1"
           class="text-sm font-semibold outline-none"
@@ -413,7 +424,8 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
               <p class="text-xs text-muted-foreground">
                 <T>
                   The token is stored encrypted in Secrets, so Secrets needs a
-                  passphrase before you can paste it.
+                  passphrase before you can paste it. Then come back to
+                  Connectors → Discord → Use your own bot.
                 </T>
               </p>
             </Show>
@@ -531,7 +543,7 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
             </p>
             <div class="flex items-stretch gap-2">
               <Input
-                class="min-h-11 min-w-0 flex-1 font-mono"
+                class="min-h-11 min-w-0 flex-1 border-border bg-background font-mono"
                 readonly
                 value={endpointURL()}
                 aria-label={t(msg("Interactions Endpoint URL"))}
@@ -698,7 +710,7 @@ const Step: Component<{
       props.state === "current"
         ? "border-primary/50 bg-card"
         : "border-border/60",
-      props.state === "upcoming" && "opacity-60"
+      props.state === "upcoming" && "text-muted-foreground"
     )}
     aria-current={props.state === "current" ? "step" : undefined}
     data-step-state={props.state}
