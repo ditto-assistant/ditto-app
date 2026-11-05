@@ -16,6 +16,14 @@
 * {
   box-sizing: border-box;
 }
+/* Native controls and the canvas follow the mode the page actually renders:
+   light without JavaScript, the system scheme once MODE_BOOTSTRAP runs. */
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
 html,
 body {
   margin: 0;

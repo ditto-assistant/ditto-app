@@ -295,6 +295,14 @@ try {
     await capture(browser, "local-consent", consent("fixture-client"), {
       cookies: signedIn,
     })
+    await capture(browser, "local-consent-switch", consent("fixture-client"), {
+      cookies: signedIn,
+      before: async (page) => {
+        await page
+          .locator('[aria-labelledby="auth-account-heading"] summary')
+          .click()
+      },
+    })
     // Upstream failure through the native form (JS off: no auto-continue).
     await capture(browser, "local-error", consent("upstream-error"), {
       cookies: signedIn,
