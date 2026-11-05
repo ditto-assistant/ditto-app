@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   snapshot: undefined as ReturnType<typeof resourcesFixture> | undefined,
   save: vi.fn(),
 }))
+vi.mock("./UsageForecast", () => ({ default: () => null }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
     snapshot: () => mocks.snapshot,
