@@ -35,9 +35,11 @@ body {
   font-family: var(--font-brand);
   font-synthesis: none;
 }
+/* Button renders as <a> for links; give both the same label size. */
 button,
 input,
-select {
+select,
+a[data-slot="button"] {
   font: inherit;
 }
 button,
@@ -116,8 +118,10 @@ a {
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.2;
+  text-wrap: balance;
 }
 .auth-intro .auth-muted {
+  text-wrap: pretty;
   max-width: 20rem;
   margin-inline: auto;
 }
@@ -131,6 +135,13 @@ a {
   border-radius: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
+}
+
+.auth-card :is(h1, h2) {
+  text-wrap: balance;
+}
+.auth-card p {
+  text-wrap: pretty;
 }
 
 .auth-field {
@@ -168,7 +179,7 @@ a {
 }
 .auth-error {
   border: 1px solid color-mix(in oklch, var(--destructive) 45%, var(--border));
-  border-radius: 10px;
+  border-radius: var(--app-radius-control);
   padding: 0.75rem;
   background: color-mix(in oklch, var(--destructive) 8%, transparent);
   color: var(--foreground);
@@ -176,7 +187,7 @@ a {
 }
 .auth-tile {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--app-radius-control);
   background: color-mix(in oklch, var(--muted) 35%, transparent);
 }
 .auth-footer {

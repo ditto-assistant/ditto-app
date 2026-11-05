@@ -287,6 +287,8 @@ try {
     await capture(browser, "local-login-open", `${origin}/login`, {
       before: async (page) => {
         await page.locator("details summary").first().click()
+        // The opened form sits below the fold; show its submit button.
+        await page.locator('button[value="signup"]').scrollIntoViewIfNeeded()
       },
     })
     await capture(browser, "local-signed-in", `${origin}/`, {
