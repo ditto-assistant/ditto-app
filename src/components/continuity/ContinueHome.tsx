@@ -26,6 +26,7 @@ import {
   homeExcerpt,
   homeImageURL,
 } from "@/lib/continueHome"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 const palettes = [
@@ -62,6 +63,7 @@ const stamp = (value: string) => {
 
 /** A scope change disposes all local selections before showing another space. */
 export default function ContinueHome() {
+  const t = useT()
   const auth = useAuth()
   const graph = useActiveGraphState()
   const scope = () =>
@@ -74,8 +76,11 @@ export default function ContinueHome() {
       fallback={
         <Show when={graph().status === "missing"} fallback={<HomeSkeleton />}>
           <p role="status" class="p-8 text-muted-foreground">
-            This space is unavailable. Choose another space above to see your
-            home.
+            {t(
+              msg(
+                "This space is unavailable. Choose another space above to see your home."
+              )
+            )}
           </p>
         </Show>
       }
@@ -88,11 +93,12 @@ export default function ContinueHome() {
 }
 
 function HomeSkeleton() {
+  const t = useT()
   return (
     <div
       class="w-full space-y-7 px-6 py-10"
       role="status"
-      aria-label="Loading your home"
+      aria-label={t(msg("Loading your home"))}
     >
       <div class="h-9 w-52 animate-pulse rounded-xl bg-muted" />
       <div class="grid gap-5 md:grid-cols-2">
@@ -159,6 +165,7 @@ function WorldArt(props: { variant: number; class?: string }) {
 }
 
 function FileImage(props: { file: RecentArtifact; class?: string }) {
+  const t = useT()
   const [failed, setFailed] = createSignal(false)
   const url = () =>
     homeImageURL(
@@ -178,13 +185,17 @@ function FileImage(props: { file: RecentArtifact; class?: string }) {
           )}
         >
           <Image size={32} aria-hidden="true" />
-          <span class="sr-only">Image preview unavailable</span>
+          <span class="sr-only">{t(msg("Image preview unavailable"))}</span>
         </div>
       }
     >
       <img
         src={url()}
-        alt={props.file.title || props.file.originalFilename || "Saved image"}
+        alt={
+          props.file.title ||
+          props.file.originalFilename ||
+          t(msg("Saved image"))
+        }
         loading="lazy"
         decoding="async"
         referrerpolicy="no-referrer"
@@ -196,6 +207,7 @@ function FileImage(props: { file: RecentArtifact; class?: string }) {
 }
 
 export function ContinueHomeContent() {
+  const t = useT()
   const home = useContinueHome()
   const auth = useAuth()
   const surfaces = useSurfaceCoordinator()
@@ -227,14 +239,14 @@ export function ContinueHomeContent() {
     }
   }
   const filters = [
-    { id: "attention", label: "Needs you" },
-    { id: "finished", label: "Finished" },
-    { id: "working", label: "Working" },
+    { id: "attention", label: () => t(msg("Needs you")) },
+    { id: "finished", label: () => t(msg("Finished")) },
+    { id: "working", label: () => t(msg("Working")) },
   ] as const
 
   return (
     <section
-      aria-label="Your home"
+      aria-label={t(msg("Your home"))}
       data-continue-home
       class="mx-auto w-full max-w-[1180px] px-4 pb-20 pt-5 text-foreground sm:px-7 lg:px-9 lg:pt-6"
     >
@@ -245,10 +257,12 @@ export function ContinueHomeContent() {
             {home.graph().label}
           </p>
           <h1 class="text-[28px] font-semibold tracking-[-0.035em] sm:text-[34px]">
-            Welcome back{home.name() ? `, ${home.name()}` : ""}.
+            {home.name()
+              ? t(msg("Welcome back, {{name}}."), { name: home.name() })
+              : t(msg("Welcome back."))}
           </h1>
           <p class="mt-2 text-sm text-muted-foreground">
-            A place for everything taking shape.
+            {t(msg("A place for everything taking shape."))}
           </p>
           <button
             type="button"
@@ -256,7 +270,7 @@ export function ContinueHomeContent() {
             class={`mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 ${focus}`}
           >
             <MessageCircle size={17} aria-hidden="true" />
-            Chat with Ditto
+            {t(msg("Chat with Ditto"))}
           </button>
         </div>
         <button
@@ -264,10 +278,10 @@ export function ContinueHomeContent() {
           class={quietButton}
           onClick={refresh}
           disabled={refreshing()}
-          aria-label="Refresh your home"
+          aria-label={t(msg("Refresh your home"))}
         >
           <RefreshCw size={16} class={refreshing() ? "animate-spin" : ""} />
-          <span class="hidden sm:inline">Refresh</span>
+          <span class="hidden sm:inline">{t(msg("Refresh"))}</span>
         </button>
       </header>
 
@@ -276,13 +290,17 @@ export function ContinueHomeContent() {
           role="status"
           class="mb-5 rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm"
         >
-          Couldn’t refresh {home.errors().join(", ")}.{" "}
+          {t(
+            msg(
+              "Some of your home couldn’t refresh. Your saved content is still available."
+            )
+          )}{" "}
           <button
             type="button"
             class={`min-h-11 underline underline-offset-4 ${focus}`}
             onClick={refresh}
           >
-            Try again
+            {t(msg("Try again"))}
           </button>
         </div>
       </Show>
@@ -291,7 +309,7 @@ export function ContinueHomeContent() {
         <section
           class="relative flex min-h-[285px] flex-col overflow-hidden rounded-[26px] p-6 sm:p-8"
           style={{ background: palettes[0].paper, color: palettes[0].ink }}
-          aria-label="Pick up where you left off"
+          aria-label={t(msg("Pick up where you left off"))}
         >
           <WorldArt
             variant={0}
@@ -299,7 +317,7 @@ export function ContinueHomeContent() {
           />
           <p class="relative flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em]">
             <MessageCircle size={15} />
-            Pick up the thread
+            {t(msg("Pick up the thread"))}
           </p>
           <Show
             when={!home.threadsPending()}
@@ -312,11 +330,14 @@ export function ContinueHomeContent() {
               fallback={
                 <>
                   <h2 class="relative mt-9 max-w-[16ch] text-[28px] font-medium leading-tight tracking-tight">
-                    Room for your next idea.
+                    {t(msg("Room for your next idea."))}
                   </h2>
                   <p class="relative mt-3 max-w-[35ch] text-sm opacity-80">
-                    Start a conversation. Your thoughts, files and ongoing work
-                    will find a place here.
+                    {t(
+                      msg(
+                        "Start a conversation. Your thoughts, files and ongoing work will find a place here."
+                      )
+                    )}
                   </p>
                   <button
                     type="button"
@@ -324,7 +345,8 @@ export function ContinueHomeContent() {
                     style={{ color: "oklch(97% 0.008 85)" }}
                     class={`relative mt-6 inline-flex min-h-11 items-center gap-2 self-start rounded-full bg-[oklch(34%_0.075_165)] px-5 text-sm font-medium text-[oklch(97%_0.008_85)] ${focus}`}
                   >
-                    Talk to Ditto <ArrowUpRight size={16} />
+                    {t(msg("Talk to Ditto"))}
+                    <ArrowUpRight size={16} />
                   </button>
                 </>
               }
@@ -337,7 +359,7 @@ export function ContinueHomeContent() {
                   <p class="relative mt-3 text-xs opacity-75">
                     {inferenceHarnessLabel(
                       thread().metadata?.inference?.harness
-                    ) || "Conversation"}{" "}
+                    ) || t(msg("Conversation"))}{" "}
                     · {stamp(thread().lastActivityAt || thread().updatedAt)}
                   </p>
                   <button
@@ -346,7 +368,8 @@ export function ContinueHomeContent() {
                     style={{ color: "oklch(97% 0.008 85)" }}
                     class={`relative mt-6 inline-flex min-h-11 items-center gap-2 self-start rounded-full bg-[oklch(34%_0.075_165)] px-5 text-sm font-medium text-[oklch(97%_0.008_85)] ${focus}`}
                   >
-                    Continue conversation <ArrowUpRight size={16} />
+                    {t(msg("Continue conversation"))}
+                    <ArrowUpRight size={16} />
                   </button>
                 </>
               )}
@@ -356,25 +379,26 @@ export function ContinueHomeContent() {
 
         <section
           class="flex min-h-[285px] flex-col rounded-[26px] border border-border/70 bg-card/50 p-5 sm:p-6"
-          aria-label="Agent activity"
+          aria-label={t(msg("Agent activity"))}
         >
           <div class="mb-5 flex items-center justify-between gap-3">
             <h2 class="flex items-center gap-2 text-base font-semibold">
               <Sparkles size={17} class="text-primary" />
-              From your agents
+              {t(msg("From your agents"))}
             </h2>
             <button
               type="button"
               onClick={() => surfaces.openAgentTasks()}
               class={`min-h-11 text-xs text-muted-foreground hover:text-foreground ${focus}`}
             >
-              All tasks <span aria-hidden="true">↗</span>
+              {t(msg("All tasks"))}
+              <span aria-hidden="true">↗</span>
             </button>
           </div>
           <div
             class="mb-2 flex gap-1 border-b border-border"
             role="group"
-            aria-label="Filter agent activity"
+            aria-label={t(msg("Filter agent activity"))}
           >
             <For each={filters}>
               {(filter) => (
@@ -390,7 +414,7 @@ export function ContinueHomeContent() {
                       : "text-muted-foreground hover:bg-muted"
                   )}
                 >
-                  {filter.label}
+                  {filter.label()}
                   <Show when={filter.id === "attention" && attention().length}>
                     <span class="ml-1.5 rounded-full bg-primary/15 px-1.5 py-0.5 text-primary">
                       {attention().length}
@@ -406,7 +430,7 @@ export function ContinueHomeContent() {
               <div
                 role="status"
                 class="mt-5 h-24 animate-pulse rounded-xl bg-muted"
-                aria-label="Loading task activity"
+                aria-label={t(msg("Loading task activity"))}
               />
             }
           >
@@ -420,17 +444,21 @@ export function ContinueHomeContent() {
                   <div>
                     <p class="text-sm font-medium">
                       {home.errors().includes("task activity")
-                        ? "Task activity couldn’t load"
+                        ? t(msg("Task activity couldn’t load"))
                         : view() === "attention"
-                          ? "No tasks waiting on you"
+                          ? t(msg("No tasks waiting on you"))
                           : view() === "finished"
-                            ? "Your next finish will land here"
-                            : "Nothing running right now"}
+                            ? t(msg("Your next finish will land here"))
+                            : t(msg("Nothing running right now"))}
                     </p>
                     <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
                       {view() === "finished"
-                        ? "Completed task results will appear with a link to the work."
-                        : "Based on the tasks available in this space."}
+                        ? t(
+                            msg(
+                              "Completed task results will appear with a link to the work."
+                            )
+                          )
+                        : t(msg("Based on the tasks available in this space."))}
                     </p>
                   </div>
                 </div>
@@ -472,14 +500,19 @@ export function ContinueHomeContent() {
                         <span class="mt-1 block line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                           {homeExcerpt(
                             job().status === "failed"
-                              ? job().errorMessage ||
-                                  "Task failed. Open the task for details."
+                              ? t(
+                                  msg("Task failed. Open the task for details.")
+                                )
                               : job().status === "awaiting_approval"
-                                ? "Waiting for your approval to start."
+                                ? t(msg("Waiting for your approval to start."))
                                 : job().output ||
                                   (view() === "working"
-                                    ? "Work is in progress."
-                                    : "Task completed. Open to inspect the result."),
+                                    ? t(msg("Work is in progress."))
+                                    : t(
+                                        msg(
+                                          "Task completed. Open to inspect the result."
+                                        )
+                                      )),
                             90
                           )}
                         </span>
@@ -488,12 +521,12 @@ export function ContinueHomeContent() {
                             "Ditto"}{" "}
                           ·{" "}
                           {job().status === "failed"
-                            ? "Failed"
+                            ? t(msg("Failed"))
                             : job().status === "awaiting_approval"
-                              ? "Approval requested"
+                              ? t(msg("Approval requested"))
                               : view() === "finished"
-                                ? "Completed"
-                                : "In progress"}{" "}
+                                ? t(msg("Completed"))
+                                : t(msg("In progress"))}{" "}
                           · {stamp(job().updatedAt)}
                         </span>
                       </span>
@@ -517,10 +550,10 @@ export function ContinueHomeContent() {
               id="continue-worlds-title"
               class="text-xl font-semibold tracking-tight"
             >
-              Your little worlds
+              {t(msg("Your little worlds"))}
             </h2>
             <p class="mt-1 text-xs text-muted-foreground">
-              Themes taking shape in your memory. They can overlap.
+              {t(msg("Themes taking shape in your memory. They can overlap."))}
             </p>
           </div>
           <button
@@ -528,7 +561,8 @@ export function ContinueHomeContent() {
             onClick={() => surfaces.openMemories("map")}
             class={quietButton}
           >
-            Explore <ArrowUpRight size={15} />
+            {t(msg("Explore"))}
+            <ArrowUpRight size={15} />
           </button>
         </div>
         <Show
@@ -549,20 +583,29 @@ export function ContinueHomeContent() {
                 <div>
                   <h3 class="font-medium">
                     {home.errors().includes("memory themes")
-                      ? "Memory themes couldn’t load"
-                      : "Give your ideas a little room to grow."}
+                      ? t(msg("Memory themes couldn’t load"))
+                      : t(msg("Give your ideas a little room to grow."))}
                   </h3>
                   <p class="mt-1 max-w-lg text-sm text-muted-foreground">
                     {home.errors().includes("memory themes")
-                      ? "Refresh to try again, or open Memories to browse your saved sources."
-                      : "As you save memories and talk to Ditto, related themes appear here. You can explore what each one is built from."}
+                      ? t(
+                          msg(
+                            "Refresh to try again, or open Memories to browse your saved sources."
+                          )
+                        )
+                      : t(
+                          msg(
+                            "As you save memories and talk to Ditto, related themes appear here. You can explore what each one is built from."
+                          )
+                        )}
                   </p>
                   <button
                     type="button"
                     class={quietButton}
                     onClick={() => surfaces.openMemories("subjects")}
                   >
-                    Open your memories <ArrowUpRight size={15} />
+                    {t(msg("Open your memories"))}
+                    <ArrowUpRight size={15} />
                   </button>
                 </div>
               </div>
@@ -609,7 +652,7 @@ export function ContinueHomeContent() {
                           )}
                         />
                         <span class="absolute bottom-0 left-5 text-[10px] font-semibold uppercase tracking-[0.12em]">
-                          Memory theme
+                          {t(msg("Memory theme"))}
                         </span>
                       </div>
                       <div
@@ -634,7 +677,11 @@ export function ContinueHomeContent() {
                         >
                           {world().description
                             ? homeExcerpt(world().description!, 150)
-                            : "Explore the conversations and memories connected to this theme."}
+                            : t(
+                                msg(
+                                  "Explore the conversations and memories connected to this theme."
+                                )
+                              )}
                         </p>
                         <span
                           class={cn(
@@ -643,8 +690,10 @@ export function ContinueHomeContent() {
                           )}
                         >
                           {world().pairCount !== undefined
-                            ? `${world().pairCount} linked memories`
-                            : "View source memories"}
+                            ? t(msg("{{count}} linked memories"), {
+                                count: world().pairCount!,
+                              })
+                            : t(msg("View source memories"))}
                           <ArrowUpRight size={15} />
                         </span>
                       </div>
@@ -664,9 +713,11 @@ export function ContinueHomeContent() {
               id="continue-images-title"
               class="text-xl font-semibold tracking-tight"
             >
-              A visual memory
+              {t(msg("A visual memory"))}
             </h2>
-            <span class="text-xs text-muted-foreground">From your images</span>
+            <span class="text-xs text-muted-foreground">
+              {t(msg("From your images"))}
+            </span>
           </div>
           <Show
             when={!home.imagesPending()}
@@ -679,20 +730,29 @@ export function ContinueHomeContent() {
                   <Image size={32} class="mb-4 text-primary" />
                   <p class="text-sm font-medium">
                     {home.errors().includes("photos")
-                      ? "Photos couldn’t load"
-                      : "More than words"}
+                      ? t(msg("Photos couldn’t load"))
+                      : t(msg("More than words"))}
                   </p>
                   <p class="mt-2 max-w-xs text-xs leading-relaxed text-muted-foreground">
                     {home.errors().includes("photos")
-                      ? "Refresh to try again, or open Files to browse your saved images."
-                      : "Photos, sketches and images you save to Ditto will appear here."}
+                      ? t(
+                          msg(
+                            "Refresh to try again, or open Files to browse your saved images."
+                          )
+                        )
+                      : t(
+                          msg(
+                            "Photos, sketches and images you save to Ditto will appear here."
+                          )
+                        )}
                   </p>
                   <button
                     type="button"
                     class={quietButton}
                     onClick={() => surfaces.openFiles({ view: "recents" })}
                   >
-                    Open files <ArrowUpRight size={15} />
+                    {t(msg("Open files"))}
+                    <ArrowUpRight size={15} />
                   </button>
                 </div>
               }
@@ -710,7 +770,12 @@ export function ContinueHomeContent() {
                           : "min-h-32"
                       )}
                       onClick={() => openFile(file())}
-                      aria-label={`Open ${file().title || file().originalFilename || "image"}`}
+                      aria-label={t(msg("Open {{name}}"), {
+                        name:
+                          file().title ||
+                          file().originalFilename ||
+                          t(msg("image")),
+                      })}
                     >
                       <FileImage
                         file={file()}
@@ -721,11 +786,11 @@ export function ContinueHomeContent() {
                           <span class="block truncate text-xs font-medium">
                             {file().title ||
                               file().originalFilename ||
-                              "Saved image"}
+                              t(msg("Saved image"))}
                           </span>
                           <span class="mt-1 block text-[10px] opacity-75">
-                            {stamp(file().updatedAt || file().createdAt)} · Open
-                            original ↗
+                            {stamp(file().updatedAt || file().createdAt)} ·{" "}
+                            {t(msg("Open original"))} ↗
                           </span>
                         </span>
                       </Show>
@@ -742,14 +807,15 @@ export function ContinueHomeContent() {
               id="continue-desk-title"
               class="text-xl font-semibold tracking-tight"
             >
-              On your desk
+              {t(msg("On your desk"))}
             </h2>
             <button
               type="button"
               class={quietButton}
               onClick={() => surfaces.openFiles({ view: "recents" })}
             >
-              All files <ArrowUpRight size={15} />
+              {t(msg("All files"))}
+              <ArrowUpRight size={15} />
             </button>
           </div>
           <Show
@@ -761,8 +827,8 @@ export function ContinueHomeContent() {
               fallback={
                 <p class="py-6 text-sm text-muted-foreground">
                   {home.errors().includes("files")
-                    ? "Files couldn’t load. Refresh to try again."
-                    : "Your recent documents will collect here."}
+                    ? t(msg("Files couldn’t load. Refresh to try again."))
+                    : t(msg("Your recent documents will collect here."))}
                 </p>
               }
             >
@@ -790,7 +856,7 @@ export function ContinueHomeContent() {
                             file().path}
                         </span>
                         <span class="mt-1 block text-xs text-muted-foreground">
-                          {file().fileType || "Document"} ·{" "}
+                          {file().fileType || t(msg("Document"))} ·{" "}
                           {stamp(file().updatedAt || file().createdAt)}
                         </span>
                       </span>
@@ -809,11 +875,11 @@ export function ContinueHomeContent() {
       <Show when={home.threads().length > 1}>
         <section
           class="mt-8 border-t border-border pt-5"
-          aria-label="Recent conversations"
+          aria-label={t(msg("Recent conversations"))}
         >
           <h2 class="mb-2 flex items-center gap-2 text-sm font-semibold">
             <ArrowDown size={14} />
-            More conversations
+            {t(msg("More conversations"))}
           </h2>
           <div class="flex flex-wrap gap-x-4 gap-y-1">
             <For each={home.threads().slice(1)} keyed={(thread) => thread.id}>
@@ -834,9 +900,11 @@ export function ContinueHomeContent() {
         </section>
       </Show>
       <p class="mt-8 text-[11px] leading-relaxed text-muted-foreground">
-        Assembled from recent chats, recorded task activity, saved files and
-        memory themes in this space. A connected agent appears as finished only
-        when a task records completion.
+        {t(
+          msg(
+            "Assembled from recent chats, recorded task activity, saved files and memory themes in this space. A connected agent appears as finished only when a task records completion."
+          )
+        )}
       </p>
     </section>
   )

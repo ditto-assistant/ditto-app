@@ -360,8 +360,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const applyView = (view: ParsedView): void => {
     switch (view.surface) {
       case "new-chat":
-        // Navigating home returns to the directory. ViewUrlSync handles the
-        // one-time ordinary app launch separately through openNewChat().
+        // Home does not create a draft. Chat actions select a pending agent.
         openChatDirectory()
         break
       case "chat":

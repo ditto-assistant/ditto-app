@@ -178,7 +178,7 @@ describe("personal home", () => {
     mocks.error = true
     render(() => <ContinueHomeContent />)
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Couldn’t refresh photos"
+      "Some of your home couldn’t refresh."
     )
     expect(screen.getByText("Plan a garden")).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))

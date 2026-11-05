@@ -979,10 +979,8 @@ function ShellHeader(props: {
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
-  const continueEnabled =
-    new URLSearchParams(window.location.search).get("continueHome") === "1"
   const isContinueHome = () =>
-    continueEnabled && mainSurface() === "new-chat" && !pendingAgentThread()
+    mainSurface() === "new-chat" && !pendingAgentThread()
   let homeMenuTrigger: HTMLButtonElement | undefined
   let homeMenuAction: (() => void) | undefined
   const isThread = () => mainSurface() === "chat"
@@ -1148,7 +1146,7 @@ function ShellHeader(props: {
   const headerTitle = createMemo(() => {
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
-    if (isContinueHome()) return "Home"
+    if (isContinueHome()) return t(msg("Home"))
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
     // The memory list and graph live under /files but are what the Launcher
     // calls Memory (DITTO-1789).
@@ -1278,12 +1276,12 @@ function ShellHeader(props: {
     >
       <StudioHeaderCard />
       <div class="studio-header-leading">
-        <Show when={continueEnabled && !isContinueHome()}>
+        <Show when={!isContinueHome()}>
           <button
             type="button"
             class="studio-icon-button"
-            aria-label="Open your home"
-            title="Your home"
+            aria-label={t(msg("Open your home"))}
+            title={t(msg("Your home"))}
             onClick={() =>
               switchFromContext(() => surfaces.openChatDirectory())
             }
@@ -1380,9 +1378,9 @@ function ShellHeader(props: {
                           homeMenuTrigger = element
                         }}
                         class="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-base font-semibold hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
-                        aria-label="Home menu"
+                        aria-label={t(msg("Home menu"))}
                       >
-                        Home{" "}
+                        {t(msg("Home"))}{" "}
                         <ChevronDown
                           size={16}
                           class="text-muted-foreground"
@@ -1405,7 +1403,7 @@ function ShellHeader(props: {
                             homeMenuAction = () => surfaces.openNewChat()
                           }}
                         >
-                          <MessageCircle /> Chat with Ditto
+                          <MessageCircle /> {t(msg("Chat with Ditto"))}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           class="min-h-11"
@@ -1413,7 +1411,7 @@ function ShellHeader(props: {
                             homeMenuAction = props.onOpenQuickSearch
                           }}
                         >
-                          <Search /> Search Ditto
+                          <Search /> {t(msg("Search Ditto"))}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           class="min-h-11"
@@ -1427,7 +1425,7 @@ function ShellHeader(props: {
                             }
                           }}
                         >
-                          <Ghost /> Temporary chat
+                          <Ghost /> {t(msg("Temporary chat"))}
                         </DropdownMenuItem>
                         <Show when={props.showSidebarTrigger}>
                           <DropdownMenuSeparator />
@@ -1440,7 +1438,7 @@ function ShellHeader(props: {
                                   : shellNavigation.openSidebar(homeMenuTrigger)
                             }}
                           >
-                            <PanelLeft /> Browse Ditto
+                            <PanelLeft /> {t(msg("Browse Ditto"))}
                           </DropdownMenuItem>
                         </Show>
                       </DropdownMenuContent>
