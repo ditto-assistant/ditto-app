@@ -216,6 +216,28 @@ async function capture(
           loadedFonts: [...new Set(fonts)],
           wordmarks: document.querySelectorAll("svg[data-ditto-wordmark]")
             .length,
+          // Left edges (px from the card's inner edge) of the blocks that
+          // should share one inset; one value means they line up.
+          insetsLeft: [
+            ...new Set(
+              [
+                ...document.querySelectorAll(
+                  ".auth-tile, .auth-panel > form, .auth-intro, [data-slot=card-header], [data-slot=card-content] > *"
+                ),
+              ]
+                .filter((el) => el.getBoundingClientRect().width > 0)
+                .map((el) => {
+                  const card = el.closest(".auth-card")!.getBoundingClientRect()
+                  const box = el.getBoundingClientRect()
+                  const pad =
+                    el.matches("[data-slot=card-header]") ||
+                    el.matches(".auth-intro")
+                      ? parseFloat(getComputedStyle(el).paddingLeft)
+                      : 0
+                  return Math.round(box.left + pad - card.left - 1)
+                })
+            ),
+          ].sort((a, b) => a - b),
         }
       })
       shots.push({ file, url, size: size.name, mode })
