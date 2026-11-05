@@ -25,6 +25,7 @@ import {
   onAccountSessionsChanged,
   onActiveAuthChanged,
   removeAccountSession,
+  removeAllAccountSessions,
   restoreAccountSessionUser,
   setActiveAccountSession,
   syncActiveAccountSession,
@@ -72,6 +73,7 @@ type AuthContextType = {
   switchAccount: (accountID: string) => Promise<void>
   removeAccount: (accountID: string) => Promise<void>
   signOut: () => Promise<void>
+  signOutAll: () => Promise<void>
   getToken: () => Promise<string | undefined>
 }
 
@@ -418,7 +420,6 @@ export const AuthProvider = (props: AuthProviderProps) => {
   }
 
   const signOut = async () => {
-    clearLogoutStorage()
     const accountID = activeAccountID()
     const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 
@@ -428,12 +429,39 @@ export const AuthProvider = (props: AuthProviderProps) => {
       await resetNativeAuthSession("during sign out")
     }
 
-    await removeAccountSession(accountID)
+    try {
+      await removeAccountSession(accountID)
+    } catch (err) {
+      toast.error("Couldn't sign out. Please try again.")
+      throw err
+    }
+    clearLogoutStorage()
     await forgetDesktopAccount(signedOutUID)
     if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
     void mirrorRemove(signedOutUID)
     resetAccountScopedState()
     clearQueryCachesIfFullySignedOut()
+  }
+
+  const signOutAll = async () => {
+    await unregisterNativeNotifications("during sign out of all accounts")
+    await logOutNativePurchases("during sign out of all accounts")
+    await resetNativeAuthSession("during sign out of all accounts")
+    const uids = [...new Set(listAccountSessions().map((account) => account.uid))]
+    try {
+      await removeAllAccountSessions()
+    } catch (err) {
+      toast.error("Couldn't sign out of all accounts. Please try again.")
+      throw err
+    }
+    clearLogoutStorage()
+    for (const uid of uids) {
+      await forgetDesktopAccount(uid)
+      await mirrorRemove(uid)
+    }
+    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
+    resetAccountScopedState()
+    clearQueryCaches()
   }
 
   /**
@@ -480,6 +508,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     switchAccount,
     removeAccount,
     signOut,
+    signOutAll,
     getToken,
   }
 

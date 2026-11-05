@@ -363,6 +363,7 @@ function AccountLanding(props: {
     addAccount,
     switchAccount,
     signOut,
+    signOutAll,
   } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const profile = useUser()
@@ -1097,6 +1098,10 @@ function AccountLanding(props: {
           <AccountLanguageRow />
           <button type="button" onClick={() => void signOut()}>
             <span>{t(msg("Log out"))}</span>
+            <BrandIcon name="forward" />
+          </button>
+          <button type="button" onClick={() => void signOutAll()}>
+            <span>{t(msg("Sign out of all accounts"))}</span>
             <BrandIcon name="forward" />
           </button>
         </div>

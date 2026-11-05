@@ -206,7 +206,7 @@ describe("Firebase account session registry", () => {
     ])
   })
 
-  it("falls back to a signed-in remaining account when removing the active account", async () => {
+  it("leaves two other sessions available without activating either after logout", async () => {
     localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, "work-session")
     localStorage.setItem(
       ACCOUNT_SESSIONS_STORAGE_KEY,
@@ -240,16 +240,33 @@ describe("Firebase account session registry", () => {
     await removeAccountSession("work-session")
     unsubscribe()
 
-    expect(getActiveAccountID()).toBe("music-session")
-    expect(getActiveAuth().app.name).toBe("music-session")
-    expect(localStorage.getItem(ACTIVE_ACCOUNT_STORAGE_KEY)).toBe(
-      "music-session"
-    )
+    expect(getActiveAccountID()).not.toBe("music-session")
+    expect(getActiveAuth().currentUser).toBeNull()
+    expect(localStorage.getItem(ACTIVE_ACCOUNT_STORAGE_KEY)).toBe(getActiveAccountID())
     expect(listAccountSessions().map((stored) => stored.id)).toEqual([
-      "music-session",
       "stale-session",
+      "music-session",
     ])
-    expect(activeAuthChanges).toEqual(["music-session"])
+    expect(activeAuthChanges).toEqual([getActiveAccountID()])
+  })
+
+  it("signs out all three accounts and keeps the empty slot on reload", async () => {
+    localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, "work-session")
+    localStorage.setItem(ACCOUNT_SESSIONS_STORAGE_KEY, JSON.stringify([
+      account({ id: "work-session", uid: "work" }),
+      account({ id: "music-session", uid: "music" }),
+      account({ id: "personal-session", uid: "personal" }),
+    ]))
+    const firebase = await importFreshFirebaseModule()
+    for (const id of ["work-session", "music-session", "personal-session"]) {
+      firebaseMocks.getOrCreateAuth(firebaseMocks.getOrCreateApp(id)).currentUser = { uid: id }
+    }
+    await firebase.removeAllAccountSessions()
+    expect(firebase.listAccountSessions()).toEqual([])
+    expect(firebase.getActiveAuth().currentUser).toBeNull()
+    const reloaded = await importFreshFirebaseModule()
+    expect(reloaded.listAccountSessions()).toEqual([])
+    expect(reloaded.getActiveAuth().currentUser).toBeNull()
   })
 })
 
