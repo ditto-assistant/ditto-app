@@ -1,0 +1,118 @@
+@import "tailwindcss";
+@source "./";
+@source "../../../src/components/ui";
+@source "../../../src/components/agents/AgentConnectionForm.tsx";
+@import "../../../src/styles/variables.css";
+@import "../../../src/styles/brand-kit-themes.css";
+@import "../../../src/styles/brand-kit-fonts.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-width: 280px;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-ui);
+}
+button,
+input,
+select {
+  font: inherit;
+}
+button,
+input[type="submit"],
+select,
+summary {
+  cursor: pointer;
+}
+button,
+input:not([type="checkbox"]),
+select,
+summary {
+  min-height: 44px;
+}
+input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+}
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+a {
+  text-underline-offset: 3px;
+}
+.auth-shell {
+  margin: 0 auto;
+  width: 100%;
+  max-width: 36rem;
+  padding: 1.5rem 1rem 3rem;
+}
+.auth-brand {
+  display: block;
+  margin-bottom: 1.5rem;
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  text-decoration: none;
+}
+.auth-panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  padding: 1.5rem;
+}
+.auth-field {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+.auth-input,
+.auth-select {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--background);
+  color: var(--foreground);
+}
+.auth-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--primary);
+  border-radius: 0.5rem;
+  padding: 0.6rem 1rem;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+  text-decoration: none;
+}
+.auth-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.auth-button-secondary {
+  border-color: var(--border);
+  background: var(--background);
+  color: var(--foreground);
+}
+.auth-muted {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+.auth-error {
+  border: 1px solid var(--destructive);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  color: var(--destructive);
+}
+@media (max-width: 400px) {
+  .auth-panel {
+    padding: 1rem;
+  }
+}

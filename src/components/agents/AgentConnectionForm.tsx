@@ -1,11 +1,11 @@
 import { createMemo, For, Show } from "solid-js"
+import type { ChatAgent } from "@/api/chatAgents"
 import {
-  type ChatAgent,
   CONNECTION_DURATIONS,
   type ConnectionDuration,
   SESSION_COOLDOWNS,
   type SessionCooldown,
-} from "@/api/chatAgents"
+} from "@/lib/connectionDuration"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -13,55 +13,20 @@ import { ThemedSelect } from "@/components/ui/themed-select"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
-/** Sentinel agent id meaning "create a new agent with `newAgentName`". */
-export const NEW_AGENT_ID = "__new__"
-/** The user's Main Agent. */
-export const MAIN_AGENT_ID = "main"
-
-export interface AgentConnectionValue {
-  /** Existing agent id, `MAIN_AGENT_ID`, or `NEW_AGENT_ID`. */
-  agentId: string
-  /** Name for the agent created when `agentId === NEW_AGENT_ID`. */
-  newAgentName: string
-  /** Display name of the connection (key / grant). */
-  name: string
-  duration: ConnectionDuration
-  cooldownSeconds: SessionCooldown
-}
-
-export function defaultAgentConnectionValue(
-  overrides: Partial<AgentConnectionValue> = {}
-): AgentConnectionValue {
-  return {
-    agentId: MAIN_AGENT_ID,
-    newAgentName: "",
-    name: "",
-    duration: "1mo",
-    cooldownSeconds: 600,
-    ...overrides,
-  }
-}
-
-/** The agent fields a connection request carries, from a form value. */
-export function agentTargetFor(
-  value: AgentConnectionValue
-):
-  | { agentId: string; newAgentName?: undefined }
-  | { agentId?: undefined; newAgentName: string } {
-  if (value.agentId === NEW_AGENT_ID) {
-    return { newAgentName: value.newAgentName.trim() }
-  }
-  return { agentId: value.agentId }
-}
-
-/** True when the value can be submitted. */
-export function agentConnectionValueValid(
-  value: AgentConnectionValue
-): boolean {
-  if (value.agentId === NEW_AGENT_ID)
-    return value.newAgentName.trim().length > 0
-  return value.agentId.trim().length > 0
-}
+import {
+  type AgentConnectionValue,
+  isAttachableAgent,
+  MAIN_AGENT_ID,
+  NEW_AGENT_ID,
+} from "@/lib/agentConnectionValue"
+export {
+  type AgentConnectionValue,
+  defaultAgentConnectionValue,
+  agentTargetFor,
+  agentConnectionValueValid,
+  MAIN_AGENT_ID,
+  NEW_AGENT_ID,
+} from "@/lib/agentConnectionValue"
 
 export function durationLabel(d: ConnectionDuration) {
   switch (d) {
@@ -100,10 +65,7 @@ export function cooldownLabel(seconds: SessionCooldown) {
 /** Agents a connection may attach to: chat agents and the Main Agent only. */
 function attachableAgents(agents: ChatAgent[] | undefined): ChatAgent[] {
   return (agents ?? []).filter(
-    (a) =>
-      a.status === "active" &&
-      a.id !== MAIN_AGENT_ID &&
-      (a.kind === "chat" || a.kind === "mcp" || a.kind === "main")
+    (a) => a.id !== MAIN_AGENT_ID && isAttachableAgent(a)
   )
 }
 

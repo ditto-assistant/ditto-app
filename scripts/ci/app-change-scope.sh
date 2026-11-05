@@ -10,7 +10,7 @@ while IFS= read -r file; do
   [[ -n "$file" ]] || continue
   count=$((count + 1))
   case "$file" in
-    src/*|public/*|simulator/*|scripts/*|tests/*|test/*|__tests__/*|index.html|package.json|bun.lock|bun.lockb|faircopy.config.ts|tsconfig*.json|vite.config.*|vitest.config.*|oxlint.json|.oxlintrc*|.github/workflows/ci.yml|.depot/workflows/*)
+    src/*|apps/auth/*|public/*|simulator/*|scripts/*|tests/*|test/*|__tests__/*|index.html|package.json|bun.lock|bun.lockb|faircopy.config.ts|tsconfig*.json|vite.config.*|vitest.config.*|oxlint.json|.oxlintrc*|.github/workflows/ci.yml|.depot/workflows/*)
       app=true
       ;;
   esac

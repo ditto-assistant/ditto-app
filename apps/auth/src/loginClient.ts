@@ -1,0 +1,160 @@
+import { getApps, initializeApp } from "firebase/app"
+import {
+  browserPopupRedirectResolver,
+  createUserWithEmailAndPassword,
+  GithubAuthProvider,
+  GoogleAuthProvider,
+  initializeAuth,
+  inMemoryPersistence,
+  OAuthProvider,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  TwitterAuthProvider,
+  updateProfile,
+} from "firebase/auth"
+import type { User } from "firebase/auth"
+import type { AuthFirebaseConfig } from "./contracts"
+import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+
+const config: AuthFirebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "",
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "",
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "",
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || "",
+}
+const app =
+  getApps().find((candidate) => candidate.name === "ditto-auth") ||
+  initializeApp(config, "ditto-auth")
+// Cookies remain authoritative. An explicit sign-in keeps no extra refresh token in browser storage.
+const auth = initializeAuth(app, {
+  persistence: inMemoryPersistence,
+  popupRedirectResolver: browserPopupRedirectResolver,
+})
+
+async function saveSession(
+  user: User,
+  fields: FormData,
+  signup = false
+): Promise<string> {
+  const token = await user.getIdToken(true)
+  const body = new URLSearchParams({
+    csrfToken: String(fields.get("csrfToken") || ""),
+    returnTo: String(fields.get("returnTo") || "/"),
+    idToken: token,
+    signup: signup ? "yes" : "",
+    firstName: String(fields.get("firstName") || ""),
+    lastName: String(fields.get("lastName") || ""),
+  })
+  const response = await fetch("/auth/session", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body,
+  })
+  if (!response.ok) {
+    const failure = (await response.json().catch(() => ({}))) as {
+      referenceId?: unknown
+    }
+    const error = new Error("Session could not be established") as Error & {
+      referenceId?: string
+    }
+    if (typeof failure.referenceId === "string")
+      error.referenceId = failure.referenceId
+    throw error
+  }
+  const result = (await response.json()) as { returnTo?: unknown }
+  const next = typeof result.returnTo === "string" ? result.returnTo : "/"
+  if (!next.startsWith("/") || next.startsWith("//") || next.includes("\\"))
+    throw new Error("Invalid sign-in continuation")
+  return next
+}
+
+async function finishSignIn(user: User, fields: FormData): Promise<void> {
+  window.location.assign(await saveSession(user, fields))
+}
+
+async function sendVerification(user: User, fields: FormData): Promise<void> {
+  const url = new URL("/login", window.location.origin)
+  url.searchParams.set("redirect", String(fields.get("returnTo") || "/"))
+  try {
+    await sendEmailVerification(user, { url: url.href, handleCodeInApp: false })
+  } catch (error) {
+    const code =
+      error && typeof error === "object" && "code" in error ? error.code : ""
+    if (
+      code !== "auth/unauthorized-continue-uri" &&
+      code !== "auth/invalid-continue-uri"
+    )
+      throw error
+    await sendEmailVerification(user)
+  }
+}
+
+export async function passwordSignIn(
+  fields: FormData,
+  signup: boolean
+): Promise<"verify" | void> {
+  const email = String(fields.get("email") || "")
+  const password = String(fields.get("password") || "")
+  const result = signup
+    ? await createUserWithEmailAndPassword(auth, email, password)
+    : await signInWithEmailAndPassword(auth, email, password)
+  if (signup) {
+    await updateProfile(result.user, {
+      displayName:
+        String(fields.get("firstName") || "").trim() +
+        " " +
+        String(fields.get("lastName") || "").trim(),
+    })
+    await saveSession(result.user, fields, true)
+  }
+  if (!canAccessAuthenticatedRoutes(result.user)) {
+    if (signup) await sendVerification(result.user, fields)
+    return "verify"
+  }
+  await finishSignIn(result.user, fields)
+}
+
+export async function providerSignIn(
+  providerName: string,
+  fields: FormData
+): Promise<void> {
+  const provider =
+    providerName === "google"
+      ? new GoogleAuthProvider()
+      : providerName === "github"
+        ? new GithubAuthProvider()
+        : providerName === "apple"
+          ? new OAuthProvider("apple.com")
+          : providerName === "twitter"
+            ? new TwitterAuthProvider()
+            : providerName === "microsoft" &&
+                import.meta.env.VITE_MICROSOFT_SIGN_IN === "true"
+              ? new OAuthProvider("microsoft.com")
+              : null
+  if (!provider) throw new Error("Unsupported sign-in method")
+  if (providerName === "google")
+    provider.setCustomParameters({ prompt: "select_account" })
+  if (providerName === "microsoft") {
+    provider.setCustomParameters({ tenant: "common", prompt: "select_account" })
+    provider.addScope("openid")
+    provider.addScope("email")
+    provider.addScope("profile")
+  }
+  if (providerName === "apple") {
+    provider.addScope("email")
+    provider.addScope("name")
+  }
+  const result = await signInWithPopup(auth, provider)
+  await finishSignIn(result.user, fields)
+}
+
+export async function resendVerification(fields: FormData): Promise<void> {
+  if (!auth.currentUser)
+    throw new Error("Sign in before requesting verification")
+  await sendVerification(auth.currentUser, fields)
+}
