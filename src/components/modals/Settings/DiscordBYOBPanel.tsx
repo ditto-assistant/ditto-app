@@ -219,7 +219,17 @@ export function DiscordBYOBPanel(props: { disabled?: boolean }) {
       <Show when={result()}>
         {(data) => (
           <>
-            <Show when={invite()}>
+            <Show
+              when={invite()}
+              fallback={
+                <p role="alert" class="text-sm text-destructive">
+                  <T>
+                    Couldn't build an invite link for this bot. Check the bot
+                    configuration and try again.
+                  </T>
+                </p>
+              }
+            >
               {(url) => (
                 <a
                   class="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
@@ -262,8 +272,8 @@ export function DiscordBYOBPanel(props: { disabled?: boolean }) {
               </select>
               <p class="text-sm text-muted-foreground">
                 <T>
-                  Connecting selects this bot for Ditto in this server. It
-                  replaces any previous bot connection for the server.
+                  Connect this bot independently. Other bots in the server stay
+                  connected.
                 </T>
               </p>
               <Button

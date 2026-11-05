@@ -133,6 +133,8 @@ export function outcomeLabel(outcome: string): string {
       return msg("Saved")
     case "rotated":
       return msg("Rotated")
+    case "renamed":
+      return msg("Renamed")
     case "revoked":
       return msg("Deleted")
     default:

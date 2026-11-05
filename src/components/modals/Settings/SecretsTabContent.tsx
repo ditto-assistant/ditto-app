@@ -101,6 +101,14 @@ const SecretsTabContent: Component = () => {
     setFormOpen(true)
   }
 
+  // Query-backed rows can become pending during invalidation. Dialogs edit a
+  // stable metadata snapshot so a successful save cannot make their props suspend.
+  const snapshot = (secret: SecretMetadata): SecretMetadata => ({
+    ...secret,
+    allowedHosts: [...secret.allowedHosts],
+    allowedSurfaces: [...secret.allowedSurfaces],
+  })
+
   createEffect(
     () => ({
       request: secretFormRequest(),
@@ -213,13 +221,13 @@ const SecretsTabContent: Component = () => {
                   onAdd={openCreate}
                   onEdit={(secret) => {
                     setRotateValue(false)
-                    setEditing(secret)
+                    setEditing(snapshot(secret))
                     setFormOpen(true)
                   }}
-                  onRename={setRenaming}
+                  onRename={(secret) => setRenaming(snapshot(secret))}
                   onRotate={(secret) => {
                     setRotateValue(true)
-                    setEditing(secret)
+                    setEditing(snapshot(secret))
                     setFormOpen(true)
                   }}
                   onDelete={(secret) => setPendingDelete(secret)}
@@ -303,10 +311,10 @@ const SecretsTabContent: Component = () => {
         onClose={() => setFormOpen(false)}
       />
 
-      <Show when={renaming()}>
+      <Show when={renaming()} keyed>
         {(secret) => (
           <RenameSecretDialog
-            secret={secret()}
+            secret={secret}
             onClose={() => setRenaming(undefined)}
           />
         )}

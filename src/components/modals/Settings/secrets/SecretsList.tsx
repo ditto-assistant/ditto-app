@@ -107,7 +107,7 @@ export default function SecretsList(props: SecretsListProps) {
                             aria-label={t(msg("Discord bot"))}
                           />
                         </Show>
-                        <span class="font-mono">{secret.name}</span>
+                        <span class="break-all font-mono">{secret.name}</span>
                         <Show when={secret.tier === "sealed"}>
                           <Badge variant="secondary">
                             {tierLabel(secret.tier)}
@@ -182,6 +182,9 @@ export default function SecretsList(props: SecretsListProps) {
                           })}
                         >
                           <Type class="h-4 w-4" />
+                          <span class="sm:sr-only">
+                            <T>Rename</T>
+                          </span>
                         </Button>
                       </Show>
                       <Show when={!secret.provider && props.onRotate}>
@@ -195,6 +198,9 @@ export default function SecretsList(props: SecretsListProps) {
                           })}
                         >
                           <RefreshCw class="h-4 w-4" />
+                          <span class="sm:sr-only">
+                            <T>Replace value</T>
+                          </span>
                         </Button>
                       </Show>
                       {/*

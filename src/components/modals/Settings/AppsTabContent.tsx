@@ -1836,6 +1836,11 @@ export const DiscordBotPanel: Component<{
                       <Show when={install.botIdentity === "byob"}>
                         <span class="text-muted-foreground">
                           <T>Your bot</T>
+                          <Show when={install.botApplicationId}>
+                            {(id) => (
+                              <span class="ml-1 font-mono text-xs">{id()}</span>
+                            )}
+                          </Show>
                         </span>
                       </Show>
                     </div>

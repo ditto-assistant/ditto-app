@@ -18,10 +18,14 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
 }))
 
 vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: feedback.copy }))
-const flags = vi.hoisted(() => ({ discord: true }))
+const flags = vi.hoisted(() => ({
+  discord: true,
+  read: undefined as (() => boolean) | undefined,
+}))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (key: string) => () => key === "discord" && flags.discord,
+  useFeature: (key: string) => () =>
+    key === "discord" && (flags.read?.() ?? flags.discord),
 }))
 
 vi.mock("@/hooks/useSecrets", () => ({
@@ -33,6 +37,7 @@ vi.mock("@/hooks/useSecrets", () => ({
 beforeEach(() => {
   vi.clearAllMocks()
   flags.discord = true
+  flags.read = undefined
   mutations.put.mockResolvedValue({})
   mutations.patch.mockResolvedValue({})
   feedback.copy.mockResolvedValue(true)
@@ -688,6 +693,34 @@ describe("a refused save shows why inside the dialog", () => {
 })
 
 describe("trusted secret form entry", () => {
+  it("selects a late Discord flag without clearing the entered fields", () => {
+    const [enabled, setEnabled] = createSignal(false)
+    flags.read = enabled
+    render(() => (
+      <SecretFormDialog open initialProvider="discord" onClose={vi.fn()} />
+    ))
+    flush()
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "CUSTOMER_BOT" },
+    })
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "synthetic-token-before-flag" },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-passphrase" },
+    })
+    flush()
+    setEnabled(true)
+    flush()
+    expect(screen.getByLabelText("Name")).toHaveValue("CUSTOMER_BOT")
+    expect(screen.getByLabelText("Bot token")).toHaveValue(
+      "synthetic-token-before-flag"
+    )
+    expect(screen.getByLabelText("Vault passphrase")).toHaveValue(
+      "synthetic-passphrase"
+    )
+    expect(mutations.put).not.toHaveBeenCalled()
+  })
   it("opens a Discord bot form from a trusted provider request without a value", () => {
     render(() => (
       <SecretFormDialog open initialProvider="discord" onClose={vi.fn()} />

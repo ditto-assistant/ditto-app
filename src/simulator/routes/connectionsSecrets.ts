@@ -413,7 +413,14 @@ export const secretsRoutes: SimulatorRoute[] = [
     const existing = findEntry(str(body.name), scope)
     if (!existing) return failure(404, "Secret not found")
     if (name !== existing.name && findEntry(name, scope))
-      return failure(409, "A secret already uses that name")
+      return reply(
+        {
+          message: "A secret already uses that name",
+          code: "secret_name_taken",
+          status: 409,
+        },
+        409
+      )
     existing.name = name
     existing.updatedAt = nowIso()
     return secretView(existing)

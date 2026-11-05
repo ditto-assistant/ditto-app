@@ -159,13 +159,20 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setSurfaces(s?.allowedSurfaces ?? [])
       setValue("")
       setPassphrase("")
-      setProvider(
-        s?.provider === "discord" ||
-          (!s && props.initialProvider === "discord" && discordEnabled())
-          ? "discord"
-          : ""
-      )
+      setProvider(s?.provider === "discord" ? "discord" : "")
       setProblem(null)
+    }
+  )
+
+  // Feature loading must select the requested provider without clearing input.
+  createEffect(
+    () =>
+      props.open &&
+      !props.secret &&
+      props.initialProvider === "discord" &&
+      discordEnabled(),
+    (ready) => {
+      if (ready) setProvider("discord")
     }
   )
 
@@ -285,6 +292,16 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
 
   const submit = (e: Event) => {
     e.preventDefault()
+    if (
+      !props.secret &&
+      props.initialProvider === "discord" &&
+      !discordEnabled()
+    ) {
+      showProblem(
+        t(msg("Wait for Discord setup to finish loading, then try again."))
+      )
+      return
+    }
     setProblem(null)
     const save = saveHandlers()
     if (!name().trim()) {

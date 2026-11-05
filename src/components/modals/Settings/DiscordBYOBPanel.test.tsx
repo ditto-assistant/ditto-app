@@ -101,6 +101,29 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("customer-owned Discord bot setup", () => {
+  it("explains a rejected invite URL without rendering an unsafe link", async () => {
+    state.check.mockResolvedValue({
+      ok: {
+        ...guilds,
+        inviteUrl: "https://example.com/oauth2/authorize?client_id=123",
+        guilds: [],
+      },
+    })
+    render(() => <DiscordBYOBPanel />)
+    fireEvent.change(screen.getByLabelText("Saved bot"), {
+      target: { value: JSON.stringify([bot.scope, bot.name]) },
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check bot and servers" })
+    )
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't build an invite link"
+    )
+    expect(
+      screen.queryByRole("link", { name: "Invite this bot to a server" })
+    ).toBeNull()
+  })
   it("links only a checked server using the selected secret's exact scope and immutable owner", async () => {
     render(() => <DiscordBYOBPanel />)
     expect(screen.queryByText(/OTHER_KEY/)).toBeNull()

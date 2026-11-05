@@ -15,6 +15,7 @@ export const DiscordInstallSchema = z.object({
   status: z.string(),
   createdAt: z.string().optional().default(""),
   botIdentity: z.enum(["canonical", "byob"]).optional(),
+  botApplicationId: z.string().optional(),
 })
 
 export type DiscordInstall = z.infer<typeof DiscordInstallSchema>
