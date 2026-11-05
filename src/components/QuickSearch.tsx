@@ -208,6 +208,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     activeThreadId,
     setActiveThreadId,
     sessions,
+    sidebarAgents,
     registerThreadMetadata,
   } = useThreads()
 
@@ -379,9 +380,17 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   // External chats (Telegram, Discord, GroupMe, …) show the person's or
   // group's photo, else their app's icon, instead of the generic bot chip
-  // (DITTO-2380). Agent metadata fills in a provider a session omits.
+  // (DITTO-2380). Agent metadata fills in a provider a session omits: the
+  // loaded rows' agents cover the empty-query picker, and the server search's
+  // agents (which win) cover typed searches that reach older chats.
   const searchAgentsById = createMemo(
-    () => new Map(serverThreadSearch.agents().map((agent) => [agent.id, agent]))
+    () =>
+      new Map(
+        [...sidebarAgents(), ...serverThreadSearch.agents()].map((agent) => [
+          agent.id,
+          agent,
+        ])
+      )
   )
   const externalAvatar = (thread: QuickSearchThreadResult) => {
     if (thread.type !== "external" || !thread.session) return undefined

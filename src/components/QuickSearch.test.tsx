@@ -133,6 +133,12 @@ const mockSessions = [
   },
 ]
 
+// Extra loaded sidebar rows and their agents (the picker's empty-query source).
+const mockLoadedThreads = {
+  sessions: [] as Array<Record<string, unknown>>,
+  agents: [] as Array<Record<string, unknown>>,
+}
+
 const mockThreadSearchState = {
   queryAccessor: undefined as undefined | (() => string),
   sessions: [] as typeof mockSessions,
@@ -291,7 +297,8 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => null,
     setActiveThreadId: mockSetActiveThreadId,
-    sessions: () => mockSessions,
+    sessions: () => [...mockSessions, ...mockLoadedThreads.sessions],
+    sidebarAgents: () => mockLoadedThreads.agents,
     registerThreadMetadata: mockRegisterThreadMetadata,
   }),
   useThreadSearch: (query: () => string) => {
@@ -428,6 +435,8 @@ describe("QuickSearch keyboard navigation", () => {
     mockSetSettingsSurfaceTab.mockReset()
     mockThreadSearchState.sessions = []
     mockThreadSearchState.agents = []
+    mockLoadedThreads.sessions = []
+    mockLoadedThreads.agents = []
     mockThreadSearchState.hasNextPage = false
     mockThreadSearchState.isFetching = false
     mockThreadSearchState.queryAccessor = undefined
@@ -1146,6 +1155,47 @@ describe("QuickSearch keyboard navigation", () => {
     // No known app: keep the existing bot chip rather than a blank tile.
     expect(avatarOf(/Leadpoet MCP/)).toBeNull()
     expect(avatarOf(/Leadpoet claude\.ai/)).toBeNull()
+  })
+
+  it("uses loaded agent metadata for external avatars in the empty-query picker", async () => {
+    avatarMocks.fetch.mockResolvedValue({ err: avatarMocks.missing })
+    mockLoadedThreads.sessions = [
+      {
+        id: "picker-tg",
+        title: "Picker Telegram Chat",
+        type: "external",
+        status: "active",
+        updatedAt: "2026-11-05T12:00:00.000Z",
+        metadata: null,
+        agentId: "agent-picker-tg",
+      },
+    ]
+    mockLoadedThreads.agents = [
+      {
+        id: "agent-picker-tg",
+        kind: "connector",
+        name: "Picker Telegram Chat",
+        mainThreadId: "picker-tg",
+        kgId: "",
+        status: "active",
+        metadata: { provider: "telegram" },
+      },
+    ]
+    render(() => (
+      <QuickSearch
+        isOpen={true}
+        onClose={mockOnClose}
+        sections={["agents"]}
+        showAgentsWhenEmpty
+      />
+    ))
+    await Promise.resolve()
+    flush()
+
+    const avatar = screen
+      .getByRole("button", { name: /Picker Telegram Chat/ })
+      .querySelector<HTMLElement>('[data-testid="external-chat-avatar"]')
+    expect(avatar?.dataset.provider).toBe("telegram")
   })
 
   it("shows search overflow and fetches the next server page", async () => {

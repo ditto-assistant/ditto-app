@@ -20,6 +20,11 @@ export type ExternalChatAvatarSource = {
   photo: string | ((uid: string) => string) | undefined
   /** Telegram serves a tiny stripped thumbnail; drop it rather than blur it. */
   minPhotoSize: number
+  /**
+   * Revalidation interval for the shared avatar cache entry, matching the
+   * sidebar's consumer of the same URL (WhatsApp photos are cached an hour).
+   */
+  revalidateMs?: number
 }
 
 const metadataString = (value: unknown): string | undefined =>
@@ -50,6 +55,7 @@ export function externalChatAvatarSource(
 
   let photo: ExternalChatAvatarSource["photo"]
   let minPhotoSize = 0
+  let revalidateMs: number | undefined
   if (
     provider === "telegram" &&
     threadId &&
@@ -65,11 +71,13 @@ export function externalChatAvatarSource(
   ) {
     photo = (uid) =>
       `/api/v5/users/${uid}/connectors/whatsapp/avatars/${encodeURIComponent(threadId)}`
+    // The backend caches a WhatsApp photo, present or absent, for an hour.
+    revalidateMs = 60 * 60_000
   } else if (stored?.startsWith("/api/")) {
     // GroupMe and any other connector that stores its conversation photo.
     photo = stored
   }
-  return { provider, logoKey, photo, minPhotoSize }
+  return { provider, logoKey, photo, minPhotoSize, revalidateMs }
 }
 
 /**
@@ -95,7 +103,9 @@ export function ExternalChatAvatar(props: {
   size: number
 }) {
   const [rejected, setRejected] = createSignal<string | null>(null)
-  const photoUrl = useConnectorAvatar(() => props.source.photo)
+  const photoUrl = useConnectorAvatar(() => props.source.photo, {
+    revalidateMs: props.source.revalidateMs,
+  })
   const shownPhoto = () => {
     const url = photoUrl()
     return url && url !== rejected() ? url : null

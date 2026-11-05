@@ -57,6 +57,18 @@ describe("externalChatAvatarSource", () => {
         })
       )
     ).toBe("/api/v5/users/uid-1/connectors/whatsapp/avatars/1203%40g.us")
+    // Same hour-long revalidation as WhatsAppConversationAvatar, so search
+    // never shortens the shared cache entry's refresh interval.
+    expect(
+      externalChatAvatarSource({
+        metadata: { provider: "whatsapp", threadId: "1203@g.us" },
+      }).revalidateMs
+    ).toBe(60 * 60_000)
+    expect(
+      externalChatAvatarSource({
+        metadata: { provider: "telegram", threadId: "user:1" },
+      }).revalidateMs
+    ).toBeUndefined()
     expect(
       photoPath(
         externalChatAvatarSource({
