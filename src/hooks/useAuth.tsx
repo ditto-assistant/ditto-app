@@ -457,17 +457,34 @@ export const AuthProvider = (props: AuthProviderProps) => {
         ].filter((uid): uid is string => !!uid)
       ),
     ]
+    const activeUID = user()?.uid
+    const forgetAccounts = async (ended: string[]) => {
+      for (const uid of ended) {
+        await forgetDesktopAccount(uid)
+        await mirrorRemove(uid)
+      }
+    }
     try {
       await removeAllAccountSessions()
     } catch (err) {
       toast.error("Couldn't sign out of all accounts. Please try again.")
+      // Accounts that did sign out have already left the registry, so a
+      // retry could not find them: clean them up now.
+      const remaining = new Set(
+        [
+          ...listAccountSessions().map((account) => account.uid),
+          getActiveAuth().currentUser?.uid,
+        ].filter((uid): uid is string => !!uid)
+      )
+      await forgetAccounts(uids.filter((uid) => !remaining.has(uid)))
+      if (activeUID && !remaining.has(activeUID)) {
+        resetAccountScopedState()
+        clearQueryCachesIfFullySignedOut()
+      }
       throw err
     }
     clearLogoutStorage()
-    for (const uid of uids) {
-      await forgetDesktopAccount(uid)
-      await mirrorRemove(uid)
-    }
+    await forgetAccounts(uids)
     if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
     resetAccountScopedState()
     clearQueryCaches()

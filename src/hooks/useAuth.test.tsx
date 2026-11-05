@@ -139,7 +139,11 @@ function SignOutButton() {
 
 function SignOutAllButton() {
   const auth = useAuth()
-  return <button onClick={() => void auth.signOutAll()}>Sign out of all</button>
+  return (
+    <button onClick={() => void auth.signOutAll().catch(() => {})}>
+      Sign out of all
+    </button>
+  )
 }
 
 function AuthActionButtons() {
@@ -268,6 +272,51 @@ describe("AuthProvider signOut", () => {
       expect(identity.signOut).toHaveBeenCalledWith("user-music")
       expect(identity.signOut).toHaveBeenCalledWith("user-unregistered")
       expect(clearAuthSession).toHaveBeenCalled()
+    } finally {
+      delete window.dittoDesktop
+    }
+  })
+
+  it("cleans up the accounts that did sign out when sign out of all partly fails", async () => {
+    const identity = {
+      setActiveAccount: vi.fn(async () => ({ ok: true, value: {} })),
+      signOut: vi.fn(async () => ({ ok: true, value: {} })),
+    }
+    const clearAuthSession = vi.fn(async () => ({ ok: true }))
+    window.dittoDesktop = { identity, clearAuthSession } as never
+    firebaseMocks.state.emittedUser = {
+      uid: "user-work",
+      email: "work@example.com",
+      getIdToken: async () => "token",
+    }
+    firebaseMocks.state.sessions = [
+      { id: "default", uid: "user-work", email: "work@example.com" },
+      { id: "music-session", uid: "user-music", email: "music@example.com" },
+    ]
+    // The active account signs out; the music account's sign-out fails.
+    firebaseMocks.removeAllAccountSessions.mockImplementationOnce(async () => {
+      firebaseMocks.state.sessions = firebaseMocks.state.sessions.filter(
+        (session) => session.uid === "user-music"
+      )
+      throw new Error("storage unavailable")
+    })
+    try {
+      render(() => (
+        <AuthProvider>
+          <SignOutAllButton />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(identity.setActiveAccount).toHaveBeenCalledWith("user-work")
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Sign out of all" }))
+      await waitFor(() =>
+        expect(identity.signOut).toHaveBeenCalledWith("user-work")
+      )
+      expect(identity.signOut).not.toHaveBeenCalledWith("user-music")
+      expect(clearAuthSession).not.toHaveBeenCalled()
+      // Another account is still signed in, so its cached data stays.
+      expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
     } finally {
       delete window.dittoDesktop
     }
