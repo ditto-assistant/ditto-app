@@ -42,3 +42,11 @@ jobs:
           ZIP_SHA256: ${{ inputs.zip_sha256 }}
           TEAM_ID: ${{ inputs.team_id }}
         run: bash scripts/desktop-publish-verified.sh
+      - name: Notify the landing download sync
+        if: ${{ vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.LANDING_ASTRO_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?LANDING_ASTRO_TOKEN is required}"
+          gh api --method POST repos/ditto-assistant/landing-astro/dispatches -f event_type=desktop-release-published

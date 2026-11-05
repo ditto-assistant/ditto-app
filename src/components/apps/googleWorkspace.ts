@@ -1,4 +1,5 @@
 import type { ComposioApp } from "@/api/composio"
+import { msg, type TranslateFn } from "@/i18n"
 
 /**
  * The Google apps Ditto offers as one "Google Workspace" bundle.
@@ -87,4 +88,36 @@ export function summarizeGoogleWorkspace(
       (app) => app.connectionStatus === "needs_attention"
     ),
   }
+}
+
+/** Manage counts the bundle as linked once any one Google service is. */
+export const isGoogleWorkspaceConnected = (
+  summary: GoogleWorkspaceSummary
+): boolean => summary.connectedSlugs.length > 0
+
+/**
+ * The one line that describes the Google Workspace bundle wherever it is
+ * summarized: the Manage (Connectors) row and the Account profile's
+ * "Connected services" list. Both read the same catalog query through
+ * `useGoogleWorkspaceBundle`, so they cannot disagree about which Google
+ * services are linked (ditto-app#3200).
+ */
+export function describeGoogleWorkspace(
+  summary: GoogleWorkspaceSummary,
+  t: TranslateFn,
+  options: { isError?: boolean } = {}
+): string {
+  if (options.isError)
+    return t(msg("Ditto couldn't check these connections. Open to retry."))
+  if (summary.needsAttention)
+    return t(msg("One or more Google services need their access reviewed."))
+  const connected = summary.connectedSlugs.length
+  if (connected === 0)
+    return t(msg("Gmail, Calendar, Drive, Docs, Sheets and more."))
+  const connectedPart = t(msg("{{connected}} of {{total}} services"), {
+    connected,
+    total: summary.apps.length,
+  })
+  const account = summary.accounts[0]
+  return account ? `${connectedPart} · ${account}` : connectedPart
 }

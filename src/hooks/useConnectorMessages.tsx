@@ -945,8 +945,8 @@ export function useConnectorMessages(
       // Refetches and reconnect recovery read stored messages only.
       if (id !== sessionID()) return
       if (query.hasNextPage)
-        return query.fetchNextPage({ cancelRefetch: false })
-      return query.refetch()
+        return query.fetchNextPage({ cancelRefetch: false, throwOnError: true })
+      return query.refetch({ throwOnError: true })
     })().finally(() => {
       olderFlights.delete(scope)
       setOlderRequestRevision((value) => value + 1)

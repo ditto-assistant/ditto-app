@@ -13,6 +13,10 @@ import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
  * feed, so a focus no longer shrinks the feed (Stage 1 measured 792 -> 724).
  * While it is shown the latest row must still end above it: the list
  * reserves the room in its own padding, not in the scroller's height.
+ *
+ * DITTO-2180 moved the chips into the composer's action line, so the context
+ * stage now only proves a focus changes nothing; a growing draft is the stage
+ * that lifts the composer over the feed, and it must keep the feed's height.
  */
 type Sample = {
   feed: number
@@ -28,6 +32,14 @@ type Sample = {
 type Stages = { before: Sample; open: Sample; after: Sample }
 
 const SETTLE_MS = 400
+
+const GROWING_DRAFT = [
+  "Can you help me plan a trip to Lisbon next spring? I want to see the old town, eat well, and take a day trip to Sintra.",
+  "Budget is moderate.",
+  "Two adults.",
+  "Five nights.",
+  "We like walking, museums and seafood.",
+].join("\n")
 
 const sample = (page: Page): Promise<Sample> =>
   page.evaluate(() => {
@@ -173,6 +185,100 @@ export async function runComposerOverlayFeedHeight(
   )
   await trigger.waitFor({ state: "visible" })
   await composer.focus()
+  // Exercise the crowded combination: memory, summary and an unusually long
+  // unbreakable model label beside the fixed add and send controls.
+  const originalViewport = page.viewportSize()!
+  const originalModelLabel = await page
+    .locator(".composer-model-name")
+    .textContent()
+  await page.locator(".composer-model-name").evaluate((node) => {
+    node.textContent = "AnExceptionallyLongUnbreakableModelNameForTestingLayout"
+  })
+  const crowded: unknown[] = []
+  const summaryChip = page.locator(
+    ".composer-context-panel .composer-summary-chip"
+  )
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: originalViewport.height })
+    for (const withSummary of [true, false]) {
+      await summaryChip.evaluate((node, show) => {
+        ;(node as HTMLElement).style.display = show ? "" : "none"
+      }, withSummary)
+      const boxes = await page.evaluate((showSummary) => {
+        const selectors = [
+          ".composer-form-body",
+          ".composer-plus-slot",
+          ".composer-context-panel .composer-recall-chip",
+          ".composer-context-panel .composer-model-chip",
+          ...(showSummary
+            ? [".composer-context-panel .composer-summary-chip"]
+            : []),
+          ".composer-send-slot",
+        ]
+        return selectors.map((selector) => {
+          const node = document.querySelector<HTMLElement>(selector)
+          if (!node || getComputedStyle(node).visibility !== "visible")
+            return null
+          const r = node.getBoundingClientRect()
+          return {
+            x: r.x,
+            y: r.y,
+            right: r.right,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height,
+          }
+        })
+      }, withSummary)
+      crowded.push({ width, withSummary, boxes })
+      const [card, ...controls] = boxes
+      if (
+        !card ||
+        controls.some(
+          (control) => !control || !control.width || !control.height
+        )
+      )
+        throw new Error(
+          `Crowded composer fixture missing a visible control: ${JSON.stringify({ width, withSummary, boxes })}`
+        )
+      for (const [i, control] of controls.entries()) {
+        if (
+          !control ||
+          control.x < card.x - 1 ||
+          control.right > card.right + 1 ||
+          Math.abs(control.y - controls[0]!.y) > 2 ||
+          (i > 0 && control.x < controls[i - 1]!.right - 1)
+        )
+          throw new Error(
+            `Crowded composer controls wrap, overlap or overflow: ${JSON.stringify({ width, withSummary, boxes })}`
+          )
+      }
+      if (withSummary && width === 320) {
+        if (process.env.SCROLL_HARNESS_SCREENSHOTS)
+          await page.screenshot({
+            path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/composer-crowded-${viewportId}.png`,
+          })
+        await chip.tap()
+        await drawer.waitFor({ state: "visible" })
+        await page.keyboard.press("Escape")
+        await drawer.waitFor({ state: "hidden" })
+        await trigger.tap()
+        const narrowSummary = page.getByTestId("compaction-summary-drawer")
+        await narrowSummary.waitFor({ state: "visible" })
+        await narrowSummary
+          .getByRole("button", { name: "Close", exact: true })
+          .tap()
+        await narrowSummary.waitFor({ state: "detached" })
+      }
+    }
+  }
+  await summaryChip.evaluate((node) => {
+    ;(node as HTMLElement).style.display = ""
+  })
+  await page.locator(".composer-model-name").evaluate((node, text) => {
+    node.textContent = text
+  }, originalModelLabel)
+  await page.setViewportSize(originalViewport)
   const summaryBefore = await settled(page)
   await trigger.tap()
   const summary = page.getByTestId("compaction-summary-drawer")
@@ -194,6 +300,34 @@ export async function runComposerOverlayFeedHeight(
     after: summaryAfter,
   }
 
+  // DITTO-2180: a growing draft rises over the bottom of the feed. The feed
+  // keeps its height and the latest row still ends above the composer.
+  await composer.focus()
+  const draftBefore = await settled(page)
+  // The settled samples cannot see a feed that shrinks for one frame and
+  // comes back; the scroll controller can, and re-anchors a held turn on it.
+  // Record every size the feed's own observer reports while the draft grows.
+  await page.evaluate(() => {
+    const feed = document.querySelector(".messages-scroll-view")!
+    const heights: number[] = []
+    ;(window as unknown as { __feedHeights: number[] }).__feedHeights = heights
+    new ResizeObserver(([entry]) =>
+      heights.push(Math.round(entry!.contentRect.height))
+    ).observe(feed)
+  })
+  await composer.fill(GROWING_DRAFT)
+  const draftOpen = await settled(page)
+  await composer.fill("")
+  const draftAfter = await settled(page)
+  const feedHeightsWhileTyping = await page.evaluate(
+    () => (window as unknown as { __feedHeights: number[] }).__feedHeights
+  )
+  results.draftGrowth = {
+    before: draftBefore,
+    open: draftOpen,
+    after: draftAfter,
+  }
+
   const feedClientHeight = Object.fromEntries(
     Object.entries(results).map(([panel, stages]) => [
       panel,
@@ -205,6 +339,7 @@ export async function runComposerOverlayFeedHeight(
     modelDrawer: "model",
     modelPicker: "picker",
     summary: "summary",
+    draftGrowth: "context",
   }
   const failures: string[] = []
   for (const [panel, layout] of Object.entries(expectLayout)) {
@@ -229,6 +364,26 @@ export async function runComposerOverlayFeedHeight(
     failures.push(
       `the latest row ends ${Math.round(contextShown.lastRowBottom - contextShown.deckTop)}px under the context row`
     )
+  const grown = results.draftGrowth!.open
+  const rest = results.draftGrowth!.before
+  if (
+    grown.composerTop === null ||
+    rest.composerTop === null ||
+    grown.composerTop > rest.composerTop - 40
+  )
+    failures.push("the draft did not grow the composer")
+  else if (
+    grown.lastRowBottom !== null &&
+    grown.lastRowBottom > grown.composerTop + 1
+  )
+    failures.push(
+      `the latest row ends ${Math.round(grown.lastRowBottom - grown.composerTop)}px under the grown composer`
+    )
+  const resting = feedHeightsWhileTyping[0]
+  if (feedHeightsWhileTyping.some((height) => height !== resting))
+    failures.push(
+      `the feed resized while the draft grew: ${feedHeightsWhileTyping.join(" -> ")}`
+    )
   if (summaryGeometry.top < summaryGeometry.headerBottom - 1)
     failures.push("summary overlay runs under the header")
   if (failures.length)
@@ -239,7 +394,9 @@ export async function runComposerOverlayFeedHeight(
   return {
     viewport,
     feedClientHeight,
+    feedHeightsWhileTyping,
     stages: results,
     summaryGeometry,
+    crowded,
   }
 }

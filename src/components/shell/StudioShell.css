@@ -1,8 +1,5 @@
 /* Approved studio layout, using the application's actual navigation and data. */
 .studio-shell.product-shell {
-  /* The "Load older messages" deck under the header. It overlays the chat
-     feed, which reserves this much space at its top (ChatFeed.css). */
-  --header-history-height: 45px;
   --app-bar-border: color-mix(in srgb, var(--app-ink) 15%, var(--app-line));
   --app-header-surface: var(--app-surface);
   gap: 0;
@@ -1294,40 +1291,6 @@ html .product-shell.studio-shell .settings-header-trigger {
   min-height: 125px;
   font-size: 13px;
 }
-.studio-shell .header-history-deck {
-  visibility: hidden;
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  height: var(--header-history-height);
-  background: transparent;
-  pointer-events: none;
-}
-.studio-shell
-  .shell-header[data-history-layout="history"]
-  .header-history-deck {
-  visibility: visible;
-  height: var(--header-history-height);
-  top: calc(100% - 1px);
-  right: -1px;
-  left: -1px;
-  border: 1px solid var(--app-line);
-  border-top: 0;
-  border-radius: 0 0 var(--app-header-card-radius)
-    var(--app-header-card-left-radius);
-  background: var(--app-header-surface);
-}
-.studio-shell .header-history-panel {
-  padding: 0;
-}
-.studio-shell .header-history-chip {
-  pointer-events: auto;
-  min-height: 44px;
-  font-size: 11px;
-  padding: 0 8px;
-  background: var(--app-header-surface);
-}
 .studio-shell
   .shell-header.is-search-open
   > :not(.quick-search, .studio-header-card) {
@@ -1989,7 +1952,6 @@ html[data-interface-input="keyboard"]
     [data-header-drawer-layout="notifications"],
     [data-header-drawer-layout="context"],
     [data-studio-card-visible="true"],
-    [data-history-layout="history"]:not(.is-search-open),
     .is-search-open:has(.quick-search-results.has-content)
   ) {
   border-bottom-color: transparent;
@@ -2005,7 +1967,6 @@ html[data-interface-input="keyboard"]
     .header-memory-drawer,
     .header-notifications-drawer,
     .header-context-drawer,
-    .header-history-deck,
     .quick-search.is-header .quick-search-results
   )[data-header-motion-panel] {
   z-index: 1;
@@ -2024,13 +1985,6 @@ html[data-interface-input="keyboard"]
   )[data-header-motion-panel] {
   background: var(--app-header-surface) !important;
 }
-.studio-shell .shell-header [data-header-motion-panel] .header-history-panel {
-  visibility: inherit;
-  opacity: 1;
-  transform: none;
-  transition: none;
-}
-
 .studio-shell .shell-header.is-search-open > .studio-header-card {
   visibility: visible;
 }

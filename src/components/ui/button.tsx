@@ -2,7 +2,7 @@ import { Polymorphic } from "@kobalte/core/polymorphic"
 import { cva, type VariantProps } from "class-variance-authority"
 import { omit } from "solid-js"
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/cn"
 import type { ComponentProps, ValidComponent } from "@solidjs/web"
 
 const buttonVariants = cva(

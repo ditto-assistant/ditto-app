@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   Match,
   Show,
@@ -98,6 +99,17 @@ function writeCollapsed(ids: ReadonlySet<string>): void {
 /** Recent threads shown under Ditto and under every other agent. */
 const MAIN_RECENT_LIMIT = 5
 const AGENT_RECENT_LIMIT = 3
+// Agent rows mounted in the first frame. A row (avatar, menu trigger, recent
+// threads) costs ~8 ms of main thread at 4× CPU throttle, so building a few
+// hundred in one task held the composer dead for seconds on a heavy
+// account's first load (DITTO-2237). A first screenful paints at once and
+// the rest follow a slice per frame; the finished list is the same.
+const FIRST_AGENT_ROWS = 16
+// Each later slice is sized from how long the previous one took, so a slice
+// stays near this many milliseconds on any device and input keeps flowing.
+const AGENT_ROW_SLICE_MS = 12
+const AGENT_ROW_SLICE_MIN = 2
+const AGENT_ROW_SLICE_MAX = 48
 
 /**
  * The left pane: Ditto agents and nothing else (DITTO-1753).
@@ -182,6 +194,64 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
         threadIds: [],
       })
     return entries
+  })
+  // How many agent rows may be mounted so far (see FIRST_AGENT_ROWS). It only
+  // grows, and a built row stays mounted while its agent is listed.
+  const [agentRowBudget, setAgentRowBudget] = createSignal(FIRST_AGENT_ROWS)
+  const agentRowCount = createMemo(() =>
+    groupedAgents().reduce((count, group) => count + group.agents.length, 0)
+  )
+  let agentRowSlice = 4
+  createEffect(
+    () => ({ budget: agentRowBudget(), total: agentRowCount() }),
+    ({ budget, total }) => {
+      if (budget >= total) return
+      // Yield a frame (and the input queue behind it) before the next slice.
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => {
+          const started = performance.now()
+          setAgentRowBudget(budget + agentRowSlice)
+          flush()
+          const spent = Math.max(1, performance.now() - started)
+          // At most double or halve per step, so one quick slice cannot
+          // overshoot into a long one.
+          const ratio = Math.min(2, Math.max(0.5, AGENT_ROW_SLICE_MS / spent))
+          agentRowSlice = Math.min(
+            AGENT_ROW_SLICE_MAX,
+            Math.max(AGENT_ROW_SLICE_MIN, Math.round(agentRowSlice * ratio))
+          )
+        })
+      })
+      return () => {
+        cancelAnimationFrame(frame)
+        if (timer !== undefined) clearTimeout(timer)
+      }
+    }
+  )
+  // Rows are kept by agent id, not position: the directory reorders by
+  // activity, and a positional slice would swap a built row out for a new
+  // one when an agent moves up while the list is still filling in. New rows
+  // fill whatever budget is left, in directory order.
+  const mountedAgentIds = new Set<string>()
+  const mountedGroups = createMemo(() => {
+    const groups = groupedAgents()
+    let left = agentRowBudget()
+    for (const group of groups)
+      for (const agent of group.agents)
+        if (mountedAgentIds.has(agent.id)) left -= 1
+    return groups.map((group) => {
+      const agents = group.agents.filter((agent) => {
+        if (mountedAgentIds.has(agent.id)) return true
+        if (left <= 0) return false
+        left -= 1
+        mountedAgentIds.add(agent.id)
+        return true
+      })
+      return agents.length === group.agents.length
+        ? group
+        : { ...group, agents }
+    })
   })
   const [editingSection, setEditingSection] = createSignal("")
   const [sectionName, setSectionName] = createSignal("")
@@ -591,7 +661,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                 </span>
               </button>
             </h3>
-            <For each={groupedAgents()} keyed={(group) => group.id}>
+            <For each={mountedGroups()} keyed={(group) => group.id}>
               {(group) => (
                 <section aria-label={group().name || t(msg("Agents"))}>
                   <Show when={group().name}>
@@ -692,10 +762,8 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                             <ThreadTitle
                               threadId={threadId}
                               title={
-                                threads
-                                  .sessions()
-                                  .find((session) => session.id === threadId)
-                                  ?.title || t(msg("Chat"))
+                                sessionById().get(threadId)?.title ||
+                                t(msg("Chat"))
                               }
                               streaming={isThreadStreaming(threadId)}
                             />

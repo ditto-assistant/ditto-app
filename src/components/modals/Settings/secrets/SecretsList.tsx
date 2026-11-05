@@ -2,7 +2,8 @@ import { createMemo, For, Show } from "solid-js"
 import type { SecretMetadata } from "@/api/secrets"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Lock, Pencil, Trash2 } from "@/components/shell/AppIcons"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { Lock, Pencil, RefreshCw, Trash2 } from "@/components/shell/AppIcons"
 import { SettingsEmpty } from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -91,19 +92,38 @@ export default function SecretsList(props: SecretsListProps) {
                   <li class="settings-row">
                     <span class="settings-row-copy min-w-0">
                       <span class="settings-row-title flex flex-wrap items-center gap-2">
+                        <Show when={secret.provider === "discord"}>
+                          <ConnectorLogo
+                            provider="discord"
+                            size={14}
+                            aria-label={t(msg("Discord bot"))}
+                          />
+                        </Show>
                         <span class="font-mono">{secret.name}</span>
                         <Show when={secret.tier === "sealed"}>
                           <Badge variant="secondary">
                             {tierLabel(secret.tier)}
                           </Badge>
                         </Show>
-                        <Show when={secret.accessMode === "always"}>
+                        <Show
+                          when={
+                            secret.accessMode === "always" && !secret.provider
+                          }
+                        >
                           <Badge variant="outline">
                             {accessModeLabel(secret.accessMode)}
                           </Badge>
                         </Show>
                       </span>
                       <span class="settings-row-description">
+                        <Show when={secret.providerAccount?.label}>
+                          {(bot) => (
+                            <span>
+                              {t(msg("Bot {{name}}"), { name: bot() })}
+                              {" · "}
+                            </span>
+                          )}
+                        </Show>
                         <Show when={secret.description}>
                           <span>{secret.description} · </span>
                         </Show>
@@ -143,15 +163,30 @@ export default function SecretsList(props: SecretsListProps) {
                       </span>
                     </span>
                     <span class="settings-row-action flex gap-1">
+                      {/*
+                        A provider credential's policy is fixed, so its one
+                        edit is a rotation; same slot, different verb.
+                      */}
                       <Button
                         variant="ghost"
                         size="sm"
                         onClick={() => props.onEdit(secret)}
-                        aria-label={t(msg("Edit access for {{name}}"), {
-                          name: secret.name,
-                        })}
+                        aria-label={
+                          secret.provider
+                            ? t(msg("Rotate the token for {{name}}"), {
+                                name: secret.name,
+                              })
+                            : t(msg("Edit access for {{name}}"), {
+                                name: secret.name,
+                              })
+                        }
                       >
-                        <Pencil class="h-4 w-4" />
+                        <Show
+                          when={secret.provider}
+                          fallback={<Pencil class="h-4 w-4" />}
+                        >
+                          <RefreshCw class="h-4 w-4" />
+                        </Show>
                       </Button>
                       <Button
                         variant="ghost"
