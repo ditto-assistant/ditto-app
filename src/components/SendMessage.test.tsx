@@ -13709,7 +13709,11 @@ describe("sending from Home without a draft", () => {
       threadId: "thread-lisbon",
       title: "Lisbon trip in May",
     })
-    startNewAgentThread({ agentId: "main", agentName: "Main Ditto", main: true })
+    startNewAgentThread({
+      agentId: "main",
+      agentName: "Main Ditto",
+      main: true,
+    })
     leaveHomeWhenTurnIsDrawn()
     renderSendMessage()
     fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
