@@ -133,17 +133,10 @@ a {
   font-size: 0.875rem;
   font-weight: 600;
 }
-.auth-field .auth-input {
+/* Inputs take the shell's control style (shell/auth.css); only the label's
+   weight would otherwise leak into the typed value. */
+.auth-field input {
   font-weight: 400;
-}
-.auth-input,
-.auth-select {
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 0.6rem 0.75rem;
-  background: var(--secondary);
-  color: var(--foreground);
 }
 .auth-divider {
   display: flex;
@@ -160,31 +153,6 @@ a {
   border-top: 1px solid color-mix(in oklch, var(--border) 50%, transparent);
 }
 
-/* Native links/buttons not built from the shared Button keep its shape. */
-.auth-button {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  border: 1px solid var(--primary);
-  border-radius: 10px;
-  padding: 0.6rem 1rem;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-size: 0.875rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-.auth-button:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
-.auth-button-secondary {
-  border-color: var(--border);
-  background: var(--secondary);
-  color: var(--foreground);
-}
 .auth-muted {
   color: var(--muted-foreground);
   font-size: 0.875rem;

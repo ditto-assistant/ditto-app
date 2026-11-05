@@ -1,4 +1,5 @@
-import { Show } from "solid-js"
+import { For, Show } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT, Var } from "@/i18n"
@@ -11,6 +12,16 @@ import {
 } from "@/lib/brand-icons"
 import { oauthClientDisplayName } from "@/lib/oauthConsent"
 import type { AuthPageData } from "./contracts"
+
+/** The auth target's provider order. The client entry dispatches on
+ *  `data-auth-provider`; Microsoft is offered only when enabled. */
+const PROVIDERS = [
+  { id: "google", icon: SiGoogle, label: msg("Continue with Google") },
+  { id: "github", icon: SiGithub, label: msg("Continue with GitHub") },
+  { id: "apple", icon: SiApple, label: msg("Continue with Apple") },
+  { id: "twitter", icon: SiTwitter, label: msg("Continue with X") },
+  { id: "microsoft", icon: SiMicrosoft, label: msg("Continue with Microsoft") },
+] as const
 
 export default function Login(props: { page: AuthPageData }) {
   const t = useT()
@@ -80,53 +91,28 @@ export default function Login(props: { page: AuthPageData }) {
         <input type="hidden" name="csrfToken" value={props.page.csrfToken} />
         <input type="hidden" name="returnTo" value={props.page.returnTo} />
         <div class="grid gap-2 sm:gap-3">
-          <Button
-            variant="outline"
-            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-            type="button"
-            data-auth-provider="google"
+          <For
+            each={PROVIDERS.filter(
+              (provider) =>
+                provider.id !== "microsoft" || props.page.microsoftEnabled
+            )}
           >
-            <SiGoogle class="h-4 w-4" aria-hidden="true" />
-            <T>Continue with Google</T>
-          </Button>
-          <Button
-            variant="outline"
-            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-            type="button"
-            data-auth-provider="github"
-          >
-            <SiGithub class="h-4 w-4" aria-hidden="true" />
-            <T>Continue with GitHub</T>
-          </Button>
-          <Button
-            variant="outline"
-            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-            type="button"
-            data-auth-provider="apple"
-          >
-            <SiApple class="h-4 w-4" aria-hidden="true" />
-            <T>Continue with Apple</T>
-          </Button>
-          <Button
-            variant="outline"
-            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-            type="button"
-            data-auth-provider="twitter"
-          >
-            <SiTwitter class="h-4 w-4" aria-hidden="true" />
-            <T>Continue with X</T>
-          </Button>
-          <Show when={props.page.microsoftEnabled}>
-            <Button
-              variant="outline"
-              class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-              type="button"
-              data-auth-provider="microsoft"
-            >
-              <SiMicrosoft class="h-4 w-4" aria-hidden="true" />
-              <T>Continue with Microsoft</T>
-            </Button>
-          </Show>
+            {(provider) => (
+              <Button
+                variant="outline"
+                class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+                type="button"
+                data-auth-provider={provider.id}
+              >
+                <Dynamic
+                  component={provider.icon}
+                  class="h-4 w-4"
+                  aria-hidden="true"
+                />
+                {t(provider.label)}
+              </Button>
+            )}
+          </For>
         </div>
         <p class="auth-divider" aria-hidden="true">
           <T>or</T>
@@ -137,7 +123,7 @@ export default function Login(props: { page: AuthPageData }) {
           </span>
           <Input
             id="auth-email"
-            class="auth-input h-11 px-3 shadow-none"
+            class="h-11 px-3 shadow-none"
             name="email"
             type="email"
             autocomplete="username"
@@ -152,7 +138,7 @@ export default function Login(props: { page: AuthPageData }) {
           </span>
           <Input
             id="auth-password"
-            class="auth-input h-11 px-3 shadow-none"
+            class="h-11 px-3 shadow-none"
             name="password"
             type="password"
             autocomplete="current-password"
@@ -189,7 +175,7 @@ export default function Login(props: { page: AuthPageData }) {
             </span>
             <Input
               id="auth-first-name"
-              class="auth-input h-11 px-3 shadow-none"
+              class="h-11 px-3 shadow-none"
               name="firstName"
               autocomplete="given-name"
               maxlength={100}
@@ -201,7 +187,7 @@ export default function Login(props: { page: AuthPageData }) {
             </span>
             <Input
               id="auth-last-name"
-              class="auth-input h-11 px-3 shadow-none"
+              class="h-11 px-3 shadow-none"
               name="lastName"
               autocomplete="family-name"
               maxlength={100}
