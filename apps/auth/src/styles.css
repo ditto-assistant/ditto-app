@@ -84,14 +84,18 @@ a {
 .auth-column[data-width="wide"] {
   max-width: 32rem;
 }
+/* One horizontal inset for everything inside the card: the app sign-in's
+   px-5 / sm:px-8. Panels, the account tile and the shared consent Card all
+   align to it. */
 .auth-shell .auth-card {
+  --auth-inset: 1.25rem;
   overflow: hidden;
   border: 1px solid var(--border);
 }
 .auth-brand {
   display: flex;
   justify-content: center;
-  padding: clamp(1rem, 3dvh, 1.75rem) 1.25rem 0;
+  padding: clamp(1rem, 3dvh, 1.75rem) var(--auth-inset) 0;
   color: var(--foreground);
   text-decoration: none;
 }
@@ -102,11 +106,11 @@ a {
 
 /* Every panel inside the card shares the app's header/body rhythm. */
 .auth-panel {
-  padding: 1.25rem 1.25rem clamp(1rem, 2.6dvh, 2rem);
+  padding: 1.25rem var(--auth-inset) clamp(1rem, 2.6dvh, 2rem);
 }
 .auth-intro {
-  margin: 0 -1.25rem 1.25rem;
-  padding: 0 1.25rem clamp(1rem, 3dvh, 1.75rem);
+  margin: 0 calc(-1 * var(--auth-inset)) 1.25rem;
+  padding: 0 var(--auth-inset) clamp(1rem, 3dvh, 1.75rem);
   border-bottom: 1px solid var(--border);
   text-align: center;
 }
@@ -135,6 +139,11 @@ a {
   border-radius: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
+}
+.auth-card
+  :is([data-testid="auth-oauth-consent"], [data-testid="auth-app-consent"])
+  > [data-slot] {
+  padding-inline: var(--auth-inset);
 }
 
 .auth-card :is(h1, h2) {
@@ -186,6 +195,7 @@ a {
   font-size: 0.875rem;
 }
 .auth-tile {
+  margin-inline: var(--auth-inset);
   border: 1px solid var(--border);
   border-radius: var(--app-radius-control);
   background: color-mix(in oklch, var(--muted) 35%, transparent);
@@ -205,15 +215,18 @@ a {
   .auth-shell {
     padding-inline: 1.5rem;
   }
+  .auth-shell .auth-card {
+    --auth-inset: 2rem;
+  }
   .auth-brand {
-    padding: 1.75rem 2rem 0;
+    padding-top: 1.75rem;
   }
   .auth-panel {
-    padding: 1.25rem 2rem 2rem;
+    padding-block: 1.25rem 2rem;
   }
   .auth-intro {
-    margin: 0 -2rem 1.5rem;
-    padding: 0 2rem 1.75rem;
+    margin-bottom: 1.5rem;
+    padding-bottom: 1.75rem;
   }
   .auth-title {
     font-size: 1.5rem;
