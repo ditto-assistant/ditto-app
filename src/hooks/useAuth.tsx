@@ -489,10 +489,19 @@ export const AuthProvider = (props: AuthProviderProps) => {
           getActiveAuth().currentUser?.uid,
         ].filter((uid): uid is string => !!uid)
       )
-      await forgetAccounts(uids.filter((uid) => !remaining.has(uid)))
-      if (activeUID && !remaining.has(activeUID)) {
+      const activeEnded = !!activeUID && !remaining.has(activeUID)
+      if (activeEnded) {
         resetAccountScopedState()
         clearQueryCachesIfFullySignedOut()
+      }
+      await forgetAccounts(uids.filter((uid) => !remaining.has(uid)))
+      if (activeEnded && window.dittoDesktop) {
+        // Never let this replace the sign-out error being reported.
+        await window.dittoDesktop
+          .clearAuthSession()
+          .catch((clearErr: unknown) =>
+            console.warn("[desktop] could not clear auth session", clearErr)
+          )
       }
       throw err
     }

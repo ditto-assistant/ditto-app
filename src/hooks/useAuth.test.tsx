@@ -378,7 +378,8 @@ describe("AuthProvider signOut", () => {
       expect(toastMocks.error).toHaveBeenCalledWith(
         "Couldn't sign out of all accounts. Please try again."
       )
-      expect(clearAuthSession).not.toHaveBeenCalled()
+      // The active account ended, so the desktop shell's session goes too.
+      expect(clearAuthSession).toHaveBeenCalled()
       // Another account is still signed in, so its cached data stays.
       expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
     } finally {
