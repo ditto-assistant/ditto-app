@@ -37,7 +37,15 @@ import {
   setSimulatorComposioAlias,
   setSimulatorComposioDefault,
 } from "./connectionsAppsState"
-import { failure, noContent, route, type SimulatorRoute } from "./router"
+import { simulatorDiscordBot } from "./connectionsSecrets"
+import {
+  failure,
+  noContent,
+  parseSimulatorBody,
+  reply,
+  route,
+  type SimulatorRoute,
+} from "./router"
 
 /** Where the connect popup lands while the simulator plays the provider. */
 export const SIMULATOR_OAUTH_POPUP_URL = "about:blank"
@@ -75,6 +83,20 @@ const hasCode = (body: Record<string, unknown>) =>
   typeof body.code === "string" && body.code.length > 0
 
 const missingCode = () => failure(400, "Missing authorization code")
+
+const BYOB_GUILD = { id: "1184420000000000077", name: "Northstar Builders" }
+const byobGuildLooks = new Map<string, number>()
+const byobSecretMissing = () =>
+  reply(
+    {
+      message:
+        "That Discord bot credential isn't in your Secrets. Add it under Settings → Secrets → Add secret → Discord.",
+      code: "discord_byob_secret_missing",
+      action: "update_settings",
+      status: 404,
+    },
+    404
+  )
 
 export const appConnectionRoutes: SimulatorRoute[] = [
   // --- GitHub ---------------------------------------------------------------
@@ -152,6 +174,53 @@ export const appConnectionRoutes: SimulatorRoute[] = [
       teamName: "Northstar Design Crit",
       status: "active",
       createdAt: CONNECTED_AT,
+    })
+  }),
+
+  // --- Discord: bring your own bot -------------------------------------------
+  // The bot is in no server until the person has opened its invite, so the
+  // first look finds none and "Check again" finds the server they added.
+  route("GET", "/api/v2/users/:userId/discord/byob/guilds", ({ query }) => {
+    const bot = simulatorDiscordBot(
+      query.get("scope") ?? "",
+      query.get("secret") ?? ""
+    )
+    if (!bot) return byobSecretMissing()
+    const looks = (byobGuildLooks.get(bot.name) ?? 0) + 1
+    byobGuildLooks.set(bot.name, looks)
+    const appId = bot.providerAccount?.id ?? ""
+    return {
+      bot: bot.providerAccount?.label ?? bot.name,
+      inviteUrl: `https://discord.com/oauth2/authorize?client_id=${appId}&permissions=274878286848&scope=bot+applications.commands`,
+      guilds: looks > 1 ? [BYOB_GUILD] : [],
+    }
+  }),
+  route("POST", "/api/v2/users/:userId/discord/byob/installs", ({ body }) => {
+    const b = parseSimulatorBody(body)
+    const bot = simulatorDiscordBot(
+      typeof b.scope === "string" ? b.scope : "",
+      typeof b.secret === "string" ? b.secret : ""
+    )
+    if (!bot) return byobSecretMissing()
+    if (b.guildId !== BYOB_GUILD.id)
+      return reply(
+        {
+          message:
+            "Your bot isn't in that server yet. Invite it with its invite link, then try again.",
+          code: "discord_byob_not_in_server",
+          action: "fix_input",
+          status: 404,
+        },
+        404
+      )
+    return addSimulatorDiscordInstall({
+      id: "sim-discord-install-own-bot",
+      provider: "discord",
+      teamId: BYOB_GUILD.id,
+      teamName: BYOB_GUILD.name,
+      status: "active",
+      createdAt: CONNECTED_AT,
+      botIdentity: "byob",
     })
   }),
 

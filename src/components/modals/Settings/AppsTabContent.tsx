@@ -3,7 +3,9 @@ import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   AtSign,
+  Bot,
   Check,
+  ChevronRight,
   Copy,
   Download,
   FolderGit2,
@@ -70,10 +72,11 @@ import {
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
-import { FLAG_CHAT_CONNECTORS } from "@/api/features"
+import { FLAG_CHAT_CONNECTORS, FLAG_DISCORD } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { type ChatApp, ChatAppDialog, chatAppStatus } from "./ChatAppDialog"
+import { DiscordOwnBotSetup } from "./DiscordOwnBotSetup"
 import { GoogleWorkspacePanel } from "./GoogleWorkspacePanel"
 import {
   SettingsAppDialog,
@@ -82,6 +85,11 @@ import {
 } from "./SettingsAppShell"
 import { useChatApps } from "./useChatApps"
 import { track } from "@/lib/analytics"
+import {
+  clearSettingsAppRequest,
+  pendingSettingsApp,
+  type SettingsAppRequest,
+} from "@/lib/settingsAppRequest"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
@@ -107,6 +115,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const openChatApp = createMemo(
     () => chat.apps().find((app) => app.id === openAppId()) ?? null
   )
+  // An in-chat card can ask for one app at one section (ui_action
+  // "apps.discord-bot"). Take the request once; closing the dialog drops the
+  // section so reopening the app later starts from its usual view.
+  const [openSection, setOpenSection] =
+    createSignal<SettingsAppRequest["section"]>()
+  createEffect(pendingSettingsApp, (request) => {
+    if (!request) return
+    clearSettingsAppRequest()
+    setOpenSection(request.section)
+    setOpenAppId(request.appId)
+  })
 
   const githubStatusData = useRetainedQueryData(githubStatus)
   const githubConnected = (): boolean => !!githubStatusData()?.connected
@@ -366,6 +385,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 
       <ChatAppDialog
         app={openChatApp()}
+        section={openSection()}
         paidPlanRequired={chat.requiresPaidPlan?.()}
         billingChecking={
           chat.billingReady?.() === false && !chat.billingError?.()
@@ -374,7 +394,10 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onRetryBilling={() => void chat.retryBilling?.()}
         onRefresh={chat.refreshConnections}
         onOpenChange={(open) => {
-          if (!open) setOpenAppId(null)
+          if (!open) {
+            setOpenAppId(null)
+            setOpenSection(undefined)
+          }
         }}
         onConnect={async (provider, creds, signal) => {
           const step = await chat.handleConnect(provider, creds, signal)
@@ -1730,9 +1753,21 @@ const SlackMCPGuide: Component = () => {
 export const DiscordBotPanel: Component<{
   paidPlanRequired?: boolean
   billingChecking?: boolean
+  /** Open at "Use your own bot" (an in-chat setup card asked for it). */
+  ownBot?: boolean
 }> = (props) => {
   const t = useT()
   const status = useDiscordStatus()
+  // Bring-your-own-bot ships with the Discord bot, behind its flag; the
+  // backend refuses every step of it without the flag as well.
+  const ownBotEnabled = useFeature(FLAG_DISCORD)
+  const [ownBotOpen, setOwnBotOpen] = createSignal(!!props.ownBot)
+  createEffect(
+    () => props.ownBot,
+    (requested) => {
+      if (requested) setOwnBotOpen(true)
+    }
+  )
   const { connect, disconnect, isConnecting } = useDiscordOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
 
@@ -1867,6 +1902,33 @@ export const DiscordBotPanel: Component<{
             </Button>
           </div>
         </Show>
+      </Show>
+      <Show when={ownBotEnabled()}>
+        <div class="border-t border-border/60 pt-4">
+          <Show
+            when={ownBotOpen()}
+            fallback={
+              <Button
+                variant="ghost"
+                size="sm"
+                class="min-h-11 w-full justify-between gap-2 px-2"
+                aria-expanded="false"
+                onClick={() => setOwnBotOpen(true)}
+                data-testid="discord-own-bot-toggle"
+              >
+                <span class="flex items-center gap-2">
+                  <Bot class="h-4 w-4" aria-hidden="true" />
+                  <T>Use your own bot instead</T>
+                </span>
+                <ChevronRight class="h-4 w-4" aria-hidden="true" />
+              </Button>
+            }
+          >
+            <DiscordOwnBotSetup
+              disabled={props.paidPlanRequired || props.billingChecking}
+            />
+          </Show>
+        </div>
       </Show>
     </div>
   )

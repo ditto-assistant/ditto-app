@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   parseUIAction,
   parseUIActionOutput,
+  settingsAppForUIActionTarget,
   settingsTabForUIActionTarget,
 } from "./uiAction"
 
@@ -48,5 +49,13 @@ describe("uiAction", () => {
     )
     expect(settingsTabForUIActionTarget("memory.controls")).toBe("groups")
     expect(settingsTabForUIActionTarget("unknown.target")).toBeNull()
+  })
+  it("opens the Discord own-bot setup, not just the Apps tab", () => {
+    expect(settingsTabForUIActionTarget("apps.discord-bot")).toBe("apps")
+    expect(settingsAppForUIActionTarget("apps.discord-bot")).toEqual({
+      appId: "discord",
+      section: "own-bot",
+    })
+    expect(settingsAppForUIActionTarget("apps.github")).toBeNull()
   })
 })

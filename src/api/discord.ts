@@ -1,6 +1,8 @@
 import { z } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import type { Result } from "@/types/common"
 
 // Discord install (v1). The backend returns the shared chat-platform install
 // shape; Discord uses a global bot token, so there is no per-install token and
@@ -12,6 +14,8 @@ export const DiscordInstallSchema = z.object({
   teamName: z.string().optional().default(""),
   status: z.string(),
   createdAt: z.string().optional().default(""),
+  /** "byob" when the server is connected through the user's own bot. */
+  botIdentity: z.string().optional(),
 })
 
 export type DiscordInstall = z.infer<typeof DiscordInstallSchema>
@@ -85,4 +89,70 @@ export async function getDiscordStatus(userId: string): Promise<DiscordStatus> {
   }
   const data = await res.json()
   return DiscordStatusSchema.parse(data)
+}
+
+// --- Bring your own bot (DITTO-2216, DITTO-2381) ------------------------------
+//
+// The bot token lives in Ditto Secrets as a "discord" provider credential and
+// never crosses these calls: they name the secret, and the server resolves and
+// re-validates it with Discord each time.
+
+export const DiscordBYOBGuildsSchema = z.object({
+  bot: z.string(),
+  inviteUrl: z.string(),
+  guilds: z.array(z.object({ id: z.string(), name: z.string() })),
+})
+
+export type DiscordBYOBGuilds = z.infer<typeof DiscordBYOBGuildsSchema>
+
+export function listDiscordBYOBGuilds(
+  userId: string,
+  secret: string,
+  scope = ""
+): Promise<Result<DiscordBYOBGuilds>> {
+  const q = new URLSearchParams({ secret })
+  if (scope) q.set("scope", scope)
+  return fetchDittoAPI(
+    `/api/v2/users/${userId}/discord/byob/guilds?${q.toString()}`,
+    DiscordBYOBGuildsSchema
+  )
+}
+
+export function createDiscordBYOBInstall(
+  userId: string,
+  input: { secret: string; scope?: string; guildId: string }
+): Promise<Result<DiscordInstall>> {
+  return fetchDittoAPI(
+    `/api/v2/users/${userId}/discord/byob/installs`,
+    DiscordInstallSchema,
+    { method: "POST", body: input }
+  )
+}
+
+/** The Discord Developer Portal, and one application's pages in it. */
+export const DISCORD_PORTAL = "https://discord.com/developers/applications"
+
+export function discordPortalPage(
+  applicationId: string,
+  page: "bot" | "information"
+): string {
+  return `${DISCORD_PORTAL}/${applicationId}/${page}`
+}
+
+/** The application id an invite URL names (its client_id). */
+export function applicationIdFromInviteURL(inviteUrl: string): string {
+  try {
+    const id = new URL(inviteUrl).searchParams.get("client_id") ?? ""
+    return /^[0-9]{17,20}$/.test(id) ? id : ""
+  } catch {
+    return ""
+  }
+}
+
+/** What goes in the application's Interactions Endpoint URL field. */
+export function discordInteractionsEndpoint(
+  apiBase: string,
+  applicationId: string
+): string {
+  return `${apiBase.replace(/\/+$/, "")}/v1/discord/interactions/${applicationId}`
 }

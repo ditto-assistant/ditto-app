@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import { SlackInstallSchema, SlackStatusSchema } from "@/api/slack"
-import { DiscordInstallSchema, DiscordStatusSchema } from "@/api/discord"
+import {
+  DiscordBYOBGuildsSchema,
+  DiscordInstallSchema,
+  DiscordStatusSchema,
+} from "@/api/discord"
 import { GoogleStatusSchema } from "@/api/apps"
 import { ComposioAppsResponseSchema } from "@/api/composio"
 import {
@@ -621,5 +625,45 @@ describe("simulator onboarding journeys and account", () => {
       { method: "DELETE" }
     )
     expect(result.err?.message).toContain("turned off in the demo")
+  })
+})
+
+describe("simulated Discord own bot", () => {
+  beforeEach(() => resetSimulatorVault())
+
+  it("walks token → invite → connect with the token never on the wire again", async () => {
+    const put = await fetchDittoAPI("/api/v5/secrets", SecretMetadataSchema, {
+      method: "PUT",
+      body: {
+        passphrase: "any",
+        name: "MY_DISCORD_BOT",
+        value: "synthetic.discord.bot-token-for-simulator-only",
+        provider: "discord",
+      },
+    })
+    expect(put.ok?.provider).toBe("discord")
+
+    const guilds = (path: string) => raw(path)
+    const url = `/api/v2/users/${USER}/discord/byob/guilds?secret=MY_DISCORD_BOT`
+    const first = DiscordBYOBGuildsSchema.parse((await guilds(url)).json)
+    expect(first.guilds).toEqual([])
+    expect(first.inviteUrl).toContain("client_id=")
+    const again = DiscordBYOBGuildsSchema.parse((await guilds(url)).json)
+    expect(again.guilds).toHaveLength(1)
+
+    const missing = await raw(
+      `/api/v2/users/${USER}/discord/byob/guilds?secret=NOPE`
+    )
+    expect(missing.status).toBe(404)
+
+    const install = await raw(`/api/v2/users/${USER}/discord/byob/installs`, {
+      method: "POST",
+      body: JSON.stringify({
+        secret: "MY_DISCORD_BOT",
+        guildId: again.guilds[0].id,
+      }),
+    })
+    expect(DiscordInstallSchema.parse(install.json).botIdentity).toBe("byob")
+    expect(JSON.stringify(install.json)).not.toContain("bot-token")
   })
 })

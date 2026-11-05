@@ -49,6 +49,11 @@ interface SecretFormDialogProps {
    * token: the form opens in create mode with the name and provider locked.
    */
   secret?: SecretMetadata
+  /**
+   * Opens a new secret as this type, for a caller that knows what is being
+   * added (the Discord "Use your own bot" setup). The picker stays usable.
+   */
+  initialProvider?: SecretProvider
   onClose: () => void
 }
 
@@ -149,7 +154,9 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setSurfaces(s?.allowedSurfaces ?? [])
       setValue("")
       setPassphrase("")
-      setProvider(s?.provider === "discord" ? "discord" : "")
+      setProvider(
+        s?.provider === "discord" ? "discord" : (props.initialProvider ?? "")
+      )
       setProblem(null)
     }
   )

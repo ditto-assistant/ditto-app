@@ -2,7 +2,12 @@ import { ArrowRight, Settings2 } from "@/components/shell/AppIcons"
 import { type Component, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { settingsTabForUIActionTarget, type UIAction } from "@/lib/uiAction"
+import { requestSettingsApp } from "@/lib/settingsAppRequest"
+import {
+  settingsAppForUIActionTarget,
+  settingsTabForUIActionTarget,
+  type UIAction,
+} from "@/lib/uiAction"
 
 export const UIActionCard: Component<{ action: UIAction }> = (props) => {
   const settingsTab = () =>
@@ -11,6 +16,8 @@ export const UIActionCard: Component<{ action: UIAction }> = (props) => {
   const openSettings = (): void => {
     const tab = settingsTab()
     if (!tab) return
+    const app = settingsAppForUIActionTarget(props.action.action.target)
+    if (app) requestSettingsApp(app)
     setSettingsSurfaceTab(tab)
     requestSettings()
   }
