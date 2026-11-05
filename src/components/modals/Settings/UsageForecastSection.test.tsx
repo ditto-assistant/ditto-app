@@ -69,6 +69,12 @@ describe("usage forecast section", () => {
     expect(line).not.toMatch(/likely/)
   })
 
+  it("renders nothing for a ready status with no estimate lines", () => {
+    mocks.data = { status: "estimate_ready", range_available: true, months: [] }
+    render(() => <UsageForecastSection />)
+    expect(screen.queryByTestId("usage-forecast")).toBeNull()
+  })
+
   it("renders nothing when no estimate is available", () => {
     mocks.data = { status: "insufficient_history", range_available: false }
     render(() => <UsageForecastSection />)

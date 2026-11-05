@@ -61,9 +61,8 @@ const UsageForecastSection: Component = () => {
   }))
   const forecast = () => {
     const data = queryData(query)
-    return data?.status === "estimate_ready" || data?.byok_months?.length
-      ? data
-      : undefined
+    // Mount only when there is at least one line to show, never a bare heading.
+    return data?.months?.length || data?.byok_months?.length ? data : undefined
   }
   return (
     <Show when={forecast()}>
