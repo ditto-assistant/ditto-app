@@ -87,7 +87,7 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
           </Show>
         </div>
         <CardTitle>
-          <h1 class="text-2xl leading-tight [overflow-wrap:anywhere]">
+          <h1 class="auth-title [overflow-wrap:anywhere]">
             <Show
               when={capability().partnerConsent}
               fallback={
