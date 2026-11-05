@@ -66,6 +66,14 @@ type StepState = "done" | "current" | "upcoming"
 
 const ENDPOINT_SAVED_KEY = "ditto.discordOwnBot.endpointSaved."
 
+// Server-list errors a new token fixes; anything else (Discord unreachable,
+// rate limited) is worth a retry with the token already saved.
+const TOKEN_PROBLEMS = new Set([
+  "discord_token_rejected",
+  "discord_bot_mismatch",
+  "discord_byob_secret_missing",
+])
+
 const writeEndpointSaved = (appId: string, saved: boolean): void => {
   try {
     if (saved) localStorage.setItem(ENDPOINT_SAVED_KEY + appId, "1")
@@ -464,18 +472,23 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
                   <ErrorNote
                     error={err()}
                     action={
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        class="min-h-11 gap-2"
-                        onClick={() => {
-                          setRotate(bot())
-                          setPasteOpen(true)
-                        }}
+                      <Show
+                        when={TOKEN_PROBLEMS.has(err().code ?? "")}
+                        fallback={<CheckAgain />}
                       >
-                        <KeyRound class="h-4 w-4" aria-hidden="true" />
-                        <T>Paste a new token</T>
-                      </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          class="min-h-11 gap-2"
+                          onClick={() => {
+                            setRotate(bot())
+                            setPasteOpen(true)
+                          }}
+                        >
+                          <KeyRound class="h-4 w-4" aria-hidden="true" />
+                          <T>Paste a new token</T>
+                        </Button>
+                      </Show>
                     }
                   />
                 )}

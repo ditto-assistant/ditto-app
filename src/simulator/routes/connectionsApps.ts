@@ -186,8 +186,9 @@ export const appConnectionRoutes: SimulatorRoute[] = [
       query.get("secret") ?? ""
     )
     if (!bot) return byobSecretMissing()
-    const looks = (byobGuildLooks.get(bot.name) ?? 0) + 1
-    byobGuildLooks.set(bot.name, looks)
+    const key = `${bot.scope}\u0000${bot.name}`
+    const looks = (byobGuildLooks.get(key) ?? 0) + 1
+    byobGuildLooks.set(key, looks)
     const appId = bot.providerAccount?.id ?? ""
     return {
       bot: bot.providerAccount?.label ?? bot.name,

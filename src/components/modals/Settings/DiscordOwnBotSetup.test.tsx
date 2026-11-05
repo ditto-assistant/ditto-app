@@ -371,4 +371,32 @@ describe("Discord own-bot setup", () => {
       "Step 3 of 4"
     )
   })
+  it("offers a retry, not a new token, when Discord is unreachable", async () => {
+    state.bots = [bot]
+    const body = JSON.stringify({
+      message:
+        "Couldn't reach Discord to check your bot. Nothing changed; try again shortly.",
+      code: "discord_unavailable",
+      action: "retry",
+    })
+    api.guilds.mockResolvedValue({
+      err: parseDittoErrorResponse(
+        new Response(body, {
+          status: 502,
+          headers: { "content-type": "application/json" },
+        }),
+        body
+      ),
+    })
+    mount()
+    await screen.findByRole("alert")
+    expect(
+      screen.getByRole("button", { name: /Check again/ })
+    ).toBeInTheDocument()
+    expect(
+      screen
+        .queryAllByRole("button", { name: /Paste a new token/ })
+        .filter((b) => b.closest('[role="alert"]'))
+    ).toHaveLength(0)
+  })
 })
