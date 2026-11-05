@@ -282,7 +282,8 @@ export function SignedInAccountsList(props: {
   onSessionEnded?: (account: DittoAccountSession) => void
 }): JSX.Element {
   const t = useT()
-  const { user, accountSessions, activeAccountID, switchAccount, signOutAll } = useAuth()
+  const { user, accountSessions, activeAccountID, switchAccount, signOutAll } =
+    useAuth()
   const [switchingAccountID, setSwitchingAccountID] = createSignal<
     string | null
   >(null)
@@ -339,8 +340,15 @@ export function SignedInAccountsList(props: {
           </For>
         </div>
         <div class="flex gap-4 px-2 text-sm">
-          <a href="/login" class="text-primary"><T>Add account</T></a>
-          <button type="button" class="text-destructive" disabled={switchingAccountID() !== null || props.disabled} onClick={() => void signOutAll()}>
+          <a href="/login" class="text-primary">
+            <T>Add account</T>
+          </a>
+          <button
+            type="button"
+            class="text-destructive"
+            disabled={switchingAccountID() !== null || props.disabled}
+            onClick={() => void signOutAll()}
+          >
             <T>Sign out of all accounts</T>
           </button>
         </div>

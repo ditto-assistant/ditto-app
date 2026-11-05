@@ -398,7 +398,10 @@ export async function removeAccountSession(accountID: string) {
 
 export async function removeAllAccountSessions() {
   // Include the active slot even if it has not yet reached the registry.
-  const ids = new Set([...accountSessions.map((account) => account.id), activeAccountID])
+  const ids = new Set([
+    ...accountSessions.map((account) => account.id),
+    activeAccountID,
+  ])
   for (const id of ids) {
     await getOrCreateAuthForAccount(id).signOut()
   }

@@ -242,7 +242,9 @@ describe("Firebase account session registry", () => {
 
     expect(getActiveAccountID()).not.toBe("music-session")
     expect(getActiveAuth().currentUser).toBeNull()
-    expect(localStorage.getItem(ACTIVE_ACCOUNT_STORAGE_KEY)).toBe(getActiveAccountID())
+    expect(localStorage.getItem(ACTIVE_ACCOUNT_STORAGE_KEY)).toBe(
+      getActiveAccountID()
+    )
     expect(listAccountSessions().map((stored) => stored.id)).toEqual([
       "stale-session",
       "music-session",
@@ -252,14 +254,19 @@ describe("Firebase account session registry", () => {
 
   it("signs out all three accounts and keeps the empty slot on reload", async () => {
     localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, "work-session")
-    localStorage.setItem(ACCOUNT_SESSIONS_STORAGE_KEY, JSON.stringify([
-      account({ id: "work-session", uid: "work" }),
-      account({ id: "music-session", uid: "music" }),
-      account({ id: "personal-session", uid: "personal" }),
-    ]))
+    localStorage.setItem(
+      ACCOUNT_SESSIONS_STORAGE_KEY,
+      JSON.stringify([
+        account({ id: "work-session", uid: "work" }),
+        account({ id: "music-session", uid: "music" }),
+        account({ id: "personal-session", uid: "personal" }),
+      ])
+    )
     const firebase = await importFreshFirebaseModule()
     for (const id of ["work-session", "music-session", "personal-session"]) {
-      firebaseMocks.getOrCreateAuth(firebaseMocks.getOrCreateApp(id)).currentUser = { uid: id }
+      firebaseMocks.getOrCreateAuth(
+        firebaseMocks.getOrCreateApp(id)
+      ).currentUser = { uid: id }
     }
     await firebase.removeAllAccountSessions()
     expect(firebase.listAccountSessions()).toEqual([])
@@ -267,6 +274,30 @@ describe("Firebase account session registry", () => {
     const reloaded = await importFreshFirebaseModule()
     expect(reloaded.listAccountSessions()).toEqual([])
     expect(reloaded.getActiveAuth().currentUser).toBeNull()
+  })
+
+  it("keeps the account selected when Firebase rejects sign-out", async () => {
+    localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, "work-session")
+    localStorage.setItem(
+      ACCOUNT_SESSIONS_STORAGE_KEY,
+      JSON.stringify([
+        account({ id: "work-session", uid: "work" }),
+        account({ id: "music-session", uid: "music" }),
+      ])
+    )
+    const firebase = await importFreshFirebaseModule()
+    const active = firebaseMocks.getOrCreateAuth(
+      firebaseMocks.getOrCreateApp("work-session")
+    )
+    active.currentUser = { uid: "work" }
+    active.signOut.mockRejectedValueOnce(new Error("storage unavailable"))
+    await expect(firebase.removeAccountSession("work-session")).rejects.toThrow(
+      "storage unavailable"
+    )
+    expect(firebase.getActiveAccountID()).toBe("work-session")
+    expect(
+      firebase.listAccountSessions().map((session) => session.id)
+    ).toContain("work-session")
   })
 })
 

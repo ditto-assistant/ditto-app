@@ -447,7 +447,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
     await unregisterNativeNotifications("during sign out of all accounts")
     await logOutNativePurchases("during sign out of all accounts")
     await resetNativeAuthSession("during sign out of all accounts")
-    const uids = [...new Set(listAccountSessions().map((account) => account.uid))]
+    const uids = [
+      ...new Set(listAccountSessions().map((account) => account.uid)),
+    ]
     try {
       await removeAllAccountSessions()
     } catch (err) {
