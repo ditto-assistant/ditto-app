@@ -17,6 +17,7 @@ import {
   discordPortalPage,
   listDiscordBYOBGuilds,
 } from "@/api/discord"
+import type { DiscordInstall } from "@/api/discord"
 import type { SecretMetadata } from "@/api/secrets"
 import {
   AlertCircle,
@@ -26,11 +27,13 @@ import {
   KeyRound,
   Loader2,
   RefreshCw,
+  Trash2,
 } from "@/components/shell/AppIcons"
 import { Button } from "@/components/ui/button"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
-import { useDiscordStatus } from "@/hooks/useDiscord"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSecretsKeyring, useSecretsList } from "@/hooks/useSecrets"
 import { msg, T, useT } from "@/i18n"
@@ -79,6 +82,8 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
   const keyring = useSecretsKeyring()
   const secrets = useSecretsList()
   const status = useDiscordStatus()
+  const { disconnect } = useDiscordOAuth()
+  const { showConfirmationDialog } = useConfirmationDialog()
 
   const [pasteOpen, setPasteOpen] = createSignal(false)
   const [rotate, setRotate] = createSignal<SecretMetadata | undefined>()
@@ -187,6 +192,21 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
     setCopied(ok ? "copied" : "failed")
     window.setTimeout(() => setCopied("idle"), 2000)
   }
+
+  const confirmRemove = (install: DiscordInstall) =>
+    showConfirmationDialog({
+      title: t(msg("Remove Discord server")),
+      content: t(
+        msg(
+          "Remove {{name}}? Your bot stays in the server but stops answering /ditto through Ditto."
+        ),
+        { name: install.teamName || install.teamId }
+      ),
+      confirmLabel: t(msg("Remove")),
+      cancelLabel: t(msg("Cancel")),
+      variant: "destructive",
+      onConfirm: () => disconnect(install.id),
+    })
 
   const openSecrets = () => {
     setSettingsSurfaceTab("secrets")
@@ -512,6 +532,36 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
             </p>
           </Step>
         </ol>
+
+        <Show when={current() === "ready" || stateOf("connect") === "done"}>
+          <div class="space-y-1">
+            <p class="text-xs font-medium text-muted-foreground">
+              <T>Servers using your bot</T>
+            </p>
+            <ul class="space-y-1">
+              <For each={ownInstalls()}>
+                {(install) => (
+                  <li class="flex items-center justify-between gap-2 text-sm">
+                    <span class="truncate">
+                      {install.teamName || install.teamId}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      class="h-11 w-11 shrink-0 p-0 text-muted-foreground hover:text-destructive"
+                      aria-label={t(msg("Remove {{name}}"), {
+                        name: install.teamName || install.teamId,
+                      })}
+                      onClick={() => confirmRemove(install)}
+                    >
+                      <Trash2 class="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
+        </Show>
 
         <Show when={bot()}>
           <p class="text-xs text-muted-foreground">

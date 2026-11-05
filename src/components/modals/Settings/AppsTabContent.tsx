@@ -1775,7 +1775,11 @@ export const DiscordBotPanel: Component<{
     if (!props.paidPlanRequired && !props.billingChecking) connect()
   }
 
-  const installs = createMemo(() => queryData(status)?.installs ?? [])
+  // Servers connected through the person's own bot belong to "Use your own
+  // bot" below; this list is the Ditto bot's.
+  const installs = createMemo(() =>
+    (queryData(status)?.installs ?? []).filter((i) => i.botIdentity !== "byob")
+  )
 
   const handleDisconnect = (install: DiscordInstall) => {
     showConfirmationDialog({

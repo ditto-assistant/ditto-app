@@ -13,7 +13,11 @@ const state = vi.hoisted(() => ({
   bots: [] as unknown[],
   installs: [] as unknown[],
 }))
-const api = vi.hoisted(() => ({ guilds: vi.fn(), connect: vi.fn() }))
+const api = vi.hoisted(() => ({
+  guilds: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+}))
 const nav = vi.hoisted(() => ({ tab: vi.fn(), open: vi.fn() }))
 
 const ok = <T,>(data: T) => ({
@@ -39,7 +43,13 @@ vi.mock("@/hooks/useSecrets", () => ({
     ok({ configured: state.vault, unattendedAvailable: true }),
   useSecretsList: () => ok({ secrets: state.bots }),
 }))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: (o: { onConfirm: () => void }) => o.onConfirm(),
+  }),
+}))
 vi.mock("@/hooks/useDiscord", () => ({
+  useDiscordOAuth: () => ({ disconnect: api.disconnect }),
   useDiscordStatus: () =>
     ok({ connected: state.installs.length > 0, installs: state.installs }),
 }))
@@ -260,5 +270,27 @@ describe("Discord own-bot setup", () => {
     expect(
       screen.getAllByRole("button", { name: /Paste a new token/ }).length
     ).toBeGreaterThan(0)
+  })
+  it("lists servers using the bot and removes one by its install id", async () => {
+    state.bots = [bot]
+    state.installs = [
+      {
+        id: "i1",
+        provider: "discord",
+        teamId: guild.id,
+        teamName: guild.name,
+        status: "active",
+        createdAt: "",
+        botIdentity: "byob",
+      },
+    ]
+    api.guilds.mockResolvedValue({
+      ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild] },
+    })
+    mount()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove Northstar Builders" })
+    )
+    expect(api.disconnect).toHaveBeenCalledWith("i1")
   })
 })

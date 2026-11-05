@@ -23,6 +23,12 @@ const status = () => ({
     ],
   },
 })
+// The panel reads the `discord` flag for "Use your own bot"; off here, so
+// these tests cover the Ditto bot's own install controls only.
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
+  useFeatures: () => ({ data: undefined, isSuccess: false }),
+}))
 vi.mock("@/hooks/useDiscord", () => ({
   useDiscordStatus: () => status(),
   useDiscordOAuth: () => ({
