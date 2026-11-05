@@ -54,6 +54,19 @@ const BRAND_IMAGES: Record<string, string> = {
   groupme: "/assets/integrations/groupme.png",
 }
 
+/**
+ * True when a chat-app key has its own bundled logo (not the generic glyph),
+ * so a row can rely on the logo alone to say which app it is.
+ */
+export function hasConnectorBrand(key: string | undefined): boolean {
+  const normalized = key?.trim().toLowerCase()
+  return Boolean(
+    normalized &&
+    (Object.hasOwn(BRAND_SVGS, normalized) ||
+      Object.hasOwn(BRAND_IMAGES, normalized))
+  )
+}
+
 function resolveBrandSvg(
   key: string | undefined,
   mcpClient = false

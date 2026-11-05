@@ -176,6 +176,7 @@ vi.mock("lucide-solid", () => {
     Bot: Icon,
     Hash: Icon,
     Loader2: Icon,
+    MessageCircle: Icon,
     MessageSquare: Icon,
     Network: Icon,
     Pin: Icon,
@@ -308,6 +309,19 @@ vi.mock("@/hooks/useThreads", () => ({
       fetchNextPage: mockThreadSearchState.fetchNextPage,
     }
   },
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "quick-search-user" }) }),
+}))
+
+const avatarMocks = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  missing: new Error("No avatar"),
+}))
+vi.mock("@/api/connectors", () => ({
+  fetchConnectorAvatar: avatarMocks.fetch,
+  ErrorConnectorAvatarMissing: avatarMocks.missing,
 }))
 
 vi.mock("@/hooks/useUser", () => ({
@@ -1051,6 +1065,87 @@ describe("QuickSearch keyboard navigation", () => {
       oldAgent,
     ])
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("old-contact")
+  })
+
+  it("shows each external chat's photo or app icon instead of a bot (DITTO-2380)", async () => {
+    avatarMocks.fetch.mockImplementation(async (url: unknown) => {
+      const path =
+        typeof url === "function" ? (url as (uid: string) => string)("u") : url
+      return String(path).includes("user:1")
+        ? { ok: new Blob(["photo"]) }
+        : { err: avatarMocks.missing }
+    })
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pranav")
+    const session = (
+      id: string,
+      title: string,
+      metadata: Record<string, string> | null,
+      agentId?: string
+    ) => ({
+      id,
+      title,
+      type: "external",
+      updatedAt: "2026-11-05T12:00:00.000Z",
+      metadata,
+      agentId,
+    })
+    mockThreadSearchState.sessions = [
+      session("tg-dm", "Pranav | Leadpoet", {
+        provider: "telegram",
+        threadId: "user:1",
+      }),
+      session("tg-group", "BF x Leadpoet x Ditto", {
+        provider: "telegram",
+        threadId: "chat:2",
+      }),
+      session("dc", "Leadpoet Discord", { provider: "discord" }),
+      session("gm", "Leadpoet GroupMe", null, "agent-gm"),
+      session("mcp", "Leadpoet MCP", null),
+      session("mcp-ditto", "Leadpoet claude.ai", null, "agent-mcp"),
+    ] as unknown as typeof mockSessions
+    mockThreadSearchState.agents = [
+      {
+        id: "agent-gm",
+        kind: "connector",
+        name: "Leadpoet GroupMe",
+        mainThreadId: "gm",
+        kgId: "",
+        status: "active",
+        metadata: { provider: "groupme" },
+      } as (typeof mockThreadSearchState.agents)[number],
+      {
+        id: "agent-mcp",
+        kind: "external",
+        name: "claude.ai",
+        mainThreadId: "mcp-ditto",
+        kgId: "",
+        status: "active",
+        metadata: { provider: "ditto" },
+      } as (typeof mockThreadSearchState.agents)[number],
+    ]
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+    fireEvent.input(searchInput(), { target: { value: "leadp" } })
+    flush()
+
+    const avatarOf = (name: RegExp) =>
+      screen
+        .getByRole("button", { name })
+        .querySelector<HTMLElement>('[data-testid="external-chat-avatar"]')
+    await vi.waitFor(() =>
+      expect(avatarOf(/Pranav/)?.dataset.avatar).toBe("photo")
+    )
+    expect(
+      avatarOf(/Pranav/)?.querySelector('img[src="blob:pranav"]')
+    ).not.toBeNull()
+    expect(avatarOf(/Pranav/)?.dataset.provider).toBe("telegram")
+    expect(avatarOf(/BF x Leadpoet/)?.dataset.avatar).toBe("app")
+    expect(avatarOf(/BF x Leadpoet/)?.dataset.provider).toBe("telegram")
+    expect(avatarOf(/Leadpoet Discord/)?.dataset.provider).toBe("discord")
+    expect(avatarOf(/Leadpoet GroupMe/)?.dataset.provider).toBe("groupme")
+    // No known app: keep the existing bot chip rather than a blank tile.
+    expect(avatarOf(/Leadpoet MCP/)).toBeNull()
+    expect(avatarOf(/Leadpoet claude\.ai/)).toBeNull()
   })
 
   it("shows search overflow and fetches the next server page", async () => {
