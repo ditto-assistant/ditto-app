@@ -16,7 +16,19 @@ const browser = await chromium.launch({
   args: ["--no-sandbox"],
 })
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const mobile = process.env.VIRTUAL_QA_MOBILE === "1"
+  const page = await browser.newPage({
+    viewport: mobile
+      ? { width: 412, height: 915 }
+      : { width: 1280, height: 800 },
+    isMobile: mobile,
+    hasTouch: mobile,
+  })
+  if (mobile) {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 })
+  }
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
   await page.goto(url, { waitUntil: "domcontentloaded" })
   await page.waitForFunction(() => !!window.__dittoSimulator?.seedFeedFixture)
   const items = Array.from({ length: 80 }, (_, index) => ({
@@ -222,9 +234,14 @@ try {
     throw new Error("Inconclusive: updated turn was not offscreen")
   const updated = {
     ...items[25],
-    output: [{ type: "text", content: "Virtual updated answer 25" }],
+    output: [
+      {
+        type: "text",
+        content: `Virtual updated answer 25\n\n${"A longer synthetic paragraph. ".repeat(80)}`,
+      },
+    ],
   }
-  const selectedBeforeUpdate = await page.evaluate(() => {
+  const selectedBeforeUpdate = await page.evaluate((partial) => {
     const a = document.querySelector<HTMLElement>(
       '[data-message-id="virtual-qa-24"]'
     )
@@ -236,16 +253,31 @@ try {
       a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
         ? [a, b]
         : [b, a]
-    const range = document.createRange()
-    range.setStart(first, 0)
-    range.setEnd(last, last.childNodes.length)
     const selection = document.getSelection()!
     selection.removeAllRanges()
-    selection.addRange(range)
+    if (partial) {
+      const start = first.querySelector("[data-virtual-find-proxy]")?.firstChild
+      const end = last.querySelector("[data-virtual-find-proxy]")?.firstChild
+      if (!(start instanceof Text) || !(end instanceof Text))
+        throw new Error("Inconclusive: partial selection requires two proxies")
+      // A backwards range also exercises the browser's anchor/focus direction.
+      selection.setBaseAndExtent(end, end.length - 8, start, 8)
+    } else {
+      const range = document.createRange()
+      range.setStart(first, 0)
+      range.setEnd(last, last.childNodes.length)
+      selection.addRange(range)
+    }
     return selection.toString()
-  })
+  }, mobile)
   if (!selectedBeforeUpdate.includes("Virtual probe answer 25"))
     throw new Error("Inconclusive: selected range missed the updated turn")
+  await page.keyboard.press("Control+C")
+  if (
+    (await page.evaluate(() => navigator.clipboard.readText())) !==
+    selectedBeforeUpdate
+  )
+    throw new Error("Initial native copy did not match the selected text")
   console.log(JSON.stringify({ selectedBeforeUpdate }))
   const replaced = await page.evaluate(
     async ({ thread, updated }) => {
@@ -301,7 +333,74 @@ try {
     )
     throw new Error("Scrolling a selected turn into view changed copied text")
   }
+  if (url.includes("virtualTurns=1")) {
+    const overlay = page.locator(
+      '[data-virtual-selection-overlay="memory:virtual-qa-25"]'
+    )
+    await overlay
+      .getByText("Virtual updated answer 25", { exact: false })
+      .waitFor()
+    await page.waitForFunction(() => {
+      const row = document.querySelector<HTMLElement>(
+        '[data-message-id="virtual-qa-25"]'
+      )!
+      const overlay = document.querySelector<HTMLElement>(
+        '[data-virtual-selection-overlay="memory:virtual-qa-25"]'
+      )!
+      const a = row.getBoundingClientRect()
+      const b = overlay.getBoundingClientRect()
+      return (
+        Math.abs(a.top - b.top) < 1 &&
+        Math.abs(a.left - b.left) < 1 &&
+        Math.abs(a.width - b.width) < 1 &&
+        Math.abs(a.height - b.height) < 1
+      )
+    })
+    const anchoredTop = (await targetRow.boundingBox())!.y
+    await page.waitForTimeout(300)
+    const settledTop = (await targetRow.boundingBox())!.y
+    if (Math.abs(settledTop - anchoredTop) > 2)
+      throw new Error("The restored selected turn moved after settling")
+    await page.mouse.wheel(0, -100)
+    await page.waitForTimeout(150)
+    const alignedWhileScrolling = await overlay.evaluate((element) => {
+      const row = document.querySelector<HTMLElement>(
+        '[data-message-id="virtual-qa-25"]'
+      )!
+      const a = row.getBoundingClientRect()
+      const b = element.getBoundingClientRect()
+      return Math.abs(a.top - b.top) < 1 && Math.abs(a.left - b.left) < 1
+    })
+    if (!alignedWhileScrolling)
+      throw new Error("Selected turn overlay moved away from its scroll anchor")
+    if (
+      (await page.evaluate(() => document.getSelection()?.toString())) !==
+      selectedBeforeUpdate
+    )
+      throw new Error("Scrolling again changed the retained selection")
+  }
+  await page.keyboard.press("Control+C")
+  const clipboard = await page.evaluate(() => navigator.clipboard.readText())
+  if (clipboard !== selectedBeforeUpdate)
+    throw new Error("Native copy changed the selected text")
+  if ((await composer.inputValue()) !== "synthetic unsent draft")
+    throw new Error("Composer draft changed during selected-row restoration")
+  if (url.includes("virtualTurns=1")) {
+    const overlay = page.locator(
+      '[data-virtual-selection-overlay="memory:virtual-qa-25"]'
+    )
+    await overlay.getByRole("button", { name: "More actions" }).first().click()
+    await page.getByRole("menu").waitFor({ state: "visible" })
+    await page.mouse.wheel(0, 100)
+    await page.waitForTimeout(150)
+    if (!(await page.getByRole("menu").isVisible()))
+      throw new Error("Scrolling closed the restored turn's action menu")
+    await page.keyboard.press("Escape")
+  }
   await page.evaluate(() => document.getSelection()?.removeAllRanges())
+  await page.waitForFunction(
+    () => !document.querySelector("[data-virtual-selection-overlay]")
+  )
   await page.waitForFunction(
     () =>
       document

@@ -12,6 +12,7 @@ export interface VirtualTurn {
   retainedProxy: Accessor<boolean>
   height: Accessor<number>
   searchableText: Accessor<string>
+  setMeasuredHeight: (height: number) => void
   revealForKeyboard: () => void
   invalidate: () => void
   ref: (element: HTMLElement) => void
@@ -405,6 +406,9 @@ export function createVirtualRows(enabled: boolean) {
       retainedProxy,
       height,
       searchableText,
+      setMeasuredHeight(height) {
+        if (height > 0) turn.setHeight(height)
+      },
       invalidate() {
         turn.dirty = true
         if (turn.element && selected(turn.element)) deferredSelectionWork = true

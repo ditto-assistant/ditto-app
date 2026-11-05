@@ -2766,6 +2766,7 @@ const isPlainCompletedTurn = (memory: Memory | undefined) => {
  * is the identity that does not change.
  */
 const TurnRow: Component<TurnRowProps> = (props) => {
+  let rowElement: HTMLDivElement | undefined
   const virtual = props.virtualRows?.register(
     props.rowKey,
     () =>
@@ -2828,17 +2829,18 @@ const TurnRow: Component<TurnRowProps> = (props) => {
   return (
     <div
       class="message-pair"
-      ref={(element) => virtual?.ref(element)}
+      ref={(element) => {
+        rowElement = element
+        virtual?.ref(element)
+      }}
       style={
-        virtual && !virtual.mounted()
+        virtual && (!virtual.mounted() || virtual.retainedProxy())
           ? {
               height: `${virtual.height()}px`,
               "box-sizing": "border-box",
               position: "relative",
             }
-          : virtual?.retainedProxy()
-            ? { position: "relative" }
-            : undefined
+          : undefined
       }
       data-virtual-turn={
         virtual && !virtual.mounted() ? "placeholder" : undefined
@@ -2878,20 +2880,101 @@ const TurnRow: Component<TurnRowProps> = (props) => {
             </span>
           </Show>
           <Show when={virtual.mounted()}>
-            <div
-              style={{
-                display: "contents",
-                "user-select": virtual.retainedProxy() ? "none" : undefined,
-              }}
+            <Show
+              when={virtual.retainedProxy() && rowElement}
+              fallback={
+                <div style={{ display: "contents" }}>{props.children}</div>
+              }
             >
-              {props.children}
-            </div>
+              {(row) => (
+                <RetainedTurnOverlay
+                  row={row()}
+                  setHeight={virtual.setMeasuredHeight}
+                >
+                  {props.children}
+                </RetainedTurnOverlay>
+              )}
+            </Show>
           </Show>
         </>
       ) : (
         props.children
       )}
     </div>
+  )
+}
+
+/**
+ * A selected placeholder must stay in the native selection, but mounting its
+ * real subtree beside it makes Chromium insert block separators into copied
+ * text. Keep the live row outside the selected range, positioned over the
+ * unchanged placeholder in the same scrolling content.
+ */
+const RetainedTurnOverlay: Component<{
+  row: HTMLElement
+  setHeight: (height: number) => void
+  children: JSX.Element
+}> = (props) => {
+  const host = props.row.closest<HTMLElement>(".messages-scroll-view")!
+  const list = props.row.closest<HTMLElement>(".messages-list")!
+  const initialRow = props.row.getBoundingClientRect()
+  const initialHost = host.getBoundingClientRect()
+  let overlay: HTMLDivElement | undefined
+  onSettled(() => {
+    if (!overlay) return
+    const element = overlay
+    let frame = 0
+    const measure = () => {
+      frame = 0
+      if (!props.row.isConnected || !host.isConnected) return
+      const row = props.row.getBoundingClientRect()
+      const bounds = host.getBoundingClientRect()
+      element.style.top = `${row.top - bounds.top + host.scrollTop - host.clientTop}px`
+      element.style.left = `${row.left - bounds.left + host.scrollLeft - host.clientLeft}px`
+      element.style.width = `${row.width}px`
+      const height = element.getBoundingClientRect().height
+      if (Math.abs(height - row.height) > 0.5) props.setHeight(height)
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure)
+    }
+    const resize = new ResizeObserver(schedule)
+    resize.observe(host)
+    resize.observe(list)
+    resize.observe(props.row)
+    resize.observe(element)
+    const mutations = new MutationObserver(schedule)
+    mutations.observe(list, { childList: true, subtree: true })
+    window.addEventListener("resize", schedule)
+    measure()
+    return () => {
+      resize.disconnect()
+      mutations.disconnect()
+      window.removeEventListener("resize", schedule)
+      if (frame) cancelAnimationFrame(frame)
+    }
+  })
+  return (
+    <Portal mount={host}>
+      <div
+        ref={(element) => {
+          overlay = element
+        }}
+        class="message-pair"
+        data-virtual-selection-overlay={props.row.dataset.turnKey}
+        style={{
+          position: "absolute",
+          top: `${initialRow.top - initialHost.top + host.scrollTop - host.clientTop}px`,
+          left: `${initialRow.left - initialHost.left + host.scrollLeft - host.clientLeft}px`,
+          width: `${initialRow.width}px`,
+          "box-sizing": "border-box",
+          "overflow-anchor": "none",
+          "user-select": "none",
+        }}
+      >
+        {props.children}
+      </div>
+    </Portal>
   )
 }
 
