@@ -1,3 +1,4 @@
+import { House } from "lucide-solid"
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { activeBotFor, isBotMainThread } from "./activeBot"
@@ -1126,6 +1127,11 @@ function ShellHeader(props: {
   const headerTitle = createMemo(() => {
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
+    if (
+      surface === "new-chat" &&
+      new URLSearchParams(window.location.search).get("continueHome") === "1"
+    )
+      return "Home"
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
     // The memory list and graph live under /files but are what the Launcher
     // calls Memory (DITTO-1789).
@@ -1255,6 +1261,24 @@ function ShellHeader(props: {
     >
       <StudioHeaderCard />
       <div class="studio-header-leading">
+        <Show
+          when={
+            new URLSearchParams(window.location.search).get("continueHome") ===
+            "1"
+          }
+        >
+          <button
+            type="button"
+            class="studio-icon-button"
+            aria-label="Open your home"
+            title="Your home"
+            onClick={() =>
+              switchFromContext(() => surfaces.openChatDirectory())
+            }
+          >
+            <House size={17} aria-hidden="true" />
+          </button>
+        </Show>
         {/* The one exit from Settings and Customize, at every width: back to
           the chat (or page) they were opened from. Escape does the same on
           desktop (ditto-app#2962). */}

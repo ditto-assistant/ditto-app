@@ -1,6 +1,6 @@
 import { queryData } from "@/lib/queryData"
 import { useLocation } from "@solidjs/router"
-import { createEffect, createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, For, lazy, Loading, Show } from "solid-js"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { ConnectorListSchema } from "@/api/connectors"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
@@ -33,7 +33,35 @@ import {
 } from "./botStarters"
 import AgentAvatar from "./AgentAvatar"
 
+const ContinueHome = lazy(() => import("@/components/continuity/ContinueHome"))
+
 export default function HomeSurface() {
+  const location = useLocation()
+  const liveHome = () =>
+    new URLSearchParams(location.search).get("continueHome") === "1" &&
+    !pendingAgentThread()
+  return (
+    <Show when={liveHome()} fallback={<ChatHomeSurface />}>
+      <div
+        class="absolute inset-0 overflow-y-auto overscroll-contain bg-background"
+        data-continue-home-scroll
+      >
+        <Loading
+          fallback={
+            <div
+              class="h-80 animate-pulse rounded-3xl bg-muted"
+              aria-label="Loading your home"
+            />
+          }
+        >
+          <ContinueHome />
+        </Loading>
+      </div>
+    </Show>
+  )
+}
+
+function ChatHomeSurface() {
   const { count: runningJobCount } = useRunningJobCount()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
 

@@ -151,6 +151,15 @@ vi.mock("@/hooks/useAuth", () => ({
 // Welcome suggestion fetching is outside these shell ownership contracts.
 // Keep the home surface on its safe loading fallback without mounting the
 // application's query provider in this broad layout test suite.
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({
+    isPending: true,
+    isSuccess: false,
+    isRefetchError: false,
+    data: undefined,
+  }),
+}))
+
 vi.mock("@/hooks/useWelcomeSuggestions", () => ({
   useWelcomeSuggestions: () => ({ data: undefined, isPending: true }),
 }))
@@ -1552,7 +1561,9 @@ describe("V2 desktop content ownership", () => {
   })
 
   it("does not repeat the workspace selector on the desktop chat canvas", () => {
-    render(() => <HomeSurface />)
+    render(() => (
+      <TestRouter url="/" routes={[{ path: "*", component: HomeSurface }]} />
+    ))
 
     expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
     expect(
