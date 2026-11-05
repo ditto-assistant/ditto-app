@@ -155,6 +155,14 @@ describe("personal home", () => {
     ).toBeInTheDocument()
     expect(screen.queryByText("The garden")).not.toBeInTheDocument()
   })
+  it("does not describe a failed source as an empty library", () => {
+    mocks.empty = true
+    mocks.error = true
+    render(() => <ContinueHomeContent />)
+    expect(screen.getByText("Photos couldn’t load")).toBeInTheDocument()
+    expect(screen.queryByText("More than words")).not.toBeInTheDocument()
+  })
+
   it("retains content with a retryable source error", async () => {
     mocks.error = true
     render(() => <ContinueHomeContent />)
