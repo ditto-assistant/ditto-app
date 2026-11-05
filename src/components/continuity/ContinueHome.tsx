@@ -411,11 +411,13 @@ export function ContinueHomeContent() {
                   </span>
                   <div>
                     <p class="text-sm font-medium">
-                      {view() === "attention"
-                        ? "No tasks waiting on you"
-                        : view() === "finished"
-                          ? "Your next finish will land here"
-                          : "Nothing running right now"}
+                      {home.errors().includes("task activity")
+                        ? "Task activity couldn’t load"
+                        : view() === "attention"
+                          ? "No tasks waiting on you"
+                          : view() === "finished"
+                            ? "Your next finish will land here"
+                            : "Nothing running right now"}
                     </p>
                     <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
                       {view() === "finished"
@@ -538,11 +540,14 @@ export function ContinueHomeContent() {
                 <Sprout size={36} class="shrink-0 text-primary" />
                 <div>
                   <h3 class="font-medium">
-                    Give your ideas a little room to grow.
+                    {home.errors().includes("memory themes")
+                      ? "Memory themes couldn’t load"
+                      : "Give your ideas a little room to grow."}
                   </h3>
                   <p class="mt-1 max-w-lg text-sm text-muted-foreground">
-                    As you save memories and talk to Ditto, related themes
-                    appear here. You can explore what each one is built from.
+                    {home.errors().includes("memory themes")
+                      ? "Refresh to try again, or open Memories to browse your saved sources."
+                      : "As you save memories and talk to Ditto, related themes appear here. You can explore what each one is built from."}
                   </p>
                   <button
                     type="button"
@@ -664,10 +669,15 @@ export function ContinueHomeContent() {
               fallback={
                 <div class="flex h-60 flex-col items-center justify-center rounded-3xl bg-muted/50 px-8 text-center">
                   <Image size={32} class="mb-4 text-primary" />
-                  <p class="text-sm font-medium">More than words</p>
+                  <p class="text-sm font-medium">
+                    {home.errors().includes("photos")
+                      ? "Photos couldn’t load"
+                      : "More than words"}
+                  </p>
                   <p class="mt-2 max-w-xs text-xs leading-relaxed text-muted-foreground">
-                    Photos, sketches and images you save to Ditto will appear
-                    here.
+                    {home.errors().includes("photos")
+                      ? "Refresh to try again, or open Files to browse your saved images."
+                      : "Photos, sketches and images you save to Ditto will appear here."}
                   </p>
                   <button
                     type="button"
@@ -742,7 +752,9 @@ export function ContinueHomeContent() {
               when={home.documents().length}
               fallback={
                 <p class="py-6 text-sm text-muted-foreground">
-                  Your recent documents will collect here.
+                  {home.errors().includes("files")
+                    ? "Files couldn’t load. Refresh to try again."
+                    : "Your recent documents will collect here."}
                 </p>
               }
             >
