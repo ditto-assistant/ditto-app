@@ -287,6 +287,12 @@ jobs:
           VITE_MICROSOFT_SIGN_IN: ${{ vars.MICROSOFT_SIGN_IN }}
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
 
+      - name: Configure production consent redirects
+        if: vars.AUTH_CONSENT_ENABLED == 'true'
+        env:
+          AUTH_CONSENT_ENABLED: ${{ vars.AUTH_CONSENT_ENABLED }}
+        run: bun scripts/auth/configure-hosting-redirects.ts firebase.json
+
       - uses: omniaura/firebase-action-hosting-deploy@v1
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
