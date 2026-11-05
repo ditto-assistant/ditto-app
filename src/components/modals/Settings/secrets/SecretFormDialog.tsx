@@ -447,6 +447,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           <Show
             when={
               props.initialProvider === "discord" &&
+              !props.secret &&
               !discordEnabled() &&
               !ordinaryFallback()
             }
@@ -464,6 +465,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               onClick={() => {
                 setOrdinaryFallback(true)
                 setProvider("")
+                setProblem(null)
               }}
             >
               <T>Use an ordinary secret</T>

@@ -312,11 +312,13 @@ describe("Discord bot credentials", () => {
     expect(document.body.textContent).not.toContain(pasted)
   })
 
-  it("opens a stored bot credential as a rotation with the name locked", () => {
+  it("keeps a stored bot rotation provider even with a retained unavailable Discord entry", () => {
+    flags.discord = false
     render(() => (
       <SecretFormDialog
         open
         onClose={vi.fn()}
+        initialProvider="discord"
         secret={{
           scope: "",
           name: "SUBNET_BOT",
@@ -334,6 +336,9 @@ describe("Discord bot credentials", () => {
     ))
     flush()
     expect(screen.getByText("Rotate bot token")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Use an ordinary secret" })
+    ).toBeNull()
     expect(screen.getByLabelText("Name")).toBeDisabled()
     expect(screen.queryByRole("button", { name: /Discord bot/ })).toBeNull()
     fireEvent.input(screen.getByLabelText("Bot token"), {
@@ -723,6 +728,7 @@ describe("trusted secret form entry", () => {
       screen.getByRole("button", { name: "Use an ordinary secret" })
     )
     flush()
+    expect(screen.queryByRole("alert")).toBeNull()
     setEnabled(true)
     flush()
     expect(screen.getByLabelText("Value")).toHaveValue(
