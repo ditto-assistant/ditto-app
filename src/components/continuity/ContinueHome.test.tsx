@@ -128,6 +128,17 @@ describe("personal home", () => {
     )
     expect(mocks.viewArtifact).toHaveBeenCalledWith("photo-a", "main")
   })
+  it("starts a fresh chat without replacing the resume action", async () => {
+    render(() => <ContinueHomeContent />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Chat with Ditto" })
+    )
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("button", { name: "Continue conversation" })
+    ).toBeInTheDocument()
+  })
   it("separates a pending approval from a recorded completion", async () => {
     render(() => <ContinueHomeContent />)
     expect(screen.getByText("Order seeds")).toBeInTheDocument()
