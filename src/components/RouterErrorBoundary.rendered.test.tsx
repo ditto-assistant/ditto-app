@@ -10,7 +10,8 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/lib/updateService", () => ({
   applyUpdate: vi.fn(),
   isOutdatedChunkError: () => false,
-  recoverFromBrokenBuild: vi.fn(() => true),
+  recoverFromStaleChunk: vi.fn(() => true),
+  staleChunkReloadedRecently: () => false,
 }))
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))

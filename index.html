@@ -677,16 +677,34 @@
         document.documentElement.classList.add("pwa-standalone")
       }
 
-      // Initialize error handler for lazy loading errors with retry capability
+      // Stale-chunk recovery (DITTO-2242). A tab still on the previous build
+      // asks for a content-hashed file the deploy deleted; Hosting answers
+      // 404 for /assets/** and the import rejects. Reload once into the new
+      // build. The guard key, window and once-per-page flag match
+      // recoverFromStaleChunk in src/lib/updateService.ts, so the boundaries
+      // and these listeners reload once between them, and a fresh load that
+      // STILL fails inside the window shows the overlay instead of looping.
       window.chunkLoadErrorCount = 0
       window.chunkLoadRecoveryStarted = false
-      window.recoverFromChunkLoadError = async () => {
+      var chunkReloadKey = "ditto:chunkAutoReloadAt"
+      var chunkReloadWindowMs = 30000
+      var chunkReloadedRecently = function () {
+        try {
+          var last = Number(sessionStorage.getItem(chunkReloadKey) || "0")
+          return last > 0 && Date.now() - last < chunkReloadWindowMs
+        } catch (e) {
+          return false
+        }
+      }
+      window.recoverFromChunkLoadError = async (force) => {
         if (window.chunkLoadRecoveryStarted) return
+        if (!force && chunkReloadedRecently()) return
         window.chunkLoadRecoveryStarted = true
-
-        const recoveryKey = "ditto-chunk-recovery-attempted"
-        const alreadyAttempted = sessionStorage.getItem(recoveryKey) === "true"
-        sessionStorage.setItem(recoveryKey, "true")
+        try {
+          sessionStorage.setItem(chunkReloadKey, String(Date.now()))
+        } catch (e) {}
+        // A hung cache or worker call must not strand a broken page.
+        window.setTimeout(() => window.location.reload(), 12000)
 
         try {
           if ("caches" in window) {
@@ -703,31 +721,33 @@
           if ("serviceWorker" in navigator) {
             const registrations =
               await navigator.serviceWorker.getRegistrations()
-            await Promise.all(
-              registrations.map((registration) => registration.update())
-            )
+            await Promise.race([
+              Promise.all(
+                registrations.map((registration) => registration.update())
+              ),
+              new Promise((resolve) => window.setTimeout(resolve, 3000)),
+            ])
           }
         } catch (recoveryError) {
           console.error("[ChunkLoadRecovery]", recoveryError)
         }
 
-        if (!alreadyAttempted) {
-          window.setTimeout(() => {
-            window.location.reload()
-          }, 250)
-        }
+        window.location.reload()
       }
 
       window.lazyLoadErrorHandler = (error) => {
         console.error("[LazyLoadError]", error)
 
-        // Pattern list for chunk loading errors
+        // Only module-load failures prove the running build lost its files.
+        // This listener sees EVERY unhandled rejection, so broad phrases such
+        // as a bare "Failed to fetch" (any offline API call) or "Unexpected
+        // token" (any bad JSON) must not take over the screen or reload.
         const chunkErrorPatterns = [
           "Loading chunk",
           "Failed to fetch dynamically imported module",
-          "Unexpected token",
-          "Failed to import",
-          "Failed to fetch",
+          "error loading dynamically imported module",
+          "Importing a module script failed",
+          "Unable to preload CSS",
           "ChunkLoadError",
         ]
 
@@ -755,7 +775,13 @@
           })
           window.dispatchEvent(event)
 
-          // Show a basic error message if the app hasn't loaded yet
+          // Reload straight away. The overlay is only for a fresh load that
+          // failed the same way again, where reloading would loop.
+          if (!chunkReloadedRecently() || window.chunkLoadRecoveryStarted) {
+            window.recoverFromChunkLoadError()
+            return true
+          }
+
           if (!document.getElementById("chunk-error-overlay")) {
             const existingError = document.getElementById("chunk-error-overlay")
             if (existingError) {
@@ -809,8 +835,7 @@
 
             if (updateBtn) {
               updateBtn.addEventListener("click", () => {
-                sessionStorage.removeItem("ditto-chunk-recovery-attempted")
-                window.recoverFromChunkLoadError()
+                window.recoverFromChunkLoadError(true)
               })
             }
 
@@ -822,12 +847,16 @@
 
             document.body.appendChild(errorDiv)
           }
-
-          window.recoverFromChunkLoadError()
         }
 
         return isChunkError
       }
+
+      // Vite's preload helper reports a missing chunk dependency here before
+      // the import rejects.
+      window.addEventListener("vite:preloadError", (event) => {
+        if (event.payload) window.lazyLoadErrorHandler(event.payload)
+      })
 
       // Make global error handling available before React loads
       window.addEventListener("error", (event) => {

@@ -8,11 +8,15 @@ const mocks = vi.hoisted(() => ({
   track: vi.fn(),
   handleLazyLoadError: vi.fn(),
   attemptPersistedCacheRecovery: vi.fn(),
+  recoverFromStaleChunk: vi.fn(() => true),
+  staleChunkReloadedRecently: vi.fn(() => false),
 }))
 
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 vi.mock("@/lib/updateService", () => ({
   handleLazyLoadError: mocks.handleLazyLoadError,
+  recoverFromStaleChunk: mocks.recoverFromStaleChunk,
+  staleChunkReloadedRecently: mocks.staleChunkReloadedRecently,
 }))
 vi.mock("@/lib/queryClient", () => ({
   attemptPersistedCacheRecovery: mocks.attemptPersistedCacheRecovery,
@@ -66,6 +70,8 @@ describe("app-root error boundary telemetry", () => {
     thrown = false
     mocks.handleLazyLoadError.mockReturnValue(false)
     mocks.attemptPersistedCacheRecovery.mockReturnValue(false)
+    mocks.recoverFromStaleChunk.mockReturnValue(true)
+    mocks.staleChunkReloadedRecently.mockReturnValue(false)
     vi.spyOn(console, "error").mockImplementation(() => {})
   })
 
@@ -117,5 +123,54 @@ describe("app-root error boundary telemetry", () => {
     // An outdated chunk has its own reload path, so recovery must not also fire.
     flush()
     expect(mocks.attemptPersistedCacheRecovery).not.toHaveBeenCalled()
+  })
+
+  it("reloads into the new build instead of re-rendering a stale import", async () => {
+    // DITTO-2242: the fallback used to re-render the children, which re-ran
+    // the same rejected import and left the page blank.
+    mocks.handleLazyLoadError.mockReturnValue(true)
+    const StaleChunk = () => {
+      throw new TypeError(
+        "Failed to fetch dynamically imported module: /assets/Brand-uguYzWEd.js"
+      )
+    }
+    const Probe = () => {
+      const { ErrorBoundaryWrapper } = useLazyLoadErrorHandler()
+      return (
+        <ErrorBoundaryWrapper>
+          <StaleChunk />
+        </ErrorBoundaryWrapper>
+      )
+    }
+    const view = render(() => <Probe />)
+
+    await waitFor(() =>
+      expect(mocks.recoverFromStaleChunk).toHaveBeenCalledTimes(1)
+    )
+    flush()
+    expect(view.container.textContent).toContain("Updating Ditto")
+    expect(events()).toContainEqual({
+      component: "AppRoot",
+      action: "auto_update",
+    })
+  })
+
+  it("offers a manual reload when the guard refuses another automatic one", async () => {
+    mocks.handleLazyLoadError.mockReturnValue(true)
+    mocks.recoverFromStaleChunk.mockReturnValue(false)
+    const StaleChunk = () => {
+      throw new TypeError("Failed to fetch dynamically imported module")
+    }
+    const Probe = () => {
+      const { ErrorBoundaryWrapper } = useLazyLoadErrorHandler()
+      return (
+        <ErrorBoundaryWrapper>
+          <StaleChunk />
+        </ErrorBoundaryWrapper>
+      )
+    }
+    const view = render(() => <Probe />)
+
+    await waitFor(() => expect(view.container.textContent).toContain("Reload"))
   })
 })

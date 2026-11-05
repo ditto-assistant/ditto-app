@@ -394,6 +394,7 @@ export const initUpdateService = () => {
         }
 
         workerRegistration = registration
+        currentRegistration = registration
         logger.info("Service worker registered successfully")
 
         // Setup offline/online detection and update checks
@@ -528,6 +529,8 @@ const CHUNK_ERROR_PATTERNS = [
   "Failed to fetch dynamically imported module",
   "error loading dynamically imported module",
   "Importing a module script failed",
+  // Vite's preload helper, for a CSS dependency of a lazy chunk.
+  "Unable to preload CSS",
   "Unexpected token",
   "Failed to import",
   "Failed to fetch",
@@ -571,6 +574,98 @@ export const handleLazyLoadError = (error: Error | unknown): boolean => {
   }
 
   return false
+}
+
+/**
+ * Stale-chunk recovery (DITTO-2242).
+ *
+ * A tab still running the previous build asks for a content-hashed chunk the
+ * deploy deleted. Nothing in the running page can fix that, and re-rendering
+ * just re-throws the same rejected import, which is how the app went blank. The
+ * fix is one hard reload into the new build.
+ *
+ * The guard key and the once-per-page flag are shared with the inline handler
+ * in index.html, so a boundary and the global rejection listener reacting to
+ * the same failed import reload once, and a fresh load that STILL fails inside
+ * the window falls through to the error UI instead of looping.
+ */
+export const STALE_CHUNK_RELOAD_KEY = "ditto:chunkAutoReloadAt"
+export const STALE_CHUNK_RELOAD_WINDOW_MS = 30_000
+// Whatever path below stalls (a worker that never activates, a hung cache
+// call), a page already known to be broken still reloads.
+const STALE_CHUNK_FALLBACK_RELOAD_MS = 12_000
+const STALE_CHUNK_UPDATE_TIMEOUT_MS = 3_000
+// Same set the inline index.html recovery clears.
+const BUILD_CACHE_PATTERN = /workbox|vite|js-assets|styles/i
+
+let currentRegistration: ServiceWorkerRegistration | undefined
+
+export const staleChunkReloadedRecently = (): boolean => {
+  try {
+    const last = Number(sessionStorage.getItem(STALE_CHUNK_RELOAD_KEY) || "0")
+    return (
+      Number.isFinite(last) &&
+      last > 0 &&
+      Date.now() - last < STALE_CHUNK_RELOAD_WINDOW_MS
+    )
+  } catch {
+    return false
+  }
+}
+
+const reloadFromNetwork = async (): Promise<void> => {
+  try {
+    // With the old worker's precache gone it falls through to the network, so
+    // the reload gets the NEW index.html and the chunks it references.
+    if (typeof caches !== "undefined") {
+      const names = await caches.keys()
+      await Promise.all(
+        names
+          .filter((name) => BUILD_CACHE_PATTERN.test(name))
+          .map((name) => caches.delete(name))
+      )
+    }
+    if (currentRegistration) {
+      await Promise.race([
+        currentRegistration.update(),
+        new Promise((resolve) =>
+          setTimeout(resolve, STALE_CHUNK_UPDATE_TIMEOUT_MS)
+        ),
+      ])
+    }
+  } catch (error) {
+    logger.error("Stale-chunk cache cleanup failed; reloading anyway", error)
+  }
+  window.location.reload()
+}
+
+/**
+ * Reloads into the newest build after a stale-chunk failure. Returns whether a
+ * reload is under way; false means the guard refused (a reload for the same
+ * reason just happened) and the caller should show its error UI.
+ */
+export const recoverFromStaleChunk = (reason: string): boolean => {
+  if (window.chunkLoadRecoveryStarted) return true
+  if (staleChunkReloadedRecently()) {
+    logger.error("Stale chunk persisted after a reload; showing the error UI", {
+      reason,
+    })
+    return false
+  }
+  window.chunkLoadRecoveryStarted = true
+  try {
+    sessionStorage.setItem(STALE_CHUNK_RELOAD_KEY, String(Date.now()))
+  } catch {
+    // Without sessionStorage the once-per-page flag still prevents a storm.
+  }
+  logger.warn("Reloading into the latest build after a stale chunk", reason)
+  setTimeout(() => window.location.reload(), STALE_CHUNK_FALLBACK_RELOAD_MS)
+  // A waiting worker IS the new build: activating it reloads into it.
+  if (currentRegistration?.waiting && recoverFromBrokenBuild(reason)) {
+    return true
+  }
+  void reloadFromNetwork()
+  return true
 }
 
 // Get current state

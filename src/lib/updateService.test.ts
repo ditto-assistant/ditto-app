@@ -1123,3 +1123,138 @@ describe("updateService broken-build recovery", () => {
     expect(recoverFromBrokenBuild("after a healthy boot")).toBe(true)
   })
 })
+
+/**
+ * DITTO-2242: a tab on the previous build asks for a chunk the deploy deleted.
+ * Re-rendering re-runs the same rejected import (the blank screen), so the
+ * recovery is exactly one hard reload into the new build, guarded so a fresh
+ * load that fails the same way stops instead of looping.
+ */
+describe("updateService stale-chunk reload", () => {
+  let session: ReturnType<typeof createMockLocalStorage>
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    Object.defineProperty(globalThis, "localStorage", {
+      value: createMockLocalStorage(),
+      writable: true,
+      configurable: true,
+    })
+    session = createMockLocalStorage()
+    Object.defineProperty(globalThis, "sessionStorage", {
+      value: session,
+      writable: true,
+      configurable: true,
+    })
+    Object.defineProperty(window, "caches", {
+      value: {
+        keys: vi.fn(() =>
+          Promise.resolve(["workbox-precache-v2-https://app/", "user-data"])
+        ),
+        delete: vi.fn(() => Promise.resolve(true)),
+      },
+      writable: true,
+      configurable: true,
+    })
+    swCallbacks = {}
+    delete window.__updateSW
+    delete window.chunkLoadRecoveryStarted
+    mockUpdateSW.mockReset()
+    vi.stubEnv("DEV", false)
+    vi.spyOn(window, "dispatchEvent").mockImplementation(() => true)
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    Object.defineProperty(window, "location", {
+      value: { reload: vi.fn(), href: "https://app.heyditto.ai/" },
+      writable: true,
+      configurable: true,
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it("hard-reloads exactly once for a simulated chunk-load failure", async () => {
+    const { recoverFromStaleChunk } = await freshImport()
+    const error = new TypeError(
+      "Failed to fetch dynamically imported module: https://app.heyditto.ai/assets/Brand-uguYzWEd.js"
+    )
+    // The app-root boundary and the router boundary can both see it.
+    expect(recoverFromStaleChunk(error.message)).toBe(true)
+    expect(recoverFromStaleChunk(error.message)).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(window.location.reload).toHaveBeenCalledTimes(1)
+    // Only build caches go; a reload must not wipe unrelated caches.
+    expect(window.caches.delete).toHaveBeenCalledWith(
+      "workbox-precache-v2-https://app/"
+    )
+    expect(window.caches.delete).not.toHaveBeenCalledWith("user-data")
+    expect(session._store["ditto:chunkAutoReloadAt"]).toBeDefined()
+  })
+
+  it("refuses a second reload when the fresh load fails the same way", async () => {
+    session._store["ditto:chunkAutoReloadAt"] = String(Date.now())
+    const { recoverFromStaleChunk, staleChunkReloadedRecently } =
+      await freshImport()
+
+    expect(staleChunkReloadedRecently()).toBe(true)
+    expect(recoverFromStaleChunk("still missing")).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it("reloads again for a later deploy once the guard window has passed", async () => {
+    session._store["ditto:chunkAutoReloadAt"] = String(Date.now() - 31_000)
+    const { recoverFromStaleChunk } = await freshImport()
+
+    expect(recoverFromStaleChunk("next deploy")).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(window.location.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it("defers to a reload index.html already started on this page", async () => {
+    window.chunkLoadRecoveryStarted = true
+    const { recoverFromStaleChunk } = await freshImport()
+
+    expect(recoverFromStaleChunk("global listener got there first")).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it("activates a waiting worker instead, since that worker is the new build", async () => {
+    const worker = Object.assign(new EventTarget(), { state: "installed" })
+    const registration = {
+      waiting: worker,
+      update: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ServiceWorkerRegistration
+    mockUpdateSW.mockResolvedValue(undefined)
+    const { initUpdateService, recoverFromStaleChunk } = await freshImport()
+    initUpdateService()
+    swCallbacks.onRegistered?.(registration)
+
+    expect(recoverFromStaleChunk("stale chunk")).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    // Waiting worker caches are the new build's: they must survive.
+    expect(window.caches.delete).not.toHaveBeenCalled()
+    worker.state = "activated"
+    worker.dispatchEvent(new Event("statechange"))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(window.location.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it("still reloads when cache cleanup hangs", async () => {
+    Object.defineProperty(window, "caches", {
+      value: { keys: vi.fn(() => new Promise(() => {})), delete: vi.fn() },
+      writable: true,
+      configurable: true,
+    })
+    const { recoverFromStaleChunk } = await freshImport()
+
+    expect(recoverFromStaleChunk("hung cache")).toBe(true)
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(window.location.reload).toHaveBeenCalledTimes(1)
+  })
+})
