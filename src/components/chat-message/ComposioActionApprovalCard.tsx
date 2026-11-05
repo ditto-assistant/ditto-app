@@ -1,10 +1,11 @@
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
 import { Check, Loader2, ShieldAlert, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import {
   approveComposioActionProposal,
+  type ComposioActionProposalResponse,
   denyComposioActionProposal,
   getComposioActionProposal,
 } from "@/api/composio"
@@ -66,18 +67,65 @@ type CardState =
   | "expired"
   | "error"
 
+const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
+  "approved",
+  "denied",
+  "failed",
+  "expired",
+])
+
+const isTerminalStatus = (status: string | undefined) =>
+  status !== undefined && TERMINAL_STATUSES.has(status)
+
+/**
+ * The card's status from its two sources: the live proposal row and the
+ * envelope stored in the conversation. A decision only moves forward
+ * (pending → executing → a terminal state), so the more advanced one wins.
+ * Preferring the live row unconditionally let a cached `pending` (fetched
+ * when the card first mounted, persisted for a day) repaint Approve over a
+ * card whose stored envelope already said `approved` — the first click looked
+ * like it did nothing and every reload offered Approve again (DITTO-2161).
+ * When both are terminal the live row decides.
+ */
+export function resolveComposioProposalStatus(
+  server: string | undefined,
+  envelope: string | undefined
+): string {
+  if (isTerminalStatus(server)) return server as string
+  if (isTerminalStatus(envelope)) return envelope as string
+  if (server === "executing" || envelope === "executing") return "executing"
+  return server ?? envelope ?? "pending"
+}
+
+export const composioActionProposalQueryKey = (
+  userId: string | undefined,
+  proposalId: string
+) => ["composio-action-proposal", userId, proposalId] as const
+
 export const ComposioActionApprovalCard: Component<{
   proposal: ComposioActionProposal
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
+  const queryClient = useQueryClient()
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMessage, setErrorMessage] = createSignal("")
   const spec = () => props.proposal.spec
 
   const serverQuery = useQuery(() => ({
-    queryKey: ["composio-action-proposal", auth.user()?.uid, spec().proposalId],
+    queryKey: composioActionProposalQueryKey(
+      auth.user()?.uid,
+      spec().proposalId
+    ),
     enabled: !!auth.user()?.uid,
+    // A decision card must never paint from a stale answer: the app default
+    // (five minutes, persisted to IndexedDB) kept `pending` alive across
+    // reloads after the action had already run.
+    staleTime: 0,
+    // An approval whose request was lost (remount, closed tab) settles here
+    // instead of spinning until the next reload.
+    refetchInterval: (query) =>
+      query.state.data?.status === "executing" ? 2_000 : false,
     queryFn: async () => {
       const userId = auth.user()?.uid
       if (!userId) throw new Error("Sign in to review this action")
@@ -94,7 +142,12 @@ export const ComposioActionApprovalCard: Component<{
   const state = createMemo<CardState>(() => {
     const local = override()
     if (local) return local
-    switch (serverState()?.status ?? props.proposal.status) {
+    switch (
+      resolveComposioProposalStatus(
+        serverState()?.status,
+        props.proposal.status
+      )
+    ) {
       case "executing":
         return "approving"
       case "approved":
@@ -117,6 +170,7 @@ export const ComposioActionApprovalCard: Component<{
       setErrorMessage(t(msg("Sign in again to review this action.")))
       return
     }
+    const key = composioActionProposalQueryKey(userId, spec().proposalId)
     setOverride(decision === "approve" ? "approving" : "denying")
     const response = await (decision === "approve"
       ? approveComposioActionProposal(userId, spec().proposalId)
@@ -130,7 +184,15 @@ export const ComposioActionApprovalCard: Component<{
       }
       return
     }
-    setOverride(response.ok.status as CardState)
+    // The decision lives in the shared (and persisted) query cache, not only
+    // in this instance: the card remounts when its message re-renders with
+    // the rewritten envelope, and a copy of the same proposal can render
+    // elsewhere in the turn. Both must read the outcome, not the old pending.
+    // A read started before the decision (the card's first load, say) would
+    // otherwise land after this write and put `pending` back.
+    await queryClient.cancelQueries({ queryKey: key })
+    queryClient.setQueryData<ComposioActionProposalResponse>(key, response.ok)
+    setOverride(null)
     if (response.ok.status === "failed") {
       setErrorMessage(
         response.ok.error ||
@@ -138,6 +200,16 @@ export const ComposioActionApprovalCard: Component<{
       )
     }
   }
+
+  const resultJSON = createMemo(() => {
+    const result = serverState()?.result
+    if (result === undefined || result === null) return ""
+    try {
+      return JSON.stringify(result, null, 2) ?? ""
+    } catch {
+      return ""
+    }
+  })
 
   const argumentsJSON = createMemo(() =>
     JSON.stringify(spec().arguments, null, 2)
@@ -271,6 +343,17 @@ export const ComposioActionApprovalCard: Component<{
               </Button>
             </Show>
           </div>
+
+          <Show when={state() === "approved" && resultJSON()}>
+            <details class="mt-3 rounded-md border border-border px-3 py-2">
+              <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+                <T>Result</T>
+              </summary>
+              <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+                {resultJSON()}
+              </pre>
+            </details>
+          </Show>
         </div>
       </div>
     </div>
