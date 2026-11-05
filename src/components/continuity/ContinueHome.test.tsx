@@ -1,0 +1,168 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AgentJobSchema } from "@/api/agentJobs"
+import { RecentArtifactSchema } from "@/api/agentArtifacts"
+import { ContinueHomeContent } from "./ContinueHome"
+const mocks = vi.hoisted(() => ({
+  openThread: vi.fn(),
+  openNewChat: vi.fn(),
+  openMemories: vi.fn(),
+  openAgentTasks: vi.fn(),
+  openFiles: vi.fn(),
+  viewArtifact: vi.fn(),
+  requestSubjectView: vi.fn(),
+  requestAgentTask: vi.fn(),
+  refresh: vi.fn(async () => {}),
+  empty: false,
+  error: false,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u" }) }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => mocks,
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({ useArtifactViewer: () => mocks }))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSubjectView: (...args: unknown[]) => mocks.requestSubjectView(...args),
+}))
+vi.mock("@/hooks/useAgentTaskNavigation", () => ({
+  requestAgentTask: (...args: unknown[]) => mocks.requestAgentTask(...args),
+}))
+vi.mock("@/hooks/useContinueHome", () => ({
+  useContinueHome: () => ({
+    graph: () => ({ label: "Personal Space", kgID: "" }),
+    name: () => "Sam",
+    threads: () =>
+      mocks.empty
+        ? []
+        : [{ id: "thread-a", title: "Plan a garden", updatedAt: "2026-11-04" }],
+    worlds: () =>
+      mocks.empty
+        ? []
+        : [
+            {
+              id: "world-a",
+              subjectText: "The garden",
+              description: "Seasonal planting and notes",
+              pairCount: 3,
+            },
+          ],
+    images: () =>
+      mocks.empty
+        ? []
+        : [
+            RecentArtifactSchema.parse({
+              id: "photo-a",
+              agentId: "main",
+              path: "garden.png",
+              title: "Garden sketch",
+              previewURL: "https://storage.example/garden.png",
+            }),
+          ],
+    documents: () => [],
+    jobs: () =>
+      mocks.empty
+        ? []
+        : ["completed", "awaiting_approval"].map((status) =>
+            AgentJobSchema.parse({
+              id: status,
+              userId: "u",
+              kgId: "",
+              workspaceId: "w",
+              status,
+              prompt:
+                status === "completed" ? "Planting calendar" : "Order seeds",
+              output:
+                status === "completed" ? "Created a planting calendar." : null,
+              model: "model",
+              billingMode: "credits",
+              timeoutSeconds: 600,
+              tools: [],
+              modelCalls: 0,
+              inputTokens: 0,
+              outputTokens: 0,
+              totalTokens: 0,
+              estimatedCostMillicents: 0,
+              runtimeSeconds: 0,
+              createdAt: "2026-11-04",
+              updatedAt: "2026-11-04",
+            })
+          ),
+    threadsPending: () => false,
+    worldsPending: () => false,
+    imagesPending: () => false,
+    documentsPending: () => false,
+    jobsPending: () => false,
+    errors: () => (mocks.error ? ["photos"] : []),
+    refresh: mocks.refresh,
+  }),
+}))
+afterEach(cleanup)
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.empty = false
+  mocks.error = false
+})
+describe("personal home", () => {
+  it("opens source chats, memory themes and images without sending or approving", async () => {
+    render(() => <ContinueHomeContent />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Continue conversation" })
+    )
+    expect(mocks.openThread).toHaveBeenCalledWith("thread-a")
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Memory theme The garden/i })
+    )
+    expect(mocks.requestSubjectView).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "world-a" })
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Garden sketch" })
+    )
+    expect(mocks.viewArtifact).toHaveBeenCalledWith("photo-a", "main")
+  })
+  it("separates a pending approval from a recorded completion", async () => {
+    render(() => <ContinueHomeContent />)
+    expect(screen.getByText("Order seeds")).toBeInTheDocument()
+    expect(screen.queryByText("Planting calendar")).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Finished" }))
+    expect(
+      await screen.findByText("Created a planting calendar.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Order seeds")).not.toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Planting calendar/ })
+    )
+    expect(mocks.requestAgentTask).toHaveBeenCalledWith({
+      jobId: "completed",
+      userId: "u",
+      kgID: "",
+    })
+  })
+  it("has honest empty states without invented personal content", () => {
+    mocks.empty = true
+    render(() => <ContinueHomeContent />)
+    expect(screen.getByText("Room for your next idea.")).toBeInTheDocument()
+    expect(
+      screen.getByText("Your next finish will land here")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("The garden")).not.toBeInTheDocument()
+  })
+  it("retains content with a retryable source error", async () => {
+    mocks.error = true
+    render(() => <ContinueHomeContent />)
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Couldn’t refresh photos"
+    )
+    expect(screen.getByText("Plan a garden")).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce())
+  })
+})

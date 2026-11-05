@@ -57,10 +57,15 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
           // A lapsed MCP sign-in's notice (DITTO-1639).
           (/^\/connections\/mcp\/?$/.test(pathname) &&
             new URLSearchParams(search).has("reconnect"))
+        // The opt-in home preview must survive personal-account sign-in.
+        const homePreviewDestination =
+          pathname === "/" &&
+          new URLSearchParams(search).get("continueHome") === "1"
         if (
           preserveRedirect === false &&
           !invitationDestination &&
-          !connectorDestination
+          !connectorDestination &&
+          !homePreviewDestination
         ) {
           navigate(`${target}?authReason=${reason}`)
           return

@@ -58,6 +58,20 @@ describe("AuthenticatedRoute", () => {
     )
   })
 
+  it("preserves the live home preview through personal sign-in", async () => {
+    mocks.location = { pathname: "/", search: "?continueHome=1" }
+    render(() => (
+      <AuthenticatedRoute preserveRedirect={false}>
+        <div>Home</div>
+      </AuthenticatedRoute>
+    ))
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/login?authReason=signed-out&redirect=%2F%3FcontinueHome%3D1"
+      )
+    )
+  })
+
   it("can skip stale app-surface redirects after logout", async () => {
     render(() => (
       <AuthenticatedRoute preserveRedirect={false}>
