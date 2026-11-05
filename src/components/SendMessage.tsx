@@ -6605,14 +6605,19 @@ export default function SendMessage(props: SendMessageProps) {
         !pinnedTargetThreadID && targetThreadId !== activeThreadId()
       const commandDrivenSubmit = usesBackendQueueScheduler()
 
-      // The draft is personal Main now, whose feed is on screen. Show Main
-      // before this turn's stream starts: ChatFeed leaves the draft surface
-      // the moment a stream begins on the displayed feed, and a surface change
-      // the draft did not carry reads as the chat having changed under it.
+      // The turn lands in the feed on screen. Show that chat before the turn
+      // is drawn: ChatFeed leaves Home the moment a `sending-*` row or a local
+      // stream appears on the displayed feed, and a surface change the draft
+      // did not carry reads as the chat having changed under it. That covers
+      // a Main draft and also Home with no draft at all (desktop Home reached
+      // through history or the chats directory, DITTO-2159), whose send went
+      // to Main and then aborted as "Workspace changed" once ChatFeed moved.
+      // A send that opens another chat leaves Home with that activation below.
       if (
-        (draftWritesMain || continuesMain || homePlacement === "main") &&
-        !targetThreadId &&
-        mainSurface() !== "chat"
+        ((draftWritesMain || continuesMain || homePlacement === "main") &&
+          !targetThreadId &&
+          mainSurface() !== "chat") ||
+        (mainSurface() === "new-chat" && !shouldActivateTargetThread)
       ) {
         const mayTransferDraft = composerRevisions.owns(
           submissionRevision,
@@ -6891,6 +6896,10 @@ export default function SendMessage(props: SendMessageProps) {
             beforeActivation
           )
           setActiveThreadId(targetThreadId, { invalidateConversations: false })
+          // Opened from Home (a placed message, a new agent thread): leave Home
+          // in the same step, or ChatFeed does it on the next flush when it
+          // sees this turn's row, after the lease was taken (DITTO-2159).
+          if (mainSurface() === "new-chat") requestMainAgent()
           flush()
           if (mayTransferDraft) {
             submissionRevision = observeComposerRevision()
