@@ -1,3 +1,4 @@
+import type { MessageContext } from "@/types/messageContext"
 import { mcpHarnessIdentity } from "@/lib/mcpHarness"
 import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
@@ -67,6 +68,7 @@ interface ChatMessageProps {
   timestamp: number | Date
   isUser: boolean
   /** Server-owned delivery origin, separate from caller metadata/source. */
+  messageContext?: MessageContext
   messageOrigin?: string
   isOptimistic?: boolean
   /** Whether the reply is still arriving. Defaults to `isOptimistic`; a
@@ -623,7 +625,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               props.isUser && props.messageOrigin === "mcp" && isArtifactEdit()
             }
           >
-            <AgentMessageLabel />
+            <AgentMessageLabel messageContext={props.messageContext} />
           </Show>
           <Show
             when={isRealtimeSummary()}
@@ -649,7 +651,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     )}
                   >
                     <Show when={props.isUser && props.messageOrigin === "mcp"}>
-                      <AgentMessageLabel />
+                      <AgentMessageLabel
+                        messageContext={props.messageContext}
+                      />
                     </Show>
                     <Show when={isAgentMemory()}>
                       <div

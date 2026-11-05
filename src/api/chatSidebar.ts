@@ -99,6 +99,7 @@ const ChatSidebarAgentRawSchema = z.object({
   connections: z.array(AgentConnectionSchema).default([]),
   unreadChats: z.number().int().optional(),
   unreadMessages: z.number().int().optional(),
+  pendingApprovals: z.number().int().optional(),
   lastMessage: ChatAgentLastMessageSchema.optional(),
 })
 
@@ -126,6 +127,7 @@ export const ChatSidebarAgentSchema = ChatSidebarAgentRawSchema.transform(
     connections: agent.connections,
     unreadChats: agent.unreadChats,
     unreadMessages: agent.unreadMessages,
+    pendingApprovals: agent.pendingApprovals,
     lastMessage: agent.lastMessage,
   })
 )

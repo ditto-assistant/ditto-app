@@ -470,6 +470,51 @@ describe("describing a workflow", () => {
       current: { steps: [{ goal: "Original goal", key: "step1" }] },
     })
   })
+
+  it("preserves a kept step's execution limits after a described change", async () => {
+    const limits = {
+      timeoutSeconds: 600,
+      maxToolCalls: 12,
+      maxTurns: 9,
+      budgetMillicents: 5000,
+    }
+    state.synthesize.mockResolvedValueOnce(
+      draftReply({
+        steps: [{ key: "step1", kind: "agentic", goal: "A shorter recap" }],
+      })
+    )
+    const closed = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        existing={{ recipeId: "r-1" }}
+        seedName="Research"
+        seedSteps={[
+          {
+            type: "agentic",
+            goal: "Original goal",
+            backendId: "step-1",
+            outputKey: "step1",
+            limits,
+          },
+        ]}
+        onDone={closed}
+      />
+    ))
+    describeIt(
+      "Describe a change, and Ditto makes it",
+      "Change it",
+      "Make the recap shorter"
+    )
+    expect(await screen.findByDisplayValue("A shorter recap")).toBeVisible()
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Save workflow" }).closest("form")!
+    )
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.promote.mock.calls[0][0].spec.steps[0]).toMatchObject({
+      id: "step-1",
+      ...limits,
+    })
+  })
 })
 
 const planReply = (over: Record<string, unknown>) => ({
@@ -1836,8 +1881,8 @@ describe("a workflow the backend won't save as written", () => {
     const closed = renderEditor()
     // No success toast either: Create opens the new workflow's page.
     expect(state.saveHookOptions).toEqual([
-      { invalidInline: true, quietSuccess: true },
-      { invalidInline: true, quietSuccess: true },
+      { invalidInline: true, quietSuccess: true, quietError: true },
+      { invalidInline: true, quietSuccess: true, quietError: true },
     ])
     submit()
     const alert = await screen.findByRole("alert")
@@ -1939,9 +1984,11 @@ describe("a workflow the backend won't save as written", () => {
     const closed = renderEditor()
     submit()
     await waitFor(() => expect(state.promote).toHaveBeenCalledTimes(1))
-    await Promise.resolve()
+    // Said next to Create in the person's words (FB-77), never the raw text.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't create the workflow"
+    )
     expect(screen.queryByText(/pq:/)).toBeNull()
-    expect(screen.queryByRole("alert")).toBeNull()
     expect(closed).not.toHaveBeenCalled()
   })
 })
@@ -2459,6 +2506,116 @@ describe("creating a workflow once", () => {
     expect(onSaved).toHaveBeenCalledWith({ recipeId: "recipe-1" })
     expect(onDone).toHaveBeenCalledOnce()
     expect(state.promote).toHaveBeenCalledOnce()
+  })
+
+  // FB-77: Create gave no sign of what it was doing, so a slow save looked
+  // stuck. Each write it makes is shown as it runs, a slow one says so, and a
+  // failure says why with its reference and a way to try again.
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    flush()
+  }
+  const savePhase = (phase: string) =>
+    document.querySelector(
+      `[data-testid="workflow-save-progress"] [data-phase="${phase}"]`
+    )
+
+  it("shows each write while Create runs, and says when it is slow", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const recipe = deferred<{ id: string }>()
+      const schedule = deferred<{ id: string }>()
+      state.promote.mockReset().mockReturnValueOnce(recipe.promise)
+      state.createSchedule.mockReset().mockReturnValueOnce(schedule.promise)
+      const { onSaved } = renderReview()
+      press("Create workflow")
+      flush()
+      await settle()
+      const status = screen.getByRole("status", {
+        name: "Creating your workflow",
+      })
+      expect(status).toHaveTextContent("Creating the workflow")
+      expect(status).toHaveTextContent("Saving its schedule")
+      expect(savePhase("workflow")).toHaveAttribute("data-state", "active")
+      expect(savePhase("workflow")).toHaveAttribute("aria-current", "step")
+      expect(savePhase("schedule")).toHaveAttribute("data-state", "pending")
+      expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled()
+      expect(screen.queryByTestId("workflow-save-slow")).toBeNull()
+
+      recipe.resolve({ id: "recipe-1" })
+      await settle()
+      expect(savePhase("workflow")).toHaveAttribute("data-state", "done")
+      expect(savePhase("schedule")).toHaveAttribute("data-state", "active")
+
+      vi.advanceTimersByTime(8_000)
+      flush()
+      expect(screen.getByTestId("workflow-save-slow")).toHaveTextContent(
+        "This is taking longer than usual."
+      )
+
+      schedule.resolve({ id: "schedule-1" })
+      await settle()
+      expect(onSaved).toHaveBeenCalledOnce()
+      expect(screen.queryByTestId("workflow-save-progress")).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("says why Create failed, with its reference, and Try again creates it once", async () => {
+    state.promote
+      .mockReset()
+      .mockRejectedValueOnce(
+        new DittoHTTPError(500, "HTTP 500: upstream exploded", {
+          payload: { code: "internal", status: 500 },
+          referenceId: "ref-500",
+        })
+      )
+      .mockResolvedValue({ id: "recipe-1" })
+    const { onSaved, onCreated } = renderReview({ schedule: false })
+    press("Create workflow")
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Couldn't create the workflow")
+    expect(alert).toHaveTextContent("Reference: ref-500")
+    expect(screen.queryByText(/upstream exploded/)).toBeNull()
+    expect(screen.queryByTestId("workflow-save-progress")).toBeNull()
+    expect(onSaved).not.toHaveBeenCalled()
+    // Said here, so the mutation raises no toast as well.
+    expect(state.saveHookOptions[0]).toMatchObject({ quietError: true })
+    const retry = screen.getByRole("button", { name: "Try again" })
+    expect(retry.getAttribute("aria-describedby")).toContain("wf-save-failure")
+
+    fireEvent.click(within(alert).getByRole("button", { name: "Copy details" }))
+    flush()
+    await waitFor(() => expect(state.copied).toHaveLength(1))
+    expect(state.copied[0]).toContain("Reference: ref-500")
+
+    press("Try again")
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+    expect(screen.queryByRole("alert")).toBeNull()
+    // The same key both times: the retry cannot make a second workflow.
+    expect(state.promote).toHaveBeenCalledTimes(2)
+    expect(state.promote.mock.calls[1][0].idempotencyKey).toBe(
+      state.promote.mock.calls[0][0].idempotencyKey
+    )
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith("recipe-1")
+  })
+
+  it("gives the reference when only the schedule failed", async () => {
+    state.createSchedule.mockReset().mockRejectedValueOnce(
+      new DittoHTTPError(503, "HTTP 503: scheduler", {
+        payload: { code: "unavailable", status: 503 },
+        referenceId: "ref-sched",
+      })
+    )
+    renderReview()
+    press("Create workflow")
+    await screen.findByText(/its schedule wasn't saved/)
+    expect(screen.getByTestId("workflow-save-ref")).toHaveTextContent(
+      "Reference: ref-sched"
+    )
+    // One alert: the sentence about the schedule.
+    expect(screen.getAllByRole("alert")).toHaveLength(1)
   })
 
   it("continues a draft that was kept while the person was elsewhere", async () => {

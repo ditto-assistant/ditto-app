@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connections",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect Netlify and Wispr Flow",
+          "description": "Find Netlify and Wispr Flow in the apps catalog and connect them to Ditto with OAuth sign-in. Once connected, Ditto can use their MCP tools in your conversations."
+        }
+      ]
+    }
+  ]
+}

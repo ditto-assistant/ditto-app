@@ -1,3 +1,4 @@
+import { peerMessageFixture } from "./peerMessageFixture"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
@@ -168,6 +169,65 @@ const automationProposalParts: ContentV2[] = [
   },
 ]
 
+// FB-82: a follow-up drafted by send_feedback_followup on a submitted report,
+// waiting for the user's Send.
+export const SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID = "sim-feedback-followup-call"
+const feedbackFollowUpParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID,
+      name: "send_feedback_followup",
+      args: "{}",
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID,
+      output: JSON.stringify({
+        kind: "feedback_followup_proposal",
+        status: "pending_approval",
+        message:
+          "Follow-up drafted but NOT sent. The user sees a card with a Send button.",
+        reportId: "sim-feedback-1",
+        ticketLabel: "FB-12",
+        title: "Voice input stops after a few seconds",
+        body: "It still stops after about three seconds on iOS 26.1, even with the screen awake.",
+      }),
+    },
+  },
+]
+
+/**
+ * Write a decision into a stored card, as the backend does (chat_card_status
+ * / the follow-up send): every surface that reads the history afterwards sees
+ * it. Applied is terminal.
+ */
+export const setSimulatorCardFields = (
+  toolCallId: string,
+  fields: Record<string, string>,
+  kind = "feedback_followup_proposal"
+) => {
+  for (const memories of simulatorConversationsBySession.values()) {
+    for (const memory of memories) {
+      for (const part of memory.output ?? []) {
+        const tcr = part.toolCallResponse
+        if (!tcr || tcr.id !== toolCallId || !tcr.output) continue
+        try {
+          const env = JSON.parse(tcr.output) as Record<string, unknown>
+          if (env.kind !== kind || env.status === "applied") continue
+          tcr.output = JSON.stringify({ ...env, ...fields })
+        } catch {
+          // not a JSON card
+        }
+      }
+    }
+  }
+}
+
 const workflowProposal = {
   kind: "recipe_proposal",
   status: "awaiting_confirmation",
@@ -326,6 +386,37 @@ const viewTurnParts = (raw: unknown, i: number): ContentV2[] => {
     },
   ]
 }
+
+/**
+ * DITTO-1229: a reply that ends on a show_* call the backend refused, with no
+ * repaired card and no prose after it. The result is the backend's refusal
+ * (pkg/api/v2/chatv2-views.go refusedViewResult): the model-facing repair
+ * error and the turn's error reference.
+ */
+export const SIM_REFUSED_VIEW_REF = "sim1229refusedviewref"
+const refusedViewParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-view-refused-call",
+      name: "show_table",
+      args: JSON.stringify({ columns: [], rows: [] }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-view-refused-call",
+      output: JSON.stringify({
+        error:
+          "show_table was not shown: columns is empty; give at least one. Fix it and call show_table again, or answer in prose.",
+        ref: SIM_REFUSED_VIEW_REF,
+      }),
+    },
+  },
+]
 
 /** The workflow proposal card's tool call and result, under a call id. */
 export const workflowProposalPartsFor = (callId: string): ContentV2[] => [
@@ -538,6 +629,16 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:20:00.000Z",
   },
   {
+    id: "sim-feedback-followup",
+    type: "chat",
+    title: "Feedback Follow-up QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:24:00.000Z",
+    updatedAt: "2026-04-30T01:24:00.000Z",
+  },
+  {
     id: "sim-workflow-proposal",
     type: "chat",
     title: "Workflow Proposal QA",
@@ -556,6 +657,16 @@ export const simulatorSessions: Session[] = [
     metadata: null,
     createdAt: "2026-04-30T01:27:00.000Z",
     updatedAt: "2026-04-30T01:27:00.000Z",
+  },
+  {
+    id: "sim-view-refused",
+    type: "chat",
+    title: "Refused View QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:28:00.000Z",
+    updatedAt: "2026-04-30T01:28:00.000Z",
   },
   {
     id: "sim-workflow-edit",
@@ -858,6 +969,13 @@ export const simulatorSessions: Session[] = [
         "09:45",
       ],
       ["placeholder", "codex 5282a1f0", "5282a1f0", "codex", "09:20"],
+      [
+        "offline",
+        "Reconnect the checkout session",
+        "deadbeef",
+        "claude-code",
+        "09:10",
+      ],
       [
         "legacy",
         "endpoint-2 · claude-code 0badf00d",
@@ -1314,6 +1432,17 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   [
+    "sim-feedback-followup",
+    [
+      makeSimulatorPartsMemory(
+        "sim-feedback-followup-memory",
+        [makeText("Tell the team the voice bug is still happening.")],
+        feedbackFollowUpParts,
+        "2026-04-30T01:24:00.000Z"
+      ),
+    ],
+  ],
+  [
     "sim-workflow-proposal",
     [
       makeSimulatorPartsMemory(
@@ -1342,6 +1471,17 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         )
       )
       .reverse(),
+  ],
+  [
+    "sim-view-refused",
+    [
+      makeSimulatorPartsMemory(
+        "sim-view-refused-memory",
+        [makeText("Put my flight options in a table.")],
+        refusedViewParts,
+        "2026-04-30T01:28:10.000Z"
+      ),
+    ],
   ],
   [
     "sim-workflow-edit",
@@ -1395,6 +1535,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           "2026-04-30T01:17:00Z"
         ),
         messageOrigin: "mcp",
+        messageContext: peerMessageFixture,
       },
       {
         ...makeSimulatorMemory(

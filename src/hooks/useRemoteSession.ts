@@ -51,6 +51,15 @@ type OwnerAction =
   | { kind: "answer"; promptId: string; value: string }
   | { kind: "grant" | "revoke"; granteeUid: string }
 
+/**
+ * The backend's definitive "this session ended, or is not yours to reach"
+ * answer (404 `session_not_found`). Polling it again cannot change it, so the
+ * hook stops; "Check access" can still ask once by hand (DITTO-1222).
+ */
+export function isRemoteSessionGone(error: unknown): boolean {
+  return getErrorCode(error) === "session_not_found"
+}
+
 // Persisted capability snapshots must never authorize a newly opened app.
 const remoteScopeRuntime = crypto.randomUUID()
 let remoteScopeGeneration = 0
@@ -106,19 +115,32 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
       queryFn: async ({ signal }) => {
         if (!captured) throw new Error("Remote session is unavailable")
         const observedDenial = denialRevision
-        const control = await getRemoteSessionControl(
-          captured,
-          captured.user,
-          signal
-        )
+        let control: RemoteSessionControl
+        try {
+          control = await getRemoteSessionControl(
+            captured,
+            captured.user,
+            signal
+          )
+        } catch (error) {
+          // A gone session is a stale row in the session directory: refresh
+          // the list so it can drop out instead of offering a dead target.
+          if (isRemoteSessionGone(error) && isCurrent(captured))
+            void queryClient.invalidateQueries({
+              queryKey: ["remoteSessionDirectory"],
+            })
+          throw error
+        }
         // A GET begun before a rejected send cannot restore its old permission.
         if (isCurrent(captured) && observedDenial === denialRevision)
           setDeniedScope(null)
         return { generation: captured.generation, control }
       },
-      refetchInterval: 15_000,
+      refetchInterval: (q: { state: { error: unknown } }) =>
+        isRemoteSessionGone(q.state.error) ? false : 15_000,
       staleTime: 5_000,
-      retry: 1,
+      retry: (failureCount: number, error: unknown) =>
+        !isRemoteSessionGone(error) && failureCount < 1,
     }
   })
   const control = createMemo<RemoteSessionControl | undefined>(() => {
@@ -339,11 +361,81 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
         throw new Error("You do not have permission for this session action")
       return interruptRemoteSessionTurn(captured, captured.user)
     })
+  const checkConnection = async () => {
+    const captured = requireScope()
+    const key = [
+      ...remoteSessionScopeKey("sessionControl", captured),
+      captured.generation,
+    ]
+    // If the cache disappears after a newer poll, the older GET cannot safely
+    // establish connectivity. Retry once instead of returning stale state.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await queryClient.cancelQueries({ queryKey: key, exact: true })
+      if (!isCurrent(captured)) return undefined
+      const observedDenial = denialRevision
+      const observedQuery = queryClient
+        .getQueryCache()
+        .find({ queryKey: key, exact: true })
+      const observedUpdates =
+        queryClient.getQueryState(key)?.dataUpdateCount ?? 0
+      let cacheRemoved = false
+      const stopWatchingCache = queryClient
+        .getQueryCache()
+        .subscribe((event) => {
+          if (
+            event.type === "removed" &&
+            event.query.queryKey.length === key.length &&
+            event.query.queryKey.every((part: unknown, index: number) =>
+              Object.is(part, key[index])
+            )
+          )
+            cacheRemoved = true
+        })
+      let fresh: RemoteSessionControl
+      try {
+        fresh = await getRemoteSessionControl(captured, captured.user)
+        await queryClient.cancelQueries({ queryKey: key, exact: true })
+      } catch (error) {
+        if (isRemoteSessionGone(error) && isCurrent(captured))
+          void queryClient.invalidateQueries({
+            queryKey: ["remoteSessionDirectory"],
+          })
+        throw error
+      } finally {
+        stopWatchingCache()
+      }
+      if (!isCurrent(captured)) return undefined
+      if (
+        cacheRemoved ||
+        queryClient.getQueryCache().find({ queryKey: key, exact: true }) !==
+          observedQuery ||
+        (queryClient.getQueryState(key)?.dataUpdateCount ?? 0) !==
+          observedUpdates
+      ) {
+        // A later-started poll already settled. Prefer it to the older GET.
+        const cached = queryClient.getQueryData<{
+          generation: number
+          control: RemoteSessionControl
+        }>(key)?.control
+        if (cached) return cached
+        continue
+      }
+      if (observedDenial === denialRevision) setDeniedScope(null)
+      queryClient.setQueryData(key, {
+        generation: captured.generation,
+        control: fresh,
+      })
+      return fresh
+    }
+    return undefined
+  }
   return {
     scope,
     isCurrent,
     query,
     control,
+    /** The current session ended or is no longer reachable; polling stopped. */
+    gone: () => !!scope() && query.isError && isRemoteSessionGone(query.error),
     catalog,
     grantsQuery,
     grants,
@@ -365,6 +457,7 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
     revoke: (granteeUid: string) =>
       ownerAction(requireScope(), { kind: "revoke", granteeUid }),
     refetch: () => query.refetch(),
+    checkConnection,
   }
 }
 

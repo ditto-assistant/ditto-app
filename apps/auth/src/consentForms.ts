@@ -1,0 +1,252 @@
+import type { OAuthAuthorizeRequest } from "@/api/oauth"
+import {
+  defaultAgentConnectionValue,
+  isAttachableAgent,
+  MAIN_AGENT_ID,
+  NEW_AGENT_ID,
+} from "@/lib/agentConnectionValue"
+import {
+  type ConnectionDuration,
+  SESSION_COOLDOWNS,
+  type SessionCooldown,
+} from "@/lib/connectionDuration"
+import {
+  buildConsentRequest,
+  CONSENT_DURATIONS,
+  consentCanLinkAccounts,
+  hasMemoryReadWriteScopes,
+  MAX_LINKED_ACCOUNTS,
+  usesAgentConnection,
+} from "@/lib/oauthConsent"
+import { offeredOptInScopes } from "@/lib/oauthOptInScopes"
+import {
+  DEFAULT_DAILY_SPEND_TOKENS,
+  MAX_DAILY_SPEND_TOKENS,
+  requestsSpending,
+  TOKENS_PER_USD,
+} from "@/lib/oauthSpendingConsent"
+import { isPartnerGuideScope } from "@/lib/partnerOAuth"
+import type { AuthPageData } from "./contracts"
+
+/** These decisions depend on server-loaded data, never hidden form fields. */
+export function oauthFormCapabilities(page: AuthPageData) {
+  const oauth = page.oauth
+  const params = oauth?.params ?? {}
+  const scope = params.scope ?? ""
+  const urlClient = /^https?:\/\//i.test(params.client_id ?? "")
+  const bareClient = urlClient || oauth?.context?.isApp === false
+  const contextReady =
+    !!oauth && !oauth.contextFailed && (urlClient || oauth.context !== null)
+  const automaticRouting =
+    contextReady &&
+    bareClient &&
+    hasMemoryReadWriteScopes(scope) &&
+    usesAgentConnection(scope)
+  const partnerConsent = isPartnerGuideScope(scope)
+  return {
+    scope,
+    bareClient,
+    contextReady,
+    automaticRouting,
+    partnerConsent,
+    usesAgents: usesAgentConnection(scope),
+    accessDenied:
+      oauth?.context?.isApp === true && oauth.context.allowed === false,
+    offeredOptIns: partnerConsent
+      ? []
+      : offeredOptInScopes(
+          scope,
+          oauth?.features?.features?.partner_program === true
+        ),
+  }
+}
+
+function scalar(form: FormData, name: string, fallback = ""): string | null {
+  const values = form.getAll(name)
+  if (values.length === 0) return fallback
+  return values.length === 1 && typeof values[0] === "string" ? values[0] : null
+}
+
+function strings(form: FormData, name: string): string[] | null {
+  const values = form.getAll(name)
+  if (values.some((value) => typeof value !== "string")) return null
+  return values as string[]
+}
+
+/** Parse decimal USD into integer tokens without floating-point rounding. */
+export function consentSpendTokens(value: string): number | null {
+  const match = /^(0|[1-9]\d{0,3})(?:\.(\d{1,9}))?$/.exec(value.trim())
+  if (!match) return null
+  const tokens =
+    Number(match[1]) * TOKENS_PER_USD + Number((match[2] ?? "").padEnd(9, "0"))
+  return Number.isSafeInteger(tokens) &&
+    tokens > 0 &&
+    tokens <= MAX_DAILY_SPEND_TOKENS
+    ? tokens
+    : null
+}
+
+export function validOAuthFormParams(page: AuthPageData): boolean {
+  const params = page.oauth?.params
+  return (
+    !!params?.client_id &&
+    !!params.redirect_uri &&
+    !!params.state &&
+    !!params.code_challenge &&
+    params.code_challenge_method === "S256" &&
+    params.response_type === "code"
+  )
+}
+
+/** Accounts remain independently authorized by the server before linking. */
+export function selectedLinkAccountIDs(
+  form: FormData,
+  page: AuthPageData,
+  approvedScope: string
+): string[] | null {
+  const selected = strings(form, "link_account")
+  if (
+    !selected ||
+    new Set(selected).size !== selected.length ||
+    selected.length > MAX_LINKED_ACCOUNTS
+  )
+    return null
+  if (selected.length === 0) return []
+  const capability = oauthFormCapabilities(page)
+  if (
+    !consentCanLinkAccounts(
+      approvedScope,
+      capability.bareClient && page.oauth?.context?.canLinkAccounts !== false
+    )
+  )
+    return null
+  const accounts = page.session?.accounts ?? []
+  return selected.every(
+    (id) =>
+      id !== page.session?.userID &&
+      accounts.some((account) => account.userID === id)
+  )
+    ? selected
+    : null
+}
+
+/**
+ * Form choices only narrow the server-loaded request. The Go endpoint still
+ * checks the client, scope, audience, account, redirect and PKCE binding.
+ */
+export function parseOAuthConsentForm(
+  form: FormData,
+  page: AuthPageData
+): OAuthAuthorizeRequest | null {
+  if (!page.session?.canAccess || !validOAuthFormParams(page) || !page.oauth)
+    return null
+  const capability = oauthFormCapabilities(page)
+  if (!capability.contextReady || capability.accessDenied) return null
+  const params = page.oauth.params
+  const name = scalar(form, "connection_name")
+  const duration = scalar(form, "connection_duration", "1w")
+  const cooldown = scalar(form, "session_cooldown_seconds", "600")
+  const mode = scalar(form, "agent_mode", "existing")
+  const newName = scalar(form, "new_agent_name")
+  const selected = strings(form, "agent_ids")
+  const writer = scalar(form, "agent_id", MAIN_AGENT_ID)
+  const optIns = strings(form, "confirmed_scope")
+  const spending = scalar(form, "spending_enabled")
+  if (
+    name === null ||
+    name.length > 200 ||
+    newName === null ||
+    newName.length > 120 ||
+    !duration ||
+    !(CONSENT_DURATIONS as readonly string[]).includes(duration) ||
+    !cooldown ||
+    !(SESSION_COOLDOWNS as readonly number[]).includes(Number(cooldown)) ||
+    !mode ||
+    !["existing", "new"].includes(mode) ||
+    !selected ||
+    !writer ||
+    !optIns ||
+    new Set(optIns).size !== optIns.length ||
+    optIns.some((scope) => !capability.offeredOptIns.includes(scope)) ||
+    (spending !== "" && spending !== "yes")
+  )
+    return null
+
+  const withAgents = capability.usesAgents && !capability.automaticRouting
+  const creating = withAgents && mode === "new"
+  if (withAgents && !creating) {
+    if (
+      page.oauth.agentsFailed ||
+      selected.length === 0 ||
+      selected.length > 200 ||
+      new Set(selected).size !== selected.length
+    )
+      return null
+    const available = new Set([
+      MAIN_AGENT_ID,
+      ...page.oauth.agents.filter(isAttachableAgent).map((agent) => agent.id),
+    ])
+    if (selected.some((id) => !available.has(id))) return null
+  }
+  let dailyTokens = DEFAULT_DAILY_SPEND_TOKENS
+  if (requestsSpending(capability.scope) && spending === "yes") {
+    const amount = scalar(form, "daily_spend_usd")
+    const parsed = amount === null ? null : consentSpendTokens(amount)
+    if (parsed === null) return null
+    dailyTokens = parsed
+  }
+  const connection = defaultAgentConnectionValue({
+    name,
+    duration:
+      !capability.usesAgents && !capability.partnerConsent
+        ? "1mo"
+        : (duration as ConnectionDuration),
+    cooldownSeconds: Number(cooldown) as SessionCooldown,
+    agentId: creating
+      ? NEW_AGENT_ID
+      : selected.length === 1
+        ? selected[0]
+        : writer,
+    newAgentName: newName,
+  })
+  const request = buildConsentRequest(
+    {
+      client_id: params.client_id,
+      redirect_uri: params.redirect_uri,
+      code_challenge: params.code_challenge,
+      code_challenge_method: params.code_challenge_method,
+      response_type: params.response_type,
+      state: params.state,
+      scope: params.scope || undefined,
+      resource: params.resource || undefined,
+      nonce: params.nonce || undefined,
+    },
+    connection,
+    spending === "yes",
+    dailyTokens,
+    creating ? undefined : selected,
+    capability.automaticRouting,
+    optIns
+  )
+  if (!request) return null
+  const links = selectedLinkAccountIDs(form, page, request.scope ?? "")
+  if (links === null) return null
+  return links.length > 0
+    ? { ...request, link_accounts: links.length }
+    : request
+}
+
+export function parseAppConsentForm(
+  form: FormData,
+  page: AuthPageData
+): string[] | null {
+  const request = page.appConsent
+  if (!page.session?.canAccess || !request || request.status !== "pending")
+    return null
+  const selected = strings(form, "approved_scope")
+  return selected &&
+    new Set(selected).size === selected.length &&
+    selected.every((scope) => request.requestedScopes.includes(scope))
+    ? selected
+    : null
+}

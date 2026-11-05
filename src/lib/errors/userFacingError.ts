@@ -156,6 +156,22 @@ type Verdict = Omit<
   "code" | "status" | "referenceId" | "technical"
 >
 
+const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
+  "connection_sync_running",
+  "connection_busy",
+  "send_in_progress",
+  "send_receipt_pending",
+])
+
+/**
+ * A connected-chat refusal the backend sends on purpose while a connection is
+ * syncing, reconnecting or still settling a send. It clears on its own, so a
+ * surface shows its own copy instead of a generic failure (DITTO-1228).
+ */
+export function isExpectedConnectorConflict(code: string | undefined): boolean {
+  return !!code && EXPECTED_CONNECTOR_CONFLICTS.has(code)
+}
+
 /**
  * Turn anything thrown into copy a person can act on. Classification reads the
  * backend's machine fields (`code`, `action`, `retryable`, status) — never its
@@ -434,6 +450,8 @@ function classify(
       reportable: false,
     }
   }
+  const vault = vaultRefusal(code, t)
+  if (vault) return vault
   const connect = connectRefusal(error, code, t)
   if (connect) return connect
   if (code === "generation_failed" || code === "response_not_saved") {
@@ -513,6 +531,65 @@ function classify(
         )
       ),
       retryable: false,
+      reportable: false,
+    }
+  }
+  // A connected chat app mid-lifecycle (DITTO-1228). These 409s protect the
+  // connection on purpose; each clears on its own, so the copy says to wait
+  // rather than "something changed" (the generic 409 below).
+  if (code === "connection_sync_running") {
+    return {
+      title: t(msg("This connection is already syncing")),
+      message: t(msg("Try again in a moment, once the sync finishes.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connection_busy") {
+    return {
+      title: t(msg("This connection is reconnecting or disconnecting")),
+      message: t(msg("Wait for it to finish, then try again in a moment.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "send_in_progress") {
+    return {
+      title: t(msg("Still sending your message")),
+      message: t(msg("Wait a moment before sending it again.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "send_receipt_pending") {
+    return {
+      title: t(msg("Your message may already be sent")),
+      message: t(
+        msg(
+          "Its confirmation hasn't arrived yet. Wait a moment before sending it again."
+        )
+      ),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connector_send_rejected") {
+    return {
+      title: t(msg("Nothing was sent")),
+      message: t(msg("The chat app didn't accept the message. Try again.")),
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connector_delete_rejected") {
+    return {
+      title: t(msg("The delete didn't go through")),
+      message: t(msg("The chat app didn't accept it. Try again.")),
+      retryable: true,
       reportable: false,
     }
   }
@@ -696,6 +773,22 @@ function classify(
       reportable: true,
     }
   }
+  // FB-75: Live setup did not fit even after the backend left out overflow
+  // connected-app tools. Retrying unchanged fails the same way, so say what
+  // to shorten; the ref finds the logged sizes.
+  if (code === "live_setup_too_large") {
+    return {
+      title: t(msg("Live Mode couldn't start")),
+      message: t(
+        msg(
+          "Your instructions are too long for a voice call. Shorten your custom instructions or turn off some connected apps, then try again."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
   if (status !== undefined && status >= 400 && status < 500) {
     return {
       title: t(msg("That request didn't go through")),
@@ -727,6 +820,122 @@ function classify(
     action: "retry",
     retryable: true,
     reportable: true,
+  }
+}
+
+/**
+ * The secrets vault and provider credentials (PUT /api/v5/secrets,
+ * DITTO-2321). Each is something the person fixes by retyping, waiting or
+ * renaming, so none of them is reportable. None echoes the token: the copy is
+ * fixed per code.
+ */
+function vaultRefusal(
+  code: string | undefined,
+  t: TranslateFn
+): Verdict | null {
+  switch (code) {
+    case "bad_passphrase":
+      return {
+        title: t(msg("Check your vault passphrase")),
+        message: t(
+          msg("That isn't your vault passphrase. Check it and try again.")
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "vault_locked":
+      return {
+        title: t(msg("Your vault is locked for now")),
+        message: t(
+          msg(
+            "Too many wrong passphrases. Wait before trying again, or reset your passphrase with your recovery kit."
+          )
+        ),
+        action: "wait",
+        retryable: true,
+        reportable: false,
+      }
+    case "discord_token_rejected":
+      return {
+        title: t(msg("Discord rejected this bot token")),
+        message: t(
+          msg("Discord rejected this bot token — check it and try again.")
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "discord_token_format":
+      return {
+        title: t(msg("Check the bot token")),
+        message: t(
+          msg(
+            "That doesn't look like a Discord bot token. Copy it from the Discord Developer Portal: your application, then Bot, then Reset Token."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "discord_token_not_bot":
+      return {
+        title: t(msg("That isn't a bot token")),
+        message: t(
+          msg(
+            "That token belongs to a Discord user account, not a bot. Use the token from your application's Bot page."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "discord_bot_mismatch":
+      return {
+        title: t(msg("That token is for a different bot")),
+        message: t(
+          msg(
+            "Rotating keeps the same bot. Add the new bot under its own name instead."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "secret_provider_conflict":
+      return {
+        title: t(msg("That name is already in use")),
+        message: t(
+          msg(
+            "A different kind of secret already uses that name. Pick another name, or delete the existing secret first."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "discord_rate_limited":
+      return {
+        title: t(msg("Discord is busy checking tokens")),
+        message: t(msg("Wait a minute, then try again. Nothing was saved.")),
+        action: "wait",
+        retryable: true,
+        reportable: false,
+      }
+    case "discord_unavailable":
+      return {
+        title: t(msg("Couldn't reach Discord")),
+        message: t(
+          msg(
+            "Nothing was saved. Try again shortly, or send feedback if it keeps happening."
+          )
+        ),
+        action: "retry",
+        retryable: true,
+        reportable: true,
+      }
+    default:
+      return null
   }
 }
 

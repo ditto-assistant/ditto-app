@@ -281,8 +281,28 @@
   text-align: center;
 }
 
+/* Waiting on your decision (pending tool approvals), from the agent
+   directory. Distinct from an unread reply: warm, worded, and pulsing on the
+   same beat as the live dot. */
+.bot-row__needs-you {
+  flex: none;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--app-warning, #f5a524);
+  color: var(--app-warning-ink, #1f1400);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  animation: bot-live 1.4s ease-in-out infinite;
+}
+
 [data-unread] .bot-row__name,
-[data-unread] .bot-primary__name {
+[data-unread] .bot-primary__name,
+[data-needs-you] .bot-row__name,
+[data-needs-you] .bot-primary__name {
   font-weight: 600;
 }
 
@@ -297,7 +317,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bot-row__live {
+  .bot-row__live,
+  .bot-row__needs-you {
     animation: none;
   }
 }
@@ -347,20 +368,21 @@
 }
 
 /* Working: mockup #3482's "Compact action" computer scene. The face rocks
-   toward a keyboard while two hands type. Paused off screen (data-motion). */
+   toward a keyboard while two hands type. Paused off screen (data-motion).
+
+   The rocking moves a group INSIDE the SVG ([data-sway]), never an HTML box.
+   An animated transform on an HTML box is composited as a bitmap and
+   resampled every frame, and a 3D one is resampled under perspective: the
+   working faces looked soft and stair-stepped on retina screens (DITTO-1901).
+   An SVG group is repainted as vectors, so edges stay crisp at any density. */
 .paper-avatar--working {
   position: relative;
   line-height: 0;
 }
 .paper-avatar__body {
+  /* left/width/height are whole pixels, set inline (centeredMarkSize). */
   position: absolute;
-  left: 11%;
   top: 0;
-  width: 78%;
-  height: 78%;
-  transform-origin: 50% 85%;
-  perspective: 100px;
-  animation: paper-work-body 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 .paper-avatar__tools {
   position: absolute;
@@ -368,6 +390,19 @@
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+.paper-avatar--working [data-sway],
+.agent-avatar[data-working]:not([data-paper]) [data-sway] {
+  transform-box: view-box;
+  transform-origin: 50% 85%;
+  animation: paper-work-body 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.paper-avatar--working [data-sway] {
+  /* The drop is 0.05em of the avatar, as a share of the face's own box. */
+  --paper-sway-drop: 6.4%;
+}
+.agent-avatar[data-working]:not([data-paper]) [data-sway] {
+  --paper-sway-drop: 3.4%;
 }
 .paper-avatar__tap {
   animation: paper-work-tap 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
@@ -378,25 +413,22 @@
 .paper-avatar--working[data-motion="paused"] * {
   animation-play-state: paused;
 }
-/* Main Ditto and branded clients have no paper body: their mark rocks. */
-.agent-avatar[data-working]:not([data-paper]) {
-  perspective: 100px;
-}
-.agent-avatar[data-working]:not([data-paper]) > * {
-  transform-origin: 50% 85%;
-  animation: paper-work-body 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
 /* As specific as the rule above, and later, so the pause wins. */
-.agent-avatar[data-working][data-motion="paused"]:not([data-paper]) > * {
+.agent-avatar[data-working][data-motion="paused"]:not([data-paper])
+  [data-sway] {
   animation-play-state: paused;
 }
+/* The same motion as the 3D keyframes it replaces, flattened to 2D: rotateY(a)
+   then rotateX(b) on a flat face project to matrix(cos a, sin a sin b, 0,
+   cos b) — 12deg/0deg at rest, 25deg/22deg at the far end of the rock. */
 @keyframes paper-work-body {
   0%,
   100% {
-    transform: translateY(0) rotateY(12deg) rotateZ(-3deg);
+    transform: translateY(0) matrix(0.97815, 0, 0, 1, 0, 0) rotate(-3deg);
   }
   50% {
-    transform: translateY(0.05em) rotateX(22deg) rotateY(25deg) rotateZ(5deg);
+    transform: translateY(var(--paper-sway-drop))
+      matrix(0.90631, 0.15832, 0, 0.92718, 0, 0) rotate(5deg);
   }
 }
 @keyframes paper-work-tap {
@@ -411,12 +443,15 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  /* Each sway selector is repeated as is: `.paper-avatar--working *` alone
+     is less specific than the rule that starts the animation. */
   .paper-avatar--working *,
-  .agent-avatar[data-working]:not([data-paper]) > * {
+  .paper-avatar--working [data-sway],
+  .agent-avatar[data-working]:not([data-paper]) [data-sway] {
     animation: none;
   }
-  .paper-avatar__body {
-    transform: translateY(0.04em) rotateX(15deg);
+  .paper-avatar--working [data-sway] {
+    transform: translateY(5.1%) matrix(1, 0, 0, 0.96593, 0, 0);
   }
 }
 

@@ -63,6 +63,7 @@ import {
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 
 import { rememberCodeThread, setActiveCodeThreadId } from "@/lib/codeThreads"
+import { liveDockObstacles } from "@/lib/liveDockObstacles"
 const codeJobs = vi.hoisted(() => ({ list: vi.fn(), cancel: vi.fn() }))
 vi.mock("@/api/agentJobs", () => ({
   listAgentJobs: codeJobs.list,
@@ -345,8 +346,10 @@ function matchesMockHotkey(
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock needs flexible typing for test assertions on .mock.calls
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
-const mockCancelPrompt = vi.fn(async () => true)
-const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+const mockCancelPrompt = vi.fn(async (..._args: unknown[]) => true)
+const mockGetStreamStatus = vi.fn(async (..._args: unknown[]) => ({
+  isStreaming: false,
+}))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockAIDataConsentAccepted = vi.fn(() => true)
 const mockCacheClient = new QueryClient({
@@ -636,6 +639,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setThreadWaiting: mockSetThreadWaiting,
     isThreadWaiting: mockIsThreadWaiting,
     isAnyThreadWaiting: mockIsAnyThreadWaiting,
+    isAnyThreadWaitingInAnyGraph: mockIsAnyThreadWaiting,
     registerSubmitCallback: mockRegisterSubmitCallback,
     beforeSubmit: mockBeforeSubmit,
     isOpen: mockIsOpen[0],
@@ -860,7 +864,7 @@ vi.mock("@/api/memoryShares", () => ({
 
 vi.mock("@/api/LLM", () => ({
   prompt: (...args: Parameters<typeof mockPrompt>) => mockPrompt(...args),
-  cancelPrompt: () => mockCancelPrompt(),
+  cancelPrompt: (...args: unknown[]) => mockCancelPrompt(...args),
   getPromptRequestContext: () => ({
     deviceID: "test-device",
     appVersion: "1.0.0",
@@ -1524,6 +1528,7 @@ vi.mock("lucide-solid", () => ({
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
   Check: () => <span data-testid="icon-check" />,
+  Clock: () => <span data-testid="icon-clock" />,
   ChevronLeft: () => <span data-testid="icon-chevron-left" />,
   ChevronRight: () => <span data-testid="icon-chevron-right" />,
   Layers: () => <span data-testid="icon-layers" />,
@@ -1649,14 +1654,26 @@ function createDeferred<T>() {
   return { promise, resolve, reject }
 }
 
-function renderSendMessage() {
+function renderSendMessage(inFeed = false) {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
 
   flush()
-  const result = render(() => (
-    <SendMessage onCameraOpen={onCameraOpen} onImageCapture={onImageCapture} />
-  ))
+  const result = render(() =>
+    inFeed ? (
+      <div class="chat-feed-container">
+        <SendMessage
+          onCameraOpen={onCameraOpen}
+          onImageCapture={onImageCapture}
+        />
+      </div>
+    ) : (
+      <SendMessage
+        onCameraOpen={onCameraOpen}
+        onImageCapture={onImageCapture}
+      />
+    )
+  )
 
   flush()
   return { ...result, onCameraOpen, onImageCapture }
@@ -1946,6 +1963,13 @@ afterEach(() => {
 // ============================================================================
 
 describe("prompt autocomplete in the real composer", () => {
+  // The ghost stays mounted while idle (FB-80); "no suggestion" means idle.
+  const shownGhost = () => {
+    const ghost = screen.queryByTestId("prompt-suggestion-ghost")
+    return ghost && !ghost.hasAttribute("data-prompt-suggestion-idle")
+      ? ghost
+      : null
+  }
   const begin = async (
     prefix = "Make a",
     completion = " checklist of the decisions."
@@ -1993,8 +2017,77 @@ describe("prompt autocomplete in the real composer", () => {
     )
     fireEvent.keyDown(h.textarea, { key: "Tab" })
     expect(h.textarea.value).toBe("Make a checklist of the decisions.")
-    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+    expect(shownGhost()).toBeNull()
     expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
+  it("shows, completes and clears a suggestion without inserting or removing elements (FB-80)", async () => {
+    // Chrome re-runs the shell's :has() rules on html/body for any element
+    // insertion, `hidden` toggle or :disabled flip under them, restyling the
+    // whole sidebar. The ghost must change only text and its own attributes.
+    mockPromptAutocomplete[1](true)
+    const finished = createDeferred<boolean>()
+    let delta!: (text: string) => void
+    mockPromptSuggestionStream.mockImplementation(
+      (_user, _request, _signal, onDelta) => {
+        delta = onDelta
+        return finished.promise
+      }
+    )
+    renderSendMessage()
+    const ghost = screen.getByTestId("prompt-suggestion-ghost")
+    expect(ghost).toHaveAttribute("data-prompt-suggestion-idle")
+    // An idle ghost must not look like a stream to page-wide queries.
+    expect(document.querySelector('[data-streaming="true"]')).toBeNull()
+    const accept = screen.getByTestId("prompt-suggestion-accept")
+    const scope = ghost.parentElement!
+    const structural: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of [...record.addedNodes, ...record.removedNodes])
+          if (node instanceof Element) structural.push(node.outerHTML)
+        if (
+          record.type === "attributes" &&
+          (record.attributeName === "hidden" ||
+            record.attributeName === "disabled")
+        )
+          structural.push(`${record.attributeName} on ${record.target}`)
+      }
+    })
+    observer.observe(scope, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden", "disabled"],
+    })
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    textarea.focus()
+    fireEvent.input(textarea, { target: { value: "Make a" } })
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    delta(" checklist")
+    await waitFor(() => expect(shownGhost()).not.toBeNull())
+    expect(accept).toHaveAttribute("aria-disabled", "true")
+    expect(accept).toHaveAttribute("tabindex", "-1")
+    delta(" of the decisions.")
+    finished.resolve(true)
+    await waitFor(() =>
+      expect(ghost.getAttribute("data-streaming")).toBe("false")
+    )
+    expect(accept).not.toHaveAttribute("aria-disabled")
+    expect(accept).not.toHaveAttribute("tabindex")
+    expect(screen.getByTestId("prompt-suggestion-text")).toHaveTextContent(
+      "checklist of the decisions."
+    )
+    fireEvent.input(textarea, { target: { value: "Make a list" } })
+    await waitFor(() => expect(shownGhost()).toBeNull())
+    expect(ghost).not.toHaveAttribute("data-streaming")
+    observer.disconnect()
+    expect(screen.getByTestId("prompt-suggestion-ghost")).toBe(ghost)
+    expect(structural).toEqual([])
   })
 
   it.each(["prompt-suggestion-text", "prompt-suggestion-accept"])(
@@ -2071,7 +2164,7 @@ describe("prompt autocomplete in the real composer", () => {
     flush()
     fireEvent.keyDown(h.textarea, { key: "Tab", isComposing: true })
     expect(h.textarea.value).toBe("Make a")
-    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+    expect(shownGhost()).toBeNull()
   })
 
   it("turning the preference off removes the ghost and aborts its request", async () => {
@@ -2083,7 +2176,7 @@ describe("prompt autocomplete in the real composer", () => {
     h.finished.resolve(true)
     await Promise.resolve()
     expect(h.textarea.value).toBe("Make a")
-    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+    expect(shownGhost()).toBeNull()
   })
 
   it("a successful real send unlocks a full followup while an untouched session offers no starter", async () => {
@@ -4664,20 +4757,52 @@ describe("SendMessage", () => {
     })
 
     it("opens the V2 composer directly into live context", () => {
+      const originalMatchMedia = window.matchMedia
+      window.matchMedia = vi.fn((query: string) => ({
+        ...originalMatchMedia(query),
+        matches: query === "(min-width: 1024px)",
+      }))
+      try {
+        renderSendMessage()
+
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const deck = document.querySelector(".composer-context-deck")
+        expect(deck).toHaveAttribute("data-layout", "idle")
+
+        fireEvent.focus(textarea)
+        flush()
+
+        expect(deck).toHaveAttribute("data-layout", "context")
+        const contextDeck = within(deck as HTMLElement)
+        expect(
+          contextDeck.queryByRole("button", { name: "Plan" })
+        ).not.toBeInTheDocument()
+        expect(
+          contextDeck.getByRole("button", { name: "Memory recall on" })
+        ).toBeEnabled()
+        expect(
+          contextDeck.getByRole("button", {
+            name: "Claude Sonnet 4, reasoning Auto",
+          })
+        ).toBeEnabled()
+      } finally {
+        window.matchMedia = originalMatchMedia
+      }
+    })
+
+    it("keeps the context chips in the phone composer's action row at rest", () => {
       renderSendMessage()
 
-      const textarea = screen.getByTestId("chat-composer-textarea")
+      // DITTO-2180: on a phone the chips sit beside Add before any focus, and
+      // the composer's in-flow shape is still the idle one.
       const deck = document.querySelector(".composer-context-deck")
-      expect(deck).toHaveAttribute("data-layout", "idle")
-
-      fireEvent.focus(textarea)
-      flush()
-
       expect(deck).toHaveAttribute("data-layout", "context")
+      expect(deck).toHaveAttribute("aria-hidden", "false")
+      expect(deck?.closest(".composer-form-body")).toHaveAttribute(
+        "data-v2-composer-flow",
+        "idle"
+      )
       const contextDeck = within(deck as HTMLElement)
-      expect(
-        contextDeck.queryByRole("button", { name: "Plan" })
-      ).not.toBeInTheDocument()
       expect(
         contextDeck.getByRole("button", { name: "Memory recall on" })
       ).toBeEnabled()
@@ -4988,7 +5113,9 @@ describe("SendMessage", () => {
           ".composer-context-deck"
         ) as HTMLElement
         const textarea = screen.getByTestId("chat-composer-textarea")
-        expect(deck).toHaveAttribute("data-layout", "summary-preview")
+        // A phone shows the summary chip among the context chips at rest
+        // (DITTO-2180), not as a preview of its own.
+        expect(deck).toHaveAttribute("data-layout", "context")
         expect(
           within(deck).getByRole("button", { name: "Conversation summary" })
         ).toBeEnabled()
@@ -5016,8 +5143,8 @@ describe("SendMessage", () => {
         fireEvent.click(trigger, { detail: 1 })
         expect(deck).toHaveAttribute("data-layout", "summary")
         const frame = deck.closest<HTMLElement>(".composer-form-body")!
-        // The summary is an overlay above the context row it opened from,
-        // which a compaction's resting row carries in flow.
+        // The summary is an overlay above the context chips it opened from;
+        // the flow still names the compaction.
         expect(frame).toHaveAttribute(
           "data-v2-composer-flow",
           "summary-preview"
@@ -6570,6 +6697,29 @@ describe("SendMessage", () => {
       })
     })
 
+    it("clears draft growth when the usage card replaces the textarea", async () => {
+      const { container } = renderSendMessage(true)
+      const feed = container.querySelector<HTMLElement>(".chat-feed-container")!
+      feed.style.setProperty("--composer-growth", "80px")
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      mockUserDataUpdatedAt[1](2)
+      mockUserDataVersion[1]((version) => version + 1)
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByTestId("chat-composer-textarea")
+        ).not.toBeInTheDocument()
+        expect(feed.style.getPropertyValue("--composer-growth")).toBe("")
+      })
+      Object.assign(mockUserData, { balance: 1000, planTier: 1 })
+      mockUserDataUpdatedAt[1](3)
+      mockUserDataVersion[1]((version) => version + 1)
+      await vi.waitFor(() => {
+        expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
+        expect(feed.style.getPropertyValue("--composer-growth")).toBe("0px")
+      })
+    })
+
     it("handles HTTP 429 (rate limit) error", async () => {
       mockMessage[1]("hello")
       mockPrompt.mockRejectedValue(new Error("HTTP 429"))
@@ -6988,6 +7138,73 @@ describe("SendMessage", () => {
       expect(mockRefetchConversationHistory).not.toHaveBeenCalled()
     })
 
+    // ditto-app#2243: every Ditto has a "main" thread.
+    it("does NOT lock the composer for the same thread id in another Ditto", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent({
+        type: "prompt.status",
+        graphID: "app_42_owner-uid",
+        data: {
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "main",
+          graphID: "app_42_owner-uid",
+        },
+      })
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+      // The waiting flag lands in the stream's own graph.
+      expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+        "main",
+        true,
+        undefined,
+        "app_42_owner-uid"
+      )
+    })
+
+    it("ignores composer status frames until the open Ditto resolves", () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "",
+        status: "loading",
+        ready: false,
+      })
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "main",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+
+    it("polls the stream status of the open Ditto's thread only", async () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "app_42_owner-uid",
+        status: "resolved",
+      })
+      mockSocketStatus[1]("degraded")
+      renderSendMessage()
+      const options = findStreamStatusQueryOptions()!
+      expect(options.queryKey).toEqual([
+        "stream-status",
+        SELF_UID,
+        "app_42_owner-uid",
+        "main",
+      ])
+      await (
+        options as unknown as { queryFn: () => Promise<unknown> }
+      ).queryFn()
+      expect(mockGetStreamStatus).toHaveBeenCalledWith(SELF_UID, {
+        sessionId: "main",
+        kgID: "app_42_owner-uid",
+      })
+    })
+
     it("ignores frames without an isStreaming flag", () => {
       mockSocketStatus[1]("open")
       renderSendMessage()
@@ -7242,6 +7459,51 @@ describe("SendMessage", () => {
       )
       expect(mockIsWaitingForResponse[0]()).toBe(true)
       expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+    })
+
+    it("stops only the open Ditto's thread, not every stream (ditto-app#2243)", async () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "app_42_owner-uid",
+        status: "resolved",
+      })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+      await waitFor(() => expect(mockCancelPrompt).toHaveBeenCalledOnce())
+      expect(mockCancelPrompt).toHaveBeenCalledWith({
+        sessionId: "main",
+        kgID: "app_42_owner-uid",
+      })
+    })
+
+    it("still stops the open thread after another Ditto cleared the global flag", async () => {
+      // Ditto B settled last and recomputed the graph-blind flag for itself;
+      // back in Ditto A its own thread is still waiting.
+      mockCommandProtocolEnabled[1](false)
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "app_42_owner-uid",
+        status: "resolved",
+      })
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](false)
+      renderSendMessage()
+      const stop = await screen.findByLabelText("Stop generation")
+      fireEvent.click(stop)
+      await waitFor(() => expect(mockCancelPrompt).toHaveBeenCalledOnce())
+      expect(mockCancelPrompt).toHaveBeenCalledWith({
+        sessionId: "main",
+        kgID: "app_42_owner-uid",
+      })
+      // Accepted, not idle: the thread is still waiting for its terminal frame.
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "Stop request accepted. Waiting for the response to end."
+        )
+      )
+      flush()
+      expect(screen.getByLabelText("Stopping response")).toBeDisabled()
     })
 
     it("does not repeat an untargeted legacy stop after its acknowledgement times out", async () => {
@@ -10713,6 +10975,132 @@ describe("SendMessage", () => {
       }
     })
 
+    describe("attachment upload status (FB-84)", () => {
+      const attachDocument = (container: HTMLElement, files: File[]) => {
+        const pdfInput = container.querySelector(
+          'input[aria-label="Upload document"]'
+        ) as HTMLInputElement
+        Object.defineProperty(pdfInput, "files", {
+          value: createMockFileList(files),
+          writable: true,
+        })
+        fireEvent.input(pdfInput)
+      }
+      const summary = () => screen.getByTestId("attachment-upload-summary")
+
+      it("shows uploading, then ready, on the chip and in words", async () => {
+        let finish!: () => void
+        mockUploadFile.mockImplementation(
+          (file: File) =>
+            new Promise((resolve) => {
+              finish = () =>
+                resolve({
+                  downloadURL: `https://example.com/${file.name}`,
+                  filename: file.name,
+                  contentType: file.type,
+                })
+            })
+        )
+        const { container } = renderSendMessage()
+        attachDocument(container, [
+          createTestFile("trip.pdf", "application/pdf", 3 * 1024 * 1024),
+        ])
+
+        expect(
+          await screen.findByLabelText("Uploading trip.pdf")
+        ).toBeInTheDocument()
+        expect(summary()).toHaveTextContent("Uploading…")
+        expect(summary()).toHaveAttribute("data-upload-summary", "uploading")
+
+        finish()
+        expect(
+          await screen.findByLabelText("trip.pdf uploaded")
+        ).toBeInTheDocument()
+        expect(summary()).toHaveTextContent("Ready to send")
+        expect(screen.queryByLabelText("Uploading trip.pdf")).toBeNull()
+      })
+
+      it("counts a multi-file set and names a failure with a Retry", async () => {
+        let rejectBad = true
+        mockUploadFile.mockImplementation(async (file: File) =>
+          file.name === "bad.pdf" && rejectBad
+            ? new Error("Failed to upload file: HTTP 403 - nope")
+            : {
+                downloadURL: `https://example.com/${file.name}`,
+                filename: file.name,
+                contentType: file.type,
+              }
+        )
+        const { container } = renderSendMessage()
+        attachDocument(container, [
+          createTestFile("good.pdf", "application/pdf"),
+          createTestFile("bad.pdf", "application/pdf"),
+        ])
+
+        await vi.waitFor(() =>
+          expect(summary()).toHaveTextContent("1 upload failed")
+        )
+        expect(screen.getByLabelText("good.pdf uploaded")).toBeInTheDocument()
+        const uploads = mockUploadFile.mock.calls.length
+
+        rejectBad = false
+        fireEvent.click(
+          within(summary()).getByRole("button", { name: "Retry" })
+        )
+        await vi.waitFor(() =>
+          expect(summary()).toHaveTextContent("All 2 ready to send")
+        )
+        expect(mockUploadFile).toHaveBeenCalledTimes(uploads + 1)
+      })
+
+      it("says the upload waits for Send when consent is not yet given", async () => {
+        mockAIDataConsentAccepted.mockReturnValue(false)
+        const { container } = renderSendMessage()
+        attachDocument(container, [
+          createTestFile("notes.pdf", "application/pdf"),
+        ])
+
+        expect(
+          await screen.findByLabelText("notes.pdf uploads when you send")
+        ).toBeInTheDocument()
+        expect(summary()).toHaveTextContent("Uploads when you send")
+        expect(mockUploadFile).not.toHaveBeenCalled()
+      })
+
+      it("holds Send until uploads finish and never shows a byte count", async () => {
+        let finish!: () => void
+        mockUploadFile.mockImplementation(
+          (file: File) =>
+            new Promise((resolve) => {
+              finish = () =>
+                resolve({
+                  downloadURL: `https://example.com/${file.name}`,
+                  filename: file.name,
+                  contentType: file.type,
+                })
+            })
+        )
+        mockMessage[1]("see attached")
+        const { container } = renderSendMessage()
+        attachDocument(container, [
+          createTestFile("big.pdf", "application/pdf", 5 * 1024 * 1024),
+        ])
+        await screen.findByLabelText("Uploading big.pdf")
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+        const bar = await screen.findByTestId("send-upload-progress")
+        expect(bar).toHaveTextContent(
+          "Finishing upload of big.pdf, then sending…"
+        )
+        expect(bar.textContent ?? "").not.toMatch(/\d+(\.\d+)?\s?(B|KB|MB)\b/)
+        expect(mockPrompt).not.toHaveBeenCalled()
+
+        finish()
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(mockUploadFile).toHaveBeenCalledOnce()
+      })
+    })
+
     it("passes the target thread id to image uploads made at Send", async () => {
       // Without AI-processing consent nothing uploads on attach; the upload
       // waits for the send, which knows the new thread.
@@ -11812,13 +12200,19 @@ describe("SendMessage", () => {
 
     it("hydrates the per-device recall preference after a reload", () => {
       const firstRender = renderSendMessage()
-      const toggle = screen.getByRole("button", { name: "Memory recall on" })
+      // The trailing toggle; a phone also shows the deck's memory chip, which
+      // the stylesheet (absent here) hides on the other side.
+      const trailing = () =>
+        within(screen.getByTestId("composer-trailing-actions"))
+      const toggle = trailing().getByRole("button", {
+        name: "Memory recall on",
+      })
 
       expect(toggle).toHaveAttribute("aria-pressed", "true")
       expect(toggle).toHaveClass("h-11", "w-11", "sm:h-10", "sm:w-10")
       expect(screen.getByText("Automatic memory recall is on")).toBeVisible()
       fireEvent.click(
-        screen.getByRole("menuitemcheckbox", { name: "Automatic recall" })
+        trailing().getByRole("menuitemcheckbox", { name: "Automatic recall" })
       )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
       expect(toggle).toHaveAttribute("aria-pressed", "false")
@@ -11835,7 +12229,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(
-        screen.getByRole("button", { name: "Memory recall off" })
+        trailing().getByRole("button", { name: "Memory recall off" })
       ).toHaveAttribute("aria-pressed", "false")
       expect(
         screen.getAllByRole("button", { name: "Memory recall off" })[0]
@@ -11887,6 +12281,22 @@ describe("SendMessage", () => {
 // Temporary Chats composer: the temporary draft and the chat draft have
 // independent lifecycles
 // ============================================================================
+
+describe("SendMessage live dock", () => {
+  // FB-3: while a Live call is minimized the orb floats bottom-right and must
+  // lift above this composer, so the composer has to register itself.
+  it("registers the composer so the minimized Live orb clears Send", () => {
+    const { container, unmount } = renderSendMessage()
+
+    const shell = container.querySelector(".composer-shell-root")
+    expect(shell).toBeInstanceOf(HTMLElement)
+    expect(liveDockObstacles().has(shell as HTMLElement)).toBe(true)
+
+    unmount()
+    flush()
+    expect(liveDockObstacles().has(shell as HTMLElement)).toBe(false)
+  })
+})
 
 describe("Temporary Chats composer text lifecycle", () => {
   const openTemporarySurface = () => {
@@ -12049,6 +12459,66 @@ describe("Code mode new-task composer", () => {
     clearCodeTask("test-user-123", "")
     await waitFor(() => expect(textarea.value).toBe(""))
     unregister()
+  })
+
+  it("clears a started task's prompt when the keyboard re-emits the same text", async () => {
+    // Mobile keyboards commit autocorrect/composition as Send blurs the box,
+    // firing an input event with the unchanged text. That is not an edit, so
+    // the sent prompt must still clear once the task is accepted.
+    let resolve!: (result: { status: "started"; jobId: string }) => void
+    const starter = vi.fn(
+      () =>
+        new Promise<{ status: "started"; jobId: string }>((done) => {
+          resolve = done
+        })
+    )
+    const unregister = registerCodeTaskStarter(starter)
+    requestCode()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Write the changelog" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+    await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+    fireEvent.input(textarea, { target: { value: "Write the changelog" } })
+    resolve({ status: "started", jobId: "new-run" })
+    await waitFor(() => expect(codeTaskDraft()).toBe(""))
+    expect(textarea.value).toBe("")
+    unregister()
+  })
+
+  it("shows Send as busy while a code task starts", async () => {
+    let resolve!: (result: { status: "started"; jobId: string }) => void
+    const starter = vi.fn(
+      () =>
+        new Promise<{ status: "started"; jobId: string }>((done) => {
+          resolve = done
+        })
+    )
+    const unregister = registerCodeTaskStarter(starter)
+    requestCode()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Bump the deps" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+    await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+    try {
+      const busy = await screen.findByLabelText("Starting task...")
+      expect(busy).toBeDisabled()
+      // A second Enter while it starts sends nothing more.
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      expect(starter).toHaveBeenCalledTimes(1)
+    } finally {
+      // Settle the start even on failure, or it leaks into the next test.
+      resolve({ status: "started", jobId: "busy-run" })
+      await waitFor(() =>
+        expect(screen.getByLabelText("Send message")).not.toBeDisabled()
+      )
+      unregister()
+    }
   })
 
   it.each(["substring", "retyped"])(

@@ -83,7 +83,8 @@ vi.mock("@/lib/haptics", () => ({ triggerGestureHaptic: () => {} }))
 vi.mock("@/lib/toast", () => ({
   toast: { error: (x: any) => h.toast.push(x), success: () => {} },
 }))
-vi.mock("@/lib/errors", () => ({
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
   notifyError: (...x: any[]) => h.toast.push(x),
 }))
 vi.mock("@/i18n", () => ({

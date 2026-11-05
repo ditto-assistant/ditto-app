@@ -274,34 +274,6 @@
   background: var(--border);
 }
 
-.connector-load-older {
-  display: flex;
-  justify-content: center;
-  padding: 2px 0 10px;
-}
-
-.connector-load-older button {
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: 9999px;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--foreground);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.connector-load-older button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.connector-load-older button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 .connector-history-status {
   max-width: 420px;
   margin: 36px auto;

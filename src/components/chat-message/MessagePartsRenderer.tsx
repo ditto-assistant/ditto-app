@@ -76,8 +76,14 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { removeDuplicateArtifactLinks } from "@/lib/removeDuplicateArtifactLinks"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { sendErrorFeedback } from "@/lib/errors/notifyError"
 import MarkdownRenderer from "../MarkdownRenderer"
-import { isViewToolName, ViewSchema } from "./viewProtocol"
+import {
+  isViewToolName,
+  needsViewFallback,
+  viewOutcome,
+  ViewSchema,
+} from "./viewProtocol"
 import { CodeModeScript, createCodeModePreparation } from "./CodeModeScript"
 import Spinner from "@/components/ui/Spinner"
 import {
@@ -137,6 +143,8 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { parseTurnCompaction } from "@/api/turnCompaction"
 import { TurnCompactionPart } from "./TurnCompactionPart"
+import ConnectorTranscript from "./ConnectorTranscript"
+import { parseConnectorToolMessages } from "@/lib/connectorToolMessages"
 import { useThinkingAgentName } from "./thinkingAgentContext"
 import {
   SaveAsWorkflowButton,
@@ -168,6 +176,26 @@ const TOOL_META: Record<
     icon: AtSign,
     activeLabel: msg("Searching X..."),
     doneLabel: msg("Searched X"),
+  },
+  discord_list_connections: {
+    icon: Hash,
+    activeLabel: msg("Checking Discord connection..."),
+    doneLabel: msg("Checked Discord connection"),
+  },
+  discord_list_channels: {
+    icon: Hash,
+    activeLabel: msg("Listing Discord channels..."),
+    doneLabel: msg("Listed Discord channels"),
+  },
+  discord_read_messages: {
+    icon: Hash,
+    activeLabel: msg("Reading Discord messages..."),
+    doneLabel: msg("Read Discord messages"),
+  },
+  discord_search_messages: {
+    icon: Hash,
+    activeLabel: msg("Searching Discord messages..."),
+    doneLabel: msg("Searched Discord messages"),
   },
   search_instagram: {
     icon: Camera,
@@ -928,6 +956,33 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     return removeDuplicateArtifactLinks(content, artifactIds)
   }
 
+  // DITTO-1229: what this reply's show_* calls came to. A refused view's row
+  // must not claim the card was laid out, and a finished reply that ends on
+  // one with no card and no prose gets a readable fallback with its reference.
+  const viewResult = createMemo(() => viewOutcome(props.parts))
+  const viewFallback = createMemo(() => {
+    const outcome = viewResult()
+    return needsViewFallback(props.parts, outcome, !!props.isMessageStreaming)
+      ? { ref: outcome.ref }
+      : undefined
+  })
+  const sendViewFeedback = (ref: string | undefined) => {
+    const title = t(msg("Ditto couldn't show this answer as a card"))
+    sendErrorFeedback(
+      {
+        title,
+        message: title,
+        retryable: true,
+        reportable: true,
+        code: "view_refused",
+        referenceId: ref,
+        technical: "",
+      },
+      t,
+      "Chat reply"
+    )
+  }
+
   const displayItems = createMemo<DisplayItem[]>((previous) => {
     // Appending a token/detail must not remount an already visible approval
     // card and steal focus from its fields. Reuse unchanged display records.
@@ -1099,10 +1154,23 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const isCodeExecution =
           (part.type === "tool_call" && part.toolCall?.name === "run_code") ||
           (part.type === "tool_result" && toolName === "run_code")
+        // A refused view is not the reply: its row would show the model's
+        // repair instruction as if it were the answer. It stays in Details,
+        // and the reply's fallback (viewFallback) speaks for it.
+        const refusedViewCallId =
+          part.type === "tool_call"
+            ? part.toolCall?.id
+            : part.type === "tool_result"
+              ? part.toolCallResponse?.id
+              : undefined
+        const isRefusedView =
+          !!refusedViewCallId &&
+          viewResult().refusedCallIds.has(refusedViewCallId)
         const isOnlyToolOutput =
           !props.isMessageStreaming &&
           !hasAnswer &&
           !isCodeExecution &&
+          !isRefusedView &&
           (part.type === "tool_call" || part.type === "tool_result")
         if (isQuestion || isAction || isDeliverable || isOnlyToolOutput) {
           primary.push({
@@ -1350,6 +1418,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     if (!part.toolCall) return ""
     const { name, args } = part.toolCall
     const meta = getToolMeta(name)
+    if (
+      isViewToolName(name) &&
+      !isToolCallStreaming(part) &&
+      viewResult().refusedCallIds.has(part.toolCall.id ?? "")
+    ) {
+      return t(msg("Couldn't show this as a card"))
+    }
     const artifactOperation =
       name === "artifacts"
         ? getArtifactOperation(getToolCallArgsText(part), args)
@@ -1589,25 +1664,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             name
           )
         }
-        const absorbedResultText = () => {
+        // Backend MCP successes arrive wrapped as {"result": ...}; read the
+        // payload, not the envelope.
+        const absorbedPayload = (): { isString: boolean; value: unknown } => {
           const result = absorbedResult()
-          if (!result || resultError()) return ""
+          if (!result || resultError()) return { isString: true, value: "" }
           const { parsedOutput, isStringFallback } =
             parseToolResultOutput(result)
-          if (isStringFallback) {
-            return typeof parsedOutput === "string" ? parsedOutput.trim() : ""
-          }
-          // Backend MCP successes arrive wrapped as {"result": ...}; show the
-          // payload, not the envelope.
+          if (isStringFallback) return { isString: true, value: parsedOutput }
           const record = parseStructuredRecord(parsedOutput)
-          const inner =
+          const value =
             record && "result" in record && Object.keys(record).length === 1
               ? record.result
               : parsedOutput
-          if (inner == null || inner === "") return ""
-          return typeof inner === "string"
-            ? inner.trim()
-            : JSON.stringify(inner, null, 2)
+          return { isString: false, value }
+        }
+        // A connected-chat read result is a conversation: show it as the
+        // same transcript bubbles a synced chat uses, in place of its JSON.
+        const absorbedConversation = createMemo(() => {
+          const payload = absorbedPayload()
+          return payload.isString
+            ? null
+            : parseConnectorToolMessages(name, payload.value)
+        })
+        const absorbedResultText = () => {
+          const { isString, value } = absorbedPayload()
+          if (isString) return typeof value === "string" ? value.trim() : ""
+          if (value == null || value === "") return ""
+          return typeof value === "string"
+            ? value.trim()
+            : JSON.stringify(value, null, 2)
         }
         // A failed call must not read as its success label ("Deleted artifact"
         // when the delete errored) — use the error title instead.
@@ -1793,9 +1879,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <div class="text-xs font-medium text-muted-foreground">
                         <T>Result</T>
                       </div>
-                      <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded bg-muted/50 p-2 font-mono text-xs">
-                        {absorbedResultText()}
-                      </pre>
+                      <Show
+                        when={absorbedConversation()}
+                        fallback={
+                          <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded bg-muted/50 p-2 font-mono text-xs">
+                            {absorbedResultText()}
+                          </pre>
+                        }
+                      >
+                        {(conversation) => (
+                          <div
+                            class="max-h-96 overflow-auto"
+                            data-tool-result-transcript={part.toolCall?.id}
+                          >
+                            <ConnectorTranscript
+                              messages={conversation().messages}
+                              platform={conversation().platform}
+                            />
+                          </div>
+                        )}
+                      </Show>
                     </div>
                   </Show>
                 </div>
@@ -2150,7 +2253,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (interactiveOutput?.kind === "feedback_followup_proposal") {
           const proposal = parseFeedbackFollowUpProposal(interactiveOutput)
           if (proposal) {
-            return <FeedbackFollowUpCard proposal={proposal} />
+            return (
+              <FeedbackFollowUpCard
+                proposal={proposal}
+                toolCallId={part.toolCallResponse?.id}
+              />
+            )
           }
         }
 
@@ -3557,6 +3665,43 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               )
             }}
           </For>
+          <Show when={viewFallback()}>
+            {(fallback) => (
+              <div
+                role="status"
+                data-testid="view-refused-fallback"
+                class="not-prose my-2 flex flex-col gap-1 rounded-md border border-border bg-muted/40 p-3 text-sm"
+              >
+                <p class="font-medium text-foreground">
+                  {t(msg("Ditto couldn't show this answer as a card"))}
+                </p>
+                <p class="text-muted-foreground">
+                  {t(
+                    msg(
+                      "Ask again for a written answer, or send feedback so the team can look into it."
+                    )
+                  )}
+                </p>
+                <Show when={fallback().ref}>
+                  {(ref) => (
+                    <p class="text-xs text-muted-foreground">
+                      {t(msg("Reference: {{ref}}"), { ref: ref() })}
+                    </p>
+                  )}
+                </Show>
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => sendViewFeedback(fallback().ref)}
+                  >
+                    {t(msg("Send feedback"))}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Show>
           <Show
             when={
               props.compactAssistant ||

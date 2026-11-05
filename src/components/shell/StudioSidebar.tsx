@@ -6,6 +6,7 @@ import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import { createMemo, For, Loading, Show } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { AppMark, BrandIcon, Wordmark } from "./Brand"
 import TemporaryChatsSidebar from "./TemporaryChatsSidebar"
 import { useProfileIdentity } from "./ProfileMenu"
@@ -17,7 +18,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  settingsReturnSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
@@ -28,7 +34,6 @@ import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
 import BotSidebar from "./BotSidebar"
 import Launcher from "./Launcher"
-import { useAgentPaneDirectory } from "./agentPane"
 import { getSettingsTabSpace } from "@/lib/navigationSpaces"
 import { FilesSidebarDirectory } from "../files/FilesSurface"
 import "./StudioSidebar.css"
@@ -36,8 +41,8 @@ import "./StudioSidebar.css"
 /**
  * The left pane (DITTO-1753): Ditto agents and nothing else. Library, Code,
  * Customize and the other tools are in the launcher beside Search; apps and
- * coding clients too, so they are never mistaken for agents. Connect apps
- * and the account own the bottom of the pane.
+ * coding clients too, so they are never mistaken for agents. The account
+ * sits at the bottom of the pane.
  */
 export default function StudioSidebar(props: {
   collapsed?: boolean
@@ -173,6 +178,10 @@ function StudioDesktopSidebar(props: {
     !codeActive() &&
     !studioActive() &&
     !filesActive()
+  const configurationExitLabel = () =>
+    t(msg("Back to {{surface}}"), {
+      surface: t(settingsReturnLabel(settingsReturnSurface())),
+    })
   const panelTitle = () =>
     settingsActive()
       ? t(msg("Settings"))
@@ -221,20 +230,22 @@ function StudioDesktopSidebar(props: {
           </button>
           <Launcher onNavigate={props.onNavigate} />
         </header>
-        <Show when={settingsActive()}>
+        {/* Settings and Customize leave the same way, named for where they
+          return: the chat (or page) they were opened from (ditto-app#2962). */}
+        <Show when={settingsActive() || customizeActive()}>
           <button
             type="button"
             class="studio-nav-search"
             onClick={() => navigate(surfaces.returnFromSettings)}
           >
             <BrandIcon name="back" />
-            <span>
-              <T>Back to app</T>
-            </span>
+            <span>{configurationExitLabel()}</span>
           </button>
+        </Show>
+        <Show when={settingsActive()}>
           <StudioSidebarSettings onNavigate={props.onNavigate} />
         </Show>
-        <Show when={!agentsActive() && !settingsActive()}>
+        <Show when={!agentsActive() && !settingsActive() && !customizeActive()}>
           <BackToAgents onNavigate={props.onNavigate} />
         </Show>
         <Show when={customizeActive()}>
@@ -354,49 +365,43 @@ function SettingsButton(props: { active: boolean; onNavigate?: () => void }) {
 const SUGGESTED_APPS = ["slack", "telegram", "googlemessages"]
 
 /**
- * Bottom-left: the one obvious way to give Ditto more reach. It opens
- * Settings › Apps, where connecting happens, and shows what is connected.
+ * Prompt new users to connect their first app.
  */
 function ConnectAppsCard(props: { onNavigate?: () => void }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
-  const pane = useAgentPaneDirectory()
-  const connected = createMemo(() => pane.apps().map((app) => app.provider))
-  const logos = () =>
-    (connected().length ? connected() : SUGGESTED_APPS).slice(0, 3)
+  const hasConnectedApps = useHasConnectedApps()
   const active = () =>
     mainSurface() === "settings" && settingsSurfaceTab() === "apps"
   return (
-    <button
-      type="button"
-      class="connect-apps"
-      aria-current={active() ? "page" : undefined}
-      onClick={() => {
-        surfaces.openSettings("apps")
-        props.onNavigate?.()
-      }}
-    >
-      <span class="connect-apps__logos" aria-hidden="true">
-        <For each={logos()}>
-          {(provider) => (
-            <span class="connect-apps__logo">
-              <ConnectorLogo provider={provider} size={14} decorative />
-            </span>
-          )}
-        </For>
-      </span>
-      <span class="connect-apps__copy">
-        <strong>
-          <T>Connect apps</T>
-        </strong>{" "}
-        <small>
-          {connected().length
-            ? t(msg("{{count}} connected"), { count: connected().length })
-            : t(msg("Slack, Messages, Telegram…"))}
-        </small>
-      </span>
-      <BrandIcon name="forward" size={16} />
-    </button>
+    <Show when={hasConnectedApps() === false}>
+      <button
+        type="button"
+        class="connect-apps"
+        aria-current={active() ? "page" : undefined}
+        onClick={() => {
+          surfaces.openSettings("apps")
+          props.onNavigate?.()
+        }}
+      >
+        <span class="connect-apps__logos" aria-hidden="true">
+          <For each={SUGGESTED_APPS}>
+            {(provider) => (
+              <span class="connect-apps__logo">
+                <ConnectorLogo provider={provider} size={14} decorative />
+              </span>
+            )}
+          </For>
+        </span>
+        <span class="connect-apps__copy">
+          <strong>
+            <T>Connect apps</T>
+          </strong>{" "}
+          <small>{t(msg("Slack, Messages, Telegram…"))}</small>
+        </span>
+        <BrandIcon name="forward" size={16} />
+      </button>
+    </Show>
   )
 }
 

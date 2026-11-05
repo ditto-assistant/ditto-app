@@ -1,0 +1,52 @@
+name: Publish verified desktop release
+
+# Disabled until the owner explicitly enables DESKTOP_RELEASE_PUBLISH_ENABLED.
+# A single release operator must coordinate all publication and asset edits.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Reviewed draft tag
+        required: true
+      source:
+        description: Full reviewed ditto-app commit SHA
+        required: true
+      zip_sha256:
+        description: Reviewed ZIP SHA-256
+        required: true
+      team_id:
+        description: Expected Apple Developer ID team ID
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: ${{ github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_PUBLISH_ENABLED == 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Verify and publish reviewed draft
+        env:
+          GH_TOKEN: ${{ secrets.DESKTOP_RELEASES_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          SOURCE: ${{ inputs.source }}
+          ZIP_SHA256: ${{ inputs.zip_sha256 }}
+          TEAM_ID: ${{ inputs.team_id }}
+        run: bash scripts/desktop-publish-verified.sh
+      - name: Notify the landing download sync
+        if: ${{ vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.LANDING_ASTRO_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?LANDING_ASTRO_TOKEN is required}"
+          gh api --method POST repos/ditto-assistant/landing-astro/dispatches -f event_type=desktop-release-published

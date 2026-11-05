@@ -1,3 +1,4 @@
+import type { MessageContext } from "@/types/messageContext"
 /**
  * Pure bridge logic between chat-socket server events and solid-query cache.
  * Kept free of Solid/context imports so ChatSocketContext / SendMessage can stay
@@ -443,6 +444,12 @@ export interface ComposerScope {
   selfUid: string
   /** Active thread session id ("main" for the default thread). */
   sessionId: string
+  /**
+   * Active graph kg_id ("" = the user's main memory). When set, a frame from
+   * another graph never touches this composer: thread ids such as "main"
+   * repeat in every graph (ditto-app#2243).
+   */
+  kgID?: string
 }
 
 /**
@@ -468,6 +475,8 @@ export function promptStatusComposerIntent(
   const { authorUID, sessionID } = promptStatusAttribution(event)
   if (authorUID && authorUID !== scope.selfUid) return null
   if (sessionID && sessionID !== scope.sessionId) return null
+  if (scope.kgID !== undefined && eventGraphID(event) !== scope.kgID)
+    return null
   return isStreaming
 }
 
@@ -638,20 +647,32 @@ export function chatEventInvalidations(
  * clear the flag; otherwise a missed prompt.status false leaves every composer
  * permanently routing through Queue.
  */
-export function promptStatusThreadWaiting(
-  event: ChatSocketEvent
-): { sessionId: string; waiting: boolean; agentId?: string } | null {
+export function promptStatusThreadWaiting(event: ChatSocketEvent): {
+  sessionId: string
+  /** The thread's graph kg_id ("" = main memory), from the frame. */
+  graphID: string
+  waiting: boolean
+  agentId?: string
+} | null {
   // The backend names the thread's chat agent on every frame ("main" for
   // Main Ditto), so a busy thread outside the loaded page still finds its
   // agent in the sidebar.
   const agentId = event.chatAgentID || undefined
+  // Thread ids repeat across graphs ("main" exists in every Ditto), so the
+  // flag is keyed by the frame's graph too. The backend omits graphID for the
+  // main graph, which is "" here as in the feed keys.
+  // A graph-less frame is the main graph's: the backend omits graphID only
+  // for main. Inferring the open graph from a matching session id would
+  // re-label main's "main" frames as another Ditto's, and the streaming store
+  // (planStreamEvent) keys these frames the same way.
+  const graphID = eventGraphID(event)
   if (event.type === "stream.start") {
     const sessionId = streamSessionIDForEvent(event)
-    return sessionId ? { sessionId, waiting: true, agentId } : null
+    return sessionId ? { sessionId, graphID, waiting: true, agentId } : null
   }
   if (event.type === "stream.done" || event.type === "stream.error") {
     const sessionId = streamSessionIDForEvent(event)
-    return sessionId ? { sessionId, waiting: false, agentId } : null
+    return sessionId ? { sessionId, graphID, waiting: false, agentId } : null
   }
   if (event.type !== "prompt.status") return null
   const isStreaming = promptStatusIsStreaming(event)
@@ -659,7 +680,7 @@ export function promptStatusThreadWaiting(
   const { sessionID } = promptStatusAttribution(event)
   const parsed = event.topic ? parseThreadTopic(event.topic) : null
   const sessionId = sessionID || parsed?.threadID || MAIN_SESSION_ID
-  return { sessionId, waiting: isStreaming, agentId }
+  return { sessionId, graphID, waiting: isStreaming, agentId }
 }
 
 // ---------------------------------------------------------------------------
@@ -708,6 +729,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  *   the sanctioned background-completion path (a feed the user isn't viewing).
  */
 export interface StreamEventIdentity {
+  messageContext?: MessageContext
   messageOrigin?: "mcp"
   streamID?: string
   turnID?: string
@@ -868,11 +890,18 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
     event.type === "stream.start" && typeof data?.sourceContext === "string"
       ? data.sourceContext
       : undefined
-  return streamID || turnID || sourceContext || event.messageOrigin
+  return streamID ||
+    turnID ||
+    sourceContext ||
+    event.messageOrigin ||
+    event.messageContext
     ? {
         identity: {
           streamID,
           turnID,
+          ...(event.messageContext
+            ? { messageContext: event.messageContext }
+            : {}),
           ...(event.messageOrigin
             ? { messageOrigin: event.messageOrigin }
             : {}),
@@ -1164,11 +1193,6 @@ export interface ChatQueueState {
   lastActivityAt: string
 }
 
-/** Stable identity for a queued message row across snapshots. */
-function queueMessageKey(message: ChatSocketEvent): string {
-  return message.id || message.messageID || message.clientMessageID
-}
-
 /** Every identifier a queue row may be addressed by (server id, messageID, clientMessageID). */
 function queueMessageIdentifiers(message: ChatSocketEvent): string[] {
   return [message.id, message.messageID, message.clientMessageID].filter(
@@ -1185,6 +1209,55 @@ function isSameQueueMessage(a: ChatSocketEvent, b: ChatSocketEvent): boolean {
   const aIds = new Set(queueMessageIdentifiers(a))
   if (aIds.size === 0) return false
   return queueMessageIdentifiers(b).some((id) => aIds.has(id))
+}
+
+/**
+ * Fold a later frame for a logical queue row over the earlier one. The later
+ * frame's state wins, but an identifier it leaves blank is carried forward: a
+ * `stream.start` names the turn by messageID only, and an optimistic row by
+ * clientMessageID only, so dropping the other ids would let the next frame
+ * that carries just those ids miss this row and render a second copy.
+ */
+function mergeQueueIdentity(
+  previous: ChatSocketEvent,
+  next: ChatSocketEvent
+): ChatSocketEvent {
+  if (
+    (next.id || !previous.id) &&
+    (next.messageID || !previous.messageID) &&
+    (next.clientMessageID || !previous.clientMessageID)
+  ) {
+    return next
+  }
+  return {
+    ...next,
+    id: next.id || previous.id,
+    messageID: next.messageID || previous.messageID,
+    clientMessageID: next.clientMessageID || previous.clientMessageID,
+  }
+}
+
+function queueRowUpdatedAt(row: ChatSocketEvent): number {
+  const timestamp = Date.parse(row.updatedAt)
+  return Number.isFinite(timestamp) ? timestamp : Number.NaN
+}
+
+/**
+ * Whether `cached` is strictly newer server state than `incoming` for the same
+ * row. Both stamps come from the row's `updated_at`; a missing or unparseable
+ * stamp never wins, so an optimistic row cannot outlive a real snapshot.
+ */
+function isNewerQueueRow(
+  cached: ChatSocketEvent,
+  incoming: ChatSocketEvent
+): boolean {
+  const cachedAt = queueRowUpdatedAt(cached)
+  const incomingAt = queueRowUpdatedAt(incoming)
+  return (
+    Number.isFinite(cachedAt) &&
+    Number.isFinite(incomingAt) &&
+    cachedAt > incomingAt
+  )
 }
 
 /**
@@ -1250,29 +1323,83 @@ function queueEventForState(
     content: queueEvent.content || row.content,
     metadata: queueEvent.metadata ?? row.metadata,
     messageOrigin: queueEvent.messageOrigin ?? row.messageOrigin,
+    messageContext: queueEvent.messageContext ?? row.messageContext,
     createdAt: queueEvent.createdAt || row.createdAt,
     updatedAt: queueEvent.updatedAt || row.updatedAt,
   }
 }
 
 /**
- * Dedupe a snapshot's message list by stable key, keeping each key's LAST
- * occurrence (a later status wins) at its FIRST-seen position (stable order).
+ * Collapse rows that are the SAME logical message into one, keeping each
+ * message's LAST frame (a later status wins) at its FIRST-seen position
+ * (stable order). Identity is any shared identifier, applied transitively: an
+ * optimistic `{clientMessageID}` row, a `{messageID}` stream row and the
+ * server's `{id, messageID, clientMessageID}` row are one message even though
+ * no single field is common to all three. A row with no identifier at all
+ * cannot be matched and is kept as it is.
  */
 function dedupeQueueMessages(items: ChatSocketEvent[]): ChatSocketEvent[] {
-  const indexByKey = new Map<string, number>()
-  const result: ChatSocketEvent[] = []
+  const slots: Array<ChatSocketEvent | null> = []
+  const slotByID = new Map<string, number>()
   for (const item of items) {
-    const key = queueMessageKey(item)
-    const existing = indexByKey.get(key)
-    if (existing === undefined) {
-      indexByKey.set(key, result.length)
-      result.push(item)
-    } else {
-      result[existing] = item
+    const ids = queueMessageIdentifiers(item)
+    const matched = [
+      ...new Set(
+        ids.flatMap((id) => {
+          const slot = slotByID.get(id)
+          return slot === undefined ? [] : [slot]
+        })
+      ),
+    ].sort((a, b) => a - b)
+    if (matched.length === 0) {
+      const slot = slots.length
+      slots.push(item)
+      for (const id of ids) slotByID.set(id, slot)
+      continue
     }
+    const target = matched[0]
+    let merged = item
+    for (let i = matched.length - 1; i >= 0; i--) {
+      merged = mergeQueueIdentity(slots[matched[i]]!, merged)
+    }
+    slots[target] = merged
+    for (const slot of matched.slice(1)) slots[slot] = null
+    for (const [id, slot] of slotByID) {
+      if (matched.includes(slot)) slotByID.set(id, target)
+    }
+    for (const id of queueMessageIdentifiers(merged)) slotByID.set(id, target)
   }
-  return result
+  return slots.filter((row): row is ChatSocketEvent => row !== null)
+}
+
+/**
+ * Reconcile an authoritative snapshot with the rows already cached. The
+ * snapshot decides which rows exist and their order; a cached row only
+ * replaces its snapshot counterpart when its server `updatedAt` is strictly
+ * newer, which is a live frame that overtook a snapshot built before it.
+ * Without this, the late snapshot moves a running row back to queued and the
+ * next frame moves it again.
+ */
+function reconcileQueueSnapshot(
+  previous: readonly ChatSocketEvent[],
+  snapshot: ChatSocketEvent[]
+): ChatSocketEvent[] {
+  if (previous.length === 0) return snapshot
+  return snapshot.map((row) => {
+    // The cache can still hold more than one row for this message (an
+    // optimistic row and a live row cached before any frame named both), so
+    // compare against the newest of them, not whichever came first.
+    let newest: ChatSocketEvent | undefined
+    let identity = row
+    for (const candidate of previous) {
+      if (!isSameQueueMessage(candidate, row)) continue
+      identity = mergeQueueIdentity(candidate, identity)
+      if (!newest || isNewerQueueRow(candidate, newest)) newest = candidate
+      else if (!Number.isFinite(queueRowUpdatedAt(newest))) newest = candidate
+    }
+    if (!newest || !isNewerQueueRow(newest, row)) return identity
+    return mergeQueueIdentity(identity, newest)
+  })
 }
 
 export function countQueuedMessages(items: ChatSocketEvent[]): number {
@@ -1298,7 +1425,10 @@ export function applyQueueMessages(
   agentID: string,
   items: ChatSocketEvent[]
 ): ChatQueueState {
-  const deduped = dedupeQueueMessages(items)
+  const deduped = reconcileQueueSnapshot(
+    state?.items ?? [],
+    dedupeQueueMessages(items)
+  )
   return {
     agentID,
     agentTitle: firstAgentTitle(deduped) || state?.agentTitle || "",
@@ -1415,7 +1545,13 @@ export function applyQueueMessageEvent(
   message: ChatSocketEvent
 ): ChatQueueState {
   const prevItems = state?.items ?? []
-  const index = prevItems.findIndex((row) => isSameQueueMessage(row, message))
+  // Every cached row this frame names. Usually one; two when an optimistic
+  // row and a server row were cached before a frame carrying both of their
+  // ids arrived. They collapse into the first one's position.
+  const matches = prevItems.flatMap((row, i) =>
+    isSameQueueMessage(row, message) ? [i] : []
+  )
+  const index = matches[0] ?? -1
   const shouldRemove =
     message.status === "completed" || message.status === "canceled"
   // A stream.error precedes the durable queue-row transition and may carry a
@@ -1426,12 +1562,18 @@ export function applyQueueMessageEvent(
     message.status === "failed" && message.type !== "message"
   let items: ChatSocketEvent[]
   if (shouldRemove) {
-    items = index >= 0 ? prevItems.filter((_, i) => i !== index) : prevItems
+    items =
+      index >= 0 ? prevItems.filter((_, i) => !matches.includes(i)) : prevItems
   } else if (isPendingDurableFailure) {
     items = prevItems
   } else if (index >= 0) {
-    items = prevItems.slice()
-    items[index] = message
+    let merged = message
+    for (let i = matches.length - 1; i >= 0; i--) {
+      merged = mergeQueueIdentity(prevItems[matches[i]], merged)
+    }
+    items = prevItems.flatMap((row, i) =>
+      i === index ? [merged] : matches.includes(i) ? [] : [row]
+    )
   } else {
     items = [...prevItems, message]
   }

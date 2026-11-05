@@ -1,4 +1,10 @@
 import { flush } from "solid-js"
+vi.mock("@/hooks/useHasConnectedApps", () => ({
+  useHasConnectedApps: () => () => true,
+}))
+vi.mock("@/hooks/useStartFeedbackReport", () => ({
+  useStartFeedbackReport: () => () => {},
+}))
 vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => [],
@@ -495,6 +501,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   agentTasksView: () => "tasks",
+  filesMemoryView: () => "closed",
   clearFileSuggestionReviewRequest: vi.fn(),
   fileSuggestionReviewRequest: () => null,
   mainSurface: () => {
@@ -958,8 +965,8 @@ describe("Shell desktop sidebar", () => {
       within(sidebar).queryByRole("button", { name: "New chat" })
     ).toBeNull()
     expect(
-      within(sidebar).getByRole("button", { name: /^Connect apps/ })
-    ).toBeVisible()
+      within(sidebar).queryByRole("button", { name: /^Connect apps/ })
+    ).toBeNull()
     expect(within(sidebar).queryByRole("button", { name: "Create" })).toBeNull()
     expect(
       within(sidebar).getByRole("button", { name: "Settings" })
@@ -1519,18 +1526,7 @@ describe("Shell desktop sidebar", () => {
       setIsDesktop(desktop)
       flush()
       mocks.mainSurface = "chat"
-      render(() => (
-        <Shell
-          chatFeed={<textarea aria-label="Draft" />}
-          loadOlderMessagesControl={{
-            visible: true,
-            isLoading: false,
-            label: "Load older messages",
-            description: "Keep the current reading position.",
-            activate: vi.fn(),
-          }}
-        />
-      ))
+      render(() => <Shell chatFeed={<textarea aria-label="Draft" />} />)
       const header = document.querySelector<HTMLElement>(".shell-header")!
       const main = screen.getByRole("main")
       const memory = within(header).getByRole("button", {
@@ -1547,7 +1543,6 @@ describe("Shell desktop sidebar", () => {
       await screen.findByRole("region", { name: "Chat details" })
       expect(screen.queryByRole("menu", { name: "Choose memory" })).toBeNull()
       expect(header).toHaveAttribute("data-header-drawer-layout", "context")
-      expect(screen.getByTestId("header-load-older-messages")).toBeDisabled()
 
       toggleNotificationsPopover(true)
       flush()
@@ -1764,78 +1759,6 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByRole("main")).toHaveTextContent("Full Tasks surface")
   })
 
-  it("reveals Load older messages from the desktop header card", async () => {
-    mocks.mainSurface = "chat"
-    const activate = vi.fn()
-
-    render(() => (
-      <Shell
-        chatFeed={<div>Chat canvas</div>}
-        loadOlderMessagesControl={{
-          visible: true,
-          isLoading: false,
-          label: "Load older messages",
-          description: "Keep the current reading position.",
-          activate,
-        }}
-      />
-    ))
-
-    const header = document.querySelector<HTMLElement>(".shell-header")
-    expect(header).not.toBeNull()
-    expect(header!).toHaveAttribute("data-device", "desktop")
-    expect(header!).toHaveAttribute("data-history-layout", "history")
-    expect(
-      within(header!).getByRole("button", {
-        name: "Compact memory selector",
-      })
-    ).toBeInTheDocument()
-    const title = within(header!).queryByRole("heading", { name: "Chats" })
-    if (title) expect(title).toHaveClass("sr-only")
-
-    const loadOlder = within(header!).getByRole("button", {
-      name: "Load older messages",
-    })
-    expect(loadOlder.closest(".header-history-deck")).not.toBeNull()
-
-    await fireEvent.click(loadOlder)
-    expect(activate).toHaveBeenCalledTimes(1)
-  })
-
-  it("gives the header drawer to Memory instead of Load older messages", async () => {
-    mocks.mainSurface = "chat"
-
-    render(() => (
-      <Shell
-        chatFeed={<div>Chat canvas</div>}
-        loadOlderMessagesControl={{
-          visible: true,
-          isLoading: false,
-          label: "Load older messages",
-          description: "Keep the current reading position.",
-          activate: vi.fn(),
-        }}
-      />
-    ))
-
-    const header = document.querySelector<HTMLElement>(".shell-header")
-    expect(header).not.toBeNull()
-    const memoryTrigger = within(header!).getByRole("button", {
-      name: "Compact memory selector",
-    })
-
-    await fireEvent.click(memoryTrigger)
-
-    expect(header!).toHaveAttribute("data-header-drawer-layout", "memory")
-    expect(header!).toHaveAttribute("data-history-layout", "idle")
-    expect(
-      within(header!).getByRole("menu", { name: "Choose memory" })
-    ).toBeVisible()
-    const loadOlder = within(header!).getByTestId("header-load-older-messages")
-    expect(loadOlder).toBeDisabled()
-    expect(loadOlder).toHaveAttribute("tabindex", "-1")
-  })
-
   it("uses the full header card as the Memory drawer on mobile", async () => {
     setIsDesktop(false)
     flush()
@@ -1945,7 +1868,7 @@ describe("Shell desktop sidebar", () => {
       screen.getByRole("tablist", { name: "Settings sections" })
     )
     expect(
-      within(pane).getByRole("button", { name: "Back to app" })
+      within(pane).getByRole("button", { name: "Back to Chats" })
     ).toBeVisible()
     expect(expectDesktopLauncher()).toBeVisible()
     expect(
@@ -2101,8 +2024,8 @@ describe("Shell desktop sidebar", () => {
         within(menu).getByRole("button", { name: "New chat" })
       ).toBeVisible()
       expect(
-        within(menu).getByRole("button", { name: /^Connect apps/ })
-      ).toBeVisible()
+        within(menu).queryByRole("button", { name: /^Connect apps/ })
+      ).toBeNull()
       expect(
         within(menu).queryByRole("region", {
           name: /Sidebar context|Settings sections/,
@@ -3234,7 +3157,7 @@ describe("Shell desktop sidebar", () => {
   })
 
   it.each(["ai", "connections"])(
-    "titles the desktop %s panel Customize and offers the way back to the agents",
+    "titles the desktop %s panel Customize and offers the way back to the chat",
     async (surface) => {
       setMainSurface(surface)
       flush()
@@ -3245,11 +3168,20 @@ describe("Shell desktop sidebar", () => {
       expect(pane).toHaveAccessibleName("Customize")
       expect(within(pane).queryByRole("list", { name: "Agents" })).toBeNull()
       expectDesktopLauncher()
+      // Customize leaves the way Settings does: back to the chat (or page) it
+      // was opened from, named the same in the panel and the top bar
+      // (ditto-app#2962).
+      expect(
+        within(pane).queryByRole("button", { name: "Back to agents" })
+      ).toBeNull()
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      expect(
+        within(header).getByRole("button", { name: "Back to Chats" })
+      ).toBeVisible()
       await fireEvent.click(
-        within(pane).getByRole("button", { name: "Back to agents" })
+        within(pane).getByRole("button", { name: "Back to Chats" })
       )
-      // Back to the chat that was open, like the old Chats destination.
-      expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+      expect(mocks.returnFromSettings).toHaveBeenCalledTimes(1)
       expect(screen.getByRole("main")).toHaveTextContent("Configuration canvas")
       expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
       expect(screen.getByText("Compact memory selector")).toBeVisible()
@@ -3421,10 +3353,15 @@ describe("Shell desktop sidebar", () => {
       await fireEvent.click(item)
     }
     expect(mocks.openSettings).toHaveBeenCalledWith("keyboard")
+    // The header's back control leaves Settings for the chat it was opened
+    // from rather than stepping back to Account (ditto-app#2962).
+    expect(
+      within(header).queryByRole("button", { name: "Back to Account" })
+    ).toBeNull()
     await fireEvent.click(
-      within(header).getByRole("button", { name: "Back to Account" })
+      within(header).getByRole("button", { name: "Back to Chats" })
     )
-    expect(mocks.openSettings).toHaveBeenCalledWith("general")
+    expect(mocks.returnFromSettings).toHaveBeenCalled()
   })
 
   it.each([

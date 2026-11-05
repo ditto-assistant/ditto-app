@@ -383,6 +383,7 @@ function RecipeDetailFixture() {
     <Panel>
       <RecipeDetail
         recipe={recipe}
+        schedules={[]}
         onBack={noop}
         onSelectRun={noop}
         onDeleted={noop}

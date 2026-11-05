@@ -25,6 +25,9 @@ on:
       - "android/**"
       - "ios/**"
       - "capacitor.config.*"
+      - "desktop/**"
+      - "electron.vite.config.*"
+      - "electron-builder.*"
       - "release.config.js"
 
 # Keep live releases in order; let an in-flight publish finish before the next.
@@ -168,6 +171,56 @@ jobs:
           git fetch origin --prune --prune-tags --force --quiet
           bun scripts/release/resolve-version.ts
 
+  desktop_release:
+    # GITHUB_TOKEN-created tags do not trigger another workflow. Dispatch only
+    # when this exact main commit received a published semantic release.
+    needs: release
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && needs.release.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch the signed desktop build for a new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          # Rerunning this workflow must not enqueue another copy while the
+          # first build is still running. Recover a failed build by dispatching
+          # desktop-release.yml explicitly with the original tag and commit.
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+            echo "Skipping desktop dispatch on a workflow rerun."
+            exit 0
+          fi
+          err="$RUNNER_TEMP/desktop-release-api-error"
+          if ! tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha 2> "$err")"; then
+            if grep -q 'HTTP 404' "$err"; then
+              echo "No semantic release tag for this commit."
+              exit 0
+            fi
+            cat "$err" >&2
+            exit 1
+          fi
+          if [ "$tag_sha" != "$GITHUB_SHA" ]; then
+            echo "No semantic release for this commit."
+            exit 0
+          fi
+          if ! release_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq 'select(.draft == false and .prerelease == false) | .tag_name' 2> "$err")"; then
+            if grep -q 'HTTP 404' "$err"; then
+              echo "No published GitHub Release for v$VERSION."
+              exit 0
+            fi
+            cat "$err" >&2
+            exit 1
+          fi
+          [ "$release_tag" = "v$VERSION" ] || { echo "No published stable release for v$VERSION."; exit 0; }
+          gh workflow run desktop-release.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f ref="$GITHUB_SHA" -f signed=true -f prerelease=false -f release_version="$VERSION"
+
   build_and_deploy:
     # GitHub-hosted: the build and the deploy action need only secrets, no host
     # access, and a public repository must not route jobs to self-hosted runners.
@@ -233,6 +286,12 @@ jobs:
           # Off until the owner enables Microsoft in Firebase (DITTO-2113).
           VITE_MICROSOFT_SIGN_IN: ${{ vars.MICROSOFT_SIGN_IN }}
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
+
+      - name: Configure production consent redirects
+        if: vars.AUTH_CONSENT_ENABLED == 'true'
+        env:
+          AUTH_CONSENT_ENABLED: ${{ vars.AUTH_CONSENT_ENABLED }}
+        run: bun scripts/auth/configure-hosting-redirects.ts firebase.json
 
       - uses: omniaura/firebase-action-hosting-deploy@v1
         with:

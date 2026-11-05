@@ -85,7 +85,7 @@ import {
 } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { toUserFacingError } from "@/lib/errors"
-import { msg, useT } from "@/i18n"
+import { msg, type TranslateFn, useT } from "@/i18n"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
 // WebSocket invalidations are the realtime path. While the socket is degraded,
@@ -125,10 +125,31 @@ export function useConnectorConnections(enabled?: Accessor<boolean>) {
 }
 
 /** Strip the transport prefix off a Ditto error for user-facing toasts. */
-export function connectorSendErrorMessage(error: unknown): string {
-  const raw =
-    error instanceof Error ? error.message : "Message could not be sent"
-  return raw.replace(/^HTTP \d+:\s*/, "") || "Message could not be sent"
+/**
+ * The toast description for a failed connected-chat action: the classifier's
+ * copy (never the error's own text) and the reference that finds its log line
+ * and error_events row (DITTO-1228).
+ */
+export function connectorFailureDescription(
+  error: unknown,
+  t: TranslateFn
+): string {
+  const failure = toUserFacingError(error, t)
+  return failure.referenceId
+    ? `${failure.message} ${t(msg("Reference: {{ref}}"), { ref: failure.referenceId })}`
+    : failure.message
+}
+
+/** Toast a failed reaction, edit or delete with its own title and the ref. */
+function toastConnectorFailure(
+  error: unknown,
+  t: TranslateFn,
+  operation: string
+): void {
+  const failure = toUserFacingError(error, t, { operation })
+  toast.error(failure.title, {
+    description: connectorFailureDescription(error, t),
+  })
 }
 
 export interface UseConnectorMessagesResult {
@@ -609,9 +630,8 @@ export function useConnectorMessages(
       variables
     )
     if (action === false) return
-    const failure = toUserFacingError(error, t)
     toast.error(t(msg("Couldn't send message")), {
-      description: failure.message,
+      description: connectorFailureDescription(error, t),
       duration: action ? 12_000 : undefined,
       action,
     })
@@ -792,7 +812,7 @@ export function useConnectorMessages(
     void queryClient.invalidateQueries({ queryKey: input.key })
     if (failure?.acknowledged) return
     if (input.principal.uid === user()?.uid && input.sessionID === sessionID())
-      toast.error(connectorSendErrorMessage(error))
+      toastConnectorFailure(error, t, t(msg("Couldn't update the reaction")))
   }
 
   const runReaction = async (input: ConnectorReactVariables) => {
@@ -842,7 +862,7 @@ export function useConnectorMessages(
         input.principal.uid === user()?.uid &&
         input.sessionID === sessionID()
       )
-        toast.error(connectorSendErrorMessage(error))
+        toastConnectorFailure(error, t, t(msg("Couldn't edit the message")))
     },
   }))
 
@@ -880,7 +900,7 @@ export function useConnectorMessages(
         input.principal.uid === user()?.uid &&
         input.sessionID === sessionID()
       )
-        toast.error(connectorSendErrorMessage(error))
+        toastConnectorFailure(error, t, t(msg("Couldn't delete the message")))
     },
   }))
 
@@ -925,8 +945,8 @@ export function useConnectorMessages(
       // Refetches and reconnect recovery read stored messages only.
       if (id !== sessionID()) return
       if (query.hasNextPage)
-        return query.fetchNextPage({ cancelRefetch: false })
-      return query.refetch()
+        return query.fetchNextPage({ cancelRefetch: false, throwOnError: true })
+      return query.refetch({ throwOnError: true })
     })().finally(() => {
       olderFlights.delete(scope)
       setOlderRequestRevision((value) => value + 1)

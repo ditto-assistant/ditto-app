@@ -6,6 +6,7 @@ import {
   fireEvent,
   render as renderWithoutClient,
   screen,
+  within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -17,6 +18,12 @@ import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
 } from "@/lib/androidModeration"
 
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
+}))
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => ({ mutate: vi.fn() }),
@@ -3678,7 +3685,134 @@ describe("MessagePartsRenderer view rows", () => {
 
     expect(screen.queryByTestId("view-card")).not.toBeInTheDocument()
     openActivity()
-    expect(screen.getAllByText("Laid out a table").length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText("Couldn't show this as a card").length
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText("Laid out a table")).not.toBeInTheDocument()
+  })
+
+  // DITTO-1229: the backend's refusal, with the turn's error reference.
+  const refusal = {
+    error:
+      "show_table was not shown: a table needs at least one column. Fix it and call show_table again, or answer in prose.",
+    ref: "d4f1refused0000000000",
+  }
+
+  it("gives a reply that ends on a refused view a fallback with its reference", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={viewParts(refusal)}
+        keyPrefix="view-refused"
+        compactAssistant
+      />
+    ))
+
+    const fallback = screen.getByTestId("view-refused-fallback")
+    expect(fallback).toHaveTextContent(
+      "Ditto couldn't show this answer as a card"
+    )
+    expect(fallback).toHaveTextContent("Reference: d4f1refused0000000000")
+    // The model-facing repair text is not the user's copy: the refused call
+    // stays in the collapsed Details log instead of standing as the reply.
+    expect(fallback).not.toHaveTextContent("call show_table again")
+    expect(screen.queryByText(/call show_table again/)).not.toBeInTheDocument()
+    expect(screen.queryByText("Laid out a table")).not.toBeInTheDocument()
+  })
+
+  it("sends feedback carrying the refused view's reference", () => {
+    const prompts: string[] = []
+    const listener = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ prompt: string; handled: boolean }>
+      ).detail
+      detail.handled = true
+      prompts.push(detail.prompt)
+    }
+    window.addEventListener("ditto:error-feedback", listener)
+    try {
+      render(() => (
+        <MessagePartsRenderer
+          parts={viewParts(refusal)}
+          keyPrefix="view-refused-feedback"
+          compactAssistant
+        />
+      ))
+      fireEvent.click(
+        within(screen.getByTestId("view-refused-fallback")).getByRole(
+          "button",
+          { name: "Send feedback" }
+        )
+      )
+    } finally {
+      window.removeEventListener("ditto:error-feedback", listener)
+    }
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain("Reference: d4f1refused0000000000")
+  })
+
+  it("needs no fallback when the model answered in prose after the refusal", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ...viewParts(refusal),
+          { type: "text", content: "Here are the flights in prose." },
+        ]}
+        keyPrefix="view-refused-prose"
+        compactAssistant
+      />
+    ))
+
+    expect(
+      screen.getByText("Here are the flights in prose.")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByTestId("view-refused-fallback")
+    ).not.toBeInTheDocument()
+  })
+
+  it("needs no fallback when the model repaired the card", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ...viewParts(refusal),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: { id: "view-2", name: "show_table", args: "{}" },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "view-2",
+              output: JSON.stringify(servedViews[1]),
+            },
+          },
+        ]}
+        keyPrefix="view-refused-repaired"
+        compactAssistant
+      />
+    ))
+
+    expect(screen.getByTestId("view-card")).toBeInTheDocument()
+    expect(
+      screen.queryByTestId("view-refused-fallback")
+    ).not.toBeInTheDocument()
+  })
+
+  it("waits for the turn to finish before falling back", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={viewParts(refusal)}
+        keyPrefix="view-refused-streaming"
+        compactAssistant
+        isMessageStreaming
+      />
+    ))
+
+    expect(
+      screen.queryByTestId("view-refused-fallback")
+    ).not.toBeInTheDocument()
   })
 })
 
@@ -4235,5 +4369,102 @@ describe("chat app connection actions", () => {
       />
     ))
     expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+  })
+})
+
+describe("MessagePartsRenderer connected-chat read results", () => {
+  const discordRead = (id: string, output: unknown): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id,
+        name: "discord_read_messages",
+        args: `{"session_id":"chan-1"}`,
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id, output: JSON.stringify(output) },
+    },
+  ]
+
+  it("keeps the read collapsed in its tool row and shows the conversation on expand", () => {
+    const parts = discordRead("call-discord", {
+      messages: [
+        { text: "restarted it, back up", sender_name: "Sam" },
+        { text: "miner 7 is down", sender_name: "Priya" },
+      ],
+      synced_mirror_only: true,
+    })
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="discord-read" />
+    ))
+    openActivity()
+
+    // The same one-row status as any tool: no new card, nothing open yet.
+    const row = screen.getAllByText("Read Discord messages")
+    expect(row.length).toBeGreaterThan(0)
+    expect(screen.queryByText("miner 7 is down")).not.toBeInTheDocument()
+
+    const trigger = row
+      .map((el) => el.closest("button"))
+      .find((b) => b?.getAttribute("aria-expanded") === "false")
+    expect(trigger).toBeTruthy()
+    fireEvent.click(trigger!)
+    flush()
+
+    const transcript = container.querySelector(
+      '[data-tool-result-transcript="call-discord"] .connector-transcript'
+    )
+    expect(transcript).not.toBeNull()
+    expect(transcript).toHaveAttribute("data-platform", "discord")
+    // Oldest first, as a conversation reads; the JSON encoding is gone.
+    const bubbles = [...transcript!.querySelectorAll(".connector-bubble")].map(
+      (b) => b.textContent?.trim()
+    )
+    expect(bubbles).toEqual([
+      "Priya: miner 7 is down",
+      "Sam: restarted it, back up",
+    ])
+    expect(container.textContent).not.toContain("synced_mirror_only")
+  })
+
+  it("falls back to the JSON result when a connector result is not a message page", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-channels",
+          name: "discord_list_channels",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-channels",
+          output: JSON.stringify({ channels: [{ title: "#miners" }] }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="discord-channels" />
+    ))
+    openActivity()
+    const trigger = screen
+      .getAllByText("Listed Discord channels")
+      .map((el) => el.closest("button"))
+      .find((b) => b?.getAttribute("aria-expanded") === "false")
+    fireEvent.click(trigger!)
+    flush()
+
+    expect(container.querySelector("[data-tool-result-transcript]")).toBeNull()
+    expect(container.textContent).toContain('"#miners"')
   })
 })

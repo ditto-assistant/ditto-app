@@ -123,6 +123,34 @@ describe("WelcomeModal", () => {
     )
   })
 
+  // DITTO-1761: the Emails panel has one optional opt-in, unticked, and
+  // ticking it records both marketing topics with the one-box notice.
+  it("records one email opt-in as both marketing topics", async () => {
+    const onDone = vi.fn()
+    render(() => <WelcomeModal open needsTerms onDone={onDone} />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Emails from Ditto" })
+    )
+    const optIn = screen.getByRole("checkbox", {
+      name: /Email me product updates and tips/,
+    }) as HTMLInputElement
+    expect(optIn.checked).toBe(false)
+    // The Terms box plus this one: no separate newsletter box.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2)
+    await fireEvent.click(optIn)
+    await fireEvent.click(
+      screen.getByRole("checkbox", { name: /I agree to the Terms of Service/ })
+    )
+    await fireEvent.click(screen.getByTestId("welcome-start-chatting"))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("chat"))
+    expect(terms.accept).toHaveBeenCalledWith({
+      noticeVersion: "signup-email-2026-11-04-v3",
+      onboarding: true,
+      newsletter: true,
+      productUpdates: true,
+    })
+  })
+
   // DITTO-2164: the box sat at the bottom of the scrolling body, below the
   // fold on a phone and on a laptop, and nobody knew to scroll for it. It
   // belongs in the footer with the buttons, which never scrolls. jsdom does no

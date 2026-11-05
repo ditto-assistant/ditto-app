@@ -68,7 +68,22 @@ const sidebarRequests: Array<{ path: string; method: string }> = []
 
 export const simulatorSidebarRequests = () => [...sidebarRequests]
 
+/**
+ * Tool calls each agent has parked and that still wait for a decision, by
+ * agent id. The simulator parks none on its own; QA sets them through
+ * `__dittoSimulator.setAgentPendingApprovals` to exercise the "needs you" row.
+ */
+const pendingApprovalsByAgent = new Map<string, number>()
+export function setSimulatorAgentPendingApprovals(
+  agentId: string,
+  count: number
+): void {
+  if (count > 0) pendingApprovalsByAgent.set(agentId, count)
+  else pendingApprovalsByAgent.delete(agentId)
+}
+
 export function resetMockChatSidebarState() {
+  pendingApprovalsByAgent.clear()
   readStates.clear()
   sidebarRequests.length = 0
 }
@@ -533,6 +548,7 @@ function withDirectoryActivity(
     ...agent,
     unreadChats,
     unreadMessages,
+    pendingApprovals: pendingApprovalsByAgent.get(agent.id) ?? 0,
     lastMessage:
       memory && latest && (reply || prompt)
         ? {

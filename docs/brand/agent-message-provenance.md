@@ -10,13 +10,21 @@ this field. Queue retries and edits preserve the original column. The live
 stream and history response carry `messageOrigin`; source strings, `sentFrom`,
 message prefixes and MCP initialize `clientInfo` never establish origin.
 
-The visible label is **Agent message · via MCP**, before the message text and
+Ordinary MCP messages use **Agent message · via MCP**, before the message text and
 outside hover-only controls. Failed turns retain the same label on their
 recovery card alongside Retry and Dismiss. Queued turns, including the queue
 edit form, retain the same label in the composer queue list. No client name is shown: the current eligible MCP
 path has no authenticated display name, and handshake names are self-reported.
 Older messages without recorded origin are left unclassified rather than
 backfilled from unreliable hints.
+
+Peer-inbox deliveries instead carry server-owned `messageContext.peerMessage`.
+Show its sender name (falling back to the address), account username and subject;
+keep only the peer's body in input. The same context travels through queue,
+failure, stream and history projections. Never infer peer identity from a text
+prefix, input part or caller metadata. Backend handling instructions are system
+messages and are not part of this public field. Existing legacy peer wrappers
+are not rewritten by this change.
 
 The treatment uses the existing canonical kit roles: a 94% surface / 6% action
 mix with ink, a hairline mixed from action and rule, and sentence-case text.

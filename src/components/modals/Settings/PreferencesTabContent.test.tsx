@@ -64,6 +64,19 @@ vi.mock("@/components/appearance-provider", async () => {
         }))
         flush()
       },
+      setCustomPaletteColor: (key: string, value: string) => {
+        mocks.setAppearance({
+          customPalette: {
+            ...(appearance().customPalette ?? {}),
+            [key]: value,
+          },
+        })
+        setAppearanceSignal((current) => ({
+          ...current,
+          customPalette: { ...(current.customPalette ?? {}), [key]: value },
+        }))
+        flush()
+      },
       resetAppearance: () => {
         mocks.resetAppearance()
         setAppearanceSignal(DEFAULT_APPEARANCE)
@@ -222,6 +235,29 @@ describe("PreferencesTabContent", () => {
     expect(mocks.setAppearance).toHaveBeenLastCalledWith({
       customPalette: { "--accent": "#123456" },
     })
+  })
+
+  it("edits one palette colour at a time and shows defaults for invalid values", async () => {
+    mocks.setAppearanceState?.({
+      theme: "custom",
+      customPalette: { "--background": "not-a-color", "--border": "#607080" },
+    })
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    await fireEvent.click(screen.getByText("More themes").closest("summary")!)
+
+    expect(screen.getByLabelText("Background")).toHaveValue("#f7f7f8")
+    expect(screen.getByLabelText("Border")).toHaveValue("#607080")
+
+    await fireEvent.input(screen.getByLabelText("Muted"), {
+      target: { value: "#445566" },
+    })
+    await fireEvent.input(screen.getByLabelText("Accent"), {
+      target: { value: "#667788" },
+    })
+    expect(screen.getByLabelText("Muted")).toHaveValue("#445566")
+    expect(screen.getByLabelText("Accent")).toHaveValue("#667788")
+    expect(screen.getByLabelText("Border")).toHaveValue("#607080")
+    expect(screen.getByLabelText("Text")).toHaveValue("#2a2a2c")
   })
 
   it("moves and selects theme radios with arrows, Home, and End", async () => {

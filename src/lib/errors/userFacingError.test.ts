@@ -29,6 +29,54 @@ function response(
 }
 
 describe("toUserFacingError", () => {
+  // DITTO-2321: the vault and Discord bot token refusals each get fixed copy.
+  // A wrong passphrase is a 403, and must not read as "ask for access".
+  it.each([
+    [
+      "bad_passphrase",
+      403,
+      "That isn't your vault passphrase",
+      "fix_input",
+      false,
+    ],
+    ["vault_locked", 429, "Too many wrong passphrases", "wait", false],
+    [
+      "discord_token_rejected",
+      422,
+      "Discord rejected this bot token — check it and try again.",
+      "fix_input",
+      false,
+    ],
+    ["discord_token_not_bot", 422, "not a bot", "fix_input", false],
+    [
+      "discord_bot_mismatch",
+      409,
+      "Add the new bot under its own name",
+      "fix_input",
+      false,
+    ],
+    [
+      "secret_provider_conflict",
+      409,
+      "already uses that name",
+      "fix_input",
+      false,
+    ],
+    ["discord_rate_limited", 429, "Wait a minute", "wait", false],
+    ["discord_unavailable", 502, "Nothing was saved", "retry", true],
+  ] as const)(
+    "gives the %s secrets refusal its own copy",
+    (code, status, copy, action, reportable) => {
+      const ue = toUserFacingError(
+        new DittoBackendError({ status, message: RAW, code, action })
+      )
+      expect(ue.message).toContain(copy)
+      expect(ue.action).toBe(action)
+      expect(ue.reportable).toBe(reportable)
+      expect(`${ue.title} ${ue.message}`).not.toContain("org_9f2x")
+    }
+  )
+
   it("explains a teammate's queued message without offering feedback (DITTO-944)", () => {
     const ue = toUserFacingError({
       code: "turn_not_owned",
@@ -90,6 +138,24 @@ describe("toUserFacingError", () => {
     expect(
       toUserFacingError({ code: "live_connection_failed", status: 402 }).action
     ).toBe("add_credits")
+  })
+  // FB-75: a Live setup too large to start says what to shorten, keeps the
+  // ref and offers a retry instead of the generic "disconnected" copy.
+  it("explains a Live setup that is too large to start", () => {
+    const ue = toUserFacingError({
+      type: "error",
+      code: "live_setup_too_large",
+      action: "retry",
+      status: 422,
+      ref: "d4ref0000000000000000",
+      message: RAW,
+    })
+    expect(ue.title).toBe("Live Mode couldn't start")
+    expect(ue.message).toContain("custom instructions")
+    expect(ue.message).not.toContain("Automatic retries have stopped")
+    expect(ue.action).toBe("retry")
+    expect(ue.retryable).toBe(true)
+    expect(ue.referenceId).toBe("d4ref0000000000000000")
   })
   // DITTO-1912: the Live Mode websocket frame names which wallet state
   // refused the call; the copy must not send a held wallet to billing.
@@ -548,5 +614,60 @@ describe("chat app connect refusals", () => {
     expect(ue.reportable).toBe(true)
     expect(ue.referenceId).toBe("req-ditto-1965")
     expect(ue.message).not.toMatch(/HTTP 422/)
+  })
+})
+
+// DITTO-1228: the 409s a connected chat or a conversation move hits on
+// purpose say what is happening and to wait, carry the ref, and are not
+// offered as a bug report. An unexpected 409 keeps the generic copy.
+describe("expected conflicts", () => {
+  const conflict = (code: string | undefined, message: string) =>
+    parseDittoErrorResponse(
+      ...response(
+        409,
+        {
+          message,
+          ...(code ? { code, action: "wait" } : {}),
+          status: 409,
+          ref: `ref-${code ?? "none"}`,
+        },
+        { "Request-Id": `ref-${code ?? "none"}` }
+      )
+    )
+
+  it.each([
+    [
+      "connection_sync_running",
+      "This connection is already syncing",
+      "once the sync finishes",
+    ],
+    [
+      "connection_busy",
+      "This connection is reconnecting or disconnecting",
+      "Wait for it to finish",
+    ],
+    ["send_in_progress", "Still sending your message", "Wait a moment"],
+    [
+      "send_receipt_pending",
+      "Your message may already be sent",
+      "confirmation hasn't arrived",
+    ],
+    ["move_busy", "Ditto is still replying", "once the reply has finished"],
+  ])("%s explains the wait", (code, title, text) => {
+    const ue = toUserFacingError(conflict(code, "chatconnect: " + RAW))
+    expect(ue.title).toBe(title)
+    expect(ue.message).toContain(text)
+    expect(ue.message).not.toContain("chatconnect")
+    expect(ue.action).toBe("wait")
+    expect(ue.retryable).toBe(true)
+    expect(ue.reportable).toBe(false)
+    expect(ue.referenceId).toBe(`ref-${code}`)
+  })
+
+  it("keeps the generic copy for a 409 without a known code", () => {
+    const ue = toUserFacingError(conflict(undefined, RAW))
+    expect(ue.title).toBe("That changed while you were working")
+    expect(ue.message).toBe("Refresh and try again.")
+    expect(ue.referenceId).toBe("ref-none")
   })
 })

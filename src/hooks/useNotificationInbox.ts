@@ -16,6 +16,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
 import { queryClient } from "@/lib/queryClient"
+import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { setErrorInboxSink } from "@/lib/errors/errorInbox"
 import {
   errorDetailFromMetadata,
@@ -425,6 +426,10 @@ export function refreshNotificationInbox(): void {
   // row at all, only whether it is still answerable, so invalidating the inbox
   // alone would re-render the same live buttons on a settled approval.
   void queryClient.invalidateQueries({ queryKey: decidableApprovalsKey })
+  // And the agent pane's "needs you" counts: a park or a decision moves them,
+  // and the agent that parked a call is the one that was just active, so the
+  // directory's first page is enough.
+  void refreshAgentDirectoryHeads(queryClient)
 }
 
 /**

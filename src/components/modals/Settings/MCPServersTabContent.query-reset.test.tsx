@@ -42,6 +42,18 @@ const tools = (description = "Original tool metadata") => ({
   tools: [{ name: "stable_tool", description, inputSchema: {} }],
 })
 
+const routerMocks = vi.hoisted(() => ({
+  searchParams: {} as Record<string, string | undefined>,
+  setSearchParams: vi.fn(),
+}))
+
+vi.mock("@solidjs/router", () => ({
+  useSearchParams: () => [
+    routerMocks.searchParams,
+    routerMocks.setSearchParams,
+  ],
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => (uid() ? { uid: uid() } : null),

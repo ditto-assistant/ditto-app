@@ -42685,6 +42685,346 @@
     "Smoother loading in long chat histories": {
       "hash": "8236ba55e327baf6",
       "source": "Smoother loading in long chat histories"
+    },
+    "Couldn't load schedules. Try again.": {
+      "hash": "18939d79a79e0f80",
+      "source": "Couldn't load schedules. Try again."
+    },
+    "Describe changes from workflow details": {
+      "hash": "31c2044e34f6769a",
+      "source": "Describe changes from workflow details"
+    },
+    "Loading schedules…": {
+      "hash": "77307df7176ceadc",
+      "source": "Loading schedules…"
+    },
+    "Open a workflow and choose Edit to describe a change in your own words. The editor starts with the workflow’s current settings and schedule, keeping its existing configuration intact as you refine it.": {
+      "hash": "a26ae0b401537490",
+      "source": "Open a workflow and choose Edit to describe a change in your own words. The editor starts with the workflow’s current settings and schedule, keeping its existing configuration intact as you refine it."
+    },
+    "This workflow has multiple schedules. Edit it from the schedule you want to change.": {
+      "hash": "52bed35663e2cbf2",
+      "source": "This workflow has multiple schedules. Edit it from the schedule you want to change."
+    },
+    "Jump to the latest without reopening the keyboard": {
+      "hash": "7a07271e8436e072",
+      "source": "Jump to the latest without reopening the keyboard"
+    },
+    "On Android, using the jump-to-latest control after dismissing the keyboard no longer brings the keyboard back.": {
+      "hash": "b4ad821375c5d0ac",
+      "source": "On Android, using the jump-to-latest control after dismissing the keyboard no longer brings the keyboard back."
+    },
+    "Keep recalled memories steady while a reply streams": {
+      "hash": "a64f7a39723ed484",
+      "source": "Keep recalled memories steady while a reply streams"
+    },
+    "The recalled-memory pills no longer disappear and replay their entrance animation as a reply streams in.": {
+      "hash": "f0418f375ddaee51",
+      "source": "The recalled-memory pills no longer disappear and replay their entrance animation as a reply streams in."
+    },
+    "See the full autocomplete suggestion": {
+      "hash": "0f6c723d60998132",
+      "source": "See the full autocomplete suggestion"
+    },
+    "When an autocomplete suggestion extends beyond the composer, the field now grows and scrolls to keep the suggestion visible. If you’ve scrolled up in your draft, a new suggestion won’t pull you away from where you’re reading.": {
+      "hash": "97d38eceaa29f074",
+      "source": "When an autocomplete suggestion extends beyond the composer, the field now grows and scrolls to keep the suggestion visible. If you’ve scrolled up in your draft, a new suggestion won’t pull you away from where you’re reading."
+    },
+    "Mention chips stay aligned as you type": {
+      "hash": "3fdbebc932e0ea9b",
+      "source": "Mention chips stay aligned as you type"
+    },
+    "Mentions in the composer now wrap with your text, keeping each chip aligned with the caret. This also works in long drafts and when the text field has a scrollbar.": {
+      "hash": "b045e4a697d7cca5",
+      "source": "Mentions in the composer now wrap with your text, keeping each chip aligned with the caret. This also works in long drafts and when the text field has a scrollbar."
+    },
+    "Continue app setup in the right chat": {
+      "hash": "ea682267b70496f6",
+      "source": "Continue app setup in the right chat"
+    },
+    "Open a writable chat to connect this app.": {
+      "hash": "17f0f670beb9475d",
+      "source": "Open a writable chat to connect this app."
+    },
+    "When you connect or reconnect an app from a conversation, Ditto now returns the setup response to the chat where you started.": {
+      "hash": "88c14cff80799ad4",
+      "source": "When you connect or reconnect an app from a conversation, Ditto now returns the setup response to the chat where you started."
+    },
+    "A message that starts replying right away no longer briefly appears in the queue panel.": {
+      "hash": "f31404a742fc6c45",
+      "source": "A message that starts replying right away no longer briefly appears in the queue panel."
+    },
+    "Keep new replies out of the queue": {
+      "hash": "82d328b213321b8a",
+      "source": "Keep new replies out of the queue"
+    },
+    "Opening trace details avoids an unnecessary scroll reset, keeping the conversation more responsive as it grows.": {
+      "hash": "b99655f75079c5d4",
+      "source": "Opening trace details avoids an unnecessary scroll reset, keeping the conversation more responsive as it grows."
+    },
+    "Smoother trace details": {
+      "hash": "f0a06013faa27185",
+      "source": "Smoother trace details"
+    },
+    "Connect Netlify and Wispr Flow": {
+      "hash": "bf38ae3e1987ca25",
+      "source": "Connect Netlify and Wispr Flow"
+    },
+    "Find Netlify and Wispr Flow in the apps catalog and connect them to Ditto with OAuth sign-in. Once connected, Ditto can use their MCP tools in your conversations.": {
+      "hash": "f93924db155bf4f4",
+      "source": "Find Netlify and Wispr Flow in the apps catalog and connect them to Ditto with OAuth sign-in. Once connected, Ditto can use their MCP tools in your conversations."
+    },
+    "Look up your Netlify projects, deploys and build logs. Signs in with your Netlify account.": {
+      "hash": "b203c7f9ed64bc25",
+      "source": "Look up your Netlify projects, deploys and build logs. Signs in with your Netlify account."
+    },
+    "Search your Wispr Flow meeting notes, transcripts and tasks. Signs in with your Wispr Flow account.": {
+      "hash": "6bff8dcd6d95dadd",
+      "source": "Search your Wispr Flow meeting notes, transcripts and tasks. Signs in with your Wispr Flow account."
+    },
+    "Couldn't delete the message": {
+      "hash": "61aa866b2cc755ff",
+      "source": "Couldn't delete the message"
+    },
+    "Couldn't edit the message": {
+      "hash": "d14597c17934b306",
+      "source": "Couldn't edit the message"
+    },
+    "Couldn't save the workflow": {
+      "hash": "b7941d089eabd275",
+      "source": "Couldn't save the workflow"
+    },
+    "Couldn't update the reaction": {
+      "hash": "0e61b3f4ec3141ee",
+      "source": "Couldn't update the reaction"
+    },
+    "Creating the workflow": {
+      "hash": "3842f9bcdf8776ce",
+      "source": "Creating the workflow"
+    },
+    "Creating your workflow": {
+      "hash": "54475155d62186ea",
+      "source": "Creating your workflow"
+    },
+    "Its confirmation hasn't arrived yet. Wait a moment before sending it again.": {
+      "hash": "de4099cc1145a746",
+      "source": "Its confirmation hasn't arrived yet. Wait a moment before sending it again."
+    },
+    "Nothing was sent": {
+      "hash": "c8ee662164d4e6be",
+      "source": "Nothing was sent"
+    },
+    "Reference: {{ref}}": {
+      "hash": "61bad1960617465e",
+      "source": "Reference: {{ref}}"
+    },
+    "Removing its schedule": {
+      "hash": "597dc30929f22132",
+      "source": "Removing its schedule"
+    },
+    "Saving its schedule": {
+      "hash": "202580aac6d1785c",
+      "source": "Saving its schedule"
+    },
+    "Saving the workflow": {
+      "hash": "7d41faf66b2ed0d1",
+      "source": "Saving the workflow"
+    },
+    "Saving your last edits": {
+      "hash": "37a47cc4eec1ada8",
+      "source": "Saving your last edits"
+    },
+    "Saving your workflow": {
+      "hash": "f75b4e4580842f04",
+      "source": "Saving your workflow"
+    },
+    "Still sending your message": {
+      "hash": "51c0febf9585ee17",
+      "source": "Still sending your message"
+    },
+    "The chat app didn't accept it. Try again.": {
+      "hash": "8456fa91579c2ad5",
+      "source": "The chat app didn't accept it. Try again."
+    },
+    "The chat app didn't accept the message. Try again.": {
+      "hash": "1d2271cdfe90413b",
+      "source": "The chat app didn't accept the message. Try again."
+    },
+    "The delete didn't go through": {
+      "hash": "33ed15f0714fcdaa",
+      "source": "The delete didn't go through"
+    },
+    "This connection is already syncing": {
+      "hash": "1c46a0cca9880971",
+      "source": "This connection is already syncing"
+    },
+    "This connection is reconnecting or disconnecting": {
+      "hash": "87c2fa2cecce1951",
+      "source": "This connection is reconnecting or disconnecting"
+    },
+    "This is taking longer than usual. It's still going — no need to press again.": {
+      "hash": "e46506bf33cfb622",
+      "source": "This is taking longer than usual. It's still going — no need to press again."
+    },
+    "Track workflow saves and retry if needed": {
+      "hash": "02782232fb44e57f",
+      "source": "Track workflow saves and retry if needed"
+    },
+    "Try again in a moment, once the sync finishes.": {
+      "hash": "1d5df03b11d49b07",
+      "source": "Try again in a moment, once the sync finishes."
+    },
+    "Wait a moment before sending it again.": {
+      "hash": "3f328e71d99ae6a3",
+      "source": "Wait a moment before sending it again."
+    },
+    "Wait for it to finish, then try again in a moment.": {
+      "hash": "7a0c33a444f73d9e",
+      "source": "Wait for it to finish, then try again in a moment."
+    },
+    "When you create or save a workflow, see the save steps as they happen, including any schedule changes. If something fails, you can review or copy the error details and try again.": {
+      "hash": "cd69742abdcab4c2",
+      "source": "When you create or save a workflow, see the save steps as they happen, including any schedule changes. If something fails, you can review or copy the error details and try again."
+    },
+    "Your draft is still here.": {
+      "hash": "5f04aef31bf095b7",
+      "source": "Your draft is still here."
+    },
+    "Your message may already be sent": {
+      "hash": "e9140faee4bebae0",
+      "source": "Your message may already be sent"
+    },
+    "Clearer messages when a connection is busy": {
+      "hash": "6584342df4a9aade",
+      "source": "Clearer messages when a connection is busy"
+    },
+    "Copy as Markdown": {
+      "hash": "5ef3059cb3923429",
+      "source": "Copy as Markdown"
+    },
+    "Copy table as Markdown": {
+      "hash": "78da85c68227ffab",
+      "source": "Copy table as Markdown"
+    },
+    "If a connected chat is still syncing or finishing another action, Ditto now explains why a send, reaction, edit, or deletion must wait and shows a reference for the issue.": {
+      "hash": "a03082384bd0f9f9",
+      "source": "If a connected chat is still syncing or finishing another action, Ditto now explains why a send, reaction, edit, or deletion must wait and shows a reference for the issue."
+    },
+    "If setup can't start because custom instructions or connected apps add too much context, Ditto now explains the issue and suggests shortening them. You can try again after making changes.": {
+      "hash": "3c4ba9262c487884",
+      "source": "If setup can't start because custom instructions or connected apps add too much context, Ditto now explains the issue and suggests shortening them. You can try again after making changes."
+    },
+    "Live Mode couldn't start": {
+      "hash": "b3485f2f86912e4c",
+      "source": "Live Mode couldn't start"
+    },
+    "Understand why Live Mode couldn't start": {
+      "hash": "fafefca9ef21cf01",
+      "source": "Understand why Live Mode couldn't start"
+    },
+    "Your instructions are too long for a voice call. Shorten your custom instructions or turn off some connected apps, then try again.": {
+      "hash": "d12c340ba7fe4542",
+      "source": "Your instructions are too long for a voice call. Shorten your custom instructions or turn off some connected apps, then try again."
+    },
+    "Copy a table or comparison card as a Markdown table, ready to paste into a document or message.": {
+      "hash": "acd809877e247a59",
+      "source": "Copy a table or comparison card as a Markdown table, ready to paste into a document or message."
+    },
+    "Copy table cards as Markdown": {
+      "hash": "cf6b07f5b45353a8",
+      "source": "Copy table cards as Markdown"
+    },
+    "Ended sessions stop checking for updates": {
+      "hash": "1255a6cc33e6d271",
+      "source": "Ended sessions stop checking for updates"
+    },
+    "Remote control": {
+      "hash": "7fb5d22a16703781",
+      "source": "Remote control"
+    },
+    "This session has ended or is no longer available.": {
+      "hash": "2fd4ea9bff947c2c",
+      "source": "This session has ended or is no longer available."
+    },
+    "When a remote session ends or is no longer available, its open thread now stops checking repeatedly and shows that the session has ended. You can still check access manually.": {
+      "hash": "17629f178ac55034",
+      "source": "When a remote session ends or is no longer available, its open thread now stops checking repeatedly and shows that the session has ended. You can still check access manually."
+    },
+    "Connect Slack from its setup tile": {
+      "hash": "5ca4998e77bba015",
+      "source": "Connect Slack from its setup tile"
+    },
+    "Reconnect from a sign-in notice": {
+      "hash": "148a196a6ad7eabd",
+      "source": "Reconnect from a sign-in notice"
+    },
+    "The Slack tile in Get started now opens Ditto’s Slack connection flow, so you can connect Slack directly from setup.": {
+      "hash": "20572b57afb423dd",
+      "source": "The Slack tile in Get started now opens Ditto’s Slack connection flow, so you can connect Slack directly from setup."
+    },
+    "When an MCP server needs you to sign in again, its notice takes you to that server in Settings and focuses its Reconnect button. Tap it to start signing in.": {
+      "hash": "1836dcf4278a3d6a",
+      "source": "When an MCP server needs you to sign in again, its notice takes you to that server in Settings and focuses its Reconnect button. Tap it to start signing in."
+    },
+    "Chat composer": {
+      "hash": "ad3b045839dbbe9a",
+      "source": "Chat composer"
+    },
+    "Checked Discord connection": {
+      "hash": "b24880b1a3f217b8",
+      "source": "Checked Discord connection"
+    },
+    "Checking Discord connection...": {
+      "hash": "fbc4a0796dfec7cc",
+      "source": "Checking Discord connection..."
+    },
+    "Listed Discord channels": {
+      "hash": "17f582509d667aef",
+      "source": "Listed Discord channels"
+    },
+    "Listing Discord channels...": {
+      "hash": "1fa7f7c8aecf048e",
+      "source": "Listing Discord channels..."
+    },
+    "Message results from connected chats now appear as a readable transcript in the tool result, instead of raw JSON. Other kinds of results keep their existing format.": {
+      "hash": "9920f60aa3e6c71d",
+      "source": "Message results from connected chats now appear as a readable transcript in the tool result, instead of raw JSON. Other kinds of results keep their existing format."
+    },
+    "Read connected-chat results as transcripts": {
+      "hash": "766732719bf4d4ca",
+      "source": "Read connected-chat results as transcripts"
+    },
+    "Read Discord messages": {
+      "hash": "7381c1eb17bc657e",
+      "source": "Read Discord messages"
+    },
+    "Reading Discord messages...": {
+      "hash": "fc7cb4ce41315493",
+      "source": "Reading Discord messages..."
+    },
+    "Searched Discord messages": {
+      "hash": "f0ef7cd1b4ae0900",
+      "source": "Searched Discord messages"
+    },
+    "Searching Discord messages...": {
+      "hash": "cf1a70cc4cec4a06",
+      "source": "Searching Discord messages..."
+    },
+    "The composer now updates prompt suggestions with less work across the rest of the app, helping typing stay responsive as suggestions appear and change.": {
+      "hash": "7645d79eddaa5c40",
+      "source": "The composer now updates prompt suggestions with less work across the rest of the app, helping typing stay responsive as suggestions appear and change."
+    },
+    "Typing stays responsive as suggestions update": {
+      "hash": "2fe68ee682bda1ba",
+      "source": "Typing stays responsive as suggestions update"
+    },
+    "Close sign-in windows when connection setup fails": {
+      "hash": "45b0ffeea82165fb",
+      "source": "Close sign-in windows when connection setup fails"
+    },
+    "If an app connection can't start, Ditto now closes its sign-in window instead of leaving a blank window open.": {
+      "hash": "3d36060d3ea35d1f",
+      "source": "If an app connection can't start, Ditto now closes its sign-in window instead of leaving a blank window open."
     }
   }
 }

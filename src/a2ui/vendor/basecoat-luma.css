@@ -1,0 +1,978 @@
+/* ditto-vendor-header
+  basecoat-css@1.0.2 `dist/styles/luma.css`, vendored and split in two.
+
+  The component sections only A2UI renders (Button Group, Alert, Avatar,
+  Field, Input Group, Empty, Item, Kbd, Label) moved to
+  `basecoat-luma-a2ui.css`, which is applied only while an A2UI surface is
+  mounted (`a2uiComponentStyles.ts`). Kbd and Label have no :has(); they move
+  so that Label still follows Field, as upstream (both style `.field > label`).
+  Each cut is a `ditto-split` line below; everything else is byte-for-byte
+  upstream. `basecoatLuma.test.ts` reassembles the two files and compares them
+  with node_modules, so a basecoat-css upgrade fails until this is refreshed.
+
+  Why: those sections hold non-subject :has() rules (`.alert:has(> svg) > h2`,
+  `.empty figure:has(> svg:only-child) svg`, `.input-group:has(...) > input`).
+  This stylesheet ships with the chat bundle, and with them in it Chrome
+  answered every DOM insertion in the feed (the sent bubble, each streamed
+  token) by restyling every svg, button and input in the app: 70-90 ms per
+  insertion at 4x CPU, about half of that with them gone (ditto-app#3755).
+  `@scope` does not help; Chrome still builds their invalidation sets. No
+  class in them is used outside A2UI.
+
+MIT License
+
+Copyright (c) 2025 Ronan Berder
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ditto-vendor-header-end */
+/* Accordion */
+@layer components {
+  .accordion {
+    @apply overflow-hidden rounded-2xl border;
+  }
+
+  .accordion > details {
+    @apply open:bg-muted/50 not-last:border-b;
+  }
+
+  .accordion > details > summary {
+    @apply gap-6 p-4 text-left text-sm font-medium hover:underline;
+  }
+
+  .accordion > details > summary > svg:last-child {
+    @apply text-muted-foreground ms-auto size-4;
+  }
+
+  .accordion > details > :not(summary) {
+    @apply px-4 pt-0 pb-4 text-sm;
+  }
+
+  /* Button */
+  .btn {
+    @apply rounded-4xl border border-transparent bg-clip-padding text-sm font-medium focus-visible:border-ring focus-visible:ring-ring/30 focus-visible:ring-[3px] aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 active:not-aria-[haspopup]:translate-y-px [&_svg:not([class*='size-'])]:size-4;
+  }
+
+  .btn:not([data-size]),
+  .btn[data-size='default'] {
+    @apply h-9 gap-1.5 px-3 has-[[data-icon='inline-end']]:pr-2.5 has-[[data-icon='inline-start']]:pl-2.5;
+  }
+
+  .btn[data-size='xs'] {
+    @apply h-6 gap-1 px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3 has-[[data-icon='inline-end']]:pr-2 has-[[data-icon='inline-start']]:pl-2;
+  }
+
+  .btn[data-size='sm'] {
+    @apply h-8 gap-1 px-3 has-[[data-icon='inline-end']]:pr-2 has-[[data-icon='inline-start']]:pl-2;
+  }
+
+  .btn[data-size='lg'] {
+    @apply h-10 gap-1.5 px-4 has-[[data-icon='inline-end']]:pr-3 has-[[data-icon='inline-start']]:pl-3;
+  }
+
+  .btn[data-size='icon'] {
+    @apply size-9;
+  }
+
+  .btn[data-size='icon-xs'] {
+    @apply size-6 [&_svg:not([class*='size-'])]:size-3;
+  }
+
+  .btn[data-size='icon-sm'] {
+    @apply size-8;
+  }
+
+  .btn[data-size='icon-lg'] {
+    @apply size-10;
+  }
+
+  .btn:not([data-variant]),
+  .btn[data-variant='primary'] {
+    @apply bg-primary text-primary-foreground hover:bg-primary/80;
+  }
+
+  .btn[data-variant='secondary'] {
+    @apply bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground;
+  }
+
+  .btn[data-variant='outline'] {
+    @apply border-border bg-background hover:bg-muted hover:text-foreground dark:bg-transparent dark:hover:bg-input/30 aria-expanded:bg-muted aria-expanded:text-foreground;
+  }
+
+  .btn[data-variant='ghost'] {
+    @apply hover:bg-muted hover:text-foreground dark:hover:bg-muted/50 aria-expanded:bg-muted aria-expanded:text-foreground;
+  }
+
+  .btn[data-variant='link'] {
+    @apply text-primary underline-offset-4 hover:underline;
+  }
+
+  .btn[data-variant='destructive'] {
+    @apply bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40;
+  }
+
+  /* ditto-split: Button Group (basecoat-luma-a2ui.css) */
+
+  /* Tabs */
+  .tabs {
+    @apply gap-2;
+  }
+
+  .tabs > [role='tablist'] {
+    @apply rounded-full p-1 h-9;
+  }
+
+  .tabs > [role='tablist']:not([data-variant='line']) {
+    @apply bg-muted;
+  }
+
+  .tabs > [role='tablist'][data-variant='line'] {
+    @apply gap-1 rounded-none bg-transparent;
+  }
+
+  .tabs > [role='tablist'][aria-orientation='vertical'] {
+    @apply h-fit rounded-2xl;
+  }
+
+  .tabs > [role='tablist'] > [role='tab'] {
+    @apply text-foreground/60 hover:text-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:outline-ring dark:text-muted-foreground dark:hover:text-foreground gap-2 rounded-full border border-transparent! px-3 py-1 text-sm font-medium [&_svg:not([class*='size-'])]:size-4 focus-visible:ring-[3px] focus-visible:outline-1;
+    @apply after:absolute after:bg-foreground after:opacity-0 after:transition-opacity;
+  }
+
+  .tabs > [role='tablist'][aria-orientation='vertical'] > [role='tab'] {
+    @apply w-full justify-start px-3 py-1.5 rounded-2xl;
+  }
+
+  .tabs > [role='tablist'][data-variant='line'][aria-orientation='horizontal'] > [role='tab'] {
+    @apply bg-transparent shadow-none after:inset-x-0 after:bottom-[-5px] after:h-0.5;
+  }
+
+  .tabs > [role='tablist'][data-variant='line'][aria-orientation='vertical'] > [role='tab'] {
+    @apply bg-transparent shadow-none after:inset-y-0 after:end-[-4px] after:w-0.5;
+  }
+
+  .tabs > [role='tablist']:not([data-variant='line']) > [role='tab'][aria-selected='true'] {
+    @apply bg-background text-foreground dark:border-input dark:bg-input/30 dark:text-foreground shadow-sm;
+  }
+
+  .tabs > [role='tablist'][data-variant='line'] > [role='tab'][aria-selected='true'] {
+    @apply bg-transparent text-foreground shadow-none dark:border-transparent dark:bg-transparent dark:text-foreground after:opacity-100;
+  }
+
+  .tabs > [role='tablist'] > [role='tab']:has(> svg:first-child) {
+    @apply ps-2;
+  }
+
+  .tabs > [role='tablist'] > [role='tab']:has(> svg:last-child) {
+    @apply pe-2;
+  }
+
+  .tabs > [role='tabpanel'] {
+    @apply text-sm;
+  }
+
+  /* Textarea */
+  .field > textarea,
+  .textarea {
+    @apply bg-input/50 border-transparent focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 resize-none rounded-2xl border px-3 py-3 text-base transition-[color,box-shadow,background-color] focus-visible:ring-3 aria-invalid:ring-3 md:text-sm;
+  }
+  /* Input */
+  .field > input[type='text']:not(:is(.command > header input, .dialog > * > header input)),
+  .field > input[type='email'],
+  .field > input[type='password'],
+  .field > input[type='number'],
+  .field > input[type='file'],
+  .field > input[type='tel'],
+  .field > input[type='url'],
+  .field > input[type='search']:not(:is(.command > header input, .dialog > * > header input)),
+  .field > input[type='date'],
+  .field > input[type='datetime-local'],
+  .field > input[type='month'],
+  .field > input[type='week'],
+  .field > input[type='time'],
+  .field > input:not([type]),
+  .input[type='text'],
+  .input[type='email'],
+  .input[type='password'],
+  .input[type='number'],
+  .input[type='file'],
+  .input[type='tel'],
+  .input[type='url'],
+  .input[type='search'],
+  .input[type='date'],
+  .input[type='datetime-local'],
+  .input[type='month'],
+  .input[type='week'],
+  .input[type='time'],
+  .input:not([type]) {
+    @apply bg-input/50 border-transparent focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 h-9 rounded-3xl border px-3 py-1 text-base transition-[color,box-shadow,background-color] file:h-7 file:text-sm file:font-medium focus-visible:ring-3 aria-invalid:ring-3 md:text-sm;
+  }
+
+  /* Native Select */
+  .field > select,
+  select.select {
+    @apply bg-input/50 border-transparent placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 h-9 w-fit rounded-3xl border py-1 ps-3 pe-8 text-sm transition-[color,box-shadow,background-color] focus-visible:ring-3 aria-invalid:ring-3 data-[size=sm]:h-8;
+    @apply bg-[image:var(--chevron-down-icon-50)] bg-no-repeat bg-position-[center_right_0.625rem] bg-size-[1rem];
+  }
+
+  :is(.field > select, select.select):dir(rtl) {
+    @apply bg-position-[center_left_0.625rem];
+  }
+
+  /* ditto-split: Alert, Avatar (basecoat-luma-a2ui.css) */
+
+  /* Badge */
+  .badge {
+    @apply h-5 gap-1 rounded-3xl border border-transparent px-2 py-0.5 text-xs font-medium transition-all [&>svg]:size-3!;
+  }
+
+  .badge:not([data-variant]),
+  .badge[data-variant='primary'] {
+    @apply bg-primary text-primary-foreground [a]:hover:bg-primary/80;
+  }
+
+  .badge[data-variant='secondary'] {
+    @apply bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80;
+  }
+
+  .badge[data-variant='outline'] {
+    @apply border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground;
+  }
+
+  .badge[data-variant='destructive'] {
+    @apply bg-destructive/10 [a]:hover:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 text-destructive dark:bg-destructive/20;
+  }
+
+  .badge[data-variant='ghost'] {
+    @apply hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50;
+  }
+
+  .badge[data-variant='link'] {
+    @apply text-primary underline-offset-4 hover:underline;
+  }
+
+  /* Breadcrumb */
+  .breadcrumb > ol {
+    @apply text-muted-foreground gap-1.5 text-sm sm:gap-2.5;
+  }
+
+  .breadcrumb li {
+    @apply gap-1.5;
+  }
+
+  .breadcrumb a {
+    @apply transition-colors hover:text-foreground;
+  }
+
+  .breadcrumb [aria-current='page'] {
+    @apply font-normal text-foreground;
+  }
+
+  .breadcrumb li[aria-hidden='true'] > svg {
+    @apply size-3.5;
+  }
+
+  .breadcrumb li > span[aria-hidden='true'] {
+    @apply size-5 [&>svg]:size-4;
+  }
+
+  /* Command */
+  .command {
+    @apply bg-popover text-popover-foreground rounded-4xl! p-1;
+  }
+
+  .command-dialog > .command {
+    @apply bg-popover text-popover-foreground ring-foreground/5 dark:ring-foreground/10 rounded-4xl! shadow-xl ring-1 duration-100;
+  }
+
+  .command > header {
+    @apply m-1 mb-0 h-9 gap-0 rounded-3xl bg-input/50 px-3;
+  }
+
+  .command > header svg {
+    @apply size-4 opacity-50;
+  }
+
+  .command > header input {
+    @apply ps-1.5 text-sm placeholder:text-muted-foreground;
+  }
+
+  .command [role='menu'] {
+    @apply max-h-72 scroll-py-1;
+  }
+
+  .command [role='menu']:not(:has([role='menuitem']:not([aria-hidden='true'])))::before {
+    @apply py-6 text-center text-sm;
+  }
+
+  .command [role='group'] {
+    @apply p-1.5 text-foreground;
+  }
+
+  .command [role='heading'] {
+    @apply text-muted-foreground px-3 py-2 text-xs font-medium;
+  }
+
+  .command [role='separator'] {
+    @apply bg-border/50 my-1.5 h-px;
+  }
+
+  .command [role='menuitem'] {
+    @apply gap-2 rounded-2xl px-3 py-2 text-sm font-medium [&_svg:not([class*='size-'])]:size-4 in-[.command-dialog]:rounded-3xl;
+  }
+
+  .command [role='menuitem'].active {
+    @apply bg-muted text-foreground [&_svg]:text-foreground;
+  }
+
+  .command [data-shortcut] {
+    @apply text-muted-foreground text-xs tracking-widest;
+  }
+
+  .command [role='menuitem'].active [data-shortcut] {
+    @apply text-foreground;
+  }
+
+
+  /* Combobox */
+  .combobox > input[role='combobox'] {
+    @apply bg-input/50 border-transparent focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 h-9 rounded-3xl border py-2 ps-3 pe-8 text-sm transition-[color,box-shadow,background-color] focus-visible:ring-3 aria-invalid:ring-3;
+  }
+
+  .combobox > svg,
+  .combobox-trigger-icon {
+    @apply text-muted-foreground end-3 top-1/2 size-4 -translate-y-1/2;
+  }
+
+  .combobox [data-popover] {
+    @apply bg-popover text-popover-foreground ring-foreground/5 dark:ring-foreground/10 max-h-72 gap-0 rounded-3xl p-0 shadow-lg ring-1 duration-100;
+  }
+
+  .combobox [role='listbox'] {
+    @apply max-h-[min(18rem,var(--available-height,18rem))] scroll-py-1.5 overflow-y-auto p-1.5;
+  }
+
+  .combobox [role='listbox']:not(:has([data-value]:not([aria-hidden='true']))) {
+    @apply p-0;
+  }
+
+  .combobox [role='listbox']:not(:has([data-value]:not([aria-hidden='true'])))::before {
+    @apply px-3 py-2 text-center text-sm text-muted-foreground;
+  }
+
+  .combobox [role='heading'] {
+    @apply text-muted-foreground px-3 py-2.5 text-xs;
+  }
+
+  .combobox [role='option'] {
+    @apply gap-2.5 rounded-2xl py-2 ps-3 pe-8 text-sm font-medium [&_svg:not([class*='size-'])]:size-4;
+  }
+
+  .combobox [role='option'].active,
+  .combobox [role='option']:focus-visible {
+    @apply bg-accent text-accent-foreground [&_svg]:text-accent-foreground;
+  }
+
+  .combobox [role='group'] {
+    @apply scroll-my-1.5 p-1.5;
+  }
+
+  .combobox [role='separator'] {
+    @apply bg-border -mx-1.5 my-1.5 h-px;
+  }
+
+  .combobox-chips {
+    @apply bg-input/50 border-transparent focus-within:border-ring focus-within:ring-ring/30 has-[[aria-invalid=true]]:ring-destructive/20 dark:has-[[aria-invalid=true]]:ring-destructive/40 has-[[aria-invalid=true]]:border-destructive dark:has-[[aria-invalid=true]]:border-destructive/50 min-h-9 gap-1.5 rounded-3xl border bg-clip-padding px-1.5 py-1.5 text-sm transition-[color,box-shadow,background-color] focus-within:ring-3 has-[[aria-invalid=true]]:ring-3;
+  }
+
+  .combobox-chip {
+    @apply bg-input text-foreground dark:bg-input/60 h-5.5 gap-1 rounded-3xl px-2 text-xs font-medium has-[>.combobox-chip-remove]:pe-0;
+  }
+
+  .combobox-chip-remove {
+    @apply -ms-1 opacity-50 hover:opacity-100 [&_svg]:size-3.5;
+  }
+
+  .combobox [data-popover] > .input-group {
+    @apply m-1.5 mb-0 h-8 w-auto border-input/30 bg-input/50 shadow-none focus-within:border-inherit focus-within:ring-0;
+  }
+
+  .combobox [data-popover] > input[role='combobox'] {
+    @apply mb-1 w-full;
+  }
+  /* Select */
+  .select:not(select) > button {
+    @apply bg-input/50 border-transparent focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 h-9 data-[size=sm]:h-8 gap-1.5 rounded-3xl border px-3 py-2 text-sm transition-[color,box-shadow,background-color] focus-visible:ring-3 aria-invalid:ring-3 [&_svg:not([class*='size-'])]:size-4;
+  }
+
+  .select:not(select) > button > span {
+    @apply gap-1.5;
+  }
+
+  .select:not(select) > button > svg {
+    @apply text-muted-foreground size-4;
+  }
+
+  .select:not(select) [data-popover] {
+    @apply bg-popover text-popover-foreground ring-foreground/5 dark:ring-foreground/10 rounded-3xl p-1.5 shadow-lg ring-1 duration-100;
+  }
+
+
+
+
+  .select:not(select) [role='listbox'] {
+    @apply scroll-py-1.5;
+  }
+
+  .select:not(select) [role='listbox']:not(:has([data-value]:not([aria-hidden='true'])))::before {
+    @apply py-6 text-center text-sm;
+  }
+
+  .select:not(select) [role='heading'] {
+    @apply text-muted-foreground px-3 py-2.5 text-xs;
+  }
+
+  .select:not(select) [role='option'] {
+    @apply gap-2.5 rounded-2xl py-2 ps-3 pe-8 text-sm font-medium [&_svg:not([class*='size-'])]:size-4;
+  }
+
+  .select:not(select) [role='option'].active,
+  .select:not(select) [role='option']:focus-visible {
+    @apply bg-muted text-foreground [&_svg]:text-foreground;
+  }
+
+  .select:not(select) [role='group'] {
+    @apply scroll-my-1.5 p-1.5;
+  }
+
+  .select:not(select) [role='separator'] {
+    @apply bg-border -mx-1.5 my-1.5 h-px;
+  }
+
+
+  /* Dialog */
+  .dialog::backdrop,
+  .alert-dialog::backdrop,
+  .command-dialog::backdrop {
+    @apply bg-black/30 backdrop-blur-sm duration-100;
+  }
+
+  .alert-dialog > * {
+    @apply bg-popover text-popover-foreground ring-foreground/5 dark:ring-foreground/10 max-w-xs gap-6 rounded-4xl p-6 shadow-xl ring-1 duration-100 sm:max-w-md;
+  }
+
+  .alert-dialog:is([data-size='sm']) > *,
+  .alert-dialog > [data-size='sm'] {
+    @apply sm:max-w-xs;
+  }
+
+  .dialog > * {
+    @apply bg-popover text-popover-foreground ring-foreground/5 dark:ring-foreground/10 max-w-[calc(100%-2rem)] gap-6 rounded-4xl p-6 text-sm shadow-xl ring-1 duration-100 sm:max-w-md;
+  }
+
+  .dialog > * > :is(button, form[method='dialog']) {
+    @apply top-4 end-4;
+  }
+
+  .dialog > * > :is(button, form[method='dialog'] > button) {
+    @apply bg-secondary;
+  }
+
+  .dialog > * > header {
+    @apply gap-1.5;
+  }
+
+  .alert-dialog > * > header {
+    @apply gap-x-6 gap-y-1.5;
+  }
+
+  .alert-dialog > * > header > figure {
+    @apply bg-muted mb-2 inline-flex size-16 items-center justify-center rounded-full [&>svg:not([class*='size-'])]:size-8;
+  }
+
+  .alert-dialog > * > footer,
+  .dialog > * > footer {
+    @apply gap-2;
+  }
+
+  .dialog > * > header > h2,
+  .dialog > * > [data-title] {
+    @apply text-base leading-none font-medium;
+  }
+
+  .alert-dialog > * > header > h2,
+  .alert-dialog > * > [data-title] {
+    @apply text-lg font-medium;
+  }
+
+  .dialog > * > header > p,
+  .dialog > * > [data-description] {
+    @apply text-muted-foreground text-sm leading-normal [&_a]:underline [&_a]:underline-offset-3 [&_a:hover]:text-foreground;
+  }
+
+  .alert-dialog > * > header > p,
+  .alert-dialog > * > [data-description] {
+    @apply text-muted-foreground text-sm text-balance md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a:hover]:text-foreground;
+  }
+
+  /* Drawer */
+  .drawer::backdrop {
+    @apply bg-black/30 backdrop-blur-sm;
+  }
+
+  .drawer > * {
+    @apply before:bg-popover before:border-border bg-transparent p-4 text-sm before:absolute before:inset-2 before:-z-10 before:rounded-4xl before:border before:shadow-xl;
+  }
+
+  .drawer > * > header {
+    @apply gap-0.5 p-4 text-start md:gap-1.5;
+  }
+
+  .drawer:not([data-side]) > * > header,
+  .drawer[data-side='bottom'] > * > header,
+  .drawer[data-side='top'] > * > header {
+    @apply text-center;
+  }
+
+  .drawer > * > footer {
+    @apply gap-2 p-4;
+  }
+
+  .drawer > * > header > h2,
+  .drawer > * > [data-title] {
+    @apply text-lg font-semibold leading-none tracking-tight;
+  }
+
+  .drawer > * > header > p,
+  .drawer > * > [data-description] {
+    @apply text-muted-foreground text-sm;
+  }
+
+  /* Dropdown Menu */
+  .dropdown-menu > [data-popover] {
+    @apply bg-popover text-popover-foreground ring-foreground/5 dark:ring-foreground/10 min-w-48 gap-0 overflow-x-hidden overflow-y-auto rounded-3xl p-1.5 shadow-lg ring-1 duration-100;
+  }
+
+  .dropdown-menu :is([role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio']) {
+    @apply gap-2.5 rounded-2xl px-3 py-2 text-sm font-medium focus-visible:bg-accent focus-visible:text-accent-foreground [&_svg:not([class*='size-'])]:size-4;
+  }
+
+  .dropdown-menu :is([role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio']).active {
+    @apply bg-muted text-foreground;
+  }
+
+  .dropdown-menu [data-variant='destructive'] {
+    @apply text-destructive;
+  }
+
+  .dropdown-menu [data-variant='destructive']:is(:focus-visible, .active) {
+    @apply bg-destructive/10 text-destructive dark:bg-destructive/20;
+  }
+
+  .dropdown-menu [data-variant='destructive'] svg {
+    @apply text-destructive;
+  }
+
+  .dropdown-menu :is([role='menuitemcheckbox'], [role='menuitemradio']) {
+    @apply py-2 pe-8 ps-3;
+  }
+
+  .dropdown-menu :is([role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'])[data-inset],
+  .dropdown-menu [role='heading'][data-inset] {
+    @apply ps-9.5;
+  }
+
+  .dropdown-menu [data-indicator] {
+    @apply absolute end-2 flex items-center justify-center;
+  }
+
+  .dropdown-menu [role='heading'] {
+    @apply text-muted-foreground px-3 py-2.5 text-xs;
+  }
+
+  .dropdown-menu [role='separator'] {
+    @apply bg-border/50 -mx-1.5 my-1.5 h-px;
+  }
+
+  .dropdown-menu :is([data-shortcut], kbd:last-child, .kbd:last-child) {
+    @apply text-muted-foreground font-sans text-xs tracking-widest;
+  }
+
+  .dropdown-menu :is([role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio']):is(:focus-visible, .active) :is([data-shortcut], kbd:last-child, .kbd:last-child) {
+    @apply text-accent-foreground;
+  }
+
+  /* Popover */
+  [data-popover] {
+    @apply bg-popover text-popover-foreground ring-foreground/5 dark:ring-foreground/10 flex flex-col gap-4 rounded-3xl p-4 text-sm shadow-lg ring-1 duration-100;
+  }
+  .popover > [data-popover] > header,
+  .popover > [data-popover] > [data-header] {
+    @apply flex flex-col gap-1 text-sm;
+  }
+
+  .popover > [data-popover] > header > :is(h1, h2, h3, h4, h5, h6),
+  .popover > [data-popover] > :is(h1, h2, h3, h4, h5, h6, [data-title]) {
+    @apply text-base font-medium;
+  }
+
+  .popover > [data-popover] > header > p,
+  .popover > [data-popover] > [data-description] {
+    @apply text-muted-foreground;
+  }
+
+  /* Card */
+  .card {
+    @apply bg-card text-card-foreground ring-foreground/5 dark:ring-foreground/10 overflow-hidden rounded-4xl text-sm shadow-md ring-1 has-[>img:first-child]:pt-0 [&>img:first-child]:rounded-t-4xl [&>img:last-child]:rounded-b-4xl;
+  }
+
+  .card {
+    @apply gap-6 py-6;
+  }
+
+  .card[data-size='sm'] {
+    @apply gap-4 py-4;
+  }
+
+  .card > header {
+    @apply gap-1.5 rounded-t-4xl px-6 [.border-b]:pb-6;
+  }
+
+  .card[data-size='sm'] > header {
+    @apply px-4 [.border-b]:pb-4;
+  }
+
+  .card > header > :is(h2, h3, [data-title], .card-title) {
+    @apply text-base font-medium;
+  }
+
+  .card > header > :is(p, [data-description], .card-description) {
+    @apply text-muted-foreground text-sm;
+  }
+
+  .card > section {
+    @apply px-6;
+  }
+
+  .card[data-size='sm'] > section {
+    @apply px-4;
+  }
+
+  .card > footer {
+    @apply rounded-b-4xl px-6 [.border-t]:pt-6;
+  }
+
+  .card[data-size='sm'] > footer {
+    @apply px-4 [.border-t]:pt-4;
+  }
+
+  /* Chart */
+  .chart {
+    --chart-bar-radius: 6px;
+  }
+
+  .chart-tooltip {
+    @apply border-border/50 bg-background text-foreground gap-1.5 rounded-2xl border px-2.5 py-1.5 text-xs shadow-xl;
+  }
+
+  .chart-tooltip-title {
+    @apply font-medium;
+  }
+
+  .chart-legend-item {
+    @apply text-foreground;
+  }
+
+  .chart-legend-item[aria-pressed='false'] {
+    @apply text-muted-foreground;
+  }
+
+  /* Checkbox */
+  .field > input[type='checkbox']:not([role='switch']),
+  .input[type='checkbox']:not([role='switch']) {
+    @apply bg-input/90 checked:bg-primary checked:text-primary-foreground dark:checked:bg-primary checked:border-primary border-transparent aria-invalid:checked:border-primary aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 flex size-4 items-center justify-center rounded-[5px] border transition-shadow in-data-[disabled=true]:opacity-50 focus-visible:ring-3 aria-invalid:ring-3;
+  }
+
+  :is(.field > input[type='checkbox']:not([role='switch']), .input[type='checkbox']:not([role='switch'])):checked:after {
+    @apply size-3.5;
+  }
+
+  /* Radio */
+  [role='radiogroup'] {
+    @apply grid gap-3;
+  }
+
+  .field > input[type='radio'],
+  .input[type='radio'] {
+    @apply bg-input/90 checked:bg-primary checked:text-primary-foreground dark:checked:bg-primary border-transparent aria-invalid:border-destructive focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 dark:aria-invalid:border-destructive/50 flex size-4 rounded-full border focus-visible:ring-3 aria-invalid:ring-3;
+  }
+
+  :is(.field > input[type='radio'], .input[type='radio']):checked:before {
+    @apply bg-primary-foreground size-2 dark:size-2.5;
+  }
+
+  /* Switch */
+  .field > input[type='checkbox'][role='switch'],
+  .input[type='checkbox'][role='switch'] {
+    @apply checked:bg-primary not-checked:bg-input/90 checked:border-primary border-2 not-checked:border-transparent focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-full focus-visible:ring-3 aria-invalid:ring-3;
+  }
+
+  :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch']):not([data-size='sm']) {
+    @apply h-5 w-11;
+  }
+
+  :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch'])[data-size='sm'] {
+    @apply h-4 w-7;
+  }
+
+  :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch']):before {
+    @apply bg-background rounded-full shadow-sm not-dark:bg-clip-padding;
+  }
+
+  html.dark :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch']):not(:checked):before {
+    @apply bg-foreground;
+  }
+
+  html.dark :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch']):checked:before {
+    @apply bg-primary-foreground;
+  }
+
+  :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch']):not([data-size='sm']):before {
+    @apply h-4 w-6;
+  }
+
+  :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch'])[data-size='sm']:before {
+    @apply h-3 w-4;
+  }
+
+  :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch']):checked:not([data-size='sm']):before {
+    @apply translate-x-[calc(100%-8px)];
+  }
+
+  :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch']):checked[data-size='sm']:before {
+    @apply translate-x-[calc(100%-8px)];
+  }
+
+  :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch']):dir(rtl):checked:not([data-size='sm']):before {
+    @apply -translate-x-[calc(100%-8px)];
+  }
+
+  :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch']):dir(rtl):checked[data-size='sm']:before {
+    @apply -translate-x-[calc(100%-8px)];
+  }
+
+  :is(.field > input[type='checkbox'][role='switch'], .input[type='checkbox'][role='switch']):not(:checked):before {
+    @apply translate-x-0;
+  }
+
+
+  /* ditto-split: Field, Input Group, Empty, Item, Kbd, Label (basecoat-luma-a2ui.css) */
+
+  /* Sidebar */
+  .sidebar nav {
+    @apply bg-sidebar text-sidebar-foreground;
+  }
+
+  .sidebar nav > header,
+  .sidebar nav > footer {
+    @apply gap-2 p-2 [--radius:var(--radius-xl)];
+  }
+
+  .sidebar nav > section {
+    @apply gap-2 [--radius:var(--radius-xl)];
+  }
+
+  .sidebar nav [role=separator] {
+    @apply border-sidebar-border mx-2;
+  }
+
+  .sidebar nav > section > [role=group] {
+    @apply p-2;
+  }
+
+  .sidebar nav h3 {
+    @apply text-sidebar-foreground/70 ring-sidebar-ring h-8 rounded-xl px-3 text-xs font-medium focus-visible:ring-2 [&>svg]:size-4 transition-[margin,opacity] duration-200 ease-linear;
+  }
+
+  .sidebar nav > section > [role=group] > ul {
+    @apply gap-0.5;
+  }
+
+  .sidebar nav > section > [role=group] {
+    @apply text-sm;
+  }
+
+  .sidebar nav li > :is(a, button),
+  .sidebar nav li > details > summary {
+    @apply ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground gap-2 rounded-xl px-3 py-2 text-sm focus-visible:ring-2 text-left focus-visible:outline-hidden data-[open]:hover:bg-sidebar-accent data-[open]:hover:text-sidebar-accent-foreground [&>svg]:shrink-0 [&>svg]:size-4;
+  }
+
+  .sidebar nav li > :is(a, button):is([aria-current=page], [data-active=true]),
+  .sidebar nav li > details > summary:is([aria-current=page], [data-active=true]) {
+    @apply bg-sidebar-accent text-sidebar-accent-foreground font-medium;
+  }
+
+  .sidebar nav li > :is(a, button):not([data-variant]),
+  .sidebar nav li > details > summary:not([data-variant]),
+  .sidebar nav li > :is(a, button)[data-variant=default],
+  .sidebar nav li > details > summary[data-variant=default] {
+    @apply hover:bg-sidebar-accent hover:text-sidebar-accent-foreground;
+  }
+
+  .sidebar nav li > :is(a, button)[data-variant=outline],
+  .sidebar nav li > details > summary[data-variant=outline] {
+    @apply bg-background shadow-[0_0_0_1px_var(--sidebar-border)] hover:shadow-[0_0_0_1px_var(--sidebar-accent)] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground;
+  }
+
+  .sidebar nav li > :is(a, button):not([data-size]),
+  .sidebar nav li > details > summary:not([data-size]),
+  .sidebar nav li > :is(a, button)[data-size=default],
+  .sidebar nav li > details > summary[data-size=default] {
+    @apply h-9 text-sm;
+  }
+
+  .sidebar nav li > :is(a, button)[data-size=sm],
+  .sidebar nav li > details > summary[data-size=sm] {
+    @apply h-8 text-xs;
+  }
+
+  .sidebar nav li > :is(a, button)[data-size=lg],
+  .sidebar nav li > details > summary[data-size=lg] {
+    @apply h-14 px-3 text-sm;
+  }
+
+  .sidebar nav li > details > summary::after {
+    @apply size-4;
+  }
+
+  .sidebar nav li > details::details-content {
+    @apply px-3.5;
+  }
+
+  .sidebar nav ul ul {
+    @apply border-sidebar-border translate-x-px gap-1 border-s px-2.5 py-0.5 rtl:-translate-x-px;
+  }
+
+  .sidebar nav ul ul > li > :is(a, button),
+  .sidebar nav ul ul > li > details > summary {
+    @apply text-sidebar-foreground ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground h-7 gap-2 rounded-xl px-3 text-sm focus-visible:ring-2 [&>svg]:size-4;
+  }
+  /* Progress */
+  .progress {
+    @apply bg-muted h-3 rounded-full;
+  }
+
+  .progress > span {
+    @apply bg-primary;
+  }
+
+  /* Skeleton */
+  .skeleton {
+    @apply bg-muted rounded-2xl;
+  }
+
+  /* Table */
+  .table-container {
+    @apply relative w-full overflow-x-auto;
+  }
+
+  .table {
+    @apply w-full caption-bottom text-sm;
+  }
+
+  .table thead {
+    @apply [&_tr]:border-b;
+  }
+
+  .table tbody {
+    @apply [&_tr:last-child]:border-0;
+  }
+
+  .table tfoot {
+    @apply bg-muted/50 border-t font-medium [&>tr]:last:border-b-0;
+  }
+
+  .table tr {
+    @apply hover:bg-muted/50 data-[state=selected]:bg-muted border-b transition-colors;
+  }
+
+  .table th {
+    @apply text-foreground h-12 px-3 text-start align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pe-0;
+  }
+
+  .table td {
+    @apply p-3 align-middle whitespace-nowrap [&:has([role=checkbox])]:pe-0;
+  }
+
+  .table caption {
+    @apply text-muted-foreground mt-4 text-sm;
+  }
+
+
+  /* Tooltip */
+  [data-tooltip]::before {
+    @apply bg-foreground text-background inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs has-[.kbd]:pe-1.5 [&_.kbd]:relative [&_.kbd]:isolate [&_.kbd]:z-50 [&_.kbd]:rounded-lg;
+  }
+
+  [data-tooltip][data-arrow]::after {
+    @apply bg-foreground absolute z-[60] size-2.5 rotate-45 rounded-[2px] data-[side=left]:translate-x-[-1.5px] data-[side=right]:translate-x-[1.5px];
+  }
+
+  /* Toast */
+  .toast-content {
+    @apply bg-popover text-popover-foreground border shadow-lg rounded-2xl;
+  }
+
+  /* Slider */
+  .field > input[type='range'],
+  .input[type='range'] {
+    @apply h-5;
+    --slider-track-height: 0.5rem;
+    --slider-thumb-size: 1rem;
+  }
+
+  :is(.field > input[type='range'], .input[type='range'])::-webkit-slider-runnable-track {
+    @apply bg-input/90 h-2 rounded-full;
+  }
+
+  :is(.field > input[type='range'], .input[type='range'])::-moz-range-track {
+    @apply bg-input/90 h-2 rounded-full;
+  }
+
+  :is(.field > input[type='range'], .input[type='range'])::-ms-track {
+    @apply bg-input/90 h-2 rounded-full;
+  }
+
+  :is(.field > input[type='range'], .input[type='range'])::-ms-fill-lower,
+  :is(.field > input[type='range'], .input[type='range'])::-ms-fill-upper {
+    @apply rounded-[inherit];
+  }
+
+  :is(.field > input[type='range'], .input[type='range'])::-webkit-slider-thumb {
+    @apply ring-black/10 not-dark:bg-clip-padding ring-1 h-4 w-6 rounded-full bg-white shadow-md transition-[color,box-shadow,background-color] hover:ring-4 hover:ring-ring/30 focus-visible:ring-4 focus-visible:ring-ring/30 -mt-[calc((var(--slider-thumb-size)-var(--slider-track-height))/2)] focus-visible:outline-hidden;
+  }
+
+  :is(.field > input[type='range'], .input[type='range'])::-moz-range-thumb {
+    @apply ring-black/10 not-dark:bg-clip-padding ring-1 h-4 w-6 rounded-full bg-white shadow-md transition-[color,box-shadow,background-color] hover:ring-4 hover:ring-ring/30 focus-visible:ring-4 focus-visible:ring-ring/30 focus-visible:outline-hidden;
+  }
+
+  :is(.field > input[type='range'], .input[type='range'])::-ms-thumb {
+    @apply ring-black/10 not-dark:bg-clip-padding ring-1 h-4 w-6 rounded-full bg-white shadow-md transition-[color,box-shadow,background-color] hover:ring-4 hover:ring-ring/30 focus-visible:ring-4 focus-visible:ring-ring/30 focus-visible:outline-hidden;
+  }
+
+}

@@ -1,3 +1,4 @@
+import { peerMessageFixture } from "@/simulator/peerMessageFixture"
 import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
@@ -2035,6 +2036,132 @@ describe("native connector private history", () => {
 })
 
 describe("cached conversation startup", () => {
+  it("skips empty cached pages and reports when no older page remains", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    const pages = [
+      { items: [pair("newest")], nextCursor: "1" },
+      ...Array.from({ length: 12 }, (_, i) => ({
+        items: [],
+        nextCursor: String(i + 2),
+      })),
+      { items: [pair("older")], nextCursor: "" },
+    ]
+    queryClient.setQueryData(["conversations", "user-1", "", "main"], {
+      pages,
+      pageParams: pages.map((_, i) => String(i)),
+    })
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const cursor = new URL(url(), "https://example.test").searchParams.get(
+        "cursor"
+      )
+      return pages[cursor ? Number(cursor) : 0]
+    })
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().hasUnrevealedPages()).toBe(true))
+    await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["newest", "older"])
+    )
+    expect(await ctx().fetchNextPageIfIdle()).toBe(false)
+  })
+
+  it.each([false, true])(
+    "preserves manual and automatic page failure contracts (automatic=%s)",
+    async (automatic) => {
+      fetchMock.mockImplementation(async (url: () => string) => {
+        if (new URL(url(), "https://example.test").searchParams.get("cursor"))
+          throw new Error("older page unavailable")
+        return {
+          items: [
+            {
+              id: "newest",
+              input: [],
+              output: [],
+              timestamp: new Date(),
+              score: 0,
+              vector_distance: 0,
+              depth: 0,
+            },
+          ],
+          nextCursor: "older-cursor",
+        }
+      })
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().hasNextPage()).toBe(true))
+      if (automatic)
+        await expect(ctx().fetchNextPageIfIdle()).rejects.toThrow(
+          "older page unavailable"
+        )
+      else await expect(ctx().fetchNextPage()).resolves.toBeUndefined()
+    }
+  )
+
+  it("does not start automatic older paging while a refresh is in flight", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    let blockRefresh = false
+    let releaseRefresh!: () => void
+    const held = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
+    const cursors: (string | null)[] = []
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const cursor = new URL(url(), "https://example.test").searchParams.get(
+        "cursor"
+      )
+      cursors.push(cursor)
+      if (!cursor && blockRefresh) await held
+      return cursor
+        ? { items: [pair("older")], nextCursor: "" }
+        : { items: [pair("newest")], nextCursor: "older-cursor" }
+    })
+    const ctx = renderProvider()
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["newest"])
+    )
+    blockRefresh = true
+    const beforeRefresh = cursors.length
+    const refresh = ctx().refetch()
+    await waitFor(() => expect(cursors.length).toBeGreaterThan(beforeRefresh))
+    expect(await ctx().fetchNextPageIfIdle()).toBe(false)
+    expect(cursors).not.toContain("older-cursor")
+    blockRefresh = false
+    releaseRefresh()
+    await refresh
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["newest", "older"])
+    )
+  })
+
   it.each([0, 1, 13])(
     "keeps the loaded message range across a refresh with %s new head pairs",
     async (arrivals) => {
@@ -3268,6 +3395,26 @@ describe("remote stream ingestion", () => {
     get().startRemoteStream("main", "Queued question")
     flush()
     expect(spy).not.toHaveBeenCalled()
+  })
+
+  it("retains peer context through remote stream updates and pending history", () => {
+    const provider = renderProvider()
+    provider().startRemoteStream("main", "Only the peer body", "", {
+      streamID: "peer-stream",
+      messageOrigin: "mcp",
+      messageContext: peerMessageFixture,
+    })
+    flush()
+    expect(provider().streamingAssistant()?.messageContext).toEqual(
+      peerMessageFixture
+    )
+    provider().startRemoteStream("main", "Only the peer body", "", {
+      streamID: "peer-stream",
+    })
+    flush()
+    expect(provider().streamingAssistant()?.messageContext).toEqual(
+      peerMessageFixture
+    )
   })
 
   it("does not reuse anonymous row IDs after a provider remount", () => {
@@ -6510,5 +6657,104 @@ describe("overlapping producers of one persisted remote pair", () => {
           row.output?.some((part) => part.content === "Selected graph answer")
         )
     ).toBe(false)
+  })
+})
+
+// FB-79 (ditto-app#3756): the feed jumped and remounted rows while two turns
+// streamed into one thread at once.
+describe("concurrent turns in one thread", () => {
+  const otherDevice = { streamID: "other-stream", turnID: "other-turn" }
+  const ids = (get: () => ConversationContext) =>
+    get()
+      .messages()
+      .map((message) => message.id)
+  const textOf = (get: () => ConversationContext, id: string) =>
+    get()
+      .messages()
+      .find((message) => message.id === id)
+      ?.output?.map((part) => part.content)
+      .join("")
+
+  it("keeps another device's live reply drawn while this device's send awaits its acknowledgement", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "Asked on the phone", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "Phone reply so far", "", otherDevice)
+    flush()
+    expect(ids(get)).toContain("remote-other-turn")
+
+    // This device sends while that reply is still streaming.
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Asked here" }],
+      "main",
+      "cmid-fb79"
+    )
+    flush()
+
+    // The phone's reply was open before the send was drawn, so it cannot be
+    // the send's own reply: it stays on screen.
+    expect(ids(get)).toContain("sending-cmid-fb79")
+    expect(ids(get)).toContain("remote-other-turn")
+  })
+
+  it("still holds back a stream that starts after this device's send was drawn", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Asked here" }],
+      "main",
+      "cmid-fb79-held"
+    )
+    flush()
+    get().startRemoteStream("main", "Asked here", "", {
+      streamID: "own-stream",
+      turnID: "own-turn",
+    })
+    flush()
+    expect(ids(get)).toContain("sending-cmid-fb79-held")
+    expect(ids(get)).not.toContain("remote-own-turn")
+  })
+
+  it("keeps drawing a turn's text after a concurrent turn takes the live slot", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const newer = { streamID: "newer-stream", turnID: "newer-turn" }
+    get().startRemoteStream("main", "First", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "First part. ", "", otherDevice)
+    flush()
+    get().startRemoteStream("main", "Second", "", newer)
+    flush()
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-newer-turn"
+    )
+
+    get().appendRemoteStream("main", "Second part.", "", otherDevice)
+    get().appendRemoteStream("main", "Newer text", "", newer)
+    flush()
+
+    expect(textOf(get, "remote-other-turn")).toBe("First part. Second part.")
+    expect(get().streamingAssistant()?.output).toEqual([
+      { type: "text", content: "Newer text" },
+    ])
+    // Its saved pair then carries the whole text it streamed.
+    get().finishRemoteStream("main", "other-pair", "", otherDevice)
+    flush()
+    expect(textOf(get, "other-pair")).toBe("First part. Second part.")
+  })
+
+  it("ignores text for a stream it never saw", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "Live", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "stray", "", {
+      streamID: "unknown-stream",
+      turnID: "unknown-turn",
+    })
+    flush()
+    expect(ids(get)).not.toContain("remote-unknown-turn")
+    expect(get().streamingAssistant()?.output ?? []).toEqual([])
   })
 })

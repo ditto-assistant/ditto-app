@@ -77,6 +77,7 @@ import {
   makeSimulatorMemory,
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
+  setSimulatorCardFields,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
@@ -1476,6 +1477,7 @@ const simulatorPassportVendors = [
   { id: "chatgpt", label: "ChatGPT export (.zip)" },
   { id: "claude", label: "Claude export (.zip)" },
   { id: "gemini", label: "Gemini (Google Takeout)" },
+  { id: "grok", label: "Grok export (.zip or .json)" },
   { id: "perplexity", label: "Perplexity (threads .json)" },
   { id: "ditto", label: "Ditto passport" },
   { id: "obsidian", label: "Obsidian vault (folder)" },
@@ -1806,6 +1808,17 @@ export type SimulatorFeedbackReport = Record<string, unknown> & {
   attachments: Array<Record<string, unknown>>
   sourceToolCallId?: string
 }
+
+/** Follow-ups sent in this simulator session, newest last. */
+export const simulatorFeedbackFollowUps: Array<{
+  id: string
+  reportId: string
+  authorType: string
+  visibility: string
+  body: string
+  createdAt: string
+  sourceToolCallId?: string
+}> = []
 
 export const simulatorFeedbackReports: SimulatorFeedbackReport[] = [
   {
@@ -4797,13 +4810,49 @@ const handleSimulatorRequest = (
   // legacy one has no live placement (plain chat composer).
   {
     const sessionMatch = path.match(
-      /^\/api\/v5\/sessions\/([^/]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/]+\/answer)?(\?.*)?$/
+      /^\/api\/v5\/sessions\/([^/?]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/?]+\/answer)?(\?.*)?$/
     )
-    // "active" is the live-session directory (routes/agentsMisc.ts), not a
-    // thread id.
-    if (sessionMatch && sessionMatch[1] !== "active") {
-      const threadId = decodeURIComponent(sessionMatch[1])
+    if (sessionMatch) {
+      const launchId = decodeURIComponent(sessionMatch[1])
+      const allSessions = listSimulatorSessions(
+        new URLSearchParams({ limit: "10000" })
+      )
+      const fixture = allSessions.items.find(
+        (session) =>
+          session.id === launchId ||
+          session.metadata?.inference?.session === launchId
+      )
+      const threadId = fixture?.id ?? launchId
       const action = sessionMatch[2]
+      if (method === "GET" && launchId === "active" && !action) {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            sessions: allSessions.items
+              .filter((session) =>
+                [
+                  "external:inference-sim-named",
+                  "external:inference-sim-offline",
+                ].includes(session.id)
+              )
+              .map((session) => ({
+                threadId: session.id,
+                agentId: session.agentId,
+                threadKind: "router_session",
+                sessionId: session.metadata?.inference?.session,
+                title: session.title,
+                kgID: session.kgID ?? "",
+                harness: "claude-code",
+                host: "Peyton's MacBook Pro",
+                online: !session.id.endsWith("sim-offline"),
+                metadata: session.metadata,
+                createdAt: session.createdAt,
+                updatedAt: session.updatedAt,
+              })),
+          },
+        }
+      }
       const headless = threadId === "external:inference-sim-placeholder"
       if (method === "GET" && action === "/commands") {
         return {
@@ -4873,6 +4922,7 @@ const handleSimulatorRequest = (
           body: {
             turnId: `sim-turn-${Date.now()}`,
             status: offline ? "host_offline" : "delivered",
+            queued: false,
           },
         }
       }
@@ -4880,12 +4930,16 @@ const handleSimulatorRequest = (
         return { handled: true, status: 200, body: { status: "interrupted" } }
       }
       if (method === "GET" && !action) {
-        if (threadId === "external:inference-sim-named") {
+        if (
+          threadId === "external:inference-sim-named" ||
+          threadId === "external:inference-sim-offline"
+        ) {
           return {
             handled: true,
             status: 200,
             body: {
               placement: { kind: "local", hostId: "sim-host-laptop" },
+              online: !threadId.endsWith("sim-offline"),
               host: {
                 id: "sim-host-laptop",
                 name: "Peyton's MacBook Pro",
@@ -7333,26 +7387,39 @@ const handleSimulatorRequest = (
         }
       if (sub === "messages") {
         if (method === "POST") {
-          return {
-            handled: true,
-            status: 201,
-            body: {
-              id: `sim-feedback-msg-${Date.now()}`,
-              reportId,
-              authorType: "human",
-              visibility: "user",
-              body: String(
-                (options.body as { body?: string } | undefined)?.body ?? ""
-              ),
-              createdAt: simulatorTimestamp,
-            },
+          const sent = options.body as
+            | { body?: string; sourceToolCallId?: string }
+            | undefined
+          const toolCallId = sent?.sourceToolCallId ?? ""
+          // Idempotent on the card's tool call, like the backend (FB-82).
+          const existing = toolCallId
+            ? simulatorFeedbackFollowUps.find(
+                (m) => m.sourceToolCallId === toolCallId
+              )
+            : undefined
+          if (existing) return { handled: true, status: 200, body: existing }
+          const message = {
+            id: `sim-feedback-msg-${simulatorFeedbackFollowUps.length + 2}`,
+            reportId,
+            authorType: "human",
+            visibility: "user",
+            body: String(sent?.body ?? ""),
+            createdAt: simulatorTimestamp,
+            ...(toolCallId ? { sourceToolCallId: toolCallId } : {}),
           }
+          simulatorFeedbackFollowUps.push(message)
+          if (toolCallId)
+            setSimulatorCardFields(toolCallId, {
+              status: "applied",
+              message: "The user sent this follow-up to the Ditto team.",
+            })
+          return { handled: true, status: 201, body: message }
         }
         return {
           handled: true,
           status: 200,
-          body:
-            reportId === "sim-feedback-1"
+          body: [
+            ...(reportId === "sim-feedback-1"
               ? [
                   {
                     id: "sim-feedback-msg-1",
@@ -7363,7 +7430,11 @@ const handleSimulatorRequest = (
                     createdAt: simulatorTimestamp,
                   },
                 ]
-              : [],
+              : []),
+            ...simulatorFeedbackFollowUps.filter(
+              (m) => m.reportId === reportId
+            ),
+          ],
         }
       }
       if (sub === "attachments") {

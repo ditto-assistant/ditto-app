@@ -12,6 +12,12 @@ const mocks = vi.hoisted(() => ({
   enabled: undefined as undefined | (() => boolean),
   uid: "chat-user" as string | undefined,
 }))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => (mocks.uid ? { uid: mocks.uid } : undefined) }),
 }))
@@ -81,7 +87,10 @@ it("one click reserves OAuth before the request and never navigates the chat", a
   expect(mocks.open.mock.invocationCallOrder[0]).toBeLessThan(
     mocks.mutate.mock.invocationCallOrder[0]
   )
-  expect(mocks.mutate).toHaveBeenCalledWith({ slug: "outlook" })
+  expect(mocks.mutate).toHaveBeenCalledWith({
+    slug: "outlook",
+    replyTarget: { threadId: "romanee-thread", kgID: "" },
+  })
   expect(mocks.enabled?.()).toBe(true)
   await succeed()
   expect(popup.location.href).toBe(

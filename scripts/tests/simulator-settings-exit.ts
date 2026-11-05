@@ -1,0 +1,212 @@
+#!/usr/bin/env bun
+/**
+ * Every Settings and Customize page has one obvious way back to the chat the
+ * user came from (ditto-app#2962, FB-10).
+ *
+ * For each page (Settings → Account, a Settings sub-page, Customize → Ditto,
+ * Customize → Apps) at desktop and phone widths it:
+ *
+ * - opens a chat, then the page;
+ * - requires exactly one visible, unobscured "Back to Chats" button in the
+ *   top bar, the same place at every width;
+ * - requires every other visible back control to say the same thing (no
+ *   "Back to app" / "Back to agents" / "Back to Account" detours);
+ * - clicks it and requires the same chat to be showing again;
+ * - on desktop, reopens the page and requires Escape to do the same.
+ *
+ * Run against `bun run simulator --host 127.0.0.1 --port 3001` (or set
+ * SIMULATOR_URL). Screenshots land in artifacts/settings-exit/.
+ */
+import { strict as assert } from "node:assert"
+import { mkdir } from "node:fs/promises"
+import { chromium, type Page } from "playwright"
+
+const BASE = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001").replace(
+  /\/$/,
+  ""
+)
+const OUT = process.env.SETTINGS_EXIT_ARTIFACTS ?? "artifacts/settings-exit"
+await mkdir(OUT, { recursive: true })
+
+const VIEWPORTS = [
+  { label: "desktop", width: 1440, height: 900 },
+  { label: "desktop-1024", width: 1024, height: 768 },
+  { label: "mobile", width: 390, height: 844 },
+] as const
+
+const PAGES = [
+  { label: "settings-account", tab: "general", surface: "account" },
+  { label: "settings-appearance", tab: "preferences", surface: "settings" },
+  { label: "customize-ditto", tab: "models", surface: "ai" },
+  { label: "customize-apps", tab: "apps", surface: "connections" },
+] as const
+
+const BACK_NAME = /^Back to Chats$/
+
+const browser = await chromium.launch({ headless: true })
+const failures: string[] = []
+const passes: string[] = []
+
+type Snapshot = { surfaces: string[]; url: string; chat: boolean }
+
+async function snapshot(page: Page): Promise<Snapshot> {
+  return page.evaluate(() => ({
+    surfaces: [...document.querySelectorAll("[data-main-surface]")]
+      .filter((node) => (node as HTMLElement).checkVisibility())
+      .map((node) => node.getAttribute("data-main-surface") ?? ""),
+    url: location.pathname + location.search,
+    chat: !!document.querySelector(".messages-scroll-view")?.checkVisibility(),
+  }))
+}
+
+const CONFIG_SURFACES = new Set(["settings", "account", "ai", "connections"])
+
+async function waitForChat(page: Page, url: string, where: string) {
+  try {
+    await page.waitForFunction(
+      ({ url, config }) => {
+        const open = [...document.querySelectorAll("[data-main-surface]")]
+          .filter((node) => (node as HTMLElement).checkVisibility())
+          .some((node) =>
+            config.includes(node.getAttribute("data-main-surface") ?? "")
+          )
+        return (
+          !open &&
+          location.pathname + location.search === url &&
+          !!document.querySelector(".messages-scroll-view")?.checkVisibility()
+        )
+      },
+      { url, config: [...CONFIG_SURFACES] },
+      { timeout: 8_000 }
+    )
+  } catch {
+    const now = await snapshot(page)
+    throw new Error(
+      `${where}: did not return to the chat (${url}); now ${JSON.stringify(now)}`
+    )
+  }
+}
+
+async function openPage(
+  page: Page,
+  target: (typeof PAGES)[number],
+  where: string
+) {
+  await page.evaluate(
+    (tab) => window.__dittoSimulator!.openSettingsTab(tab as never),
+    target.tab
+  )
+  await page
+    .locator(`[data-main-surface="${target.surface}"]`)
+    .first()
+    .waitFor({ state: "visible", timeout: 10_000 })
+    .catch(async () => {
+      throw new Error(
+        `${where}: ${target.surface} never opened; ${JSON.stringify(await snapshot(page))}`
+      )
+    })
+  await page.waitForTimeout(300)
+}
+
+async function visibleBackLabels(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("button")]
+      .filter((button) => button.checkVisibility())
+      .map(
+        (button) =>
+          button.getAttribute("aria-label") ?? button.textContent?.trim() ?? ""
+      )
+      .filter((name) => /^Back to\b/.test(name))
+  )
+}
+
+async function visibleBackButtons(page: Page) {
+  const buttons = page
+    .locator(".shell-header")
+    .getByRole("button", { name: BACK_NAME })
+  const count = await buttons.count()
+  const usable: number[] = []
+  for (let index = 0; index < count; index++) {
+    const ok = await buttons.nth(index).evaluate((node) => {
+      const element = node as HTMLElement
+      if (!element.checkVisibility()) return false
+      const box = element.getBoundingClientRect()
+      if (box.width < 24 || box.height < 24) return false
+      if (box.right <= 0 || box.left >= innerWidth) return false
+      if (box.bottom <= 0 || box.top >= innerHeight) return false
+      const hit = document.elementFromPoint(
+        box.left + box.width / 2,
+        box.top + box.height / 2
+      )
+      return !!hit && (hit === element || element.contains(hit))
+    })
+    if (ok) usable.push(index)
+  }
+  return { buttons, usable }
+}
+
+for (const viewport of VIEWPORTS) {
+  const context = await browser.newContext({
+    viewport: { width: viewport.width, height: viewport.height },
+  })
+  const page = await context.newPage()
+  page.on("pageerror", (error) =>
+    failures.push(`${viewport.label}: pageerror: ${error.message}`)
+  )
+  await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" })
+  await page.waitForFunction(() => !!window.__dittoSimulator, null, {
+    timeout: 30_000,
+  })
+
+  for (const target of PAGES) {
+    const where = `${viewport.label}/${target.label}`
+    try {
+      await page.evaluate(() => window.__dittoSimulator!.openMainThread())
+      await page
+        .locator(".messages-scroll-view")
+        .waitFor({ state: "visible", timeout: 15_000 })
+      await page.waitForTimeout(300)
+      const chatUrl = (await snapshot(page)).url
+
+      await openPage(page, target, where)
+      const { buttons, usable } = await visibleBackButtons(page)
+      await page.screenshot({ path: `${OUT}/${where.replace("/", "-")}.png` })
+      assert.equal(
+        usable.length,
+        1,
+        `${where}: expected exactly one visible "Back to Chats" button in the top bar, found ${usable.length} (of ${await buttons.count()} in the DOM)`
+      )
+      const detours = (await visibleBackLabels(page)).filter(
+        (name) => !BACK_NAME.test(name)
+      )
+      assert.deepEqual(
+        detours,
+        [],
+        `${where}: back controls that do not return to the chat: ${detours.join(", ")}`
+      )
+      await buttons.nth(usable[0]).click()
+      await waitForChat(page, chatUrl, `${where} back button`)
+
+      if (viewport.label.startsWith("desktop")) {
+        await openPage(page, target, `${where} (escape)`)
+        await page.keyboard.press("Escape")
+        await waitForChat(page, chatUrl, `${where} Escape`)
+      }
+      passes.push(where)
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : String(error))
+      await page
+        .screenshot({ path: `${OUT}/${where.replace("/", "-")}-failure.png` })
+        .catch(() => undefined)
+    }
+  }
+  await context.close()
+}
+
+await browser.close()
+console.log(JSON.stringify({ passes, failures }, null, 2))
+if (failures.length) {
+  console.error(`settings-exit: ${failures.length} failure(s)`)
+  process.exit(1)
+}
+console.log(`settings-exit: ${passes.length} page/viewport cases passed`)
