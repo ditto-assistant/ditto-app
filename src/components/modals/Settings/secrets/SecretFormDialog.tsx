@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   formatErrorDetails,
+  notifyError,
   sendErrorFeedback,
   toUserFacingError,
   type UserFacingError,
@@ -199,18 +200,36 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     message: string
     failure?: UserFacingError
   } | null>(null)
-  const showProblem = (message: string) => setProblem({ message })
+  // Whether "Copy details" worked. Its usual toast would also land in the
+  // drawer this modal makes unreachable, so the answer is shown here.
+  const [copied, setCopied] = createSignal<"" | "copied" | "failed">("")
+  const showProblem = (message: string) => {
+    setCopied("")
+    setProblem({ message })
+  }
   const where = "Settings › Secrets"
   const showSaveFailure = (error: unknown) => {
-    const failure = toUserFacingError(error, t, {
-      operation: isDiscord()
-        ? t(msg("Couldn't save the bot token"))
-        : isEdit()
-          ? t(msg("Couldn't update the secret"))
-          : t(msg("Couldn't save the secret")),
-    })
-    // The technical detail is for developers; the person sees the copy above.
-    console.warn("[secrets save]", failure.referenceId ?? "", failure.technical)
+    const operation = isDiscord()
+      ? t(msg("Couldn't save the bot token"))
+      : isEdit()
+        ? t(msg("Couldn't update the secret"))
+        : t(msg("Couldn't save the secret"))
+    // Dismissed while the save was in flight: there is no dialog to show it
+    // in any more, and the drawer is reachable again, so file it there.
+    if (!props.open) {
+      notifyError(error, t, { operation, where })
+      return
+    }
+    const failure = toUserFacingError(error, t, { operation })
+    // The request carried a secret value or passphrase, so log only the
+    // reference and machine fields, never the response body.
+    console.warn(
+      "[secrets save]",
+      failure.referenceId ?? "",
+      failure.status ?? "",
+      failure.code ?? ""
+    )
+    setCopied("")
     setProblem({ message: failure.message, failure })
   }
   // The report is drafted in the chat composer, which this modal covers, so
@@ -220,10 +239,11 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     props.onClose()
     sendErrorFeedback(failure, t, where)
   }
-  const copyFailure = () => {
+  const copyFailure = async () => {
     const failure = problem()?.failure
-    if (failure)
-      void copyTextToClipboard(formatErrorDetails(failure, { where }))
+    if (!failure) return
+    const ok = await copyTextToClipboard(formatErrorDetails(failure, { where }))
+    setCopied(ok ? "copied" : "failed")
   }
 
   const submit = (e: Event) => {
@@ -698,10 +718,18 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                       <button
                         type="button"
                         class="underline underline-offset-2 hover:text-foreground"
-                        onClick={copyFailure}
+                        onClick={() => void copyFailure()}
                       >
                         <T>Copy details</T>
                       </button>
+                      <span role="status">
+                        <Show when={copied() === "copied"}>
+                          <T>Copied</T>
+                        </Show>
+                        <Show when={copied() === "failed"}>
+                          <T>Couldn't copy. Select the reference instead.</T>
+                        </Show>
+                      </span>
                     </p>
                   )}
                 </Show>

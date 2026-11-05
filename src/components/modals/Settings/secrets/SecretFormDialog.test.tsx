@@ -1,16 +1,23 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import SecretFormDialog, { widensSecretAccess } from "./SecretFormDialog"
 
 const mutations = vi.hoisted(() => ({ put: vi.fn(), patch: vi.fn() }))
-const feedback = vi.hoisted(() => ({ send: vi.fn() }))
+const feedback = vi.hoisted(() => ({
+  send: vi.fn(),
+  notify: vi.fn(),
+  copy: vi.fn(),
+}))
 
 vi.mock("@/lib/errors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/errors")>()),
   sendErrorFeedback: feedback.send,
+  notifyError: feedback.notify,
 }))
+
+vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: feedback.copy }))
 const flags = vi.hoisted(() => ({ discord: true }))
 
 vi.mock("@/hooks/useFeatures", () => ({
@@ -28,6 +35,7 @@ beforeEach(() => {
   flags.discord = true
   mutations.put.mockResolvedValue({})
   mutations.patch.mockResolvedValue({})
+  feedback.copy.mockResolvedValue(true)
 })
 afterEach(cleanup)
 
@@ -493,7 +501,8 @@ describe("a refused save shows why inside the dialog", () => {
   it("shows a refused access edit inside the dialog", async () => {
     mutations.patch.mockRejectedValue(
       refusal(409, {
-        message: "this secret changed while you were editing it; reload and try again",
+        message:
+          "this secret changed while you were editing it; reload and try again",
       })
     )
     const onClose = vi.fn()
@@ -525,6 +534,71 @@ describe("a refused save shows why inside the dialog", () => {
     expect(alert).toHaveTextContent("Refresh and try again.")
     expect(alert).not.toHaveTextContent("while you were editing it")
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("says whether Copy details worked, inside the dialog", async () => {
+    mutations.put.mockRejectedValue(
+      refusal(403, { message: "x", code: "bad_passphrase" })
+    )
+    submitGeneric()
+    await settle()
+    feedback.copy.mockResolvedValueOnce(true)
+    fireEvent.click(screen.getByRole("button", { name: "Copy details" }))
+    await settle()
+    expect(feedback.copy).toHaveBeenCalledWith(expect.stringContaining(REF))
+    expect(screen.getByRole("status")).toHaveTextContent("Copied")
+    feedback.copy.mockResolvedValueOnce(false)
+    fireEvent.click(screen.getByRole("button", { name: "Copy details" }))
+    await settle()
+    expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy")
+  })
+
+  it("files the failure in the drawer when the dialog closed mid-save", async () => {
+    let reject!: (error: unknown) => void
+    mutations.put.mockReturnValue(
+      new Promise((_, r) => {
+        reject = r
+      })
+    )
+    const [open, setOpen] = createSignal(true)
+    render(() => <SecretFormDialog open={open()} onClose={vi.fn()} />)
+    flush()
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "BLOCKMACHINE_API_KEY" },
+    })
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "synthetic-BlockMachine-Key-42" },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-test-passphrase" },
+    })
+    flush()
+    const form = screen.getByLabelText("Name").closest("form")
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    flush()
+    setOpen(false)
+    flush()
+    const error = refusal(500, { message: "secrets operation failed" })
+    reject(error)
+    await settle()
+    expect(feedback.notify).toHaveBeenCalledExactlyOnceWith(
+      error,
+      expect.any(Function),
+      { operation: "Couldn't save the secret", where: "Settings › Secrets" }
+    )
+  })
+
+  it("never logs the response body of a refused save", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const RAW = "echoed synthetic-BlockMachine-Key-42"
+    mutations.put.mockRejectedValue(refusal(500, { message: RAW, error: RAW }))
+    submitGeneric()
+    await settle()
+    expect(warn.mock.calls.flat().join(" ")).not.toContain(
+      "synthetic-BlockMachine-Key-42"
+    )
+    warn.mockRestore()
   })
 
   it("clears the error when the dialog is submitted again", async () => {
