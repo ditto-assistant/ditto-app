@@ -45,11 +45,11 @@ try {
     if (!box) throw new Error("missing chat scroller")
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.wheel(0, -5_000_000)
-    await page.getByRole("button", { name: "Load older messages" }).click()
     await page.waitForFunction(
       ({ selector, before }) =>
         document.querySelectorAll(selector).length > before,
-      { selector, before }
+      { selector, before },
+      { timeout: 30_000 }
     )
   }
   const initial = await page.evaluate(() => {
