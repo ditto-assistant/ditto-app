@@ -13,6 +13,8 @@
 // user_approval_request frame, never a tool argument: a model's arguments to a
 // parked voice tool must not be able to switch that card to the "say send"
 // wording.
-export function isDelegatedApproval(approval: { delegated?: boolean }): boolean {
+export function isDelegatedApproval(approval: {
+  delegated?: boolean
+}): boolean {
   return approval.delegated === true
 }

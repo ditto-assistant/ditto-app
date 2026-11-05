@@ -1342,7 +1342,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           id: (data.id as string) ?? "",
           name: (data.name as string) ?? "tool",
           args: (data.args as Record<string, unknown>) ?? {},
-          delegated: data.delegated === true,
+          // Only the server's top-level field marks a delegated card.
+          ...(data.delegated === true ? { delegated: true } : {}),
         })
         break
 
@@ -1382,7 +1383,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           if (card) {
             const { id: cardId, name, args, delegated } = card
             setApprovalResolution(null)
-            setPendingApproval({ id: cardId, name, args, delegated })
+            setPendingApproval({
+              id: cardId,
+              name,
+              args,
+              ...(delegated ? { delegated: true } : {}),
+            })
           }
           toast.warning(t(msg("Your answer wasn’t recorded")), {
             id: `live-approval:${id}`,
@@ -1408,7 +1414,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           id,
           name: current?.name ?? (data.name as string) ?? "tool",
           args: current?.args ?? {},
-          delegated: current?.delegated,
+          ...(current?.delegated ? { delegated: true } : {}),
           status,
         })
         break

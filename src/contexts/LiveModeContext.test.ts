@@ -3929,7 +3929,7 @@ describe("LiveModeProvider websocket setup", () => {
       name: "file_feedback_for_team",
       args: { delegated: true, title: "Feedback" },
     })
-    expect(live().pendingApproval()?.delegated).toBe(false)
+    expect(live().pendingApproval()?.delegated).toBeUndefined()
   })
 })
 
