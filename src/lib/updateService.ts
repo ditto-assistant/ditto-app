@@ -596,6 +596,7 @@ export const STALE_CHUNK_RELOAD_WINDOW_MS = 30_000
 // still reloads (through the cache cleanup).
 const STALE_CHUNK_FALLBACK_RELOAD_MS = 12_000
 const STALE_CHUNK_UPDATE_TIMEOUT_MS = 3_000
+const STALE_CHUNK_CACHE_CLEANUP_TIMEOUT_MS = 10_000
 // Same set the inline index.html recovery clears.
 const BUILD_CACHE_PATTERN = /workbox|vite|js-assets|styles/i
 
@@ -650,32 +651,34 @@ const writeStaleChunkGuard = (): boolean => {
   return false
 }
 
-const clearBuildCachesAndUpdate = async (): Promise<void> => {
+const clearBuildCaches = async (): Promise<void> => {
   // With the old worker's precache gone it falls through to the network, so
   // the reload gets the NEW index.html and the chunks it references.
-  if (typeof caches !== "undefined") {
-    const names = await caches.keys()
-    await Promise.all(
-      names
-        .filter((name) => BUILD_CACHE_PATTERN.test(name))
-        .map((name) => caches.delete(name))
-    )
-  }
-  await currentRegistration?.update()
+  if (typeof caches === "undefined") return
+  const names = await caches.keys()
+  await Promise.all(
+    names
+      .filter((name) => BUILD_CACHE_PATTERN.test(name))
+      .map((name) => caches.delete(name))
+  )
 }
 
+const within = (work: Promise<unknown> | undefined, ms: number) =>
+  Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms))])
+
 // Bounded: a hung cache or worker call must not strand a page already known
-// to be broken.
+// to be broken. Cleanup gets the longer budget, because reloading while the
+// old precache still exists can serve the stale build again.
 const reloadFromNetwork = async (): Promise<void> => {
   try {
-    await Promise.race([
-      clearBuildCachesAndUpdate(),
-      new Promise((resolve) =>
-        setTimeout(resolve, STALE_CHUNK_UPDATE_TIMEOUT_MS)
-      ),
-    ])
+    await within(clearBuildCaches(), STALE_CHUNK_CACHE_CLEANUP_TIMEOUT_MS)
   } catch (error) {
     logger.error("Stale-chunk cache cleanup failed; reloading anyway", error)
+  }
+  try {
+    await within(currentRegistration?.update(), STALE_CHUNK_UPDATE_TIMEOUT_MS)
+  } catch (error) {
+    logger.error("Service worker update check failed; reloading anyway", error)
   }
   window.location.reload()
 }

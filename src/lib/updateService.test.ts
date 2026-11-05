@@ -1314,7 +1314,11 @@ describe("updateService stale-chunk reload", () => {
     const { recoverFromStaleChunk } = await freshImport()
 
     expect(recoverFromStaleChunk("hung cache")).toBe(true)
-    await vi.advanceTimersByTimeAsync(3_000)
+    // A slow cleanup gets its full budget before the reload…
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(window.location.reload).not.toHaveBeenCalled()
+    // …but a hung one cannot strand the page.
+    await vi.advanceTimersByTimeAsync(1_000)
     expect(window.location.reload).toHaveBeenCalledTimes(1)
   })
 })
