@@ -58,6 +58,9 @@ const idleMutation = (fn: ReturnType<typeof vi.fn>) => ({
   isPending: false,
 })
 
+// The add-secret dialog reads the discord flag; these tests have no query
+// client, and none of them is about the Discord bot type.
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
 vi.mock("@/hooks/useSecrets", () => ({
   useSecretsKeyring: () => ({
     get data() {

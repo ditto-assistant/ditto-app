@@ -1,6 +1,9 @@
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
-import type { SecretMetadata } from "@/api/secrets"
+import { FLAG_DISCORD } from "@/api/features"
+import type { SecretMetadata, SecretProvider } from "@/api/secrets"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { KeyRound } from "@/components/shell/AppIcons"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -13,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
+import { useFeature } from "@/hooks/useFeatures"
 import { cn } from "@/lib/utils"
 import {
   usePatchSecret,
@@ -22,6 +26,8 @@ import {
 import {
   accessModeDescription,
   accessModeLabel,
+  looksLikeDiscordBotToken,
+  normalizeDiscordBotToken,
   parseList,
   surfaceLabel,
   tierDescription,
@@ -30,10 +36,17 @@ import {
 
 interface SecretFormDialogProps {
   open: boolean
-  /** Present when editing; absent when creating. */
+  /**
+   * Present when editing; absent when creating. A provider credential (a
+   * Discord bot token) has a fixed policy, so "editing" one means rotating its
+   * token: the form opens in create mode with the name and provider locked.
+   */
   secret?: SecretMetadata
   onClose: () => void
 }
+
+/** "" is an ordinary secret; anything else is a validated provider token. */
+type SecretKind = "" | SecretProvider
 
 interface SecretAccessPolicy {
   accessMode: string
@@ -90,7 +103,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const putSecret = usePutSecret()
   const patchSecret = usePatchSecret()
 
-  const isEdit = () => props.secret !== undefined
+  const rotating = () => Boolean(props.secret?.provider)
+  const isEdit = () => props.secret !== undefined && !rotating()
 
   const [name, setName] = createSignal("")
   const [scope, setScope] = createSignal("")
@@ -101,6 +115,11 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const [hosts, setHosts] = createSignal("")
   const [surfaces, setSurfaces] = createSignal<string[]>([])
   const [passphrase, setPassphrase] = createSignal("")
+  const [provider, setProvider] = createSignal<SecretKind>("")
+  const isDiscord = () => provider() === "discord"
+  // Discord bot tokens ship with the Discord bot, behind its flag. Without
+  // it there is one type, so the picker is not shown at all.
+  const discordEnabled = useFeature(FLAG_DISCORD)
 
   // Names are also ${secrets.NAME} references, so keep the backend's grammar.
   const validName = () => /^[A-Z][A-Z0-9_]{0,63}$/.test(name().trim())
@@ -118,6 +137,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setSurfaces(s?.allowedSurfaces ?? [])
       setValue("")
       setPassphrase("")
+      setProvider(s?.provider === "discord" ? "discord" : "")
     }
   )
 
@@ -193,11 +213,42 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       return
     }
     if (!value()) {
-      toast.error(t(msg("Paste the secret value")))
+      toast.error(
+        isDiscord()
+          ? t(msg("Paste your bot token"))
+          : t(msg("Paste the secret value"))
+      )
+      return
+    }
+    if (isDiscord() && !looksLikeDiscordBotToken(value())) {
+      // Never echo the paste: it may be a real credential of another kind.
+      toast.error(
+        t(
+          msg(
+            "That doesn't look like a Discord bot token. Copy it from the Discord Developer Portal: your application, then Bot, then Reset Token."
+          )
+        )
+      )
       return
     }
     if (!passphrase()) {
       toast.error(t(msg("Enter your vault passphrase")))
+      return
+    }
+    if (isDiscord()) {
+      // The server checks the token with Discord and pins its policy, so only
+      // the identity fields are sent.
+      void putSecret
+        .mutate({
+          passphrase: passphrase(),
+          name: name().trim(),
+          scope: scope().trim(),
+          value: normalizeDiscordBotToken(value()),
+          description: description().trim(),
+          provider: "discord",
+        })
+        .then(() => props.onClose())
+        .catch(() => {})
       return
     }
     void putSecret
@@ -221,29 +272,102 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            <Show when={isEdit()} fallback={<T>Add a secret</T>}>
-              <T>Edit access</T>
+            <Show
+              when={rotating()}
+              fallback={
+                <Show when={isEdit()} fallback={<T>Add a secret</T>}>
+                  <T>Edit access</T>
+                </Show>
+              }
+            >
+              <T>Rotate bot token</T>
             </Show>
           </DialogTitle>
           <DialogDescription>
             <Show
-              when={isEdit()}
-              fallback={
-                <T>
-                  Ditto encrypts the value with your passphrase and never shows
-                  it back to you or to a model.
-                </T>
-              }
+              when={!rotating()}
+              fallback={t(
+                msg(
+                  "Paste a new token for {{bot}}. The old token stops working here as soon as the new one is saved."
+                ),
+                {
+                  bot:
+                    props.secret?.providerAccount?.label ??
+                    props.secret?.name ??
+                    "",
+                }
+              )}
             >
-              <T>
-                Change where Ditto may use this secret. The value stays as it
-                is.
-              </T>
+              <Show
+                when={isEdit()}
+                fallback={
+                  <T>
+                    Ditto encrypts the value with your passphrase and never
+                    shows it back to you or to a model.
+                  </T>
+                }
+              >
+                <T>
+                  Change where Ditto may use this secret. The value stays as it
+                  is.
+                </T>
+              </Show>
             </Show>
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submit} class="space-y-4">
+          <Show when={!isEdit() && !rotating() && discordEnabled()}>
+            <fieldset class="space-y-2">
+              <legend class="text-sm font-medium">
+                <T>Type</T>
+              </legend>
+              <div class="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setProvider("")}
+                  aria-pressed={provider() === "" ? "true" : "false"}
+                  class={cn(
+                    "flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                    provider() === ""
+                      ? "border-primary bg-primary/5"
+                      : "hover:bg-accent"
+                  )}
+                >
+                  <KeyRound class="h-4 w-4 shrink-0" />
+                  <span class="font-medium">
+                    <T>API key or token</T>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProvider("discord")}
+                  aria-pressed={isDiscord() ? "true" : "false"}
+                  class={cn(
+                    "flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                    isDiscord()
+                      ? "border-primary bg-primary/5"
+                      : "hover:bg-accent"
+                  )}
+                >
+                  <ConnectorLogo provider="discord" size={16} decorative />
+                  <span class="font-medium">
+                    <T>Discord bot</T>
+                  </span>
+                </button>
+              </div>
+              <Show when={isDiscord()}>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Use your own bot instead of the Ditto bot. Ditto checks the
+                    token with Discord before saving and uses it only to act as
+                    that bot in servers you connect.
+                  </T>
+                </p>
+              </Show>
+            </fieldset>
+          </Show>
+
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1.5">
               <label for="secret-name" class="text-sm font-medium">
@@ -251,7 +375,9 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               </label>
               <Input
                 id="secret-name"
-                placeholder="BLOCKMACHINE_API_KEY"
+                placeholder={
+                  isDiscord() ? "SUBNET_BOT" : "BLOCKMACHINE_API_KEY"
+                }
                 value={name()}
                 onInput={(e) => {
                   const input = e.currentTarget
@@ -275,7 +401,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                     ? "true"
                     : "false"
                 }
-                disabled={isEdit() || pending()}
+                disabled={isEdit() || rotating() || pending()}
                 required
               />
               <p id="secret-name-help" class="text-xs text-muted-foreground">
@@ -295,12 +421,32 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 placeholder={t(msg("Leave empty for all projects"))}
                 value={scope()}
                 onInput={(e) => setScope(e.currentTarget.value)}
-                disabled={isEdit() || pending()}
+                disabled={isEdit() || rotating() || pending()}
               />
             </div>
           </div>
 
-          <Show when={!isEdit()}>
+          <Show when={!isEdit() && isDiscord()}>
+            <div class="space-y-1.5">
+              <label for="secret-bot-token" class="text-sm font-medium">
+                <T>Bot token</T>
+              </label>
+              <Input
+                id="secret-bot-token"
+                type="password"
+                autocomplete="off"
+                spellcheck={false}
+                class="font-mono text-sm"
+                placeholder={t(msg("Paste the token from your bot's page"))}
+                value={value()}
+                onInput={(e) => setValue(e.currentTarget.value)}
+                disabled={pending()}
+                required
+              />
+            </div>
+          </Show>
+
+          <Show when={!isEdit() && !isDiscord()}>
             <div class="space-y-1.5">
               <label for="secret-value" class="text-sm font-medium">
                 <T>Value</T>
@@ -333,7 +479,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             />
           </div>
 
-          <Show when={!isEdit()}>
+          <Show when={!isEdit() && !isDiscord()}>
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">
                 <T>Who can open it</T>
@@ -363,85 +509,87 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             </fieldset>
           </Show>
 
-          <fieldset class="space-y-2">
-            <legend class="text-sm font-medium">
-              <T>When Ditto may use it</T>
-            </legend>
+          <Show when={!isDiscord()}>
+            <fieldset class="space-y-2">
+              <legend class="text-sm font-medium">
+                <T>When Ditto may use it</T>
+              </legend>
+              <div class="space-y-1.5">
+                <For each={availableModes()}>
+                  {(option) => (
+                    <button
+                      type="button"
+                      onClick={() => setAccessMode(option)}
+                      aria-pressed={accessMode() === option ? "true" : "false"}
+                      class={cn(
+                        "block w-full rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                        accessMode() === option
+                          ? "border-primary bg-primary/5"
+                          : "hover:bg-accent"
+                      )}
+                    >
+                      <span class="font-medium">{accessModeLabel(option)}</span>
+                      <span class="mt-0.5 block text-xs text-muted-foreground">
+                        {accessModeDescription(option)}
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </fieldset>
+
+            <fieldset class="space-y-2">
+              <legend class="text-sm font-medium">
+                <T>Where Ditto may use it</T>
+              </legend>
+              <p class="text-xs text-muted-foreground">
+                <T>
+                  Pick none to allow every surface. Picking some restricts it to
+                  those.
+                </T>
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <For each={availableSurfaces()}>
+                  {(surface) => (
+                    <button
+                      type="button"
+                      onClick={() => toggleSurface(surface)}
+                      aria-pressed={
+                        surfaces().includes(surface) ? "true" : "false"
+                      }
+                      class={cn(
+                        "rounded-full border px-3 py-1 text-xs transition-colors",
+                        surfaces().includes(surface)
+                          ? "border-primary bg-primary/10 font-medium"
+                          : "hover:bg-accent"
+                      )}
+                    >
+                      {surfaceLabel(surface)}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </fieldset>
+
             <div class="space-y-1.5">
-              <For each={availableModes()}>
-                {(option) => (
-                  <button
-                    type="button"
-                    onClick={() => setAccessMode(option)}
-                    aria-pressed={accessMode() === option ? "true" : "false"}
-                    class={cn(
-                      "block w-full rounded-md border px-3 py-2 text-left text-sm transition-colors",
-                      accessMode() === option
-                        ? "border-primary bg-primary/5"
-                        : "hover:bg-accent"
-                    )}
-                  >
-                    <span class="font-medium">{accessModeLabel(option)}</span>
-                    <span class="mt-0.5 block text-xs text-muted-foreground">
-                      {accessModeDescription(option)}
-                    </span>
-                  </button>
-                )}
-              </For>
+              <label for="secret-hosts" class="text-sm font-medium">
+                <T>Allowed destinations</T>
+              </label>
+              <Input
+                id="secret-hosts"
+                placeholder="api.stripe.com, *.example.com"
+                value={hosts()}
+                onInput={(e) => setHosts(e.currentTarget.value)}
+                disabled={pending()}
+              />
+              <p class="text-xs text-muted-foreground">
+                <T>
+                  Ditto refuses to send this secret anywhere else. Leave empty
+                  to allow any destination.
+                </T>
+              </p>
             </div>
-          </fieldset>
-
-          <fieldset class="space-y-2">
-            <legend class="text-sm font-medium">
-              <T>Where Ditto may use it</T>
-            </legend>
-            <p class="text-xs text-muted-foreground">
-              <T>
-                Pick none to allow every surface. Picking some restricts it to
-                those.
-              </T>
-            </p>
-            <div class="flex flex-wrap gap-2">
-              <For each={availableSurfaces()}>
-                {(surface) => (
-                  <button
-                    type="button"
-                    onClick={() => toggleSurface(surface)}
-                    aria-pressed={
-                      surfaces().includes(surface) ? "true" : "false"
-                    }
-                    class={cn(
-                      "rounded-full border px-3 py-1 text-xs transition-colors",
-                      surfaces().includes(surface)
-                        ? "border-primary bg-primary/10 font-medium"
-                        : "hover:bg-accent"
-                    )}
-                  >
-                    {surfaceLabel(surface)}
-                  </button>
-                )}
-              </For>
-            </div>
-          </fieldset>
-
-          <div class="space-y-1.5">
-            <label for="secret-hosts" class="text-sm font-medium">
-              <T>Allowed destinations</T>
-            </label>
-            <Input
-              id="secret-hosts"
-              placeholder="api.stripe.com, *.example.com"
-              value={hosts()}
-              onInput={(e) => setHosts(e.currentTarget.value)}
-              disabled={pending()}
-            />
-            <p class="text-xs text-muted-foreground">
-              <T>
-                Ditto refuses to send this secret anywhere else. Leave empty to
-                allow any destination.
-              </T>
-            </p>
-          </div>
+          </Show>
 
           <Show when={!isEdit() || widensAccess()}>
             <div class="space-y-1.5">
@@ -480,12 +628,21 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               <Show
                 when={pending()}
                 fallback={
-                  <Show when={isEdit()} fallback={<T>Save secret</T>}>
+                  <Show
+                    when={isEdit()}
+                    fallback={
+                      <Show when={isDiscord()} fallback={<T>Save secret</T>}>
+                        <T>Check and save</T>
+                      </Show>
+                    }
+                  >
                     <T>Save changes</T>
                   </Show>
                 }
               >
-                <T>Saving…</T>
+                <Show when={isDiscord()} fallback={<T>Saving…</T>}>
+                  <T>Checking with Discord…</T>
+                </Show>
               </Show>
             </Button>
           </DialogFooter>

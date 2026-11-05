@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import SecretFormDialog, { widensSecretAccess } from "./SecretFormDialog"
 
 const mutations = vi.hoisted(() => ({ put: vi.fn(), patch: vi.fn() }))
+const flags = vi.hoisted(() => ({ discord: true }))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () => key === "discord" && flags.discord,
+}))
 
 vi.mock("@/hooks/useSecrets", () => ({
   usePutSecret: () => ({ mutate: mutations.put, isPending: false }),
@@ -14,6 +19,7 @@ vi.mock("@/hooks/useSecrets", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  flags.discord = true
   mutations.put.mockResolvedValue({})
   mutations.patch.mockResolvedValue({})
 })
@@ -210,5 +216,137 @@ describe("widensSecretAccess", () => {
         }
       )
     ).toBe(true)
+  })
+})
+
+describe("Discord bot credentials", () => {
+  // Shaped like a bot token (id.timestamp.hmac); not a real one.
+  const TOKEN =
+    "MTAwMDAwMDAwMDAwMDAwMDAw.GsYnth.synthetic-hmac-part-for-tests-xx"
+
+  const openDiscordForm = () => {
+    render(() => <SecretFormDialog open onClose={vi.fn()} />)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /Discord bot/ }))
+    flush()
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "subnet_bot" },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-test-passphrase" },
+    })
+    flush()
+  }
+
+  it("is a choice inside the same add form, with no policy fields", () => {
+    openDiscordForm()
+    expect(screen.getByRole("button", { name: /Discord bot/ })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    // The provider pins tier, access mode, surfaces and destinations.
+    expect(screen.queryByText("Who can open it")).toBeNull()
+    expect(screen.queryByText("When Ditto may use it")).toBeNull()
+    expect(screen.queryByLabelText("Allowed destinations")).toBeNull()
+    // The token is masked, not a plain textarea.
+    expect(screen.getByLabelText("Bot token")).toHaveAttribute(
+      "type",
+      "password"
+    )
+  })
+
+  it("sends a normalized token with the discord provider and nothing else", () => {
+    openDiscordForm()
+    fireEvent.input(screen.getByLabelText("Bot token"), {
+      target: { value: `  Bot ${TOKEN}\n` },
+    })
+    flush()
+    const form = screen.getByLabelText("Bot token").closest("form")
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    flush()
+    expect(mutations.put).toHaveBeenCalledExactlyOnceWith({
+      passphrase: "synthetic-test-passphrase",
+      name: "SUBNET_BOT",
+      scope: "",
+      value: TOKEN,
+      description: "",
+      provider: "discord",
+    })
+  })
+
+  it("rejects a malformed token locally without echoing it", () => {
+    openDiscordForm()
+    const pasted = "my-client-secret-0123456789"
+    fireEvent.input(screen.getByLabelText("Bot token"), {
+      target: { value: pasted },
+    })
+    flush()
+    const form = screen.getByLabelText("Bot token").closest("form")
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    flush()
+    expect(mutations.put).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining("doesn't look like a Discord bot token")
+    )
+    const shown = vi.mocked(toast.error).mock.calls.flat().join(" ")
+    expect(shown).not.toContain(pasted)
+  })
+
+  it("opens a stored bot credential as a rotation with the name locked", () => {
+    render(() => (
+      <SecretFormDialog
+        open
+        onClose={vi.fn()}
+        secret={{
+          scope: "",
+          name: "SUBNET_BOT",
+          tier: "standard",
+          kind: "opaque",
+          accessMode: "always",
+          allowedHosts: ["discord.com"],
+          allowedSurfaces: ["chat_platform"],
+          createdAt: "2026-11-04T00:00:00Z",
+          updatedAt: "2026-11-04T00:00:00Z",
+          provider: "discord",
+          providerAccount: { id: "1", label: "SubnetBot" },
+        }}
+      />
+    ))
+    flush()
+    expect(screen.getByText("Rotate bot token")).toBeInTheDocument()
+    expect(screen.getByLabelText("Name")).toBeDisabled()
+    expect(screen.queryByRole("button", { name: /Discord bot/ })).toBeNull()
+    fireEvent.input(screen.getByLabelText("Bot token"), {
+      target: { value: TOKEN },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-test-passphrase" },
+    })
+    flush()
+    const form = screen.getByLabelText("Bot token").closest("form")
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    flush()
+    expect(mutations.put).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "SUBNET_BOT",
+        value: TOKEN,
+        provider: "discord",
+      })
+    )
+    expect(mutations.patch).not.toHaveBeenCalled()
+  })
+})
+
+describe("Discord bot type behind the discord flag", () => {
+  it("offers no type picker when the discord flag is off", () => {
+    flags.discord = false
+    render(() => <SecretFormDialog open onClose={vi.fn()} />)
+    flush()
+    expect(screen.queryByRole("button", { name: /Discord bot/ })).toBeNull()
+    expect(screen.queryByText("Type")).toBeNull()
+    expect(screen.getByLabelText("Name")).toBeInTheDocument()
   })
 })
