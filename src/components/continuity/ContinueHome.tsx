@@ -238,7 +238,7 @@ export function ContinueHomeContent() {
       data-continue-home
       class="mx-auto w-full max-w-[1180px] px-4 pb-20 pt-5 text-foreground sm:px-7 lg:px-9 lg:pt-6"
     >
-      <header class="mb-5 flex items-start justify-between gap-4">
+      <header class="mb-5 flex items-start justify-between gap-3">
         <div>
           <p class="mb-2 flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground">
             <span class="h-1.5 w-1.5 rounded-full bg-primary" />
@@ -250,6 +250,14 @@ export function ContinueHomeContent() {
           <p class="mt-2 text-sm text-muted-foreground">
             A place for everything taking shape.
           </p>
+          <button
+            type="button"
+            onClick={() => surfaces.openNewChat()}
+            class={`mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 ${focus}`}
+          >
+            <MessageCircle size={17} aria-hidden="true" />
+            Chat with Ditto
+          </button>
         </div>
         <button
           type="button"
