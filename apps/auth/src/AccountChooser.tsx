@@ -1,4 +1,5 @@
 import { For, Show } from "solid-js"
+import { Button } from "@/components/ui/button"
 import { T } from "@/i18n"
 import type { AuthPageData } from "./contracts"
 
@@ -7,12 +8,12 @@ export default function AccountChooser(props: { page: AuthPageData }) {
   return (
     <Show when={session()?.accounts.length}>
       <section
-        class="mb-4 rounded-xl border border-border bg-card p-4"
+        class="auth-tile mx-5 mt-5 p-4 sm:mx-8"
         aria-labelledby="auth-account-heading"
       >
         <h2
           id="auth-account-heading"
-          class="text-xs font-medium text-muted-foreground"
+          class="text-xs font-semibold text-muted-foreground"
         >
           <T>Connecting as</T>
         </h2>
@@ -38,21 +39,24 @@ export default function AccountChooser(props: { page: AuthPageData }) {
                     value={props.page.returnTo}
                   />
                   <input type="hidden" name="userID" value={account.userID} />
-                  <button
-                    class="auth-button auth-button-secondary w-full text-left"
+                  <Button
+                    variant="outline"
+                    class="h-11 w-full justify-start rounded-md border-border bg-input font-medium shadow-none"
                     type="submit"
                   >
                     {account.displayName || account.email}
-                  </button>
+                  </Button>
                 </form>
               )}
             </For>
-            <a
-              class="auth-button auth-button-secondary w-full"
+            <Button
+              as="a"
+              variant="outline"
+              class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
               href={`/login?redirect=${encodeURIComponent(props.page.returnTo)}&add=1`}
             >
               <T>Add account</T>
-            </a>
+            </Button>
             <Show when={session()?.userID}>
               <form method="post" action="/auth/logout">
                 <input
@@ -70,12 +74,13 @@ export default function AccountChooser(props: { page: AuthPageData }) {
                   name="userID"
                   value={session()?.userID || ""}
                 />
-                <button
-                  class="auth-button auth-button-secondary w-full"
+                <Button
+                  variant="outline"
+                  class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
                   type="submit"
                 >
                   <T>Sign out of this account</T>
-                </button>
+                </Button>
               </form>
             </Show>
           </div>

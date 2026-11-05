@@ -1,5 +1,14 @@
 import { Show } from "solid-js"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { msg, T, useT, Var } from "@/i18n"
+import {
+  SiApple,
+  SiGithub,
+  SiGoogle,
+  SiMicrosoft,
+  SiTwitter,
+} from "@/lib/brand-icons"
 import { oauthClientDisplayName } from "@/lib/oauthConsent"
 import type { AuthPageData } from "./contracts"
 
@@ -15,29 +24,31 @@ export default function Login(props: { page: AuthPageData }) {
       : props.page.appConsent?.appName
   return (
     <section class="auth-panel" aria-labelledby="auth-login-title">
-      <h1 id="auth-login-title" class="text-2xl font-semibold">
-        <T>Sign in with Ditto</T>
-      </h1>
-      <p class="auth-muted mt-2">
-        <T>Sign in to review the application's request.</T>
-      </p>
-      <Show when={appName()}>
-        {(name) => (
-          <p class="mt-3 font-medium [overflow-wrap:anywhere]">
-            <T>
-              Continue to <Var>{name()}</Var>
-            </T>
-          </p>
-        )}
-      </Show>
+      <div class="auth-intro">
+        <h1 id="auth-login-title" class="auth-title">
+          <T>Sign in with Ditto</T>
+        </h1>
+        <p class="auth-muted mt-2">
+          <T>Sign in to review the application's request.</T>
+        </p>
+        <Show when={appName()}>
+          {(name) => (
+            <p class="mt-3 text-sm font-semibold [overflow-wrap:anywhere]">
+              <T>
+                Continue to <Var>{name()}</Var>
+              </T>
+            </p>
+          )}
+        </Show>
+      </div>
       <Show when={props.page.session?.userID && !props.page.session.canAccess}>
-        <p class="auth-error mt-4">
+        <p class="auth-error mb-4">
           <T>Verify your email, then sign in again to continue.</T>
         </p>
       </Show>
       <Show when={props.page.error}>
         {(error) => (
-          <p role="alert" class="auth-error mt-4">
+          <p role="alert" class="auth-error mb-4">
             {t(error().message)}
             <Show when={error().referenceId}>
               <span class="block text-xs">
@@ -68,52 +79,65 @@ export default function Login(props: { page: AuthPageData }) {
       >
         <input type="hidden" name="csrfToken" value={props.page.csrfToken} />
         <input type="hidden" name="returnTo" value={props.page.returnTo} />
-        <div class="mt-5 grid gap-2">
-          <button
-            class="auth-button auth-button-secondary w-full"
+        <div class="grid gap-2 sm:gap-3">
+          <Button
+            variant="outline"
+            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
             type="button"
             data-auth-provider="google"
           >
+            <SiGoogle class="h-4 w-4" aria-hidden="true" />
             <T>Continue with Google</T>
-          </button>
-          <button
-            class="auth-button auth-button-secondary w-full"
+          </Button>
+          <Button
+            variant="outline"
+            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
             type="button"
             data-auth-provider="github"
           >
+            <SiGithub class="h-4 w-4" aria-hidden="true" />
             <T>Continue with GitHub</T>
-          </button>
-          <button
-            class="auth-button auth-button-secondary w-full"
+          </Button>
+          <Button
+            variant="outline"
+            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
             type="button"
             data-auth-provider="apple"
           >
+            <SiApple class="h-4 w-4" aria-hidden="true" />
             <T>Continue with Apple</T>
-          </button>
-          <button
-            class="auth-button auth-button-secondary w-full"
+          </Button>
+          <Button
+            variant="outline"
+            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
             type="button"
             data-auth-provider="twitter"
           >
+            <SiTwitter class="h-4 w-4" aria-hidden="true" />
             <T>Continue with X</T>
-          </button>
+          </Button>
           <Show when={props.page.microsoftEnabled}>
-            <button
-              class="auth-button auth-button-secondary w-full"
+            <Button
+              variant="outline"
+              class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
               type="button"
               data-auth-provider="microsoft"
             >
+              <SiMicrosoft class="h-4 w-4" aria-hidden="true" />
               <T>Continue with Microsoft</T>
-            </button>
+            </Button>
           </Show>
         </div>
+        <p class="auth-divider" aria-hidden="true">
+          <T>or</T>
+        </p>
         <label class="auth-field" for="auth-email">
           <span>
             <T>Email</T>
           </span>
-          <input
+          <Input
             id="auth-email"
-            class="auth-input"
+            class="auth-input h-11 px-3 shadow-none"
             name="email"
             type="email"
             autocomplete="username"
@@ -126,9 +150,9 @@ export default function Login(props: { page: AuthPageData }) {
           <span>
             <T>Password</T>
           </span>
-          <input
+          <Input
             id="auth-password"
-            class="auth-input"
+            class="auth-input h-11 px-3 shadow-none"
             name="password"
             type="password"
             autocomplete="current-password"
@@ -138,33 +162,34 @@ export default function Login(props: { page: AuthPageData }) {
           />
         </label>
         <p data-auth-status role="status" hidden class="auth-error mt-4" />
-        <button
-          class="auth-button mt-4 w-full"
+        <Button
+          class="mt-5 h-11 w-full rounded-md font-semibold"
           type="submit"
           name="intent"
           value="signin"
         >
           <T>Sign in</T>
-        </button>
-        <button
-          class="auth-button auth-button-secondary mt-2 w-full"
+        </Button>
+        <Button
+          variant="outline"
+          class="mt-2 h-11 w-full rounded-md font-semibold [&[hidden]]:hidden"
           type="button"
           data-auth-resend
           hidden
         >
           <T>Resend verification email</T>
-        </button>
+        </Button>
         <details class="mt-5 border-t border-border pt-3">
-          <summary class="flex items-center text-sm">
+          <summary class="flex items-center justify-center text-sm font-semibold">
             <T>Create an account with email</T>
           </summary>
           <label class="auth-field" for="auth-first-name">
             <span>
               <T>First name</T>
             </span>
-            <input
+            <Input
               id="auth-first-name"
-              class="auth-input"
+              class="auth-input h-11 px-3 shadow-none"
               name="firstName"
               autocomplete="given-name"
               maxlength={100}
@@ -174,22 +199,23 @@ export default function Login(props: { page: AuthPageData }) {
             <span>
               <T>Last name</T>
             </span>
-            <input
+            <Input
               id="auth-last-name"
-              class="auth-input"
+              class="auth-input h-11 px-3 shadow-none"
               name="lastName"
               autocomplete="family-name"
               maxlength={100}
             />
           </label>
-          <button
-            class="auth-button auth-button-secondary mt-2 w-full"
+          <Button
+            variant="outline"
+            class="mt-4 h-11 w-full rounded-md font-semibold"
             type="submit"
             name="intent"
             value="signup"
           >
             <T>Create account</T>
-          </button>
+          </Button>
         </details>
         <noscript>
           <p class="auth-muted mt-4">
