@@ -13632,7 +13632,10 @@ describe("sending from Home without a draft", () => {
   const leaveHomeWhenTurnIsDrawn = () => {
     const leave = () =>
       queueMicrotask(() => {
-        if (mainSurface() === "new-chat") setMainSurface("chat")
+        if (mainSurface() !== "new-chat") return
+        setMainSurface("chat")
+        // The effect's write lands within that flush, as it does in the app.
+        flush()
       })
     mockAddSendingCommandMessage.mockImplementationOnce(leave)
     mockAddOptimisticMessage.mockImplementationOnce(() => {
