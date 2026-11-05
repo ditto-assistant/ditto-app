@@ -223,6 +223,13 @@ describe("Discord own-bot setup", () => {
     expect(screen.getByTestId("discord-own-bot-progress")).toHaveTextContent(
       "Ready"
     )
+    // The button that finished the step is gone; focus goes to the ready card,
+    // not <body>, where the dialog's focus trap would jump to the top.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByTestId("discord-own-bot-ready")
+      )
+    )
     // Self-attested, so it can be taken back.
     fireEvent.click(screen.getByRole("button", { name: /Show step 4 again/ }))
     flush()

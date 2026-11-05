@@ -292,6 +292,12 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
         target?.scrollIntoView?.({
           block: step === "ready" ? "start" : "nearest",
         })
+        // The control that finished a step is gone with it. Left on <body>,
+        // focus is taken back by the dialog's focus trap, which jumps to its
+        // first control and scrolls the dialog to the top; give focus to the
+        // step that now needs the person instead.
+        if (!first && target instanceof HTMLElement)
+          target.focus({ preventScroll: true })
       })
     }
   )
@@ -344,8 +350,9 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
       >
         <Show when={current() === "ready"}>
           <div
-            class="flex items-start gap-3 rounded-lg border border-border bg-muted/40 p-3 text-sm"
+            class="flex items-start gap-3 rounded-lg border border-border bg-muted/40 p-3 text-sm outline-none"
             role="status"
+            tabindex="-1"
             data-testid="discord-own-bot-ready"
           >
             <Check
@@ -706,13 +713,14 @@ const Step: Component<{
 }> = (props) => (
   <li
     class={cn(
-      "rounded-lg border p-3",
+      "rounded-lg border p-3 outline-none",
       props.state === "current"
         ? "border-primary/50 bg-card"
         : "border-border/60",
       props.state === "upcoming" && "text-muted-foreground"
     )}
     aria-current={props.state === "current" ? "step" : undefined}
+    tabindex={props.state === "current" ? -1 : undefined}
     data-step-state={props.state}
   >
     <div class="flex items-center gap-3">
