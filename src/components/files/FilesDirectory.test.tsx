@@ -880,8 +880,13 @@ describe("FilesDirectory", () => {
       originalFilename: "beach.jpg",
       fileType: "jpg",
       contentType: "image/jpeg",
-      fileURL: "https://example.com/original.jpg",
-      previewURL: "https://example.com/thumbnail.jpg",
+      // The API's shape (withPresignedPreview): `fileURL` is the durable
+      // object address with the signature stripped, which a private bucket
+      // answers with 403; preview and download carry the signed read
+      // (DITTO-2388).
+      fileURL: "https://storage.example.com/beach.jpg",
+      downloadURL: "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
+      previewURL: "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
     }
     const next = {
       ...image,
@@ -913,7 +918,7 @@ describe("FilesDirectory", () => {
     expect(directory.view()).toBe("list")
     expect(directory.previewTarget()).toBeNull()
     expect(mocks.openImage).toHaveBeenCalledWith(
-      "https://example.com/original.jpg",
+      "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
       expect.objectContaining({
         filename: "beach.jpg",
         artifact: expect.objectContaining({
@@ -923,8 +928,9 @@ describe("FilesDirectory", () => {
         }),
         gallery: [
           expect.objectContaining({
-            url: "https://example.com/original.jpg",
-            thumbnailURL: "https://example.com/thumbnail.jpg",
+            url: "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
+            thumbnailURL:
+              "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
             artifact: expect.objectContaining({ id: "photo-a" }),
           }),
           expect.objectContaining({

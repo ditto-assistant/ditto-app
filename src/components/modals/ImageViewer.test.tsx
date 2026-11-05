@@ -9,7 +9,7 @@ import {
 import { createSignal, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ImageViewerProvider, useImageViewer } from "@/hooks/useImageViewer"
-import ImageViewer from "./ImageViewer"
+import ImageViewer, { declaresNonImageType } from "./ImageViewer"
 
 const authenticatedFetch = vi.hoisted(() => vi.fn())
 const contentFetch = vi.hoisted(() => vi.fn())
@@ -173,6 +173,26 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe("declaresNonImageType", () => {
+  it.each([
+    ["", false],
+    ["application/octet-stream", false],
+    ["image/jpeg", false],
+    [" IMAGE/PNG; charset=binary ", false],
+    // Not MIME types: the memory content kind stored on legacy attachments
+    // (DITTO-2388) and other subtype-less values say nothing about the bytes.
+    ["image", false],
+    ["Image ", false],
+    ["jpeg", false],
+    ["text/html", true],
+    ["text/html; charset=utf-8", true],
+    ["application/json", true],
+    ["application/pdf", true],
+  ])("treats Blob.type %j as a non-image declaration: %s", (type, expected) => {
+    expect(declaresNonImageType(type)).toBe(expected)
+  })
+})
+
 describe("Authenticated image recovery", () => {
   it.each([
     ["text/html", "", true],
@@ -183,6 +203,12 @@ describe("Authenticated image recovery", () => {
     ["application/octet-stream", "", true],
     ["text/html", "image/png", true],
     ["image/png", "text/html", false],
+    // DITTO-2388: chat attachments are stored and served as "image". jsdom's
+    // Response normalizes that to an empty Blob.type, while Chromium and
+    // WebKit keep "image", so this row checks wiring only; the
+    // declaresNonImageType table above is the regression guard.
+    ["image", "image", true],
+    ["image", "application/json", false],
   ])(
     "validates metadata MIME %s when response MIME is %s (accepted=%s)",
     async (contentType, responseType, accepted) => {

@@ -66,7 +66,11 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
-import { isImageArtifact, safeBrowserURL } from "@/lib/artifactTypes"
+import {
+  artifactOpenURL,
+  isImageArtifact,
+  safeBrowserURL,
+} from "@/lib/artifactTypes"
 import { previewDownloadName } from "@/components/files/filePreviewChrome"
 import {
   rightSidebarOpen,
@@ -978,11 +982,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const openArtifact = (artifact: AgentArtifact): void => {
     if (deferSurfaceLeave(() => openArtifact(artifact))) return
     invalidateProjectOpen()
-    const imageURL = isImageArtifact(artifact)
-      ? safeBrowserURL(
-          artifact.fileURL || artifact.downloadURL || artifact.previewURL
-        )
-      : ""
+    // `fileURL` is the durable storage address with its signature stripped,
+    // so private buckets answer it with 403 (DITTO-2388). Show the signed or
+    // sealed preview the API minted for this read, like every other opener.
+    const imageURL = isImageArtifact(artifact) ? artifactOpenURL(artifact) : ""
     if (imageURL) {
       // Snapshot the visible collection before recording the open reorders Recents.
       // Keeping the library mounted also keeps its filters, focus and scroll.
@@ -990,9 +993,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       const gallery = artifacts()
         .filter((file) => isImageArtifact(file))
         .flatMap((file) => {
-          const url = safeBrowserURL(
-            file.fileURL || file.downloadURL || file.previewURL
-          )
+          const url = artifactOpenURL(file)
           return url
             ? [
                 {
