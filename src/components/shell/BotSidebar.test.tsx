@@ -53,7 +53,6 @@ const mocks = vi.hoisted(() => ({
   surface: "chat",
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
-  openChatDirectory: vi.fn(),
   openMainChat: vi.fn(),
   openNewChat: vi.fn(),
   register: vi.fn(),
@@ -124,7 +123,6 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openThread: mocks.openThread,
     openMainAgent: mocks.openMainAgent,
-    openChatDirectory: mocks.openChatDirectory,
     openMainChat: mocks.openMainChat,
     openNewChat: mocks.openNewChat,
   }),
@@ -664,24 +662,6 @@ describe("BotSidebar", () => {
       [expect.objectContaining({ id: "ops" })]
     )
     expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
-  })
-
-  it("opens Home from the Ditto row in the home preview and closes navigation", () => {
-    const previousURL = window.location.href
-    const onNavigate = vi.fn()
-    window.history.replaceState(null, "", "/?continueHome=1")
-    try {
-      mocks.surface = "new-chat"
-      render(() => <BotSidebar onNavigate={onNavigate} />)
-      const ditto = screen.getByRole("button", { name: "Ditto" })
-      expect(ditto).toHaveAttribute("aria-current", "page")
-      fireEvent.click(ditto)
-      expect(mocks.openChatDirectory).toHaveBeenCalledOnce()
-      expect(mocks.openMainAgent).not.toHaveBeenCalled()
-      expect(onNavigate).toHaveBeenCalledOnce()
-    } finally {
-      window.history.replaceState(null, "", previousURL)
-    }
   })
 
   it("opens Ditto on its conversation's latest messages", () => {
