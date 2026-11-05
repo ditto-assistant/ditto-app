@@ -9,6 +9,7 @@ import {
   createRenderEffect,
   createSignal,
   For,
+  lazy,
   Loading,
   Match,
   onCleanup,
@@ -28,6 +29,7 @@ import {
   Loader2,
 } from "@/components/shell/AppIcons"
 import type { Memory } from "@/api/memories"
+import { isContinuityDemoEnabled } from "@/lib/continuity"
 import { notificationEventData, NotificationSchema } from "@/api/notifications"
 import {
   cancelChatMessageREST,
@@ -302,8 +304,23 @@ const ConnectorDittoContextBar: Component<{
   )
 }
 
+// Synthetic opt-in only. Production chat never loads the simulator adapter.
+const ChatContinueDemo =
+  import.meta.env.VITE_SIMULATOR === "true"
+    ? lazy(() => import("@/components/continuity/ChatContinueDemo"))
+    : null
+const continueDemoEnabled =
+  typeof window !== "undefined" &&
+  isContinuityDemoEnabled({
+    search: window.location.search,
+    isDevelopment: false,
+    isSimulator: import.meta.env.VITE_SIMULATOR === "true",
+    isStaging: false,
+  })
+
 const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const t = useT()
+  const [continueDemoVisible, setContinueDemoVisible] = createSignal(false)
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
@@ -1792,6 +1809,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                 inert={
                   hasNotificationsSurface() && cardSurfaceView() === "cards"
                 }
+                style={
+                  continueDemoVisible()
+                    ? { display: "flex", "flex-direction": "column" }
+                    : undefined
+                }
               >
                 <Show when={connectorDittoSession()}>
                   {(session) => (
@@ -1808,6 +1830,18 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                     </Loading>
                   )}
                 </Show>
+                {continueDemoEnabled && ChatContinueDemo ? (
+                  <Loading fallback={null}>
+                    <ChatContinueDemo
+                      userId={authUser()?.uid}
+                      kgId={activeKgID()}
+                      threadId={activeThreadId()}
+                      showEntry={mainSurface() === "new-chat"}
+                      messages={messages()}
+                      onVisibilityChange={setContinueDemoVisible}
+                    />
+                  </Loading>
+                ) : null}
                 <ChatScroller
                   class={cn(
                     "messages-container",
@@ -1833,6 +1867,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   style={{
                     // opacity: messagesVisible() ? 1 : 0,
                     transition: UI_CONSTANTS.OPACITY_TRANSITION,
+                    ...(continueDemoVisible()
+                      ? { height: "auto", flex: "1", "min-height": "0" }
+                      : {}),
                   }}
                   role="log"
                   aria-label={t(msg("Chat messages"))}
