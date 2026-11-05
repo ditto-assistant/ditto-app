@@ -2704,7 +2704,8 @@ async function runNewChatSettingsReturnFocusStability(
   shell: ShellVariant = "legacy"
 ) {
   const targets = SETTINGS_RETURN_TARGETS[shell]
-  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+  if (shell === "v2") await page.keyboard.press("Alt+n")
+  else await page.evaluate(() => window.__dittoSimulator!.openNewChat())
   const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   await page.waitForTimeout(1_100)
@@ -2730,7 +2731,7 @@ async function runNewChatSettingsReturnFocusStability(
   if (shell === "legacy") {
     await page.keyboard.press("Escape")
   } else {
-    await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+    await page.keyboard.press("Alt+n")
   }
   await page.locator(targets.home).waitFor({
     state: "visible",

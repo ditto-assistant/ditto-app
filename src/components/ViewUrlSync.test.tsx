@@ -202,10 +202,12 @@ describe("ViewUrlSync", () => {
     setSignedIn(true)
     flush()
     expect(pendingAgentThread()).toBeNull()
+    expect(window.__dittoInitialViewHydrated).not.toBe(true)
     setEmailVerified(true)
     flush()
     expect(pendingAgentThread()).toBeNull()
     expect(mainSurface()).toBe("new-chat")
+    expect(window.__dittoInitialViewHydrated).toBe(true)
   })
 
   it("does not turn later directory navigation into another launch, including remounts", () => {
