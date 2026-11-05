@@ -49,6 +49,8 @@ interface SecretFormDialogProps {
    * token: the form opens in create mode with the name and provider locked.
    */
   secret?: SecretMetadata
+  /** A trusted UI action can select a provider; it never supplies a value. */
+  initialProvider?: "discord"
   onClose: () => void
 }
 
@@ -137,7 +139,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
 
   // Reset from props on every open so a second edit never inherits the first.
   createEffect(
-    () => [props.open, props.secret] as const,
+    () => [props.open, props.secret, props.initialProvider] as const,
     ([, s]) => {
       session++
       setName(s?.name ?? "")
@@ -149,7 +151,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setSurfaces(s?.allowedSurfaces ?? [])
       setValue("")
       setPassphrase("")
-      setProvider(s?.provider === "discord" ? "discord" : "")
+      setProvider(s?.provider === "discord" || (!s && props.initialProvider === "discord" && discordEnabled()) ? "discord" : "")
       setProblem(null)
     }
   )

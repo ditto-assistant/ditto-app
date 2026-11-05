@@ -1,5 +1,7 @@
 import { queryData } from "@/lib/queryData"
-import { Component, createSignal, Match, Show, Switch } from "solid-js"
+import { Component, createEffect, createSignal, Match, Show, Switch } from "solid-js"
+import { useAuth } from "@/hooks/useAuth"
+import { secretFormRequest, setSecretFormRequest } from "@/lib/secretFormRequest"
 import type { SecretMetadata } from "@/api/secrets"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -41,6 +43,7 @@ import DestroyVaultDialog, {
  * than an empty state with a call to action.
  */
 const SecretsTabContent: Component = () => {
+  const { user } = useAuth()
   const t = useT()
   const keyringQuery = useSecretsKeyring()
   const secretsQuery = useSecretsList()
@@ -48,6 +51,7 @@ const SecretsTabContent: Component = () => {
   const destroyVault = useDestroyVault()
 
   const [formOpen, setFormOpen] = createSignal(false)
+  const [initialProvider, setInitialProvider] = createSignal<"discord">()
   // Vault creation invalidates the keyring query before its one-time code is
   // handed off. Keep the same setup card mounted until the user saves the kit.
   const [setupActive, setSetupActive] = createSignal(false)
@@ -78,9 +82,27 @@ const SecretsTabContent: Component = () => {
   }
 
   const openCreate = () => {
+    setInitialProvider(undefined)
     setEditing(undefined)
     setFormOpen(true)
   }
+
+  createEffect(() => {
+    const request = secretFormRequest()
+    const uid = user()?.uid
+    if (!request || !uid) return
+    if (request.userId !== uid) {
+      setSecretFormRequest(undefined)
+      return
+    }
+    // First-time users finish their vault/recovery-code setup before entering
+    // a token. The request stays pending until that existing flow completes.
+    if (!configured() || setupActive()) return
+    setSecretFormRequest(undefined)
+    setEditing(undefined)
+    setInitialProvider(request.provider)
+    setFormOpen(true)
+  })
 
   const confirmDestroy = () => {
     setDestructionBlock(undefined)
@@ -248,6 +270,7 @@ const SecretsTabContent: Component = () => {
 
       <SecretFormDialog
         open={formOpen()}
+        initialProvider={initialProvider()}
         secret={editing()}
         onClose={() => setFormOpen(false)}
       />

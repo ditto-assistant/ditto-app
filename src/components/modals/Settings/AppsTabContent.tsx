@@ -68,6 +68,7 @@ import {
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
+import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
@@ -1735,6 +1736,7 @@ export const DiscordBotPanel: Component<{
   const status = useDiscordStatus()
   const { connect, disconnect, isConnecting } = useDiscordOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [showOwnBot, setShowOwnBot] = createSignal(false)
 
   const handleConnect = () => {
     if (!props.paidPlanRequired && !props.billingChecking) connect()
@@ -1746,9 +1748,9 @@ export const DiscordBotPanel: Component<{
     showConfirmationDialog({
       title: t(msg("Remove Discord server")),
       content: t(
-        msg(
-          "Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."
-        ),
+        install.botIdentity === "byob"
+          ? msg("Disconnect {{name}} from Ditto? Your bot stays in the server.")
+          : msg("Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."),
         { name: install.teamName || install.teamId }
       ),
       confirmLabel: t(msg("Remove")),
@@ -1829,6 +1831,7 @@ export const DiscordBotPanel: Component<{
                       <span class="truncate">
                         {install.teamName || install.teamId}
                       </span>
+                      <Show when={install.botIdentity === "byob"}><span class="text-muted-foreground"><T>Your bot</T></span></Show>
                     </div>
                     <Button
                       variant="ghost"
@@ -1868,6 +1871,8 @@ export const DiscordBotPanel: Component<{
           </div>
         </Show>
       </Show>
+      <Button variant="ghost" class="min-h-11" aria-expanded={showOwnBot()} onClick={() => setShowOwnBot(!showOwnBot())}><T>Use my own bot</T></Button>
+      <Show when={showOwnBot()}><DiscordBYOBPanel disabled={props.paidPlanRequired || props.billingChecking} /></Show>
     </div>
   )
 }
