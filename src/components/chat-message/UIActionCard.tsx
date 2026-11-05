@@ -9,7 +9,9 @@ import { T } from "@/i18n"
 
 export const UIActionCard: Component<{ action: UIAction }> = (props) => {
   const { user } = useAuth()
-  const isSecretForm = () => props.action.action.target === "secrets.add" || props.action.action.target === "secrets.discord"
+  const isSecretForm = () =>
+    props.action.action.target === "secrets.add" ||
+    props.action.action.target === "secrets.discord"
   const settingsTab = () =>
     settingsTabForUIActionTarget(props.action.action.target)
 
@@ -19,7 +21,13 @@ export const UIActionCard: Component<{ action: UIAction }> = (props) => {
     if (isSecretForm()) {
       const uid = user()?.uid
       if (!uid) return
-      setSecretFormRequest({ userId: uid, provider: props.action.action.target === "secrets.discord" ? "discord" : undefined })
+      setSecretFormRequest({
+        userId: uid,
+        provider:
+          props.action.action.target === "secrets.discord"
+            ? "discord"
+            : undefined,
+      })
     }
     setSettingsSurfaceTab(tab)
     requestSettings()
@@ -55,7 +63,9 @@ export const UIActionCard: Component<{ action: UIAction }> = (props) => {
           class="mt-4 min-h-11 w-full justify-between rounded-full px-4"
           onClick={openSettings}
         >
-          <Show when={isSecretForm()} fallback={<T>Open Settings</T>}><T>Open secure form</T></Show>
+          <Show when={isSecretForm()} fallback={<T>Open Settings</T>}>
+            <T>Open secure form</T>
+          </Show>
           <ArrowRight size={16} aria-hidden="true" />
         </Button>
       </Show>

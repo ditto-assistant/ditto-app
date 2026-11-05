@@ -11,6 +11,10 @@ import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoBackendError } from "@/types/errors"
 import SecretsTabContent from "./SecretsTabContent"
+import {
+  secretFormRequest,
+  setSecretFormRequest,
+} from "@/lib/secretFormRequest"
 import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
@@ -37,6 +41,7 @@ vi.mock("@/components/shell/AppIcons", () => {
     Pencil: Icon,
     Lock: Icon,
     ShieldCheck: Icon,
+    Type: Icon,
   }
 })
 vi.mock("@/lib/toast", () => ({
@@ -135,6 +140,23 @@ const secret = (over: Record<string, unknown> = {}) => ({
 })
 
 describe("SecretsTabContent", () => {
+  it("opens a blank secure form for the current owner's chat request", () => {
+    setSecretFormRequest({ userId: "vault-owner" })
+    render(() => <SecretsTabContent />)
+    flush()
+    expect(screen.getByLabelText("Value")).toHaveValue("")
+    expect(screen.getByLabelText("Vault passphrase")).toHaveValue("")
+    expect(secretFormRequest()).toBeUndefined()
+  })
+
+  it("discards another account's chat form request", () => {
+    setSecretFormRequest({ userId: "other-owner" })
+    render(() => <SecretsTabContent />)
+    flush()
+    expect(screen.queryByLabelText("Value")).toBeNull()
+    expect(secretFormRequest()).toBeUndefined()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.setupVault

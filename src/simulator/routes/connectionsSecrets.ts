@@ -402,6 +402,22 @@ const createGrant = (input: Omit<Grant, "id">): Grant => {
 }
 
 export const secretsRoutes: SimulatorRoute[] = [
+  route("POST", "/api/v5/secrets/rename", ({ body }) => {
+    if (!vault.configured) return noVault()
+    const refused = checkPassphrase(str(body.passphrase))
+    if (refused) return refused
+    const scope = str(body.scope)
+    const name = str(body.newName)
+    if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(name))
+      return failure(400, "Use a valid secret name")
+    const existing = findEntry(str(body.name), scope)
+    if (!existing) return failure(404, "Secret not found")
+    if (name !== existing.name && findEntry(name, scope))
+      return failure(409, "A secret already uses that name")
+    existing.name = name
+    existing.updatedAt = nowIso()
+    return secretView(existing)
+  }),
   route("GET", "/api/v5/secrets/vocabulary", () => VOCABULARY),
 
   // --- Keyring ----------------------------------------------------------------

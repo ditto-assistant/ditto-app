@@ -1750,7 +1750,9 @@ export const DiscordBotPanel: Component<{
       content: t(
         install.botIdentity === "byob"
           ? msg("Disconnect {{name}} from Ditto? Your bot stays in the server.")
-          : msg("Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."),
+          : msg(
+              "Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."
+            ),
         { name: install.teamName || install.teamId }
       ),
       confirmLabel: t(msg("Remove")),
@@ -1831,7 +1833,11 @@ export const DiscordBotPanel: Component<{
                       <span class="truncate">
                         {install.teamName || install.teamId}
                       </span>
-                      <Show when={install.botIdentity === "byob"}><span class="text-muted-foreground"><T>Your bot</T></span></Show>
+                      <Show when={install.botIdentity === "byob"}>
+                        <span class="text-muted-foreground">
+                          <T>Your bot</T>
+                        </span>
+                      </Show>
                     </div>
                     <Button
                       variant="ghost"
@@ -1871,8 +1877,19 @@ export const DiscordBotPanel: Component<{
           </div>
         </Show>
       </Show>
-      <Button variant="ghost" class="min-h-11" aria-expanded={showOwnBot()} onClick={() => setShowOwnBot(!showOwnBot())}><T>Use my own bot</T></Button>
-      <Show when={showOwnBot()}><DiscordBYOBPanel disabled={props.paidPlanRequired || props.billingChecking} /></Show>
+      <Button
+        variant="ghost"
+        class="min-h-11"
+        aria-expanded={showOwnBot() ? "true" : "false"}
+        onClick={() => setShowOwnBot(!showOwnBot())}
+      >
+        <T>Use my own bot</T>
+      </Button>
+      <Show when={showOwnBot()}>
+        <DiscordBYOBPanel
+          disabled={props.paidPlanRequired || props.billingChecking}
+        />
+      </Show>
     </div>
   )
 }

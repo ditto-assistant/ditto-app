@@ -856,6 +856,18 @@ function vaultRefusal(
         retryable: true,
         reportable: false,
       }
+    case "secret_name_taken":
+      return {
+        title: t(msg("Choose another secret name")),
+        message: t(
+          msg(
+            "A secret in this project already uses that name. Your saved secrets are unchanged."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
     case "discord_token_rejected":
       return {
         title: t(msg("Discord rejected this bot token")),

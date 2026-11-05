@@ -49,6 +49,7 @@ describe("uiAction", () => {
     expect(settingsTabForUIActionTarget("memory.controls")).toBe("groups")
     expect(settingsTabForUIActionTarget("secrets.add")).toBe("secrets")
     expect(settingsTabForUIActionTarget("secrets.discord")).toBe("secrets")
+    expect(settingsTabForUIActionTarget("secrets.manage")).toBe("secrets")
     expect(settingsTabForUIActionTarget("unknown.target")).toBeNull()
   })
 })

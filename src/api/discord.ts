@@ -33,7 +33,11 @@ export const DiscordBYOBGuildsSchema = z.object({
 })
 export type DiscordBYOBGuilds = z.infer<typeof DiscordBYOBGuildsSchema>
 
-export function getDiscordBYOBGuilds(user: User, secret: string, scope: string) {
+export function getDiscordBYOBGuilds(
+  user: User,
+  secret: string,
+  scope: string
+) {
   const query = new URLSearchParams({ secret, scope })
   return fetchDittoAPI(
     (uid) => `/api/v2/users/${uid}/discord/byob/guilds?${query}`,
@@ -42,7 +46,12 @@ export function getDiscordBYOBGuilds(user: User, secret: string, scope: string) 
   )
 }
 
-export function connectDiscordBYOB(user: User, secret: string, scope: string, guildId: string) {
+export function connectDiscordBYOB(
+  user: User,
+  secret: string,
+  scope: string,
+  guildId: string
+) {
   return fetchDittoAPI(
     (uid) => `/api/v2/users/${uid}/discord/byob/installs`,
     DiscordInstallSchema,

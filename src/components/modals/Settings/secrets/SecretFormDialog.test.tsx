@@ -686,3 +686,63 @@ describe("a refused save shows why inside the dialog", () => {
     expect(screen.queryByRole("alert")).toBeNull()
   })
 })
+
+describe("trusted secret form entry", () => {
+  it("opens a Discord bot form from a trusted provider request without a value", () => {
+    render(() => (
+      <SecretFormDialog open initialProvider="discord" onClose={vi.fn()} />
+    ))
+    flush()
+    expect(screen.getByRole("button", { name: "Discord bot" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByLabelText("Bot token")).toHaveValue("")
+    expect(screen.getByLabelText("Vault passphrase")).toHaveValue("")
+  })
+
+  it("replaces an ordinary secret value without changing its name, scope or access policy", async () => {
+    render(() => (
+      <SecretFormDialog
+        open
+        rotateValue
+        secret={{
+          name: "GENERIC_API_KEY",
+          scope: "project-a",
+          tier: "sealed",
+          kind: "opaque",
+          accessMode: "session",
+          allowedHosts: ["api.example.com"],
+          allowedSurfaces: ["chat"],
+          createdAt: "",
+          updatedAt: "",
+        }}
+        onClose={vi.fn()}
+      />
+    ))
+    flush()
+    expect(screen.getByLabelText("Name")).toBeDisabled()
+    expect(screen.getByLabelText("Project")).toBeDisabled()
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "synthetic-replacement-key" },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-passphrase" },
+    })
+    flush()
+    fireEvent.submit(screen.getByLabelText("Name").closest("form")!)
+    flush()
+    expect(mutations.put).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "GENERIC_API_KEY",
+        scope: "project-a",
+        value: "synthetic-replacement-key",
+        tier: "sealed",
+        accessMode: "session",
+        allowedHosts: ["api.example.com"],
+        allowedSurfaces: ["chat"],
+      })
+    )
+    expect(mutations.patch).not.toHaveBeenCalled()
+  })
+})

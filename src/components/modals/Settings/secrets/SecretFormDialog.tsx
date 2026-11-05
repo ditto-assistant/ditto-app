@@ -51,6 +51,7 @@ interface SecretFormDialogProps {
   secret?: SecretMetadata
   /** A trusted UI action can select a provider; it never supplies a value. */
   initialProvider?: "discord"
+  rotateValue?: boolean
   onClose: () => void
 }
 
@@ -112,7 +113,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const putSecret = usePutSecret()
   const patchSecret = usePatchSecret()
 
-  const rotating = () => Boolean(props.secret?.provider)
+  const rotating = () =>
+    Boolean(props.secret?.provider) || props.rotateValue === true
   const isEdit = () => props.secret !== undefined && !rotating()
 
   const [name, setName] = createSignal("")
@@ -139,7 +141,13 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
 
   // Reset from props on every open so a second edit never inherits the first.
   createEffect(
-    () => [props.open, props.secret, props.initialProvider] as const,
+    () =>
+      [
+        props.open,
+        props.secret,
+        props.initialProvider,
+        props.rotateValue,
+      ] as const,
     ([, s]) => {
       session++
       setName(s?.name ?? "")
@@ -151,7 +159,12 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setSurfaces(s?.allowedSurfaces ?? [])
       setValue("")
       setPassphrase("")
-      setProvider(s?.provider === "discord" || (!s && props.initialProvider === "discord" && discordEnabled()) ? "discord" : "")
+      setProvider(
+        s?.provider === "discord" ||
+          (!s && props.initialProvider === "discord" && discordEnabled())
+          ? "discord"
+          : ""
+      )
       setProblem(null)
     }
   )
@@ -371,7 +384,9 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 </Show>
               }
             >
-              <T>Rotate bot token</T>
+              <Show when={isDiscord()} fallback={<T>Replace secret value</T>}>
+                <T>Rotate bot token</T>
+              </Show>
             </Show>
           </DialogTitle>
           <DialogDescription>
@@ -379,7 +394,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               when={!rotating()}
               fallback={t(
                 msg(
-                  "Paste a new token for {{bot}}. The old token stops working here as soon as the new one is saved."
+                  "Enter a new value for {{bot}}. It replaces the saved value after you confirm."
                 ),
                 {
                   bot:

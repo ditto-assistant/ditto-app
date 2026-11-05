@@ -1,7 +1,17 @@
 import { queryData } from "@/lib/queryData"
-import { Component, createEffect, createSignal, Match, Show, Switch } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createSignal,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
-import { secretFormRequest, setSecretFormRequest } from "@/lib/secretFormRequest"
+import {
+  secretFormRequest,
+  setSecretFormRequest,
+} from "@/lib/secretFormRequest"
 import type { SecretMetadata } from "@/api/secrets"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -28,6 +38,7 @@ import GrantsSection from "./secrets/GrantsSection"
 import PassphraseDialog from "./secrets/PassphraseDialog"
 import RotatePassphraseDialog from "./secrets/RotatePassphraseDialog"
 import SecretFormDialog from "./secrets/SecretFormDialog"
+import RenameSecretDialog from "./secrets/RenameSecretDialog"
 import SecretsList from "./secrets/SecretsList"
 import VaultSetupCard from "./secrets/VaultSetupCard"
 import DestroyVaultDialog, {
@@ -52,6 +63,8 @@ const SecretsTabContent: Component = () => {
 
   const [formOpen, setFormOpen] = createSignal(false)
   const [initialProvider, setInitialProvider] = createSignal<"discord">()
+  const [rotateValue, setRotateValue] = createSignal(false)
+  const [renaming, setRenaming] = createSignal<SecretMetadata>()
   // Vault creation invalidates the keyring query before its one-time code is
   // handed off. Keep the same setup card mounted until the user saves the kit.
   const [setupActive, setSetupActive] = createSignal(false)
@@ -82,27 +95,34 @@ const SecretsTabContent: Component = () => {
   }
 
   const openCreate = () => {
+    setRotateValue(false)
     setInitialProvider(undefined)
     setEditing(undefined)
     setFormOpen(true)
   }
 
-  createEffect(() => {
-    const request = secretFormRequest()
-    const uid = user()?.uid
-    if (!request || !uid) return
-    if (request.userId !== uid) {
+  createEffect(
+    () => ({
+      request: secretFormRequest(),
+      uid: user()?.uid,
+      ready: configured() && !setupActive(),
+    }),
+    ({ request, uid, ready }) => {
+      if (!request || !uid) return
+      if (request.userId !== uid) {
+        setSecretFormRequest(undefined)
+        return
+      }
+      // First-time users finish their vault/recovery-code setup before entering
+      // a token. The request stays pending until that existing flow completes.
+      if (!ready) return
       setSecretFormRequest(undefined)
-      return
+      setEditing(undefined)
+      setRotateValue(false)
+      setInitialProvider(request.provider)
+      setFormOpen(true)
     }
-    // First-time users finish their vault/recovery-code setup before entering
-    // a token. The request stays pending until that existing flow completes.
-    if (!configured() || setupActive()) return
-    setSecretFormRequest(undefined)
-    setEditing(undefined)
-    setInitialProvider(request.provider)
-    setFormOpen(true)
-  })
+  )
 
   const confirmDestroy = () => {
     setDestructionBlock(undefined)
@@ -192,6 +212,13 @@ const SecretsTabContent: Component = () => {
                   secrets={secrets()}
                   onAdd={openCreate}
                   onEdit={(secret) => {
+                    setRotateValue(false)
+                    setEditing(secret)
+                    setFormOpen(true)
+                  }}
+                  onRename={setRenaming}
+                  onRotate={(secret) => {
+                    setRotateValue(true)
                     setEditing(secret)
                     setFormOpen(true)
                   }}
@@ -271,9 +298,19 @@ const SecretsTabContent: Component = () => {
       <SecretFormDialog
         open={formOpen()}
         initialProvider={initialProvider()}
+        rotateValue={rotateValue()}
         secret={editing()}
         onClose={() => setFormOpen(false)}
       />
+
+      <Show when={renaming()}>
+        {(secret) => (
+          <RenameSecretDialog
+            secret={secret()}
+            onClose={() => setRenaming(undefined)}
+          />
+        )}
+      </Show>
 
       <RotatePassphraseDialog
         open={rotateOpen()}
