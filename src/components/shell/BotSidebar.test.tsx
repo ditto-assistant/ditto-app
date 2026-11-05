@@ -268,6 +268,65 @@ describe("BotSidebar", () => {
     vi.clearAllMocks()
   })
 
+  it("mounts a first screenful of agent rows at once and the rest a slice per frame", async () => {
+    // A few hundred rows built in one task held the composer dead for
+    // seconds on a heavy account's first load (DITTO-2237).
+    const many = Array.from({ length: 60 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    mocks.agents = () => [
+      agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+      ...many,
+    ]
+    render(() => <BotSidebar />)
+    const rowNames = () =>
+      [...document.querySelectorAll(".bot-list .bot-row__name")].map(
+        (el) => el.textContent
+      )
+    expect(rowNames()).toEqual(many.slice(0, 16).map((a) => a.name))
+    const firstRow = document.querySelector(".bot-list .bot-row")
+
+    await vi.waitFor(() => expect(rowNames()).toHaveLength(60))
+    // Same order as the directory, and the rows built first were kept.
+    expect(rowNames()).toEqual(many.map((a) => a.name))
+    expect(document.querySelector(".bot-list .bot-row")).toBe(firstRow)
+  })
+
+  it("keeps agent rows it already built when the directory reorders mid-load", async () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const rowFor = (name: string) =>
+      [...document.querySelectorAll(".bot-list .bot-row")].find(
+        (row) => row.querySelector(".bot-row__name")?.textContent === name
+      )
+    const built = rowFor("agent-15")
+    expect(built).toBeTruthy()
+    // The last agent becomes the most active one before its row was built.
+    setOrder([many[39], ...many.slice(0, 39)])
+    flush()
+    expect(rowFor("agent-15")).toBe(built)
+    await vi.waitFor(() =>
+      expect(
+        document.querySelectorAll(".bot-list .bot-row__name")
+      ).toHaveLength(40)
+    )
+    expect(rowFor("agent-15")).toBe(built)
+    expect(
+      [...document.querySelectorAll(".bot-list .bot-row__name")].map(
+        (el) => el.textContent
+      )
+    ).toEqual(order().map((a) => a.name))
+  })
+
   it("requests a section and agent placement in one action", () => {
     mocks.agentsAvailable = true
     mocks.createForAgent.mockResolvedValue({

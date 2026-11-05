@@ -224,16 +224,6 @@ export function beginAddAccountSession() {
   return setActiveAccountSession(createAccountID())
 }
 
-function selectFallbackAccountID() {
-  const remainingAccounts = dedupeAccountSessions(accountSessions)
-  const signedInAccount = remainingAccounts.find((account) => {
-    const targetAuth = getOrCreateAuthForAccount(account.id)
-    return !!targetAuth.currentUser
-  })
-
-  return signedInAccount?.id ?? remainingAccounts[0]?.id ?? DEFAULT_ACCOUNT_ID
-}
-
 export function syncActiveAccountSession(
   user: User,
   accountID = activeAccountID || DEFAULT_ACCOUNT_ID
@@ -394,7 +384,9 @@ export async function removeAccountSession(accountID: string) {
   persistAccountSessions()
 
   if (accountIDsToRemove.has(activeAccountID)) {
-    const nextAccountID = selectFallbackAccountID()
+    // A removed principal must never be replaced by another signed-in one.
+    // A fresh slot also survives reload without restoring the default account.
+    const nextAccountID = createAccountID()
     activeAccountID = nextAccountID
     safeLocalStorageSet(ACTIVE_ACCOUNT_STORAGE_KEY, nextAccountID)
     auth = getOrCreateAuthForAccount(nextAccountID)
@@ -402,6 +394,38 @@ export async function removeAccountSession(accountID: string) {
   }
 
   notifyAccountSessionsChanged()
+}
+
+export async function removeAllAccountSessions() {
+  // Include the active slot even if it has not yet reached the registry.
+  const ids = new Set([
+    ...accountSessions.map((account) => account.id),
+    activeAccountID,
+  ])
+  // Attempt every slot: one failed sign-out must not leave later accounts
+  // signed in, and the ones that did end must leave the registry.
+  const signedOutIDs = new Set<string>()
+  let failure: { error: unknown } | undefined
+  for (const id of ids) {
+    try {
+      await getOrCreateAuthForAccount(id).signOut()
+      signedOutIDs.add(id)
+    } catch (error) {
+      failure ??= { error }
+    }
+  }
+  accountSessions = accountSessions.filter(
+    (account) => !signedOutIDs.has(account.id)
+  )
+  persistAccountSessions()
+  if (signedOutIDs.has(activeAccountID)) {
+    activeAccountID = createAccountID()
+    safeLocalStorageSet(ACTIVE_ACCOUNT_STORAGE_KEY, activeAccountID)
+    auth = getOrCreateAuthForAccount(activeAccountID)
+    notifyActiveAuthChanged()
+  }
+  notifyAccountSessionsChanged()
+  if (failure) throw failure.error
 }
 
 export function clearAccountSessionRegistry() {

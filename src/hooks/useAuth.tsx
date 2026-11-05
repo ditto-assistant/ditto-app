@@ -17,6 +17,7 @@ import {
 } from "solid-js"
 import {
   beginAddAccountSession,
+  DEFAULT_ACCOUNT_ID,
   getActiveAccountID,
   getActiveAuth,
   hydrateAccountSession,
@@ -25,6 +26,7 @@ import {
   onAccountSessionsChanged,
   onActiveAuthChanged,
   removeAccountSession,
+  removeAllAccountSessions,
   restoreAccountSessionUser,
   setActiveAccountSession,
   syncActiveAccountSession,
@@ -72,6 +74,7 @@ type AuthContextType = {
   switchAccount: (accountID: string) => Promise<void>
   removeAccount: (accountID: string) => Promise<void>
   signOut: () => Promise<void>
+  signOutAll: () => Promise<void>
   getToken: () => Promise<string | undefined>
 }
 
@@ -277,7 +280,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
         console.warn("[sharedSession] could not hydrate account", err)
       }
     }
-    if (firstHydratedID && !getActiveAuth().currentUser && !user()) {
+    // Only a browser that never chose a slot adopts a shared account. After
+    // Log out or Add account the active slot is a fresh empty one, and the
+    // user picks from the chooser instead of being signed in silently.
+    if (
+      firstHydratedID &&
+      getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
+      !getActiveAuth().currentUser &&
+      !user()
+    ) {
       setActiveAccountSession(firstHydratedID)
       resetAccountScopedState()
     }
@@ -410,15 +421,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
       resetAccountScopedState()
     }
     await removeAccountSession(accountID)
-    await forgetDesktopAccount(removedUID)
-    void mirrorRemove(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState()
     }
+    await forgetDesktopAccount(removedUID)
+    // Await so a reload cannot hydrate the removed account back.
+    await mirrorRemove(removedUID)
   }
 
   const signOut = async () => {
-    clearLogoutStorage()
     const accountID = activeAccountID()
     const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 
@@ -428,12 +439,77 @@ export const AuthProvider = (props: AuthProviderProps) => {
       await resetNativeAuthSession("during sign out")
     }
 
-    await removeAccountSession(accountID)
-    await forgetDesktopAccount(signedOutUID)
-    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
-    void mirrorRemove(signedOutUID)
+    try {
+      await removeAccountSession(accountID)
+    } catch (err) {
+      toast.error("Couldn't sign out. Please try again.")
+      throw err
+    }
+    clearLogoutStorage()
+    // Drop the account's in-memory data before any network cleanup.
     resetAccountScopedState()
     clearQueryCachesIfFullySignedOut()
+    await forgetDesktopAccount(signedOutUID)
+    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
+    // Await so a reload cannot hand the signed-out account back from the
+    // shared roster.
+    await mirrorRemove(signedOutUID)
+  }
+
+  const signOutAll = async () => {
+    await unregisterNativeNotifications("during sign out of all accounts")
+    await logOutNativePurchases("during sign out of all accounts")
+    await resetNativeAuthSession("during sign out of all accounts")
+    // The active user may not have reached the registry yet, but
+    // removeAllAccountSessions still signs it out, so clean it up too.
+    const uids = [
+      ...new Set(
+        [
+          ...listAccountSessions().map((account) => account.uid),
+          user()?.uid,
+        ].filter((uid): uid is string => !!uid)
+      ),
+    ]
+    const activeUID = user()?.uid
+    const forgetAccounts = async (ended: string[]) => {
+      for (const uid of ended) {
+        await forgetDesktopAccount(uid)
+        await mirrorRemove(uid)
+      }
+    }
+    try {
+      await removeAllAccountSessions()
+    } catch (err) {
+      toast.error("Couldn't sign out of all accounts. Please try again.")
+      // Accounts that did sign out have already left the registry, so a
+      // retry could not find them: clean them up now.
+      const remaining = new Set(
+        [
+          ...listAccountSessions().map((account) => account.uid),
+          getActiveAuth().currentUser?.uid,
+        ].filter((uid): uid is string => !!uid)
+      )
+      const activeEnded = !!activeUID && !remaining.has(activeUID)
+      if (activeEnded) {
+        resetAccountScopedState()
+        clearQueryCachesIfFullySignedOut()
+      }
+      await forgetAccounts(uids.filter((uid) => !remaining.has(uid)))
+      if (activeEnded && window.dittoDesktop) {
+        // Never let this replace the sign-out error being reported.
+        await window.dittoDesktop
+          .clearAuthSession()
+          .catch((clearErr: unknown) =>
+            console.warn("[desktop] could not clear auth session", clearErr)
+          )
+      }
+      throw err
+    }
+    clearLogoutStorage()
+    resetAccountScopedState()
+    clearQueryCaches()
+    await forgetAccounts(uids)
+    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
   }
 
   /**
@@ -480,6 +556,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     switchAccount,
     removeAccount,
     signOut,
+    signOutAll,
     getToken,
   }
 

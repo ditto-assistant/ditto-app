@@ -282,7 +282,9 @@ export function SignedInAccountsList(props: {
   onSessionEnded?: (account: DittoAccountSession) => void
 }): JSX.Element {
   const t = useT()
-  const { user, accountSessions, activeAccountID, switchAccount } = useAuth()
+  const location = useLocation()
+  const { user, accountSessions, activeAccountID, switchAccount, signOutAll } =
+    useAuth()
   const [switchingAccountID, setSwitchingAccountID] = createSignal<
     string | null
   >(null)
@@ -337,6 +339,20 @@ export function SignedInAccountsList(props: {
               />
             )}
           </For>
+        </div>
+        <div class="flex gap-4 px-2 text-sm">
+          {/* Keep the login method and return destination. */}
+          <a href={`/login${location.search}`} class="text-primary">
+            <T>Add account</T>
+          </a>
+          <button
+            type="button"
+            class="text-destructive"
+            disabled={switchingAccountID() !== null || props.disabled}
+            onClick={() => void signOutAll().catch(() => {})}
+          >
+            <T>Sign out of all accounts</T>
+          </button>
         </div>
         <Show when={error()}>
           <p role="alert" class="px-2 text-sm text-destructive">

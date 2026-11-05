@@ -469,7 +469,7 @@ function StudioAccount(props: {
   const identity = useProfileIdentity()
   const surfaces = useSurfaceCoordinator()
   const appearance = useAppearance()
-  const { signOut } = useAuth()
+  const { signOut, signOutAll } = useAuth()
   const startFeedbackReport = useStartFeedbackReport()
   // Closing the menu returns focus to its trigger, which would pull it back
   // out of the composer the report starts in. Only skipped when the report
@@ -554,9 +554,13 @@ function StudioAccount(props: {
           <T>Send feedback</T>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void signOut()}>
+        <DropdownMenuItem onSelect={() => void signOut().catch(() => {})}>
           <LogOut size={16} aria-hidden="true" />
           <T>Log out</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void signOutAll().catch(() => {})}>
+          <LogOut size={16} aria-hidden="true" />
+          <T>Sign out of all accounts</T>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
