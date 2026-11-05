@@ -29,6 +29,54 @@ function response(
 }
 
 describe("toUserFacingError", () => {
+  // DITTO-2321: the vault and Discord bot token refusals each get fixed copy.
+  // A wrong passphrase is a 403, and must not read as "ask for access".
+  it.each([
+    [
+      "bad_passphrase",
+      403,
+      "That isn't your vault passphrase",
+      "fix_input",
+      false,
+    ],
+    ["vault_locked", 429, "Too many wrong passphrases", "wait", false],
+    [
+      "discord_token_rejected",
+      422,
+      "Discord rejected this bot token — check it and try again.",
+      "fix_input",
+      false,
+    ],
+    ["discord_token_not_bot", 422, "not a bot", "fix_input", false],
+    [
+      "discord_bot_mismatch",
+      409,
+      "Add the new bot under its own name",
+      "fix_input",
+      false,
+    ],
+    [
+      "secret_provider_conflict",
+      409,
+      "already uses that name",
+      "fix_input",
+      false,
+    ],
+    ["discord_rate_limited", 429, "Wait a minute", "wait", false],
+    ["discord_unavailable", 502, "Nothing was saved", "retry", true],
+  ] as const)(
+    "gives the %s secrets refusal its own copy",
+    (code, status, copy, action, reportable) => {
+      const ue = toUserFacingError(
+        new DittoBackendError({ status, message: RAW, code, action })
+      )
+      expect(ue.message).toContain(copy)
+      expect(ue.action).toBe(action)
+      expect(ue.reportable).toBe(reportable)
+      expect(`${ue.title} ${ue.message}`).not.toContain("org_9f2x")
+    }
+  )
+
   it("explains a teammate's queued message without offering feedback (DITTO-944)", () => {
     const ue = toUserFacingError({
       code: "turn_not_owned",
