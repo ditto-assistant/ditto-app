@@ -134,6 +134,71 @@ the expected rows and retained the reading anchor. These checks do not prove
 all cards, variable-height restoration, fast flings, native accessibility, or
 bounded memory. In particular, visited turns remain mounted.
 
+## Retention measurement and eviction requirements
+
+At draft head `09f49a3b`, a separate Boat run visited synthetic history on a
+412 x 915 emulated Chromium phone at 4x CPU. The fixture had 105 turns: ordinary
+turns had 20 Markdown paragraphs each, and four turns contained a generative
+card, a tool approval, a workflow card, and an image. The probe checked all
+four rendered. `Memory.getDOMCounters` counts the browser document's nodes,
+not only the transcript; `Runtime.getHeapUsage` reports V8 used heap after an
+explicit GC, not total browser or device memory.
+
+| Loaded turns | Mounted turns | Document DOM nodes | V8 used heap |
+| ---: | ---: | ---: | ---: |
+| 5 | 2 | 2,795 | 64.0 MB |
+| 25 | 25 | 12,821 | 76.5 MB |
+| 50 | 50 | 23,670 | 87.8 MB |
+| 75 | 75 | 34,503 | 99.5 MB |
+| 100 | 100 | 45,283 | 111.7 MB |
+
+The table is one of two similar synthetic runs, not a production distribution
+or a total-memory benchmark. Programmatic scrolling visits each row and
+user-wheel input requests subsequent pages; it is not a fling-latency
+measurement. The probe uses a
+disposable simulator browser. Native `window.find` did not find a sentinel in
+an as-yet-unloaded page and did find it after visiting. This shows the existing
+paging limitation; it does not isolate an additional virtualization regression.
+Selecting the rendered sentinel and pressing Copy put the expected text on the
+simulator clipboard. As a deliberate negative control, removing its row then
+cleared the selection. The probe destroys that synthetic page afterward.
+
+A separate component-level remount control entered a workflow approval input,
+unmounted `RecipeApprovalCard`, and rendered the same proposal and idempotency
+key again. The input returned empty (one targeted Vitest case passed; five
+unrelated cases were skipped). This is evidence against evicting the whole card,
+not an end-to-end device test. Gen UI's selected answers use a separate draft
+store, but recipe inputs and other card action state still live in component
+signals. Preserving one card type does not prove parity for the others.
+
+A candidate bounded design should first make each evictable card's editable
+and in-flight state restorable using the authenticated account, graph, thread,
+source pair and stable tool-result identity. Unknown or unsupported card
+shapes must fail open. Keep plaintext derivatives on the client under the
+graph's security and retention rules; do not send them to a server-side search
+index that cannot respect encryption. Explicit deletion, account changes,
+access revocation, rekeying and concurrent approval decisions need their own
+invalidation and authoritative-server handling.
+
+Then measure turn heights per width, retain a bounded window around the reader,
+and preserve the existing single scroll controller's message-and-offset anchor
+through eviction, remount, prepends, media resize, streaming and viewport
+changes. Pin focused rows, live selections, open interactions and in-flight
+actions until they are safe to release. Those pins are intentional exceptions:
+they mean a strict upper bound cannot be promised for arbitrarily large active
+selections or unsupported interactive cards. A separate block-level approach is
+still needed for one huge visible answer.
+
+The user has said an app-owned Find command is acceptable. Such a command must
+search paged, decrypted content on the client within a bounded cache, materialize
+and navigate to the correct result, and handle cancellation and results not yet
+fetched. Browser
+native Find cannot search DOM that has been unmounted; do not present the
+app-owned command as preserving every browser or operating-system Find entry
+point. Keep copy and selection working for mounted/pinned ranges and prove the
+negative controls fail before claiming the protections work. None of this
+eviction or Find design is enabled by this draft.
+
 ## Required validation
 
 The simulator renderer inventory currently contains 67 synthetic fixtures,
