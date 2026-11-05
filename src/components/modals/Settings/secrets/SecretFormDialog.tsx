@@ -15,7 +15,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
-import { useFeature } from "@/hooks/useFeatures"
+import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { cn } from "@/lib/utils"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
@@ -131,6 +131,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   // Discord bot tokens ship with the Discord bot, behind its flag. Without
   // it there is one type, so the picker is not shown at all.
   const discordEnabled = useFeature(FLAG_DISCORD)
+  const features = useFeatures()
 
   // Names are also ${secrets.NAME} references, so keep the backend's grammar.
   const validName = () => /^[A-Z][A-Z0-9_]{0,63}$/.test(name().trim())
@@ -295,7 +296,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     if (
       !props.secret &&
       props.initialProvider === "discord" &&
-      !discordEnabled()
+      !discordEnabled() &&
+      !features.isSuccess
     ) {
       showProblem(
         t(msg("Wait for Discord setup to finish loading, then try again."))
@@ -440,6 +442,20 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         </DialogHeader>
 
         <form onSubmit={submit} class="space-y-4">
+          <Show
+            when={
+              props.initialProvider === "discord" &&
+              features.isSuccess &&
+              !discordEnabled()
+            }
+          >
+            <p class="text-sm text-muted-foreground">
+              <T>
+                Discord bot setup isn't available for this account. You can save
+                an ordinary secret here.
+              </T>
+            </p>
+          </Show>
           <Show when={!isEdit() && !rotating() && discordEnabled()}>
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">

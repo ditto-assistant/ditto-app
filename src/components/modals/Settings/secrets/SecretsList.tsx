@@ -1,4 +1,5 @@
 import { createMemo, For, Show } from "solid-js"
+import "./SecretsList.css"
 import type { SecretMetadata } from "@/api/secrets"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -170,7 +171,7 @@ export default function SecretsList(props: SecretsListProps) {
                         </Show>
                       </span>
                     </span>
-                    <span class="settings-row-action flex gap-1">
+                    <span class="settings-row-action secrets-row-actions flex gap-1">
                       <Show when={props.onRename}>
                         <Button
                           variant="ghost"
@@ -210,6 +211,7 @@ export default function SecretsList(props: SecretsListProps) {
                       <Button
                         variant="ghost"
                         size="sm"
+                        class="min-h-11 min-w-11"
                         onClick={() => props.onEdit(secret)}
                         aria-label={
                           secret.provider
@@ -227,16 +229,28 @@ export default function SecretsList(props: SecretsListProps) {
                         >
                           <RefreshCw class="h-4 w-4" />
                         </Show>
+                        <span class="sm:sr-only">
+                          <Show
+                            when={secret.provider}
+                            fallback={<T>Edit access</T>}
+                          >
+                            <T>Rotate token</T>
+                          </Show>
+                        </span>
                       </Button>
                       <Button
                         variant="ghost"
                         size="sm"
+                        class="min-h-11 min-w-11"
                         onClick={() => props.onDelete(secret)}
                         aria-label={t(msg("Delete {{name}}"), {
                           name: secret.name,
                         })}
                       >
                         <Trash2 class="h-4 w-4" />
+                        <span class="sm:sr-only">
+                          <T>Delete</T>
+                        </span>
                       </Button>
                     </span>
                   </li>

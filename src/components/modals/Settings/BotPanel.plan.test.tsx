@@ -94,6 +94,29 @@ it("identifies and disconnects only the selected customer bot in a shared server
   ).toBeInTheDocument()
 })
 
+it("distinguishes an older customer-bot response without an application ID", () => {
+  mocks.installs = [
+    { id: "official", teamId: "server", teamName: "Same server", settings: {} },
+    {
+      id: "older-byob",
+      teamId: "server",
+      teamName: "Same server",
+      settings: {},
+      botIdentity: "byob",
+    },
+  ]
+  render(() => <DiscordBotPanel />)
+  flush()
+  expect(
+    screen.getByRole("button", { name: /^Remove Same server$/ })
+  ).toBeInTheDocument()
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove Same server · Your bot" })
+  )
+  mocks.confirm.mock.calls[0][0].onConfirm()
+  expect(mocks.disconnect).toHaveBeenCalledExactlyOnceWith("older-byob")
+})
+
 it.each(["slack", "discord"])(
   "preserves %s install management while blocking an additional free-plan install",
   (provider) => {

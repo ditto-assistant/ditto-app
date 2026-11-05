@@ -230,7 +230,7 @@ const SecretsTabContent: Component = () => {
                     setEditing(snapshot(secret))
                     setFormOpen(true)
                   }}
-                  onDelete={(secret) => setPendingDelete(secret)}
+                  onDelete={(secret) => setPendingDelete(snapshot(secret))}
                 />
               </Match>
             </Switch>

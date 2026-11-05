@@ -123,6 +123,7 @@ export function DiscordBYOBPanel(props: { disabled?: boolean }) {
       await queryClient.invalidateQueries({
         queryKey: ["discord-status", owner.uid],
       })
+      if (user()?.uid !== owner.uid || selectedKey() !== requestedKey) return
       setConnected(true)
       toast.success(t(msg("Your bot is linked to the server")))
     } catch (error) {

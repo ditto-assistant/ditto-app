@@ -65,7 +65,10 @@ const idleMutation = (fn: ReturnType<typeof vi.fn>) => ({
 
 // The add-secret dialog reads the discord flag; these tests have no query
 // client, and none of them is about the Discord bot type.
-vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
+  useFeatures: () => ({ isSuccess: true }),
+}))
 vi.mock("@/hooks/useSecrets", () => ({
   useSecretsKeyring: () => ({
     get data() {
@@ -261,6 +264,35 @@ describe("SecretsTabContent", () => {
       expect(screen.getByText("Delete this secret?")).toBeInTheDocument()
     )
     expect(mocks.deleteSecret).not.toHaveBeenCalled()
+  })
+
+  it("keeps the delete target stable when its query-backed row becomes unavailable", async () => {
+    let unavailable = false
+    mocks.state.secrets = [
+      new Proxy(secret(), {
+        get(target, key, receiver) {
+          if (unavailable && (key === "name" || key === "scope"))
+            throw new Error("row suspended during refresh")
+          return Reflect.get(target, key, receiver)
+        },
+      }),
+    ]
+    render(() => <SecretsTabContent />)
+    fireEvent.click(screen.getByLabelText("Delete STRIPE_KEY"))
+    flush()
+    await screen.findByText("Delete this secret?")
+    unavailable = true
+    fireEvent.input(screen.getByLabelText("Secrets passphrase"), {
+      target: { value: "synthetic-passphrase" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /^Delete$/ }))
+    flush()
+    expect(mocks.deleteSecret).toHaveBeenCalledWith({
+      name: "STRIPE_KEY",
+      scope: "",
+      passphrase: "synthetic-passphrase",
+    })
   })
 
   it("confirms before opening the destroy-vault passphrase prompt", async () => {

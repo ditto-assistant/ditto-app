@@ -101,6 +101,30 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("customer-owned Discord bot setup", () => {
+  it("does not report a prior account's connection after its refresh completes", async () => {
+    const [user, setUser] = createSignal({ uid: "owner" })
+    state.user = user
+    let finish!: () => void
+    state.invalidate.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    )
+    render(() => <DiscordBYOBPanel />)
+    await checkBot()
+    fireEvent.change(screen.getByLabelText("Server"), {
+      target: { value: "guild-1" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Connect this bot" }))
+    await waitFor(() => expect(state.invalidate).toHaveBeenCalledOnce())
+    setUser({ uid: "other-owner" })
+    flush()
+    finish()
+    await Promise.resolve()
+    flush()
+    expect(state.success).not.toHaveBeenCalled()
+  })
   it("explains a rejected invite URL without rendering an unsafe link", async () => {
     state.check.mockResolvedValue({
       ok: {

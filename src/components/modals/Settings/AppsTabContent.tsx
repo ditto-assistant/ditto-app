@@ -1746,8 +1746,8 @@ export const DiscordBotPanel: Component<{
 
   const installName = (install: DiscordInstall) => {
     const server = install.teamName || install.teamId
-    return install.botIdentity === "byob" && install.botApplicationId
-      ? `${server} · ${install.botApplicationId}`
+    return install.botIdentity === "byob"
+      ? `${server} · ${install.botApplicationId || t(msg("Your bot"))}`
       : server
   }
 

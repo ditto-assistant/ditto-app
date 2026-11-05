@@ -77,6 +77,7 @@ export default function RenameSecretDialog(props: {
       if (started !== session || owner.uid !== user()?.uid) return
       if (result.err) throw result.err
       await queries.invalidateQueries({ queryKey: ["secrets"] })
+      if (started !== session || owner.uid !== user()?.uid) return
       close()
     } catch (error) {
       if (started === session && owner.uid === user()?.uid)

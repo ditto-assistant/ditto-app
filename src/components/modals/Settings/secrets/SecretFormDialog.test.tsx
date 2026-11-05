@@ -20,10 +20,16 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
 vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: feedback.copy }))
 const flags = vi.hoisted(() => ({
   discord: true,
+  pending: false,
   read: undefined as (() => boolean) | undefined,
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({
+    get isSuccess() {
+      return !flags.pending
+    },
+  }),
   useFeature: (key: string) => () =>
     key === "discord" && (flags.read?.() ?? flags.discord),
 }))
@@ -37,6 +43,7 @@ vi.mock("@/hooks/useSecrets", () => ({
 beforeEach(() => {
   vi.clearAllMocks()
   flags.discord = true
+  flags.pending = false
   flags.read = undefined
   mutations.put.mockResolvedValue({})
   mutations.patch.mockResolvedValue({})
@@ -693,6 +700,42 @@ describe("a refused save shows why inside the dialog", () => {
 })
 
 describe("trusted secret form entry", () => {
+  it.each([false, true])(
+    "distinguishes disabled Discord from pending flags (pending=%s)",
+    (pending) => {
+      flags.discord = false
+      flags.pending = pending
+      render(() => (
+        <SecretFormDialog open initialProvider="discord" onClose={vi.fn()} />
+      ))
+      flush()
+      fireEvent.input(screen.getByLabelText("Name"), {
+        target: { value: "GENERIC_KEY" },
+      })
+      fireEvent.input(screen.getByLabelText("Value"), {
+        target: { value: "synthetic-generic-value" },
+      })
+      fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+        target: { value: "synthetic-passphrase" },
+      })
+      flush()
+      fireEvent.submit(screen.getByLabelText("Name").closest("form")!)
+      flush()
+      if (pending) {
+        expect(mutations.put).not.toHaveBeenCalled()
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Wait for Discord setup"
+        )
+      } else {
+        expect(mutations.put).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "GENERIC_KEY",
+            value: "synthetic-generic-value",
+          })
+        )
+      }
+    }
+  )
   it("selects a late Discord flag without clearing the entered fields", () => {
     const [enabled, setEnabled] = createSignal(false)
     flags.read = enabled

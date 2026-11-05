@@ -65,6 +65,26 @@ const submit = () =>
   fireEvent.submit(screen.getByLabelText("New name").closest("form")!)
 
 describe("secure secret rename", () => {
+  it("ignores account changes while the success refresh is pending", async () => {
+    const [user, setUser] = createSignal({ uid: "owner" })
+    state.user = user
+    let finish!: () => void
+    state.invalidate.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    )
+    prepare()
+    submit()
+    await waitFor(() => expect(state.invalidate).toHaveBeenCalledOnce())
+    setUser({ uid: "other-owner" })
+    flush()
+    expect(state.closed).toHaveBeenCalledOnce()
+    finish()
+    await Promise.resolve()
+    flush()
+    expect(state.closed).toHaveBeenCalledOnce()
+  })
   it("renames within the exact owner and scope, clears the passphrase and exposes no value field", async () => {
     let finish!: (result: unknown) => void
     state.rename.mockReturnValue(
