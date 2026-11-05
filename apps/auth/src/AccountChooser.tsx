@@ -9,7 +9,7 @@ export default function AccountChooser(props: { page: AuthPageData }) {
   return (
     <Show when={session()?.accounts.length}>
       <section
-        class="auth-tile mx-5 mt-5 px-4 pt-4 pb-1.5 has-[details[open]]:pb-4 sm:mx-8"
+        class="auth-tile mt-5 px-4 pt-4 pb-1.5 has-[details[open]]:pb-4"
         aria-labelledby="auth-account-heading"
       >
         <p
