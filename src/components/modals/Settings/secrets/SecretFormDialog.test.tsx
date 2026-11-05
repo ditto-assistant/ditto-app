@@ -5,6 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import SecretFormDialog, { widensSecretAccess } from "./SecretFormDialog"
 
 const mutations = vi.hoisted(() => ({ put: vi.fn(), patch: vi.fn() }))
+const feedback = vi.hoisted(() => ({ send: vi.fn() }))
+
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  sendErrorFeedback: feedback.send,
+}))
 const flags = vi.hoisted(() => ({ discord: true }))
 
 vi.mock("@/hooks/useFeatures", () => ({
@@ -435,6 +441,7 @@ describe("a refused save shows why inside the dialog", () => {
     // The dialog stays open with the input intact for a corrected paste.
     expect(onClose).not.toHaveBeenCalled()
     expect(document.body.textContent).not.toContain(TOKEN)
+    expect(alert.innerHTML).not.toContain(TOKEN)
     // Backend text is never rendered.
     expect(alert).not.toHaveTextContent("Discord didn't accept")
   })
@@ -470,6 +477,54 @@ describe("a refused save shows why inside the dialog", () => {
       screen.getByRole("button", { name: "Send feedback" })
     ).toBeInTheDocument()
     expect(document.body.textContent).not.toContain("org_9f2x")
+    expect(onClose).not.toHaveBeenCalled()
+
+    // The report is drafted in the composer behind the modal, so the dialog
+    // closes to show it, and the report carries the reference.
+    fireEvent.click(screen.getByRole("button", { name: "Send feedback" }))
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(feedback.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ referenceId: REF, reportable: true }),
+      expect.any(Function),
+      "Settings › Secrets"
+    )
+  })
+
+  it("shows a refused access edit inside the dialog", async () => {
+    mutations.patch.mockRejectedValue(
+      refusal(409, {
+        message: "a secret of a different kind already uses that name",
+        code: "secret_provider_conflict",
+        action: "fix_input",
+      })
+    )
+    const onClose = vi.fn()
+    render(() => (
+      <SecretFormDialog
+        open
+        onClose={onClose}
+        secret={{
+          name: "BLOCKMACHINE_API_KEY",
+          scope: "",
+          tier: "standard",
+          kind: "opaque",
+          accessMode: "ask",
+          allowedHosts: [],
+          allowedSurfaces: [],
+          createdAt: "2026-10-02T12:00:00Z",
+          updatedAt: "2026-10-02T12:00:00Z",
+        }}
+      />
+    ))
+    flush()
+    const form = screen.getByLabelText("Name").closest("form")
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    flush()
+    await settle()
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent("Couldn't update the secret")
+    expect(alert).toHaveTextContent("Pick another name")
     expect(onClose).not.toHaveBeenCalled()
   })
 

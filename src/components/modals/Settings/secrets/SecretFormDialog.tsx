@@ -213,6 +213,13 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     console.warn("[secrets save]", failure.referenceId ?? "", failure.technical)
     setProblem({ message: failure.message, failure })
   }
+  // The report is drafted in the chat composer, which this modal covers, so
+  // close the dialog first or the button would look dead, the same failure
+  // this region exists to fix.
+  const sendFeedback = (failure: UserFacingError) => {
+    props.onClose()
+    sendErrorFeedback(failure, t, where)
+  }
   const copyFailure = () => {
     const failure = problem()?.failure
     if (failure)
@@ -683,7 +690,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                         <button
                           type="button"
                           class="underline underline-offset-2 hover:text-foreground"
-                          onClick={() => sendErrorFeedback(failure(), t, where)}
+                          onClick={() => sendFeedback(failure())}
                         >
                           <T>Send feedback</T>
                         </button>
