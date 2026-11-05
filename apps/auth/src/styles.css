@@ -85,10 +85,10 @@ a {
   max-width: 32rem;
 }
 /* One horizontal inset for everything inside the card: the app sign-in's
-   px-5 / sm:px-8. Panels, the account tile and the shared consent Card all
-   align to it. */
+   px-5 / sm:px-8, on the same spacing scale. Panels, the account tile and
+   the shared consent Card all align to it. */
 .auth-shell .auth-card {
-  --auth-inset: 1.25rem;
+  --auth-inset: calc(var(--spacing) * 5);
   overflow: hidden;
   border: 1px solid var(--border);
 }
@@ -216,7 +216,7 @@ a {
     padding-inline: 1.5rem;
   }
   .auth-shell .auth-card {
-    --auth-inset: 2rem;
+    --auth-inset: calc(var(--spacing) * 8);
   }
   .auth-brand {
     padding-top: 1.75rem;

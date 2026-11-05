@@ -205,6 +205,38 @@ async function capture(
       const file = `${output}/${name}-${size.name}-${mode}.png`
       await page.screenshot({ path: file })
       const facts = await page.evaluate(() => {
+        const insets = (side: "left" | "right") =>
+          [
+            ...new Set(
+              [
+                ...document.querySelectorAll(
+                  ".auth-tile, .auth-panel > form, .auth-intro, [data-slot=card-header], [data-slot=card-content] > *"
+                ),
+              ]
+                .filter((el) => el.getBoundingClientRect().width > 0)
+                .map((el) => {
+                  const card = el.closest(".auth-card")!.getBoundingClientRect()
+                  const box = el.getBoundingClientRect()
+                  const padded =
+                    el.matches("[data-slot=card-header]") ||
+                    el.matches(".auth-intro")
+                  const style = getComputedStyle(el)
+                  return side === "left"
+                    ? Math.round(
+                        box.left +
+                          (padded ? parseFloat(style.paddingLeft) : 0) -
+                          card.left -
+                          1
+                      )
+                    : Math.round(
+                        card.right -
+                          box.right +
+                          (padded ? parseFloat(style.paddingRight) : 0) -
+                          1
+                      )
+                })
+            ),
+          ].sort((a, b) => a - b)
         const body = getComputedStyle(document.body)
         const fonts = [...document.fonts]
           .filter((font) => font.status === "loaded")
@@ -216,28 +248,10 @@ async function capture(
           loadedFonts: [...new Set(fonts)],
           wordmarks: document.querySelectorAll("svg[data-ditto-wordmark]")
             .length,
-          // Left edges (px from the card's inner edge) of the blocks that
-          // should share one inset; one value means they line up.
-          insetsLeft: [
-            ...new Set(
-              [
-                ...document.querySelectorAll(
-                  ".auth-tile, .auth-panel > form, .auth-intro, [data-slot=card-header], [data-slot=card-content] > *"
-                ),
-              ]
-                .filter((el) => el.getBoundingClientRect().width > 0)
-                .map((el) => {
-                  const card = el.closest(".auth-card")!.getBoundingClientRect()
-                  const box = el.getBoundingClientRect()
-                  const pad =
-                    el.matches("[data-slot=card-header]") ||
-                    el.matches(".auth-intro")
-                      ? parseFloat(getComputedStyle(el).paddingLeft)
-                      : 0
-                  return Math.round(box.left + pad - card.left - 1)
-                })
-            ),
-          ].sort((a, b) => a - b),
+          // Distinct left/right edges (px from the card's inner edge) of the
+          // blocks that should share one inset; one value means they line up.
+          insetsLeft: insets("left"),
+          insetsRight: insets("right"),
         }
       })
       shots.push({ file, url, size: size.name, mode })
@@ -325,6 +339,15 @@ try {
         await page
           .locator('[aria-labelledby="auth-account-heading"] summary')
           .click()
+      },
+    })
+    await capture(browser, "local-consent-actions", consent("fixture-client"), {
+      cookies: signedIn,
+      before: async (page) => {
+        await page
+          .locator('form[action="/auth/oauth/approve"] button[type="submit"]')
+          .last()
+          .scrollIntoViewIfNeeded()
       },
     })
     // Upstream failure through the native form (JS off: no auto-continue).
