@@ -8,8 +8,11 @@
  * Kept outside LiveModeContext so components can import it while tests mock
  * the context module.
  */
-export function isDelegatedApproval(approval: {
-  args: Record<string, unknown>
-}): boolean {
-  return approval.args.delegated === true
+//
+// The marker is the server's top-level `delegated` field on the
+// user_approval_request frame, never a tool argument: a model's arguments to a
+// parked voice tool must not be able to switch that card to the "say send"
+// wording.
+export function isDelegatedApproval(approval: { delegated?: boolean }): boolean {
+  return approval.delegated === true
 }

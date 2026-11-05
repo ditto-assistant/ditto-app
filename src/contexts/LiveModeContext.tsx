@@ -142,6 +142,8 @@ export interface PendingApproval {
   id: string
   name: string
   args: Record<string, unknown>
+  /** Server-set: a voice-delegated task's card (backend voice_delegation). */
+  delegated?: boolean
 }
 
 /** Progress of a task voice handed to the attached agent (delegated_task). */
@@ -1340,6 +1342,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           id: (data.id as string) ?? "",
           name: (data.name as string) ?? "tool",
           args: (data.args as Record<string, unknown>) ?? {},
+          delegated: data.delegated === true,
         })
         break
 
@@ -1370,6 +1373,27 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "user_approval_resolved": {
         const id = (data.id as string) ?? ""
+        if (id && data.status === "not_recorded") {
+          // The answer did not land; nothing changed and the card is still
+          // open on the server. Show it again rather than a final failure.
+          const card =
+            (pendingApproval()?.id === id ? pendingApproval() : null) ??
+            (approvalResolution()?.id === id ? approvalResolution() : null)
+          if (card) {
+            const { id: cardId, name, args, delegated } = card
+            setApprovalResolution(null)
+            setPendingApproval({ id: cardId, name, args, delegated })
+          }
+          toast.warning(t(msg("Your answer wasn’t recorded")), {
+            id: `live-approval:${id}`,
+            description: t(
+              msg("Nothing changed. Try again, or answer it in the chat.")
+            ),
+            retention: "transient",
+            duration: 6000,
+          })
+          break
+        }
         const status = approvalStatusFromServer(data.status)
         if (!id || !status) break
         const current =
@@ -1384,6 +1408,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           id,
           name: current?.name ?? (data.name as string) ?? "tool",
           args: current?.args ?? {},
+          delegated: current?.delegated,
           status,
         })
         break

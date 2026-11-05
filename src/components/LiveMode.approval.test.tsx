@@ -259,10 +259,11 @@ describe("LiveMode feedback approval UI", () => {
     mocks.pendingApproval = {
       id: "delegated-1",
       name: "GMAIL_SEND_EMAIL",
+      delegated: true,
       args: {
-        delegated: true,
         title: "Send an email — to bob@example.com: Running late",
         agent: "Wife",
+        details: "Recipient email: bob@example.com\nBody: Running late",
       },
     }
     render(() => <LiveMode />)
@@ -274,6 +275,8 @@ describe("LiveMode feedback approval UI", () => {
     expect(screen.getByText(/clearly say “send”/)).toBeTruthy()
     expect(screen.queryByText(/Voice commands cannot approve it/)).toBeNull()
     expect(screen.queryByText(/GMAIL_SEND_EMAIL/)).toBeNull()
+    // The person approving can read who it goes to and what it says.
+    expect(screen.getByText(/Recipient email: bob@example.com/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Decline" }))
     expect(mocks.respondToApproval).toHaveBeenCalledWith(false)
@@ -283,7 +286,8 @@ describe("LiveMode feedback approval UI", () => {
     mocks.pendingApproval = {
       id: "feedback-2",
       name: "file_feedback_for_team",
-      args: { title: "Voice feedback", delegated: "true" },
+      // A model-supplied argument cannot mark the card delegated.
+      args: { title: "Voice feedback", delegated: true },
     }
     render(() => <LiveMode />)
     expect(screen.getByText(/Voice commands cannot approve it/)).toBeTruthy()

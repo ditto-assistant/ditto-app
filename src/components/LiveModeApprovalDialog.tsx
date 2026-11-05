@@ -52,6 +52,13 @@ export function LiveModeApprovalDialog(props: {
                 <p class="mt-0.5 text-sm text-muted-foreground">{summary()}</p>
               )}
             </Show>
+            <Show when={delegated() && argument("details")}>
+              {(details) => (
+                <p class="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+                  {details()}
+                </p>
+              )}
+            </Show>
             <p class="mt-2 text-sm text-muted-foreground">
               <Show
                 when={delegated()}

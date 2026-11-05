@@ -3824,8 +3824,8 @@ describe("LiveModeProvider websocket setup", () => {
       type: "user_approval_request",
       id: "11111111-aaaa-4bbb-8ccc-222222222222",
       name: "GMAIL_SEND_EMAIL",
+      delegated: true,
       args: {
-        delegated: true,
         taskId: "task-3",
         title: "Send an email — to bob@example.com",
         agent: "Wife",
@@ -3851,11 +3851,16 @@ describe("LiveModeProvider websocket setup", () => {
       id: "11111111-aaaa-4bbb-8ccc-222222222222",
       status: "sent",
     })
+    // The server's resolution keeps the delegated wording, not "Feedback sent".
     expect(toast.success).toHaveBeenCalledWith(
       "Done",
       expect.objectContaining({
         id: "live-approval:11111111-aaaa-4bbb-8ccc-222222222222",
       })
+    )
+    expect(toast.success).not.toHaveBeenCalledWith(
+      "Feedback sent",
+      expect.anything()
     )
   })
 
@@ -3867,7 +3872,8 @@ describe("LiveModeProvider websocket setup", () => {
       type: "user_approval_request",
       id: "approval-confirm",
       name: "GMAIL_DELETE_THREAD",
-      args: { delegated: true, title: "Delete a thread", agent: "Wife" },
+      delegated: true,
+      args: { title: "Delete a thread", agent: "Wife" },
     })
     receiveMessage(socket, {
       type: "user_approval_resolved",
@@ -3882,6 +3888,48 @@ describe("LiveModeProvider websocket setup", () => {
         description: "One more confirmation is needed before it runs.",
       })
     )
+  })
+
+  it("re-opens a delegated card whose answer was not recorded instead of showing a failure", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "approval-retry",
+      name: "GMAIL_SEND_EMAIL",
+      delegated: true,
+      args: { title: "Send an email", agent: "Wife" },
+    })
+    live().respondToApproval(true)
+    flush()
+    expect(live().pendingApproval()).toBeNull()
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "approval-retry",
+      status: "not_recorded",
+    })
+    expect(live().pendingApproval()?.id).toBe("approval-retry")
+    expect(live().pendingApproval()?.delegated).toBe(true)
+    expect(live().approvalResolution()).toBeNull()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Your answer wasn’t recorded",
+      expect.objectContaining({ id: "live-approval:approval-retry" })
+    )
+  })
+
+  it("never treats a tool argument as the server's delegated marker", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "feedback-spoof",
+      name: "file_feedback_for_team",
+      args: { delegated: true, title: "Feedback" },
+    })
+    expect(live().pendingApproval()?.delegated).toBe(false)
   })
 })
 
