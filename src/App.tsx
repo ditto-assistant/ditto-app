@@ -26,6 +26,7 @@ import { finishComposioCallbackEarly } from "@/lib/composioConnectFlow"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { installIOSViewportModel } from "@/lib/viewport/iosViewportModel"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
+import { isContinuityDemoEnabled } from "@/lib/continuity"
 import { persistOptions, queryClient } from "./lib/queryClient"
 import type { JSX } from "@solidjs/web"
 
@@ -78,6 +79,22 @@ const OnboardingApp = lazy(() => import("./OnboardingApp"))
 const StudioPrototype = import.meta.env.VITE_SIMULATOR
   ? lazy(() => import("./simulator/studio/StudioPrototype"))
   : null
+const ContinueDemo =
+  import.meta.env.DEV ||
+  import.meta.env.VITE_SIMULATOR === "true" ||
+  import.meta.env.MODE === "staging"
+    ? lazy(() => import("./components/continuity/ContinueDemo"))
+    : null
+
+const isContinueDemoEntry =
+  typeof window !== "undefined" &&
+  window.location.pathname === "/continue-demo" &&
+  isContinuityDemoEnabled({
+    search: window.location.search,
+    isDevelopment: import.meta.env.DEV,
+    isSimulator: import.meta.env.VITE_SIMULATOR === "true",
+    isStaging: import.meta.env.MODE === "staging",
+  })
 
 const isOnboardingEntry =
   typeof window !== "undefined" &&
@@ -99,6 +116,19 @@ function applySnapshotThemeOverride() {
 
 function App() {
   applySnapshotThemeOverride()
+
+  // Synthetic preview: no auth/profile queries or persistent account state.
+  // The index.html appearance bootstrap supplies the normal theme tokens;
+  // ThemeProvider itself would mount authenticated preference synchronization.
+  if (isContinueDemoEntry && ContinueDemo) {
+    return (
+      <AppTranslationProvider>
+        <Loading fallback={<PageLoader />}>
+          <ContinueDemo />
+        </Loading>
+      </AppTranslationProvider>
+    )
+  }
 
   onSettled(() => {
     const { isIOS, isAndroid } = getPlatformInfo()
