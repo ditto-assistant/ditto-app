@@ -493,9 +493,7 @@ describe("a refused save shows why inside the dialog", () => {
   it("shows a refused access edit inside the dialog", async () => {
     mutations.patch.mockRejectedValue(
       refusal(409, {
-        message: "a secret of a different kind already uses that name",
-        code: "secret_provider_conflict",
-        action: "fix_input",
+        message: "this secret changed while you were editing it; reload and try again",
       })
     )
     const onClose = vi.fn()
@@ -524,7 +522,8 @@ describe("a refused save shows why inside the dialog", () => {
     await settle()
     const alert = screen.getByRole("alert")
     expect(alert).toHaveTextContent("Couldn't update the secret")
-    expect(alert).toHaveTextContent("Pick another name")
+    expect(alert).toHaveTextContent("Refresh and try again.")
+    expect(alert).not.toHaveTextContent("while you were editing it")
     expect(onClose).not.toHaveBeenCalled()
   })
 

@@ -50,10 +50,10 @@ import { z } from "zod"
  * Following the repo convention, the mutation hooks own their toasts and
  * components swallow the rejection, except saving a secret: put and patch
  * fail inside a modal dialog, which shows the failure itself. The remaining
- * hooks' error toasts surface the server's own message rather than a generic one: the vault's failures are specific and
- * actionable ("incorrect secrets passphrase", "this secret is sealed", "a
- * secret of a different kind already uses that name"), and flattening them to
- * "Something went wrong" would strip exactly the part the user needs.
+ * hooks' error toasts surface the server's own message rather than a generic
+ * one: the vault's failures are specific and actionable ("incorrect secrets
+ * passphrase", "this secret is sealed"), and flattening them to "Something
+ * went wrong" would strip exactly the part the user needs.
  */
 
 const SECRETS_KEY = "secrets"
