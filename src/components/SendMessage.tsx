@@ -6891,6 +6891,11 @@ export default function SendMessage(props: SendMessageProps) {
             beforeActivation
           )
           setActiveThreadId(targetThreadId, { invalidateConversations: false })
+          // A Home draft that went into an existing chat (placed, or a
+          // Space's Main) leaves Home here, with the chat it opened. Left on
+          // Home, the address stayed `/` and a reload reopened an empty Home
+          // instead of the conversation (DITTO-2146).
+          if (mainSurface() === "new-chat") requestMainAgent()
           flush()
           if (mayTransferDraft) {
             submissionRevision = observeComposerRevision()

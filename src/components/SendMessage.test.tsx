@@ -12964,6 +12964,31 @@ describe("local card submission", () => {
       )
     })
 
+    it("leaves Home for the chat a placed message went into (DITTO-2146)", async () => {
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        homePlacement.enabled = true
+        homePlacement.resolve.mockResolvedValue({
+          kind: "thread",
+          threadId: "thread-lisbon",
+          title: "Lisbon trip in May",
+        })
+
+        sendFromHome("how do I get from the airport to Alfama")
+
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-lisbon", {
+          invalidateConversations: false,
+        })
+        // Still on Home, the address stays `/` and a reload shows an empty
+        // Home instead of the conversation.
+        expect(mainSurface()).toBe("chat")
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
     it("says where the message went and offers a new chat in one press, with no dialog", async () => {
       homePlacement.enabled = true
       homePlacement.resolve.mockResolvedValue({
