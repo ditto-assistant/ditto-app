@@ -5,7 +5,7 @@ import {
   AtSign,
   Bot,
   Check,
-  ChevronRight,
+  ChevronDown,
   Copy,
   Download,
   FolderGit2,
@@ -1924,7 +1924,7 @@ export const DiscordBotPanel: Component<{
                   <Bot class="h-4 w-4" aria-hidden="true" />
                   <T>Use your own bot instead</T>
                 </span>
-                <ChevronRight class="h-4 w-4" aria-hidden="true" />
+                <ChevronDown class="h-4 w-4" aria-hidden="true" />
               </Button>
             }
           >

@@ -218,6 +218,13 @@ describe("Discord own-bot setup", () => {
     expect(screen.getByTestId("discord-own-bot-ready")).toHaveTextContent(
       "Northstar Bot is ready"
     )
+    expect(screen.getByTestId("discord-own-bot-progress")).toHaveTextContent(
+      "Ready"
+    )
+    // Self-attested, so it can be taken back.
+    fireEvent.click(screen.getByRole("button", { name: /Show step 4 again/ }))
+    flush()
+    expect(screen.getByTestId("discord-own-bot-endpoint")).toBeInTheDocument()
   })
 
   it("does not count a server connected through the Ditto bot", async () => {
@@ -292,5 +299,40 @@ describe("Discord own-bot setup", () => {
       await screen.findByRole("button", { name: "Remove Northstar Builders" })
     )
     expect(api.disconnect).toHaveBeenCalledWith("i1")
+  })
+  it("keeps connecting servers after the first one", async () => {
+    const second = { id: "888888888888888888", name: "Second Server" }
+    state.bots = [bot]
+    state.installs = [
+      {
+        id: "i1",
+        provider: "discord",
+        teamId: guild.id,
+        teamName: guild.name,
+        status: "active",
+        createdAt: "",
+        botIdentity: "byob",
+      },
+    ]
+    api.guilds.mockResolvedValue({
+      ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild, second] },
+    })
+    mount()
+    const servers = await screen.findByTestId("discord-own-bot-servers")
+    expect(servers).toHaveTextContent("Northstar Builders")
+    expect(
+      screen.getByRole("link", { name: /Invite to another server/ })
+    ).toHaveAttribute("href", INVITE)
+    api.connect.mockResolvedValue({ ok: {} })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect Second Server" })
+    )
+    await vi.waitFor(() =>
+      expect(api.connect).toHaveBeenCalledWith("u1", {
+        secret: "MY_BOT",
+        scope: undefined,
+        guildId: second.id,
+      })
+    )
   })
 })

@@ -501,11 +501,22 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 required
               />
               <p id="secret-name-help" class="text-xs text-muted-foreground">
-                <T>
-                  Start with a letter; use letters, numbers, or underscores (up
-                  to 64 characters). Letters become uppercase. For example:
-                  BLOCKMACHINE_API_KEY.
-                </T>
+                <Show
+                  when={isDiscord()}
+                  fallback={
+                    <T>
+                      Start with a letter; use letters, numbers, or underscores
+                      (up to 64 characters). Letters become uppercase. For
+                      example: BLOCKMACHINE_API_KEY.
+                    </T>
+                  }
+                >
+                  <T>
+                    Start with a letter; use letters, numbers, or underscores
+                    (up to 64 characters). Letters become uppercase. For
+                    example: MY_DISCORD_BOT.
+                  </T>
+                </Show>
               </p>
             </div>
             <div class="space-y-1.5">

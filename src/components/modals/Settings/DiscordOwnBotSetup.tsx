@@ -2,9 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   type Component,
   createMemo,
+  createEffect,
   createSignal,
   For,
   Match,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
@@ -30,13 +32,14 @@ import {
   Trash2,
 } from "@/components/shell/AppIcons"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSecretsKeyring, useSecretsList } from "@/hooks/useSecrets"
-import { msg, T, useT } from "@/i18n"
+import { msg, Plural, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toUserFacingError, type UserFacingError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
@@ -62,6 +65,15 @@ type StepId = "token" | "invite" | "connect" | "endpoint"
 type StepState = "done" | "current" | "upcoming"
 
 const ENDPOINT_SAVED_KEY = "ditto.discordOwnBot.endpointSaved."
+
+const writeEndpointSaved = (appId: string, saved: boolean): void => {
+  try {
+    if (saved) localStorage.setItem(ENDPOINT_SAVED_KEY + appId, "1")
+    else localStorage.removeItem(ENDPOINT_SAVED_KEY + appId)
+  } catch {
+    // Storage off: the confirmation lasts for this view only.
+  }
+}
 
 const readEndpointSaved = (appId: string): boolean => {
   try {
@@ -156,12 +168,9 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
     savedTick()
     return readEndpointSaved(appId())
   }
-  const markEndpointSaved = () => {
-    try {
-      localStorage.setItem(ENDPOINT_SAVED_KEY + appId(), "1")
-    } catch {
-      // Storage off: the confirmation lasts for this view only.
-    }
+  // Self-attested, so it can be taken back: "Show step 4 again" reopens it.
+  const setEndpointSaved = (saved: boolean) => {
+    writeEndpointSaved(appId(), saved)
     setSavedTick((n) => n + 1)
   }
 
@@ -208,6 +217,37 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
       onConfirm: () => disconnect(install.id),
     })
 
+  const CheckAgain = () => (
+    <Button
+      variant="outline"
+      size="sm"
+      class="min-h-11 gap-2"
+      disabled={guilds.isFetching}
+      onClick={() => void guilds.refetch()}
+    >
+      <RefreshCw
+        class={cn("h-4 w-4", guilds.isFetching && "animate-spin")}
+        aria-hidden="true"
+      />
+      <T>Check again</T>
+    </Button>
+  )
+  const ConnectButton = (p: { guild: { id: string; name: string } }) => (
+    <Button
+      variant="default"
+      size="sm"
+      class="min-h-11 shrink-0 gap-2"
+      disabled={connect.isPending || props.disabled}
+      aria-label={t(msg("Connect {{name}}"), { name: p.guild.name })}
+      onClick={() => connect.mutate(p.guild.id)}
+    >
+      <Show when={connect.isPending && connect.variables === p.guild.id}>
+        <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+      </Show>
+      <T>Connect</T>
+    </Button>
+  )
+
   const openSecrets = () => {
     setSettingsSurfaceTab("secrets")
     requestSettings("secrets")
@@ -216,14 +256,49 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
   const loading = () =>
     keyring.isPending || secrets.isPending || status.isPending
 
+  // The section mounts when someone opens it (or an in-chat card does), far
+  // down a long dialog: bring it into view, move focus to its heading, and
+  // keep the step that needs them in view as the steps advance.
+  let section: HTMLElement | undefined
+  let heading: HTMLHeadingElement | undefined
+  const showCurrentStep = () =>
+    requestAnimationFrame(() => {
+      section
+        ?.querySelector(
+          '[aria-current="step"], [data-testid="discord-own-bot-ready"]'
+        )
+        ?.scrollIntoView?.({ block: "nearest" })
+    })
+  onSettled(() => {
+    heading?.focus({ preventScroll: true })
+    section?.scrollIntoView?.({ block: "start" })
+    showCurrentStep()
+  })
+  let shownStep: string | undefined
+  createEffect(
+    () => (loading() ? undefined : current()),
+    (step) => {
+      if (step === undefined || step === shownStep) return
+      const first = shownStep === undefined
+      shownStep = step
+      if (!first) showCurrentStep()
+    }
+  )
+
   return (
     <section
-      class="space-y-3"
+      ref={section}
+      class="scroll-mt-4 space-y-3"
       aria-labelledby="discord-own-bot-title"
       data-testid="discord-own-bot-setup"
     >
       <div class="flex items-baseline justify-between gap-3">
-        <h4 id="discord-own-bot-title" class="text-sm font-semibold">
+        <h4
+          ref={heading}
+          id="discord-own-bot-title"
+          tabindex="-1"
+          class="text-sm font-semibold outline-none"
+        >
           <T>Use your own bot</T>
         </h4>
         <Show when={!loading()}>
@@ -231,7 +306,7 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
             class="text-xs text-muted-foreground"
             data-testid="discord-own-bot-progress"
           >
-            <Show when={current() !== "ready"} fallback={<T>Set up</T>}>
+            <Show when={current() !== "ready"} fallback={<T>Ready</T>}>
               {t(msg("Step {{n}} of {{total}}"), {
                 n: stepNumber(),
                 total: order.length,
@@ -266,14 +341,24 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
               class="mt-0.5 h-4 w-4 shrink-0 text-primary"
               aria-hidden="true"
             />
-            <p>
-              {t(
-                msg(
-                  "{{bot}} is ready. Type /ditto in your server; the command can take a minute to appear the first time."
-                ),
-                { bot: botLabel() }
-              )}
-            </p>
+            <div class="space-y-1">
+              <p>
+                {t(
+                  msg(
+                    "{{bot}} is ready. Type /ditto in your server; the command can take a minute to appear the first time."
+                  ),
+                  { bot: botLabel() }
+                )}
+              </p>
+              <Button
+                variant="link"
+                size="sm"
+                class="min-h-11 px-0"
+                onClick={() => setEndpointSaved(false)}
+              >
+                <T>Show step 4 again</T>
+              </Button>
+            </div>
           </div>
         </Show>
 
@@ -338,9 +423,13 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
             n={2}
             state={stateOf("invite")}
             title={t(msg("Invite the bot to a server"))}
-            done={t(msg("In {{count}} server(s)"), {
-              count: botGuilds().length,
-            })}
+            done={
+              <Plural
+                n={botGuilds().length}
+                one="In 1 server"
+                other="In {n} servers"
+              />
+            }
           >
             <Switch>
               <Match when={guilds.isPending && guilds.isFetching}>
@@ -385,22 +474,7 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
                       <ExternalButton href={data().inviteUrl} primary>
                         <T>Invite to a server</T>
                       </ExternalButton>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        class="min-h-11 gap-2"
-                        disabled={guilds.isFetching}
-                        onClick={() => void guilds.refetch()}
-                      >
-                        <RefreshCw
-                          class={cn(
-                            "h-4 w-4",
-                            guilds.isFetching && "animate-spin"
-                          )}
-                          aria-hidden="true"
-                        />
-                        <T>Check again</T>
-                      </Button>
+                      <CheckAgain />
                     </div>
                   </>
                 )}
@@ -432,28 +506,7 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
                         </span>
                       }
                     >
-                      <Button
-                        variant="default"
-                        size="sm"
-                        class="min-h-11 shrink-0 gap-2"
-                        disabled={connect.isPending || props.disabled}
-                        aria-label={t(msg("Connect {{name}}"), {
-                          name: guild.name,
-                        })}
-                        onClick={() => connect.mutate(guild.id)}
-                      >
-                        <Show
-                          when={
-                            connect.isPending && connect.variables === guild.id
-                          }
-                        >
-                          <Loader2
-                            class="h-4 w-4 animate-spin"
-                            aria-hidden="true"
-                          />
-                        </Show>
-                        <T>Connect</T>
-                      </Button>
+                      <ConnectButton guild={guild} />
                     </Show>
                   </li>
                 )}
@@ -477,8 +530,8 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
               </T>
             </p>
             <div class="flex items-stretch gap-2">
-              <input
-                class="min-h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 font-mono text-xs"
+              <Input
+                class="min-h-11 min-w-0 flex-1 font-mono"
                 readonly
                 value={endpointURL()}
                 aria-label={t(msg("Interactions Endpoint URL"))}
@@ -518,7 +571,7 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
                 variant="default"
                 size="sm"
                 class="min-h-11 gap-2"
-                onClick={markEndpointSaved}
+                onClick={() => setEndpointSaved(true)}
               >
                 <Check class="h-4 w-4" aria-hidden="true" />
                 <T>I saved it</T>
@@ -533,8 +586,8 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
           </Step>
         </ol>
 
-        <Show when={current() === "ready" || stateOf("connect") === "done"}>
-          <div class="space-y-1">
+        <Show when={stateOf("connect") === "done"}>
+          <div class="space-y-2" data-testid="discord-own-bot-servers">
             <p class="text-xs font-medium text-muted-foreground">
               <T>Servers using your bot</T>
             </p>
@@ -559,35 +612,63 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
                   </li>
                 )}
               </For>
+              <For each={botGuilds().filter((g) => !boundGuildIds().has(g.id))}>
+                {(guild) => (
+                  <li class="flex items-center justify-between gap-2 text-sm">
+                    <span class="truncate text-muted-foreground">
+                      {guild.name}
+                    </span>
+                    <ConnectButton guild={guild} />
+                  </li>
+                )}
+              </For>
             </ul>
+            <Show when={connectError()}>
+              {(err) => <ErrorNote error={err()} />}
+            </Show>
+            <Show when={queryData(guilds)}>
+              {(data) => (
+                <div class="flex flex-wrap gap-2">
+                  <ExternalButton href={data().inviteUrl}>
+                    <T>Invite to another server</T>
+                  </ExternalButton>
+                  <CheckAgain />
+                </div>
+              )}
+            </Show>
           </div>
         </Show>
 
         <Show when={bot()}>
-          <p class="text-xs text-muted-foreground">
-            <T>Wrong bot or reset the token?</T>{" "}
-            <button
-              type="button"
-              class="underline underline-offset-2 hover:text-foreground"
+          <div class="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+            <span>
+              <T>Wrong bot or reset the token?</T>
+            </span>
+            <Button
+              variant="link"
+              size="sm"
+              class="min-h-11 px-0 text-xs"
               onClick={() => {
                 setRotate(bot())
                 setPasteOpen(true)
               }}
             >
               <T>Paste a new token</T>
-            </button>
+            </Button>
             <Show when={appId()}>
-              {" · "}
-              <a
+              <Button
+                as="a"
                 href={discordPortalPage(appId(), "bot")}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="underline underline-offset-2 hover:text-foreground"
+                variant="link"
+                size="sm"
+                class="min-h-11 px-0 text-xs"
               >
                 <T>Open Bot page</T>
-              </a>
+              </Button>
             </Show>
-          </p>
+          </div>
         </Show>
       </Show>
 
@@ -608,7 +689,7 @@ const Step: Component<{
   n: number
   state: StepState
   title: string
-  done: string
+  done: JSX.Element
   children: JSX.Element
 }> = (props) => (
   <li
@@ -638,7 +719,23 @@ const Step: Component<{
         </Show>
       </span>
       <div class="min-w-0">
-        <p class="text-sm font-medium leading-tight">{props.title}</p>
+        <p class="text-sm font-medium leading-tight">
+          {props.title}
+          <span class="sr-only">
+            {" — "}
+            <Switch>
+              <Match when={props.state === "done"}>
+                <T>done</T>
+              </Match>
+              <Match when={props.state === "current"}>
+                <T>current step</T>
+              </Match>
+              <Match when={props.state === "upcoming"}>
+                <T>not started</T>
+              </Match>
+            </Switch>
+          </span>
+        </p>
         <Show when={props.state === "done"}>
           <p class="truncate text-xs text-muted-foreground">{props.done}</p>
         </Show>
