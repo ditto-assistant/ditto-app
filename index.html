@@ -688,21 +688,47 @@
       window.chunkLoadRecoveryStarted = false
       var chunkReloadKey = "ditto:chunkAutoReloadAt"
       var chunkReloadWindowMs = 30000
-      var chunkReloadedRecently = function () {
+      // sessionStorage first, localStorage where it is blocked or full. A
+      // guard that can be neither read nor written fails CLOSED (overlay,
+      // no automatic reload), or every fresh page would reload again.
+      var chunkGuardStores = function () {
+        var stores = []
         try {
-          var last = Number(sessionStorage.getItem(chunkReloadKey) || "0")
-          return last > 0 && Date.now() - last < chunkReloadWindowMs
-        } catch (e) {
-          return false
+          if (window.sessionStorage) stores.push(window.sessionStorage)
+        } catch (e) {}
+        try {
+          if (window.localStorage) stores.push(window.localStorage)
+        } catch (e) {}
+        return stores
+      }
+      var chunkReloadedRecently = function () {
+        var readable = false
+        var stores = chunkGuardStores()
+        for (var i = 0; i < stores.length; i++) {
+          try {
+            var last = Number(stores[i].getItem(chunkReloadKey) || "0")
+            readable = true
+            if (last > 0 && Date.now() - last < chunkReloadWindowMs) return true
+          } catch (e) {}
         }
+        return !readable
+      }
+      var writeChunkReloadGuard = function () {
+        var stores = chunkGuardStores()
+        for (var i = 0; i < stores.length; i++) {
+          try {
+            stores[i].setItem(chunkReloadKey, String(Date.now()))
+            return true
+          } catch (e) {}
+        }
+        return false
       }
       window.recoverFromChunkLoadError = async (force) => {
         if (window.chunkLoadRecoveryStarted) return
         if (!force && chunkReloadedRecently()) return
+        // A manual press may reload without a guard; an automatic one may not.
+        if (!writeChunkReloadGuard() && !force) return
         window.chunkLoadRecoveryStarted = true
-        try {
-          sessionStorage.setItem(chunkReloadKey, String(Date.now()))
-        } catch (e) {}
         // A hung cache or worker call must not strand a broken page.
         window.setTimeout(() => window.location.reload(), 12000)
 
@@ -775,12 +801,14 @@
           })
           window.dispatchEvent(event)
 
-          // Reload straight away. The overlay is only for a fresh load that
-          // failed the same way again, where reloading would loop.
-          if (!chunkReloadedRecently() || window.chunkLoadRecoveryStarted) {
+          // Reload straight away. The overlay is only for when the guard
+          // refuses (a fresh load that failed the same way again, or no
+          // storage to record the attempt), where reloading could loop.
+          // The async function runs synchronously up to its first await, so
+          // the flag says whether a reload actually started.
+          if (!window.chunkLoadRecoveryStarted)
             window.recoverFromChunkLoadError()
-            return true
-          }
+          if (window.chunkLoadRecoveryStarted) return true
 
           if (!document.getElementById("chunk-error-overlay")) {
             const existingError = document.getElementById("chunk-error-overlay")

@@ -157,6 +157,9 @@ describe("app-root error boundary telemetry", () => {
 
   it("offers a manual reload when the guard refuses another automatic one", async () => {
     mocks.handleLazyLoadError.mockReturnValue(true)
+    // A reload already happened and the chunk is still missing: the guard
+    // refuses. The screen must stay, not fall back to the blank children.
+    mocks.staleChunkReloadedRecently.mockReturnValue(true)
     mocks.recoverFromStaleChunk.mockReturnValue(false)
     const StaleChunk = () => {
       throw new TypeError("Failed to fetch dynamically imported module")

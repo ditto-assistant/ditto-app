@@ -179,28 +179,27 @@ describe("updateService", () => {
       expect(result).toBe(true)
     })
 
-    it("should detect 'Unexpected token' errors as chunk errors", async () => {
+    // DITTO-2242: a match hard-reloads the app, so messages an offline API
+    // call or bad JSON also produce must NOT count as a stale chunk.
+    it.each([
+      "Failed to fetch",
+      "Unexpected token '<'",
+      "Unexpected token 'o', \"oops\" is not valid JSON",
+      "Failed to import module",
+    ])("does not treat the generic %j as a stale chunk", async (message) => {
       const { handleLazyLoadError } = await freshImport()
 
-      const result = handleLazyLoadError(new Error("Unexpected token '<'"))
-
-      expect(result).toBe(true)
+      expect(handleLazyLoadError(new TypeError(message))).toBe(false)
     })
 
-    it("should detect 'Failed to import' errors", async () => {
+    it.each([
+      "error loading dynamically imported module: https://app/assets/x.js",
+      "Importing a module script failed.",
+      "Unable to preload CSS for /assets/x.css",
+    ])("detects the browser's module-load failure %j", async (message) => {
       const { handleLazyLoadError } = await freshImport()
 
-      const result = handleLazyLoadError(new Error("Failed to import module"))
-
-      expect(result).toBe(true)
-    })
-
-    it("should detect 'Failed to fetch' errors", async () => {
-      const { handleLazyLoadError } = await freshImport()
-
-      const result = handleLazyLoadError(new Error("Failed to fetch"))
-
-      expect(result).toBe(true)
+      expect(handleLazyLoadError(new TypeError(message))).toBe(true)
     })
 
     it("should detect ChunkLoadError by name", async () => {
@@ -269,7 +268,9 @@ describe("updateService", () => {
     it("should dispatch update-error event with outdated flag", async () => {
       const { handleLazyLoadError, UPDATE_ERROR } = await freshImport()
 
-      handleLazyLoadError(new Error("Failed to fetch"))
+      handleLazyLoadError(
+        new Error("Failed to fetch dynamically imported module: /assets/x.js")
+      )
 
       expect(window.dispatchEvent).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -837,9 +838,8 @@ describe("updateService", () => {
       const patterns = [
         "Loading chunk abc failed",
         "Failed to fetch dynamically imported module",
-        "Unexpected token in module",
-        "Failed to import",
-        "Failed to fetch",
+        "error loading dynamically imported module",
+        "Importing a module script failed",
       ]
 
       for (const pattern of patterns) {
@@ -1245,6 +1245,66 @@ describe("updateService stale-chunk reload", () => {
     expect(window.location.reload).toHaveBeenCalledTimes(1)
   })
 
+  it("keeps a waiting worker's precache even when the activation budget is spent", async () => {
+    session._store["ditto:swRecoveryActivations"] = "2"
+    const worker = Object.assign(new EventTarget(), { state: "installed" })
+    const registration = {
+      waiting: worker,
+      update: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ServiceWorkerRegistration
+    const { initUpdateService, recoverFromStaleChunk } = await freshImport()
+    initUpdateService()
+    swCallbacks.onRegistered?.(registration)
+
+    expect(recoverFromStaleChunk("stale chunk")).toBe(true)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(window.caches.delete).not.toHaveBeenCalled()
+    expect(window.location.reload).not.toHaveBeenCalled()
+    // Activation never happened: the fallback reloads through the cleanup,
+    // so the old precache cannot answer the reload.
+    await vi.advanceTimersByTimeAsync(7_000)
+    expect(window.caches.delete).toHaveBeenCalledWith(
+      "workbox-precache-v2-https://app/"
+    )
+    expect(window.location.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it("records the guard in localStorage when sessionStorage is full", async () => {
+    session.setItem.mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError")
+    })
+    const { recoverFromStaleChunk, staleChunkReloadedRecently } =
+      await freshImport()
+
+    expect(recoverFromStaleChunk("stale chunk")).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(window.location.reload).toHaveBeenCalledTimes(1)
+    // The next page load reads it back and refuses a second reload.
+    expect(staleChunkReloadedRecently()).toBe(true)
+  })
+
+  it("refuses to reload when no storage can hold the guard", async () => {
+    const blocked = () => {
+      throw new DOMException("blocked", "SecurityError")
+    }
+    session.getItem.mockImplementation(blocked)
+    session.setItem.mockImplementation(blocked)
+    ;(localStorage.getItem as ReturnType<typeof vi.fn>).mockImplementation(
+      blocked
+    )
+    ;(localStorage.setItem as ReturnType<typeof vi.fn>).mockImplementation(
+      blocked
+    )
+    const { recoverFromStaleChunk, staleChunkReloadedRecently } =
+      await freshImport()
+
+    // Fails closed: without a guard every fresh page would reload again.
+    expect(staleChunkReloadedRecently()).toBe(true)
+    expect(recoverFromStaleChunk("stale chunk")).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
   it("still reloads when cache cleanup hangs", async () => {
     Object.defineProperty(window, "caches", {
       value: { keys: vi.fn(() => new Promise(() => {})), delete: vi.fn() },
@@ -1254,7 +1314,7 @@ describe("updateService stale-chunk reload", () => {
     const { recoverFromStaleChunk } = await freshImport()
 
     expect(recoverFromStaleChunk("hung cache")).toBe(true)
-    await vi.advanceTimersByTimeAsync(12_000)
+    await vi.advanceTimersByTimeAsync(3_000)
     expect(window.location.reload).toHaveBeenCalledTimes(1)
   })
 })

@@ -531,10 +531,11 @@ const CHUNK_ERROR_PATTERNS = [
   "Importing a module script failed",
   // Vite's preload helper, for a CSS dependency of a lazy chunk.
   "Unable to preload CSS",
-  "Unexpected token",
-  "Failed to import",
-  "Failed to fetch",
   "ChunkLoadError",
+  // Deliberately NOT bare "Failed to fetch", "Failed to import" or
+  // "Unexpected token": an offline API call or bad JSON says the same thing,
+  // and a match here hard-reloads the app (DITTO-2242). Keep in step with the
+  // inline listener in index.html.
 ]
 
 // Pure predicate: is this error a stale-chunk / outdated-version load failure?
@@ -591,8 +592,8 @@ export const handleLazyLoadError = (error: Error | unknown): boolean => {
  */
 export const STALE_CHUNK_RELOAD_KEY = "ditto:chunkAutoReloadAt"
 export const STALE_CHUNK_RELOAD_WINDOW_MS = 30_000
-// Whatever path below stalls (a worker that never activates, a hung cache
-// call), a page already known to be broken still reloads.
+// If a waiting worker never activates, a page already known to be broken
+// still reloads (through the cache cleanup).
 const STALE_CHUNK_FALLBACK_RELOAD_MS = 12_000
 const STALE_CHUNK_UPDATE_TIMEOUT_MS = 3_000
 // Same set the inline index.html recovery clears.
@@ -600,39 +601,79 @@ const BUILD_CACHE_PATTERN = /workbox|vite|js-assets|styles/i
 
 let currentRegistration: ServiceWorkerRegistration | undefined
 
-export const staleChunkReloadedRecently = (): boolean => {
-  try {
-    const last = Number(sessionStorage.getItem(STALE_CHUNK_RELOAD_KEY) || "0")
-    return (
-      Number.isFinite(last) &&
-      last > 0 &&
-      Date.now() - last < STALE_CHUNK_RELOAD_WINDOW_MS
-    )
-  } catch {
-    return false
+// Session-scoped, falling back to localStorage where sessionStorage is blocked
+// or full. A guard that can be neither read nor written fails CLOSED: without
+// it every fresh page would reload again, which is the loop it exists to stop.
+const guardStores = (): Storage[] => {
+  const stores: Storage[] = []
+  for (const get of [() => sessionStorage, () => localStorage]) {
+    try {
+      const store = get()
+      if (store) stores.push(store)
+    } catch {
+      // Access itself can throw (blocked storage).
+    }
   }
+  return stores
 }
 
+export const staleChunkReloadedRecently = (): boolean => {
+  let readable = false
+  for (const store of guardStores()) {
+    try {
+      const last = Number(store.getItem(STALE_CHUNK_RELOAD_KEY) || "0")
+      readable = true
+      if (
+        Number.isFinite(last) &&
+        last > 0 &&
+        Date.now() - last < STALE_CHUNK_RELOAD_WINDOW_MS
+      ) {
+        return true
+      }
+    } catch {
+      // Try the next store.
+    }
+  }
+  return !readable
+}
+
+const writeStaleChunkGuard = (): boolean => {
+  const now = String(Date.now())
+  for (const store of guardStores()) {
+    try {
+      store.setItem(STALE_CHUNK_RELOAD_KEY, now)
+      return true
+    } catch {
+      // Try the next store.
+    }
+  }
+  return false
+}
+
+const clearBuildCachesAndUpdate = async (): Promise<void> => {
+  // With the old worker's precache gone it falls through to the network, so
+  // the reload gets the NEW index.html and the chunks it references.
+  if (typeof caches !== "undefined") {
+    const names = await caches.keys()
+    await Promise.all(
+      names
+        .filter((name) => BUILD_CACHE_PATTERN.test(name))
+        .map((name) => caches.delete(name))
+    )
+  }
+  await currentRegistration?.update()
+}
+
+// Bounded: a hung cache or worker call must not strand a page already known
+// to be broken.
 const reloadFromNetwork = async (): Promise<void> => {
   try {
-    // With the old worker's precache gone it falls through to the network, so
-    // the reload gets the NEW index.html and the chunks it references.
-    if (typeof caches !== "undefined") {
-      const names = await caches.keys()
-      await Promise.all(
-        names
-          .filter((name) => BUILD_CACHE_PATTERN.test(name))
-          .map((name) => caches.delete(name))
-      )
-    }
-    if (currentRegistration) {
-      await Promise.race([
-        currentRegistration.update(),
-        new Promise((resolve) =>
-          setTimeout(resolve, STALE_CHUNK_UPDATE_TIMEOUT_MS)
-        ),
-      ])
-    }
+    await Promise.race([
+      clearBuildCachesAndUpdate(),
+      new Promise((resolve) =>
+        setTimeout(resolve, STALE_CHUNK_UPDATE_TIMEOUT_MS)
+      ),
+    ])
   } catch (error) {
     logger.error("Stale-chunk cache cleanup failed; reloading anyway", error)
   }
@@ -652,16 +693,22 @@ export const recoverFromStaleChunk = (reason: string): boolean => {
     })
     return false
   }
-  window.chunkLoadRecoveryStarted = true
-  try {
-    sessionStorage.setItem(STALE_CHUNK_RELOAD_KEY, String(Date.now()))
-  } catch {
-    // Without sessionStorage the once-per-page flag still prevents a storm.
+  if (!writeStaleChunkGuard()) {
+    logger.error("No storage for the stale-chunk reload guard; not reloading", {
+      reason,
+    })
+    return false
   }
+  window.chunkLoadRecoveryStarted = true
   logger.warn("Reloading into the latest build after a stale chunk", reason)
-  setTimeout(() => window.location.reload(), STALE_CHUNK_FALLBACK_RELOAD_MS)
-  // A waiting worker IS the new build: activating it reloads into it.
-  if (currentRegistration?.waiting && recoverFromBrokenBuild(reason)) {
+  // If worker activation or cache cleanup stalls, the page is still broken:
+  // reload through the cache cleanup so the old precache cannot answer.
+  setTimeout(() => void reloadFromNetwork(), STALE_CHUNK_FALLBACK_RELOAD_MS)
+  // A waiting worker IS the new build: activating it reloads into it. Its
+  // precache must survive, so never fall through to the cleanup here, even
+  // when the activation budget refuses; the fallback above still reloads.
+  if (currentRegistration?.waiting) {
+    recoverFromBrokenBuild(reason)
     return true
   }
   void reloadFromNetwork()
