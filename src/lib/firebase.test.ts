@@ -276,6 +276,47 @@ describe("Firebase account session registry", () => {
     expect(reloaded.getActiveAuth().currentUser).toBeNull()
   })
 
+  it("reconciles the accounts that did sign out when one sign-out of all fails", async () => {
+    localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, "work-session")
+    localStorage.setItem(
+      ACCOUNT_SESSIONS_STORAGE_KEY,
+      JSON.stringify([
+        account({ id: "work-session", uid: "work" }),
+        account({ id: "music-session", uid: "music" }),
+        account({ id: "personal-session", uid: "personal" }),
+      ])
+    )
+    const firebase = await importFreshFirebaseModule()
+    const auths = Object.fromEntries(
+      ["work-session", "music-session", "personal-session"].map((id) => {
+        const slot = firebaseMocks.getOrCreateAuth(
+          firebaseMocks.getOrCreateApp(id)
+        )
+        slot.currentUser = { uid: id }
+        return [id, slot]
+      })
+    )
+    auths["music-session"].signOut.mockRejectedValueOnce(
+      new Error("storage unavailable")
+    )
+
+    await expect(firebase.removeAllAccountSessions()).rejects.toThrow(
+      "storage unavailable"
+    )
+
+    // Accounts after the failure were still signed out.
+    expect(auths["personal-session"].currentUser).toBeNull()
+    // Only the account that is still signed in stays listed.
+    expect(firebase.listAccountSessions().map((stored) => stored.id)).toEqual([
+      "music-session",
+    ])
+    // The signed-out active account is not left selected, and nothing else is
+    // silently adopted.
+    expect(firebase.getActiveAccountID()).not.toBe("work-session")
+    expect(firebase.getActiveAccountID()).not.toBe("music-session")
+    expect(firebase.getActiveAuth().currentUser).toBeNull()
+  })
+
   it("keeps the account selected when Firebase rejects sign-out", async () => {
     localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, "work-session")
     localStorage.setItem(

@@ -402,16 +402,30 @@ export async function removeAllAccountSessions() {
     ...accountSessions.map((account) => account.id),
     activeAccountID,
   ])
+  // Attempt every slot: one failed sign-out must not leave later accounts
+  // signed in, and the ones that did end must leave the registry.
+  const signedOutIDs = new Set<string>()
+  let failure: { error: unknown } | undefined
   for (const id of ids) {
-    await getOrCreateAuthForAccount(id).signOut()
+    try {
+      await getOrCreateAuthForAccount(id).signOut()
+      signedOutIDs.add(id)
+    } catch (error) {
+      failure ??= { error }
+    }
   }
-  accountSessions = []
+  accountSessions = accountSessions.filter(
+    (account) => !signedOutIDs.has(account.id)
+  )
   persistAccountSessions()
-  activeAccountID = createAccountID()
-  safeLocalStorageSet(ACTIVE_ACCOUNT_STORAGE_KEY, activeAccountID)
-  auth = getOrCreateAuthForAccount(activeAccountID)
-  notifyActiveAuthChanged()
+  if (signedOutIDs.has(activeAccountID)) {
+    activeAccountID = createAccountID()
+    safeLocalStorageSet(ACTIVE_ACCOUNT_STORAGE_KEY, activeAccountID)
+    auth = getOrCreateAuthForAccount(activeAccountID)
+    notifyActiveAuthChanged()
+  }
   notifyAccountSessionsChanged()
+  if (failure) throw failure.error
 }
 
 export function clearAccountSessionRegistry() {

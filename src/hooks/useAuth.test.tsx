@@ -29,6 +29,7 @@ const firebaseMocks = vi.hoisted(() => {
       async (): Promise<Array<{ accountID: string; user: unknown }>> => []
     ),
     removeAccountSession: vi.fn(() => Promise.resolve()),
+    removeAllAccountSessions: vi.fn(() => Promise.resolve()),
     restoreAccountSessionUser: vi.fn(
       async (_accountID: string): Promise<unknown> => null
     ),
@@ -99,6 +100,7 @@ vi.mock("@/lib/firebase", () => ({
   onAccountSessionsChanged: vi.fn(() => vi.fn()),
   onActiveAuthChanged: vi.fn(() => vi.fn()),
   removeAccountSession: firebaseMocks.removeAccountSession,
+  removeAllAccountSessions: firebaseMocks.removeAllAccountSessions,
   restoreAccountSessionUser: firebaseMocks.restoreAccountSessionUser,
   setActiveAccountSession: firebaseMocks.setActiveAccountSession,
   syncActiveAccountSession: vi.fn(),
@@ -133,6 +135,11 @@ vi.mock("../lib/queryClient", () => ({
 function SignOutButton() {
   const auth = useAuth()
   return <button onClick={() => void auth.signOut()}>Sign out</button>
+}
+
+function SignOutAllButton() {
+  const auth = useAuth()
+  return <button onClick={() => void auth.signOutAll()}>Sign out of all</button>
 }
 
 function AuthActionButtons() {
@@ -222,6 +229,45 @@ describe("AuthProvider signOut", () => {
       expect(identity.signOut.mock.invocationCallOrder[0]).toBeLessThan(
         clearAuthSession.mock.invocationCallOrder[0]
       )
+    } finally {
+      delete window.dittoDesktop
+    }
+  })
+
+  it("signs out of all accounts and cleans up an active user not yet in the registry", async () => {
+    const identity = {
+      setActiveAccount: vi.fn(async () => ({ ok: true, value: {} })),
+      signOut: vi.fn(async () => ({ ok: true, value: {} })),
+    }
+    const clearAuthSession = vi.fn(async () => ({ ok: true }))
+    window.dittoDesktop = { identity, clearAuthSession } as never
+    firebaseMocks.state.emittedUser = {
+      uid: "user-unregistered",
+      email: "new@example.com",
+      getIdToken: async () => "token",
+    }
+    firebaseMocks.state.sessions = [
+      { id: "music-session", uid: "user-music", email: "music@example.com" },
+    ]
+    try {
+      render(() => (
+        <AuthProvider>
+          <SignOutAllButton />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(identity.setActiveAccount).toHaveBeenCalledWith(
+          "user-unregistered"
+        )
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Sign out of all" }))
+      await waitFor(() =>
+        expect(queryClientMocks.clearQueryCaches).toHaveBeenCalled()
+      )
+      expect(firebaseMocks.removeAllAccountSessions).toHaveBeenCalledTimes(1)
+      expect(identity.signOut).toHaveBeenCalledWith("user-music")
+      expect(identity.signOut).toHaveBeenCalledWith("user-unregistered")
+      expect(clearAuthSession).toHaveBeenCalled()
     } finally {
       delete window.dittoDesktop
     }

@@ -447,8 +447,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
     await unregisterNativeNotifications("during sign out of all accounts")
     await logOutNativePurchases("during sign out of all accounts")
     await resetNativeAuthSession("during sign out of all accounts")
+    // The active user may not have reached the registry yet, but
+    // removeAllAccountSessions still signs it out, so clean it up too.
     const uids = [
-      ...new Set(listAccountSessions().map((account) => account.uid)),
+      ...new Set(
+        [
+          ...listAccountSessions().map((account) => account.uid),
+          user()?.uid,
+        ].filter((uid): uid is string => !!uid)
+      ),
     ]
     try {
       await removeAllAccountSessions()
