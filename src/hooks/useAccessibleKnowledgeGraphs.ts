@@ -175,6 +175,20 @@ export function findKnowledgeGraphByAlias(
   )
 }
 
+/**
+ * The picker entry whose storage KG ID equals a `?graph=` value. CLI 3.6.1
+ * printed Router session links as `?graph=<kgID>` (DITTO-2346); the storage id
+ * is never an alias, so a match only canonicalizes the URL to the entry's real
+ * alias. Only graphs already in the caller's authorized list can match.
+ */
+export function findKnowledgeGraphByStorageKgID(
+  list: readonly AccessibleKnowledgeGraph[],
+  value: string
+): AccessibleKnowledgeGraph | undefined {
+  if (!value || value === "main") return undefined
+  return list.find((g) => g.kgID === value && g.alias && g.alias !== value)
+}
+
 export function selectedKgWritable(
   query: {
     isPending: boolean
