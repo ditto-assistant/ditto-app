@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import type { PendingApproval } from "@/contexts/LiveModeContext"
+import { isDelegatedApproval } from "@/lib/liveDelegatedApproval"
 import { msg, T, useT } from "@/i18n"
 
 /** Shared by the live call and simulator review. Only the caller owns the
@@ -23,6 +24,7 @@ export function LiveModeApprovalDialog(props: {
     const value = props.approval.args[key]
     return typeof value === "string" && value.trim() ? value : undefined
   }
+  const delegated = () => isDelegatedApproval(props.approval)
   return (
     <Dialog open onOpenChange={(open) => !open && props.onDecision(false)}>
       <DialogContent role="alertdialog" class="feedback-dialog sm:max-w-md">
@@ -32,9 +34,13 @@ export function LiveModeApprovalDialog(props: {
               <Megaphone size={20} aria-hidden="true" />
             </span>
             <DialogTitle class="top-drawer-feedback-title">
-              {props.approval.name === "file_feedback_for_team"
-                ? t(msg("Send feedback to the Ditto team?"))
-                : t(msg("Allow {{name}}?"), { name: props.approval.name })}
+              {delegated()
+                ? t(msg("Approve this action from {{agent}}?"), {
+                    agent: argument("agent") ?? t(msg("your agent")),
+                  })
+                : props.approval.name === "file_feedback_for_team"
+                  ? t(msg("Send feedback to the Ditto team?"))
+                  : t(msg("Allow {{name}}?"), { name: props.approval.name })}
             </DialogTitle>
           </div>
           <DialogDescription as="div" class="top-drawer-feedback-description">
@@ -47,10 +53,20 @@ export function LiveModeApprovalDialog(props: {
               )}
             </Show>
             <p class="mt-2 text-sm text-muted-foreground">
-              <T>
-                Only tapping Approve sends this. Voice commands cannot approve
-                it.
-              </T>
+              <Show
+                when={delegated()}
+                fallback={
+                  <T>
+                    Only tapping Approve sends this. Voice commands cannot
+                    approve it.
+                  </T>
+                }
+              >
+                <T>
+                  Nothing happens until you tap Approve or clearly say “send”.
+                  Decline, or say “cancel”, to stop it.
+                </T>
+              </Show>
             </p>
           </DialogDescription>
         </DialogHeader>

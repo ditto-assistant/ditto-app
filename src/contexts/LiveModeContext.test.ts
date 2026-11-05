@@ -3740,6 +3740,149 @@ describe("LiveModeProvider websocket setup", () => {
       vi.useRealTimers()
     }
   })
+
+  it("shows each delegated task as one notification updated in place", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-1",
+      status: "queued",
+      name: "Wife",
+      text: "Email Bob that I'm running late",
+    })
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-1",
+      status: "running",
+      name: "Wife",
+    })
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-1",
+      status: "failed",
+      name: "Wife",
+      text: "HighLevel is not connected.",
+    })
+    // An unknown status is never rendered.
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-1",
+      status: "exploded",
+    })
+
+    expect(toast.loading).toHaveBeenCalledTimes(2)
+    expect(toast.loading).toHaveBeenLastCalledWith(
+      "Wife is working on it",
+      expect.objectContaining({
+        id: "live-task:task-1",
+        description: "Email Bob that I'm running late",
+      })
+    )
+    expect(toast.error).toHaveBeenCalledOnce()
+    expect(toast.error).toHaveBeenCalledWith(
+      "Wife couldn’t do it",
+      expect.objectContaining({
+        id: "live-task:task-1",
+        description: "HighLevel is not connected.",
+      })
+    )
+    expect(live().delegatedTasks()).toEqual([
+      {
+        id: "task-1",
+        status: "failed",
+        agent: "Wife",
+        text: "HighLevel is not connected.",
+      },
+    ])
+  })
+
+  it("dismisses a running delegated task's notification when the call ends", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-2",
+      status: "running",
+      name: "Wife",
+    })
+    live().stopLiveMode()
+    flush()
+    expect(toast.dismiss).toHaveBeenCalledWith("live-task:task-2")
+    expect(live().delegatedTasks()).toEqual([])
+  })
+
+  it("routes a delegated card's tap through user_approval_response and reports server outcomes", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "11111111-aaaa-4bbb-8ccc-222222222222",
+      name: "GMAIL_SEND_EMAIL",
+      args: {
+        delegated: true,
+        taskId: "task-3",
+        title: "Send an email — to bob@example.com",
+        agent: "Wife",
+      },
+    })
+    expect(live().pendingApproval()?.args.title).toBe(
+      "Send an email — to bob@example.com"
+    )
+
+    live().respondToApproval(true)
+    flush()
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        type: "user_approval_response",
+        id: "11111111-aaaa-4bbb-8ccc-222222222222",
+        approved: true,
+      })
+    )
+    // Only the server's resolution marks it done.
+    expect(toast.success).not.toHaveBeenCalled()
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "11111111-aaaa-4bbb-8ccc-222222222222",
+      status: "sent",
+    })
+    expect(toast.success).toHaveBeenCalledWith(
+      "Done",
+      expect.objectContaining({
+        id: "live-approval:11111111-aaaa-4bbb-8ccc-222222222222",
+      })
+    )
+  })
+
+  it("settles a delegated card that needs one more confirmation instead of leaving it sending", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "approval-confirm",
+      name: "GMAIL_DELETE_THREAD",
+      args: { delegated: true, title: "Delete a thread", agent: "Wife" },
+    })
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "approval-confirm",
+      status: "awaiting_confirmation",
+    })
+    expect(live().pendingApproval()).toBeNull()
+    expect(live().approvalResolution()?.status).toBe("awaiting_confirmation")
+    expect(toast.info).toHaveBeenCalledWith(
+      "Confirm it in the chat",
+      expect.objectContaining({
+        description: "One more confirmation is needed before it runs.",
+      })
+    )
+  })
 })
 
 describe("Live camera connection safety", () => {

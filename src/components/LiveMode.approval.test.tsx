@@ -255,6 +255,41 @@ describe("LiveMode feedback approval UI", () => {
     expect(mocks.respondToApproval).toHaveBeenCalledWith(true)
   })
 
+  it("tells the user a delegated action can be confirmed by tap or a clear spoken send", () => {
+    mocks.pendingApproval = {
+      id: "delegated-1",
+      name: "GMAIL_SEND_EMAIL",
+      args: {
+        delegated: true,
+        title: "Send an email — to bob@example.com: Running late",
+        agent: "Wife",
+      },
+    }
+    render(() => <LiveMode />)
+
+    expect(screen.getByText("Approve this action from Wife?")).toBeTruthy()
+    expect(
+      screen.getByText("Send an email — to bob@example.com: Running late")
+    ).toBeTruthy()
+    expect(screen.getByText(/clearly say “send”/)).toBeTruthy()
+    expect(screen.queryByText(/Voice commands cannot approve it/)).toBeNull()
+    expect(screen.queryByText(/GMAIL_SEND_EMAIL/)).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }))
+    expect(mocks.respondToApproval).toHaveBeenCalledWith(false)
+  })
+
+  it("keeps the button-only rule for a parked voice tool", () => {
+    mocks.pendingApproval = {
+      id: "feedback-2",
+      name: "file_feedback_for_team",
+      args: { title: "Voice feedback", delegated: "true" },
+    }
+    render(() => <LiveMode />)
+    expect(screen.getByText(/Voice commands cannot approve it/)).toBeTruthy()
+    expect(screen.queryByText(/clearly say “send”/)).toBeNull()
+  })
+
   it("does not render a second inline success banner or approval controls", () => {
     mocks.approvalResolution = {
       id: "feedback-1",
