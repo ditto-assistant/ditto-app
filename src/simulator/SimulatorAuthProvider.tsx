@@ -21,6 +21,7 @@ import {
 import {
   onSimulatorAuthChange,
   simulatorSignedIn,
+  simulatorSignOut,
 } from "./simulatorAuthSession"
 import type { JSX } from "@solidjs/web"
 
@@ -127,8 +128,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
     addAccount: async () => {},
     switchAccount: async () => {},
     removeAccount: async () => {},
-    signOut: async () => {},
-    getToken: async () => SIMULATOR_TOKEN,
+    signOut: async () => simulatorSignOut(),
+    // No token while signed out, as with a real signed-out session.
+    getToken: async () =>
+      SIMULATOR_SIGNED_OUT || !signedIn() ? undefined : SIMULATOR_TOKEN,
   }
 
   return <AuthContext value={value}>{props.children}</AuthContext>

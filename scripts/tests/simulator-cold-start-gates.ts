@@ -126,8 +126,9 @@ function installSampler() {
         document.querySelector("[data-chat-row-id], [data-chat-thread-id]")
       )
     )
+    // The list itself, not its /counts, /unread or /items/* companions.
     const answered = (window.__dittoSimRequests ?? []).find(
-      (r) => r.path.includes("/chat-sidebar") && r.end !== undefined
+      (r) => /\/chat-sidebar(\?|$)/.test(r.path) && r.end !== undefined
     )
     if (answered && marks.chatsAnswered === undefined)
       marks.chatsAnswered = answered.end
@@ -301,7 +302,7 @@ async function oneRun(
   const marks = (await page.evaluate(() => window.__coldMarks)) ?? {}
   const chatRequests = await page.evaluate(() =>
     (window.__dittoSimRequests ?? [])
-      .filter((r) => r.path.includes("/chat-sidebar"))
+      .filter((r) => /\/chat-sidebar(\?|$)/.test(r.path))
       .map((r) => ({ path: r.path, start: r.start, end: r.end }))
   )
   const resources = await page.evaluate(() =>

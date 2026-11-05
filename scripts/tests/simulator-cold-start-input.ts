@@ -114,10 +114,11 @@ function installInputProbe() {
     }
     if (probe.listsAnswered === undefined) {
       const log = window.__dittoSimRequests ?? []
-      const done = (match: string) =>
-        log.find((r) => r.path.includes(match) && r.end !== undefined)?.end
-      const agents = done("/api/v5/chat-agents")
-      const chats = done("/chat-sidebar")
+      // The lists themselves, not their /counts, /unread or per-item calls.
+      const done = (match: RegExp) =>
+        log.find((r) => match.test(r.path) && r.end !== undefined)?.end
+      const agents = done(/\/api\/v5\/chat-agents(\?|$)/)
+      const chats = done(/\/chat-sidebar(\?|$)/)
       if (agents !== undefined && chats !== undefined)
         probe.listsAnswered = Math.max(agents, chats)
     }

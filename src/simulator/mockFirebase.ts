@@ -13,6 +13,7 @@ import {
 import {
   onSimulatorAuthChange,
   simulatorSignedIn,
+  simulatorSignOut,
 } from "./simulatorAuthSession"
 
 const fakeUser = {
@@ -61,7 +62,7 @@ export const auth = {
     return currentFakeUser()
   },
   onAuthStateChanged: subscribeFakeUser,
-  signOut: async () => {},
+  signOut: async () => simulatorSignOut(),
   languageCode: "en",
   tenantId: null,
   settings: { appVerificationDisabledForTesting: true },

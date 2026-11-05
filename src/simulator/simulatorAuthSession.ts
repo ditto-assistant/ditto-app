@@ -37,6 +37,18 @@ function readSignedOut(): boolean {
 }
 
 let signedOut = readSignedOut()
+// Only a tab that started signed out follows sign-out back to the Login
+// screen; the default simulator stays signed in, as its harnesses expect.
+// Kept for the tab, so a reload after signing in still signs out.
+const FLOW_KEY = "ditto.simulator.signInFlow"
+const followsSignOut = (() => {
+  try {
+    if (signedOut) window.sessionStorage.setItem(FLOW_KEY, "1")
+    return signedOut || window.sessionStorage.getItem(FLOW_KEY) === "1"
+  } catch {
+    return signedOut
+  }
+})()
 const listeners = new Set<Listener>()
 
 export function simulatorSignedIn(): boolean {
@@ -53,6 +65,18 @@ export function simulatorSignIn(): void {
     // Storage blocked: the in-memory state still signs this page in.
   }
   for (const listener of [...listeners]) listener(true)
+}
+
+/** Sign the fake user out again (only on a `?simSignedOut=1` page). */
+export function simulatorSignOut(): void {
+  if (!followsSignOut || signedOut) return
+  signedOut = true
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, "1")
+  } catch {
+    // Storage blocked: the in-memory state still signs this page out.
+  }
+  for (const listener of [...listeners]) listener(false)
 }
 
 export function onSimulatorAuthChange(listener: Listener): () => void {

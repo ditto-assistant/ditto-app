@@ -13,6 +13,7 @@ import {
   onSimulatorAuthChange,
   simulatorSignedIn,
   simulatorSignIn,
+  simulatorSignOut,
 } from "./simulatorAuthSession"
 
 // Type-only re-export for User (used by fetch.ts, useAuth.tsx)
@@ -91,7 +92,7 @@ export const getAuth = () => ({
   onIdTokenChanged: notifyAuthState,
   tenantId: null,
   languageCode: null,
-  signOut: async () => {},
+  signOut: async () => simulatorSignOut(),
 })
 
 export const deleteUser = async () => {}
@@ -169,7 +170,7 @@ export const linkWithPopup = async () => ({ user: fakeUser })
 export const linkWithRedirect = async () => {}
 export const linkWithPhoneNumber = async () => ({
   verificationId: "sim-verification",
-  confirm: async () => ({ user: fakeUser }),
+  confirm: signIn,
 })
 export const unlink = async () => ({ user: fakeUser })
 export const createUserWithEmailAndPassword = signIn
@@ -179,7 +180,7 @@ export const signInWithCustomToken = signIn
 export const signInWithEmailLink = signIn
 export const signInWithPhoneNumber = async () => ({
   verificationId: "sim-verification",
-  confirm: async () => ({ user: fakeUser }),
+  confirm: signIn,
 })
 export const sendEmailVerification = async () => {}
 export const sendPasswordResetEmail = async () => {}
