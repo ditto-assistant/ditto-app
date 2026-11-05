@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   buildViewPath,
-  isDefaultChatLaunch,
+  isDefaultHomeLaunch,
   isKnownViewPath,
   parsePathToView,
 } from "./viewRoutes"
@@ -10,7 +10,7 @@ describe("ordinary chat launch", () => {
   it.each(["/", "/?shell=v2", "/?snapshotTheme=light"])(
     "accepts %s",
     (path) => {
-      expect(isDefaultChatLaunch(new URL(path, "https://app.test"))).toBe(true)
+      expect(isDefaultHomeLaunch(new URL(path, "https://app.test"))).toBe(true)
     }
   )
   it.each([
@@ -40,7 +40,7 @@ describe("ordinary chat launch", () => {
     "/#notification",
     "/?tokenSuccess=true",
   ])("preserves intentional destination %s", (path) => {
-    expect(isDefaultChatLaunch(new URL(path, "https://app.test"))).toBe(false)
+    expect(isDefaultHomeLaunch(new URL(path, "https://app.test"))).toBe(false)
   })
 })
 
