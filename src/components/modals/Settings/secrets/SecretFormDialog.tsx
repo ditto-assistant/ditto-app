@@ -131,10 +131,15 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   // Names are also ${secrets.NAME} references, so keep the backend's grammar.
   const validName = () => /^[A-Z][A-Z0-9_]{0,63}$/.test(name().trim())
 
+  // Bumped on every open, close and target change: a save answers only the
+  // dialog session that started it.
+  let session = 0
+
   // Reset from props on every open so a second edit never inherits the first.
   createEffect(
     () => [props.open, props.secret] as const,
     ([, s]) => {
+      session++
       setName(s?.name ?? "")
       setScope(s?.scope ?? "")
       setDescription(s?.description ?? "")
@@ -208,18 +213,28 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     setProblem({ message })
   }
   const where = "Settings › Secrets"
-  const showSaveFailure = (error: unknown) => {
+  /**
+   * The rejection handler for one save, bound to the dialog session and form
+   * that started it. When the dialog was closed (or closed and reopened) while
+   * the save was in flight, the failure is no longer this dialog's to show, and
+   * the drawer is reachable again, so it is filed there.
+   */
+  const saveFailureHandler = () => {
+    const started = session
     const operation = isDiscord()
       ? t(msg("Couldn't save the bot token"))
       : isEdit()
         ? t(msg("Couldn't update the secret"))
         : t(msg("Couldn't save the secret"))
-    // Dismissed while the save was in flight: there is no dialog to show it
-    // in any more, and the drawer is reachable again, so file it there.
-    if (!props.open) {
-      notifyError(error, t, { operation, where })
-      return
+    return (error: unknown) => {
+      if (started !== session) {
+        notifyError(error, t, { operation, where })
+        return
+      }
+      showSaveFailure(error, operation)
     }
+  }
+  const showSaveFailure = (error: unknown, operation: string) => {
     const failure = toUserFacingError(error, t, { operation })
     // The request carried a secret value or passphrase, so log only the
     // reference and machine fields, never the response body.
@@ -243,12 +258,14 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     const failure = problem()?.failure
     if (!failure) return
     const ok = await copyTextToClipboard(formatErrorDetails(failure, { where }))
-    setCopied(ok ? "copied" : "failed")
+    // A resubmit may have replaced the error meanwhile; don't label that one.
+    if (problem()?.failure === failure) setCopied(ok ? "copied" : "failed")
   }
 
   const submit = (e: Event) => {
     e.preventDefault()
     setProblem(null)
+    const saveFailed = saveFailureHandler()
     if (!name().trim()) {
       showProblem(t(msg("Give the secret a name")))
       return
@@ -275,7 +292,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           passphrase: widensAccess() ? passphrase() : undefined,
         })
         .then(() => props.onClose())
-        .catch(showSaveFailure)
+        .catch(saveFailed)
       return
     }
     if (!value()) {
@@ -314,7 +331,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           provider: "discord",
         })
         .then(() => props.onClose())
-        .catch(showSaveFailure)
+        .catch(saveFailed)
       return
     }
     void putSecret
@@ -330,7 +347,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         allowedSurfaces: surfaces(),
       })
       .then(() => props.onClose())
-      .catch(showSaveFailure)
+      .catch(saveFailed)
   }
 
   return (

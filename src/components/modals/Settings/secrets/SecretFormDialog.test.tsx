@@ -589,16 +589,53 @@ describe("a refused save shows why inside the dialog", () => {
     )
   })
 
+  it("keeps a reopened dialog clean when the earlier save fails late", async () => {
+    let reject!: (error: unknown) => void
+    mutations.put.mockReturnValue(
+      new Promise((_, r) => {
+        reject = r
+      })
+    )
+    const [open, setOpen] = createSignal(true)
+    render(() => <SecretFormDialog open={open()} onClose={vi.fn()} />)
+    flush()
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "BLOCKMACHINE_API_KEY" },
+    })
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "synthetic-BlockMachine-Key-42" },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-test-passphrase" },
+    })
+    flush()
+    const form = screen.getByLabelText("Name").closest("form")
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    flush()
+    setOpen(false)
+    flush()
+    setOpen(true)
+    flush()
+    reject(refusal(403, { message: "x", code: "bad_passphrase" }))
+    await settle()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(feedback.notify).toHaveBeenCalledOnce()
+  })
+
   it("never logs the response body of a refused save", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const RAW = "echoed synthetic-BlockMachine-Key-42"
     mutations.put.mockRejectedValue(refusal(500, { message: RAW, error: RAW }))
-    submitGeneric()
-    await settle()
-    expect(warn.mock.calls.flat().join(" ")).not.toContain(
-      "synthetic-BlockMachine-Key-42"
-    )
-    warn.mockRestore()
+    try {
+      submitGeneric()
+      await settle()
+      expect(warn.mock.calls.flat().join(" ")).not.toContain(
+        "synthetic-BlockMachine-Key-42"
+      )
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it("clears the error when the dialog is submitted again", async () => {
