@@ -2645,6 +2645,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             canModerate={props.canModerate}
             genUIEnabled={props.genUIEnabled}
             isLatestMessagePair={isLatestEditablePair()}
+            canForwardToAgent
             menuProps={{
               id: props.message.id,
             }}
@@ -2677,6 +2678,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             canModerate={props.canModerate}
             genUIEnabled={props.genUIEnabled}
             saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
+            canForwardToAgent
             afterReply={
               <Show when={!isPending() && workflowSuggestion()}>
                 {(offer) => (

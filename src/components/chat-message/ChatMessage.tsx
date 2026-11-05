@@ -113,6 +113,8 @@ interface ChatMessageProps {
    * structured outputs, and the system-prompt disclosure.
    */
   inference?: InferenceContext | null
+  /** Offer "Send to another agent" in the ⋯ menu (chat feed only). */
+  canForwardToAgent?: boolean
   menuProps: {
     id: string
   }
@@ -558,6 +560,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               copyUnformattedSource={getMessageText()}
               saveResponseSource={
                 !connectorSource() && hasCopyableRenderedMarkdown()
+                  ? getMessageText()
+                  : undefined
+              }
+              forwardSource={
+                props.canForwardToAgent &&
+                !connectorSource() &&
+                !isAndroidExplicitContentHidden()
                   ? getMessageText()
                   : undefined
               }

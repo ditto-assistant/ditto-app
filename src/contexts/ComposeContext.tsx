@@ -13,6 +13,7 @@ import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
+  consumeAppendComposerPrefill,
   consumeComposerPrefill,
   discardBlockedComposerPrefill,
 } from "@/lib/pendingComposerPrefill"
@@ -300,7 +301,26 @@ export function ComposeProvider(props: { children: JSX.Element }) {
             promptStorage.agentId()
           )
         }
+        // A forwarded message is taken on this visit or not at all: text the
+        // person is typing or editing wins, and an unused forward must never
+        // surface later as a starter in some other draft.
+        const forwarded = initialHydration
+          ? consumeAppendComposerPrefill(
+              user()?.uid ?? "",
+              promptStorage.agentId()
+            )
+          : ""
         if (typed || editing) return
+        // It joins a draft already waiting here rather than being held back.
+        if (forwarded) {
+          const existing = resolved.prompt || message
+          const next = existing
+            ? `${existing.trimEnd()}\n\n${forwarded}`
+            : forwarded
+          setLocalMessage(next)
+          promptStorage.savePrompt(next)
+          return
+        }
         const starter =
           initialHydration && !resolved.prompt && !message
             ? consumeComposerPrefill(user()?.uid ?? "", promptStorage.agentId())
