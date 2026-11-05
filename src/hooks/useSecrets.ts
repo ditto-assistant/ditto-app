@@ -48,7 +48,8 @@ import { z } from "zod"
  * longer true about their own credentials.
  *
  * Following the repo convention, the mutation hooks own their toasts and
- * components swallow the rejection. The error toast surfaces the server's own
+ * components swallow the rejection, except saving a secret: put and patch
+ * fail inside a modal dialog, which shows the failure itself. The error toast surfaces the server's own
  * message rather than a generic one: the vault's failures are specific and
  * actionable ("incorrect secrets passphrase", "this secret is sealed", "a
  * secret of a different kind already uses that name"), and flattening them to
@@ -250,8 +251,9 @@ export function usePutSecret() {
       invalidate()
       toast.success(t(msg("Secret saved")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't save that secret"))),
+    // No error toast: SecretFormDialog, the only caller, shows the failure
+    // inline. A toast lands in the notification drawer, which the open modal
+    // makes unreachable, so it read as "nothing happened" (DITTO-2321).
   }))
 }
 
@@ -268,8 +270,7 @@ export function usePatchSecret() {
       invalidate()
       toast.success(t(msg("Secret updated")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't update that secret"))),
+    // No error toast: SecretFormDialog shows the failure inline (DITTO-2321).
   }))
 }
 

@@ -1,6 +1,6 @@
 import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { toast } from "@/lib/toast"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import SecretFormDialog, { widensSecretAccess } from "./SecretFormDialog"
 
@@ -72,8 +72,8 @@ describe("secret name submission", () => {
     flush()
     expect(mutations.put).not.toHaveBeenCalled()
     expect(mutations.patch).not.toHaveBeenCalled()
-    expect(toast.error).toHaveBeenCalledWith(
-      expect.stringContaining("Use a name like BLOCKMACHINE_API_KEY")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Use a name like BLOCKMACHINE_API_KEY"
     )
     expect(input).toHaveAttribute("aria-invalid", "true")
   })
@@ -287,11 +287,10 @@ describe("Discord bot credentials", () => {
     fireEvent.submit(form)
     flush()
     expect(mutations.put).not.toHaveBeenCalled()
-    expect(toast.error).toHaveBeenCalledWith(
-      expect.stringContaining("doesn't look like a Discord bot token")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "doesn't look like a Discord bot token"
     )
-    const shown = vi.mocked(toast.error).mock.calls.flat().join(" ")
-    expect(shown).not.toContain(pasted)
+    expect(document.body.textContent).not.toContain(pasted)
   })
 
   it("opens a stored bot credential as a rotation with the name locked", () => {
@@ -348,5 +347,143 @@ describe("Discord bot type behind the discord flag", () => {
     expect(screen.queryByRole("button", { name: /Discord bot/ })).toBeNull()
     expect(screen.queryByText("Type")).toBeNull()
     expect(screen.getByLabelText("Name")).toBeInTheDocument()
+  })
+})
+
+/**
+ * DITTO-2321: a refused save must be visible INSIDE the dialog. While the
+ * modal is open the rest of the app is inert, so the hook's toast never
+ * reached the person and the dialog just sat there.
+ */
+describe("a refused save shows why inside the dialog", () => {
+  const TOKEN =
+    "MTAwMDAwMDAwMDAwMDAwMDAw.GsYnth.synthetic-hmac-part-for-tests-xx"
+  const REF = "req-2321-synthetic"
+
+  // The error the API layer builds from the backend's go-kit errs body.
+  const refusal = (status: number, body: Record<string, unknown>) =>
+    parseDittoErrorResponse(
+      {
+        status,
+        headers: new Headers({ "Request-Id": REF }),
+      } as unknown as Response,
+      JSON.stringify({ status, ref: REF, ...body })
+    )
+
+  const submitGeneric = (onClose = vi.fn()) => {
+    render(() => <SecretFormDialog open onClose={onClose} />)
+    flush()
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "BLOCKMACHINE_API_KEY" },
+    })
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "synthetic-BlockMachine-Key-42" },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-wrong-passphrase" },
+    })
+    flush()
+    const form = screen.getByLabelText("Name").closest("form")
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    flush()
+  }
+
+  const settle = async () => {
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+  }
+
+  it("names a Discord token rejection and never echoes the token", async () => {
+    mutations.put.mockRejectedValue(
+      refusal(422, {
+        message:
+          "Discord didn't accept that bot token. It may have been reset; generate a new one under Bot → Reset Token and paste it here.",
+        code: "discord_token_rejected",
+        action: "fix_input",
+      })
+    )
+    const onClose = vi.fn()
+    render(() => <SecretFormDialog open onClose={onClose} />)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /Discord bot/ }))
+    flush()
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "SUBNET_BOT" },
+    })
+    fireEvent.input(screen.getByLabelText("Bot token"), {
+      target: { value: TOKEN },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-test-passphrase" },
+    })
+    flush()
+    const form = screen.getByLabelText("Bot token").closest("form")
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    flush()
+    await settle()
+
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent(
+      "Discord rejected this bot token — check it and try again."
+    )
+    expect(alert).toHaveTextContent(`Reference: ${REF}`)
+    // The person can fix this, so there is nothing to report.
+    expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull()
+    // The dialog stays open with the input intact for a corrected paste.
+    expect(onClose).not.toHaveBeenCalled()
+    expect(document.body.textContent).not.toContain(TOKEN)
+    // Backend text is never rendered.
+    expect(alert).not.toHaveTextContent("Discord didn't accept")
+  })
+
+  it("explains a wrong passphrase instead of an access request", async () => {
+    mutations.put.mockRejectedValue(
+      refusal(403, {
+        message: "incorrect secrets passphrase",
+        code: "bad_passphrase",
+      })
+    )
+    submitGeneric()
+    await settle()
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent("Couldn't save the secret")
+    expect(alert).toHaveTextContent(
+      "That isn't your vault passphrase. Check it and try again."
+    )
+    expect(alert).not.toHaveTextContent("incorrect secrets passphrase")
+    expect(alert).not.toHaveTextContent("Ask the owner for access")
+  })
+
+  it("offers Send feedback with the reference for an unexpected failure", async () => {
+    const RAW = 'pq: relation "secrets" does not exist; org_9f2x'
+    mutations.put.mockRejectedValue(refusal(500, { message: RAW, error: RAW }))
+    const onClose = vi.fn()
+    submitGeneric(onClose)
+    await settle()
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent("Couldn't save the secret")
+    expect(alert).toHaveTextContent(`Reference: ${REF}`)
+    expect(
+      screen.getByRole("button", { name: "Send feedback" })
+    ).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain("org_9f2x")
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("clears the error when the dialog is submitted again", async () => {
+    mutations.put.mockRejectedValueOnce(
+      refusal(403, { message: "x", code: "bad_passphrase" })
+    )
+    submitGeneric()
+    await settle()
+    expect(screen.getByRole("alert")).toBeInTheDocument()
+    const form = screen.getByLabelText("Name").closest("form")
+    if (!form) throw new Error("no form")
+    fireEvent.submit(form)
+    flush()
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 })

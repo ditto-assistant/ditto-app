@@ -1,5 +1,4 @@
 import { createEffect, createSignal, For, Show } from "solid-js"
-import { toast } from "@/lib/toast"
 import { FLAG_DISCORD } from "@/api/features"
 import type { SecretMetadata, SecretProvider } from "@/api/secrets"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -18,6 +17,13 @@ import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
 import { useFeature } from "@/hooks/useFeatures"
 import { cn } from "@/lib/utils"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  formatErrorDetails,
+  sendErrorFeedback,
+  toUserFacingError,
+  type UserFacingError,
+} from "@/lib/errors"
 import {
   usePatchSecret,
   usePutSecret,
@@ -138,6 +144,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setValue("")
       setPassphrase("")
       setProvider(s?.provider === "discord" ? "discord" : "")
+      setProblem(null)
     }
   )
 
@@ -181,14 +188,46 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     )
   }
 
+  /**
+   * Why the last submit didn't save, shown INSIDE the dialog. A toast can't
+   * carry this: while the modal is open the rest of the app is inert, so the
+   * notification drawer is unreachable and the failure looked like nothing
+   * happened (DITTO-2321). `failure` is set for a server refusal and carries
+   * the reference; a local check only has a message.
+   */
+  const [problem, setProblem] = createSignal<{
+    message: string
+    failure?: UserFacingError
+  } | null>(null)
+  const showProblem = (message: string) => setProblem({ message })
+  const where = "Settings › Secrets"
+  const showSaveFailure = (error: unknown) => {
+    const failure = toUserFacingError(error, t, {
+      operation: isDiscord()
+        ? t(msg("Couldn't save the bot token"))
+        : isEdit()
+          ? t(msg("Couldn't update the secret"))
+          : t(msg("Couldn't save the secret")),
+    })
+    // The technical detail is for developers; the person sees the copy above.
+    console.warn("[secrets save]", failure.referenceId ?? "", failure.technical)
+    setProblem({ message: failure.message, failure })
+  }
+  const copyFailure = () => {
+    const failure = problem()?.failure
+    if (failure)
+      void copyTextToClipboard(formatErrorDetails(failure, { where }))
+  }
+
   const submit = (e: Event) => {
     e.preventDefault()
+    setProblem(null)
     if (!name().trim()) {
-      toast.error(t(msg("Give the secret a name")))
+      showProblem(t(msg("Give the secret a name")))
       return
     }
     if (!isEdit() && !validName()) {
-      toast.error(
+      showProblem(
         t(
           msg(
             "Use a name like BLOCKMACHINE_API_KEY: start with a letter, then use letters, numbers, or underscores (up to 64 characters)."
@@ -209,11 +248,11 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           passphrase: widensAccess() ? passphrase() : undefined,
         })
         .then(() => props.onClose())
-        .catch(() => {})
+        .catch(showSaveFailure)
       return
     }
     if (!value()) {
-      toast.error(
+      showProblem(
         isDiscord()
           ? t(msg("Paste your bot token"))
           : t(msg("Paste the secret value"))
@@ -222,7 +261,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     }
     if (isDiscord() && !looksLikeDiscordBotToken(value())) {
       // Never echo the paste: it may be a real credential of another kind.
-      toast.error(
+      showProblem(
         t(
           msg(
             "That doesn't look like a Discord bot token. Copy it from the Discord Developer Portal: your application, then Bot, then Reset Token."
@@ -232,7 +271,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       return
     }
     if (!passphrase()) {
-      toast.error(t(msg("Enter your vault passphrase")))
+      showProblem(t(msg("Enter your vault passphrase")))
       return
     }
     if (isDiscord()) {
@@ -248,7 +287,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           provider: "discord",
         })
         .then(() => props.onClose())
-        .catch(() => {})
+        .catch(showSaveFailure)
       return
     }
     void putSecret
@@ -264,7 +303,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         allowedSurfaces: surfaces(),
       })
       .then(() => props.onClose())
-      .catch(() => {})
+      .catch(showSaveFailure)
   }
 
   return (
@@ -613,6 +652,54 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 </p>
               </Show>
             </div>
+          </Show>
+
+          <Show when={problem()}>
+            {(shown) => (
+              <div
+                role="alert"
+                class="space-y-1 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"
+                data-testid="secret-save-error"
+              >
+                <Show when={shown().failure}>
+                  {(failure) => (
+                    <p class="font-medium text-destructive">
+                      {failure().title}
+                    </p>
+                  )}
+                </Show>
+                <p class="text-destructive">{shown().message}</p>
+                <Show when={shown().failure}>
+                  {(failure) => (
+                    <p class="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                      <Show when={failure().referenceId}>
+                        {(ref) => (
+                          <span data-testid="secret-save-ref">
+                            {t(msg("Reference: {{ref}}"), { ref: ref() })}
+                          </span>
+                        )}
+                      </Show>
+                      <Show when={failure().reportable}>
+                        <button
+                          type="button"
+                          class="underline underline-offset-2 hover:text-foreground"
+                          onClick={() => sendErrorFeedback(failure(), t, where)}
+                        >
+                          <T>Send feedback</T>
+                        </button>
+                      </Show>
+                      <button
+                        type="button"
+                        class="underline underline-offset-2 hover:text-foreground"
+                        onClick={copyFailure}
+                      >
+                        <T>Copy details</T>
+                      </button>
+                    </p>
+                  )}
+                </Show>
+              </div>
+            )}
           </Show>
 
           <DialogFooter class="gap-2">
