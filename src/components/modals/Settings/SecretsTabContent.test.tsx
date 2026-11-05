@@ -67,7 +67,6 @@ const idleMutation = (fn: ReturnType<typeof vi.fn>) => ({
 // client, and none of them is about the Discord bot type.
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => false,
-  useFeatures: () => ({ isSuccess: true }),
 }))
 vi.mock("@/hooks/useSecrets", () => ({
   useSecretsKeyring: () => ({

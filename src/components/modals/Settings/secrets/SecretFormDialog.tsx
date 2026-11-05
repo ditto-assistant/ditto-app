@@ -15,7 +15,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
-import { useFeature, useFeatures } from "@/hooks/useFeatures"
+import { useFeature } from "@/hooks/useFeatures"
 import { cn } from "@/lib/utils"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
@@ -127,11 +127,11 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const [surfaces, setSurfaces] = createSignal<string[]>([])
   const [passphrase, setPassphrase] = createSignal("")
   const [provider, setProvider] = createSignal<SecretKind>("")
+  const [ordinaryFallback, setOrdinaryFallback] = createSignal(false)
   const isDiscord = () => provider() === "discord"
   // Discord bot tokens ship with the Discord bot, behind its flag. Without
   // it there is one type, so the picker is not shown at all.
   const discordEnabled = useFeature(FLAG_DISCORD)
-  const features = useFeatures()
 
   // Names are also ${secrets.NAME} references, so keep the backend's grammar.
   const validName = () => /^[A-Z][A-Z0-9_]{0,63}$/.test(name().trim())
@@ -160,6 +160,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setSurfaces(s?.allowedSurfaces ?? [])
       setValue("")
       setPassphrase("")
+      setOrdinaryFallback(false)
       setProvider(s?.provider === "discord" ? "discord" : "")
       setProblem(null)
     }
@@ -171,7 +172,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       props.open &&
       !props.secret &&
       props.initialProvider === "discord" &&
-      discordEnabled(),
+      discordEnabled() &&
+      !ordinaryFallback(),
     (ready) => {
       if (ready) setProvider("discord")
     }
@@ -297,7 +299,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       !props.secret &&
       props.initialProvider === "discord" &&
       !discordEnabled() &&
-      !features.isSuccess
+      !ordinaryFallback()
     ) {
       showProblem(
         t(msg("Wait for Discord setup to finish loading, then try again."))
@@ -445,16 +447,27 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           <Show
             when={
               props.initialProvider === "discord" &&
-              features.isSuccess &&
-              !discordEnabled()
+              !discordEnabled() &&
+              !ordinaryFallback()
             }
           >
             <p class="text-sm text-muted-foreground">
               <T>
-                Discord bot setup isn't available for this account. You can save
-                an ordinary secret here.
+                Discord bot setup isn't available right now. Wait a moment, or
+                choose to save an ordinary secret instead.
               </T>
             </p>
+            <Button
+              type="button"
+              variant="outline"
+              class="min-h-11"
+              onClick={() => {
+                setOrdinaryFallback(true)
+                setProvider("")
+              }}
+            >
+              <T>Use an ordinary secret</T>
+            </Button>
           </Show>
           <Show when={!isEdit() && !rotating() && discordEnabled()}>
             <fieldset class="space-y-2">
@@ -464,7 +477,10 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               <div class="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setProvider("")}
+                  onClick={() => {
+                    setOrdinaryFallback(true)
+                    setProvider("")
+                  }}
                   aria-pressed={provider() === "" ? "true" : "false"}
                   class={cn(
                     "flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors",
@@ -480,7 +496,10 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setProvider("discord")}
+                  onClick={() => {
+                    setOrdinaryFallback(false)
+                    setProvider("discord")
+                  }}
                   aria-pressed={isDiscord() ? "true" : "false"}
                   class={cn(
                     "flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors",
