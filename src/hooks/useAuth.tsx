@@ -17,6 +17,7 @@ import {
 } from "solid-js"
 import {
   beginAddAccountSession,
+  DEFAULT_ACCOUNT_ID,
   getActiveAccountID,
   getActiveAuth,
   hydrateAccountSession,
@@ -279,7 +280,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
         console.warn("[sharedSession] could not hydrate account", err)
       }
     }
-    if (firstHydratedID && !getActiveAuth().currentUser && !user()) {
+    // Only a browser that never chose a slot adopts a shared account. After
+    // Log out or Add account the active slot is a fresh empty one, and the
+    // user picks from the chooser instead of being signed in silently.
+    if (
+      firstHydratedID &&
+      getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
+      !getActiveAuth().currentUser &&
+      !user()
+    ) {
       setActiveAccountSession(firstHydratedID)
       resetAccountScopedState()
     }
@@ -438,7 +447,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
     clearLogoutStorage()
     await forgetDesktopAccount(signedOutUID)
     if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
-    void mirrorRemove(signedOutUID)
+    // Await so a reload cannot hand the signed-out account back from the
+    // shared roster.
+    await mirrorRemove(signedOutUID)
     resetAccountScopedState()
     clearQueryCachesIfFullySignedOut()
   }

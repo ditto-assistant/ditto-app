@@ -554,11 +554,11 @@ function StudioAccount(props: {
           <T>Send feedback</T>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void signOut()}>
+        <DropdownMenuItem onSelect={() => void signOut().catch(() => {})}>
           <LogOut size={16} aria-hidden="true" />
           <T>Log out</T>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void signOutAll()}>
+        <DropdownMenuItem onSelect={() => void signOutAll().catch(() => {})}>
           <LogOut size={16} aria-hidden="true" />
           <T>Sign out of all accounts</T>
         </DropdownMenuItem>

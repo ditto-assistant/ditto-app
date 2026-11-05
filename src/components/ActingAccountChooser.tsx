@@ -349,7 +349,7 @@ export function SignedInAccountsList(props: {
             type="button"
             class="text-destructive"
             disabled={switchingAccountID() !== null || props.disabled}
-            onClick={() => void signOutAll()}
+            onClick={() => void signOutAll().catch(() => {})}
           >
             <T>Sign out of all accounts</T>
           </button>

@@ -1096,11 +1096,14 @@ function AccountLanding(props: {
             <BrandIcon name="forward" />
           </button>
           <AccountLanguageRow />
-          <button type="button" onClick={() => void signOut()}>
+          <button type="button" onClick={() => void signOut().catch(() => {})}>
             <span>{t(msg("Log out"))}</span>
             <BrandIcon name="forward" />
           </button>
-          <button type="button" onClick={() => void signOutAll()}>
+          <button
+            type="button"
+            onClick={() => void signOutAll().catch(() => {})}
+          >
             <span>{t(msg("Sign out of all accounts"))}</span>
             <BrandIcon name="forward" />
           </button>
