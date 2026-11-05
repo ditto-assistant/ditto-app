@@ -115,6 +115,8 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const t = useT()
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
+  const continueHome =
+    new URLSearchParams(window.location.search).get("continueHome") === "1"
   const threads = useThreads()
   const modal = useModal()
   const { isThreadStreaming, streamingThreadIds, threadAgentId } =
@@ -522,10 +524,25 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                   <button
                     type="button"
                     class="bot-primary__card"
-                    aria-current={isActive(main()) ? "page" : undefined}
+                    aria-current={
+                      (
+                        continueHome
+                          ? mainSurface() === "new-chat" &&
+                            !pendingAgentThread()
+                          : isActive(main())
+                      )
+                        ? "page"
+                        : undefined
+                    }
+                    title={continueHome ? "Home" : undefined}
                     data-unread={unreadOf(main()) > 0 ? "" : undefined}
                     data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
-                    onClick={() => openBot(main())}
+                    onClick={() => {
+                      if (continueHome) {
+                        surfaces.openChatDirectory()
+                        props.onNavigate?.()
+                      } else openBot(main())
+                    }}
                   >
                     <AgentAvatar
                       agent={main()}
