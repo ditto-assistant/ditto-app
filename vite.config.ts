@@ -136,7 +136,11 @@ export default defineConfig(({ mode }) => ({
     setupFiles: ["./src/test-setup.ts"],
     // scripts/release holds the release-notes publish gate; its tests run
     // with the app suite so they cannot silently stop executing.
-    include: ["src/**/*.test.{ts,tsx}", "scripts/release/**/*.test.ts"],
+    include: [
+      "src/**/*.test.{ts,tsx}",
+      "apps/auth/src/**/*.test.{ts,tsx}",
+      "scripts/release/**/*.test.ts",
+    ],
     // Ensure solid-js uses browser build
     deps: {
       optimizer: {
