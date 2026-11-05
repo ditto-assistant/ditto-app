@@ -421,11 +421,12 @@ export const AuthProvider = (props: AuthProviderProps) => {
       resetAccountScopedState()
     }
     await removeAccountSession(accountID)
-    await forgetDesktopAccount(removedUID)
-    void mirrorRemove(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState()
     }
+    await forgetDesktopAccount(removedUID)
+    // Await so a reload cannot hydrate the removed account back.
+    await mirrorRemove(removedUID)
   }
 
   const signOut = async () => {
@@ -445,13 +446,14 @@ export const AuthProvider = (props: AuthProviderProps) => {
       throw err
     }
     clearLogoutStorage()
+    // Drop the account's in-memory data before any network cleanup.
+    resetAccountScopedState()
+    clearQueryCachesIfFullySignedOut()
     await forgetDesktopAccount(signedOutUID)
     if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
     // Await so a reload cannot hand the signed-out account back from the
     // shared roster.
     await mirrorRemove(signedOutUID)
-    resetAccountScopedState()
-    clearQueryCachesIfFullySignedOut()
   }
 
   const signOutAll = async () => {
@@ -495,10 +497,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
       throw err
     }
     clearLogoutStorage()
-    await forgetAccounts(uids)
-    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
     resetAccountScopedState()
     clearQueryCaches()
+    await forgetAccounts(uids)
+    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
   }
 
   /**

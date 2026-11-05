@@ -241,6 +241,8 @@ describe("Firebase account session registry", () => {
     unsubscribe()
 
     expect(getActiveAccountID()).not.toBe("music-session")
+    // A fresh slot, never the default one shared-roster hydration may adopt.
+    expect(getActiveAccountID()).toMatch(/^ditto-account-/)
     expect(getActiveAuth().currentUser).toBeNull()
     expect(localStorage.getItem(ACTIVE_ACCOUNT_STORAGE_KEY)).toBe(
       getActiveAccountID()
@@ -250,6 +252,21 @@ describe("Firebase account session registry", () => {
       "music-session",
     ])
     expect(activeAuthChanges).toEqual([getActiveAccountID()])
+  })
+
+  it("leaves the default slot for a fresh one on logout", async () => {
+    localStorage.setItem(
+      ACCOUNT_SESSIONS_STORAGE_KEY,
+      JSON.stringify([account({ id: "default", uid: "first" })])
+    )
+    const firebase = await importFreshFirebaseModule()
+    expect(firebase.getActiveAccountID()).toBe(firebase.DEFAULT_ACCOUNT_ID)
+    firebaseMocks.getOrCreateAuth(firebaseMocks.getOrCreateApp()).currentUser =
+      { uid: "first" }
+    await firebase.removeAccountSession("default")
+    expect(firebase.getActiveAccountID()).toMatch(/^ditto-account-/)
+    const reloaded = await importFreshFirebaseModule()
+    expect(reloaded.getActiveAccountID()).toMatch(/^ditto-account-/)
   })
 
   it("signs out all three accounts and keeps the empty slot on reload", async () => {
@@ -270,6 +287,7 @@ describe("Firebase account session registry", () => {
     }
     await firebase.removeAllAccountSessions()
     expect(firebase.listAccountSessions()).toEqual([])
+    expect(firebase.getActiveAccountID()).toMatch(/^ditto-account-/)
     expect(firebase.getActiveAuth().currentUser).toBeNull()
     const reloaded = await importFreshFirebaseModule()
     expect(reloaded.listAccountSessions()).toEqual([])
