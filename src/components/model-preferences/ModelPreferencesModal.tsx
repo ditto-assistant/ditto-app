@@ -63,6 +63,7 @@ import {
   SiEngy,
   SiGM,
   SiGoogleColor,
+  SiInstant,
   SiOpenai,
   SiOpenrouter,
 } from "@/lib/brand-icons"
@@ -89,6 +90,7 @@ import { ModelComparison } from "./ModelComparison"
 const catalogIcons: Record<ProviderCatalogID, typeof SiOpenrouter> = {
   openrouter: SiOpenrouter,
   engy: SiEngy,
+  instant: SiInstant,
   gm: SiGM,
   chutes: SiChutes,
   openai: SiOpenai,

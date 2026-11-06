@@ -1736,6 +1736,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "bring my own key",
       "connect OpenRouter",
       "connect Engy",
+      "connect Instant",
       "byok",
     ],
     howTo: [
@@ -1750,6 +1751,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "api key",
       "openrouter",
       "engy",
+      "instant",
       "own key",
       "provider",
       "precedence",
