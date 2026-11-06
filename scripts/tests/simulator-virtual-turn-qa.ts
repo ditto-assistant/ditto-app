@@ -396,8 +396,21 @@ try {
     if (!(await page.getByRole("menu").isVisible()))
       throw new Error("Scrolling closed the restored turn's action menu")
     await page.keyboard.press("Escape")
+    await overlay.getByRole("button", { name: "More actions" }).first().focus()
   }
   await page.evaluate(() => document.getSelection()?.removeAllRanges())
+  if (url.includes("virtualTurns=1")) {
+    await page.waitForTimeout(150)
+    if (
+      !(await page
+        .locator('[data-virtual-selection-overlay="memory:virtual-qa-25"]')
+        .count())
+    )
+      throw new Error(
+        "Releasing selection removed the focused restored control"
+      )
+    await composer.focus()
+  }
   await page.waitForFunction(
     () => !document.querySelector("[data-virtual-selection-overlay]")
   )
@@ -411,21 +424,15 @@ try {
   )
   if (url.includes("virtualTurns=1")) {
     await page.mouse.wheel(0, 5_000_000)
-    await page.waitForFunction(
-      () =>
-        document.querySelector<HTMLElement>('[data-message-id="virtual-qa-25"]')
-          ?.dataset.virtualTurn === "placeholder",
-      undefined,
-      { timeout: 15_000 }
-    )
+    // This row was interacted with: the prototype intentionally keeps it
+    // mounted to avoid losing interactive state until that policy is refined.
+    await page.waitForTimeout(250)
     const text = await targetRow.textContent()
     if (
       (text?.match(/Virtual updated answer 25/g) ?? []).length !== 1 ||
       text?.includes("Virtual probe answer 25")
     )
-      throw new Error(
-        "The refreshed offscreen proxy has stale or duplicate text"
-      )
+      throw new Error("The refreshed offscreen row has stale or duplicate text")
   }
   console.log(
     JSON.stringify({
