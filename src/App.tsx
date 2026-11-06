@@ -36,11 +36,12 @@ bootstrapUpdateService()
 // renders: the window it ran in should close, not load the whole app.
 finishComposioCallbackEarly()
 
+// The update prompt is mounted once, by UpdateNotificationWrapper below. This
+// used to also swap the tree for a second UpdateNotification when
+// `isOutdated()` was true, but a component body runs once in Solid, so that
+// branch could never be taken after a crash.
 const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
-  const { ErrorBoundaryWrapper, isOutdated } = useLazyLoadErrorHandler()
-  if (isOutdated() && !isDesktopApp()) {
-    return <UpdateNotification />
-  }
+  const { ErrorBoundaryWrapper } = useLazyLoadErrorHandler()
   return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
 }
 

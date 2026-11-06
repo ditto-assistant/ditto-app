@@ -179,28 +179,63 @@ describe("updateService", () => {
       expect(result).toBe(true)
     })
 
-    it("should detect 'Unexpected token' errors as chunk errors", async () => {
+    it("detects the Safari, Firefox and Vite chunk messages", async () => {
       const { handleLazyLoadError } = await freshImport()
 
-      const result = handleLazyLoadError(new Error("Unexpected token '<'"))
-
-      expect(result).toBe(true)
+      for (const message of [
+        "Importing a module script failed.",
+        "error loading dynamically imported module: https://x/assets/a.js",
+        "Unable to preload CSS for /assets/a.css",
+      ]) {
+        expect(handleLazyLoadError(new TypeError(message))).toBe(true)
+      }
     })
 
-    it("should detect 'Failed to import' errors", async () => {
-      const { handleLazyLoadError } = await freshImport()
+    // DITTO-2475. "Failed to fetch" is Chromium's message for EVERY failed
+    // fetch(). Treating it as a stale chunk turned a dropped connection or a
+    // backend restart into "Update required", a cache wipe and a reload — on
+    // Edge and Chrome only, since Safari and Firefox word it differently.
+    it("does not treat a Chromium network error as a stale chunk", async () => {
+      const { handleLazyLoadError, getUpdateState } = await freshImport()
 
-      const result = handleLazyLoadError(new Error("Failed to import module"))
-
-      expect(result).toBe(true)
+      expect(handleLazyLoadError(new TypeError("Failed to fetch"))).toBe(false)
+      expect(getUpdateState().status).toBe("idle")
+      expect(window.dispatchEvent).not.toHaveBeenCalled()
     })
 
-    it("should detect 'Failed to fetch' errors", async () => {
+    it("does not treat a JSON parse error as a stale chunk", async () => {
       const { handleLazyLoadError } = await freshImport()
 
-      const result = handleLazyLoadError(new Error("Failed to fetch"))
+      expect(
+        handleLazyLoadError(
+          new SyntaxError(
+            "Unexpected token '<', \"<!doctype \"... is not valid JSON"
+          )
+        )
+      ).toBe(false)
+    })
 
-      expect(result).toBe(true)
+    it("does not treat app errors that start 'Failed to' as stale chunks", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      expect(
+        handleLazyLoadError(new Error("Failed to fetch OpenRouter models page"))
+      ).toBe(false)
+      expect(handleLazyLoadError(new Error("Failed to import module"))).toBe(
+        false
+      )
+    })
+
+    it("keeps index.html's pre-boot pattern list in step", async () => {
+      const { CHUNK_ERROR_PATTERNS } = await freshImport()
+      const { readFileSync } = await import("node:fs")
+      const { resolve } = await import("node:path")
+      const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8")
+      const block = html.match(/var CHUNK_ERROR_PATTERNS = \[([\s\S]*?)\]/)
+      expect(block).toBeTruthy()
+      const inline = [...block![1].matchAll(/"([^"]+)"/g)].map((m) => m[1])
+      expect(inline).toEqual(CHUNK_ERROR_PATTERNS)
+      expect(inline).not.toContain("Failed to fetch")
     })
 
     it("should detect ChunkLoadError by name", async () => {
@@ -269,7 +304,11 @@ describe("updateService", () => {
     it("should dispatch update-error event with outdated flag", async () => {
       const { handleLazyLoadError, UPDATE_ERROR } = await freshImport()
 
-      handleLazyLoadError(new Error("Failed to fetch"))
+      handleLazyLoadError(
+        new TypeError(
+          "Failed to fetch dynamically imported module: https://x/assets/a.js"
+        )
+      )
 
       expect(window.dispatchEvent).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -671,7 +710,10 @@ describe("updateService", () => {
     })
 
     it("waits for real activation, keeps caches, and reloads once", async () => {
-      const worker = Object.assign(new EventTarget(), { state: "installed" })
+      const worker = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
       const registration = {
         waiting: worker,
         update: vi.fn().mockResolvedValue(undefined),
@@ -694,7 +736,10 @@ describe("updateService", () => {
     })
 
     it("ends a stuck worker attempt with retry and ignores late activation", async () => {
-      const worker = Object.assign(new EventTarget(), { state: "installed" })
+      const worker = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
       const registration = {
         waiting: worker,
         update: vi.fn().mockResolvedValue(undefined),
@@ -755,6 +800,189 @@ describe("updateService", () => {
       } finally {
         Reflect.deleteProperty(navigator, "serviceWorker")
       }
+    })
+
+    // DITTO-2475: five production deploys in 28 minutes during the Eva demo.
+    // Each one installs a worker that makes the previously offered one
+    // redundant, so "Update" kept ending in "Ditto couldn't restart".
+    it("follows a waiting worker that a newer deploy replaced", async () => {
+      const first = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const second = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        waiting: first as unknown,
+        installing: null,
+        update: vi.fn().mockResolvedValue(undefined),
+      }
+      const {
+        initUpdateService,
+        markAppBooted,
+        applyUpdate,
+        updateApplyError,
+      } = await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(
+        registration as unknown as ServiceWorkerRegistration
+      )
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(first.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" })
+
+      // The newer deploy's worker finishes installing first.
+      registration.waiting = second
+      first.state = "redundant"
+      first.dispatchEvent(new Event("statechange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(second.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" })
+      expect(window.location.reload).not.toHaveBeenCalled()
+
+      second.state = "activated"
+      second.dispatchEvent(new Event("statechange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+      expect(updateApplyError()).toBeUndefined()
+    })
+
+    it("waits for a newer worker that is still installing", async () => {
+      const installing = Object.assign(new EventTarget(), {
+        state: "installing",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        waiting: null as unknown,
+        installing: installing as unknown,
+        update: vi.fn().mockResolvedValue(undefined),
+      }
+      const { initUpdateService, markAppBooted, applyUpdate } =
+        await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(
+        registration as unknown as ServiceWorkerRegistration
+      )
+      swCallbacks.onNeedRefresh?.()
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(installing.postMessage).not.toHaveBeenCalled()
+
+      installing.state = "installed"
+      installing.dispatchEvent(new Event("statechange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(installing.postMessage).toHaveBeenCalledWith({
+        type: "SKIP_WAITING",
+      })
+      installing.state = "activated"
+      installing.dispatchEvent(new Event("statechange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
+
+    // The router's "Updating Ditto…" screen used to wait here forever: the
+    // build was stale, but this browser had not yet found the new worker.
+    it("recovery with nothing newer asks for the deploy and reloads", async () => {
+      const registration = {
+        waiting: null,
+        installing: null,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const { initUpdateService, recoverFromBrokenBuild } = await freshImport()
+      initUpdateService()
+      swCallbacks.onRegistered?.(registration)
+      ;(registration.update as ReturnType<typeof vi.fn>).mockClear()
+
+      expect(recoverFromBrokenBuild("stale chunk import failed")).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(registration.update).toHaveBeenCalledTimes(1)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
+
+    it("recovery before the worker registers reloads onto the current deploy", async () => {
+      mockUpdateSW.mockResolvedValue(undefined)
+      const { initUpdateService, recoverFromBrokenBuild } = await freshImport()
+      initUpdateService()
+
+      recoverFromBrokenBuild("stale chunk import failed")
+      await vi.advanceTimersByTimeAsync(0)
+      // The plugin gets its chance to hand over to a waiting worker first...
+      expect(mockUpdateSW).toHaveBeenCalledWith(true)
+      expect(window.location.reload).not.toHaveBeenCalled()
+
+      // ...and when nothing takes over, the page still leaves the stale build.
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
+
+    it("Update on an outdated build reloads even with no worker waiting", async () => {
+      const registration = {
+        waiting: null,
+        installing: null,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const {
+        initUpdateService,
+        markAppBooted,
+        applyUpdate,
+        handleLazyLoadError,
+      } = await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(registration)
+      handleLazyLoadError(
+        new TypeError(
+          "Failed to fetch dynamically imported module: https://x/assets/a.js"
+        )
+      )
+
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
+
+    it("offers the update when another tab activated a newer worker", async () => {
+      const registration = {
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const { initUpdateService, getUpdateState, UPDATE_READY } =
+        await freshImport()
+      initUpdateService()
+      swCallbacks.onRegistered?.(registration)
+
+      swCallbacks.onNeedReload?.()
+
+      expect(window.location.reload).not.toHaveBeenCalled()
+      expect(getUpdateState().needsRefresh).toBe(true)
+      expect(window.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: UPDATE_READY })
+      )
+    })
+
+    it("hands chunk errors index.html caught after boot to the prompt", async () => {
+      const { initUpdateService, getUpdateState } = await freshImport()
+      initUpdateService()
+
+      window.__dittoStaleChunk?.(
+        new TypeError(
+          "Failed to fetch dynamically imported module: https://x/assets/a.js"
+        )
+      )
+
+      expect(getUpdateState().status).toBe("outdated")
+      expect(window.location.reload).not.toHaveBeenCalled()
+    })
+
+    it("tells index.html's boot guard once the app has rendered", async () => {
+      const { markAppBooted } = await freshImport()
+      delete window.__dittoBooted
+      markAppBooted()
+      expect(window.__dittoBooted).toBe(true)
     })
 
     it("clears a consumed offer when no waiting or newer active worker exists", async () => {
@@ -837,9 +1065,9 @@ describe("updateService", () => {
       const patterns = [
         "Loading chunk abc failed",
         "Failed to fetch dynamically imported module",
-        "Unexpected token in module",
-        "Failed to import",
-        "Failed to fetch",
+        "Importing a module script failed",
+        "error loading dynamically imported module",
+        "Unable to preload CSS for /assets/a.css",
       ]
 
       for (const pattern of patterns) {

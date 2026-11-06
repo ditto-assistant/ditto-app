@@ -24,7 +24,18 @@ const CONFIG = {
   // How long a draft flush may hold up an update the user asked for.
   DRAFT_FLUSH_TIMEOUT_MS: 1500,
   // A requested update must either navigate away or offer a recovery action.
-  ACTIVATION_TIMEOUT_MS: 15_000,
+  // Long enough to wait out a NEWER worker that is still installing: with
+  // several deploys an hour, the worker the prompt offered is routinely
+  // replaced while the user is reaching for the button (DITTO-2475).
+  ACTIVATION_TIMEOUT_MS: 30_000,
+  // How long a replacement worker may take to finish installing (it downloads
+  // the whole precache) before the attempt gives up and offers Retry.
+  INSTALL_WAIT_MS: 20_000,
+  // A replaced worker is followed to its replacement at most this many times.
+  MAX_WORKER_HOPS: 3,
+  // Recovery before registration finished: how long the plugin gets to hand
+  // over to a waiting worker before the page reloads onto the network build.
+  UNREGISTERED_RELOAD_MS: 5000,
 }
 
 /**
@@ -258,7 +269,9 @@ const checkForUpdatesWithRetry = (
  * Kept module-local as well as on `window` so the watchdog does not depend on
  * a global that a page script could clobber.
  */
-let activateWaitingWorker: (() => void | Promise<void>) | null = null
+let activateWaitingWorker:
+  | ((reason?: "consent" | "recovery") => void | Promise<void>)
+  | null = null
 let appBooted = false
 let bootWatchdog: ReturnType<typeof setTimeout> | undefined
 
@@ -271,6 +284,8 @@ let bootWatchdog: ReturnType<typeof setTimeout> | undefined
  */
 export const markAppBooted = () => {
   appBooted = true
+  // index.html's boot guard stands down once the app has rendered.
+  window.__dittoBooted = true
   if (bootWatchdog !== undefined) {
     clearTimeout(bootWatchdog)
     bootWatchdog = undefined
@@ -308,7 +323,7 @@ export const recoverFromBrokenBuild = (reason: string): boolean => {
   // No draft flush here on purpose: nothing rendered, so there is no composer
   // and no unsent text, and the local mirror is written on the keystroke
   // anyway. Speed matters more than a round trip when the app is unusable.
-  void activateNow().catch((error) => {
+  void activateNow(undefined, "recovery").catch((error) => {
     logger.error("Broken-build recovery failed", error)
   })
   return true
@@ -333,6 +348,83 @@ const startBootWatchdog = () => {
     }
     recoverFromBrokenBuild("app did not render before the boot deadline")
   }, CONFIG.BOOT_WATCHDOG_MS)
+}
+
+type ActivationReason = "consent" | "recovery"
+
+/**
+ * A worker's state changes underneath any await, so read it through a call:
+ * TypeScript would otherwise keep a narrowing from before the await.
+ */
+const stateOf = (worker: ServiceWorker): ServiceWorkerState => worker.state
+
+/** Resolves once `worker` has finished installing (or was discarded). */
+const waitUntilInstalled = (worker: ServiceWorker): Promise<void> =>
+  new Promise((resolve) => {
+    if (worker.state !== "installing") {
+      resolve()
+      return
+    }
+    const done = () => {
+      clearTimeout(timer)
+      worker.removeEventListener("statechange", check)
+      resolve()
+    }
+    const check = () => {
+      if (worker.state !== "installing") done()
+    }
+    const timer = setTimeout(done, CONFIG.INSTALL_WAIT_MS)
+    worker.addEventListener("statechange", check)
+  })
+
+/**
+ * Activates the newest worker this registration has, following replacements.
+ *
+ * With several production deploys an hour, the worker an "Update available"
+ * prompt offered is regularly made `redundant` by an even newer one before
+ * the user presses the button (the visibility and periodic checks install
+ * it). That used to end the attempt with "Ditto couldn't restart" every time
+ * — a deploy burst during a demo turned into a run of failed updates. A
+ * replaced worker is not a failed update; the replacement is the update.
+ *
+ * Returns false when there is no newer worker at all.
+ */
+const activateNewestWorker = async (
+  registration: ServiceWorkerRegistration
+): Promise<boolean> => {
+  for (let hop = 0; hop < CONFIG.MAX_WORKER_HOPS; hop++) {
+    const worker = registration.waiting ?? registration.installing
+    if (!worker) return false
+    await waitUntilInstalled(worker)
+    if (stateOf(worker) === "redundant") continue
+    try {
+      // Message THIS worker. The plugin's updateSW(true) messages whatever is
+      // `registration.waiting` at call time, which is how a stale reference
+      // and a fresh worker got crossed.
+      await activateWorker(worker, async () => {
+        worker.postMessage({ type: "SKIP_WAITING" })
+      })
+      return true
+    } catch (error) {
+      if (stateOf(worker) === "redundant") continue
+      throw error
+    }
+  }
+  throw new Error("Update worker kept being replaced")
+}
+
+/** One bounded update check; failures are not fatal to a recovery. */
+const checkForUpdateOnce = async (
+  registration: ServiceWorkerRegistration
+): Promise<void> => {
+  try {
+    await Promise.race([
+      registration.update(),
+      new Promise((resolve) => setTimeout(resolve, CONFIG.UPDATE_TIMEOUT_MS)),
+    ])
+  } catch (error) {
+    logger.warn("Update check during recovery failed", error)
+  }
 }
 
 // Register service worker and set up update handling
@@ -376,7 +468,17 @@ export const initUpdateService = () => {
         // The activation attempt below owns reloads. The plugin otherwise
         // reloads every client when another tab activates a worker, including
         // after a timed-out attempt has already offered Retry.
-        if (!workerRegistration) window.location.reload()
+        if (!workerRegistration) {
+          window.location.reload()
+          return
+        }
+        // Another tab activated a newer build. This page keeps running the
+        // code it booted with, but the worker now answering it no longer holds
+        // that build's lazy chunks, so the next one this page imports will
+        // fail. Offer the update now instead of waiting for that failure.
+        if (state.status !== "outdated") state.status = "update-ready"
+        state.needsRefresh = true
+        window.dispatchEvent(createUpdateEvent(UPDATE_READY, { ...state }))
       },
       onNeedRefresh() {
         state.status = "update-ready"
@@ -407,12 +509,21 @@ export const initUpdateService = () => {
           checkForUpdatesWithRetry(registration)
         }, CONFIG.CHECK_INTERVAL_MS)
 
-        // Check for updates when page becomes visible (faster detection)
+        // Check for updates when page becomes visible (faster detection).
+        // Throttled: every check that finds a newer deploy installs a worker
+        // that REPLACES the one the prompt is offering, so checking on every
+        // tab switch (screen-sharing a demo is nothing but tab switches)
+        // multiplied the chances of an update being pulled out from under the
+        // button. The activation below follows a replacement either way.
+        let lastVisibilityCheck = Date.now()
         const handleVisibilityChange = () => {
-          if (document.visibilityState === "visible") {
-            logger.info("Page became visible, checking for updates")
-            checkForUpdatesWithRetry(registration)
-          }
+          if (document.visibilityState !== "visible") return
+          const now = Date.now()
+          if (now - lastVisibilityCheck < CONFIG.VISIBILITY_CHECK_INTERVAL_MS)
+            return
+          lastVisibilityCheck = now
+          logger.info("Page became visible, checking for updates")
+          checkForUpdatesWithRetry(registration)
         }
 
         document.addEventListener("visibilitychange", handleVisibilityChange)
@@ -439,39 +550,64 @@ export const initUpdateService = () => {
     // the ONLY thing that activates a waiting worker, so every call site is a
     // deliberate decision: the user pressed Update, a chunk error proved the
     // running build is already broken, or the boot watchdog fired.
-    activateWaitingWorker = async () => {
-      logger.info("Applying update")
+    activateWaitingWorker = async (reason: ActivationReason = "consent") => {
+      logger.info("Applying update", reason)
       safeLocalStorage.setItem("force-reload-lazy", "true")
       const attempt = activationAttempt
-      if (workerRegistration) {
-        const worker = workerRegistration.waiting
-        if (!worker) {
-          // Another client may already have activated the offered worker.
-          if (
-            workerRegistration.active &&
-            workerRegistration.active !== runningWorker
-          ) {
-            await activateWorker(workerRegistration.active, async () => {})
-            if (attempt === activationAttempt) window.location.reload()
-          } else {
-            state.status = "idle"
-            state.needsRefresh = false
-            clearActivationTimeout()
-            setApplying(false)
-            window.dispatchEvent(createUpdateEvent(UPDATE_READY, { ...state }))
-          }
-          return
-        }
-        // A successful postMessage is not a successful activation. Never
-        // reload back into the old worker on a fixed two-second timer.
-        await activateWorker(worker, () => updateSW(true))
+      const reloadIfCurrent = () => {
         if (attempt === activationAttempt) window.location.reload()
+      }
+      // The running build is known to be stale, so "nothing to activate" is
+      // not an answer: the page must end up on the current deploy.
+      const mustLeave = reason === "recovery" || state.status === "outdated"
+      const registration = workerRegistration
+      if (!registration) {
+        // Registration can still be starting on the broken-build recovery
+        // path; the plugin waits for it and activates a waiting worker, whose
+        // takeover reloads the page (onNeedReload).
+        await updateSW(true)
+        // With no worker to take over (none waiting, or no service worker at
+        // all), the network serves the current deploy, so a reload IS the
+        // update. Never leave a stale build on "Updating…".
+        if (mustLeave)
+          setTimeout(reloadIfCurrent, CONFIG.UNREGISTERED_RELOAD_MS)
         return
       }
-      // Registration can still be starting on the broken-build recovery path.
-      await updateSW(true)
+      if (await activateNewestWorker(registration)) {
+        reloadIfCurrent()
+        return
+      }
+      // Another client may already have activated the offered worker.
+      if (registration.active && registration.active !== runningWorker) {
+        await activateWorker(registration.active, async () => {})
+        reloadIfCurrent()
+        return
+      }
+      if (mustLeave) {
+        // A chunk of THIS build is missing, so a newer deploy exists that this
+        // browser has not discovered yet. Ask for it once; reload either way,
+        // because a page stuck on "Updating…" is the failure being fixed.
+        await checkForUpdateOnce(registration)
+        if (await activateNewestWorker(registration)) {
+          reloadIfCurrent()
+          return
+        }
+        reloadIfCurrent()
+        return
+      }
+      state.status = "idle"
+      state.needsRefresh = false
+      clearActivationTimeout()
+      setApplying(false)
+      window.dispatchEvent(createUpdateEvent(UPDATE_READY, { ...state }))
     }
     window.__updateSW = activateWaitingWorker
+    // index.html hands chunk errors that no boundary caught (an import() in
+    // an event handler, say) to this service once the app has booted, so they
+    // become an "Update required" prompt instead of an unasked reload.
+    window.__dittoStaleChunk = (error: unknown) => {
+      handleLazyLoadError(error)
+    }
     startBootWatchdog()
 
     return updateSW
@@ -521,17 +657,26 @@ const setupOfflineOnlineHandler = (
   }
 }
 
-// Error patterns emitted when a lazy chunk fails to load because a deploy
-// rotated the content-hashed filenames out from under the running shell.
-const CHUNK_ERROR_PATTERNS = [
-  "Loading chunk",
-  "Failed to fetch dynamically imported module",
-  "error loading dynamically imported module",
-  "Importing a module script failed",
-  "Unexpected token",
-  "Failed to import",
-  "Failed to fetch",
-  "ChunkLoadError",
+// Messages browsers (and Vite) use when a lazy chunk cannot be loaded because a
+// deploy rotated the content-hashed filenames out from under the running shell.
+//
+// Keep this list PRECISE. It used to include bare "Failed to fetch",
+// "Unexpected token" and "Failed to import". "Failed to fetch" is Chromium's
+// message for EVERY failed fetch() — a dropped connection, a backend restart,
+// a blocked tracker in Edge — so ordinary network errors were classified as
+// "this build is outdated": a full-screen "Refreshing Ditto" overlay, the
+// worker's caches wiped, an unconsented reload, and a router screen stuck on
+// "Updating Ditto…" (DITTO-2475). Safari ("Load failed") and Firefox
+// ("NetworkError…") word network errors differently, which is why this showed
+// up on Edge and Chrome. index.html carries the same list for errors that fire
+// before the bundle runs; updateService.test.ts keeps the two in step.
+export const CHUNK_ERROR_PATTERNS = [
+  "Failed to fetch dynamically imported module", // Chromium, Edge
+  "error loading dynamically imported module", // Firefox
+  "Importing a module script failed", // Safari
+  "Unable to preload CSS", // Vite's preload helper
+  "Loading chunk", // webpack-style chunk errors
+  "Loading CSS chunk",
 ]
 
 // Pure predicate: is this error a stale-chunk / outdated-version load failure?
@@ -578,11 +723,14 @@ export const getUpdateState = (): UpdateServiceState => {
   return { ...state }
 }
 
-const activateNow = async (attempt?: number): Promise<void> => {
+const activateNow = async (
+  attempt?: number,
+  reason: ActivationReason = "consent"
+): Promise<void> => {
   try {
     safeLocalStorage.setItem("force-reload-lazy", "true")
     if (activateWaitingWorker) {
-      await activateWaitingWorker()
+      await activateWaitingWorker(reason)
     } else if (typeof window.__updateSW === "function") {
       await window.__updateSW()
     } else {
@@ -643,12 +791,5 @@ export const applyUpdate = (): void => {
     // A failed server flush must not discard the already-saved local draft or
     // prevent the user-requested update; retain the existing bounded behavior.
     proceed()
-  }
-}
-
-// Declare global interface
-declare global {
-  interface Window {
-    __updateSW?: (reloadPage?: boolean) => void
   }
 }

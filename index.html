@@ -677,169 +677,238 @@
         document.documentElement.classList.add("pwa-standalone")
       }
 
-      // Initialize error handler for lazy loading errors with retry capability
-      window.chunkLoadErrorCount = 0
-      window.chunkLoadRecoveryStarted = false
-      window.recoverFromChunkLoadError = async () => {
-        if (window.chunkLoadRecoveryStarted) return
-        window.chunkLoadRecoveryStarted = true
-
-        const recoveryKey = "ditto-chunk-recovery-attempted"
-        const alreadyAttempted = sessionStorage.getItem(recoveryKey) === "true"
-        sessionStorage.setItem(recoveryKey, "true")
-
-        try {
-          if ("caches" in window) {
-            const cacheNames = await caches.keys()
-            await Promise.all(
-              cacheNames
-                .filter((cacheName) =>
-                  /workbox|vite|js-assets|styles/i.test(cacheName)
-                )
-                .map((cacheName) => caches.delete(cacheName))
-            )
-          }
-
-          if ("serviceWorker" in navigator) {
-            const registrations =
-              await navigator.serviceWorker.getRegistrations()
-            await Promise.all(
-              registrations.map((registration) => registration.update())
-            )
-          }
-        } catch (recoveryError) {
-          console.error("[ChunkLoadRecovery]", recoveryError)
-        }
-
-        if (!alreadyAttempted) {
-          window.setTimeout(() => {
-            window.location.reload()
-          }, 250)
-        }
-      }
-
-      window.lazyLoadErrorHandler = (error) => {
-        console.error("[LazyLoadError]", error)
-
-        // Pattern list for chunk loading errors
-        const chunkErrorPatterns = [
-          "Loading chunk",
+      // Boot and stale-build recovery (DITTO-2475). Runs before the bundle, so
+      // it is the only code that can see the bundle itself fail to load.
+      //
+      // A failed <script type="module"> or stylesheet fires no window error
+      // with an Error object, which is how a cached shell that pointed at a
+      // deleted build used to end: #root never rendered and the page stayed
+      // blank until someone reloaded by hand. Two signals catch it here: the
+      // element's own load error (capture phase), and a watchdog for an entry
+      // that never started or never rendered.
+      //
+      // Once the app has booted, chunk errors belong to the in-app update
+      // service (src/lib/updateService.ts), which knows about waiting workers,
+      // flushes drafts and asks before reloading.
+      ;(function () {
+        // Keep in step with CHUNK_ERROR_PATTERNS in src/lib/updateService.ts.
+        // Never add bare "Failed to fetch": it is Chromium's message for every
+        // failed fetch(), not a missing chunk.
+        var CHUNK_ERROR_PATTERNS = [
           "Failed to fetch dynamically imported module",
-          "Unexpected token",
-          "Failed to import",
-          "Failed to fetch",
-          "ChunkLoadError",
+          "error loading dynamically imported module",
+          "Importing a module script failed",
+          "Unable to preload CSS",
+          "Loading chunk",
+          "Loading CSS chunk",
         ]
+        var RESET_KEY = "ditto:bootResetAt"
+        var RESET_WINDOW_MS = 60000
+        var WATCHDOG_MS = 20000
 
-        const isChunkError =
-          (error?.message &&
-            chunkErrorPatterns.some((pattern) =>
-              error.message.includes(pattern)
-            )) ||
-          error?.name === "ChunkLoadError"
-
-        if (isChunkError) {
-          window.chunkLoadErrorCount = (window.chunkLoadErrorCount || 0) + 1
-          console.error(
-            `[ChunkLoadError] Occurrence #${window.chunkLoadErrorCount}:`,
-            error?.message || error
-          )
-
-          const event = new CustomEvent("update-error", {
-            detail: {
-              error: error?.message || String(error),
-              outdated: true,
-              message: "App is outdated and needs to be updated",
-              errorCount: window.chunkLoadErrorCount,
-            },
-          })
-          window.dispatchEvent(event)
-
-          // Show a basic error message if the app hasn't loaded yet
-          if (!document.getElementById("chunk-error-overlay")) {
-            const existingError = document.getElementById("chunk-error-overlay")
-            if (existingError) {
-              existingError.remove()
-            }
-
-            const errorDiv = document.createElement("div")
-            errorDiv.id = "chunk-error-overlay"
-            errorDiv.setAttribute("role", "alert")
-            errorDiv.setAttribute("aria-live", "assertive")
-            errorDiv.style.position = "fixed"
-            errorDiv.style.top = "0"
-            errorDiv.style.left = "0"
-            errorDiv.style.right = "0"
-            errorDiv.style.bottom = "0"
-            errorDiv.style.backgroundColor = "#161618"
-            errorDiv.style.color = "#f2ecde"
-            errorDiv.style.padding = "20px"
-            errorDiv.style.display = "flex"
-            errorDiv.style.flexDirection = "column"
-            errorDiv.style.alignItems = "center"
-            errorDiv.style.justifyContent = "center"
-            errorDiv.style.textAlign = "center"
-            errorDiv.style.zIndex = "9999"
-            errorDiv.style.fontFamily =
-              "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
-
-            errorDiv.innerHTML = `
-              <h2 style="margin: 0 0 14px 0; font-size: 24px; font-weight: 600;">Refreshing Ditto</h2>
-              <p style="margin: 0 0 20px 0; font-size: 16px; line-height: 1.5; opacity: 0.9;">
-                We found app files from an older version. Ditto is clearing them and loading the newest version now.
-              </p>
-              <p style="margin: 0 0 22px 0; font-size: 14px; line-height: 1.5; opacity: 0.72;">
-                This usually takes a moment. If the page does not refresh, use the button below.
-              </p>
-              <div style="display: flex; gap: 12px; flex-direction: column; width: 100%; max-width: 300px;">
-                <button id="update-button" style="background-color: #efeff0; color: #161618; border: none; padding: 12px 24px;
-                  border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: 500; transition: background-color 0.2s;">
-                  Refresh now
-                </button>
-                <button id="retry-button" style="background-color: transparent; color: #efeff0; border: 1px solid #68686b; padding: 12px 24px;
-                  border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: 500; transition: all 0.2s;">
-                  Try again
-                </button>
-              </div>
-              <p style="margin-top: 20px; font-size: 12px; opacity: 0.6;">Error #${window.chunkLoadErrorCount}</p>
-            `
-
-            const updateBtn = errorDiv.querySelector("#update-button")
-            const retryBtn = errorDiv.querySelector("#retry-button")
-
-            if (updateBtn) {
-              updateBtn.addEventListener("click", () => {
-                sessionStorage.removeItem("ditto-chunk-recovery-attempted")
-                window.recoverFromChunkLoadError()
-              })
-            }
-
-            if (retryBtn) {
-              retryBtn.addEventListener("click", () => {
-                window.location.reload()
-              })
-            }
-
-            document.body.appendChild(errorDiv)
+        function isChunkError(error) {
+          if (!error) return false
+          if (error.name === "ChunkLoadError") return true
+          var message = typeof error.message === "string" ? error.message : ""
+          for (var i = 0; i < CHUNK_ERROR_PATTERNS.length; i++) {
+            if (message.indexOf(CHUNK_ERROR_PATTERNS[i]) !== -1) return true
           }
+          return false
+        }
+        window.__dittoIsChunkError = isChunkError
 
-          window.recoverFromChunkLoadError()
+        function booted() {
+          return !!window.__dittoBooted
         }
 
-        return isChunkError
-      }
+        function recentlyReset() {
+          try {
+            var at = Number(sessionStorage.getItem(RESET_KEY) || "0")
+            return isFinite(at) && Date.now() - at < RESET_WINDOW_MS
+          } catch (e) {
+            return false
+          }
+        }
 
-      // Make global error handling available before React loads
-      window.addEventListener("error", (event) => {
-        if (event.error) {
-          window.lazyLoadErrorHandler(event.error)
+        // The last resort for a build that cannot start: drop every cached
+        // copy of the app (Cache Storage only; drafts and settings live in
+        // localStorage and IndexedDB and are untouched), ask the worker for
+        // the current deploy, then reload. The active worker falls back to
+        // the network for anything its precache no longer holds, so the reload
+        // gets the deploy that is live now. The worker stays registered, which
+        // keeps web-push subscriptions alive.
+        function resetCachedBuild() {
+          try {
+            sessionStorage.setItem(RESET_KEY, String(Date.now()))
+          } catch (e) {}
+          var reloaded = false
+          var reload = function () {
+            if (reloaded) return
+            reloaded = true
+            window.location.reload()
+          }
+          var work = []
+          try {
+            if ("caches" in window) {
+              work.push(
+                caches.keys().then(function (names) {
+                  return Promise.all(
+                    names.map(function (name) {
+                      return caches.delete(name)
+                    })
+                  )
+                })
+              )
+            }
+            if ("serviceWorker" in navigator) {
+              work.push(
+                navigator.serviceWorker
+                  .getRegistrations()
+                  .then(function (registrations) {
+                    return Promise.all(
+                      registrations.map(function (registration) {
+                        return registration.update().catch(function () {})
+                      })
+                    )
+                  })
+              )
+            }
+          } catch (e) {}
+          Promise.all(work).then(reload, reload)
+          // Never wait on a hung cache or worker API.
+          setTimeout(reload, 4000)
         }
-      })
-      window.addEventListener("unhandledrejection", (event) => {
-        if (event.reason) {
-          window.lazyLoadErrorHandler(event.reason)
+        // The in-app "Reload Ditto" buttons use the same repair.
+        window.__dittoResetCachedBuild = resetCachedBuild
+
+        function showRecovery(reason, reloading) {
+          var existing = document.getElementById("ditto-boot-recovery")
+          if (existing) existing.remove()
+          var panel = document.createElement("div")
+          panel.id = "ditto-boot-recovery"
+          panel.setAttribute("role", "alert")
+          panel.setAttribute("aria-live", "assertive")
+          panel.setAttribute("data-reason", reason)
+          panel.style.cssText =
+            "position:fixed;inset:0;z-index:2147483646;display:flex;" +
+            "flex-direction:column;align-items:center;justify-content:center;" +
+            "gap:16px;padding:24px;text-align:center;background:#161618;" +
+            "color:#f2ecde;font-family:-apple-system,BlinkMacSystemFont," +
+            "'Segoe UI',Roboto,sans-serif"
+          var title = document.createElement("h2")
+          title.style.cssText = "margin:0;font-size:22px;font-weight:600"
+          title.textContent = reloading
+            ? "Updating Ditto…"
+            : "Ditto didn’t finish loading"
+          var body = document.createElement("p")
+          body.style.cssText =
+            "margin:0;max-width:340px;font-size:15px;line-height:1.5;opacity:.85"
+          body.textContent = reloading
+            ? "Loading the latest version. Ditto kept your drafts on this device."
+            : "Reload to get the latest version. Ditto kept your drafts on this device."
+          panel.appendChild(title)
+          panel.appendChild(body)
+          if (!reloading) {
+            var button = document.createElement("button")
+            button.type = "button"
+            button.textContent = "Reload Ditto"
+            button.style.cssText =
+              "min-height:44px;padding:12px 24px;border:none;border-radius:8px;" +
+              "background:#efeff0;color:#161618;font-size:16px;font-weight:500;" +
+              "cursor:pointer"
+            button.addEventListener("click", function () {
+              showRecovery(reason, true)
+              resetCachedBuild()
+            })
+            panel.appendChild(button)
+          }
+          var code = document.createElement("p")
+          code.style.cssText = "margin:0;font-size:12px;opacity:.55"
+          code.textContent = "Reference: boot-" + reason
+          panel.appendChild(code)
+          ;(document.body || document.documentElement).appendChild(panel)
         }
-      })
+
+        function onBootFailure(reason) {
+          if (booted()) return
+          console.error("[DittoBoot] The app could not start:", reason)
+          if (recentlyReset()) {
+            // A reset already ran and the build still cannot start: stop
+            // reloading and offer the user the button instead of a loop.
+            showRecovery(reason, false)
+            return
+          }
+          showRecovery(reason, true)
+          resetCachedBuild()
+        }
+        window.__dittoBootFailure = onBootFailure
+
+        function onChunkError(error) {
+          if (!isChunkError(error)) return
+          console.error("[ChunkLoadError]", error && error.message)
+          if (!booted()) {
+            onBootFailure("chunk")
+            return
+          }
+          if (typeof window.__dittoStaleChunk === "function") {
+            // The update service shows "Update required" and reloads when the
+            // user accepts, after flushing drafts.
+            window.__dittoStaleChunk(error)
+            return
+          }
+          // Booted without an update service (the desktop shell): never a
+          // dead end, but never an unasked reload either.
+          showRecovery("chunk", false)
+        }
+
+        window.addEventListener(
+          "error",
+          function (event) {
+            var target = event.target
+            if (target && target !== window && target.tagName) {
+              // A resource failed to load. Only the app's own bundle matters.
+              var tag = target.tagName
+              var url = String(target.src || target.href || "")
+              var isBundle =
+                url.indexOf(location.origin + "/assets/") === 0 &&
+                (tag === "SCRIPT" ||
+                  (tag === "LINK" &&
+                    /(^|\s)(stylesheet|modulepreload)(\s|$)/.test(
+                      target.rel || ""
+                    )))
+              if (isBundle && !booted()) onBootFailure("asset")
+              return
+            }
+            if (event.error) onChunkError(event.error)
+          },
+          true
+        )
+        window.addEventListener("unhandledrejection", function (event) {
+          if (event.reason) onChunkError(event.reason)
+        })
+
+        // Backstop for anything the signals above miss: the entry never
+        // started, or started and never rendered. Waits for every resource to
+        // settle first, so a slow first download is never mistaken for a
+        // failure.
+        function rendered() {
+          var root = document.getElementById("root")
+          if (!root) return false
+          for (var i = 0; i < root.children.length; i++) {
+            if (!root.children[i].classList.contains("page-info")) return true
+          }
+          return false
+        }
+        function watchdog() {
+          if (booted() || rendered()) return
+          if (document.readyState !== "complete") {
+            setTimeout(watchdog, 5000)
+            return
+          }
+          onBootFailure(window.__dittoEntryStarted ? "render" : "entry")
+        }
+        setTimeout(watchdog, WATCHDOG_MS)
+      })()
 
       // Ensure any old service workers are unregistered
       if ("serviceWorker" in navigator) {
