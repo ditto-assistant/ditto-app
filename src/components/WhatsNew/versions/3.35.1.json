@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Chat and connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Faster chat replies",
+          "description": "Chat now spends less time updating the page as a reply streams, so the first words appear sooner."
+        },
+        {
+          "type": "improved",
+          "title": "Find ready-to-use connections",
+          "description": "Get started now shows chat connections that are already set up, making it easier to choose where to continue."
+        }
+      ]
+    }
+  ]
+}

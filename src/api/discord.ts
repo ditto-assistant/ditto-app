@@ -1,6 +1,8 @@
 import { z } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import type { User } from "firebase/auth"
 
 // Discord install (v1). The backend returns the shared chat-platform install
 // shape; Discord uses a global bot token, so there is no per-install token and
@@ -12,6 +14,8 @@ export const DiscordInstallSchema = z.object({
   teamName: z.string().optional().default(""),
   status: z.string(),
   createdAt: z.string().optional().default(""),
+  botIdentity: z.enum(["canonical", "byob"]).optional(),
+  botApplicationId: z.string().optional(),
 })
 
 export type DiscordInstall = z.infer<typeof DiscordInstallSchema>
@@ -22,6 +26,39 @@ export const DiscordStatusSchema = z.object({
 })
 
 export type DiscordStatus = z.infer<typeof DiscordStatusSchema>
+
+export const DiscordBYOBGuildsSchema = z.object({
+  bot: z.string(),
+  inviteUrl: z.string().url(),
+  guilds: z.array(z.object({ id: z.string(), name: z.string() })),
+})
+export type DiscordBYOBGuilds = z.infer<typeof DiscordBYOBGuildsSchema>
+
+export function getDiscordBYOBGuilds(
+  user: User,
+  secret: string,
+  scope: string
+) {
+  const query = new URLSearchParams({ secret, scope })
+  return fetchDittoAPI(
+    (uid) => `/api/v2/users/${uid}/discord/byob/guilds?${query}`,
+    DiscordBYOBGuildsSchema,
+    { user }
+  )
+}
+
+export function connectDiscordBYOB(
+  user: User,
+  secret: string,
+  scope: string,
+  guildId: string
+) {
+  return fetchDittoAPI(
+    (uid) => `/api/v2/users/${uid}/discord/byob/installs`,
+    DiscordInstallSchema,
+    { method: "POST", body: { secret, scope, guildId }, user }
+  )
+}
 
 export async function getDiscordAuthURL(
   userId: string,

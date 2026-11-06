@@ -18,10 +18,14 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
 }))
 
 vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: feedback.copy }))
-const flags = vi.hoisted(() => ({ discord: true }))
+const flags = vi.hoisted(() => ({
+  discord: true,
+  read: undefined as (() => boolean) | undefined,
+}))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (key: string) => () => key === "discord" && flags.discord,
+  useFeature: (key: string) => () =>
+    key === "discord" && (flags.read?.() ?? flags.discord),
 }))
 
 vi.mock("@/hooks/useSecrets", () => ({
@@ -33,6 +37,7 @@ vi.mock("@/hooks/useSecrets", () => ({
 beforeEach(() => {
   vi.clearAllMocks()
   flags.discord = true
+  flags.read = undefined
   mutations.put.mockResolvedValue({})
   mutations.patch.mockResolvedValue({})
   feedback.copy.mockResolvedValue(true)
@@ -307,11 +312,13 @@ describe("Discord bot credentials", () => {
     expect(document.body.textContent).not.toContain(pasted)
   })
 
-  it("opens a stored bot credential as a rotation with the name locked", () => {
+  it("keeps a stored bot rotation provider even with a retained unavailable Discord entry", () => {
+    flags.discord = false
     render(() => (
       <SecretFormDialog
         open
         onClose={vi.fn()}
+        initialProvider="discord"
         secret={{
           scope: "",
           name: "SUBNET_BOT",
@@ -329,6 +336,9 @@ describe("Discord bot credentials", () => {
     ))
     flush()
     expect(screen.getByText("Rotate bot token")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Use an ordinary secret" })
+    ).toBeNull()
     expect(screen.getByLabelText("Name")).toBeDisabled()
     expect(screen.queryByRole("button", { name: /Discord bot/ })).toBeNull()
     fireEvent.input(screen.getByLabelText("Bot token"), {
@@ -684,5 +694,142 @@ describe("a refused save shows why inside the dialog", () => {
     fireEvent.submit(form)
     flush()
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+})
+
+describe("trusted secret form entry", () => {
+  it("requires an explicit ordinary-secret choice when Discord availability is unknown", () => {
+    const [enabled, setEnabled] = createSignal(false)
+    flags.read = enabled
+    render(() => (
+      <SecretFormDialog open initialProvider="discord" onClose={vi.fn()} />
+    ))
+    flush()
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "GENERIC_KEY" },
+    })
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "synthetic-generic-value" },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-passphrase" },
+    })
+    flush()
+    fireEvent.submit(screen.getByLabelText("Name").closest("form")!)
+    flush()
+    expect(mutations.put).not.toHaveBeenCalled()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Wait for Discord setup"
+    )
+    expect(
+      screen.getByText(/Discord bot setup isn't available right now/)
+    ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use an ordinary secret" })
+    )
+    flush()
+    expect(screen.queryByRole("alert")).toBeNull()
+    setEnabled(true)
+    flush()
+    expect(screen.getByLabelText("Value")).toHaveValue(
+      "synthetic-generic-value"
+    )
+    expect(screen.queryByLabelText("Bot token")).toBeNull()
+    fireEvent.submit(screen.getByLabelText("Name").closest("form")!)
+    flush()
+    expect(mutations.put).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "GENERIC_KEY",
+        value: "synthetic-generic-value",
+      })
+    )
+  })
+  it("selects a late Discord flag without clearing the entered fields", () => {
+    const [enabled, setEnabled] = createSignal(false)
+    flags.read = enabled
+    render(() => (
+      <SecretFormDialog open initialProvider="discord" onClose={vi.fn()} />
+    ))
+    flush()
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "CUSTOMER_BOT" },
+    })
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "synthetic-token-before-flag" },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-passphrase" },
+    })
+    flush()
+    setEnabled(true)
+    flush()
+    expect(screen.getByLabelText("Name")).toHaveValue("CUSTOMER_BOT")
+    expect(screen.getByLabelText("Bot token")).toHaveValue(
+      "synthetic-token-before-flag"
+    )
+    expect(screen.getByLabelText("Vault passphrase")).toHaveValue(
+      "synthetic-passphrase"
+    )
+    expect(mutations.put).not.toHaveBeenCalled()
+  })
+  it("opens a Discord bot form from a trusted provider request without a value", () => {
+    render(() => (
+      <SecretFormDialog open initialProvider="discord" onClose={vi.fn()} />
+    ))
+    flush()
+    expect(screen.getByRole("button", { name: "Discord bot" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByLabelText("Bot token")).toHaveValue("")
+    expect(screen.getByLabelText("Vault passphrase")).toHaveValue("")
+  })
+
+  it("replaces an ordinary secret value without changing its name, scope or access policy", async () => {
+    render(() => (
+      <SecretFormDialog
+        open
+        rotateValue
+        secret={{
+          name: "GENERIC_API_KEY",
+          scope: "project-a",
+          tier: "sealed",
+          kind: "opaque",
+          accessMode: "session",
+          allowedHosts: ["api.example.com"],
+          allowedSurfaces: ["chat"],
+          createdAt: "",
+          updatedAt: "",
+        }}
+        onClose={vi.fn()}
+      />
+    ))
+    flush()
+    expect(screen.getByLabelText("Name")).toBeDisabled()
+    expect(screen.getByLabelText("Project")).toBeDisabled()
+    expect(screen.queryByText("Who can open it")).toBeNull()
+    expect(screen.queryByText("When Ditto may use it")).toBeNull()
+    expect(screen.queryByLabelText("Allowed destinations")).toBeNull()
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "synthetic-replacement-key" },
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic-passphrase" },
+    })
+    flush()
+    fireEvent.submit(screen.getByLabelText("Name").closest("form")!)
+    flush()
+    expect(mutations.put).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "GENERIC_API_KEY",
+        scope: "project-a",
+        value: "synthetic-replacement-key",
+        tier: "sealed",
+        accessMode: "session",
+        allowedHosts: ["api.example.com"],
+        allowedSurfaces: ["chat"],
+      })
+    )
+    expect(mutations.patch).not.toHaveBeenCalled()
   })
 })

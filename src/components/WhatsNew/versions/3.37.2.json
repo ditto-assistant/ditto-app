@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat context",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See who sent a message and its subject",
+          "description": "Messages shared from another conversation now show who sent them and their subject, with long names wrapping cleanly."
+        }
+      ]
+    }
+  ]
+}
