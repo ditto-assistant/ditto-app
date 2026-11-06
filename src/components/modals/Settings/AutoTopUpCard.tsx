@@ -25,12 +25,22 @@ import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { isNativePlatform } from "@/lib/platform"
 import { notifyError } from "@/lib/errors"
+import {
+  markAutoTopUpSetupHandoff,
+  takeAutoTopUpSetupHandoff,
+} from "@/lib/billingHandoff"
 import { hasErrorStatus } from "@/types/errors"
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
 /** Web only. Saving a Stripe payment method never enables automatic charges. */
-const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
+type AutoTopUpCardProps = {
+  companyId?: string
+  /** Increment to open the setup form, e.g. from the post-subscribe offer. */
+  openRequest?: number
+}
+
+const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -102,6 +112,16 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
         setDirty(false)
       } else if (data) {
         adopt(data, dirty)
+        // Back from saving a card on Stripe: reopen the form at step 2
+        // instead of a collapsed card ("Return here to finish setup").
+        if (
+          !data.enabled &&
+          data.status !== "unavailable" &&
+          takeAutoTopUpSetupHandoff(identity)
+        ) {
+          setConsent(false)
+          setEditing(true)
+        }
       }
     }
   )
@@ -139,6 +159,22 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   const disableReady = () =>
     !!config() && !query.isError && !query.isPending && !busy()
   const actionReady = () => disableReady() && !paused()
+  // An explicit request (the "Avoid future disruptions" offer) only opens the
+  // form. Consent stays unchecked; enabling still needs the checkbox below.
+  // Handle each request once, so polling refreshes never reset the form.
+  let handledOpenRequest = 0
+  createEffect(
+    () => ({
+      request: props.openRequest ?? 0,
+      ready: !!config() && !paused(),
+    }),
+    ({ request, ready }) => {
+      if (!request || request === handledOpenRequest || !ready) return
+      handledOpenRequest = request
+      setConsent(false)
+      setEditing(true)
+    }
+  )
   const report = (error: unknown) => {
     const displayed = notifyError(error, t, {
       operation: t(msg("Unable to update auto-top-up")),
@@ -198,7 +234,10 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
     setFailure("")
     try {
       const session = await setupAutoTopUp(props.companyId)
-      if (snapshot === identity) window.location.assign(session.url)
+      if (snapshot === identity) {
+        markAutoTopUpSetupHandoff(snapshot)
+        window.location.assign(session.url)
+      }
     } catch (error) {
       if (snapshot === identity) report(error)
     } finally {
@@ -555,9 +594,12 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   )
 }
 
-const AutoTopUpCard: Component<{ companyId?: string }> = (props) => (
+const AutoTopUpCard: Component<AutoTopUpCardProps> = (props) => (
   <Show when={!isNativePlatform() && !import.meta.env.VITE_SIMULATOR}>
-    <WebAutoTopUpCard companyId={props.companyId} />
+    <WebAutoTopUpCard
+      companyId={props.companyId}
+      openRequest={props.openRequest}
+    />
   </Show>
 )
 

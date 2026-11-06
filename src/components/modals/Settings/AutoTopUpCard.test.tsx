@@ -486,4 +486,73 @@ describe("automatic credit top-up controls", () => {
     ).toBeNull()
     expect(mocks.patch).not.toHaveBeenCalled()
   })
+  it("reopens setup at the limits step after returning from saving a card", async () => {
+    sessionStorage.setItem(
+      "ditto.autoTopUpSetupHandoff:me:personal",
+      String(Date.now())
+    )
+    renderCard()
+    // The form is open without a click, consent is still unchecked, and the
+    // marker is consumed so a later visit starts collapsed again.
+    await screen.findByRole("button", { name: "Enable auto-top-up" })
+    expect(screen.getByRole("checkbox")).not.toBeChecked()
+    expect(enableButton()).toBeDisabled()
+    expect(
+      sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
+    ).toBeNull()
+    expect(mocks.patch).not.toHaveBeenCalled()
+  })
+  it("records the setup handoff only when Stripe opens", async () => {
+    sessionStorage.clear()
+    mocks.get.mockResolvedValue(configuration({ paymentMethodReady: false }))
+    const assign = vi.fn()
+    vi.spyOn(window, "location", "get").mockReturnValue({
+      ...window.location,
+      assign,
+    } as Location)
+    mocks.setup.mockResolvedValue({ url: "https://checkout.stripe.com/setup" })
+    renderCard()
+    await loaded()
+    fireEvent.click(screen.getByRole("button", { name: "Add payment method" }))
+    flush()
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/setup")
+    )
+    expect(
+      sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
+    ).not.toBeNull()
+    vi.restoreAllMocks()
+  })
+  it("opens setup on request without consenting, once per request", async () => {
+    sessionStorage.clear()
+    const [request, setRequest] = createSignal(0)
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AutoTopUpCard openRequest={request()} />
+      </QueryClientProvider>
+    ))
+    const toggle = await screen.findByRole("button", {
+      name: "Set up auto-top-up",
+    })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    setRequest(1)
+    flush()
+    await screen.findByRole("button", { name: "Enable auto-top-up" })
+    expect(screen.getByRole("checkbox")).not.toBeChecked()
+    // Closing, then a server refresh, must not reopen it for the same request.
+    fireEvent.click(screen.getByRole("button", { name: "Close setup" }))
+    flush()
+    client.setQueryData(
+      ["autoTopUp", "me", "personal"],
+      configuration({ monthlySpentCents: 1 })
+    )
+    flush()
+    expect(
+      screen.queryByRole("button", { name: "Enable auto-top-up" })
+    ).toBeNull()
+    expect(mocks.patch).not.toHaveBeenCalled()
+  })
 })

@@ -69,6 +69,7 @@ import ResourcePlanCard from "./ResourcePlanCard"
 import NewsletterOfferCard from "./NewsletterOfferCard"
 import ResourceUsageCard from "./ResourceUsageCard"
 import AutoTopUpCard from "./AutoTopUpCard"
+import AutoTopUpOffer from "./AutoTopUpOffer"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
 import ReferralInviteNote from "./ReferralInviteNote"
@@ -189,6 +190,13 @@ const WebBillingTabContent: Component<{
     getInitialBillingStoreEnvironment()
   )
   const portalDescriptionID = createUniqueId()
+  const [autoTopUpOpenRequest, setAutoTopUpOpenRequest] = createSignal(0)
+  const openAutoTopUpSetup = () => {
+    setAutoTopUpOpenRequest((request) => request + 1)
+    const target = document.getElementById("personal-auto-top-up")
+    target?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+    target?.focus({ preventScroll: true })
+  }
 
   const user = () => {
     if (userQuery.isError) return undefined
@@ -395,6 +403,8 @@ const WebBillingTabContent: Component<{
           : "billing-settings mx-auto flex min-w-0 w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
+      {/* Subscribe first, then offer auto-top-up as its own opt-in step. */}
+      <AutoTopUpOffer onSetUp={openAutoTopUpSetup} />
       <NewsletterOfferCard />
       <ReferralInviteNote />
       <ResourcePlanCard
@@ -402,14 +412,20 @@ const WebBillingTabContent: Component<{
       />
       <details class="border-t">
         <summary class="billing-disclosure">
-          <T>Buy credits instead</T>
+          {/* "Instead" only reads right before someone has a plan. */}
+          <Show
+            when={hasStripeResourceSubscription()}
+            fallback={<T>Buy credits instead</T>}
+          >
+            <T>Buy credits</T>
+          </Show>
         </summary>
         <CreditTopUpCard showBalance={props.showBalance} />
       </details>
       {/* This surface is personal; organization billing lives in the Admin
           console. */}
       <div id="personal-auto-top-up" tabindex={-1}>
-        <AutoTopUpCard />
+        <AutoTopUpCard openRequest={autoTopUpOpenRequest()} />
       </div>
       <details class="border-t">
         <summary class="billing-disclosure">
