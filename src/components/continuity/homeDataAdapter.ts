@@ -23,6 +23,8 @@ export function homeDataVisualForPanel(
     })
     const from = formatDate.format(new Date(dataset.from))
     const through = formatDate.format(new Date(Date.parse(dataset.to) - 1))
+    const searchTerm =
+      dataset.request.kind === "calendar" ? dataset.request.q : undefined
     const searched = from === through ? from : `${from} – ${through}`
     const calendarLabels = [
       ...new Set(
@@ -44,7 +46,7 @@ export function homeDataVisualForPanel(
         dataset.calendarId,
         dataset.request,
       ]),
-      basisLabel: `Google Calendar · ${calendarLabels} · Searched ${searched}${dataset.request.q ? ` for “${dataset.request.q}”` : ""}${dataset.truncated ? " · Partial results" : ""}`,
+      basisLabel: `Google Calendar · ${calendarLabels} · Searched ${searched}${searchTerm ? ` for “${searchTerm}”` : ""}${dataset.truncated ? " · Partial results" : ""}`,
       events: dataset.events
         .filter((event) => event.status !== "cancelled")
         .map((event) => ({
