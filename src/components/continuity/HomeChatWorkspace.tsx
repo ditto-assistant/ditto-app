@@ -691,9 +691,11 @@ export function HomeChatWorkspace(props: {
         <div class="mt-4">
           <HomeConnectedApps
             onOpenApps={() => props.onConnectCalendar?.()}
-            themes={props.sources
-              .filter((source) => source.kind === "world")
-              .map((source) => ({ id: source.id, title: source.title }))}
+            personalScope={
+              !props.graphId ||
+              props.graphId === "main" ||
+              props.graphId === `user_memories_${auth.user()?.uid}`
+            }
           />
         </div>
       </Show>

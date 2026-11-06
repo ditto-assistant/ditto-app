@@ -120,7 +120,9 @@ preview connection before claiming live Calendar verification.
 ## Apps on Home (DITTO-2427)
 
 A compact app connection card sits beneath the Home composer, outside the
-header. It links to existing app management and offers bounded catalog
-suggestions grounded in literal Home memory themes. Connections remain an
-explicit user action. Partial inventories must not be presented as an exact
-global count or a false zero state.
+header. It links to existing app management. In personal Main, a feature-gated
+"Suggest apps for me" action reuses the existing memory-based recommendation
+service and shows up to two eligible, unconnected apps. It labels personalized
+recommendations separately from popular fallbacks and resets on account,
+space, or feature changes. Connections remain an explicit user action. Partial
+inventories must not be presented as an exact global count or a false zero state.

@@ -1,19 +1,19 @@
 import { ArrowUpRight, Plug } from "lucide-solid"
-import { createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import AppIcon from "@/components/apps/AppIcon"
+import { createAppRecommendationFilter } from "@/components/apps/appRecommendations"
 import { GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { useComposioApps } from "@/hooks/useComposioApps"
+import { useAppRecommendations } from "@/hooks/useAppRecommendations"
+import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { useNativeApps } from "@/hooks/useNativeApps"
 import { msg, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 
-interface Theme {
-  id: string
-  title: string
-}
 interface Service {
   id: string
   name: string
@@ -32,52 +32,30 @@ const serviceAliases: Record<string, string> = {
 }
 const serviceKey = (id: string) =>
   serviceAliases[id.toLowerCase()] ?? id.toLowerCase()
-const suggestionRules = [
-  {
-    id: "googlecalendar",
-    words: /\b(meetings?|schedule|calendar|appointments?)\b/i,
-  },
-  { id: "googledrive", words: /\b(documents?|docs|research|files)\b/i },
-] as const
-
-/** Literal theme evidence, current catalog availability, and exact service identity only. */
-export function homeAppSuggestions(
-  themes: readonly Theme[],
-  available: readonly Service[],
-  connected: ReadonlySet<string>
-): Array<Service & { theme: Theme }> {
-  return suggestionRules
-    .flatMap((rule) => {
-      const theme = themes
-        .slice(0, 80)
-        .find((item) => rule.words.test(item.title))
-      const app = available.find((item) => serviceKey(item.id) === rule.id)
-      return theme && app && !connected.has(rule.id) ? [{ ...app, theme }] : []
-    })
-    .slice(0, 2)
-}
-
 /** A personal-account summary. All connection management stays in the existing Apps surface. */
 export default function HomeConnectedApps(props: {
   onOpenApps: () => void
-  themes?: readonly Theme[]
+  personalScope: boolean
 }) {
   const t = useT()
+  const { user } = useAuth()
+  const recommendationsEnabled = useFeature("app_recommendations")
+  const [requestedFor, setRequestedFor] = createSignal<string | null>(null)
+  const personalRecommendations = () =>
+    props.personalScope && recommendationsEnabled() && !!user()?.uid
+  const requested = () =>
+    personalRecommendations() && requestedFor() === user()?.uid
+  const recommendationScope = createMemo(() =>
+    JSON.stringify([user()?.uid, props.personalScope, recommendationsEnabled()])
+  )
+  createEffect(recommendationScope, (_next, previous) => {
+    if (previous !== undefined) setRequestedFor(null)
+  })
+  const recommendations = useAppRecommendations(requested)
+  const recommendationFilter = createAppRecommendationFilter()
   const native = useNativeApps()
   const google = useGoogleStatus()
   const catalog = useComposioApps(() => ({ status: "connected", limit: 100 }))
-  const candidateIds = createMemo(() =>
-    suggestionRules
-      .filter((rule) =>
-        props.themes?.slice(0, 80).some((theme) => rule.words.test(theme.title))
-      )
-      .map((rule) => rule.id)
-  )
-  const candidates = useComposioApps(() => ({
-    slugs: candidateIds(),
-    limit: 2,
-    enabled: candidateIds().length > 0,
-  }))
   const nativeData = () =>
     native.isPlaceholderData ? undefined : queryData(native)
   const catalogData = () =>
@@ -115,31 +93,38 @@ export default function HomeConnectedApps(props: {
     incomplete()
       ? Math.max(services().length, catalogData()?.pages[0]?.total ?? 0)
       : services().length
+  const recommendationData = () =>
+    requested() && recommendations.isSuccess ? recommendations.data : undefined
   const suggestions = createMemo(() => {
-    if (
-      !ready() ||
-      failed() ||
-      incomplete() ||
-      candidates.isPlaceholderData ||
-      !candidates.isSuccess
-    )
-      return []
-    const available =
-      candidates.data?.pages.flatMap((page) =>
-        page.apps
-          .filter((app) => app.connectionStatus === "available")
+    const data = recommendationData()
+    if (!data || !ready() || failed())
+      return recommendationFilter(undefined, [], [], [], "", "")
+    return recommendationFilter(
+      user()?.uid,
+      data.apps,
+      catalogData()?.pages.flatMap((page) => page.apps) ?? [],
+      [
+        ...services().map((app) => ({
+          slug: serviceKey(app.id),
+          connected: true,
+        })),
+        ...(nativeData()?.apps ?? [])
+          .filter((app) => app.connectionStatus === "connecting")
           .map((app) => ({
-            id: app.slug,
-            name: app.name,
-            iconUrl: app.iconUrl,
-          }))
-      ) ?? []
-    return homeAppSuggestions(
-      props.themes ?? [],
-      available,
-      new Set(services().map((app) => serviceKey(app.id)))
-    )
+            slug: serviceKey(app.id),
+            connected: false,
+            connecting: true,
+          })),
+      ],
+      "",
+      ""
+    ).slice(0, 2)
   })
+  const requestSuggestions = () => {
+    if (!personalRecommendations() || !ready() || failed()) return
+    if (requested()) void recommendations.refetch()
+    else setRequestedFor(user()!.uid)
+  }
   const headline = () =>
     failed()
       ? t(msg("Connection status unavailable"))
@@ -227,41 +212,88 @@ export default function HomeConnectedApps(props: {
             ? t(msg("Connected to your personal account."))
             : t(msg("Bring more context into Ditto with the apps you use."))}
       </p>
-      <Show when={suggestions().length > 0}>
-        <div class="mt-3 flex flex-col gap-1 border-t border-border/50 pt-2">
-          <For each={suggestions()}>
-            {(app) => (
-              <Button
-                type="button"
-                variant="ghost"
-                class="h-auto min-h-11 w-full justify-between gap-3 rounded-lg px-2 py-2 text-left"
-                onClick={() => props.onOpenApps()}
-              >
-                <span class="flex min-w-0 items-center gap-2">
-                  <AppIcon
-                    url={app.iconUrl}
-                    alt=""
-                    fallbackLabel={app.name}
-                    class="size-6 rounded-md"
-                  />
-                  <span class="min-w-0">
-                    <span class="block text-xs font-medium">
-                      {t(msg("Explore {{app}}"), { app: app.name })}
-                    </span>
-                    <span class="block truncate text-xs font-normal text-muted-foreground">
-                      {t(msg("Suggested from “{{theme}}”"), {
-                        theme: app.theme.title,
-                      })}
+      <Show when={personalRecommendations()}>
+        <div class="mt-3 border-t border-border/50 pt-2">
+          <Show when={!requested() || recommendations.isError}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="min-h-11 gap-2 rounded-lg px-2 text-xs"
+              disabled={!ready() || failed()}
+              onClick={requestSuggestions}
+            >
+              {requested()
+                ? t(msg("Try suggestions again"))
+                : t(msg("Suggest apps for me"))}
+              <ArrowUpRight class="size-3.5" aria-hidden="true" />
+            </Button>
+          </Show>
+          <Show when={requested()}>
+            <p
+              class="px-2 py-1 text-xs leading-relaxed text-muted-foreground"
+              role="status"
+            >
+              {recommendations.isError
+                ? t(
+                    msg("Suggestions couldn't load. You can still browse Apps.")
+                  )
+                : !recommendationData()
+                  ? t(msg("Finding apps for you…"))
+                  : failed()
+                    ? t(
+                        msg(
+                          "Open Apps to review your connections before trying suggestions again."
+                        )
+                      )
+                    : !ready()
+                      ? t(msg("Checking your connections…"))
+                      : suggestions().length === 0
+                        ? t(msg("No new app suggestions right now."))
+                        : recommendationData()?.basis === "personalized"
+                          ? t(
+                              msg("Based on your memories and work with Ditto.")
+                            )
+                          : t(msg("Popular apps to try."))}
+            </p>
+            <For each={suggestions()}>
+              {(app) => (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  class="h-auto min-h-11 w-full justify-between gap-3 rounded-lg px-2 py-2 text-left"
+                  onClick={() => props.onOpenApps()}
+                >
+                  <span class="flex min-w-0 items-center gap-2">
+                    <AppIcon
+                      url={app.iconUrl}
+                      alt=""
+                      fallbackLabel={app.name}
+                      class="size-6 rounded-md"
+                    />
+                    <span class="min-w-0">
+                      <span class="block text-xs font-medium">
+                        {t(msg("Explore {{app}}"), { app: app.name })}
+                      </span>
+                      <Show
+                        when={recommendationData()?.basis === "personalized"}
+                      >
+                        <span class="block text-xs font-normal text-muted-foreground">
+                          {app.recommendationReason === "mentioned"
+                            ? t(msg("You mentioned this app in your memories."))
+                            : t(msg("Fits the work you do with Ditto."))}
+                        </span>
+                      </Show>
                     </span>
                   </span>
-                </span>
-                <ArrowUpRight
-                  class="size-3.5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-              </Button>
-            )}
-          </For>
+                  <ArrowUpRight
+                    class="size-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </Button>
+              )}
+            </For>
+          </Show>
         </div>
       </Show>
     </section>
