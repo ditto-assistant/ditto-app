@@ -1,12 +1,60 @@
 import type { User } from "firebase/auth"
+import { z } from "zod"
 import {
   type ExternalMemory,
+  MemorySchema,
   SearchWithDetailsResponseSchema,
 } from "@/api/memories"
-import type { Memory } from "@/api/getMemories"
+import type { ContentV2, Memory } from "@/api/getMemories"
 import { readHomeJSON } from "@/api/homeData"
 import { homeImageURL } from "@/lib/continueHome"
 import type { HomeSource } from "@/lib/homePanels"
+
+/** Older returned memories still use prompt/response Markdown, not content arrays.
+ * Normalize only absent/empty arrays, without changing storage or trusting HTML.
+ * Image URLs remain app-owned and never enter the model's source snapshot.
+ */
+function legacyParts(
+  text: string,
+  marker: "image" | "DittoImage"
+): ContentV2[] {
+  const parts: ContentV2[] = []
+  const pattern = new RegExp(`!\\[${marker}\\]\\(([^)\\s]+)\\)`, "g")
+  let start = 0
+  for (const match of text.matchAll(pattern)) {
+    const before = text.slice(start, match.index)
+    if (before.trim()) parts.push({ type: "text", content: before })
+    const url = homeImageURL(match[1])
+    if (url) parts.push({ type: "image", content: url })
+    start = match.index + match[0].length
+  }
+  if (text.slice(start).trim())
+    parts.push({ type: "text", content: text.slice(start) })
+  return parts
+}
+const homeSearchResponseSchema = SearchWithDetailsResponseSchema.extend({
+  memories: z.array(
+    z.preprocess((value) => {
+      if (!value || typeof value !== "object") return value
+      const row = value as Record<string, unknown>
+      return {
+        ...row,
+        input:
+          (!row.input ||
+            (Array.isArray(row.input) && row.input.length === 0)) &&
+          typeof row.prompt === "string"
+            ? legacyParts(row.prompt, "image")
+            : row.input,
+        output:
+          (!row.output ||
+            (Array.isArray(row.output) && row.output.length === 0)) &&
+          typeof row.response === "string"
+            ? legacyParts(row.response, "DittoImage")
+            : row.output,
+      }
+    }, MemorySchema)
+  ),
+})
 
 export interface HomeMemorySearch {
   query: string
@@ -31,7 +79,7 @@ export async function searchHomeMemories(input: {
     stripImages: input.media === "images" ? "false" : "true",
     kg: input.graphId || "main",
   })
-  const result = SearchWithDetailsResponseSchema.parse(
+  const result = homeSearchResponseSchema.parse(
     await readHomeJSON(
       input.user,
       input.backendURL,
