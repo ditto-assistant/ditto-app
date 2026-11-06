@@ -76,6 +76,7 @@ const budgetInput = () =>
 describe("automatic credit top-up controls", () => {
   beforeEach(() => {
     vi.unstubAllEnvs()
+    sessionStorage.clear()
     authUser = () => ({ uid: "me" })
     mocks.native = false
     mocks.get.mockReset().mockResolvedValue(configuration())
@@ -567,12 +568,13 @@ describe("automatic credit top-up controls", () => {
     expect(
       sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
     ).toBeNull()
-    // A later poll with the same settings leaves the reopened form alone.
+    // A later poll (new data, so adopt really runs) leaves the form open.
     client.setQueryData(
       ["autoTopUp", "me", "personal"],
-      configuration({ paymentMethodReady: true })
+      configuration({ paymentMethodReady: true, monthlySpentCents: 2500 })
     )
     flush()
+    expect(await screen.findByText(/\$25\.00/)).toBeTruthy()
     expect(
       screen.getByRole("button", { name: "Enable auto-top-up" })
     ).toBeVisible()
@@ -591,7 +593,6 @@ describe("automatic credit top-up controls", () => {
     expect(
       sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
     ).not.toBeNull()
-    sessionStorage.clear()
   })
   it("consumes a setup return while auto-top-up is on, without reopening", async () => {
     mocks.get.mockResolvedValue(
