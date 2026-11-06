@@ -66,7 +66,7 @@ describe("Todos", () => {
           title: "Send Dana the deck",
           origin: "extracted",
           sourceText: "I need to send Dana the deck by Friday",
-          dueAt: "2026-11-06T00:00:00Z",
+          dueAt: "2026-11-06T12:00:00Z",
         }),
         todo({ id: "x2", title: "Book the venue", status: "doing" }),
         todo({ id: "x3", title: "Renew passport", status: "done" }),
@@ -126,6 +126,29 @@ describe("Todos", () => {
       screen.getByRole("button", { name: "Delete Book the venue" })
     )
     expect(mocks.remove).toHaveBeenCalledWith({ id: "x2" })
+  })
+
+  it("shows a due date on the user's own calendar day east of UTC", () => {
+    // The backend stores "due the 20th" as midnight local; in Berlin that is
+    // 23:00 UTC on the 19th, which a UTC formatter shows as Nov 19.
+    const tz = process.env.TZ
+    process.env.TZ = "Europe/Berlin"
+    try {
+      mocks.query.data = {
+        extractionEnabled: true,
+        items: [
+          todo({
+            id: "b1",
+            title: "Renew the domain",
+            dueAt: "2026-11-19T23:00:00Z",
+          }),
+        ],
+      }
+      render(() => <Todos />)
+      expect(screen.getByText("Due Nov 20")).toBeTruthy()
+    } finally {
+      process.env.TZ = tz
+    }
   })
 
   it("says so when there is nothing to do", () => {

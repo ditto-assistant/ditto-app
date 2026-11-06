@@ -49,13 +49,10 @@ function dueLabel(dueAt: string | undefined): string {
   if (!dueAt) return ""
   const d = new Date(dueAt)
   if (Number.isNaN(d.getTime())) return ""
-  // Due dates are calendar days; show them in UTC so midnight never slides
-  // to the previous day.
-  return d.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  })
+  // The backend resolves a due date to midnight in the user's own timezone
+  // ("by Friday" -> Friday 00:00 local), so it is shown in the viewer's zone.
+  // Formatting it in UTC put it on the previous day east of Greenwich.
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
 export default function Todos() {
