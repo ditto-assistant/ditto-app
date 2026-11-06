@@ -589,7 +589,11 @@ function EventView(props: FormatProps & { data: HomeEventVisual }) {
             when={visible().length}
             fallback={
               <p class="py-5 text-sm text-muted-foreground">
-                {t(msg("No events in this month from the available sources."))}
+                {t(
+                  msg(
+                    "No matching events from this search in the displayed month."
+                  )
+                )}
               </p>
             }
           >

@@ -15,6 +15,25 @@ export function homeDataVisualForPanel(
   const base = { title: panel.title, updatedAt: dataset.fetchedAt }
   if (dataset.kind === "calendar") {
     if (panel.layout !== "calendar" && panel.layout !== "timeline") return null
+    const formatDate = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone: dataset.timezone,
+    })
+    const from = formatDate.format(new Date(dataset.from))
+    const through = formatDate.format(new Date(Date.parse(dataset.to) - 1))
+    const searched = from === through ? from : `${from} – ${through}`
+    const calendarLabels = [
+      ...new Set(
+        [
+          dataset.accountLabel === dataset.accountId
+            ? ""
+            : dataset.accountLabel,
+          dataset.calendarLabel,
+        ].filter(Boolean)
+      ),
+    ].join(" · ")
     return {
       ...base,
       kind: panel.layout,
@@ -25,7 +44,7 @@ export function homeDataVisualForPanel(
         dataset.calendarId,
         dataset.request,
       ]),
-      basisLabel: `${dataset.accountLabel} · ${dataset.calendarLabel} · ${dataset.truncated ? "Partial results in this window" : "Google Calendar"}`,
+      basisLabel: `Google Calendar · ${calendarLabels} · Searched ${searched}${dataset.request.q ? ` for “${dataset.request.q}”` : ""}${dataset.truncated ? " · Partial results" : ""}`,
       events: dataset.events
         .filter((event) => event.status !== "cancelled")
         .map((event) => ({

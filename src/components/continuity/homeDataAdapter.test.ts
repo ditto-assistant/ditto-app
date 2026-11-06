@@ -80,3 +80,18 @@ describe("Home data presentation provenance", () => {
     expect(homeDataVisualForPanel(panel, [unavailable])).toBeNull()
   })
 })
+
+it("labels the searched local day, query and human calendar without internal connection IDs", () => {
+  const visual = homeDataVisualForPanel(panel, [
+    {
+      ...calendar,
+      from: "2026-11-07T05:00:00Z",
+      to: "2026-11-08T05:00:00Z",
+      accountLabel: "owned",
+      request: { ...calendar.request, kind: "calendar", q: "laser" },
+    },
+  ])
+  expect(visual?.basisLabel).toContain("Searched Nov 7, 2026 for “laser”")
+  expect(visual?.basisLabel).not.toContain("Nov 8")
+  expect(visual?.basisLabel).not.toContain("owned")
+})
