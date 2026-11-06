@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "GroupMe",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Check the delivery status of an approved message",
+          "description": "After approving a GroupMe message, you can check its delivery status. If GroupMe hasn't confirmed delivery, check again without resending; if sending failed, ask Ditto to prepare the message again."
+        }
+      ]
+    }
+  ]
+}

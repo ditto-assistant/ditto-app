@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat replies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when a different model answered",
+          "description": "When a recorded fallback means a different model handled your request, the reply now names that model beside the usage details."
+        }
+      ]
+    }
+  ]
+}

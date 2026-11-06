@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Remote sessions and workflows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand when a remote session closes",
+          "description": "When a remote session closes, Ditto now gives clearer status and recovery guidance for where you opened it."
+        },
+        {
+          "type": "fixed",
+          "title": "Wait for a workflow draft to finish building",
+          "description": "When saving a chat as a workflow takes longer, Ditto keeps checking for the finished draft instead of stopping early. If it still can't finish, you'll see an error reference."
+        }
+      ]
+    }
+  ]
+}

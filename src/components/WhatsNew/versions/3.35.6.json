@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get started",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the connection prompt only when needed",
+          "description": "The prompt to connect apps now appears only when you still need to set up a connection."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigation",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find your way back from Settings and Customize",
+          "description": "Settings and Customize now have a consistent “Back to Chats” control on phones and desktop. Press Escape to leave Settings or Customize on desktop."
+        }
+      ]
+    }
+  ]
+}

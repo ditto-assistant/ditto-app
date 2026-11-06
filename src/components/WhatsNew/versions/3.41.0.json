@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Import memories",
+      "features": [
+        {
+          "type": "new",
+          "title": "Import your data from Grok",
+          "description": "Memory Passport now includes Grok as an import source, with instructions for requesting your data export."
+        }
+      ]
+    }
+  ]
+}
