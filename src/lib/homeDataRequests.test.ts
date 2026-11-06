@@ -18,6 +18,33 @@ const readPlan = (reads: unknown[]) =>
   JSON.stringify({ version: 1, focus: "data", message: "", reads })
 
 describe("bounded Home read recipes", () => {
+  it("resolves ad hoc past-day windows across DST without invented presets", () => {
+    const plan = parseHomeReadPlan(
+      readPlan([
+        { ...memory, range: { pastDays: 60 }, forecastPeriod: "next_month" },
+      ]),
+      "Forecast next month's memories from the last 60 days"
+    )
+    expect(
+      resolveHomeRead(plan.reads[0], "America/Toronto", now)
+    ).toMatchObject({
+      from: "2026-09-06T04:00:00.000Z",
+      to: "2026-11-05T05:00:00.000Z",
+      bucket: "day",
+      forecastPeriod: "next_month",
+    })
+    for (const pastDays of [0, -1, 1.5, 367]) {
+      expect(() =>
+        parseHomeReadPlan(
+          readPlan([{ ...memory, range: { pastDays } }]),
+          "Show memory counts"
+        )
+      ).toThrow()
+    }
+    expect(() =>
+      resolveHomeRead({ ...memory, range: { pastDays: 81 } }, "UTC", now)
+    ).toThrow()
+  })
   it("accepts omitted reads only for a non-data response", () => {
     const reply = {
       version: 1,

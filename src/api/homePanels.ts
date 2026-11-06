@@ -119,17 +119,22 @@ export async function requestHomePanels(input: {
         : [],
     })
     let planned: ReturnType<typeof parseHomeReadPlan>
+    const initialReadPlan = await infer(HOME_READS_SYSTEM_PROMPT, readPrompt)
     try {
-      planned = parseHomeReadPlan(
-        await infer(HOME_READS_SYSTEM_PROMPT, readPrompt),
-        input.instruction
-      )
-    } catch (cause) {
+      planned = parseHomeReadPlan(initialReadPlan, input.instruction)
+    } catch {
       checkCurrent()
-      throw new HomePanelsValidationError(
-        "response_invalid",
-        cause instanceof Error ? "read_plan" : "read_plan_unknown"
+      // One bounded repair before any data read. Never relax the schema or
+      // silently substitute a different window when the model invents a preset.
+      const repairedReadPlan = await infer(
+        `${HOME_READS_SYSTEM_PROMPT}\nYour previous plan failed validation. Re-plan the original request using only the exact schema. Never invent a range preset: for the last N days use range {"pastDays":N}. Every forecast MUST use bucket day and exactly one historical memory_stats read with forecastPeriod or forecastDays. If the request cannot be represented, return focus clarify with reads [].`,
+        readPrompt
       )
+      try {
+        planned = parseHomeReadPlan(repairedReadPlan, input.instruction)
+      } catch {
+        throw new HomePanelsValidationError("response_invalid", "read_plan")
+      }
     }
     if (planned.focus !== "data") {
       // A data question never falls through to unrelated previous/source panels.
@@ -222,10 +227,24 @@ export async function requestHomePanels(input: {
   })
   const text = await infer(HOME_PANELS_SYSTEM_PROMPT, prompt)
   try {
-    const plan = parseHomePlan(text, dataIntent ? [] : sources, {
-      datasets,
-      dataOnly: dataIntent,
-    })
+    const parse = (output: string) =>
+      parseHomePlan(output, dataIntent ? [] : sources, {
+        datasets,
+        dataOnly: dataIntent,
+      })
+    let plan: ReturnType<typeof parseHomePlan>
+    try {
+      plan = parse(text)
+    } catch (error) {
+      if (!dataIntent || !(error instanceof HomePanelsValidationError))
+        throw error
+      plan = parse(
+        await infer(
+          `${HOME_PANELS_SYSTEM_PROMPT}\nYour previous presentation failed validation. Return only the specified JSON fields. Each panel id must match [a-zA-Z0-9][a-zA-Z0-9_-]{0,79}, for example memory-forecast. Copy sourceIds exactly from the supplied snapshot. Data panels have only id, title, layout, sourceIds; never output body, points, datasets or other values.`,
+          prompt
+        )
+      )
+    }
     if (dataIntent) {
       // The model chooses a supported presentation only. Factual prose is app-authored.
       plan.message = datasets

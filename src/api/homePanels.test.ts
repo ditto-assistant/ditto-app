@@ -94,6 +94,52 @@ beforeEach(() => {
 })
 
 describe("two-stage Home planner", () => {
+  it("repairs presentation IDs without repeating reads or accepting invented data", async () => {
+    mocks.infer
+      .mockResolvedValueOnce(planning())
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          ...dataPlan,
+          panels: [{ ...dataPlan.panels[0], id: "calendar with spaces" }],
+        })
+      )
+      .mockResolvedValueOnce(JSON.stringify(dataPlan))
+    const result = await requestHomePanels({
+      ...base(),
+      instruction: "Show my calendar",
+    })
+    expect(result.panels[0].id).toBe("calendar")
+    expect(mocks.infer).toHaveBeenCalledTimes(3)
+    expect(mocks.data).toHaveBeenCalledTimes(1)
+  })
+  it("repairs an invalid read plan once before accessing data", async () => {
+    mocks.infer
+      .mockResolvedValueOnce(
+        '{"version":1,"focus":"data","reads":[{"id":"calendar","kind":"calendar","range":{"preset":"next_60_days"}}]}'
+      )
+      .mockResolvedValueOnce(planning())
+      .mockResolvedValueOnce(JSON.stringify(dataPlan))
+    await requestHomePanels({
+      ...base(),
+      instruction: "When is my next laser appointment?",
+    })
+    expect(mocks.infer).toHaveBeenCalledTimes(3)
+    expect(mocks.infer.mock.calls[1][0].systemPrompt).toContain(
+      "previous plan failed validation"
+    )
+    expect(mocks.data).toHaveBeenCalledTimes(1)
+    expect(mocks.data.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.infer.mock.invocationCallOrder[1]
+    )
+  })
+  it("fails closed after one unsuccessful repair without reading data", async () => {
+    mocks.infer.mockResolvedValue("invalid")
+    await expect(
+      requestHomePanels({ ...base(), instruction: "Show my calendar" })
+    ).rejects.toMatchObject({ diagnostic: "read_plan" })
+    expect(mocks.infer).toHaveBeenCalledTimes(2)
+    expect(mocks.data).not.toHaveBeenCalled()
+  })
   it("uses only one stateless model call and no Calendar metadata for photos", async () => {
     const plan = {
       message: "Your photos.",
