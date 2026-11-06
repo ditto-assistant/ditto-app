@@ -73,11 +73,20 @@ function Harness() {
       </button>
       <For each={official.apps()}>
         {(app) => (
-          <div data-testid={app.slug} data-status={app.status}>
+          <div
+            data-testid={app.slug}
+            data-status={app.status}
+            data-logo={app.logoKey}
+          >
             {app.name}
             {app.onConnect ? (
               <button type="button" onClick={() => app.onConnect?.()}>
                 Connect {app.name}
+              </button>
+            ) : null}
+            {app.onLinkConnect ? (
+              <button type="button" onClick={() => app.onLinkConnect?.()}>
+                Link connect {app.name}
               </button>
             ) : null}
           </div>
@@ -126,6 +135,11 @@ describe("useOfficialMcpApps", () => {
   it.each([
     ["Netlify", "mcp-netlify", "https://netlify-mcp.netlify.app/mcp"],
     ["Wispr Flow", "mcp-wispr-flow", "https://api.wisprflow.ai/connect/mcp"],
+    [
+      "HighLevel",
+      "mcp-highlevel",
+      "https://services.leadconnectorhq.com/mcp/v2",
+    ],
   ])(
     "offers %s and connects it through its own OAuth server",
     async (name, testId, url) => {
@@ -149,6 +163,38 @@ describe("useOfficialMcpApps", () => {
       )
     }
   )
+
+  it("lets a chat connect link start HighLevel's sign-in only while it is available", async () => {
+    mocks.createServer.mockResolvedValue(
+      granolaServer({
+        id: "hl",
+        name: "HighLevel",
+        config: {
+          url: "https://services.leadconnectorhq.com/mcp/v2",
+          auth_type: "oauth",
+        },
+      })
+    )
+    render(() => <Harness />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Link connect HighLevel" })
+    )
+    await vi.waitFor(() => expect(mocks.startOAuth).toHaveBeenCalledWith("hl"))
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
+  })
+
+  it("brands HighLevel with its own logo key", () => {
+    render(() => <Harness />)
+    expect(screen.getByTestId("mcp-highlevel").dataset.logo).toBe("highlevel")
+  })
+
+  it("gives a connected app no link connect action", () => {
+    mocks.servers = [granolaServer({ oauth_status: "connected" })]
+    render(() => <Harness />)
+    expect(
+      screen.queryByRole("button", { name: "Link connect Granola" })
+    ).toBeNull()
+  })
 
   it("creates an OAuth server and sends the sign-in window to its authorization URL", async () => {
     mocks.createServer.mockResolvedValue(granolaServer({ id: "created" }))

@@ -346,6 +346,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         }}
         nativePending={
           features.isPending ||
+          officialMcp.isPending() ||
           (chatAppsEnabled() && chat.loading()) ||
           (githubStatus.isPending && githubStatusData() === undefined) ||
           (googleStatus.isPending && googleStatusData() === undefined) ||

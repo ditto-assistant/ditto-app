@@ -33,6 +33,8 @@ export type OfficialMcpApps = {
   apps: Accessor<NativeCatalogApp[]>
   /** The person's server list failed to load or refresh. */
   isError: Accessor<boolean>
+  /** The entries are not known yet: the server list has not loaded. */
+  isPending: Accessor<boolean>
   retry: () => void
 }
 
@@ -77,6 +79,12 @@ export function useOfficialMcpApps(): OfficialMcpApps {
         return t(
           msg(
             "Search your Wispr Flow meeting notes, transcripts and tasks. Signs in with your Wispr Flow account."
+          )
+        )
+      case "highlevel":
+        return t(
+          msg(
+            "Work with your HighLevel contacts, opportunities, calendars and more. Sign in with HighLevel and choose which sub-accounts Ditto can use. Ditto asks before running any HighLevel action."
           )
         )
       default:
@@ -172,6 +180,7 @@ export function useOfficialMcpApps(): OfficialMcpApps {
       const status = officialMcpAppStatus(findOfficialMcpServer(app, servers()))
       return {
         slug: `mcp-${app.slug}`,
+        logoKey: app.slug,
         name: app.name,
         description: description(app),
         categories: app.categories,
@@ -180,6 +189,10 @@ export function useOfficialMcpApps(): OfficialMcpApps {
         connecting: busySlug() === app.slug,
         onConnect: status === "connected" ? undefined : () => void connect(app),
         onManage: () => requestSettings("mcp"),
+        // A chat "Connect" link for this app starts its sign-in rather than
+        // opening the MCP settings list (DITTO-2357).
+        onLinkConnect:
+          status === "available" ? () => void connect(app) : undefined,
       }
     })
   })
@@ -187,6 +200,7 @@ export function useOfficialMcpApps(): OfficialMcpApps {
   return {
     apps,
     isError: () => serversQuery.isError,
+    isPending: () => !loaded() && !serversQuery.isError,
     retry: () => void serversQuery.refetch(),
   }
 }

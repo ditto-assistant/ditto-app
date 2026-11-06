@@ -59,6 +59,24 @@ export const OFFICIAL_MCP_APPS: readonly OfficialMcpApp[] = [
     categories: ["Productivity"],
     url: "https://api.wisprflow.ai/connect/mcp",
   },
+  {
+    // DITTO-2357. HighLevel's official MCP v2 (LeadConnector) is OAuth-first:
+    // the person signs in to HighLevel, picks the sub-account(s) in
+    // HighLevel's own chooser and approves scopes, so no Private Integration
+    // Token is needed. The generic /mcp/v2 path is used because HighLevel
+    // allowlists clients on its per-client paths (/mcp/openai/v2 refuses
+    // Ditto's registration as unrecognized_client). Its protected-resource
+    // metadata names `/mcp/` rather than this URL, which the backend handles
+    // for HighLevel specifically (pkg/mcp/highlevel, pkg/mcp/useroauth.go).
+    // Checked 2026-11-05: registration 201 and authorize 302 to HighLevel's
+    // sub-account picker. The Composio Private Integration Token toolkit
+    // (highlevel_mcp) stays reachable as an advanced fallback for people
+    // already connected through it.
+    slug: "highlevel",
+    name: "HighLevel",
+    categories: ["CRM", "Marketing"],
+    url: "https://services.leadconnectorhq.com/mcp/v2",
+  },
 ]
 
 /**
