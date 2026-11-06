@@ -63,7 +63,7 @@ import {
   clearSimulatorProfileAvatar,
   getSimulatorProfileAvatarURL,
 } from "./mockProfileState"
-import { SIMULATOR_EMAIL, SIMULATOR_USER_ID } from "./simulatorConfig"
+import { SIMULATOR_EMAIL, SIMULATOR_USER_ID, getActiveSimulatorUserID } from "./simulatorConfig"
 import {
   appendSimulatorConnectorMessage,
   createSimulatorSession,
@@ -1488,7 +1488,7 @@ const simulatorPassportVendors = [
 ]
 
 const requestPathFor = (url: string | ((userId: string) => string)) => {
-  const rawURL = typeof url === "function" ? url(SIMULATOR_USER_ID) : url
+  const rawURL = typeof url === "function" ? url(getActiveSimulatorUserID()) : url
   if (rawURL.startsWith("http")) {
     return new URL(rawURL).pathname + new URL(rawURL).search
   }

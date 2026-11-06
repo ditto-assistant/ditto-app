@@ -18,6 +18,7 @@ import {
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
+  getActiveSimulatorUserID,
 } from "./simulatorConfig"
 import {
   createSimulatorSession,
@@ -258,7 +259,7 @@ export async function fetchPresignedUpload(
 /** No-op — auth is always "ready" in simulator mode */
 export function waitForAuthReady(): Promise<any> {
   return Promise.resolve({
-    uid: SIMULATOR_USER_ID,
+    uid: getActiveSimulatorUserID(),
     email: SIMULATOR_EMAIL,
     getIdToken: async () => SIMULATOR_TOKEN,
   })

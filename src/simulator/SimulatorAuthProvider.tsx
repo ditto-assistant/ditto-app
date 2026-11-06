@@ -4,13 +4,19 @@
  * Provides the exact same AuthContextType interface with a fake user.
  */
 
-import { Accessor, createContext, useContext } from "solid-js"
+import { Accessor, batch, createContext, createSignal, useContext } from "solid-js"
 import type { DittoAccountSession } from "@/lib/firebase"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { activateSimulatorChatAccount } from "./mockChatState"
+import { simulatorScenario } from "./simulatorScenario"
+import { DUAL_LARGE_ACCOUNT_SCENARIO } from "./scenarios/largeAccount"
 import {
   SIMULATOR_DISPLAY_NAME,
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
+  SIMULATOR_SECOND_USER_ID,
+  setActiveSimulatorUserID,
 } from "./simulatorConfig"
 import type { JSX } from "@solidjs/web"
 
@@ -91,6 +97,16 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider = (props: AuthProviderProps) => {
+  const dual = simulatorScenario() === DUAL_LARGE_ACCOUNT_SCENARIO
+  const [activeID, setActiveID] = createSignal("default")
+  const [version, setVersion] = createSignal(0)
+  const secondUser = {
+    ...fakeUser,
+    uid: SIMULATOR_SECOND_USER_ID,
+    email: "boreal@simulator.invalid",
+    displayName: "Boreal Test Account",
+    toJSON: () => ({ uid: SIMULATOR_SECOND_USER_ID, email: "boreal@simulator.invalid" }),
+  }
   const accountSessions: DittoAccountSession[] = [
     {
       id: "default",
@@ -100,17 +116,37 @@ export const AuthProvider = (props: AuthProviderProps) => {
       photoURL: null,
       lastActiveAt: 0,
     },
+    ...(dual ? [{
+      id: "boreal",
+      uid: SIMULATOR_SECOND_USER_ID,
+      email: "boreal@simulator.invalid",
+      displayName: "Boreal Test Account",
+      photoURL: null,
+      lastActiveAt: 0,
+    }] : []),
   ]
 
   const value: AuthContextType = {
-    user: () => (SIMULATOR_SIGNED_OUT ? null : fakeUser),
+    user: () => (SIMULATOR_SIGNED_OUT ? null : activeID() === "boreal" ? secondUser : fakeUser),
     isLoading: () => false,
     error: () => null,
     accountSessions: () => accountSessions,
-    activeAccountID: () => "default",
-    accountScopedStateVersion: () => 0,
+    activeAccountID: activeID,
+    accountScopedStateVersion: version,
     addAccount: async () => {},
-    switchAccount: async () => {},
+    switchAccount: async (accountID) => {
+      if (!dual || accountID === activeID()) return
+      if (!accountSessions.some((account) => account.id === accountID))
+        throw new Error("Unknown simulator account")
+      const uid = accountID === "boreal" ? SIMULATOR_SECOND_USER_ID : SIMULATOR_USER_ID
+      setActiveSimulatorUserID(uid)
+      activateSimulatorChatAccount(uid)
+      batch(() => {
+        setActiveID(accountID)
+        setVersion((current) => current + 1)
+        setActiveGraphAlias("main")
+      })
+    },
     removeAccount: async () => {},
     signOut: async () => {},
     getToken: async () => SIMULATOR_TOKEN,

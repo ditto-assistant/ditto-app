@@ -56,6 +56,7 @@ export type SimulatorScenario =
   | "workflows-docs-interactive"
   | "prompt-autocomplete"
   | "large-account"
+  | "dual-large-accounts"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -67,6 +68,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "workflows-docs-interactive",
   "prompt-autocomplete",
   "large-account",
+  "dual-large-accounts",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

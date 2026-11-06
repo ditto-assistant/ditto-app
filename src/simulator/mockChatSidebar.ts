@@ -1,6 +1,6 @@
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
-import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { getActiveSimulatorUserID } from "./simulatorConfig"
 import {
   simulatorChatAgentRows,
   simulatorConversationsBySession,
@@ -101,7 +101,7 @@ export function handleMockChatSidebar(
   sidebarRequests.push({ path, method })
 
   const userId = decodeURIComponent(match[1] ?? "")
-  if (userId !== SIMULATOR_USER_ID) {
+  if (userId !== getActiveSimulatorUserID()) {
     return { handled: true, status: 403, body: { error: "wrong user scope" } }
   }
 
@@ -444,7 +444,7 @@ function toSidebarItem(userId: string, kgID: string, session: Session) {
  * nothing, as on the backend.
  */
 export function simulatorChatAgentsForGraph(kgID = ""): ChatAgent[] {
-  return sortAgents([...agentRegistry(SIMULATOR_USER_ID, kgID).values()])
+  return sortAgents([...agentRegistry(getActiveSimulatorUserID(), kgID).values()])
 }
 
 function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {

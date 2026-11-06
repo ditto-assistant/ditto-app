@@ -14,8 +14,12 @@ import {
 } from "./simulatorScenario"
 import {
   LARGE_ACCOUNT_SCENARIO,
+  DUAL_LARGE_ACCOUNT_SCENARIO,
+  DUAL_LARGE_ACCOUNT_AGENTS,
+  DUAL_LARGE_ACCOUNT_CHATS,
   largeAccountFixture,
 } from "./scenarios/largeAccount"
+import { SIMULATOR_SECOND_USER_ID } from "./simulatorConfig"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import servedViews from "@/components/chat-message/served-views.json"
@@ -535,7 +539,7 @@ const makeGeneratedImageReaderMemory = (number: number) =>
     `2026-04-30T01:${String(12 + number).padStart(2, "0")}:00.000Z`
   )
 
-export const simulatorSessions: Session[] = [
+export let simulatorSessions: Session[] = [
   ...Array.from(
     { length: 12 },
     (_, index): Session => ({
@@ -1136,7 +1140,7 @@ export type SimulatorChatAgentRow = Pick<
     Pick<ChatAgent, "kgId" | "metadata" | "connections" | "lastActivityAt">
   >
 
-export const simulatorChatAgentRows: SimulatorChatAgentRow[] = [
+export let simulatorChatAgentRows: SimulatorChatAgentRow[] = [
   // Quiet agents make the second directory page real without flooding Recents
   // with synthetic chats. Their main chats have not been opened in this run.
   ...Array.from(
@@ -1297,7 +1301,7 @@ const askUserQuestionParts: ContentV2[] = [
   ),
 ]
 
-export const simulatorConversationsBySession = new Map<string, Memory[]>([
+export let simulatorConversationsBySession = new Map<string, Memory[]>([
   [
     "sim-tool-status",
     [
@@ -3083,6 +3087,46 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
   const large = largeAccountFixture()
   simulatorChatAgentRows.push(...large.agents)
   simulatorSessions.push(...large.sessions)
+}
+
+type SimulatorChatAccount = {
+  sessions: Session[]
+  agents: SimulatorChatAgentRow[]
+  conversations: Map<string, Memory[]>
+}
+const dualChatAccounts = new Map<string, SimulatorChatAccount>()
+
+if (simulatorScenario() === DUAL_LARGE_ACCOUNT_SCENARIO) {
+  const seed = (prefix: string) => largeAccountFixture(Date.now(), {
+    prefix,
+    agentCount: DUAL_LARGE_ACCOUNT_AGENTS,
+    chatCount: DUAL_LARGE_ACCOUNT_CHATS,
+    todayCount: 500,
+  })
+  const first = seed("atlas")
+  const second = seed("boreal")
+  const baseSessions = simulatorSessions
+  const baseAgents = simulatorChatAgentRows
+  const baseConversations = simulatorConversationsBySession
+  dualChatAccounts.set(SIMULATOR_USER_ID, {
+    sessions: [...baseSessions, ...first.sessions],
+    agents: [...baseAgents, ...first.agents],
+    conversations: baseConversations,
+  })
+  dualChatAccounts.set(SIMULATOR_SECOND_USER_ID, {
+    sessions: [...structuredClone(baseSessions), ...second.sessions],
+    agents: [...structuredClone(baseAgents), ...second.agents],
+    conversations: structuredClone(baseConversations),
+  })
+  activateSimulatorChatAccount(SIMULATOR_USER_ID)
+}
+
+export function activateSimulatorChatAccount(uid: string): void {
+  const account = dualChatAccounts.get(uid)
+  if (!account) return
+  simulatorSessions = account.sessions
+  simulatorChatAgentRows = account.agents
+  simulatorConversationsBySession = account.conversations
 }
 
 // ?scenario=empty: a real signup has no agents and no threads, Main included.
