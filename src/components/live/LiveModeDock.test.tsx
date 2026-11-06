@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LiveModeFaceState } from "@/components/LiveModeFace"
 import { liveDockLift } from "@/lib/liveDockObstacles"
 import {
+  formatCallElapsed,
   LiveModeButton,
   LiveModeDock,
   LiveModeHeaderButton,
@@ -26,6 +27,14 @@ const [activeThreadId, setActiveThreadId] = createSignal<string | null>(
   "t-codex"
 )
 const [surface, setSurface] = createSignal("chat")
+const [callThreadId, setCallThreadId] = createSignal<string | null | undefined>(
+  undefined
+)
+const [callStartedAt, setCallStartedAt] = createSignal<number | null>(null)
+const [sessions, setSessions] = createSignal([
+  { id: "t-codex", title: "Codex", type: "chat" },
+  { id: "t-cursor", title: "Cursor", type: "chat" },
+])
 const [transcripts, setTranscripts] = createSignal<
   { role: "user" | "assistant"; text: string; timestamp: number }[]
 >([])
@@ -37,6 +46,8 @@ const mocks = vi.hoisted(() => ({
   toggleMute: vi.fn(),
   setLiveView: vi.fn(),
   gate: vi.fn(),
+  setActiveThreadId: vi.fn(),
+  setMainSurface: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -50,16 +61,24 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId,
-    sessions: () => [
-      { id: "t-codex", title: "Codex", type: "chat" },
-      { id: "t-cursor", title: "Cursor", type: "chat" },
-    ],
+    setActiveThreadId: (id: string | null) => {
+      mocks.setActiveThreadId(id)
+      setActiveThreadId(id)
+      flush()
+    },
+    sessions,
     sidebarAgents: () => [],
   }),
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => surface(),
+  setMainSurface: (next: string) => {
+    mocks.setMainSurface(next)
+    setSurface(next)
+    flush()
+    return next
+  },
 }))
 
 vi.mock("@/simulator/useSimulatorGate", () => ({
@@ -71,6 +90,8 @@ const liveModeMock = () => ({
   mode,
   state,
   liveView: view,
+  callThreadId,
+  callStartedAt,
   setLiveView: (next: "orb" | "expanded") => {
     mocks.setLiveView(next)
     setView(next)
@@ -121,6 +142,15 @@ beforeEach(() => {
   setActiveThreadId("t-codex")
   flush()
   setSurface("chat")
+  flush()
+  setCallThreadId(undefined)
+  flush()
+  setCallStartedAt(null)
+  flush()
+  setSessions([
+    { id: "t-codex", title: "Codex", type: "chat" },
+    { id: "t-cursor", title: "Cursor", type: "chat" },
+  ])
   flush()
   Object.values(mocks).forEach((mock) => mock.mockClear())
 })
@@ -251,17 +281,99 @@ describe("LiveModeDock", () => {
     expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
   })
 
-  it("names the agent live mode is talking to and follows agent switches", () => {
+  /** Start a call on the thread on screen, the way LiveModeProvider does. */
+  const startCallHere = () => {
+    setCallThreadId(activeThreadId())
+    flush()
     setActive(true)
     flush()
-    render(() => <LiveModeDock />)
+  }
 
+  it("keeps naming the called agent while the user opens another one (DITTO-1898)", () => {
+    startCallHere()
+    render(() => <LiveModeDock />)
     expect(screen.getByTestId("live-orb-agent")).toHaveTextContent("with Codex")
+
+    // Open agent B, then Settings: the call stays with A.
     setActiveThreadId("t-cursor")
     flush()
-    expect(screen.getByTestId("live-orb-agent")).toHaveTextContent(
-      "with Cursor"
-    )
+    expect(screen.getByTestId("live-orb-agent")).toHaveTextContent("with Codex")
+    setSurface("settings")
+    flush()
+    expect(screen.getByTestId("live-orb-agent")).toHaveTextContent("with Codex")
+    expect(screen.getByTestId("live-orb")).toBeInTheDocument()
+    expect(mocks.stopLiveMode).not.toHaveBeenCalled()
+    expect(mocks.restartLiveMode).not.toHaveBeenCalled()
+    expect(mocks.startLiveMode).not.toHaveBeenCalled()
+  })
+
+  it("keeps the called agent's name when its thread leaves the cached page", () => {
+    startCallHere()
+    render(() => <LiveModeDock />)
+    setActiveThreadId("t-cursor")
+    flush()
+    setSessions([{ id: "t-cursor", title: "Cursor", type: "chat" }])
+    flush()
+    expect(screen.getByTestId("live-orb-agent")).toHaveTextContent("with Codex")
+  })
+
+  it("names the main agent for a call started on main, from any thread", () => {
+    setActiveThreadId(null)
+    flush()
+    startCallHere()
+    render(() => <LiveModeDock />)
+    const main = screen.getByTestId("live-orb-agent").textContent
+    setActiveThreadId("t-cursor")
+    flush()
+    expect(screen.getByTestId("live-orb-agent").textContent).toBe(main)
+    expect(main).not.toContain("Cursor")
+  })
+
+  it("expand returns to the called agent's thread before opening the call", () => {
+    startCallHere()
+    render(() => <LiveModeDock />)
+    setActiveThreadId("t-cursor")
+    flush()
+    setSurface("settings")
+    flush()
+    mocks.setActiveThreadId.mockClear()
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
+    flush()
+    expect(mocks.setMainSurface).toHaveBeenCalledWith("chat")
+    expect(mocks.setActiveThreadId).toHaveBeenCalledWith("t-codex")
+    expect(activeThreadId()).toBe("t-codex")
+    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
+  })
+
+  it("the in-call launcher in another agent's composer also returns to the call", () => {
+    startCallHere()
+    render(() => <LiveModeButton placement="composer" />)
+    setActiveThreadId("t-cursor")
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Show live mode" }))
+    flush()
+    expect(activeThreadId()).toBe("t-codex")
+    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
+    expect(mocks.startLiveMode).not.toHaveBeenCalled()
+  })
+
+  it("shows the call's elapsed time", () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-11-05T12:00:00Z"))
+      startCallHere()
+      setCallStartedAt(Date.now() - 65_000)
+      flush()
+      render(() => <LiveModeDock />)
+      expect(screen.getByTestId("live-orb-timer")).toHaveTextContent("1:05")
+      vi.advanceTimersByTime(1000)
+      flush()
+      expect(screen.getByTestId("live-orb-timer")).toHaveTextContent("1:06")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("hides the header button when nobody is signed in", () => {
@@ -558,5 +670,15 @@ describe("liveDockLift", () => {
         52
       )
     ).toBe(0)
+  })
+})
+
+describe("formatCallElapsed", () => {
+  it("formats minutes and hours like a phone call", () => {
+    expect(formatCallElapsed(0)).toBe("0:00")
+    expect(formatCallElapsed(-5)).toBe("0:00")
+    expect(formatCallElapsed(59_999)).toBe("0:59")
+    expect(formatCallElapsed(65_000)).toBe("1:05")
+    expect(formatCallElapsed(3_725_000)).toBe("1:02:05")
   })
 })

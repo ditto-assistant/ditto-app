@@ -30,7 +30,7 @@ import {
   toggleDesktopLive,
 } from "@/desktop/liveLauncherState"
 import { useAuth } from "@/hooks/useAuth"
-import { mainSurface } from "@/hooks/useHomeScreen"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
 import {
@@ -66,6 +66,8 @@ export interface LiveOrbViewProps {
   caption: string | null
   /** The agent or chat live mode is talking to. */
   agent: string | null
+  /** Elapsed call time ("1:05"), or null before the call has a start. */
+  elapsed?: string | null
   onToggleMute: () => void
   onExpand: () => void
   onEnd: () => void
@@ -96,6 +98,20 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
                 <span class="sr-only"> </span>
                 <span class="live-dock-agent" data-testid="live-orb-agent">
                   {t(msg("with {{agent}}"), { agent: agent() })}
+                </span>
+              </>
+            )}
+          </Show>
+          <Show when={props.elapsed}>
+            {(elapsed) => (
+              <>
+                <span class="sr-only"> </span>
+                <span
+                  class="live-dock-timer"
+                  data-testid="live-orb-timer"
+                  aria-hidden="true"
+                >
+                  {elapsed()}
                 </span>
               </>
             )}
@@ -200,6 +216,7 @@ export function LiveModeButton(props: {
 }): JSX.Element {
   const t = useT()
   const live = useLiveMode()
+  const returnToCall = useReturnToLiveCall()
   const { gate, isSimulator } = useSimulatorGate()
   if (props.placement === "composer") {
     registerComposerLiveEntry(() => COMPOSER_SURFACES.has(mainSurface()))
@@ -219,7 +236,8 @@ export function LiveModeButton(props: {
       return
     }
     if (running()) {
-      live.setLiveView("expanded")
+      // Pressed from another agent's composer, it still means "the call".
+      returnToCall()
       return
     }
     if (blocked() || live.isActive()) return
@@ -273,20 +291,86 @@ export function LiveModeHeaderButton(props: { class?: string }): JSX.Element {
   )
 }
 
-/** The agent or chat live mode is bound to: the active thread's title. Read
- * from the sidebar cache, which never suspends. */
+/**
+ * The agent or chat live mode is talking to. During a call this is the agent
+ * the call was started with, not the thread on screen: like a phone call, the
+ * user can open and text other agents while it continues (DITTO-1898). Read
+ * from the sidebar cache, which never suspends. The last resolved name is kept
+ * for the call, so a thread that drops out of the cached page (another graph,
+ * a refetch) still reads "with <agent>" rather than a generic title.
+ */
 export function useLiveAgentLabel(): () => string | null {
+  const live = useOptionalLiveMode()
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const kgID = useActiveGraphKgID()
+  let retained: { thread: string | null; label: string } | null = null
   return createMemo(() => {
-    if (kgID() === undefined) return null
-    return chatHeaderTitle(
-      activeThreadId(),
-      sessions(),
-      sidebarAgents(),
-      kgID()
-    )
+    const callThread = live?.callThreadId?.()
+    const inCall = !!live?.isActive() && callThread !== undefined
+    if (!inCall) retained = null
+    const thread = inCall ? callThread : activeThreadId()
+    const graph = kgID()
+    if (graph === undefined) {
+      return inCall && retained?.thread === thread ? retained.label : null
+    }
+    const label = chatHeaderTitle(thread, sessions(), sidebarAgents(), graph)
+    if (!inCall) return label
+    const known =
+      thread === null ||
+      thread === "main" ||
+      sessions().some((session) => session.id === thread)
+    if (!known && retained?.thread === thread) return retained.label
+    retained = { thread, label }
+    return label
   })
+}
+
+/** Elapsed call time as m:ss (or h:mm:ss), ticking once a second. */
+export function useLiveCallElapsed(): () => string | null {
+  const live = useOptionalLiveMode()
+  const [now, setNow] = createSignal(Date.now())
+  createEffect(
+    () => live?.callStartedAt?.() ?? null,
+    (startedAt) => {
+      if (startedAt === null) return
+      setNow(Date.now())
+      const timer = setInterval(() => setNow(Date.now()), 1000)
+      return () => clearInterval(timer)
+    }
+  )
+  return () => {
+    const startedAt = live?.callStartedAt?.() ?? null
+    if (startedAt === null) return null
+    return formatCallElapsed(now() - startedAt)
+  }
+}
+
+export function formatCallElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = String(total % 60).padStart(2, "0")
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
+    : `${minutes}:${seconds}`
+}
+
+/**
+ * Expand the call: return to the called agent's thread, then open the full
+ * view. Opening other agents mid-call is allowed, so Expand is how the user
+ * gets back to the one on the line (DITTO-1898).
+ */
+export function useReturnToLiveCall(): () => void {
+  const live = useLiveMode()
+  const { activeThreadId, setActiveThreadId } = useThreads()
+  return () => {
+    const callThread = live.callThreadId?.()
+    if (live.isActive() && callThread !== undefined) {
+      setMainSurface("chat")
+      if (activeThreadId() !== callThread) setActiveThreadId(callThread)
+    }
+    live.setLiveView("expanded")
+  }
 }
 
 function clampLevel(level: number): number {
@@ -409,6 +493,8 @@ export function LiveModeDock(): JSX.Element {
   })
 
   const agent = useLiveAgentLabel()
+  const elapsed = useLiveCallElapsed()
+  const returnToCall = useReturnToLiveCall()
 
   const start = () => {
     if (isSimulator) return gate()
@@ -504,11 +590,12 @@ export function LiveModeDock(): JSX.Element {
           status={status()}
           caption={caption()}
           agent={preview() ? (preview()?.agent ?? null) : agent()}
+          elapsed={preview() ? null : elapsed()}
           onToggleMute={() => {
             if (!preview()) live.toggleMute()
           }}
           onExpand={() => {
-            if (!preview()) live.setLiveView("expanded")
+            if (!preview()) returnToCall()
           }}
           onEnd={() => {
             if (preview()) return setDockPreview(null)

@@ -3108,19 +3108,120 @@ describe("LiveModeProvider websocket setup", () => {
     }
   })
 
-  it("does not restart from a failure notification in a different thread or after disposal", async () => {
+  it("redials the called agent from a failure notification in another thread, never after disposal", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
     receiveMessage(webSockets[0], { type: "error" })
     const retry = vi.mocked(notifyError).mock.calls[0][2]!.onRetry!
     mocks.activeThreadId.mockReturnValue("another-thread")
     retry()
-    expect(webSockets).toHaveLength(1)
-    mocks.activeThreadId.mockReturnValue("thread-42")
+    await vi.waitFor(() => expect(webSockets).toHaveLength(2))
+    expect(new URL(webSockets[1].url).searchParams.get("session_id")).toBe(
+      "thread-42"
+    )
+    live().stopLiveMode()
+    flush()
     cleanup()
     flush()
     retry()
-    expect(webSockets).toHaveLength(1)
+    await Promise.resolve()
+    expect(webSockets).toHaveLength(2)
+  })
+
+  describe("call stays with the agent it was started on (DITTO-1898)", () => {
+    it("binds the call to the thread on screen when Call was pressed, not one opened during setup", async () => {
+      const consent = deferred<boolean>()
+      mocks.ensureAIDataConsent.mockReturnValueOnce(consent.promise)
+      const live = renderLiveModeProvider()
+      const starting = live().startLiveMode()
+      // The user opens agent B while the consent/mic prompt is up.
+      mocks.activeThreadId.mockReturnValue("thread-b")
+      consent.resolve(true)
+      await starting
+      flush()
+
+      expect(live().callThreadId()).toBe("thread-42")
+      expect(new URL(webSockets[0].url).searchParams.get("session_id")).toBe(
+        "thread-42"
+      )
+    })
+
+    it("keeps the session on agent A while the user views agent B", async () => {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = openSocket()
+      expect(live().callThreadId()).toBe("thread-42")
+      expect(live().callStartedAt()).toEqual(expect.any(Number))
+
+      mocks.activeThreadId.mockReturnValue("thread-b")
+      flush()
+
+      expect(live().isActive()).toBe(true)
+      expect(live().callThreadId()).toBe("thread-42")
+      expect(webSockets).toHaveLength(1)
+      expect(socket.close).not.toHaveBeenCalled()
+    })
+
+    it("reconnects to agent A after a drop while agent B is on screen", async () => {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const first = openSocket()
+      mocks.activeThreadId.mockReturnValue("thread-b")
+      first.readyState = MockWebSocket.CLOSED
+      first.onclose?.({ code: 1006, reason: "" } as CloseEvent)
+      flush()
+      window.dispatchEvent(new Event("online"))
+      await vi.waitFor(() => expect(webSockets).toHaveLength(2))
+
+      const url = new URL(webSockets[1].url)
+      expect(url.searchParams.get("session_id")).toBe("thread-42")
+      expect(live().callThreadId()).toBe("thread-42")
+    })
+
+    it("refreshes agent A's history when a call ends from agent B", async () => {
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      openSocket()
+      mocks.activeThreadId.mockReturnValue("thread-b")
+      invalidate.mockClear()
+
+      live().stopLiveMode()
+      flush()
+
+      expect(live().callThreadId()).toBeUndefined()
+      expect(live().callStartedAt()).toBeNull()
+      const filters = invalidate.mock.calls.map(([filter]) => filter!)
+      expect(filters.length).toBeGreaterThan(0)
+      for (const filter of filters) {
+        const matches = filter.predicate!
+        expect(
+          matches({
+            queryKey: ["conversations", "user-1", "", "thread-42"],
+          } as never)
+        ).toBe(true)
+        expect(
+          matches({
+            queryKey: ["conversations", "user-1", "", "thread-b"],
+          } as never)
+        ).toBe(false)
+      }
+    })
+
+    it("restarts a lost call with the same agent", async () => {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      openSocket()
+      mocks.activeThreadId.mockReturnValue("thread-b")
+      await live().restartLiveMode()
+      flush()
+
+      expect(webSockets).toHaveLength(2)
+      expect(new URL(webSockets[1].url).searchParams.get("session_id")).toBe(
+        "thread-42"
+      )
+      expect(live().callThreadId()).toBe("thread-42")
+    })
   })
 
   it("counts foreground dials and resets the retry budget only on session admission", async () => {
