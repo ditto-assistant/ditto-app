@@ -14,6 +14,8 @@ import PinchTextScale from "@/components/PinchTextScale"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
+// Capture explicit preview entry before auth routing drops the landing query.
+import "@/lib/homeChatPreview"
 import {
   applyPlatformClasses,
   getPlatformInfo,

@@ -10,7 +10,7 @@ The normal chat entry remains available for work beyond the Home snapshot.
 ## First preview
 
 Enable with `?homeChat=1`. This branch is a draft preview, not a production
-rollout. The existing Home remains unchanged without the flag.
+rollout. The opt-in survives login and reloads in the current tab; `?homeChat=0` turns it off. Other tabs without an opt-in keep the existing Home.
 
 - An in-place composer sends a bounded source snapshot to the existing
   authenticated, stateless inference endpoint. No chat-agent tools, source
