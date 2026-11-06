@@ -1,0 +1,911 @@
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  ArrowDown,
+  ArrowUpRight,
+  Check,
+  CircleHelp,
+  FileText,
+  Image,
+  MessageCircle,
+  RefreshCw,
+  Sparkles,
+  Sprout,
+} from "lucide-solid"
+import type { RecentArtifact } from "@/api/agentArtifacts"
+import { inferenceHarnessLabel } from "@/api/sessions"
+import { useContinueHome } from "@/hooks/useContinueHome"
+import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
+import { requestSubjectView } from "@/hooks/useHomeScreen"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  homeActivity,
+  type HomeActivity,
+  homeExcerpt,
+  homeImageURL,
+} from "@/lib/continueHome"
+import { msg, useT } from "@/i18n"
+import { cn } from "@/lib/utils"
+
+const palettes = [
+  {
+    ink: "oklch(34% 0.075 165)",
+    paper: "oklch(89% 0.065 155)",
+    accent: "oklch(66% 0.12 155)",
+  },
+  {
+    ink: "oklch(37% 0.09 35)",
+    paper: "oklch(91% 0.065 45)",
+    accent: "oklch(72% 0.14 40)",
+  },
+  {
+    ink: "oklch(36% 0.09 285)",
+    paper: "oklch(91% 0.045 290)",
+    accent: "oklch(70% 0.12 285)",
+  },
+  {
+    ink: "oklch(38% 0.08 85)",
+    paper: "oklch(93% 0.08 90)",
+    accent: "oklch(77% 0.13 85)",
+  },
+]
+const focus =
+  "focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+const quietButton = `inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground ${focus}`
+const stamp = (value: string) => {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+}
+
+/** A scope change disposes all local selections before showing another space. */
+export default function ContinueHome() {
+  const t = useT()
+  const auth = useAuth()
+  const graph = useActiveGraphState()
+  const scope = () =>
+    auth.user()?.uid && graph().ready
+      ? [JSON.stringify([auth.user()!.uid, graph().kgID])]
+      : []
+  return (
+    <Show
+      when={graph().ready}
+      fallback={
+        <Show when={graph().status === "missing"} fallback={<HomeSkeleton />}>
+          <p role="status" class="p-8 text-muted-foreground">
+            {t(
+              msg(
+                "This space is unavailable. Choose another space above to see your home."
+              )
+            )}
+          </p>
+        </Show>
+      }
+    >
+      <For each={scope()} keyed={(key) => key}>
+        {() => <ContinueHomeContent />}
+      </For>
+    </Show>
+  )
+}
+
+function HomeSkeleton() {
+  const t = useT()
+  return (
+    <div
+      class="w-full space-y-7 px-6 py-10"
+      role="status"
+      aria-label={t(msg("Loading your home"))}
+    >
+      <div class="h-9 w-52 animate-pulse rounded-xl bg-muted" />
+      <div class="grid gap-5 md:grid-cols-2">
+        <div class="h-64 animate-pulse rounded-3xl bg-muted" />
+        <div class="h-64 animate-pulse rounded-3xl bg-muted" />
+      </div>
+    </div>
+  )
+}
+
+/** Decorative cover art; never presented as a relationship or personal evidence. */
+function WorldArt(props: { variant: number; class?: string }) {
+  return (
+    <svg
+      viewBox="0 0 320 200"
+      class={props.class}
+      aria-hidden="true"
+      fill="none"
+    >
+      <Show
+        when={props.variant % 2 === 0}
+        fallback={
+          <g stroke="currentColor" stroke-width="1.4">
+            <For each={[0, 1, 2, 3, 4, 5, 6]}>
+              {(i) => (
+                <path
+                  d={`M${30 + i * 17} 182 C${-10 + i * 14} 65, ${150 + i * 12} 12, ${250 + i * 9} 45 C${160 + i * 7} 75, ${280 - i * 8} 150, ${110 + i * 14} 178`}
+                  opacity={0.16 + i * 0.075}
+                />
+              )}
+            </For>
+            <circle
+              cx="240"
+              cy="58"
+              r="22"
+              fill="currentColor"
+              fill-opacity=".15"
+              stroke="none"
+            />
+          </g>
+        }
+      >
+        <g
+          transform="translate(166 105)"
+          stroke="currentColor"
+          stroke-width="1.4"
+        >
+          <For each={[0, 30, 60, 90, 120, 150]}>
+            {(angle) => (
+              <ellipse
+                rx="94"
+                ry="38"
+                transform={`rotate(${angle})`}
+                opacity=".5"
+              />
+            )}
+          </For>
+          <circle r="16" fill="currentColor" stroke="none" />
+          <circle cx="99" cy="-55" r="7" fill="currentColor" stroke="none" />
+        </g>
+      </Show>
+    </svg>
+  )
+}
+
+function FileImage(props: { file: RecentArtifact; class?: string }) {
+  const t = useT()
+  const [failed, setFailed] = createSignal(false)
+  const url = () =>
+    homeImageURL(
+      props.file.previewURL || props.file.fileURL || props.file.downloadURL
+    )
+  createEffect(url, () => {
+    setFailed(false)
+  })
+  return (
+    <Show
+      when={url() && !failed()}
+      fallback={
+        <div
+          class={cn(
+            "flex h-full w-full items-center justify-center bg-muted text-muted-foreground",
+            props.class
+          )}
+        >
+          <Image size={32} aria-hidden="true" />
+          <span class="sr-only">{t(msg("Image preview unavailable"))}</span>
+        </div>
+      }
+    >
+      <img
+        src={url()}
+        alt={
+          props.file.title ||
+          props.file.originalFilename ||
+          t(msg("Saved image"))
+        }
+        loading="lazy"
+        decoding="async"
+        referrerpolicy="no-referrer"
+        class={props.class}
+        onError={() => setFailed(true)}
+      />
+    </Show>
+  )
+}
+
+export function ContinueHomeContent() {
+  const t = useT()
+  const home = useContinueHome()
+  const auth = useAuth()
+  const surfaces = useSurfaceCoordinator()
+  const viewer = useArtifactViewer()
+  const [refreshing, setRefreshing] = createSignal(false)
+  const [activityView, setActivityView] = createSignal<HomeActivity | null>(
+    null
+  )
+  const attention = () =>
+    home.jobs().filter((job) => homeActivity(job.status) === "attention")
+  const view = () =>
+    activityView() ?? (attention().length ? "attention" : "finished")
+  const activity = createMemo(() =>
+    home
+      .jobs()
+      .filter((job) => homeActivity(job.status) === view())
+      .slice(0, 1)
+  )
+  const recent = () => home.threads()[0]
+  const openFile = (file: RecentArtifact) =>
+    viewer.viewArtifact(file.id, file.agentId)
+  const refresh = async () => {
+    if (refreshing()) return
+    setRefreshing(true)
+    try {
+      await home.refresh()
+    } finally {
+      setRefreshing(false)
+    }
+  }
+  const filters = [
+    { id: "attention", label: () => t(msg("Needs you")) },
+    { id: "finished", label: () => t(msg("Finished")) },
+    { id: "working", label: () => t(msg("Working")) },
+  ] as const
+
+  return (
+    <section
+      aria-label={t(msg("Your home"))}
+      data-continue-home
+      class="mx-auto w-full max-w-[1180px] px-4 pb-20 pt-5 text-foreground sm:px-7 lg:px-9 lg:pt-6"
+    >
+      <header class="mb-5 flex items-start justify-between gap-3">
+        <div>
+          <p class="mb-2 flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground">
+            <span class="h-1.5 w-1.5 rounded-full bg-primary" />
+            {home.graph().label}
+          </p>
+          <h1 class="text-[28px] font-semibold tracking-[-0.035em] sm:text-[34px]">
+            {home.name()
+              ? t(msg("Welcome back, {{name}}."), { name: home.name() })
+              : t(msg("Welcome back."))}
+          </h1>
+          <p class="mt-2 text-sm text-muted-foreground">
+            {t(msg("A place for everything taking shape."))}
+          </p>
+          <button
+            type="button"
+            onClick={() => surfaces.openNewChat()}
+            class={`mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 ${focus}`}
+          >
+            <MessageCircle size={17} aria-hidden="true" />
+            {t(msg("Chat with Ditto"))}
+          </button>
+        </div>
+        <button
+          type="button"
+          class={quietButton}
+          onClick={refresh}
+          disabled={refreshing()}
+          aria-label={t(msg("Refresh your home"))}
+        >
+          <RefreshCw size={16} class={refreshing() ? "animate-spin" : ""} />
+          <span class="hidden sm:inline">{t(msg("Refresh"))}</span>
+        </button>
+      </header>
+
+      <Show when={home.errors().length > 0}>
+        <div
+          role="status"
+          class="mb-5 rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm"
+        >
+          {t(
+            msg(
+              "Some of your home couldn’t refresh. Your saved content is still available."
+            )
+          )}{" "}
+          <button
+            type="button"
+            class={`min-h-11 underline underline-offset-4 ${focus}`}
+            onClick={refresh}
+          >
+            {t(msg("Try again"))}
+          </button>
+        </div>
+      </Show>
+
+      <div class="grid items-stretch gap-5 min-[850px]:grid-cols-[1.15fr_1fr]">
+        <section
+          class="relative flex min-h-[285px] flex-col overflow-hidden rounded-[26px] p-6 sm:p-8"
+          style={{ background: palettes[0].paper, color: palettes[0].ink }}
+          aria-label={t(msg("Pick up where you left off"))}
+        >
+          <WorldArt
+            variant={0}
+            class="pointer-events-none absolute -right-12 -top-6 h-56 w-72 opacity-40"
+          />
+          <p class="relative flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em]">
+            <MessageCircle size={15} />
+            {t(msg("Pick up the thread"))}
+          </p>
+          <Show
+            when={!home.threadsPending()}
+            fallback={
+              <div class="relative mt-8 h-20 w-3/4 animate-pulse rounded-xl bg-current/10" />
+            }
+          >
+            <Show
+              when={recent()}
+              fallback={
+                <>
+                  <h2 class="relative mt-9 max-w-[16ch] text-[28px] font-medium leading-tight tracking-tight">
+                    {t(msg("Room for your next idea."))}
+                  </h2>
+                  <p class="relative mt-3 max-w-[35ch] text-sm opacity-80">
+                    {t(
+                      msg(
+                        "Start a conversation. Your thoughts, files and ongoing work will find a place here."
+                      )
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => surfaces.openNewChat()}
+                    style={{ color: "oklch(97% 0.008 85)" }}
+                    class={`relative mt-6 inline-flex min-h-11 items-center gap-2 self-start rounded-full bg-[oklch(34%_0.075_165)] px-5 text-sm font-medium text-[oklch(97%_0.008_85)] ${focus}`}
+                  >
+                    {t(msg("Talk to Ditto"))}
+                    <ArrowUpRight size={16} />
+                  </button>
+                </>
+              }
+            >
+              {(thread) => (
+                <>
+                  <h2 class="relative mt-9 max-w-[20ch] text-[26px] font-medium leading-[1.18] tracking-tight sm:text-[30px]">
+                    {homeExcerpt(thread().title, 95)}
+                  </h2>
+                  <p class="relative mt-3 text-xs opacity-75">
+                    {inferenceHarnessLabel(
+                      thread().metadata?.inference?.harness
+                    ) || t(msg("Conversation"))}{" "}
+                    · {stamp(thread().lastActivityAt || thread().updatedAt)}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => surfaces.openThread(thread().id)}
+                    style={{ color: "oklch(97% 0.008 85)" }}
+                    class={`relative mt-6 inline-flex min-h-11 items-center gap-2 self-start rounded-full bg-[oklch(34%_0.075_165)] px-5 text-sm font-medium text-[oklch(97%_0.008_85)] ${focus}`}
+                  >
+                    {t(msg("Continue conversation"))}
+                    <ArrowUpRight size={16} />
+                  </button>
+                </>
+              )}
+            </Show>
+          </Show>
+        </section>
+
+        <section
+          class="flex min-h-[285px] flex-col rounded-[26px] border border-border/70 bg-card/50 p-5 sm:p-6"
+          aria-label={t(msg("Agent activity"))}
+        >
+          <div class="mb-5 flex items-center justify-between gap-3">
+            <h2 class="flex items-center gap-2 text-base font-semibold">
+              <Sparkles size={17} class="text-primary" />
+              {t(msg("From your agents"))}
+            </h2>
+            <button
+              type="button"
+              onClick={() => surfaces.openAgentTasks()}
+              class={`min-h-11 text-xs text-muted-foreground hover:text-foreground ${focus}`}
+            >
+              {t(msg("All tasks"))}
+              <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+          <div
+            class="mb-2 flex gap-1 border-b border-border"
+            role="group"
+            aria-label={t(msg("Filter agent activity"))}
+          >
+            <For each={filters}>
+              {(filter) => (
+                <button
+                  type="button"
+                  aria-pressed={view() === filter.id ? "true" : "false"}
+                  onClick={() => setActivityView(filter.id)}
+                  class={cn(
+                    "min-h-11 rounded-t-lg px-3 text-xs font-medium transition-colors",
+                    focus,
+                    view() === filter.id
+                      ? "border-b-2 border-primary text-foreground"
+                      : "text-muted-foreground hover:bg-muted"
+                  )}
+                >
+                  {filter.label()}
+                  <Show when={filter.id === "attention" && attention().length}>
+                    <span class="ml-1.5 rounded-full bg-primary/15 px-1.5 py-0.5 text-primary">
+                      {attention().length}
+                    </span>
+                  </Show>
+                </button>
+              )}
+            </For>
+          </div>
+          <Show
+            when={!home.jobsPending()}
+            fallback={
+              <div
+                role="status"
+                class="mt-5 h-24 animate-pulse rounded-xl bg-muted"
+                aria-label={t(msg("Loading task activity"))}
+              />
+            }
+          >
+            <Show
+              when={activity().length}
+              fallback={
+                <div class="flex flex-1 items-center gap-4 py-7">
+                  <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <Check size={20} />
+                  </span>
+                  <div>
+                    <p class="text-sm font-medium">
+                      {home.errors().includes("task activity")
+                        ? t(msg("Task activity couldn’t load"))
+                        : view() === "attention"
+                          ? t(msg("No tasks waiting on you"))
+                          : view() === "finished"
+                            ? t(msg("Your next finish will land here"))
+                            : t(msg("Nothing running right now"))}
+                    </p>
+                    <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      {view() === "finished"
+                        ? t(
+                            msg(
+                              "Completed task results will appear with a link to the work."
+                            )
+                          )
+                        : t(msg("Based on the tasks available in this space."))}
+                    </p>
+                  </div>
+                </div>
+              }
+            >
+              <div class="divide-y divide-border/70">
+                <For each={activity()} keyed={(job) => job.id}>
+                  {(job) => (
+                    <button
+                      type="button"
+                      class={`group flex w-full items-start gap-3 py-4 text-left ${focus}`}
+                      onClick={() =>
+                        requestAgentTask({
+                          jobId: job().id,
+                          userId: auth.user()!.uid,
+                          kgID: home.graph().kgID,
+                        })
+                      }
+                    >
+                      <span
+                        class={cn(
+                          "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+                          view() === "attention"
+                            ? "bg-[oklch(91%_0.065_45)] text-[oklch(37%_0.09_35)]"
+                            : "bg-primary/10 text-primary"
+                        )}
+                      >
+                        <Show
+                          when={view() === "attention"}
+                          fallback={<Check size={15} />}
+                        >
+                          <CircleHelp size={15} />
+                        </Show>
+                      </span>
+                      <span class="min-w-0 flex-1">
+                        <span class="block text-sm font-medium leading-snug group-hover:underline">
+                          {homeExcerpt(job().title || job().prompt, 70)}
+                        </span>
+                        <span class="mt-1 block line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                          {homeExcerpt(
+                            job().status === "failed"
+                              ? t(
+                                  msg("Task failed. Open the task for details.")
+                                )
+                              : job().status === "awaiting_approval"
+                                ? t(msg("Waiting for your approval to start."))
+                                : job().output ||
+                                  (view() === "working"
+                                    ? t(msg("Work is in progress."))
+                                    : t(
+                                        msg(
+                                          "Task completed. Open to inspect the result."
+                                        )
+                                      )),
+                            90
+                          )}
+                        </span>
+                        <span class="mt-2 block text-[11px] text-muted-foreground">
+                          {inferenceHarnessLabel(job().harness ?? undefined) ||
+                            "Ditto"}{" "}
+                          ·{" "}
+                          {job().status === "failed"
+                            ? t(msg("Failed"))
+                            : job().status === "awaiting_approval"
+                              ? t(msg("Approval requested"))
+                              : view() === "finished"
+                                ? t(msg("Completed"))
+                                : t(msg("In progress"))}{" "}
+                          · {stamp(job().updatedAt)}
+                        </span>
+                      </span>
+                      <ArrowUpRight
+                        size={14}
+                        class="mt-1 shrink-0 text-muted-foreground"
+                      />
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </Show>
+        </section>
+      </div>
+
+      <section class="mt-9" aria-labelledby="continue-worlds-title">
+        <div class="mb-4 flex items-end justify-between gap-4">
+          <div>
+            <h2
+              id="continue-worlds-title"
+              class="text-xl font-semibold tracking-tight"
+            >
+              {t(msg("Your little worlds"))}
+            </h2>
+            <p class="mt-1 text-xs text-muted-foreground">
+              {t(msg("Themes taking shape in your memory. They can overlap."))}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => surfaces.openMemories("map")}
+            class={quietButton}
+          >
+            {t(msg("Explore"))}
+            <ArrowUpRight size={15} />
+          </button>
+        </div>
+        <Show
+          when={!home.worldsPending()}
+          fallback={
+            <div class="grid grid-cols-2 gap-4">
+              <For each={[0, 1]}>
+                {() => <div class="h-56 animate-pulse rounded-3xl bg-muted" />}
+              </For>
+            </div>
+          }
+        >
+          <Show
+            when={home.worlds().length}
+            fallback={
+              <div class="flex items-center gap-5 rounded-3xl bg-muted/60 p-6">
+                <Sprout size={36} class="shrink-0 text-primary" />
+                <div>
+                  <h3 class="font-medium">
+                    {home.errors().includes("memory themes")
+                      ? t(msg("Memory themes couldn’t load"))
+                      : t(msg("Give your ideas a little room to grow."))}
+                  </h3>
+                  <p class="mt-1 max-w-lg text-sm text-muted-foreground">
+                    {home.errors().includes("memory themes")
+                      ? t(
+                          msg(
+                            "Refresh to try again, or open Memories to browse your saved sources."
+                          )
+                        )
+                      : t(
+                          msg(
+                            "As you save memories and talk to Ditto, related themes appear here. You can explore what each one is built from."
+                          )
+                        )}
+                  </p>
+                  <button
+                    type="button"
+                    class={quietButton}
+                    onClick={() => surfaces.openMemories("subjects")}
+                  >
+                    {t(msg("Open your memories"))}
+                    <ArrowUpRight size={15} />
+                  </button>
+                </div>
+              </div>
+            }
+          >
+            <div class="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 min-[1100px]:grid-cols-3">
+              <For each={home.worlds()} keyed={(world) => world.id}>
+                {(world, index) => {
+                  const palette = () => palettes[index() % palettes.length]
+                  return (
+                    <button
+                      type="button"
+                      class={cn(
+                        `group overflow-hidden rounded-[22px] text-left transition-transform duration-200 motion-reduce:transform-none hover:-translate-y-1 ${focus}`,
+                        index() === 0 &&
+                          "min-[1100px]:col-span-2 min-[1100px]:row-span-3 min-[1100px]:flex min-[1100px]:flex-col"
+                      )}
+                      style={{
+                        background: palette().paper,
+                        color: palette().ink,
+                      }}
+                      onClick={() =>
+                        requestSubjectView({
+                          id: world().id,
+                          name: world().subjectText,
+                          description: world().description,
+                          pairCount: world().pairCount,
+                        })
+                      }
+                    >
+                      <div
+                        class={cn(
+                          "relative overflow-hidden",
+                          index() === 0 ? "h-36 min-[1100px]:h-52" : "h-10"
+                        )}
+                      >
+                        <WorldArt
+                          variant={index()}
+                          class={cn(
+                            "absolute opacity-70",
+                            index() === 0
+                              ? "-right-1 -top-5 h-64 w-96"
+                              : "-right-12 -top-10 h-36 w-52"
+                          )}
+                        />
+                        <span class="absolute bottom-0 left-5 text-[10px] font-semibold uppercase tracking-[0.12em]">
+                          {t(msg("Memory theme"))}
+                        </span>
+                      </div>
+                      <div
+                        class={cn(
+                          "flex flex-col px-5 pb-5 pt-3",
+                          index() === 0 && "min-h-36 flex-1"
+                        )}
+                      >
+                        <h3
+                          class={cn(
+                            "line-clamp-2 font-semibold leading-tight tracking-tight",
+                            index() === 0 ? "text-2xl" : "text-base"
+                          )}
+                        >
+                          {world().subjectText}
+                        </h3>
+                        <p
+                          class={cn(
+                            "mt-2 line-clamp-2 text-xs leading-relaxed opacity-80",
+                            index() !== 0 && "min-[1100px]:hidden"
+                          )}
+                        >
+                          {world().description
+                            ? homeExcerpt(world().description!, 150)
+                            : t(
+                                msg(
+                                  "Explore the conversations and memories connected to this theme."
+                                )
+                              )}
+                        </p>
+                        <span
+                          class={cn(
+                            "mt-auto flex items-center justify-between text-[11px] font-medium",
+                            index() === 0 ? "pt-4" : "pt-2"
+                          )}
+                        >
+                          {world().pairCount !== undefined
+                            ? t(msg("{{count}} linked memories"), {
+                                count: world().pairCount!,
+                              })
+                            : t(msg("View source memories"))}
+                          <ArrowUpRight size={15} />
+                        </span>
+                      </div>
+                    </button>
+                  )
+                }}
+              </For>
+            </div>
+          </Show>
+        </Show>
+      </section>
+
+      <div class="mt-9 grid gap-8 min-[850px]:grid-cols-[1.15fr_1fr]">
+        <section aria-labelledby="continue-images-title">
+          <div class="mb-4 flex items-center justify-between">
+            <h2
+              id="continue-images-title"
+              class="text-xl font-semibold tracking-tight"
+            >
+              {t(msg("A visual memory"))}
+            </h2>
+            <span class="text-xs text-muted-foreground">
+              {t(msg("From your images"))}
+            </span>
+          </div>
+          <Show
+            when={!home.imagesPending()}
+            fallback={<div class="h-60 animate-pulse rounded-3xl bg-muted" />}
+          >
+            <Show
+              when={home.images().length}
+              fallback={
+                <div class="flex h-60 flex-col items-center justify-center rounded-3xl bg-muted/50 px-8 text-center">
+                  <Image size={32} class="mb-4 text-primary" />
+                  <p class="text-sm font-medium">
+                    {home.errors().includes("photos")
+                      ? t(msg("Photos couldn’t load"))
+                      : t(msg("More than words"))}
+                  </p>
+                  <p class="mt-2 max-w-xs text-xs leading-relaxed text-muted-foreground">
+                    {home.errors().includes("photos")
+                      ? t(
+                          msg(
+                            "Refresh to try again, or open Files to browse your saved images."
+                          )
+                        )
+                      : t(
+                          msg(
+                            "Photos, sketches and images you save to Ditto will appear here."
+                          )
+                        )}
+                  </p>
+                  <button
+                    type="button"
+                    class={quietButton}
+                    onClick={() => surfaces.openFiles({ view: "recents" })}
+                  >
+                    {t(msg("Open files"))}
+                    <ArrowUpRight size={15} />
+                  </button>
+                </div>
+              }
+            >
+              <div class="grid grid-cols-3 gap-2">
+                <For each={home.images().slice(0, 3)} keyed={(file) => file.id}>
+                  {(file, index) => (
+                    <button
+                      type="button"
+                      class={cn(
+                        "group relative overflow-hidden rounded-2xl bg-muted",
+                        focus,
+                        index() === 0
+                          ? "col-span-2 row-span-2 min-h-64"
+                          : "min-h-32"
+                      )}
+                      onClick={() => openFile(file())}
+                      aria-label={t(msg("Open {{name}}"), {
+                        name:
+                          file().title ||
+                          file().originalFilename ||
+                          t(msg("image")),
+                      })}
+                    >
+                      <FileImage
+                        file={file()}
+                        class="absolute inset-0 h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                      />
+                      <Show when={index() === 0}>
+                        <span class="absolute inset-x-0 bottom-0 bg-[oklch(20%_0.015_60)]/85 px-4 py-3 text-left text-[oklch(97%_0.008_85)]">
+                          <span class="block truncate text-xs font-medium">
+                            {file().title ||
+                              file().originalFilename ||
+                              t(msg("Saved image"))}
+                          </span>
+                          <span class="mt-1 block text-[10px] opacity-75">
+                            {stamp(file().updatedAt || file().createdAt)} ·{" "}
+                            {t(msg("Open original"))} ↗
+                          </span>
+                        </span>
+                      </Show>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </Show>
+        </section>
+        <section aria-labelledby="continue-desk-title">
+          <div class="mb-2 flex items-center justify-between">
+            <h2
+              id="continue-desk-title"
+              class="text-xl font-semibold tracking-tight"
+            >
+              {t(msg("On your desk"))}
+            </h2>
+            <button
+              type="button"
+              class={quietButton}
+              onClick={() => surfaces.openFiles({ view: "recents" })}
+            >
+              {t(msg("All files"))}
+              <ArrowUpRight size={15} />
+            </button>
+          </div>
+          <Show
+            when={!home.documentsPending()}
+            fallback={<div class="h-36 animate-pulse rounded-xl bg-muted" />}
+          >
+            <Show
+              when={home.documents().length}
+              fallback={
+                <p class="py-6 text-sm text-muted-foreground">
+                  {home.errors().includes("files")
+                    ? t(msg("Files couldn’t load. Refresh to try again."))
+                    : t(msg("Your recent documents will collect here."))}
+                </p>
+              }
+            >
+              <div class="divide-y divide-border/70">
+                <For each={home.documents()} keyed={(file) => file.id}>
+                  {(file, index) => (
+                    <button
+                      type="button"
+                      class={`flex w-full items-center gap-4 py-3 text-left ${focus}`}
+                      onClick={() => openFile(file())}
+                    >
+                      <span
+                        class="flex h-12 w-10 shrink-0 items-center justify-center rounded-lg"
+                        style={{
+                          background: palettes[(index() + 1) % 4].paper,
+                          color: palettes[(index() + 1) % 4].ink,
+                        }}
+                      >
+                        <FileText size={23} stroke-width={1.4} />
+                      </span>
+                      <span class="min-w-0 flex-1">
+                        <span class="block truncate text-sm font-medium">
+                          {file().title ||
+                            file().originalFilename ||
+                            file().path}
+                        </span>
+                        <span class="mt-1 block text-xs text-muted-foreground">
+                          {file().fileType || t(msg("Document"))} ·{" "}
+                          {stamp(file().updatedAt || file().createdAt)}
+                        </span>
+                      </span>
+                      <ArrowUpRight
+                        size={15}
+                        class="shrink-0 text-muted-foreground"
+                      />
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </Show>
+        </section>
+      </div>
+      <Show when={home.threads().length > 1}>
+        <section
+          class="mt-8 border-t border-border pt-5"
+          aria-label={t(msg("Recent conversations"))}
+        >
+          <h2 class="mb-2 flex items-center gap-2 text-sm font-semibold">
+            <ArrowDown size={14} />
+            {t(msg("More conversations"))}
+          </h2>
+          <div class="flex flex-wrap gap-x-4 gap-y-1">
+            <For each={home.threads().slice(1)} keyed={(thread) => thread.id}>
+              {(thread) => (
+                <button
+                  type="button"
+                  onClick={() => surfaces.openThread(thread().id)}
+                  class={`${quietButton} max-w-full`}
+                >
+                  <MessageCircle size={14} class="shrink-0" />
+                  <span class="truncate">
+                    {homeExcerpt(thread().title, 60)}
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </section>
+      </Show>
+      <p class="mt-8 text-[11px] leading-relaxed text-muted-foreground">
+        {t(
+          msg(
+            "Assembled from recent chats, recorded task activity, saved files and memory themes in this space. A connected agent appears as finished only when a task records completion."
+          )
+        )}
+      </p>
+    </section>
+  )
+}

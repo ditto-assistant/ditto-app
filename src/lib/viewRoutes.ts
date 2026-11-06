@@ -64,14 +64,14 @@ export interface ParsedView {
   memoriesTab: MemoriesTab | null
 }
 
-/** Only an ordinary app entry asks for a fresh personal Main child draft.
+/** Only an ordinary app entry selects the default personal Home.
  * Graph, onboarding, notification, legacy modal and unknown query parameters
  * are intentional destinations. Presentation-only simulator flags are safe.
  * `/chat` is not an entry: it is the canonical path of the Main chat itself
  * (see `buildViewPath`), so a refresh or shared link reopens Main's history.
  * This is a launch policy, not the meaning of navigating back to the directory.
  */
-export function isDefaultChatLaunch(location: {
+export function isDefaultHomeLaunch(location: {
   pathname: string
   search: string
   hash: string

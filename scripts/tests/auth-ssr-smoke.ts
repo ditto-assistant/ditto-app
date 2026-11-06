@@ -57,6 +57,8 @@ const watched = [
   ...["button", "card", "input"].map((name) =>
     resolve(`src/components/ui/${name}.tsx`)
   ),
+  resolve("src/components/brand/DittoLogo.tsx"),
+  resolve("src/lib/brand-icons.tsx"),
   ...[
     "cn",
     "agentConnectionValue",
