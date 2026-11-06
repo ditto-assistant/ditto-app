@@ -199,7 +199,9 @@ describe("Home data panels", () => {
     await fireEvent.click(next)
     expect(screen.getByText("December 2026")).toBeInTheDocument()
     expect(
-      screen.getByText("No events in this month from the available sources.")
+      screen.getByText(
+        "No matching events from this search in the displayed month."
+      )
     ).toBeInTheDocument()
     expect(next).toHaveFocus()
   })
@@ -362,7 +364,9 @@ describe("Home data panels", () => {
       screen.getByText("Connected calendar · requested month")
     ).toBeInTheDocument()
     expect(
-      screen.getByText("No events in this month from the available sources.")
+      screen.getByText(
+        "No matching events from this search in the displayed month."
+      )
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: /Open source/ })

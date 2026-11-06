@@ -72,7 +72,15 @@ vi.mock("@/hooks/useHomePanels", async () => {
             plan.panels[0].body = "Private retrieved summary"
             plan.memorySearch = {
               query: "garden plans",
-              sources: [],
+              sources: [
+                {
+                  id: "memory:m1",
+                  kind: "memory",
+                  title: "Garden evidence",
+                  excerpt:
+                    "2026-11-05 · Human summary.\nprovider_user_id=internal raw message envelope",
+                },
+              ],
               memories: [],
             }
           }
@@ -264,4 +272,12 @@ it("pins retrieved memory recipes once without persisting retrieved summaries", 
   const saved = localStorage.getItem("ditto:home-layout:v1:alice:personal")
   expect(saved).toContain("garden plans")
   expect(saved).not.toContain("Private retrieved summary")
+})
+
+it("shows human memory summaries without the provider envelope", async () => {
+  mocks.memory = true
+  mount()
+  await send()
+  expect(screen.getByText("2026-11-05 · Human summary.")).toBeInTheDocument()
+  expect(screen.queryByText(/provider_user_id/)).not.toBeInTheDocument()
 })
