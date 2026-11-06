@@ -226,7 +226,7 @@ function Panel(props: {
                   <span class="mb-1 block text-[10px] uppercase tracking-wide opacity-60">
                     {row().source!.kind}
                   </span>
-                  <span class="block text-sm font-medium leading-snug">
+                  <span class="block break-words text-sm font-medium leading-snug">
                     {row().source!.title}
                   </span>
                   <Show when={props.panel.layout !== "gallery"}>
