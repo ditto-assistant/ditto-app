@@ -13,7 +13,12 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock("@/firebaseConfig", () => ({ getAPIBaseURL: () => mocks.backend }))
 vi.mock("@/api/documentAssistant", () => ({
-  requestDocumentAssistant: mocks.request,
+  requestDocumentAssistant: (input: { systemPrompt: string }) =>
+    input.systemPrompt.startsWith("HOME_DATA_REQUESTS_V1")
+      ? Promise.resolve(
+          JSON.stringify({ version: 1, focus: "sources", reads: [] })
+        )
+      : mocks.request(input),
 }))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,

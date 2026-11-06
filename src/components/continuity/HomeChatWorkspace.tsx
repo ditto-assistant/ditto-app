@@ -1,3 +1,6 @@
+import { useHomePinnedMemories } from "@/hooks/useHomePinnedMemories"
+import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
+import type { HomeMemorySearch } from "@/api/homeMemorySearch"
 import {
   createEffect,
   createMemo,
@@ -49,7 +52,25 @@ import { msg, useT } from "@/i18n"
 
 export interface HomeVisualSource extends HomeSource {
   imageURL?: string
+  fullText?: string
   open: () => void
+}
+
+function memoryVisualSources(
+  search?: HomeMemorySearch | null
+): HomeVisualSource[] {
+  return (search?.sources ?? []).map((source) => ({
+    ...source,
+    fullText: search?.externalMemories?.find(
+      (entry) => `memory:external:${entry.id}` === source.id
+    )?.content,
+    open: () => {
+      const memory = search?.memories.find(
+        (entry) => `memory:${entry.id}` === source.id
+      )
+      if (memory) setPendingMemory(memory)
+    },
+  }))
 }
 
 const button =
@@ -172,6 +193,7 @@ function Panel(props: {
       return undefined
     }
   }
+  const [expandedSource, setExpandedSource] = createSignal<string | null>(null)
   const rows = createMemo(() =>
     props.panel.sourceIds.map((id) => ({
       id,
@@ -295,17 +317,33 @@ function Panel(props: {
                   when={row().source}
                   fallback={
                     <p class="py-3 text-xs opacity-70">
-                      {t(
-                        msg(
-                          "This source is no longer in your recent Home. Refresh Home to check again."
-                        )
-                      )}
+                      {props.dataLoading
+                        ? t(msg("Refreshing this view…"))
+                        : (props.dataError ??
+                          t(
+                            msg(
+                              "This source is not in the current results. Refresh this view to check again."
+                            )
+                          ))}
                     </p>
                   }
                 >
                   <button
                     type="button"
-                    onClick={() => row().source?.open()}
+                    onClick={() =>
+                      row().source?.fullText
+                        ? setExpandedSource(
+                            expandedSource() === row().id ? null : row().id
+                          )
+                        : row().source?.open()
+                    }
+                    aria-expanded={
+                      row().source?.fullText
+                        ? expandedSource() === row().id
+                          ? "true"
+                          : "false"
+                        : undefined
+                    }
                     class={`group w-full overflow-hidden rounded-xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current ${props.panel.layout === "gallery" ? "bg-white/40" : "flex items-start gap-3 py-3 hover:opacity-75"}`}
                   >
                     <Show
@@ -330,8 +368,12 @@ function Panel(props: {
                         {row().source!.title}
                       </span>
                       <Show when={props.panel.layout !== "gallery"}>
-                        <span class="mt-1 line-clamp-2 block text-xs leading-relaxed opacity-70">
-                          {row().source!.excerpt}
+                        <span
+                          class={`mt-1 block text-xs leading-relaxed opacity-70 ${expandedSource() === row().id ? "whitespace-pre-wrap" : "line-clamp-2"}`}
+                        >
+                          {expandedSource() === row().id
+                            ? row().source!.fullText
+                            : row().source!.excerpt}
                         </span>
                       </Show>
                     </span>
@@ -473,15 +515,26 @@ function PinnedPanel(props: {
     graphId: () => props.graphId,
     panel: () => props.panel,
   })
+  const memories = useHomePinnedMemories({
+    user: auth.user,
+    graphId: () => props.graphId,
+    panel: () => props.panel,
+  })
   return (
     <Panel
       panel={props.panel}
-      sources={props.sources}
+      sources={[...props.sources, ...memoryVisualSources(memories.result())]}
       pinned
       datasets={data.datasets()}
-      dataLoading={data.loading()}
-      dataError={data.error()}
-      onRefresh={props.panel.dataRequests?.length ? data.refresh : undefined}
+      dataLoading={data.loading() || memories.loading()}
+      dataError={data.error() || memories.error()}
+      onRefresh={
+        props.panel.memorySearch
+          ? memories.refresh
+          : props.panel.dataRequests?.length
+            ? data.refresh
+            : undefined
+      }
       onRemove={props.onRemove}
       onMove={props.onMove}
     />
@@ -605,7 +658,7 @@ export function HomeChatWorkspace(props: {
   const samePanel = (a: HomePanel, b: HomePanel) =>
     a.title === b.title &&
     a.layout === b.layout &&
-    a.body === b.body &&
+    (a.body === b.body || a.sourceIds.some((id) => id.startsWith("memory:"))) &&
     JSON.stringify(a.sourceIds) === JSON.stringify(b.sourceIds)
   const submit = async (text = draft()) => {
     if (!text.trim() || assistant.busy() || props.loading) return
@@ -888,6 +941,16 @@ export function HomeChatWorkspace(props: {
               <p class="max-w-[70ch] whitespace-pre-wrap text-sm leading-relaxed">
                 {assistant.result()!.message}
               </p>
+              <Show when={assistant.result()?.memorySearch}>
+                <p class="mt-2 text-xs text-muted-foreground">
+                  {t(
+                    msg(
+                      "Searched this memory space · {{count}} related results"
+                    ),
+                    { count: assistant.result()!.memorySearch!.sources.length }
+                  )}
+                </p>
+              </Show>
               <Show
                 when={
                   props.onConnectCalendar &&
@@ -927,7 +990,10 @@ export function HomeChatWorkspace(props: {
               {(panel) => (
                 <Panel
                   panel={panel()}
-                  sources={props.sources}
+                  sources={[
+                    ...props.sources,
+                    ...memoryVisualSources(assistant.result()?.memorySearch),
+                  ]}
                   datasets={assistant.result()!.datasets}
                   pinned={layout().pins.some((pin) => samePanel(pin, panel()))}
                   onPin={() =>
@@ -935,6 +1001,16 @@ export function HomeChatWorkspace(props: {
                       pinHomePanel(layout(), {
                         ...panel(),
                         id: crypto.randomUUID(),
+                        ...(assistant.result()?.memorySearch &&
+                        panel().sourceIds.some((id) => id.startsWith("memory:"))
+                          ? {
+                              body: undefined,
+                              memorySearch: {
+                                query: assistant.result()!.memorySearch!.query,
+                                backend: getAPIBaseURL(),
+                              },
+                            }
+                          : {}),
                         ...(assistant
                           .result()!
                           .datasets.some((entry) =>
