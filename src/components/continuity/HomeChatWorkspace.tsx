@@ -172,7 +172,22 @@ function Panel(props: {
   return (
     <article
       class="h-full min-w-0 overflow-hidden rounded-[24px] p-5 sm:p-6"
-      style={palettes[props.panel.layout]}
+      style={{
+        ...palettes[props.panel.layout],
+        // These pastel surfaces need their own tokens in either app theme.
+        "--foreground": palettes[props.panel.layout].color,
+        "--card-foreground": palettes[props.panel.layout].color,
+        "--card": palettes[props.panel.layout].background,
+        "--primary": palettes[props.panel.layout].color,
+        "--primary-foreground": palettes[props.panel.layout].background,
+        "--muted-foreground": "oklch(44% 0.025 260)",
+        "--muted": "oklch(89% 0.02 250)",
+        "--border": "oklch(78% 0.02 250)",
+        "--chart-1": "oklch(43% 0.16 255)",
+        "--chart-2": "oklch(44% 0.13 165)",
+        "--chart-3": "oklch(47% 0.16 40)",
+        "--chart-4": "oklch(45% 0.15 300)",
+      }}
       data-home-panel={props.panel.layout}
     >
       <header class="mb-3 flex items-start justify-between gap-3">
