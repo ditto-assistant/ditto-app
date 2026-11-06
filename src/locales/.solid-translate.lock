@@ -44257,6 +44257,14 @@
     "Your vault is locked for now": {
       "hash": "22aa3a1656ebb605",
       "source": "Your vault is locked for now"
+    },
+    "Connect GitHub in preview apps": {
+      "hash": "353fa97a28cc6860",
+      "source": "Connect GitHub in preview apps"
+    },
+    "GitHub sign-in now works in Ditto preview apps, so you can connect your GitHub account while testing a preview.": {
+      "hash": "731751d284014fbc",
+      "source": "GitHub sign-in now works in Ditto preview apps, so you can connect your GitHub account while testing a preview."
     }
   }
 }
