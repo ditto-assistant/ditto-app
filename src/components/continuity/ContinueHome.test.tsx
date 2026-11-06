@@ -19,8 +19,35 @@ const mocks = vi.hoisted(() => ({
   requestSubjectView: vi.fn(),
   requestAgentTask: vi.fn(),
   refresh: vi.fn(async () => {}),
+  chatEnabled: false,
   empty: false,
   error: false,
+}))
+vi.mock("@/lib/homeChatPreview", () => ({
+  get homeChatPreviewEnabled() {
+    return mocks.chatEnabled
+  },
+}))
+vi.mock("./HomeChatWorkspace", () => ({
+  HomeChatWorkspace: (props: {
+    onFocusChange: (focused: boolean) => void
+    onFilter: (ids: string[] | null) => void
+  }) => (
+    <div>
+      <button onClick={() => props.onFocusChange(true)}>Focus question</button>
+      <button onClick={() => props.onFilter(["conversation:thread-a"])}>
+        Filter conversations
+      </button>
+      <button
+        onClick={() => {
+          props.onFilter(null)
+          props.onFocusChange(false)
+        }}
+      >
+        Return Home
+      </button>
+    </div>
+  ),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u" }) }),
@@ -108,9 +135,34 @@ afterEach(cleanup)
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.empty = false
+  mocks.chatEnabled = false
   mocks.error = false
 })
 describe("personal home", () => {
+  it("keeps the dashboard mounted while focusing results, reveals matching filters, and restores Home", async () => {
+    mocks.chatEnabled = true
+    render(() => <ContinueHomeContent />)
+    const heading = screen.getByText("Welcome back, Sam.")
+    const dashboard = screen.getByRole("region", {
+      name: "Pick up where you left off",
+    })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Focus question" })
+    )
+    expect(heading).not.toBeVisible()
+    expect(dashboard).toBeInTheDocument()
+    expect(dashboard).not.toBeVisible()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Filter conversations" })
+    )
+    expect(dashboard).toBeVisible()
+    await fireEvent.click(screen.getByRole("button", { name: "Return Home" }))
+    expect(heading).toBeVisible()
+    expect(
+      screen.getByRole("region", { name: "Pick up where you left off" })
+    ).toBe(dashboard)
+  })
+
   it("opens source chats, memory themes and images without sending or approving", async () => {
     render(() => <ContinueHomeContent />)
     await fireEvent.click(
