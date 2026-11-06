@@ -62,6 +62,18 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 vi.mock("@/hooks/useAgentTaskNavigation", () => ({
   requestAgentTask: (...args: unknown[]) => mocks.requestAgentTask(...args),
 }))
+// The links module has its own test (HomeLinks.test.tsx); here it is empty.
+vi.mock("@/hooks/useHomeLinks", () => ({
+  useHomeLinks: () => ({
+    query: {
+      data: { recent: [], missed: [], sealed: false },
+      isSuccess: true,
+      isRefetchError: false,
+    },
+    opened: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+}))
 vi.mock("@/hooks/useContinueHome", () => ({
   useContinueHome: () => ({
     graph: () => ({ label: "Personal Space", kgID: "" }),
