@@ -61,7 +61,7 @@ export async function searchHomeMemories(input: {
           kind: "memory",
           title: (detail?.title || text || "Memory").slice(0, 160),
           excerpt:
-            `${memory.timestamp.toISOString().slice(0, 10)} · ${detail?.description || text}`.slice(
+            `${memory.timestamp.toISOString().slice(0, 10)} · ${detail?.description?.slice(0, 400) ?? ""}\n${memory.lexicalSnippet || text}`.slice(
               0,
               1200
             ),
