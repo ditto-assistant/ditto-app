@@ -9,12 +9,13 @@ import {
   onCleanup,
 } from "solid-js"
 import { requestHomePanels } from "@/api/homePanels"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { msg, useT } from "@/i18n"
 import { toUserFacingError } from "@/lib/errors"
 import {
   type HomeMessage,
+  type HomePanelsResult,
   HomePanelsValidationError,
-  type HomePlan,
   type HomeSource,
   HomeSourcesSchema,
 } from "@/lib/homePanels"
@@ -24,7 +25,7 @@ interface HomeState {
   busy: boolean
   error: string | null
   messages: HomeMessage[]
-  result: HomePlan | null
+  result: HomePanelsResult | null
 }
 
 /** Local, bounded view planning only. No persisted state or source mutations. */
@@ -32,23 +33,29 @@ export function useHomePanels(options: {
   scopeKey: Accessor<string>
   user: Accessor<User | null>
   sources: Accessor<HomeSource[]>
+  graphId?: Accessor<string>
+  timezone?: Accessor<string>
 }): {
   busy: Accessor<boolean>
   error: Accessor<string | null>
   messages: Accessor<HomeMessage[]>
-  result: Accessor<HomePlan | null>
-  submit: (text: string) => Promise<HomePlan | null>
+  result: Accessor<HomePanelsResult | null>
+  submit: (text: string) => Promise<HomePanelsResult | null>
   stop: () => void
   reset: () => void
 } {
   const t = useT()
-  const identity = createMemo(() =>
+  const contextIdentity = createMemo(() =>
     JSON.stringify([
       options.scopeKey(),
       options.user()?.uid ?? null,
       options.sources(),
+      options.graphId?.() ?? "",
+      options.timezone?.() ?? "",
     ])
   )
+  // The development backend selector is not a signal; sample it at every guard.
+  const identity = () => JSON.stringify([contextIdentity(), getAPIBaseURL()])
   const [state, setState] = createSignal<HomeState | null>(null)
   const current = () => (state()?.identity === identity() ? state() : null)
   let requestVersion = 0
@@ -81,7 +88,7 @@ export function useHomePanels(options: {
     stop()
   })
 
-  const submit = async (rawText: string): Promise<HomePlan | null> => {
+  const submit = async (rawText: string): Promise<HomePanelsResult | null> => {
     // Signals are deferred; the controller is the immediate overlap guard.
     if (disposed || activeController) return null
     const instruction = rawText.trim()
@@ -118,6 +125,7 @@ export function useHomePanels(options: {
       return null
     }
     const principal = user.uid
+    const backendURL = getAPIBaseURL()
     const version = ++requestVersion
     const controller = new AbortController()
     activeController = controller
@@ -126,7 +134,8 @@ export function useHomePanels(options: {
       version === requestVersion &&
       !controller.signal.aborted &&
       identity() === capturedIdentity &&
-      options.user()?.uid === principal
+      options.user()?.uid === principal &&
+      getAPIBaseURL() === backendURL
     setState({ ...initial, busy: true, error: null })
     // Paint busy state before Query's mutation transition begins.
     flush()
@@ -138,6 +147,10 @@ export function useHomePanels(options: {
         previousPlan: initial.result,
         messages: initial.messages.slice(-8),
         signal: controller.signal,
+        graphId: options.graphId?.() ?? "",
+        timezone:
+          options.timezone?.() ??
+          Intl.DateTimeFormat().resolvedOptions().timeZone,
       })
       if (!isCurrent()) return null
       setState({

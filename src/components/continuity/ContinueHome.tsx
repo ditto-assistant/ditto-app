@@ -281,7 +281,7 @@ export function ContinueHomeContent() {
     ...rawHome.images().map((item) => ({
       id: `image:${item.id}`,
       kind: "image" as const,
-      title: homeExcerpt(item.title || item.originalFilename || item.path, 200),
+      title: homeExcerpt(item.title || item.originalFilename || item.path, 159),
       excerpt: `Saved image · ${item.updatedAt || item.createdAt}`,
       imageURL: item.previewURL || item.fileURL || item.downloadURL,
       open: () => openFile(item),
@@ -289,7 +289,7 @@ export function ContinueHomeContent() {
     ...rawHome.documents().map((item) => ({
       id: `document:${item.id}`,
       kind: "document" as const,
-      title: homeExcerpt(item.title || item.originalFilename || item.path, 200),
+      title: homeExcerpt(item.title || item.originalFilename || item.path, 159),
       excerpt: `Saved file · ${item.updatedAt || item.createdAt}`,
       open: () => openFile(item),
     })),
@@ -329,7 +329,10 @@ export function ContinueHomeContent() {
     <section
       aria-label={t(msg("Your home"))}
       data-continue-home
-      class="mx-auto w-full max-w-[1180px] px-4 pb-20 pt-5 text-foreground sm:px-7 lg:px-9 lg:pt-6"
+      class={cn(
+        "mx-auto w-full px-4 pb-20 pt-5 text-foreground sm:px-7 lg:px-9 lg:pt-6",
+        !homeChatPreviewEnabled && "max-w-[1180px]"
+      )}
     >
       <header class="mb-5 flex items-start justify-between gap-3">
         <div>
@@ -371,6 +374,8 @@ export function ContinueHomeContent() {
       <Show when={homeChatPreviewEnabled}>
         <HomeChatWorkspace
           scope={JSON.stringify([auth.user()?.uid, home.graph().kgID])}
+          graphId={home.graph().kgID}
+          onConnectCalendar={() => surfaces.openConnections("apps")}
           sources={sources()}
           loading={
             rawHome.threadsPending() ||

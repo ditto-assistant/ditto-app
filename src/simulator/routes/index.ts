@@ -6,6 +6,7 @@
 import { agentRoutes } from "./agents"
 import { billingRoutes } from "./billing"
 import { connectionRoutes } from "./connections"
+import { homeDataRoutes } from "./homeData"
 import { documentAssistantRoutes } from "./documentAssistant"
 import { memoryRoutes } from "./memory"
 import { memoryFactRoutes } from "./memoryFacts"
@@ -17,6 +18,7 @@ export const handleSimulatorRoutes = createRouter([
   ...memoryRoutes,
   ...memoryFactRoutes,
   ...documentAssistantRoutes,
+  ...homeDataRoutes,
   ...agentRoutes,
   ...billingRoutes,
   ...workspaceRoutes,

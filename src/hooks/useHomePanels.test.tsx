@@ -7,7 +7,11 @@ import { requestHomePanels } from "@/api/homePanels"
 import type { HomePlan, HomeSource } from "@/lib/homePanels"
 import { useHomePanels } from "./useHomePanels"
 
-const mocks = vi.hoisted(() => ({ request: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
+  backend: "https://api.test",
+}))
+vi.mock("@/firebaseConfig", () => ({ getAPIBaseURL: () => mocks.backend }))
 vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: mocks.request,
 }))
@@ -36,6 +40,7 @@ const plan = (): HomePlan => ({
     },
   ],
 })
+const result = (value = plan()) => ({ ...value, datasets: [], requests: [] })
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (reason: unknown) => void
@@ -48,6 +53,7 @@ function deferred<T>() {
 let client: QueryClient
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.backend = "https://api.test"
   client = new QueryClient()
 })
 afterEach(() => {
@@ -59,9 +65,11 @@ function mount() {
   const [scopeKey, setScope] = createSignal("graph-a")
   const [user, setUser] = createSignal<User | null>({ uid: "user-a" } as User)
   const [sources, setSources] = createSignal([source()])
+  const [graphId, setGraph] = createSignal("graph-a")
+  const [timezone, setTimezone] = createSignal("UTC")
   let hook!: ReturnType<typeof useHomePanels>
   const Harness = () => {
-    hook = useHomePanels({ scopeKey, user, sources })
+    hook = useHomePanels({ scopeKey, user, sources, graphId, timezone })
     return (
       <div>
         {hook.busy() ? "Working" : "Idle"}
@@ -75,7 +83,16 @@ function mount() {
       <Harness />
     </QueryClientProvider>
   ))
-  return { hook: () => hook, setScope, setUser, setSources, view, user }
+  return {
+    hook: () => hook,
+    setScope,
+    setUser,
+    setSources,
+    setGraph,
+    setTimezone,
+    view,
+    user,
+  }
 }
 
 it("uses the captured principal and bounded follow-up context without writing sources", async () => {
@@ -83,7 +100,7 @@ it("uses the captured principal and bounded follow-up context without writing so
   const h = mount()
   const original = source()
   await h.hook().submit("Show the launch")
-  await waitFor(() => expect(h.hook().result()).toEqual(plan()))
+  await waitFor(() => expect(h.hook().result()).toEqual(result()))
   await h.hook().submit("Make it shorter")
   const input = mocks.request.mock.calls[1][0]
   const prompt = JSON.parse(input.prompt)
@@ -116,7 +133,7 @@ it("shows busy immediately and rejects two submissions in the same tick", async 
   )
 })
 
-it.each(["scope", "account", "sources"])(
+it.each(["scope", "account", "sources", "graph", "timezone"])(
   "aborts and rejects a late response after %s changes",
   async (change) => {
     const pending = deferred<string>()
@@ -128,6 +145,8 @@ it.each(["scope", "account", "sources"])(
     if (change === "scope") h.setScope("graph-b")
     if (change === "account") h.setUser({ uid: "user-b" } as User)
     if (change === "sources") h.setSources([])
+    if (change === "graph") h.setGraph("another-graph")
+    if (change === "timezone") h.setTimezone("America/Toronto")
     flush()
     expect(signal.aborted).toBe(true)
     pending.resolve(JSON.stringify(plan()))
@@ -153,6 +172,19 @@ it("does not resurrect account A output after A to B to A", async () => {
   expect(h.hook().result()).toBeNull()
 })
 
+it("rejects a late result when the nonreactive backend selection changes", async () => {
+  const pending = deferred<string>()
+  mocks.request.mockReturnValue(pending.promise)
+  const h = mount()
+  const task = h.hook().submit("Show launch")
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+  mocks.backend = "https://other.test"
+  pending.resolve(JSON.stringify(plan()))
+  await expect(task).resolves.toBeNull()
+  expect(h.hook().result()).toBeNull()
+  expect(h.hook().busy()).toBe(false)
+})
+
 it("stop preserves the accepted view and a new request wins over the cancelled one", async () => {
   mocks.request.mockResolvedValueOnce(JSON.stringify(plan()))
   const h = mount()
@@ -166,7 +198,7 @@ it("stop preserves the accepted view and a new request wins over the cancelled o
   await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2))
   h.hook().stop()
   flush()
-  expect(h.hook().result()).toEqual(plan())
+  expect(h.hook().result()).toEqual(result())
   expect(h.hook().busy()).toBe(false)
   const current = h.hook().submit("Make it shorter")
   await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(3))
@@ -174,7 +206,7 @@ it("stop preserves the accepted view and a new request wins over the cancelled o
   next.resolve(JSON.stringify(revised))
   old.resolve(JSON.stringify({ ...plan(), message: "Old request." }))
   await Promise.all([cancelled, current])
-  await waitFor(() => expect(h.hook().result()).toEqual(revised))
+  await waitFor(() => expect(h.hook().result()).toEqual(result(revised)))
   expect(
     h
       .hook()
@@ -191,7 +223,7 @@ it("never publishes partial or invalid responses and does not retry failures", a
   await h.hook().submit("Show launch")
   await h.hook().submit("Change it")
   await waitFor(() => expect(h.hook().error()).toBeTruthy())
-  expect(h.hook().result()).toEqual(plan())
+  expect(h.hook().result()).toEqual(result())
   expect(h.hook().messages()).toHaveLength(2)
   expect(mocks.request).toHaveBeenCalledTimes(2)
 })
@@ -210,7 +242,7 @@ it("keeps request evidence fixed if the caller's source array changes in flight"
   })
   sources[0].id = "another-chat"
   pending.resolve(JSON.stringify(plan()))
-  await expect(task).resolves.toEqual(plan())
+  await expect(task).resolves.toEqual(result())
 })
 
 it("does not send without a principal or expose a stale error after sign-out", async () => {
@@ -252,7 +284,7 @@ it("bounds retained conversation and permits an honest empty-snapshot response",
   mocks.request.mockResolvedValue(JSON.stringify(plan()))
   const h = mount()
   for (let index = 0; index < 6; index += 1)
-    await h.hook().submit(`Request ${index}`)
+    await h.hook().submit(`Refine that request ${index}`)
   expect(h.hook().messages()).toHaveLength(8)
   expect(
     JSON.parse(mocks.request.mock.calls.at(-1)![0].prompt).conversation
@@ -265,5 +297,9 @@ it("bounds retained conversation and permits an honest empty-snapshot response",
     panels: [],
   }
   mocks.request.mockResolvedValueOnce(JSON.stringify(empty))
-  await expect(h.hook().submit("What can you see?")).resolves.toEqual(empty)
+  await expect(h.hook().submit("What can you see?")).resolves.toEqual({
+    ...empty,
+    datasets: [],
+    requests: [],
+  })
 })

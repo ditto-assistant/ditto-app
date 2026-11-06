@@ -1,5 +1,6 @@
 import { z } from "zod"
-import { type HomePanel, HomePanelSchema } from "@/lib/homePanels"
+import { HomePanelSchema } from "@/lib/homePanels"
+import { HomeDataRequestSchema } from "@/lib/homeDataRequests"
 
 export const HOME_SECTIONS = [
   "conversation",
@@ -10,16 +11,41 @@ export const HOME_SECTIONS = [
 ] as const
 export type HomeSection = (typeof HOME_SECTIONS)[number]
 
+export const HomePinnedPanelSchema = HomePanelSchema.extend({
+  dataRequests: z
+    .array(
+      z.strictObject({
+        sourceId: z.string().min(1).max(200),
+        request: HomeDataRequestSchema,
+      })
+    )
+    .max(2)
+    .optional(),
+  dataBackend: z.string().url().max(300).optional(),
+}).superRefine((panel, context) => {
+  if (
+    panel.dataRequests?.some(
+      (entry) => !panel.sourceIds.includes(entry.sourceId)
+    ) ||
+    Boolean(panel.dataRequests?.length) !== Boolean(panel.dataBackend)
+  ) {
+    context.addIssue({
+      code: "custom",
+      message: "Invalid pinned data references",
+    })
+  }
+})
+export type HomePinnedPanel = z.infer<typeof HomePinnedPanelSchema>
 const layoutSchema = z
   .object({
-    version: z.literal(1),
+    version: z.literal(2),
     hidden: z.array(z.enum(HOME_SECTIONS)).max(5),
-    pins: z.array(HomePanelSchema).max(12),
+    pins: z.array(HomePinnedPanelSchema).max(12),
   })
   .strict()
 export type HomeLayout = z.infer<typeof layoutSchema>
 export const emptyHomeLayout = (): HomeLayout => ({
-  version: 1,
+  version: 2,
   hidden: [],
   pins: [],
 })
@@ -36,7 +62,10 @@ export function readHomeLayout(
   try {
     const raw = storage.getItem(homeLayoutKey(scope))
     if (!raw || raw.length > 100_000) return emptyHomeLayout()
-    const parsed = layoutSchema.safeParse(JSON.parse(raw))
+    const saved = JSON.parse(raw)
+    const parsed = layoutSchema.safeParse(
+      saved?.version === 1 ? { ...saved, version: 2 } : saved
+    )
     return parsed.success ? parsed.data : emptyHomeLayout()
   } catch {
     return emptyHomeLayout()
@@ -59,7 +88,10 @@ export function writeHomeLayout(
   }
 }
 
-export function pinHomePanel(layout: HomeLayout, panel: HomePanel): HomeLayout {
+export function pinHomePanel(
+  layout: HomeLayout,
+  panel: HomePinnedPanel
+): HomeLayout {
   if (
     layout.pins.some((pin) => pin.id === panel.id) ||
     layout.pins.length >= 12

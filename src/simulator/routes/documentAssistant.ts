@@ -11,10 +11,46 @@ export const documentAssistantRoutes = [
     ) {
       return failure(400, "Add an instruction for this document.")
     }
+    if (body.systemPrompt.startsWith("HOME_DATA_REQUESTS_V1")) {
+      const input = JSON.parse(body.userPrompt)
+      const instruction = String(input.instruction).toLowerCase()
+      const calendar = /calendar|appointment|schedule|meeting/.test(instruction)
+      const memory = /memory|memories|forecast|predict/.test(instruction)
+      return reply({
+        version: 1,
+        focus: calendar || memory ? "data" : "clarify",
+        message: "Ask for a calendar or recorded-memory view.",
+        reads: [
+          ...(calendar
+            ? [
+                {
+                  id: "calendar",
+                  kind: "calendar",
+                  range: { preset: "next_7_days" },
+                },
+              ]
+            : []),
+          ...(memory
+            ? [
+                {
+                  id: "memories",
+                  kind: "memory_stats",
+                  range: { preset: "last_30_days" },
+                  bucket: "day",
+                  ...(/forecast|predict|projection/.test(instruction)
+                    ? { forecastDays: 14 }
+                    : {}),
+                },
+              ]
+            : []),
+        ],
+      })
+    }
     if (body.systemPrompt.startsWith("HOME_PANELS_PROTOCOL_V1")) {
       let input: {
         sources?: Array<{ id: string; kind: string; status?: string }>
         instruction?: string
+        datasets?: Array<{ id: string; kind: string; status: string }>
       }
       try {
         input = JSON.parse(body.userPrompt)
@@ -23,6 +59,38 @@ export const documentAssistantRoutes = [
       }
       const sources = input.sources ?? []
       const instruction = input.instruction?.toLowerCase() ?? ""
+      if (input.datasets?.length) {
+        const panels = input.datasets
+          .filter((entry) => entry.status === "ready")
+          .flatMap((dataset) => {
+            const layouts =
+              dataset.kind === "calendar"
+                ? /timeline/.test(instruction)
+                  ? ["calendar", "timeline"]
+                  : ["calendar"]
+                : /all chart types/.test(instruction)
+                  ? ["line", "bar", "area", "scatter", "stats"]
+                  : /scatter/.test(instruction)
+                    ? ["scatter"]
+                    : /area/.test(instruction)
+                      ? ["area"]
+                      : /bar/.test(instruction)
+                        ? ["bar", "stats"]
+                        : ["line", "stats"]
+            return layouts.map((layout) => ({
+              id: `sample-${layout}`,
+              title: `Sample ${layout}`,
+              layout,
+              sourceIds: [dataset.id],
+            }))
+          })
+          .slice(0, 6)
+        return reply({
+          message: "Simulator preview: these are synthetic data views.",
+          filter: null,
+          panels,
+        })
+      }
       const photos = /photos|images|gallery/.test(instruction)
       const attention = /attention|needs me|needs my/.test(instruction)
       const selected = sources

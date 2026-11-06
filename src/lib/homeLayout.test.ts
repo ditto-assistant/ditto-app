@@ -84,4 +84,57 @@ describe("Home preview persistence", () => {
     }
     expect(pinHomePanel(full, panel)).toBe(full)
   })
+  it("migrates existing device pins without losing hidden sections", () => {
+    const disk = storage()
+    disk.setItem(
+      homeLayoutKey("scope"),
+      JSON.stringify({ version: 1, hidden: ["image"], pins: [panel] })
+    )
+    expect(readHomeLayout(disk, "scope")).toEqual({
+      version: 2,
+      hidden: ["image"],
+      pins: [panel],
+    })
+  })
+  it("persists a bounded refresh recipe and rejects private rows in a pin", () => {
+    const disk = storage()
+    const dataPin = {
+      ...panel,
+      body: undefined,
+      layout: "calendar" as const,
+      sourceIds: ["dataset:one"],
+      dataBackend: "https://api.example.test",
+      dataRequests: [
+        {
+          sourceId: "dataset:one",
+          request: {
+            id: "calendar",
+            kind: "calendar" as const,
+            from: "2026-11-01T00:00:00Z",
+            to: "2026-12-01T00:00:00Z",
+            timezone: "UTC",
+            accountId: "owned-account",
+            calendarId: "primary",
+          },
+        },
+      ],
+    }
+    const layout = pinHomePanel(emptyHomeLayout(), dataPin)
+    expect(writeHomeLayout(disk, "scope", layout)).toBe(true)
+    expect(readHomeLayout(disk, "scope").pins[0]).toEqual(dataPin)
+    disk.setItem(
+      homeLayoutKey("scope"),
+      JSON.stringify({
+        ...layout,
+        pins: [{ ...dataPin, events: [{ title: "Private appointment" }] }],
+      })
+    )
+    expect(readHomeLayout(disk, "scope")).toEqual(emptyHomeLayout())
+    expect(
+      writeHomeLayout(disk, "scope", {
+        ...layout,
+        pins: [{ ...dataPin, sourceIds: ["different"] }],
+      })
+    ).toBe(false)
+  })
 })

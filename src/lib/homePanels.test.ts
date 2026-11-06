@@ -200,7 +200,7 @@ describe("Home request context", () => {
       buildHomePanelsPrompt({
         ...input,
         sources: [],
-        instruction: "Continue",
+        instruction: "Continue that",
         previousPlan: plan(),
       })
     ).toThrow()

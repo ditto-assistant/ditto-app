@@ -8,6 +8,7 @@ import {
   Image,
   MessageCircle,
   Pin,
+  RefreshCw,
   SlidersHorizontal,
   Sparkles,
   Sprout,
@@ -16,12 +17,19 @@ import {
 } from "lucide-solid"
 import { useAuth } from "@/hooks/useAuth"
 import { LiveModeButton } from "@/components/live/LiveModeDock"
+import { getAPIBaseURL } from "@/firebaseConfig"
+import { useHomePinnedData } from "@/hooks/useHomePinnedData"
+import type { HomeDataset } from "@/lib/homeDataRequests"
+import HomeConnectedApps from "./HomeConnectedApps"
+import { HomeDataGrid, HomeDataPanel } from "./HomeDataPanel"
+import { homeDataVisualForPanel, homeEventSourceId } from "./homeDataAdapter"
 import { useHomePanels } from "@/hooks/useHomePanels"
 import type { HomePanel, HomeSource } from "@/lib/homePanels"
 import {
   emptyHomeLayout,
   HOME_SECTIONS,
   type HomeLayout,
+  type HomePinnedPanel,
   type HomeSection,
   pinHomePanel,
   readHomeLayout,
@@ -40,6 +48,16 @@ const button =
 const palettes = {
   list: { background: "oklch(93% 0.035 155)", color: "oklch(30% 0.065 165)" },
   gallery: { background: "oklch(94% 0.035 45)", color: "oklch(32% 0.07 35)" },
+  calendar: { background: "oklch(94% 0.035 85)", color: "oklch(31% 0.06 65)" },
+  timeline: {
+    background: "oklch(94% 0.035 155)",
+    color: "oklch(30% 0.065 165)",
+  },
+  line: { background: "oklch(95% 0.025 250)", color: "oklch(31% 0.065 255)" },
+  area: { background: "oklch(95% 0.025 250)", color: "oklch(31% 0.065 255)" },
+  bar: { background: "oklch(94% 0.03 290)", color: "oklch(31% 0.065 285)" },
+  scatter: { background: "oklch(94% 0.03 290)", color: "oklch(31% 0.065 285)" },
+  stats: { background: "oklch(94% 0.035 45)", color: "oklch(32% 0.07 35)" },
   brief: { background: "oklch(94% 0.03 290)", color: "oklch(31% 0.065 285)" },
 }
 
@@ -101,11 +119,50 @@ function Panel(props: {
   panel: HomePanel
   sources: HomeVisualSource[]
   pinned: boolean
+  datasets?: HomeDataset[]
+  dataLoading?: boolean
+  dataError?: string | null
+  onRefresh?: () => void
   onPin?: () => void
   onRemove?: () => void
   onMove?: () => void
 }) {
   const t = useT()
+  const dataLayout = () =>
+    !["list", "gallery", "brief"].includes(props.panel.layout)
+  const dataset = () =>
+    props.datasets?.find((entry) => props.panel.sourceIds.includes(entry.id))
+  const visual = createMemo(() =>
+    homeDataVisualForPanel(props.panel, props.datasets ?? [])
+  )
+  const [sourceDetail, setSourceDetail] = createSignal<string | null>(null)
+  const windowDate = (value?: string) =>
+    value
+      ? new Intl.DateTimeFormat(undefined, {
+          timeZone: dataset()?.timezone,
+          dateStyle: "medium",
+          timeStyle: "short",
+        }).format(new Date(value))
+      : ""
+  const sourceEvent = () => {
+    const data = dataset()
+    return data?.status === "ready" && data.kind === "calendar"
+      ? data.events.find(
+          (event) => homeEventSourceId(data.id, event.id) === sourceDetail()
+        )
+      : undefined
+  }
+  const eventLink = () => {
+    try {
+      const url = new URL(sourceEvent()?.sourceUrl ?? "")
+      return url.protocol === "https:" &&
+        ["calendar.google.com", "www.google.com"].includes(url.hostname)
+        ? url.href
+        : undefined
+    } catch {
+      return undefined
+    }
+  }
   const rows = createMemo(() =>
     props.panel.sourceIds.map((id) => ({
       id,
@@ -114,7 +171,7 @@ function Panel(props: {
   )
   return (
     <article
-      class="min-w-0 overflow-hidden rounded-[24px] p-5 sm:p-6"
+      class="h-full min-w-0 overflow-hidden rounded-[24px] p-5 sm:p-6"
       style={palettes[props.panel.layout]}
       data-home-panel={props.panel.layout}
     >
@@ -132,6 +189,22 @@ function Panel(props: {
           </h3>
         </div>
         <div class="flex shrink-0 items-center">
+          <Show when={props.onRefresh}>
+            <button
+              type="button"
+              class={button}
+              onClick={props.onRefresh}
+              disabled={props.dataLoading}
+              aria-label={t(msg("Refresh {{title}}"), {
+                title: props.panel.title,
+              })}
+            >
+              <RefreshCw
+                size={15}
+                class={props.dataLoading ? "animate-spin" : ""}
+              />
+            </button>
+          </Show>
           <Show when={props.onMove}>
             <button
               class={button}
@@ -182,83 +255,224 @@ function Panel(props: {
           {props.panel.body}
         </p>
       </Show>
-      <div
-        class={
-          props.panel.layout === "gallery"
-            ? "grid grid-cols-2 gap-3 sm:grid-cols-3"
-            : "divide-y divide-current/10"
-        }
-      >
-        <For each={rows()} keyed={(row) => row.id}>
-          {(row) => (
-            <Show
-              when={row().source}
-              fallback={
-                <p class="py-3 text-xs opacity-70">
-                  {t(
-                    msg(
-                      "This source is no longer in your recent Home. Refresh Home to check again."
-                    )
-                  )}
-                </p>
-              }
-            >
-              <button
-                type="button"
-                onClick={() => row().source?.open()}
-                class={`group w-full overflow-hidden rounded-xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current ${props.panel.layout === "gallery" ? "bg-white/40" : "flex items-start gap-3 py-3 hover:opacity-75"}`}
-              >
+      <Show
+        when={dataLayout()}
+        fallback={
+          <div
+            class={
+              props.panel.layout === "gallery"
+                ? "grid grid-cols-2 gap-3 sm:grid-cols-3"
+                : "divide-y divide-current/10"
+            }
+          >
+            <For each={rows()} keyed={(row) => row.id}>
+              {(row) => (
                 <Show
-                  when={props.panel.layout === "gallery"}
+                  when={row().source}
                   fallback={
-                    <span class="mt-1 opacity-60">
-                      <SourceIcon kind={row().source!.kind} />
-                    </span>
+                    <p class="py-3 text-xs opacity-70">
+                      {t(
+                        msg(
+                          "This source is no longer in your recent Home. Refresh Home to check again."
+                        )
+                      )}
+                    </p>
                   }
                 >
-                  <div class="aspect-[4/3]">
-                    <SourceImage source={row().source!} />
-                  </div>
-                </Show>
-                <span
-                  class={`block min-w-0 flex-1 ${props.panel.layout === "gallery" ? "p-3" : ""}`}
-                >
-                  <span class="mb-1 block text-[10px] uppercase tracking-wide opacity-60">
-                    {row().source!.kind}
-                  </span>
-                  <span class="block break-words text-sm font-medium leading-snug">
-                    {row().source!.title}
-                  </span>
-                  <Show when={props.panel.layout !== "gallery"}>
-                    <span class="mt-1 line-clamp-2 block text-xs leading-relaxed opacity-70">
-                      {row().source!.excerpt}
+                  <button
+                    type="button"
+                    onClick={() => row().source?.open()}
+                    class={`group w-full overflow-hidden rounded-xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current ${props.panel.layout === "gallery" ? "bg-white/40" : "flex items-start gap-3 py-3 hover:opacity-75"}`}
+                  >
+                    <Show
+                      when={props.panel.layout === "gallery"}
+                      fallback={
+                        <span class="mt-1 opacity-60">
+                          <SourceIcon kind={row().source!.kind} />
+                        </span>
+                      }
+                    >
+                      <div class="aspect-[4/3]">
+                        <SourceImage source={row().source!} />
+                      </div>
+                    </Show>
+                    <span
+                      class={`block min-w-0 flex-1 ${props.panel.layout === "gallery" ? "p-3" : ""}`}
+                    >
+                      <span class="mb-1 block text-[10px] uppercase tracking-wide opacity-60">
+                        {row().source!.kind}
+                      </span>
+                      <span class="block break-words text-sm font-medium leading-snug">
+                        {row().source!.title}
+                      </span>
+                      <Show when={props.panel.layout !== "gallery"}>
+                        <span class="mt-1 line-clamp-2 block text-xs leading-relaxed opacity-70">
+                          {row().source!.excerpt}
+                        </span>
+                      </Show>
                     </span>
-                  </Show>
-                </span>
-                <Show when={props.panel.layout !== "gallery"}>
-                  <ArrowUpRight size={15} class="mt-1 shrink-0 opacity-60" />
+                    <Show when={props.panel.layout !== "gallery"}>
+                      <ArrowUpRight
+                        size={15}
+                        class="mt-1 shrink-0 opacity-60"
+                      />
+                    </Show>
+                  </button>
                 </Show>
-              </button>
-            </Show>
-          )}
-        </For>
-      </div>
+              )}
+            </For>
+          </div>
+        }
+      >
+        <Show
+          when={visual()}
+          fallback={
+            <p
+              role="status"
+              class="rounded-xl bg-white/30 p-4 text-sm leading-relaxed"
+            >
+              {props.dataLoading
+                ? t(msg("Refreshing this view…"))
+                : (props.dataError ??
+                  (dataset()?.status === "unavailable"
+                    ? (
+                        dataset() as Extract<
+                          HomeDataset,
+                          { status: "unavailable" }
+                        >
+                      ).message
+                    : t(
+                        msg(
+                          "This view has no available data. Refresh it to try again."
+                        )
+                      )))}
+            </p>
+          }
+        >
+          <HomeDataPanel
+            data={visual()!}
+            embedded
+            timeZone={dataset()?.timezone}
+            onOpenSource={setSourceDetail}
+          />
+          <Show
+            when={
+              dataset()?.status === "ready" &&
+              dataset()?.kind === "memory_stats" &&
+              (
+                dataset() as Extract<
+                  HomeDataset,
+                  { kind: "memory_stats"; status: "ready" }
+                >
+              ).projectionUnavailable
+            }
+          >
+            <p class="mt-3 text-xs leading-relaxed opacity-75">
+              {
+                (
+                  dataset() as Extract<
+                    HomeDataset,
+                    { kind: "memory_stats"; status: "ready" }
+                  >
+                ).projectionUnavailable
+              }
+            </p>
+          </Show>
+          <Show when={sourceDetail()}>
+            <div
+              class="mt-4 rounded-xl border border-current/15 bg-white/35 p-4 text-xs leading-relaxed"
+              role="status"
+            >
+              <div class="flex items-start justify-between gap-2">
+                <strong>
+                  {sourceEvent()?.title ??
+                    t(msg("Source: recorded memory pairs"))}
+                </strong>
+                <button
+                  class={button}
+                  type="button"
+                  onClick={() => setSourceDetail(null)}
+                  aria-label={t(msg("Close source details"))}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <p>
+                {t(msg("Window"))}: {windowDate(dataset()?.from)} –{" "}
+                {windowDate(dataset()?.to)} · {dataset()?.timezone}
+              </p>
+              <p>
+                {dataset()?.kind === "calendar"
+                  ? t(msg("Read from your connected Google Calendar."))
+                  : t(
+                      msg(
+                        "Counts saved memory pairs in this space. This does not measure productivity or completed work."
+                      )
+                    )}
+              </p>
+              <Show when={eventLink()}>
+                <a
+                  href={eventLink()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="mt-2 inline-flex min-h-11 items-center gap-2 underline"
+                >
+                  {t(msg("Open in Google Calendar"))}
+                  <ArrowUpRight size={14} />
+                </a>
+              </Show>
+            </div>
+          </Show>
+        </Show>
+      </Show>
       <Show when={props.pinned}>
         <p class="mt-4 text-[10px] opacity-60">
-          {t(msg("Pinned snapshot · sources open their current version"))}
+          {dataLayout()
+            ? t(msg("Saved date window · refresh to check the latest data"))
+            : t(msg("Pinned snapshot · sources open their current version"))}
         </p>
       </Show>
     </article>
   )
 }
 
+function PinnedPanel(props: {
+  panel: HomePinnedPanel
+  graphId: string
+  sources: HomeVisualSource[]
+  onRemove: () => void
+  onMove?: () => void
+}) {
+  const auth = useAuth()
+  const data = useHomePinnedData({
+    user: auth.user,
+    graphId: () => props.graphId,
+    panel: () => props.panel,
+  })
+  return (
+    <Panel
+      panel={props.panel}
+      sources={props.sources}
+      pinned
+      datasets={data.datasets()}
+      dataLoading={data.loading()}
+      dataError={data.error()}
+      onRefresh={props.panel.dataRequests?.length ? data.refresh : undefined}
+      onRemove={props.onRemove}
+      onMove={props.onMove}
+    />
+  )
+}
+
 /** Mounted once per account + workspace by ContinueHome's keyed scope. */
 export function HomeChatWorkspace(props: {
   scope: string
+  graphId: string
   sources: HomeVisualSource[]
   loading: boolean
   onFilter: (ids: string[] | null) => void
   onHidden: (sections: HomeSection[]) => void
+  onConnectCalendar?: () => void
 }) {
   const t = useT()
   const auth = useAuth()
@@ -282,6 +496,8 @@ export function HomeChatWorkspace(props: {
   )
   const assistant = useHomePanels({
     scopeKey: () => props.scope,
+    graphId: () => props.graphId,
+    timezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
     user: auth.user,
     sources: () =>
       props.sources.map(
@@ -424,7 +640,7 @@ export function HomeChatWorkspace(props: {
             <p class="max-w-[35ch] text-[11px] leading-relaxed text-muted-foreground">
               {t(
                 msg(
-                  "Focus your recent Home, collect a view, or ask for a brief. Every card keeps its sources."
+                  "Ask about your calendar, explore memory trends, or collect a view. Every card keeps its sources."
                 )
               )}
             </p>
@@ -471,6 +687,16 @@ export function HomeChatWorkspace(props: {
           </For>
         </div>
       </section>
+      <Show when={props.onConnectCalendar}>
+        <div class="mt-4">
+          <HomeConnectedApps
+            onOpenApps={() => props.onConnectCalendar?.()}
+            themes={props.sources
+              .filter((source) => source.kind === "world")
+              .map((source) => ({ id: source.id, title: source.title }))}
+          />
+        </div>
+      </Show>
       <Show when={assistant.error()}>
         <p
           role="alert"
@@ -516,6 +742,28 @@ export function HomeChatWorkspace(props: {
               <p class="max-w-[70ch] whitespace-pre-wrap text-sm leading-relaxed">
                 {assistant.result()!.message}
               </p>
+              <Show
+                when={
+                  props.onConnectCalendar &&
+                  assistant
+                    .result()!
+                    .datasets.some(
+                      (dataset) =>
+                        dataset.status === "unavailable" &&
+                        (dataset.action === "connect_calendar" ||
+                          dataset.action === "choose_calendar")
+                    )
+                }
+              >
+                <button
+                  type="button"
+                  class={`${button} mt-2 bg-muted`}
+                  onClick={props.onConnectCalendar}
+                >
+                  {t(msg("Calendar connections"))}
+                  <ArrowUpRight size={14} />
+                </button>
+              </Show>
             </div>
             <button
               type="button"
@@ -526,27 +774,46 @@ export function HomeChatWorkspace(props: {
               <X size={17} />
             </button>
           </div>
-          <div
-            class={`grid items-start gap-4 ${assistant.result()!.panels.length > 1 ? "md:grid-cols-2" : ""}`}
+          <HomeDataGrid
+            layouts={assistant.result()!.panels.map((panel) => panel.layout)}
           >
             <For each={assistant.result()!.panels} keyed={(panel) => panel.id}>
               {(panel) => (
                 <Panel
                   panel={panel()}
                   sources={props.sources}
+                  datasets={assistant.result()!.datasets}
                   pinned={layout().pins.some((pin) => samePanel(pin, panel()))}
                   onPin={() =>
                     update(
                       pinHomePanel(layout(), {
                         ...panel(),
                         id: crypto.randomUUID(),
+                        ...(assistant
+                          .result()!
+                          .datasets.some((entry) =>
+                            panel().sourceIds.includes(entry.id)
+                          )
+                          ? {
+                              dataBackend: getAPIBaseURL(),
+                              dataRequests: assistant
+                                .result()!
+                                .datasets.filter((entry) =>
+                                  panel().sourceIds.includes(entry.id)
+                                )
+                                .map((entry) => ({
+                                  sourceId: entry.id,
+                                  request: entry.request,
+                                })),
+                            }
+                          : {}),
                       })
                     )
                   }
                 />
               )}
             </For>
-          </div>
+          </HomeDataGrid>
           <Show when={layout().pins.length >= 12}>
             <p class="mt-2 text-xs text-muted-foreground">
               {t(msg("You have 12 pinned views. Unpin one to make room."))}
@@ -565,15 +832,13 @@ export function HomeChatWorkspace(props: {
               {t(msg("Saved on this device"))}
             </span>
           </div>
-          <div
-            class={`grid items-start gap-4 ${layout().pins.length > 1 ? "md:grid-cols-2" : ""}`}
-          >
+          <HomeDataGrid layouts={layout().pins.map((panel) => panel.layout)}>
             <For each={layout().pins} keyed={(panel) => panel.id}>
               {(panel, index) => (
-                <Panel
+                <PinnedPanel
                   panel={panel()}
+                  graphId={props.graphId}
                   sources={props.sources}
-                  pinned
                   onRemove={() => {
                     focusComposer()
                     update({
@@ -599,7 +864,7 @@ export function HomeChatWorkspace(props: {
                 />
               )}
             </For>
-          </div>
+          </HomeDataGrid>
         </section>
       </Show>
       <Show when={filtered()}>

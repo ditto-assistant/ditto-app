@@ -1,0 +1,281 @@
+import type { User } from "firebase/auth"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { HomeDataRequest, HomeDataset } from "@/lib/homeDataRequests"
+import type { HomePanelsResult } from "@/lib/homePanels"
+import { requestHomePanels } from "./homePanels"
+
+const mocks = vi.hoisted(() => ({
+  infer: vi.fn(),
+  data: vi.fn(),
+  accounts: vi.fn(),
+}))
+vi.mock("@/api/documentAssistant", () => ({
+  requestDocumentAssistant: mocks.infer,
+}))
+vi.mock("@/api/homeData", () => ({
+  requestHomeData: mocks.data,
+  getHomeCalendarAccounts: mocks.accounts,
+}))
+vi.mock("@/firebaseConfig", () => ({ getAPIBaseURL: () => "https://api.test" }))
+const source = {
+  id: "photo-1",
+  title: "Sample",
+  excerpt: "An image",
+  kind: "image" as const,
+}
+const base = () => ({
+  user: { uid: "user-a" } as User,
+  graphId: "",
+  timezone: "UTC",
+  sources: [source],
+  previousPlan: null,
+  messages: [],
+  signal: new AbortController().signal,
+})
+const planning = (kind: "calendar" | "memory_stats" = "calendar") =>
+  JSON.stringify({
+    version: 1,
+    focus: "data",
+    message: "",
+    reads: [
+      kind === "calendar"
+        ? {
+            id: "calendar",
+            kind,
+            range: { preset: "next_365_days" },
+            q: "laser",
+          }
+        : {
+            id: "memory",
+            kind,
+            range: { preset: "last_30_days" },
+            bucket: "day",
+          },
+    ],
+  })
+function dataset(request: HomeDataRequest): HomeDataset {
+  return {
+    id: "dataset:trusted",
+    requestId: request.id,
+    request,
+    scopeKey: "scope",
+    fetchedAt: new Date().toISOString(),
+    from: request.from,
+    to: request.to,
+    timezone: request.timezone,
+    kind: "calendar",
+    status: "ready",
+    scope: "personal_account",
+    accountId: "owned",
+    accountLabel: "Owned account",
+    calendarLabel: "Primary",
+    calendarId: "owned@example.test",
+    events: [],
+    complete: true,
+    truncated: false,
+  }
+}
+const dataPlan = {
+  message: "Your matching appointments.",
+  filter: null,
+  panels: [
+    {
+      id: "calendar",
+      title: "Appointments",
+      layout: "timeline",
+      sourceIds: ["dataset:trusted"],
+    },
+  ],
+}
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.accounts.mockResolvedValue([])
+  mocks.data.mockImplementation(async ({ request }) => dataset(request))
+})
+
+describe("two-stage Home planner", () => {
+  it("uses only one stateless model call and no Calendar metadata for photos", async () => {
+    const plan = {
+      message: "Your photos.",
+      filter: null,
+      panels: [
+        {
+          id: "photos",
+          title: "Photos",
+          layout: "gallery",
+          sourceIds: [source.id],
+        },
+      ],
+    }
+    mocks.infer.mockResolvedValueOnce(JSON.stringify(plan))
+    expect(
+      await requestHomePanels({ ...base(), instruction: "Show my photos" })
+    ).toEqual({ ...plan, datasets: [], requests: [] })
+    expect(mocks.infer).toHaveBeenCalledTimes(1)
+    expect(mocks.accounts).not.toHaveBeenCalled()
+    expect(mocks.data).not.toHaveBeenCalled()
+  })
+  it("presents only fetched dataset references and does not carry old topic panels", async () => {
+    mocks.infer
+      .mockResolvedValueOnce(planning())
+      .mockResolvedValueOnce(JSON.stringify(dataPlan))
+    const previous: HomePanelsResult = {
+      message: "Photos",
+      filter: null,
+      panels: [
+        {
+          id: "photos",
+          title: "Photos",
+          layout: "gallery",
+          sourceIds: [source.id],
+        },
+      ],
+      datasets: [],
+      requests: [],
+    }
+    const result = await requestHomePanels({
+      ...base(),
+      previousPlan: previous,
+      instruction: "When is my next laser appointment?",
+    })
+    expect(result.panels).toEqual([
+      { ...dataPlan.panels[0], title: "Calendar" },
+    ])
+    expect(result.message).toBe(
+      "No matching events were found in the selected calendar for the requested window."
+    )
+    expect(result.datasets).toHaveLength(1)
+    expect(result.requests[0]).toMatchObject({ kind: "calendar", q: "laser" })
+    const prompt = JSON.parse(mocks.infer.mock.calls[1][0].prompt)
+    expect(prompt).toMatchObject({
+      sources: [],
+      previousPlan: null,
+      conversation: [],
+      dataOnly: true,
+    })
+    expect(prompt.datasets[0]).not.toHaveProperty("accountId")
+    expect(prompt.datasets[0]).not.toHaveProperty("scopeKey")
+  })
+  it("returns an honest limitation and no filler without a second model call when unavailable", async () => {
+    mocks.infer.mockResolvedValueOnce(planning())
+    mocks.data.mockImplementationOnce(async ({ request }) => ({
+      ...dataset(request),
+      kind: "calendar",
+      status: "unavailable",
+      reason: "not_supported",
+      message: "Calendar is unavailable on this backend.",
+    }))
+    const result = await requestHomePanels({
+      ...base(),
+      instruction: "Show my calendar",
+    })
+    expect(result.message).toBe("Calendar is unavailable on this backend.")
+    expect(result.panels).toEqual([])
+    expect(mocks.infer).toHaveBeenCalledTimes(1)
+  })
+  it("replaces fabricated data prose and distinguishes an empty partial Calendar read", async () => {
+    mocks.infer.mockResolvedValueOnce(planning()).mockResolvedValueOnce(
+      JSON.stringify({
+        ...dataPlan,
+        message: "Your appointment is tomorrow at noon",
+        panels: [{ ...dataPlan.panels[0], title: "Tomorrow at noon" }],
+      })
+    )
+    mocks.data.mockImplementationOnce(async ({ request }) => ({
+      ...dataset(request),
+      complete: false,
+      truncated: true,
+    }))
+    const result = await requestHomePanels({
+      ...base(),
+      instruction: "Show Calendar",
+    })
+    expect(result.message).toContain("partial read of the selected calendar")
+    expect(result.message).not.toContain("tomorrow")
+    expect(result.panels[0].title).toBe("Calendar")
+  })
+  it("does not publish factual model claims on the clarification path", async () => {
+    mocks.infer.mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "clarify",
+        message: "Your appointment is tomorrow at noon",
+        reads: [],
+      })
+    )
+    const result = await requestHomePanels({
+      ...base(),
+      instruction: "Show Calendar",
+    })
+    expect(result.message).toContain("Please specify")
+    expect(result.message).not.toContain("tomorrow")
+    expect(mocks.data).not.toHaveBeenCalled()
+  })
+  it.each([
+    {
+      ...dataPlan,
+      panels: [{ ...dataPlan.panels[0], sourceIds: ["invented"] }],
+    },
+    {
+      ...dataPlan,
+      panels: [{ ...dataPlan.panels[0], points: [{ x: 1, y: 999 }] }],
+    },
+    {
+      ...dataPlan,
+      panels: [
+        {
+          id: "filler",
+          title: "Photos",
+          layout: "gallery",
+          sourceIds: [source.id],
+        },
+      ],
+    },
+    { ...dataPlan, datasets: [] },
+  ])(
+    "rejects model-authored values, unknown references or unrelated filler (%#)",
+    async (output) => {
+      mocks.infer
+        .mockResolvedValueOnce(planning())
+        .mockResolvedValueOnce(JSON.stringify(output))
+      await expect(
+        requestHomePanels({ ...base(), instruction: "Show Calendar" })
+      ).rejects.toThrow()
+    }
+  )
+  it("never fetches an account ID invented by the planner", async () => {
+    const plan = JSON.parse(planning())
+    plan.reads[0].accountId = "foreign"
+    mocks.infer.mockResolvedValueOnce(JSON.stringify(plan))
+    await expect(
+      requestHomePanels({ ...base(), instruction: "Show Calendar" })
+    ).rejects.toThrow()
+    expect(mocks.data).not.toHaveBeenCalled()
+  })
+  it("stops between data retrieval and presentation without publishing a partial result", async () => {
+    const controller = new AbortController()
+    mocks.infer.mockResolvedValueOnce(planning())
+    mocks.data.mockImplementationOnce(async ({ request }) => {
+      controller.abort()
+      return dataset(request)
+    })
+    await expect(
+      requestHomePanels({
+        ...base(),
+        signal: controller.signal,
+        instruction: "Show Calendar",
+      })
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(mocks.infer).toHaveBeenCalledTimes(1)
+  })
+  it("rejects oversized inputs before any metadata or model request", async () => {
+    await expect(
+      requestHomePanels({
+        ...base(),
+        instruction: `Calendar ${"x".repeat(4000)}`,
+      })
+    ).rejects.toThrow()
+    expect(mocks.accounts).not.toHaveBeenCalled()
+    expect(mocks.infer).not.toHaveBeenCalled()
+  })
+})

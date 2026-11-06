@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { HomePlan } from "@/lib/homePanels"
+import type { HomePanelsResult } from "@/lib/homePanels"
 import { HomeChatWorkspace } from "./HomeChatWorkspace"
 
 const mocks = vi.hoisted(() => ({
@@ -17,6 +17,12 @@ const mocks = vi.hoisted(() => ({
   filter: vi.fn(),
   hidden: vi.fn(),
 }))
+vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  default: () => <span aria-hidden="true" />,
+}))
+vi.mock("@/components/live/LiveModeDock", () => ({
+  LiveModeButton: () => <button type="button" aria-label="Start live mode" />,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "alice" }) }),
 }))
@@ -24,7 +30,7 @@ vi.mock("@/hooks/useHomePanels", async () => {
   const { createSignal } = await import("solid-js")
   return {
     useHomePanels: () => {
-      const [result, setResult] = createSignal<HomePlan | null>(null)
+      const [result, setResult] = createSignal<HomePanelsResult | null>(null)
       const [error, setError] = createSignal<string | null>(null)
       return {
         result,
@@ -38,7 +44,9 @@ vi.mock("@/hooks/useHomePanels", async () => {
             setError("Home could not respond. Try again.")
             return null
           }
-          const plan: HomePlan = {
+          const plan: HomePanelsResult = {
+            datasets: [],
+            requests: [],
             message: "One conversation to return to.",
             filter: { sourceIds: ["conversation:c1"] },
             panels: [
@@ -77,6 +85,7 @@ const mount = (scope = "alice:personal") =>
       >
         <HomeChatWorkspace
           scope={scope}
+          graphId=""
           sources={sources}
           loading={false}
           onFilter={(ids) => {
