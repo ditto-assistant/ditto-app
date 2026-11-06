@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
@@ -223,6 +224,17 @@ export function patchSecret(
   return fetchDittoAPI("/api/v5/secrets", SecretMetadataSchema, {
     method: "PATCH",
     body: input,
+  })
+}
+
+export function renameSecret(
+  input: { name: string; newName: string; scope: string; passphrase: string },
+  user: User
+): Promise<Result<SecretMetadata>> {
+  return fetchDittoAPI("/api/v5/secrets/rename", SecretMetadataSchema, {
+    method: "POST",
+    body: input,
+    user,
   })
 }
 

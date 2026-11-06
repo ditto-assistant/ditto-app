@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
+import { getErrorCode } from "@/types/errors"
 import { SlackInstallSchema, SlackStatusSchema } from "@/api/slack"
 import { DiscordInstallSchema, DiscordStatusSchema } from "@/api/discord"
 import { GoogleStatusSchema } from "@/api/apps"
@@ -333,6 +334,36 @@ describe("simulator app connections", () => {
 
 describe("simulator secrets vault", () => {
   beforeEach(() => resetSimulatorVault())
+
+  it("returns the real rename collision code and preserves the existing secrets", async () => {
+    const collision = await fetchDittoAPI(
+      "/api/v5/secrets/rename",
+      SecretMetadataSchema,
+      {
+        method: "POST",
+        body: {
+          name: "FIGMA_API_TOKEN",
+          newName: "LINEAR_API_KEY",
+          passphrase: "synthetic-passphrase",
+        },
+      }
+    )
+    expect(getErrorCode(collision.err)).toBe("secret_name_taken")
+    const renamed = await fetchDittoAPI(
+      "/api/v5/secrets/rename",
+      SecretMetadataSchema,
+      {
+        method: "POST",
+        body: {
+          name: "FIGMA_API_TOKEN",
+          newName: "RENAMED_FIGMA",
+          passphrase: "synthetic-passphrase",
+        },
+      }
+    )
+    expect(renamed.ok?.name).toBe("RENAMED_FIGMA")
+    expect(renamed.ok?.allowedHosts).toEqual(["api.figma.com"])
+  })
 
   it("serves Maya's vault and round-trips a secret", async () => {
     const vocabulary = await fetchDittoAPI(

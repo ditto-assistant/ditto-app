@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat replies",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clearer message when Ditto can't display an answer as a card",
+          "description": "If Ditto can't display an answer as a card, the chat now explains what happened and lets you send feedback instead of showing an internal instruction."
+        }
+      ]
+    }
+  ]
+}
