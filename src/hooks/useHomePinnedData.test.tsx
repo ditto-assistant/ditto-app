@@ -172,3 +172,26 @@ it("retains cached rows alongside a background refresh error", async () => {
   )
   expect(screen.getByRole("status")).toHaveTextContent("saved-source")
 })
+
+it("contains initial read failures without removing the surrounding surface", async () => {
+  mocks.read.mockRejectedValue(new Error("offline"))
+  render(() => {
+    const data = useHomePinnedData({
+      user: () => ({ uid: "alice" }) as User,
+      graphId: () => "",
+      panel: () => panel,
+    })
+    return (
+      <div>
+        <output>{JSON.stringify(data.datasets())}</output>
+        <p>{data.error()}</p>
+        <input aria-label="Still mounted" />
+      </div>
+    )
+  })
+  const input = screen.getByRole("textbox")
+  await waitFor(() =>
+    expect(screen.getByText(/could not be refreshed/)).toBeInTheDocument()
+  )
+  expect(screen.getByRole("textbox")).toBe(input)
+})

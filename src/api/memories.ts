@@ -381,7 +381,7 @@ export async function deleteExternalMemory(id: string) {
 }
 
 // Full response schema with memories and details
-const SearchWithDetailsResponseSchema = z.object({
+export const SearchWithDetailsResponseSchema = z.object({
   memories: z.array(MemorySchema),
   details: z.record(z.string(), SearchWithDetailsPairSchema),
   externalMemories: z.array(ExternalMemorySchema).optional().default([]),

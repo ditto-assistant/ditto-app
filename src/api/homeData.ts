@@ -113,11 +113,12 @@ const memorySchema = z.object({
   complete: z.literal(true),
 })
 
-async function readJSON(
+export async function readHomeJSON(
   user: User,
   backendURL: string,
   path: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  maxBytes = 200_000
 ): Promise<unknown> {
   signal.throwIfAborted()
   if (getAPIBaseURL() !== backendURL)
@@ -154,7 +155,7 @@ async function readJSON(
       signal.throwIfAborted()
       if (chunk.done) break
       bytes += chunk.value.byteLength
-      if (bytes > 200_000) {
+      if (bytes > maxBytes) {
         await reader.cancel()
         throw new DataUnavailable("invalid_response")
       }
@@ -183,7 +184,7 @@ export async function getHomeCalendarAccounts(input: {
 }): Promise<HomeCalendarAccount[]> {
   const backendURL = input.backendURL ?? getAPIBaseURL()
   const data = selectedAccountsSchema.parse(
-    await readJSON(
+    await readHomeJSON(
       input.user,
       backendURL,
       "/api/v5/home/calendar/accounts",
@@ -257,7 +258,7 @@ export async function requestHomeData(input: {
       params.set("tz", request.timezone)
       params.set("bucket", request.bucket)
       const data = memorySchema.parse(
-        await readJSON(
+        await readHomeJSON(
           input.user,
           backendURL,
           `/api/v5/home/memory-stats?${params}`,
@@ -330,7 +331,7 @@ export async function requestHomeData(input: {
       input.graphId !== `user_memories_${principal}`
     )
       throw new DataUnavailable("forbidden")
-    const rawAccounts = await readJSON(
+    const rawAccounts = await readHomeJSON(
       input.user,
       backendURL,
       "/api/v5/home/calendar/accounts",
@@ -348,7 +349,7 @@ export async function requestHomeData(input: {
       accountId: account.id,
       graph: input.graphId,
     })
-    const raw = await readJSON(
+    const raw = await readHomeJSON(
       input.user,
       backendURL,
       `/api/v5/home/calendar/calendars?${calendarParams}`,
@@ -378,7 +379,7 @@ export async function requestHomeData(input: {
     params.set("calendarId", calendar.id)
     params.set("limit", "40")
     if (request.q) params.set("q", request.q)
-    const rawEvents = await readJSON(
+    const rawEvents = await readHomeJSON(
       input.user,
       backendURL,
       `/api/v5/home/calendar/events?${params}`,

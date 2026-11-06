@@ -37,6 +37,7 @@ describe("official MCP apps", () => {
   it.each([
     ["netlify", "Netlify", "https://netlify-mcp.netlify.app/mcp"],
     ["wispr-flow", "Wispr Flow", "https://api.wisprflow.ai/connect/mcp"],
+    ["highlevel", "HighLevel", "https://services.leadconnectorhq.com/mcp/v2"],
   ])("lists %s's official server", (slug, name, url) => {
     const app = OFFICIAL_MCP_APPS.find((each) => each.slug === slug)
     expect(app).toMatchObject({ name, url })
@@ -55,6 +56,20 @@ describe("official MCP apps", () => {
     const hosts = OFFICIAL_MCP_APPS.map((app) => new URL(app.url).host)
     expect(hosts).not.toContain("mcp.otter.ai")
     expect(hosts).not.toContain("ramp-mcp-remote.ramp.com")
+  })
+
+  it("connects HighLevel through its OAuth MCP v2, not the token server", () => {
+    // The un-versioned /mcp/ is HighLevel's Private Integration Token server;
+    // the per-client paths refuse Ditto's registration (DITTO-2357).
+    const highlevel = OFFICIAL_MCP_APPS.find((app) => app.slug === "highlevel")!
+    expect(new URL(highlevel.url).pathname).toBe("/mcp/v2")
+    const pit = server({
+      config: {
+        url: "https://services.leadconnectorhq.com/mcp/",
+        headers: { Authorization: "Bearer pit" },
+      },
+    })
+    expect(findOfficialMcpServer(highlevel, [pit])).toBeUndefined()
   })
 
   it("creates an OAuth server, never a header one", () => {

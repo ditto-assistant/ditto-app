@@ -12,6 +12,12 @@ export const HOME_SECTIONS = [
 export type HomeSection = (typeof HOME_SECTIONS)[number]
 
 export const HomePinnedPanelSchema = HomePanelSchema.extend({
+  memorySearch: z
+    .strictObject({
+      query: z.string().trim().min(1).max(300),
+      backend: z.string().url().max(300),
+    })
+    .optional(),
   dataRequests: z
     .array(
       z.strictObject({
