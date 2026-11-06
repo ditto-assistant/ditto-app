@@ -165,7 +165,19 @@ export async function requestHomePanels(input: {
           signal: input.signal,
         })
         checkCurrent()
-        sources = [...sources.slice(0, 60), ...memorySearch.sources]
+        // Historical answers must cite retrieved evidence, not infer relevance
+        // from unrelated recent Home titles.
+        sources = memorySearch.sources
+        if (!sources.length)
+          return {
+            message:
+              "The memory search returned no matches for this question. Try a person's name or a shorter topic.",
+            filter: null,
+            panels: [],
+            datasets: [],
+            requests: [],
+            memorySearch,
+          }
       } catch {
         checkCurrent()
         return {
@@ -334,10 +346,7 @@ export async function requestHomePanels(input: {
     if (memorySearch) {
       // A corpus search must not hide Home's unrelated sections or overstate absence.
       plan.filter = null
-      if (!memorySearch.sources.length)
-        plan.message =
-          "The memory search returned no matches for this question. Try a person's name or a shorter topic."
-      else if (
+      if (
         !plan.panels.some((panel) =>
           panel.sourceIds.some((id) => id.startsWith("memory:"))
         )

@@ -495,9 +495,9 @@ it("searches the active space for historical questions and renders retrieved evi
       user: { uid: "user-a" },
     })
   )
-  expect(
-    JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources
-  ).toContainEqual(evidence)
+  expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([
+    evidence,
+  ])
   expect(result.panels[0].sourceIds).toEqual(["memory:old"])
   expect(result.message).not.toContain("Nothing found")
   expect(result.memorySearch?.sources).toEqual([evidence])
@@ -519,5 +519,28 @@ it("distinguishes memory search failure from zero matches", async () => {
   })
   expect(result.message).toContain("couldn't search")
   expect(result.panels).toEqual([])
+  expect(mocks.infer).toHaveBeenCalledTimes(1)
+})
+
+it("does not answer a zero-match historical search using unrelated Home titles", async () => {
+  mocks.search.mockResolvedValueOnce({
+    query: "Peyton redesign",
+    sources: [],
+    memories: [],
+  })
+  mocks.infer.mockResolvedValueOnce(
+    JSON.stringify({
+      version: 1,
+      focus: "sources",
+      searchQuery: "Peyton redesign",
+      reads: [],
+    })
+  )
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What did Peyton and I discuss about the redesign?",
+  })
+  expect(result.panels).toEqual([])
+  expect(result.message).toContain("search returned no matches")
   expect(mocks.infer).toHaveBeenCalledTimes(1)
 })
