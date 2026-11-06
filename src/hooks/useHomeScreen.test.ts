@@ -1,4 +1,8 @@
 import { flush } from "solid-js"
+import {
+  secretFormRequest,
+  setSecretFormRequest,
+} from "@/lib/secretFormRequest"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
@@ -63,6 +67,20 @@ const resetHomeScreen = () => {
 }
 
 describe("useHomeScreen settings navigation", () => {
+  it("cancels an unconsumed secure-form request on leaving Settings", () => {
+    requestSettings("secrets")
+    flush()
+    setSecretFormRequest({ userId: "qa-owner", provider: "discord" })
+    flush()
+    expect(secretFormRequest()?.userId).toBe("qa-owner")
+    returnFromSettings()
+    flush()
+    expect(secretFormRequest()).toBeUndefined()
+    requestSettings("secrets")
+    flush()
+    expect(secretFormRequest()).toBeUndefined()
+  })
+
   beforeEach(() => {
     resetHomeScreen()
     flush()

@@ -45,6 +45,9 @@ const SETTINGS_TAB_BY_TARGET: Record<string, SettingsSurfaceTab> = {
   "usage.billing": "usage",
   "mcp.keys": "mcp",
   "developer.graph-transfers": "consoles",
+  "secrets.add": "secrets",
+  "secrets.discord": "secrets",
+  "secrets.manage": "secrets",
 }
 
 export function settingsTabForUIActionTarget(

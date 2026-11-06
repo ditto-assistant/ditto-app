@@ -49,6 +49,9 @@ interface SecretFormDialogProps {
    * token: the form opens in create mode with the name and provider locked.
    */
   secret?: SecretMetadata
+  /** A trusted UI action can select a provider; it never supplies a value. */
+  initialProvider?: "discord"
+  rotateValue?: boolean
   onClose: () => void
 }
 
@@ -110,7 +113,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const putSecret = usePutSecret()
   const patchSecret = usePatchSecret()
 
-  const rotating = () => Boolean(props.secret?.provider)
+  const rotating = () =>
+    Boolean(props.secret?.provider) || props.rotateValue === true
   const isEdit = () => props.secret !== undefined && !rotating()
 
   const [name, setName] = createSignal("")
@@ -123,6 +127,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const [surfaces, setSurfaces] = createSignal<string[]>([])
   const [passphrase, setPassphrase] = createSignal("")
   const [provider, setProvider] = createSignal<SecretKind>("")
+  const [ordinaryFallback, setOrdinaryFallback] = createSignal(false)
   const isDiscord = () => provider() === "discord"
   // Discord bot tokens ship with the Discord bot, behind its flag. Without
   // it there is one type, so the picker is not shown at all.
@@ -137,7 +142,13 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
 
   // Reset from props on every open so a second edit never inherits the first.
   createEffect(
-    () => [props.open, props.secret] as const,
+    () =>
+      [
+        props.open,
+        props.secret,
+        props.initialProvider,
+        props.rotateValue,
+      ] as const,
     ([, s]) => {
       session++
       setName(s?.name ?? "")
@@ -149,8 +160,22 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setSurfaces(s?.allowedSurfaces ?? [])
       setValue("")
       setPassphrase("")
+      setOrdinaryFallback(false)
       setProvider(s?.provider === "discord" ? "discord" : "")
       setProblem(null)
+    }
+  )
+
+  // Feature loading must select the requested provider without clearing input.
+  createEffect(
+    () =>
+      props.open &&
+      !props.secret &&
+      props.initialProvider === "discord" &&
+      discordEnabled() &&
+      !ordinaryFallback(),
+    (ready) => {
+      if (ready) setProvider("discord")
     }
   )
 
@@ -270,6 +295,17 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
 
   const submit = (e: Event) => {
     e.preventDefault()
+    if (
+      !props.secret &&
+      props.initialProvider === "discord" &&
+      !discordEnabled() &&
+      !ordinaryFallback()
+    ) {
+      showProblem(
+        t(msg("Wait for Discord setup to finish loading, then try again."))
+      )
+      return
+    }
     setProblem(null)
     const save = saveHandlers()
     if (!name().trim()) {
@@ -369,7 +405,9 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 </Show>
               }
             >
-              <T>Rotate bot token</T>
+              <Show when={isDiscord()} fallback={<T>Replace secret value</T>}>
+                <T>Rotate bot token</T>
+              </Show>
             </Show>
           </DialogTitle>
           <DialogDescription>
@@ -377,7 +415,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               when={!rotating()}
               fallback={t(
                 msg(
-                  "Paste a new token for {{bot}}. The old token stops working here as soon as the new one is saved."
+                  "Enter a new value for {{bot}}. It replaces the saved value after you confirm."
                 ),
                 {
                   bot:
@@ -406,6 +444,33 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         </DialogHeader>
 
         <form onSubmit={submit} class="space-y-4">
+          <Show
+            when={
+              props.initialProvider === "discord" &&
+              !props.secret &&
+              !discordEnabled() &&
+              !ordinaryFallback()
+            }
+          >
+            <p class="text-sm text-muted-foreground">
+              <T>
+                Discord bot setup isn't available right now. Wait a moment, or
+                choose to save an ordinary secret instead.
+              </T>
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              class="min-h-11"
+              onClick={() => {
+                setOrdinaryFallback(true)
+                setProvider("")
+                setProblem(null)
+              }}
+            >
+              <T>Use an ordinary secret</T>
+            </Button>
+          </Show>
           <Show when={!isEdit() && !rotating() && discordEnabled()}>
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">
@@ -414,7 +479,10 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               <div class="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setProvider("")}
+                  onClick={() => {
+                    setOrdinaryFallback(true)
+                    setProvider("")
+                  }}
                   aria-pressed={provider() === "" ? "true" : "false"}
                   class={cn(
                     "flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors",
@@ -430,7 +498,10 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setProvider("discord")}
+                  onClick={() => {
+                    setOrdinaryFallback(false)
+                    setProvider("discord")
+                  }}
                   aria-pressed={isDiscord() ? "true" : "false"}
                   class={cn(
                     "flex flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors",
@@ -568,7 +639,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             />
           </div>
 
-          <Show when={!isEdit() && !isDiscord()}>
+          <Show when={!isEdit() && !isDiscord() && !rotating()}>
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">
                 <T>Who can open it</T>
@@ -598,7 +669,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             </fieldset>
           </Show>
 
-          <Show when={!isDiscord()}>
+          <Show when={!isDiscord() && !rotating()}>
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">
                 <T>When Ditto may use it</T>

@@ -11,6 +11,10 @@ import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoBackendError } from "@/types/errors"
 import SecretsTabContent from "./SecretsTabContent"
+import {
+  secretFormRequest,
+  setSecretFormRequest,
+} from "@/lib/secretFormRequest"
 import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
@@ -37,6 +41,7 @@ vi.mock("@/components/shell/AppIcons", () => {
     Pencil: Icon,
     Lock: Icon,
     ShieldCheck: Icon,
+    Type: Icon,
   }
 })
 vi.mock("@/lib/toast", () => ({
@@ -60,7 +65,9 @@ const idleMutation = (fn: ReturnType<typeof vi.fn>) => ({
 
 // The add-secret dialog reads the discord flag; these tests have no query
 // client, and none of them is about the Discord bot type.
-vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
+}))
 vi.mock("@/hooks/useSecrets", () => ({
   useSecretsKeyring: () => ({
     get data() {
@@ -135,6 +142,23 @@ const secret = (over: Record<string, unknown> = {}) => ({
 })
 
 describe("SecretsTabContent", () => {
+  it("opens a blank secure form for the current owner's chat request", () => {
+    setSecretFormRequest({ userId: "vault-owner" })
+    render(() => <SecretsTabContent />)
+    flush()
+    expect(screen.getByLabelText("Value")).toHaveValue("")
+    expect(screen.getByLabelText("Vault passphrase")).toHaveValue("")
+    expect(secretFormRequest()).toBeUndefined()
+  })
+
+  it("discards another account's chat form request", () => {
+    setSecretFormRequest({ userId: "other-owner" })
+    render(() => <SecretsTabContent />)
+    flush()
+    expect(screen.queryByLabelText("Value")).toBeNull()
+    expect(secretFormRequest()).toBeUndefined()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.setupVault
@@ -239,6 +263,35 @@ describe("SecretsTabContent", () => {
       expect(screen.getByText("Delete this secret?")).toBeInTheDocument()
     )
     expect(mocks.deleteSecret).not.toHaveBeenCalled()
+  })
+
+  it("keeps the delete target stable when its query-backed row becomes unavailable", async () => {
+    let unavailable = false
+    mocks.state.secrets = [
+      new Proxy(secret(), {
+        get(target, key, receiver) {
+          if (unavailable && (key === "name" || key === "scope"))
+            throw new Error("row suspended during refresh")
+          return Reflect.get(target, key, receiver)
+        },
+      }),
+    ]
+    render(() => <SecretsTabContent />)
+    fireEvent.click(screen.getByLabelText("Delete STRIPE_KEY"))
+    flush()
+    await screen.findByText("Delete this secret?")
+    unavailable = true
+    fireEvent.input(screen.getByLabelText("Secrets passphrase"), {
+      target: { value: "synthetic-passphrase" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /^Delete$/ }))
+    flush()
+    expect(mocks.deleteSecret).toHaveBeenCalledWith({
+      name: "STRIPE_KEY",
+      scope: "",
+      passphrase: "synthetic-passphrase",
+    })
   })
 
   it("confirms before opening the destroy-vault passphrase prompt", async () => {

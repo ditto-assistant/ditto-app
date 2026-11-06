@@ -32,6 +32,7 @@ describe("toUserFacingError", () => {
   // DITTO-2321: the vault and Discord bot token refusals each get fixed copy.
   // A wrong passphrase is a 403, and must not read as "ask for access".
   it.each([
+    ["secret_name_taken", 409, "already uses that name", "fix_input", false],
     [
       "bad_passphrase",
       403,
