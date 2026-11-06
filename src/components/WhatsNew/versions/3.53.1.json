@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Calendar search",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find events by their key details",
+          "description": "Calendar questions now focus searches on the distinctive words in your request, making it easier to find an event even when your question includes general wording like “appointment” or “meeting.”"
+        }
+      ]
+    }
+  ]
+}
