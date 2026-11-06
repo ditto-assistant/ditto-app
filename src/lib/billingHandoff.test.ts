@@ -30,6 +30,12 @@ describe("billing handoff markers", () => {
         "/settings/usage"
       )
     ).toBe(false)
+    expect(
+      noteSubscriptionCheckoutReturn(
+        new URLSearchParams("tokenSuccess=true&success=true&session_id=cs_1"),
+        "/settings/usage"
+      )
+    ).toBe(false)
     expect(recentSubscriptionCheckoutReturn()).toBe(false)
     expect(noteSubscriptionCheckoutReturn(ok, "/settings/usage")).toBe(true)
     expect(recentSubscriptionCheckoutReturn()).toBe(true)

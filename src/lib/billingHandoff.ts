@@ -31,6 +31,8 @@ export function noteSubscriptionCheckoutReturn(
   if (
     params.get("success") !== "true" ||
     !params.get("session_id") ||
+    // Credit purchases share the Stripe success marker; they are not a plan.
+    params.get("tokenSuccess") === "true" ||
     pathname !== "/settings/usage"
   )
     return false

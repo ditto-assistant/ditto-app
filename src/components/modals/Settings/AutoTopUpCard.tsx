@@ -64,7 +64,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
   // Turned off here while sales were paused: keep the card to confirm it.
   const [turnedOff, setTurnedOff] = createSignal(false)
   let identity = ""
-  let root: HTMLDivElement | undefined = undefined
+  let root = undefined as HTMLDivElement | undefined
   createEffect(
     () => `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
     (next) => {
