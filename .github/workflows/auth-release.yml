@@ -11,6 +11,9 @@ on:
     paths:
       - "apps/auth/**"
       - "src/**"
+      # Read directly by apps/auth/vite.config.ts.
+      - "solid-translate.config.json"
+      - "public/assets/brand-kit/**"
       - "patches/**"
       - "package.json"
       - "bun.lock"
