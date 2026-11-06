@@ -1,0 +1,186 @@
+import { useMutation } from "@tanstack/solid-query"
+import type { User } from "firebase/auth"
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  onCleanup,
+} from "solid-js"
+import { requestHomePanels } from "@/api/homePanels"
+import { msg, useT } from "@/i18n"
+import { toUserFacingError } from "@/lib/errors"
+import {
+  type HomeMessage,
+  HomePanelsValidationError,
+  type HomePlan,
+  type HomeSource,
+  HomeSourcesSchema,
+} from "@/lib/homePanels"
+
+interface HomeState {
+  identity: string
+  busy: boolean
+  error: string | null
+  messages: HomeMessage[]
+  result: HomePlan | null
+}
+
+/** Local, bounded view planning only. No persisted state or source mutations. */
+export function useHomePanels(options: {
+  scopeKey: Accessor<string>
+  user: Accessor<User | null>
+  sources: Accessor<HomeSource[]>
+}): {
+  busy: Accessor<boolean>
+  error: Accessor<string | null>
+  messages: Accessor<HomeMessage[]>
+  result: Accessor<HomePlan | null>
+  submit: (text: string) => Promise<HomePlan | null>
+  stop: () => void
+  reset: () => void
+} {
+  const t = useT()
+  const identity = createMemo(() =>
+    JSON.stringify([
+      options.scopeKey(),
+      options.user()?.uid ?? null,
+      options.sources(),
+    ])
+  )
+  const [state, setState] = createSignal<HomeState | null>(null)
+  const current = () => (state()?.identity === identity() ? state() : null)
+  let requestVersion = 0
+  let activeController: AbortController | null = null
+  let disposed = false
+
+  const request = useMutation(() => ({
+    mutationFn: requestHomePanels,
+    retry: false,
+    // Snapshots and local conversation must not outlive this controller.
+    gcTime: 0,
+  }))
+
+  const stop = () => {
+    requestVersion += 1
+    activeController?.abort()
+    activeController = null
+    setState((value) => (value ? { ...value, busy: false } : null))
+    request.reset()
+  }
+  const reset = () => {
+    stop()
+    setState(null)
+  }
+  createEffect(identity, (_next, previous) => {
+    if (previous !== undefined) reset()
+  })
+  onCleanup(() => {
+    disposed = true
+    stop()
+  })
+
+  const submit = async (rawText: string): Promise<HomePlan | null> => {
+    // Signals are deferred; the controller is the immediate overlap guard.
+    if (disposed || activeController) return null
+    const instruction = rawText.trim()
+    if (!instruction) return null
+    const user = options.user()
+    const capturedIdentity = identity()
+    const previous = current()
+    const initial: HomeState = previous ?? {
+      identity: capturedIdentity,
+      busy: false,
+      error: null,
+      messages: [],
+      result: null,
+    }
+    if (!user?.uid || instruction.length > 4_000) {
+      setState({
+        ...initial,
+        error: !user?.uid
+          ? t(msg("Sign in before asking Ditto to arrange Home."))
+          : t(msg("Keep the request under 4,000 characters.")),
+      })
+      return null
+    }
+    const snapshot = HomeSourcesSchema.safeParse(options.sources())
+    if (!snapshot.success) {
+      setState({
+        ...initial,
+        error: t(
+          msg(
+            "Home has too much or unavailable context. Refresh and try again."
+          )
+        ),
+      })
+      return null
+    }
+    const principal = user.uid
+    const version = ++requestVersion
+    const controller = new AbortController()
+    activeController = controller
+    const isCurrent = () =>
+      !disposed &&
+      version === requestVersion &&
+      !controller.signal.aborted &&
+      identity() === capturedIdentity &&
+      options.user()?.uid === principal
+    setState({ ...initial, busy: true, error: null })
+    // Paint busy state before Query's mutation transition begins.
+    flush()
+    try {
+      const plan = await request.mutate({
+        user,
+        sources: snapshot.data,
+        instruction,
+        previousPlan: initial.result,
+        messages: initial.messages.slice(-8),
+        signal: controller.signal,
+      })
+      if (!isCurrent()) return null
+      setState({
+        identity: capturedIdentity,
+        busy: false,
+        error: null,
+        result: plan,
+        messages: [
+          ...initial.messages.slice(-6),
+          { id: crypto.randomUUID(), role: "user", content: instruction },
+          { id: crypto.randomUUID(), role: "assistant", content: plan.message },
+        ],
+      })
+      return plan
+    } catch (cause) {
+      if (!isCurrent()) return null
+      const error =
+        cause instanceof HomePanelsValidationError
+          ? t(
+              msg(
+                "Ditto couldn't prepare that Home view. Try a more specific request."
+              )
+            )
+          : toUserFacingError(cause, t, {
+              operation: t(msg("Couldn't arrange Home")),
+            }).message
+      setState({ ...initial, error, busy: false })
+      return null
+    } finally {
+      if (version === requestVersion && !disposed) {
+        activeController = null
+        request.reset()
+      }
+    }
+  }
+
+  return {
+    busy: () => current()?.busy ?? false,
+    error: () => current()?.error ?? null,
+    messages: () => current()?.messages ?? [],
+    result: () => current()?.result ?? null,
+    submit,
+    stop,
+    reset,
+  }
+}

@@ -1,0 +1,269 @@
+import type { User } from "firebase/auth"
+import { createSignal, flush } from "solid-js"
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { requestHomePanels } from "@/api/homePanels"
+import type { HomePlan, HomeSource } from "@/lib/homePanels"
+import { useHomePanels } from "./useHomePanels"
+
+const mocks = vi.hoisted(() => ({ request: vi.fn() }))
+vi.mock("@/api/documentAssistant", () => ({
+  requestDocumentAssistant: mocks.request,
+}))
+vi.mock("@/i18n", () => ({
+  msg: (text: string) => text,
+  useT: () => (text: string) => text,
+}))
+
+const source = (): HomeSource => ({
+  id: "chat-1",
+  title: "Launch",
+  kind: "conversation",
+  excerpt: "Waiting for approval",
+  status: "attention",
+})
+const plan = (): HomePlan => ({
+  message: "Here is the launch context.",
+  filter: null,
+  panels: [
+    {
+      id: "launch",
+      title: "Launch",
+      layout: "brief",
+      sourceIds: ["chat-1"],
+      body: "Waiting for approval.",
+    },
+  ],
+})
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes
+    reject = no
+  })
+  return { promise, resolve, reject }
+}
+let client: QueryClient
+beforeEach(() => {
+  vi.clearAllMocks()
+  client = new QueryClient()
+})
+afterEach(() => {
+  cleanup()
+  client.clear()
+})
+
+function mount() {
+  const [scopeKey, setScope] = createSignal("graph-a")
+  const [user, setUser] = createSignal<User | null>({ uid: "user-a" } as User)
+  const [sources, setSources] = createSignal([source()])
+  let hook!: ReturnType<typeof useHomePanels>
+  const Harness = () => {
+    hook = useHomePanels({ scopeKey, user, sources })
+    return (
+      <div>
+        {hook.busy() ? "Working" : "Idle"}
+        {hook.result()?.message}
+        {hook.error()}
+      </div>
+    )
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>
+  ))
+  return { hook: () => hook, setScope, setUser, setSources, view, user }
+}
+
+it("uses the captured principal and bounded follow-up context without writing sources", async () => {
+  mocks.request.mockResolvedValue(JSON.stringify(plan()))
+  const h = mount()
+  const original = source()
+  await h.hook().submit("Show the launch")
+  await waitFor(() => expect(h.hook().result()).toEqual(plan()))
+  await h.hook().submit("Make it shorter")
+  const input = mocks.request.mock.calls[1][0]
+  const prompt = JSON.parse(input.prompt)
+  expect(input.user).toBe(h.user())
+  expect(input.systemPrompt).toContain("HOME_PANELS_PROTOCOL_V1")
+  expect(prompt.sources).toEqual([original])
+  expect(prompt.previousPlan).toEqual(plan())
+  expect(
+    prompt.conversation.map((message: { role: string }) => message.role)
+  ).toEqual(["user", "assistant"])
+  expect(h.hook().messages()).toHaveLength(4)
+})
+
+it("shows busy immediately and rejects two submissions in the same tick", async () => {
+  const pending = deferred<string>()
+  mocks.request.mockReturnValue(pending.promise)
+  const h = mount()
+  const first = h.hook().submit("Show launch")
+  expect(h.view.container.textContent).toContain("Working")
+  await expect(h.hook().submit("Show another")).resolves.toBeNull()
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+  const mutations = client.getMutationCache().getAll()
+  expect(mutations).toHaveLength(1)
+  expect(mutations[0].options.retry).toBe(false)
+  expect(mutations[0].options.gcTime).toBe(0)
+  pending.resolve(JSON.stringify(plan()))
+  await first
+  await waitFor(() =>
+    expect(client.getMutationCache().getAll()).toHaveLength(0)
+  )
+})
+
+it.each(["scope", "account", "sources"])(
+  "aborts and rejects a late response after %s changes",
+  async (change) => {
+    const pending = deferred<string>()
+    mocks.request.mockReturnValue(pending.promise)
+    const h = mount()
+    const task = h.hook().submit("Show launch")
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+    const signal = mocks.request.mock.calls[0][0].signal as AbortSignal
+    if (change === "scope") h.setScope("graph-b")
+    if (change === "account") h.setUser({ uid: "user-b" } as User)
+    if (change === "sources") h.setSources([])
+    flush()
+    expect(signal.aborted).toBe(true)
+    pending.resolve(JSON.stringify(plan()))
+    await expect(task).resolves.toBeNull()
+    expect(h.hook().result()).toBeNull()
+    expect(h.hook().messages()).toEqual([])
+    expect(h.hook().error()).toBeNull()
+  }
+)
+
+it("does not resurrect account A output after A to B to A", async () => {
+  const pending = deferred<string>()
+  mocks.request.mockReturnValue(pending.promise)
+  const h = mount()
+  const task = h.hook().submit("Show launch")
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+  h.setUser({ uid: "user-b" } as User)
+  flush()
+  h.setUser({ uid: "user-a" } as User)
+  flush()
+  pending.resolve(JSON.stringify(plan()))
+  await expect(task).resolves.toBeNull()
+  expect(h.hook().result()).toBeNull()
+})
+
+it("stop preserves the accepted view and a new request wins over the cancelled one", async () => {
+  mocks.request.mockResolvedValueOnce(JSON.stringify(plan()))
+  const h = mount()
+  await h.hook().submit("Show launch")
+  const old = deferred<string>()
+  const next = deferred<string>()
+  mocks.request
+    .mockReturnValueOnce(old.promise)
+    .mockReturnValueOnce(next.promise)
+  const cancelled = h.hook().submit("Make it longer")
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2))
+  h.hook().stop()
+  flush()
+  expect(h.hook().result()).toEqual(plan())
+  expect(h.hook().busy()).toBe(false)
+  const current = h.hook().submit("Make it shorter")
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(3))
+  const revised = { ...plan(), message: "Shorter context." }
+  next.resolve(JSON.stringify(revised))
+  old.resolve(JSON.stringify({ ...plan(), message: "Old request." }))
+  await Promise.all([cancelled, current])
+  await waitFor(() => expect(h.hook().result()).toEqual(revised))
+  expect(
+    h
+      .hook()
+      .messages()
+      .some((message) => message.content === "Make it longer")
+  ).toBe(false)
+})
+
+it("never publishes partial or invalid responses and does not retry failures", async () => {
+  mocks.request
+    .mockResolvedValueOnce(JSON.stringify(plan()))
+    .mockResolvedValueOnce('{"message":')
+  const h = mount()
+  await h.hook().submit("Show launch")
+  await h.hook().submit("Change it")
+  await waitFor(() => expect(h.hook().error()).toBeTruthy())
+  expect(h.hook().result()).toEqual(plan())
+  expect(h.hook().messages()).toHaveLength(2)
+  expect(mocks.request).toHaveBeenCalledTimes(2)
+})
+
+it("keeps request evidence fixed if the caller's source array changes in flight", async () => {
+  const pending = deferred<string>()
+  mocks.request.mockReturnValueOnce(pending.promise)
+  const sources = [source()]
+  const task = requestHomePanels({
+    user: { uid: "user-a" } as User,
+    sources,
+    previousPlan: null,
+    messages: [],
+    instruction: "Show launch",
+    signal: new AbortController().signal,
+  })
+  sources[0].id = "another-chat"
+  pending.resolve(JSON.stringify(plan()))
+  await expect(task).resolves.toEqual(plan())
+})
+
+it("does not send without a principal or expose a stale error after sign-out", async () => {
+  const pending = deferred<string>()
+  mocks.request.mockReturnValueOnce(pending.promise)
+  const h = mount()
+  const task = h.hook().submit("Show launch")
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+  h.setUser(null)
+  flush()
+  pending.reject(new Error("private provider detail"))
+  await expect(task).resolves.toBeNull()
+  expect(h.hook().error()).toBeNull()
+  await expect(h.hook().submit("Try again")).resolves.toBeNull()
+  expect(mocks.request).toHaveBeenCalledTimes(1)
+})
+
+it("reset clears local context and disposal prevents late publication", async () => {
+  mocks.request.mockResolvedValueOnce(JSON.stringify(plan()))
+  const h = mount()
+  await h.hook().submit("Show launch")
+  h.hook().reset()
+  flush()
+  expect(h.hook().result()).toBeNull()
+  expect(h.hook().messages()).toEqual([])
+  const pending = deferred<string>()
+  mocks.request.mockReturnValueOnce(pending.promise)
+  const task = h.hook().submit("Show again")
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2))
+  const signal = mocks.request.mock.calls[1][0].signal as AbortSignal
+  h.view.unmount()
+  expect(signal.aborted).toBe(true)
+  pending.resolve(JSON.stringify(plan()))
+  await expect(task).resolves.toBeNull()
+  await expect(h.hook().submit("After unmount")).resolves.toBeNull()
+})
+
+it("bounds retained conversation and permits an honest empty-snapshot response", async () => {
+  mocks.request.mockResolvedValue(JSON.stringify(plan()))
+  const h = mount()
+  for (let index = 0; index < 6; index += 1)
+    await h.hook().submit(`Request ${index}`)
+  expect(h.hook().messages()).toHaveLength(8)
+  expect(
+    JSON.parse(mocks.request.mock.calls.at(-1)![0].prompt).conversation
+  ).toHaveLength(8)
+  h.setSources([])
+  flush()
+  const empty = {
+    message: "No source context is available.",
+    filter: null,
+    panels: [],
+  }
+  mocks.request.mockResolvedValueOnce(JSON.stringify(empty))
+  await expect(h.hook().submit("What can you see?")).resolves.toEqual(empty)
+})
