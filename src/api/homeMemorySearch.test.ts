@@ -122,3 +122,57 @@ it("preserves caller cancellation with the search deadline", async () => {
     vi.useRealTimers()
   }
 })
+
+it("reads older photo memories whose attachments are stored in prompt Markdown", async () => {
+  mocks.read.mockResolvedValue({
+    memories: [
+      {
+        id: "legacy",
+        timestamp: "2024-10-26T12:00:00Z",
+        input: [],
+        output: [],
+        prompt:
+          "![image](https://photos.test/older-dog.jpg?alt=media&token=private)\nMy dog Buddy!",
+        response: "Buddy is enjoying the outdoors.",
+      },
+    ],
+    details: {},
+    externalMemories: [],
+  })
+  const result = await searchHomeMemories({ ...input, media: "images" })
+  expect(result.sources).toHaveLength(1)
+  expect(result.images?.[0].url).toBe(
+    "https://photos.test/older-dog.jpg?alt=media&token=private"
+  )
+  expect(result.memories[0].input?.some((part) => part.type === "image")).toBe(
+    true
+  )
+  expect(result.memories[0].output?.[0].content).toBe(
+    "Buddy is enjoying the outdoors."
+  )
+  expect(JSON.stringify(result.sources)).not.toContain("token=")
+})
+
+it("preserves canonical content and rejects unsafe legacy image URLs", async () => {
+  mocks.read.mockResolvedValue({
+    memories: [
+      {
+        id: "canonical",
+        timestamp: "2026-11-05",
+        input: [{ type: "image", content: "https://photos.test/current.jpg" }],
+        prompt: "![image](https://photos.test/stale.jpg)",
+      },
+      {
+        id: "unsafe",
+        timestamp: "2024-10-26",
+        prompt: "![image](data:image/png;base64,abc) A photo",
+      },
+    ],
+    details: {},
+    externalMemories: [],
+  })
+  const result = await searchHomeMemories({ ...input, media: "images" })
+  expect(result.images?.map((image) => image.url)).toEqual([
+    "https://photos.test/current.jpg",
+  ])
+})
