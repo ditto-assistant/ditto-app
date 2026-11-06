@@ -42,6 +42,7 @@ export function useHomePinnedMemories(options: {
         staleTime: 5 * 60_000,
         gcTime: 0,
         retry: false,
+        throwOnError: false,
         refetchOnWindowFocus: false,
       }
     },
@@ -50,7 +51,8 @@ export function useHomePinnedMemories(options: {
   return {
     result: () =>
       options.panel().memorySearch?.backend !== getAPIBaseURL() ||
-      query.isPending
+      query.isPending ||
+      (query.isError && !query.dataUpdatedAt)
         ? null
         : (query.data ?? null),
     loading: () => query.isPending && query.isFetching,

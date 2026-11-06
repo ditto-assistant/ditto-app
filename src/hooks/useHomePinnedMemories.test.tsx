@@ -94,3 +94,26 @@ describe("Home pin refresh scope", () => {
     expect(screen.getByRole("status")).not.toHaveTextContent("Old account")
   })
 })
+
+it("keeps an initial search error inside the card without suspending the shell", async () => {
+  mocks.read.mockRejectedValue(new Error("offline"))
+  render(() => {
+    const data = useHomePinnedMemories({
+      user: () => ({ uid: "alice" }) as User,
+      graphId: () => "",
+      panel: () => panel,
+    })
+    return (
+      <div>
+        <output>{JSON.stringify(data.result())}</output>
+        <p>{data.error()}</p>
+        <input aria-label="Still mounted" />
+      </div>
+    )
+  })
+  const input = screen.getByRole("textbox")
+  await waitFor(() =>
+    expect(screen.getByText(/could not be refreshed/)).toBeInTheDocument()
+  )
+  expect(screen.getByRole("textbox")).toBe(input)
+})

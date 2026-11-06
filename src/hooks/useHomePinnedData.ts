@@ -62,13 +62,17 @@ export function useHomePinnedData(options: {
         staleTime: 5 * 60_000,
         gcTime: 0,
         retry: false,
+        throwOnError: false,
         refetchOnWindowFocus: false,
       }
     },
     () => client
   )
   return {
-    datasets: () => (query.isPending ? [] : (query.data ?? [])),
+    datasets: () =>
+      query.isPending || (query.isError && !query.dataUpdatedAt)
+        ? []
+        : (query.data ?? []),
     loading: () => query.isPending && query.isFetching,
     error: () =>
       query.isError

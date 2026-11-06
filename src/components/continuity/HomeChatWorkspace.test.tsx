@@ -13,6 +13,7 @@ import { HomeChatWorkspace } from "./HomeChatWorkspace"
 
 const mocks = vi.hoisted(() => ({
   fail: false,
+  memory: false,
   open: vi.fn(),
   filter: vi.fn(),
   hidden: vi.fn(),
@@ -23,6 +24,13 @@ vi.mock("@/components/connectors/ConnectorLogo", () => ({
 }))
 vi.mock("@/components/live/LiveModeDock", () => ({
   LiveModeButton: () => <button type="button" aria-label="Start live mode" />,
+}))
+vi.mock("@/api/homeMemorySearch", () => ({
+  searchHomeMemories: async () => ({
+    sources: [],
+    memories: [],
+    query: "garden plans",
+  }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "alice" }) }),
@@ -58,6 +66,15 @@ vi.mock("@/hooks/useHomePanels", async () => {
                 sourceIds: ["conversation:c1"],
               },
             ],
+          }
+          if (mocks.memory) {
+            plan.panels[0].sourceIds = ["memory:m1"]
+            plan.panels[0].body = "Private retrieved summary"
+            plan.memorySearch = {
+              query: "garden plans",
+              sources: [],
+              memories: [],
+            }
           }
           setResult(plan)
           return plan
@@ -118,6 +135,7 @@ beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
   mocks.fail = false
+  mocks.memory = false
 })
 afterEach(cleanup)
 describe("Home conversation UI", () => {
@@ -231,4 +249,19 @@ describe("Home conversation UI", () => {
     mount()
     expect(screen.getByRole("checkbox", { name: "Photos" })).not.toBeChecked()
   })
+})
+
+it("pins retrieved memory recipes once without persisting retrieved summaries", async () => {
+  mocks.memory = true
+  mount()
+  await send()
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Pin Weekend plans" })
+  )
+  expect(
+    screen.getByRole("button", { name: "Pinned Weekend plans" })
+  ).toBeDisabled()
+  const saved = localStorage.getItem("ditto:home-layout:v1:alice:personal")
+  expect(saved).toContain("garden plans")
+  expect(saved).not.toContain("Private retrieved summary")
 })

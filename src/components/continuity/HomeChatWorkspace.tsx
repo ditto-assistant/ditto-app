@@ -658,7 +658,7 @@ export function HomeChatWorkspace(props: {
   const samePanel = (a: HomePanel, b: HomePanel) =>
     a.title === b.title &&
     a.layout === b.layout &&
-    a.body === b.body &&
+    (a.body === b.body || a.sourceIds.some((id) => id.startsWith("memory:"))) &&
     JSON.stringify(a.sourceIds) === JSON.stringify(b.sourceIds)
   const submit = async (text = draft()) => {
     if (!text.trim() || assistant.busy() || props.loading) return
