@@ -1,0 +1,192 @@
+import { createSignal } from "solid-js"
+import type { HomeSection } from "@/lib/homeLayout"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { HomePlan } from "@/lib/homePanels"
+import { HomeChatWorkspace } from "./HomeChatWorkspace"
+
+const mocks = vi.hoisted(() => ({
+  fail: false,
+  open: vi.fn(),
+  filter: vi.fn(),
+  hidden: vi.fn(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "alice" }) }),
+}))
+vi.mock("@/hooks/useHomePanels", async () => {
+  const { createSignal } = await import("solid-js")
+  return {
+    useHomePanels: () => {
+      const [result, setResult] = createSignal<HomePlan | null>(null)
+      const [error, setError] = createSignal<string | null>(null)
+      return {
+        result,
+        error,
+        busy: () => false,
+        messages: () => [],
+        stop: vi.fn(),
+        reset: () => setResult(null),
+        submit: async () => {
+          if (mocks.fail) {
+            setError("Home could not respond. Try again.")
+            return null
+          }
+          const plan: HomePlan = {
+            message: "One conversation to return to.",
+            filter: { sourceIds: ["conversation:c1"] },
+            panels: [
+              {
+                id: "result",
+                title: "Weekend plans",
+                layout: "list",
+                sourceIds: ["conversation:c1"],
+              },
+            ],
+          }
+          setResult(plan)
+          return plan
+        },
+      }
+    },
+  }
+})
+const sources = [
+  {
+    id: "conversation:c1",
+    kind: "conversation" as const,
+    title: "Plan a garden",
+    excerpt: "Seed planning",
+    open: mocks.open,
+  },
+]
+const mount = (scope = "alice:personal") =>
+  render(() => {
+    const [hidden, setHidden] = createSignal<HomeSection[]>([])
+    const [filter, setFilter] = createSignal<string[] | null>(null)
+    return (
+      <div
+        data-hidden={hidden().join(",")}
+        data-filter={filter()?.join(",") ?? "all"}
+      >
+        <HomeChatWorkspace
+          scope={scope}
+          sources={sources}
+          loading={false}
+          onFilter={(ids) => {
+            setFilter(ids)
+            mocks.filter(ids)
+          }}
+          onHidden={(sections) => {
+            setHidden(sections)
+            mocks.hidden(sections)
+          }}
+        />
+      </div>
+    )
+  })
+async function send() {
+  await fireEvent.input(
+    screen.getByRole("textbox", { name: "Ask Ditto about your Home" }),
+    { target: { value: "Show my plans" } }
+  )
+  await fireEvent.click(screen.getByRole("button", { name: "Send to Home" }))
+  await waitFor(() =>
+    expect(
+      screen.getByText("One conversation to return to.")
+    ).toBeInTheDocument()
+  )
+}
+beforeEach(() => {
+  localStorage.clear()
+  vi.clearAllMocks()
+  mocks.fail = false
+})
+afterEach(cleanup)
+describe("Home conversation UI", () => {
+  it("filters in place, opens a real source, then restores the unfiltered Home", async () => {
+    mount()
+    await send()
+    expect(mocks.filter).toHaveBeenLastCalledWith(["conversation:c1"])
+    await fireEvent.click(screen.getByRole("button", { name: /Plan a garden/ }))
+    expect(mocks.open).toHaveBeenCalledOnce()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show everything" })
+    )
+    expect(mocks.filter).toHaveBeenLastCalledWith(null)
+  })
+  it("keeps a typed draft when suggestion buttons are present", async () => {
+    mount()
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "My unfinished question" },
+    })
+    expect(
+      screen.getByRole("button", { name: "Show my photos" })
+    ).toBeDisabled()
+    expect(screen.getByRole("textbox")).toHaveValue("My unfinished question")
+  })
+  it("clearing a response restores filters and returns keyboard focus", async () => {
+    mount()
+    await send()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Clear Home response and filters" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Home response" })
+      ).not.toBeInTheDocument()
+    )
+    expect(mocks.filter).toHaveBeenLastCalledWith(null)
+    await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus())
+  })
+  it("pins and reloads a result only for the original scope", async () => {
+    const view = mount()
+    await send()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Pin Weekend plans" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("region", { name: "Pinned to your Home" })
+      ).toBeInTheDocument()
+    )
+    view.unmount()
+    mount()
+    expect(
+      screen.getByRole("button", { name: "Unpin Weekend plans" })
+    ).toBeInTheDocument()
+    cleanup()
+    mount("bob:personal")
+    expect(
+      screen.queryByRole("region", { name: "Pinned to your Home" })
+    ).not.toBeInTheDocument()
+  })
+  it("retains the request when inference fails", async () => {
+    mocks.fail = true
+    mount()
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "Make a brief" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Send to Home" }))
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Try again")
+    )
+    expect(screen.getByRole("textbox")).toHaveValue("Make a brief")
+  })
+  it("saves section visibility and restores it on reload", async () => {
+    const view = mount()
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Photos" }))
+    await waitFor(() =>
+      expect(mocks.hidden).toHaveBeenLastCalledWith(["image"])
+    )
+    view.unmount()
+    mount()
+    expect(screen.getByRole("checkbox", { name: "Photos" })).not.toBeChecked()
+  })
+})

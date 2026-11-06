@@ -28,6 +28,10 @@ import {
 } from "@/lib/continueHome"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { HomeChatWorkspace, type HomeVisualSource } from "./HomeChatWorkspace"
+import type { HomeSection } from "@/lib/homeLayout"
+
+import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 
 const palettes = [
   {
@@ -208,7 +212,23 @@ function FileImage(props: { file: RecentArtifact; class?: string }) {
 
 export function ContinueHomeContent() {
   const t = useT()
-  const home = useContinueHome()
+  const rawHome = useContinueHome()
+  const [sourceFilter, setSourceFilter] = createSignal<string[] | null>(null)
+  const [hiddenSections, setHiddenSections] = createSignal<HomeSection[]>([])
+  const includes = (kind: HomeSection, id: string) =>
+    sourceFilter() === null || sourceFilter()!.includes(`${kind}:${id}`)
+  const home = {
+    ...rawHome,
+    threads: () =>
+      rawHome.threads().filter((item) => includes("conversation", item.id)),
+    jobs: () => rawHome.jobs().filter((item) => includes("activity", item.id)),
+    worlds: () => rawHome.worlds().filter((item) => includes("world", item.id)),
+    images: () => rawHome.images().filter((item) => includes("image", item.id)),
+    documents: () =>
+      rawHome.documents().filter((item) => includes("document", item.id)),
+  }
+  const visible = (kind: HomeSection, count: number) =>
+    !hiddenSections().includes(kind) && (sourceFilter() === null || count > 0)
   const auth = useAuth()
   const surfaces = useSurfaceCoordinator()
   const viewer = useArtifactViewer()
@@ -219,7 +239,15 @@ export function ContinueHomeContent() {
   const attention = () =>
     home.jobs().filter((job) => homeActivity(job.status) === "attention")
   const view = () =>
-    activityView() ?? (attention().length ? "attention" : "finished")
+    activityView() ??
+    (attention().length
+      ? "attention"
+      : sourceFilter() !== null &&
+          !home.jobs().some((job) => homeActivity(job.status) === "finished") &&
+          home.jobs().some((job) => homeActivity(job.status) === "working")
+        ? "working"
+        : "finished")
+
   const activity = createMemo(() =>
     home
       .jobs()
@@ -229,6 +257,59 @@ export function ContinueHomeContent() {
   const recent = () => home.threads()[0]
   const openFile = (file: RecentArtifact) =>
     viewer.viewArtifact(file.id, file.agentId)
+  const sources = createMemo<HomeVisualSource[]>(() => [
+    ...rawHome.threads().map((item) => ({
+      id: `conversation:${item.id}`,
+      kind: "conversation" as const,
+      title: homeExcerpt(item.title ?? "", 159),
+      excerpt: "Recent conversation",
+      open: () => surfaces.openThread(item.id),
+    })),
+    ...rawHome.worlds().map((item) => ({
+      id: `world:${item.id}`,
+      kind: "world" as const,
+      title: homeExcerpt(item.subjectText, 159),
+      excerpt: homeExcerpt(item.description ?? "", 1000),
+      open: () =>
+        requestSubjectView({
+          id: item.id,
+          name: item.subjectText,
+          description: item.description,
+          pairCount: item.pairCount,
+        }),
+    })),
+    ...rawHome.images().map((item) => ({
+      id: `image:${item.id}`,
+      kind: "image" as const,
+      title: homeExcerpt(item.title || item.originalFilename || item.path, 200),
+      excerpt: `Saved image · ${item.updatedAt || item.createdAt}`,
+      imageURL: item.previewURL || item.fileURL || item.downloadURL,
+      open: () => openFile(item),
+    })),
+    ...rawHome.documents().map((item) => ({
+      id: `document:${item.id}`,
+      kind: "document" as const,
+      title: homeExcerpt(item.title || item.originalFilename || item.path, 200),
+      excerpt: `Saved file · ${item.updatedAt || item.createdAt}`,
+      open: () => openFile(item),
+    })),
+    ...rawHome
+      .jobs()
+      .slice(0, 30)
+      .map((item) => ({
+        id: `activity:${item.id}`,
+        kind: "activity" as const,
+        title: homeExcerpt(item.prompt, 159),
+        excerpt: homeExcerpt(item.output || item.prompt, 1000),
+        status: homeActivity(item.status)!,
+        open: () =>
+          requestAgentTask({
+            jobId: item.id,
+            userId: auth.user()!.uid,
+            kgID: home.graph().kgID,
+          }),
+      })),
+  ])
   const refresh = async () => {
     if (refreshing()) return
     setRefreshing(true)
@@ -270,7 +351,9 @@ export function ContinueHomeContent() {
             class={`mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 ${focus}`}
           >
             <MessageCircle size={17} aria-hidden="true" />
-            {t(msg("Chat with Ditto"))}
+            {homeChatPreviewEnabled
+              ? t(msg("Open a full chat"))
+              : t(msg("Chat with Ditto"))}
           </button>
         </div>
         <button
@@ -284,6 +367,41 @@ export function ContinueHomeContent() {
           <span class="hidden sm:inline">{t(msg("Refresh"))}</span>
         </button>
       </header>
+
+      <Show when={homeChatPreviewEnabled}>
+        <HomeChatWorkspace
+          scope={JSON.stringify([auth.user()?.uid, home.graph().kgID])}
+          sources={sources()}
+          loading={
+            rawHome.threadsPending() ||
+            rawHome.worldsPending() ||
+            rawHome.imagesPending() ||
+            rawHome.documentsPending() ||
+            rawHome.jobsPending()
+          }
+          onFilter={(ids) => {
+            setSourceFilter(ids)
+            setActivityView(null)
+          }}
+          onHidden={setHiddenSections}
+        />
+      </Show>
+
+      <Show
+        when={
+          sourceFilter() !== null &&
+          sources().filter((source) => sourceFilter()!.includes(source.id))
+            .length === 0
+        }
+      >
+        <p class="mb-5 rounded-2xl bg-muted p-5 text-sm text-muted-foreground">
+          {t(
+            msg(
+              "No matches in the recent content on your Home. Try another request or show everything."
+            )
+          )}
+        </p>
+      </Show>
 
       <Show when={home.errors().length > 0}>
         <div
@@ -305,10 +423,18 @@ export function ContinueHomeContent() {
         </div>
       </Show>
 
-      <div class="grid items-stretch gap-5 min-[850px]:grid-cols-[1.15fr_1fr]">
+      <div
+        class={`grid items-stretch gap-5 ${visible("conversation", home.threads().length) && visible("activity", home.jobs().length) ? "min-[850px]:grid-cols-[1.15fr_1fr]" : ""}`}
+      >
         <section
           class="relative flex min-h-[285px] flex-col overflow-hidden rounded-[26px] p-6 sm:p-8"
-          style={{ background: palettes[0].paper, color: palettes[0].ink }}
+          style={{
+            background: palettes[0].paper,
+            color: palettes[0].ink,
+            display: visible("conversation", home.threads().length)
+              ? undefined
+              : "none",
+          }}
           aria-label={t(msg("Pick up where you left off"))}
         >
           <WorldArt
@@ -380,6 +506,11 @@ export function ContinueHomeContent() {
         <section
           class="flex min-h-[285px] flex-col rounded-[26px] border border-border/70 bg-card/50 p-5 sm:p-6"
           aria-label={t(msg("Agent activity"))}
+          style={{
+            display: visible("activity", home.jobs().length)
+              ? undefined
+              : "none",
+          }}
         >
           <div class="mb-5 flex items-center justify-between gap-3">
             <h2 class="flex items-center gap-2 text-base font-semibold">
@@ -543,7 +674,13 @@ export function ContinueHomeContent() {
         </section>
       </div>
 
-      <section class="mt-9" aria-labelledby="continue-worlds-title">
+      <section
+        class="mt-9"
+        aria-labelledby="continue-worlds-title"
+        style={{
+          display: visible("world", home.worlds().length) ? undefined : "none",
+        }}
+      >
         <div class="mb-4 flex items-end justify-between gap-4">
           <div>
             <h2
@@ -706,8 +843,17 @@ export function ContinueHomeContent() {
         </Show>
       </section>
 
-      <div class="mt-9 grid gap-8 min-[850px]:grid-cols-[1.15fr_1fr]">
-        <section aria-labelledby="continue-images-title">
+      <div
+        class={`mt-9 grid gap-8 ${visible("image", home.images().length) && visible("document", home.documents().length) ? "min-[850px]:grid-cols-[1.15fr_1fr]" : ""}`}
+      >
+        <section
+          aria-labelledby="continue-images-title"
+          style={{
+            display: visible("image", home.images().length)
+              ? undefined
+              : "none",
+          }}
+        >
           <div class="mb-4 flex items-center justify-between">
             <h2
               id="continue-images-title"
@@ -801,7 +947,15 @@ export function ContinueHomeContent() {
             </Show>
           </Show>
         </section>
-        <section aria-labelledby="continue-desk-title">
+
+        <section
+          aria-labelledby="continue-desk-title"
+          style={{
+            display: visible("document", home.documents().length)
+              ? undefined
+              : "none",
+          }}
+        >
           <div class="mb-2 flex items-center justify-between">
             <h2
               id="continue-desk-title"
@@ -872,7 +1026,12 @@ export function ContinueHomeContent() {
           </Show>
         </section>
       </div>
-      <Show when={home.threads().length > 1}>
+      <Show
+        when={
+          visible("conversation", home.threads().length) &&
+          home.threads().length > 1
+        }
+      >
         <section
           class="mt-8 border-t border-border pt-5"
           aria-label={t(msg("Recent conversations"))}

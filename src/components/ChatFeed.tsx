@@ -1,3 +1,4 @@
+import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
 import { registerGenUIDeckCard } from "@/components/shell/genUIDeckIndex"
@@ -459,6 +460,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
+    !(
+      homeChatPreviewEnabled &&
+      mainSurface() === "new-chat" &&
+      !pendingAgentThread()
+    ) &&
     !localSelection() &&
     shouldShowComposer(
       mainSurface(),

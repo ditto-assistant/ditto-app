@@ -1,0 +1,620 @@
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  ArrowUp,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  FileText,
+  Image,
+  MessageCircle,
+  Pin,
+  SlidersHorizontal,
+  Sparkles,
+  Sprout,
+  Square,
+  X,
+} from "lucide-solid"
+import { useAuth } from "@/hooks/useAuth"
+import { useHomePanels } from "@/hooks/useHomePanels"
+import type { HomePanel, HomeSource } from "@/lib/homePanels"
+import {
+  emptyHomeLayout,
+  HOME_SECTIONS,
+  type HomeLayout,
+  type HomeSection,
+  pinHomePanel,
+  readHomeLayout,
+  writeHomeLayout,
+} from "@/lib/homeLayout"
+import { homeImageURL } from "@/lib/continueHome"
+import { msg, useT } from "@/i18n"
+
+export interface HomeVisualSource extends HomeSource {
+  imageURL?: string
+  open: () => void
+}
+
+const button =
+  "inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full px-3 text-sm transition-colors hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+const palettes = {
+  list: { background: "oklch(93% 0.035 155)", color: "oklch(30% 0.065 165)" },
+  gallery: { background: "oklch(94% 0.035 45)", color: "oklch(32% 0.07 35)" },
+  brief: { background: "oklch(94% 0.03 290)", color: "oklch(31% 0.065 285)" },
+}
+
+function SourceIcon(props: { kind: HomeSource["kind"] }) {
+  return (
+    <Show
+      when={props.kind === "image"}
+      fallback={
+        <Show
+          when={props.kind === "world"}
+          fallback={
+            <Show
+              when={props.kind === "conversation"}
+              fallback={<FileText size={18} />}
+            >
+              <MessageCircle size={18} />
+            </Show>
+          }
+        >
+          <Sprout size={18} />
+        </Show>
+      }
+    >
+      <Image size={18} />
+    </Show>
+  )
+}
+
+function SourceImage(props: { source: HomeVisualSource }) {
+  const [failed, setFailed] = createSignal(false)
+  createEffect(
+    () => props.source.imageURL,
+    () => {
+      setFailed(false)
+    }
+  )
+  return (
+    <Show
+      when={homeImageURL(props.source.imageURL ?? "") && !failed()}
+      fallback={
+        <div class="flex h-full min-h-24 items-center justify-center bg-current/5">
+          <SourceIcon kind={props.source.kind} />
+        </div>
+      }
+    >
+      <img
+        src={homeImageURL(props.source.imageURL ?? "")}
+        alt={props.source.title}
+        class="h-full w-full object-cover"
+        loading="lazy"
+        referrerpolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
+    </Show>
+  )
+}
+
+function Panel(props: {
+  panel: HomePanel
+  sources: HomeVisualSource[]
+  pinned: boolean
+  onPin?: () => void
+  onRemove?: () => void
+  onMove?: () => void
+}) {
+  const t = useT()
+  const rows = createMemo(() =>
+    props.panel.sourceIds.map((id) => ({
+      id,
+      source: props.sources.find((source) => source.id === id),
+    }))
+  )
+  return (
+    <article
+      class="min-w-0 overflow-hidden rounded-[24px] p-5 sm:p-6"
+      style={palettes[props.panel.layout]}
+      data-home-panel={props.panel.layout}
+    >
+      <header class="mb-3 flex items-start justify-between gap-3">
+        <div>
+          <p class="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] opacity-65">
+            {props.panel.layout === "gallery"
+              ? t(msg("Visual collection"))
+              : props.panel.layout === "brief"
+                ? t(msg("Your brief"))
+                : t(msg("Focused view"))}
+          </p>
+          <h3 class="text-lg font-semibold leading-snug tracking-tight">
+            {props.panel.title}
+          </h3>
+        </div>
+        <div class="flex shrink-0 items-center">
+          <Show when={props.onMove}>
+            <button
+              class={button}
+              type="button"
+              onClick={props.onMove}
+              aria-label={t(msg("Move {{title}} earlier"), {
+                title: props.panel.title,
+              })}
+            >
+              <ArrowUp size={15} />
+            </button>
+          </Show>
+          <Show
+            when={props.onRemove}
+            fallback={
+              <button
+                type="button"
+                class={button}
+                disabled={props.pinned}
+                onClick={props.onPin}
+                aria-label={
+                  props.pinned
+                    ? t(msg("Pinned {{title}}"), { title: props.panel.title })
+                    : t(msg("Pin {{title}}"), { title: props.panel.title })
+                }
+              >
+                <Show when={props.pinned} fallback={<Pin size={16} />}>
+                  <Check size={16} />
+                </Show>
+              </button>
+            }
+          >
+            <button
+              type="button"
+              class={button}
+              onClick={props.onRemove}
+              aria-label={t(msg("Unpin {{title}}"), {
+                title: props.panel.title,
+              })}
+            >
+              <X size={16} />
+            </button>
+          </Show>
+        </div>
+      </header>
+      <Show when={props.panel.body}>
+        <p class="mb-4 whitespace-pre-wrap text-sm leading-relaxed opacity-85">
+          {props.panel.body}
+        </p>
+      </Show>
+      <div
+        class={
+          props.panel.layout === "gallery"
+            ? "grid grid-cols-2 gap-3 sm:grid-cols-3"
+            : "divide-y divide-current/10"
+        }
+      >
+        <For each={rows()} keyed={(row) => row.id}>
+          {(row) => (
+            <Show
+              when={row().source}
+              fallback={
+                <p class="py-3 text-xs opacity-70">
+                  {t(
+                    msg(
+                      "This source is no longer in your recent Home. Refresh Home to check again."
+                    )
+                  )}
+                </p>
+              }
+            >
+              <button
+                type="button"
+                onClick={() => row().source?.open()}
+                class={`group w-full overflow-hidden rounded-xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current ${props.panel.layout === "gallery" ? "bg-white/40" : "flex items-start gap-3 py-3 hover:opacity-75"}`}
+              >
+                <Show
+                  when={props.panel.layout === "gallery"}
+                  fallback={
+                    <span class="mt-1 opacity-60">
+                      <SourceIcon kind={row().source!.kind} />
+                    </span>
+                  }
+                >
+                  <div class="aspect-[4/3]">
+                    <SourceImage source={row().source!} />
+                  </div>
+                </Show>
+                <span
+                  class={`block min-w-0 flex-1 ${props.panel.layout === "gallery" ? "p-3" : ""}`}
+                >
+                  <span class="mb-1 block text-[10px] uppercase tracking-wide opacity-60">
+                    {row().source!.kind}
+                  </span>
+                  <span class="block text-sm font-medium leading-snug">
+                    {row().source!.title}
+                  </span>
+                  <Show when={props.panel.layout !== "gallery"}>
+                    <span class="mt-1 line-clamp-2 block text-xs leading-relaxed opacity-70">
+                      {row().source!.excerpt}
+                    </span>
+                  </Show>
+                </span>
+                <Show when={props.panel.layout !== "gallery"}>
+                  <ArrowUpRight size={15} class="mt-1 shrink-0 opacity-60" />
+                </Show>
+              </button>
+            </Show>
+          )}
+        </For>
+      </div>
+      <Show when={props.pinned}>
+        <p class="mt-4 text-[10px] opacity-60">
+          {t(msg("Pinned snapshot · sources open their current version"))}
+        </p>
+      </Show>
+    </article>
+  )
+}
+
+/** Mounted once per account + workspace by ContinueHome's keyed scope. */
+export function HomeChatWorkspace(props: {
+  scope: string
+  sources: HomeVisualSource[]
+  loading: boolean
+  onFilter: (ids: string[] | null) => void
+  onHidden: (sections: HomeSection[]) => void
+}) {
+  const t = useT()
+  const auth = useAuth()
+  let input: HTMLTextAreaElement | undefined
+  const focusComposer = () =>
+    requestAnimationFrame(() => input?.isConnected && input.focus())
+  const [draft, setDraft] = createSignal("")
+  const [storageError, setStorageError] = createSignal(false)
+  let initial: HomeLayout
+  try {
+    initial = readHomeLayout(localStorage, props.scope)
+  } catch {
+    initial = emptyHomeLayout()
+  }
+  const [layout, setLayout] = createSignal(initial)
+  createEffect(
+    () => layout().hidden,
+    (hidden) => {
+      props.onHidden(hidden)
+    }
+  )
+  const assistant = useHomePanels({
+    scopeKey: () => props.scope,
+    user: auth.user,
+    sources: () =>
+      props.sources.map(
+        ({ imageURL: _image, open: _open, ...source }) => source
+      ),
+  })
+  const [filtered, setFiltered] = createSignal(false)
+  createEffect(assistant.result, (plan) => {
+    if (!plan) {
+      props.onFilter(null)
+      setFiltered(false)
+    }
+  })
+  const update = (next: HomeLayout) => {
+    setLayout(next)
+    try {
+      setStorageError(!writeHomeLayout(localStorage, props.scope, next))
+    } catch {
+      setStorageError(true)
+    }
+  }
+  const samePanel = (a: HomePanel, b: HomePanel) =>
+    a.title === b.title &&
+    a.layout === b.layout &&
+    a.body === b.body &&
+    JSON.stringify(a.sourceIds) === JSON.stringify(b.sourceIds)
+  const submit = async (text = draft()) => {
+    if (!text.trim() || assistant.busy() || props.loading) return
+    setDraft(text)
+    const plan = await assistant.submit(text)
+    if (!plan) return
+    if (draft() === text) setDraft("")
+    props.onFilter(plan.filter?.sourceIds ?? null)
+    setFiltered(plan.filter !== null)
+  }
+  const reset = () => {
+    focusComposer()
+    assistant.reset()
+    props.onFilter(null)
+    setFiltered(false)
+  }
+  const sectionLabel = (section: HomeSection) =>
+    ({
+      conversation: t(msg("Conversations")),
+      activity: t(msg("Agent activity")),
+      world: t(msg("Memory themes")),
+      image: t(msg("Photos")),
+      document: t(msg("On your desk")),
+    })[section]
+  const examples = [
+    t(msg("What needs my attention?")),
+    t(msg("Show my photos")),
+    t(msg("Make me a catch-up brief")),
+  ]
+
+  return (
+    <div class="mb-8" data-home-chat>
+      <section
+        class="rounded-[26px] border border-primary/15 bg-card p-4 shadow-sm sm:p-6"
+        aria-label={t(msg("Chat with your Home"))}
+      >
+        <div class="mb-4 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-sm font-medium">
+            <Sparkles size={17} class="text-primary" />
+            {t(msg("Make room for what matters"))}
+          </div>
+          <details class="relative">
+            <summary
+              class={`${button} cursor-pointer list-none`}
+              aria-label={t(msg("Customize Home"))}
+            >
+              <SlidersHorizontal size={16} />
+              <span class="hidden sm:inline">{t(msg("Customize"))}</span>
+              <ChevronDown size={13} />
+            </summary>
+            <div class="absolute right-0 z-20 mt-2 w-64 rounded-2xl border border-border bg-popover p-4 text-popover-foreground shadow-xl">
+              <p class="mb-2 text-sm font-semibold">{t(msg("On your Home"))}</p>
+              <For each={HOME_SECTIONS}>
+                {(section) => (
+                  <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm">
+                    <span>{sectionLabel(section)}</span>
+                    <input
+                      type="checkbox"
+                      checked={!layout().hidden.includes(section)}
+                      onChange={(event) =>
+                        update({
+                          ...layout(),
+                          hidden: event.currentTarget.checked
+                            ? layout().hidden.filter((item) => item !== section)
+                            : [...layout().hidden, section],
+                        })
+                      }
+                      class="h-4 w-4 accent-primary"
+                    />
+                  </label>
+                )}
+              </For>
+              <p class="mt-3 text-xs leading-relaxed text-muted-foreground">
+                {t(
+                  msg(
+                    "Pins and layout are saved on this device, for this space."
+                  )
+                )}
+              </p>
+            </div>
+          </details>
+        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit()
+          }}
+        >
+          <label for="home-chat-input" class="sr-only">
+            {t(msg("Ask Ditto about your Home"))}
+          </label>
+          <textarea
+            ref={(element) => {
+              input = element
+            }}
+            id="home-chat-input"
+            value={draft()}
+            onInput={(event) => setDraft(event.currentTarget.value)}
+            placeholder={t(msg("Ask about your world. Shape what you see."))}
+            rows={2}
+            maxlength={4000}
+            class="block w-full resize-none bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-primary/50 rounded-lg"
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.isComposing
+              ) {
+                event.preventDefault()
+                void submit()
+              }
+            }}
+          />
+          <div class="mt-3 flex items-end justify-between gap-3">
+            <p class="max-w-[35ch] text-[11px] leading-relaxed text-muted-foreground">
+              {t(
+                msg(
+                  "Focus your recent Home, collect a view, or ask for a brief. Every card keeps its sources."
+                )
+              )}
+            </p>
+            <Show
+              when={assistant.busy()}
+              fallback={
+                <button
+                  type="submit"
+                  class={`${button} bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40`}
+                  disabled={!draft().trim() || props.loading}
+                  aria-label={t(msg("Send to Home"))}
+                >
+                  <ArrowUp size={18} />
+                </button>
+              }
+            >
+              <button
+                class={button}
+                type="button"
+                onClick={assistant.stop}
+                aria-label={t(msg("Stop Home response"))}
+              >
+                <Square size={17} />
+              </button>
+            </Show>
+          </div>
+        </form>
+        <div class="mt-4 flex gap-1 overflow-x-auto border-t border-border/60 pt-3 sm:flex-wrap">
+          <For each={examples}>
+            {(example) => (
+              <button
+                type="button"
+                class={`${button} shrink-0 whitespace-nowrap text-xs text-muted-foreground disabled:opacity-40`}
+                disabled={assistant.busy() || props.loading || !!draft().trim()}
+                onClick={() => void submit(example)}
+              >
+                {example}
+                <ArrowUpRight size={12} />
+              </button>
+            )}
+          </For>
+        </div>
+      </section>
+      <Show when={assistant.error()}>
+        <p
+          role="alert"
+          class="mt-3 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          {assistant.error()}
+        </p>
+      </Show>
+      <Show when={storageError()}>
+        <p role="alert" class="mt-3 text-sm text-destructive">
+          {t(
+            msg(
+              "Your browser could not save this layout. It will last for this visit only."
+            )
+          )}
+        </p>
+      </Show>
+      <Show when={assistant.busy()}>
+        <p
+          role="status"
+          class="mt-5 flex items-center gap-2 text-sm text-muted-foreground"
+        >
+          <Sparkles size={16} class="animate-pulse" />
+          {t(msg("Finding the shape of things…"))}
+        </p>
+      </Show>
+      <Show when={assistant.result()}>
+        <section
+          class="mt-6"
+          aria-label={t(msg("Home response"))}
+          aria-live="polite"
+        >
+          <div class="mb-4 flex items-start justify-between gap-3">
+            <div>
+              <p class="mb-2 text-xs text-muted-foreground">
+                {
+                  assistant
+                    .messages()
+                    .filter((message) => message.role === "user")
+                    .at(-1)?.content
+                }
+              </p>
+              <p class="max-w-[70ch] whitespace-pre-wrap text-sm leading-relaxed">
+                {assistant.result()!.message}
+              </p>
+            </div>
+            <button
+              type="button"
+              class={button}
+              onClick={reset}
+              aria-label={t(msg("Clear Home response and filters"))}
+            >
+              <X size={17} />
+            </button>
+          </div>
+          <div
+            class={`grid items-start gap-4 ${assistant.result()!.panels.length > 1 ? "md:grid-cols-2" : ""}`}
+          >
+            <For each={assistant.result()!.panels} keyed={(panel) => panel.id}>
+              {(panel) => (
+                <Panel
+                  panel={panel()}
+                  sources={props.sources}
+                  pinned={layout().pins.some((pin) => samePanel(pin, panel()))}
+                  onPin={() =>
+                    update(
+                      pinHomePanel(layout(), {
+                        ...panel(),
+                        id: crypto.randomUUID(),
+                      })
+                    )
+                  }
+                />
+              )}
+            </For>
+          </div>
+          <Show when={layout().pins.length >= 12}>
+            <p class="mt-2 text-xs text-muted-foreground">
+              {t(msg("You have 12 pinned views. Unpin one to make room."))}
+            </p>
+          </Show>
+        </section>
+      </Show>
+      <Show when={layout().pins.length}>
+        <section class="mt-8" aria-label={t(msg("Pinned to your Home"))}>
+          <div class="mb-4 flex items-baseline justify-between gap-3">
+            <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
+              <Pin size={16} />
+              {t(msg("Kept close"))}
+            </h2>
+            <span class="text-[11px] text-muted-foreground">
+              {t(msg("Saved on this device"))}
+            </span>
+          </div>
+          <div
+            class={`grid items-start gap-4 ${layout().pins.length > 1 ? "md:grid-cols-2" : ""}`}
+          >
+            <For each={layout().pins} keyed={(panel) => panel.id}>
+              {(panel, index) => (
+                <Panel
+                  panel={panel()}
+                  sources={props.sources}
+                  pinned
+                  onRemove={() => {
+                    focusComposer()
+                    update({
+                      ...layout(),
+                      pins: layout().pins.filter(
+                        (pin) => pin.id !== panel().id
+                      ),
+                    })
+                  }}
+                  onMove={
+                    index() > 0
+                      ? () => {
+                          const pins = [...layout().pins]
+                          const i = pins.findIndex(
+                            (pin) => pin.id === panel().id
+                          )
+                          ;[pins[i - 1], pins[i]] = [pins[i], pins[i - 1]]
+                          update({ ...layout(), pins })
+                          focusComposer()
+                        }
+                      : undefined
+                  }
+                />
+              )}
+            </For>
+          </div>
+        </section>
+      </Show>
+      <Show when={filtered()}>
+        <div class="mt-6 flex items-center justify-between gap-3 rounded-xl bg-muted/60 px-4">
+          <p class="text-xs text-muted-foreground">
+            {t(msg("Your Home below is focused on this response."))}
+          </p>
+          <button
+            type="button"
+            class={button}
+            onClick={() => {
+              props.onFilter(null)
+              setFiltered(false)
+            }}
+          >
+            {t(msg("Show everything"))}
+          </button>
+        </div>
+      </Show>
+    </div>
+  )
+}

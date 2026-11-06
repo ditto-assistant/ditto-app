@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { documentAssistantRoutes } from "./documentAssistant"
 import { createRouter } from "./router"
+import { parseHomePlan } from "@/lib/homePanels"
 
 const dispatch = createRouter(documentAssistantRoutes)
 
@@ -22,5 +23,30 @@ describe("stateless document assistant simulator", () => {
     expect(dispatch("/v1/prompt", "POST", {})?.status).toBe(400)
     expect(dispatch("/v1/prompt", "GET", {})).toBeNull()
     expect(dispatch("/other", "POST", {})).toBeNull()
+  })
+
+  it("returns a labelled Home gallery with only supplied image references", () => {
+    const sources = [
+      {
+        id: "image:one",
+        kind: "image" as const,
+        title: "Garden",
+        excerpt: "Saved image",
+      },
+      {
+        id: "conversation:two",
+        kind: "conversation" as const,
+        title: "Plans",
+        excerpt: "Recent chat",
+      },
+    ]
+    const response = dispatch("/v1/prompt", "POST", {
+      systemPrompt: "HOME_PANELS_PROTOCOL_V1",
+      userPrompt: JSON.stringify({ sources, instruction: "Show my photos" }),
+    })
+    const plan = parseHomePlan(JSON.stringify(response?.body), sources)
+    expect(plan.message).toContain("Simulator preview")
+    expect(plan.filter?.sourceIds).toEqual(["image:one"])
+    expect(plan.panels[0].layout).toBe("gallery")
   })
 })
