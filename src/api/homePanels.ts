@@ -95,11 +95,12 @@ export async function requestHomePanels(input: {
       now: now.toISOString(),
       timezone,
       instruction: input.instruction,
-      accounts: accounts.map(({ id, email, nickname, isPrimary }) => ({
+      accounts: accounts.map(({ id, email, nickname, primary, selected }) => ({
         id,
         email,
         nickname,
-        primary: isPrimary,
+        primary,
+        selected,
       })),
       calendars: previousDatasets
         .filter(

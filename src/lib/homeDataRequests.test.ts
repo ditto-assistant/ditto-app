@@ -18,6 +18,40 @@ const readPlan = (reads: unknown[]) =>
   JSON.stringify({ version: 1, focus: "data", message: "", reads })
 
 describe("bounded Home read recipes", () => {
+  it("accepts omitted reads only for a non-data response", () => {
+    const reply = {
+      version: 1,
+      focus: "clarify",
+      message: "This metric is unsupported.",
+    }
+    expect(
+      parseHomeReadPlan(JSON.stringify(reply), "Predict happiness").reads
+    ).toEqual([])
+    expect(() =>
+      parseHomeReadPlan(
+        JSON.stringify({ ...reply, focus: "data" }),
+        "Show memory counts"
+      )
+    ).toThrow()
+  })
+  it("accepts a valid model read that omits unused clarification text", () => {
+    const text = JSON.stringify({
+      version: 1,
+      focus: "data",
+      reads: [
+        { id: "calendar", kind: "calendar", range: { preset: "next_7_days" } },
+      ],
+    })
+    const plan = parseHomeReadPlan(text, "Show my calendar for the next week.")
+    expect(plan.message).toBe("")
+    expect(plan.reads).toHaveLength(1)
+    expect(() =>
+      parseHomeReadPlan(
+        text.replace('"next_7_days"', '"unbounded"'),
+        "Show my calendar"
+      )
+    ).toThrow()
+  })
   it("fills complete sparse daily and weekly coverage without inventing totals", () => {
     const daily = {
       from: "2026-11-01T00:00:00Z",

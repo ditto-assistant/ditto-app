@@ -68,8 +68,8 @@ export const HomeReadPlanSchema = z
   .strictObject({
     version: z.literal(1),
     focus: z.enum(["sources", "data", "clarify"]),
-    message: z.string().max(1_000),
-    reads: z.array(readSchema).max(2),
+    message: z.string().max(1_000).default(""),
+    reads: z.array(readSchema).max(2).default([]),
   })
   .superRefine((plan, ctx) => {
     if (

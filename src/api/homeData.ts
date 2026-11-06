@@ -30,23 +30,6 @@ const statusSchema = z.object({
   status: statuses,
   fetchedAt: instant,
 })
-const accountsSchema = z.object({
-  isConnected: z.boolean(),
-  calendarEnabled: z.boolean(),
-  accounts: z
-    .array(
-      z.object({
-        id: z.string().min(1).max(100),
-        email: z.string().max(320),
-        nickname: z.string().max(160).optional(),
-        isPrimary: z.boolean(),
-      })
-    )
-    .max(40),
-})
-export type HomeCalendarAccount = z.infer<
-  typeof accountsSchema
->["accounts"][number]
 const calendarsSchema = statusSchema.extend({
   accountId: z.string(),
   calendars: z
@@ -75,6 +58,9 @@ const selectedAccountsSchema = statusSchema.extend({
     )
     .max(40),
 })
+export type HomeCalendarAccount = z.infer<
+  typeof selectedAccountsSchema
+>["accounts"][number]
 const eventDate = z
   .object({
     dateTime: instant.optional(),
@@ -196,17 +182,16 @@ export async function getHomeCalendarAccounts(input: {
   backendURL?: string
 }): Promise<HomeCalendarAccount[]> {
   const backendURL = input.backendURL ?? getAPIBaseURL()
-  const data = accountsSchema.parse(
+  const data = selectedAccountsSchema.parse(
     await readJSON(
       input.user,
       backendURL,
-      `/api/v4/users/${encodeURIComponent(input.user.uid)}/google/status`,
+      "/api/v5/home/calendar/accounts",
       input.signal
     )
   )
-  if (!data.isConnected || !data.accounts.length)
-    throw new DataUnavailable("not_connected")
-  if (!data.calendarEnabled) throw new DataUnavailable("disabled")
+  if (data.status !== "ready") throw new DataUnavailable(data.status)
+  if (!data.accounts.length) throw new DataUnavailable("not_connected")
   return data.accounts
 }
 

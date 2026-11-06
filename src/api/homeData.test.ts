@@ -1,7 +1,7 @@
 import type { User } from "firebase/auth"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { HomeDataRequest } from "@/lib/homeDataRequests"
-import { requestHomeData } from "./homeData"
+import { getHomeCalendarAccounts, requestHomeData } from "./homeData"
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -97,6 +97,17 @@ beforeEach(() => {
 })
 
 describe("fixed authenticated Home reads", () => {
+  it("uses the same owned-account catalog for planning and Calendar reads", async () => {
+    mocks.fetch.mockResolvedValueOnce(response(accounts()))
+    const result = await getHomeCalendarAccounts({
+      user,
+      signal: new AbortController().signal,
+    })
+    expect(result).toEqual(accounts().accounts)
+    expect(mocks.fetch.mock.calls[0][1]).toBe(
+      "https://api.test/api/v5/home/calendar/accounts"
+    )
+  })
   it("captures the principal and validates the canonical graph, range, and authoritative counts", async () => {
     mocks.fetch.mockResolvedValueOnce(response(stats()))
     const result = await requestHomeData(input())
