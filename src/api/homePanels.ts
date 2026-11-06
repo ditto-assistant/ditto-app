@@ -352,7 +352,7 @@ export async function requestHomePanels(input: {
             .map((source) => source.id),
         })
         plan.message =
-          "I found related memories. Open the evidence below to check the details."
+          "The search returned these memories, but I couldn’t confirm an exact answer. Open them to check the details."
       }
     }
     return {
