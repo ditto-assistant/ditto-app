@@ -3,6 +3,20 @@ name: Build standalone auth release
 # Application build ownership stays here. Host install/activation is a separate
 # operator-reviewed Ansible action; this job has no SSH/cloud/runtime identity.
 on:
+  # On a merge that can change the auth bundle, once AUTH_RELEASE_ON_MERGE is
+  # enabled. infra's auth-release-watch.yml picks the artifact up from here; this
+  # job still never authenticates to or mutates the host.
+  push:
+    branches: [main]
+    paths:
+      - "apps/auth/**"
+      - "src/**"
+      - "patches/**"
+      - "package.json"
+      - "bun.lock"
+      - "tsconfig*.json"
+      - "scripts/auth/**"
+      - ".github/workflows/auth-release.yml"
   workflow_dispatch:
     inputs:
       source_sha:
@@ -19,7 +33,8 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    # A manual dispatch always builds; a push builds only once activated.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.AUTH_RELEASE_ON_MERGE == 'enabled')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
