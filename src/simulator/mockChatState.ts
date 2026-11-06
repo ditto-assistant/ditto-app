@@ -1,4 +1,8 @@
 import { peerMessageFixture } from "./peerMessageFixture"
+import {
+  continuityChatDemoEnabled,
+  createContinuityChatFixture,
+} from "./continuityChatFixture"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
@@ -3091,4 +3095,11 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
 if (isEmptyAccountScenario()) {
   simulatorChatAgentRows.length = 0
   simulatorSessions.length = 0
+}
+
+if (import.meta.env.VITE_SIMULATOR === "true" && continuityChatDemoEnabled()) {
+  const sample = createContinuityChatFixture()
+  simulatorChatAgentRows.unshift(sample.agent)
+  simulatorSessions.unshift(sample.session)
+  simulatorConversationsBySession.set(sample.session.id, sample.messages)
 }
