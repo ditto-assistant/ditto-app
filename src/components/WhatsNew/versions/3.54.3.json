@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mobile composer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "More room around composer controls",
+          "description": "The Add, Live, and Send buttons now have a little more space inside the mobile composer, making the controls feel less crowded against the card's edge."
+        }
+      ]
+    }
+  ]
+}

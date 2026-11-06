@@ -44461,6 +44461,466 @@
     "Your bot is linked to the server": {
       "hash": "233004014460fba4",
       "source": "Your bot is linked to the server"
+    },
+    "{{count}}+ apps connected": {
+      "source": "{{count}}+ apps connected",
+      "hash": "884b156efd8a10ba"
+    },
+    "{{title}}. Exact values and sources are in the data table below.": {
+      "source": "{{title}}. Exact values and sources are in the data table below.",
+      "hash": "d9163fd9a8fa860c"
+    },
+    "A more conversational Home": {
+      "source": "A more conversational Home",
+      "hash": "a43668400fb3db36"
+    },
+    "All day": {
+      "source": "All day",
+      "hash": "34233e542b7b9a86"
+    },
+    "Ask about your calendar, explore memory trends, or collect a view. Every card keeps its sources.": {
+      "source": "Ask about your calendar, explore memory trends, or collect a view. Every card keeps its sources.",
+      "hash": "1bdf5c2bbc11a82a"
+    },
+    "Ask about your world. Shape what you see.": {
+      "source": "Ask about your world. Shape what you see.",
+      "hash": "04d2f0cd18d95d66"
+    },
+    "Ask Ditto about your Home": {
+      "source": "Ask Ditto about your Home",
+      "hash": "abed5ba5f5044f22"
+    },
+    "Ask Ditto to explore your calendar, memories, and connected app data. Home can turn the answer into cards linked to their sources, so you can open the information behind a result and explore it further.": {
+      "source": "Ask Ditto to explore your calendar, memories, and connected app data. Home can turn the answer into cards linked to their sources, so you can open the information behind a result and explore it further.",
+      "hash": "89c90eeb82083183"
+    },
+    "Ask Home to shape information into a view that fits your question, then pin cards you want to revisit. Pinned views stay on this device and can refresh their data when you return.": {
+      "source": "Ask Home to shape information into a view that fits your question, then pin cards you want to revisit. Pinned views stay on this device and can refresh their data when you return.",
+      "hash": "86de16baf9709473"
+    },
+    "Ask questions about your Home": {
+      "source": "Ask questions about your Home",
+      "hash": "8834c67e186c6540"
+    },
+    "Back to Home": {
+      "source": "Back to Home",
+      "hash": "eec78426776352f1"
+    },
+    "Bring more context into Ditto with the apps you use.": {
+      "source": "Bring more context into Ditto with the apps you use.",
+      "hash": "b00ae121429d5b4b"
+    },
+    "Calendar connections": {
+      "source": "Calendar connections",
+      "hash": "7a1d80526fab37af"
+    },
+    "Calendar questions now focus searches on the distinctive words in your request, making it easier to find an event even when your question includes general wording like “appointment” or “meeting.”": {
+      "source": "Calendar questions now focus searches on the distinctive words in your request, making it easier to find an event even when your question includes general wording like “appointment” or “meeting.”",
+      "hash": "556095f5d108601d"
+    },
+    "Calendar search": {
+      "source": "Calendar search",
+      "hash": "832e56a007702e7b"
+    },
+    "Chart data": {
+      "source": "Chart data",
+      "hash": "47da5464e07a1754"
+    },
+    "Chat with your Home": {
+      "source": "Chat with your Home",
+      "hash": "e63936c91216ffae"
+    },
+    "Checking your connections…": {
+      "source": "Checking your connections…",
+      "hash": "6d35763a5b6a99fa"
+    },
+    "Clear Home response and filters": {
+      "source": "Clear Home response and filters",
+      "hash": "eb9f62d8af52ecc5"
+    },
+    "Clearer answers from Home": {
+      "source": "Clearer answers from Home",
+      "hash": "95961b02bcd2dce8"
+    },
+    "Close source details": {
+      "source": "Close source details",
+      "hash": "9f3f746877331d09"
+    },
+    "Connect HighLevel from Connectors by signing in to HighLevel, choosing your sub-accounts, and approving access. You can authorize the connection without setting up a private integration token.": {
+      "source": "Connect HighLevel from Connectors by signing in to HighLevel, choosing your sub-accounts, and approving access. You can authorize the connection without setting up a private integration token.",
+      "hash": "22f92cda60113e42"
+    },
+    "Connect HighLevel with OAuth": {
+      "source": "Connect HighLevel with OAuth",
+      "hash": "dadd35e60e9d7d8e"
+    },
+    "Connect the apps you use": {
+      "source": "Connect the apps you use",
+      "hash": "5968668fb79bd6bf"
+    },
+    "Connected services shown": {
+      "source": "Connected services shown",
+      "hash": "4ff9bcb504a76b5c"
+    },
+    "Connected to your personal account.": {
+      "source": "Connected to your personal account.",
+      "hash": "a55e2eed24c13663"
+    },
+    "Connection status unavailable": {
+      "source": "Connection status unavailable",
+      "hash": "03dde664ceaa03f8"
+    },
+    "Connections currently available to Home. View Apps for all your connections.": {
+      "source": "Connections currently available to Home. View Apps for all your connections.",
+      "hash": "36349cade74341ec"
+    },
+    "Conversations": {
+      "source": "Conversations",
+      "hash": "1d432f58690c2b4a"
+    },
+    "Couldn't arrange Home": {
+      "source": "Couldn't arrange Home",
+      "hash": "c202a16134a7798a"
+    },
+    "Counts saved memory pairs in this space. This does not measure productivity or completed work.": {
+      "source": "Counts saved memory pairs in this space. This does not measure productivity or completed work.",
+      "hash": "0ae7ea8f5741e110"
+    },
+    "Create and keep useful views": {
+      "source": "Create and keep useful views",
+      "hash": "a11d5965c2bebc6c"
+    },
+    "Customize Home": {
+      "source": "Customize Home",
+      "hash": "642cec6e02e16402"
+    },
+    "Ditto couldn't prepare that Home view. Try a more specific request.": {
+      "source": "Ditto couldn't prepare that Home view. Try a more specific request.",
+      "hash": "2da33cfe4ac69a72"
+    },
+    "Evidence": {
+      "source": "Evidence",
+      "hash": "03867aea70acaf4c"
+    },
+    "Explore {{app}}": {
+      "source": "Explore {{app}}",
+      "hash": "6287ae2fe59803c7"
+    },
+    "Find apps that fit your work": {
+      "source": "Find apps that fit your work",
+      "hash": "a9cb3e66eb9ed89a"
+    },
+    "Find events by their key details": {
+      "source": "Find events by their key details",
+      "hash": "cfac7d878225329f"
+    },
+    "Finding the shape of things…": {
+      "source": "Finding the shape of things…",
+      "hash": "76cfaa5aeb09d655"
+    },
+    "Focused view": {
+      "source": "Focused view",
+      "hash": "c603aeee7c471f07"
+    },
+    "For accounts with app suggestions, Home recommends apps based on your memories and the work you do with Ditto, helping you discover relevant connections.": {
+      "source": "For accounts with app suggestions, Home recommends apps based on your memories and the work you do with Ditto, helping you discover relevant connections.",
+      "hash": "a9277b1fcf989fbf"
+    },
+    "Get answers grounded in your memories": {
+      "source": "Get answers grounded in your memories",
+      "hash": "99f1d0af503c45f4"
+    },
+    "Home can find relevant memories and include matching excerpts when answering your questions. It can also route questions to live data when that is a better fit, and make uncertainty clear when the available information is incomplete.": {
+      "source": "Home can find relevant memories and include matching excerpts when answering your questions. It can also route questions to live data when that is a better fit, and make uncertainty clear when the available information is incomplete.",
+      "hash": "c8bd185cd30b4ca4"
+    },
+    "Home has too much or unavailable context. Refresh and try again.": {
+      "source": "Home has too much or unavailable context. Refresh and try again.",
+      "hash": "4ab6a9ee7a271965"
+    },
+    "Home now labels the type of Calendar information it searched for, so you can better understand the scope of an answer. Evidence is also kept concise to make answers easier to scan.": {
+      "source": "Home now labels the type of Calendar information it searched for, so you can better understand the scope of an answer. Evidence is also kept concise to make answers easier to scan.",
+      "hash": "75163219f4804102"
+    },
+    "Home response": {
+      "source": "Home response",
+      "hash": "d54e9ca03c0ac956"
+    },
+    "Inspect data and sources": {
+      "source": "Inspect data and sources",
+      "hash": "935a1ea263d81ede"
+    },
+    "Kept close": {
+      "source": "Kept close",
+      "hash": "2c30e38ce50f3fce"
+    },
+    "Make me a catch-up brief": {
+      "source": "Make me a catch-up brief",
+      "hash": "aa8984dceeeddb0a"
+    },
+    "Make room for what matters": {
+      "source": "Make room for what matters",
+      "hash": "2be2070095bbe3af"
+    },
+    "Marked dates have events in this month.": {
+      "source": "Marked dates have events in this month.",
+      "hash": "86a3f15ad3fb26e6"
+    },
+    "Memory themes": {
+      "source": "Memory themes",
+      "hash": "8a49005d071073e6"
+    },
+    "More useful answers from Home": {
+      "source": "More useful answers from Home",
+      "hash": "8386e369b2fb2098"
+    },
+    "Move {{title}} earlier": {
+      "source": "Move {{title}} earlier",
+      "hash": "3ddbb7e1ff695e4e"
+    },
+    "Next month": {
+      "source": "Next month",
+      "hash": "74e53211fef4b4d4"
+    },
+    "No dated events in this view.": {
+      "source": "No dated events in this view.",
+      "hash": "3c1bc6c4f5e9cddc"
+    },
+    "No matches in the recent content on your Home. Try another request or show everything.": {
+      "source": "No matches in the recent content on your Home. Try another request or show everything.",
+      "hash": "22aa1b9895e37c66"
+    },
+    "No matching events from this search in the displayed month.": {
+      "source": "No matching events from this search in the displayed month.",
+      "hash": "af05ea51870b7dd0"
+    },
+    "No measurements in this view.": {
+      "source": "No measurements in this view.",
+      "hash": "df16ed16b4ace71e"
+    },
+    "No new app suggestions right now.": {
+      "source": "No new app suggestions right now.",
+      "hash": "74a78e631d2dedf4"
+    },
+    "On your Home": {
+      "source": "On your Home",
+      "hash": "832169c1e3270567"
+    },
+    "Open a full chat": {
+      "source": "Open a full chat",
+      "hash": "74dfbb56d13ef012"
+    },
+    "Open Apps to check or reconnect.": {
+      "source": "Open Apps to check or reconnect.",
+      "hash": "d1fe28ae64379690"
+    },
+    "Open Apps to review your connections before trying suggestions again.": {
+      "source": "Open Apps to review your connections before trying suggestions again.",
+      "hash": "92cf9b0cb915987b"
+    },
+    "Open in Google Calendar": {
+      "source": "Open in Google Calendar",
+      "hash": "8cdec4f3126a3ecb"
+    },
+    "Open source {{number}} for {{label}}": {
+      "source": "Open source {{number}} for {{label}}",
+      "hash": "7104b4fe703b8bfa"
+    },
+    "Photos": {
+      "source": "Photos",
+      "hash": "5e3147ab51e0084c"
+    },
+    "Pin {{title}}": {
+      "source": "Pin {{title}}",
+      "hash": "07a43f2b3ba575aa"
+    },
+    "Pinned {{title}}": {
+      "source": "Pinned {{title}}",
+      "hash": "ca0ee77ec6aa77cf"
+    },
+    "Pinned snapshot · sources open their current version": {
+      "source": "Pinned snapshot · sources open their current version",
+      "hash": "5c9ff7bc02a4d219"
+    },
+    "Pinned to your Home": {
+      "source": "Pinned to your Home",
+      "hash": "f84b7d1f6b0b10fa"
+    },
+    "Pins and layout are saved on this device, for this space.": {
+      "source": "Pins and layout are saved on this device, for this space.",
+      "hash": "1533c700e01f8cd6"
+    },
+    "Point": {
+      "source": "Point",
+      "hash": "2fc0c524431a9236"
+    },
+    "Popular apps to try.": {
+      "source": "Popular apps to try.",
+      "hash": "2a75a671080a9574"
+    },
+    "Previous month": {
+      "source": "Previous month",
+      "hash": "6a2769502a5dda78"
+    },
+    "Read from your connected Google Calendar.": {
+      "source": "Read from your connected Google Calendar.",
+      "hash": "19ab60a0e99783a8"
+    },
+    "Refresh {{title}}": {
+      "source": "Refresh {{title}}",
+      "hash": "64a9870268517510"
+    },
+    "Refreshing this view…": {
+      "source": "Refreshing this view…",
+      "hash": "005f0c13a10c5c7c"
+    },
+    "Saved date window · refresh to check the latest data": {
+      "source": "Saved date window · refresh to check the latest data",
+      "hash": "25c4cbc05d2ea86c"
+    },
+    "Saved on this device": {
+      "source": "Saved on this device",
+      "hash": "ade5400f2170d79f"
+    },
+    "Searched this memory space · {{count}} related results": {
+      "source": "Searched this memory space · {{count}} related results",
+      "hash": "65d71a5cfd156916"
+    },
+    "See a clearer scope for Calendar searches": {
+      "source": "See a clearer scope for Calendar searches",
+      "hash": "211beaddddd48f1f"
+    },
+    "Send to Home": {
+      "source": "Send to Home",
+      "hash": "28746d4b3a814c5b"
+    },
+    "Show all {{count}} events": {
+      "source": "Show all {{count}} events",
+      "hash": "66e5a64d953931f1"
+    },
+    "Show everything": {
+      "source": "Show everything",
+      "hash": "9a7ce4e462e17005"
+    },
+    "Show less": {
+      "source": "Show less",
+      "hash": "94ea9b1d33a02975"
+    },
+    "Show my photos": {
+      "source": "Show my photos",
+      "hash": "46ad0fe55a910dc1"
+    },
+    "Sign in before asking Ditto to arrange Home.": {
+      "source": "Sign in before asking Ditto to arrange Home.",
+      "hash": "e25c974195045b30"
+    },
+    "Some ranges are unavailable because their bounds or basis are missing.": {
+      "source": "Some ranges are unavailable because their bounds or basis are missing.",
+      "hash": "5fef99b9674f074e"
+    },
+    "Source {{number}}": {
+      "source": "Source {{number}}",
+      "hash": "79b8f613fad4c324"
+    },
+    "Source: recorded memory pairs": {
+      "source": "Source: recorded memory pairs",
+      "hash": "2373c5c122314363"
+    },
+    "Stop Home response": {
+      "source": "Stop Home response",
+      "hash": "b25d59554f0cc8b3"
+    },
+    "Suggest apps for me": {
+      "source": "Suggest apps for me",
+      "hash": "694379db32c068b5"
+    },
+    "Suggestions couldn't load. You can still browse Apps.": {
+      "source": "Suggestions couldn't load. You can still browse Apps.",
+      "hash": "bea7878d3b824b5b"
+    },
+    "Supplied uncertainty range": {
+      "source": "Supplied uncertainty range",
+      "hash": "07ca3a22414d6ede"
+    },
+    "This source is not in the current results. Refresh this view to check again.": {
+      "source": "This source is not in the current results. Refresh this view to check again.",
+      "hash": "cf8851fa483bf085"
+    },
+    "This view has no available data. Refresh it to try again.": {
+      "source": "This view has no available data. Refresh it to try again.",
+      "hash": "58d009eb9f31d548"
+    },
+    "This view needs valid, source-linked data. Refresh Home to try again.": {
+      "source": "This view needs valid, source-linked data. Refresh Home to try again.",
+      "hash": "b956bdf2c0707f22"
+    },
+    "Try suggestions again": {
+      "source": "Try suggestions again",
+      "hash": "917e84df809df9d7"
+    },
+    "Unpin {{title}}": {
+      "source": "Unpin {{title}}",
+      "hash": "6915b5029ea6d6ea"
+    },
+    "View apps": {
+      "source": "View apps",
+      "hash": "e094997b4a576022"
+    },
+    "Visual collection": {
+      "source": "Visual collection",
+      "hash": "41622c3ca6f879e2"
+    },
+    "What needs my attention?": {
+      "source": "What needs my attention?",
+      "hash": "418bdf8f8ae4a7f1"
+    },
+    "Window": {
+      "source": "Window",
+      "hash": "19734a1b58cabc22"
+    },
+    "Work with your HighLevel contacts, opportunities, calendars and more. Sign in with HighLevel and choose which sub-accounts Ditto can use. Ditto asks before running any HighLevel action.": {
+      "source": "Work with your HighLevel contacts, opportunities, calendars and more. Sign in with HighLevel and choose which sub-accounts Ditto can use. Ditto asks before running any HighLevel action.",
+      "hash": "49365a5a27ac14b0"
+    },
+    "You have 12 pinned views. Unpin one to make room.": {
+      "source": "You have 12 pinned views. Unpin one to make room.",
+      "hash": "2e6c15e33cf5b745"
+    },
+    "Your brief": {
+      "source": "Your brief",
+      "hash": "f20283e2f772d0a0"
+    },
+    "Your browser could not save this layout. It will last for this visit only.": {
+      "source": "Your browser could not save this layout. It will last for this visit only.",
+      "hash": "b68279ba5e1b7d26"
+    },
+    "Your Home below is focused on this response.": {
+      "source": "Your Home below is focused on this response.",
+      "hash": "52592e6c80e294cf"
+    },
+    "Ground historical answers in your memories": {
+      "hash": "50895fcff6711859",
+      "source": "Ground historical answers in your memories"
+    },
+    "Mobile composer": {
+      "hash": "fb1208f70237e17e",
+      "source": "Mobile composer"
+    },
+    "More reliable answers from Home": {
+      "hash": "27f3af7c18ce0492",
+      "source": "More reliable answers from Home"
+    },
+    "More room around composer controls": {
+      "hash": "e99cff85c2986fd9",
+      "source": "More room around composer controls"
+    },
+    "The Add, Live, and Send buttons now have a little more space inside the mobile composer, making the controls feel less crowded against the card's edge.": {
+      "hash": "9d2a3227a9ae753c",
+      "source": "The Add, Live, and Send buttons now have a little more space inside the mobile composer, making the controls feel less crowded against the card's edge."
+    },
+    "When you ask about the past, Home now bases its answer on memories it retrieves, helping keep responses tied to information it can find.": {
+      "hash": "97e83e607cf6d523",
+      "source": "When you ask about the past, Home now bases its answer on memories it retrieves, helping keep responses tied to information it can find."
     }
   }
 }
