@@ -539,6 +539,103 @@ body.kb-open
   color: var(--status-positive);
 }
 
+/* DITTO-2089: machine-to-machine traffic (an MCP agent exchange, an agent's
+   memory save) rests as a one-line note, not a bubble or pill. No fill, no
+   border: muted provenance, a clipped preview, and an explicit "View"
+   affordance. The 44px target comes from padding, not a visible box. */
+.agent-activity-note {
+  display: flex;
+  min-width: 0;
+  margin: 2px 0;
+}
+
+.agent-activity-note-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.agent-activity-note-trigger:hover {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.agent-activity-note-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.agent-activity-note-label {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.agent-activity-note-live {
+  flex: none;
+  font-style: italic;
+}
+
+.agent-activity-note-preview {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-activity-note-preview::before {
+  content: "· ";
+}
+
+.agent-activity-note-preview:empty {
+  display: none;
+}
+
+.agent-activity-note-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--ditto-action, var(--primary));
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+  /* The preview gives up its width first; provenance and the action stay. */
+  .agent-activity-note-preview {
+    display: none;
+  }
+  .agent-activity-note-label {
+    max-width: none;
+    flex: 1 1 auto;
+  }
+}
+
+/* The modal body reuses chat bubbles; let them use the full dialog width. */
+.agent-activity-dialog-body .chat-message-bubble {
+  max-width: 100%;
+}
+
 .message-pair {
   display: flex;
   flex-direction: column;

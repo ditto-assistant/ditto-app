@@ -1447,7 +1447,9 @@ export const FEED_FIXTURES: FeedFixture[] = [
     covers: ["origin:mcp", "row:agent-saved"],
     note: "Seeded MCP-delivered and agent-saved turns.",
     thread: "sim-agent-message-origin",
-    expect: { selector: ['[data-testid="agent-message-label"]'] },
+    expect: {
+      selector: ['[data-testid="agent-activity-note"][data-kind="exchange"]'],
+    },
   },
   {
     id: "app-connected-and-welcome",

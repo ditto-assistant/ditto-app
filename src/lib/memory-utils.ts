@@ -1,5 +1,6 @@
 import type { ComprehensivePairDetails } from "@/api/kg"
 import type { ContentV2, Memory } from "@/api/getMemories"
+import { mcpHarnessIdentity } from "@/lib/mcpHarness"
 
 /**
  * Extract text content from a Memory object.
@@ -58,6 +59,22 @@ export function isAgentSavedMemoryPair(
     !(memory.output && memory.output.length > 0) &&
     !(memory.seedMemories && memory.seedMemories.length > 0)
   )
+}
+
+/**
+ * Who saved an agent-saved memory, for its provenance line. Only a
+ * server-attributed MCP harness gets a branded name; older records keep their
+ * reported source, and an unattributed save reads as `fallback`.
+ */
+export function agentSaveSourceLabel(
+  memory: { metadata?: Record<string, unknown>; source?: string },
+  fallback: string
+): string {
+  const harness = mcpHarnessIdentity({
+    mcpHarness: memory.metadata?._dittoMCPHarness,
+  })
+  if (harness) return harness.name
+  return memory.source && memory.source !== "mcp" ? memory.source : fallback
 }
 
 /**

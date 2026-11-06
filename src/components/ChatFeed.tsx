@@ -109,7 +109,16 @@ import {
   workflowSuggestionOffer,
 } from "@/lib/workflowSuggestions"
 import { WorkflowSuggestionChip } from "@/components/chat-message/WorkflowSuggestionChip"
-import { getMemoryText, isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import {
+  agentSaveSourceLabel,
+  getMemoryText,
+  isAgentSavedMemoryPair,
+} from "@/lib/memory-utils"
+import {
+  agentActivityNoteKind,
+  agentActivityPreview,
+} from "@/lib/agentActivityNote"
+import { AgentActivityNote } from "./chat-message/AgentActivityNote"
 import {
   APP_CONNECTED_ORIGIN,
   appConnectedMarker,
@@ -2409,6 +2418,7 @@ interface MessageRowProps {
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
+  const t = useT()
   // Reactive check: is this specific message currently streaming?
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(
@@ -2570,6 +2580,132 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     (props.message.seedMemories?.length ?? 0) > 0
   const live = () => (isPending() ? props.streamingAssistant : null)
 
+  // DITTO-2089: an exchange an agent sent over MCP, or a memory an agent
+  // saved, is machine-to-machine traffic. It rests as a one-line note and the
+  // full pair opens in a modal for audit. Server-owned fields only.
+  const noteKind = createMemo(() =>
+    agentActivityNoteKind(props.message, {
+      pending: isPending(),
+      output: live()?.output,
+    })
+  )
+  const noteLabel = () => {
+    if (noteKind() === "saved") {
+      return t(msg("Saved to memory by {{agent}}"), {
+        agent: agentSaveSourceLabel(props.message, t(msg("an agent"))),
+      })
+    }
+    const peer = props.message.messageContext?.peerMessage
+    if (peer) {
+      return t(msg("Message from {{name}} via Ditto"), {
+        name: peer.sender.name || peer.sender.address,
+      })
+    }
+    return t(msg("Agent message via MCP"))
+  }
+
+  // The pair as it reads in the feed; an agent activity note mounts the same
+  // content inside its audit modal instead.
+  const pairBody = () => (
+    <>
+      <Show when={appConnected()}>
+        {(marker) => (
+          <p class="app-connected-marker" data-app-connected-marker>
+            <CheckIcon size={14} aria-hidden="true" />
+            <span>{marker()}</span>
+          </p>
+        )}
+      </Show>
+      <Show when={agentWelcome()}>
+        {(marker) => (
+          <p class="app-connected-marker" data-agent-welcome-marker>
+            <BotIcon size={14} aria-hidden="true" />
+            <span>{marker()}</span>
+          </p>
+        )}
+      </Show>
+      {/* User message - always from cache (stable DOM) */}
+      <Show
+        when={
+          !appConnected() &&
+          !agentWelcome() &&
+          props.message.input &&
+          props.message.input.length > 0
+        }
+      >
+        <ChatMessage
+          inputParts={props.message.input}
+          timestamp={props.message.timestamp}
+          isUser={true}
+          source={props.message.source}
+          memoryMetadata={props.message.metadata}
+          messageOrigin={props.message.messageOrigin}
+          messageContext={props.message.messageContext}
+          isAgentSaved={isAgentSavedMemory()}
+          inference={inferenceContext()}
+          userAvatarSrc={props.userAvatarSrc}
+          senderTag={senderTag()}
+          authorUID={props.message.authorUID}
+          actorUID={props.actorUID}
+          kgID={props.kgID}
+          canModerate={props.canModerate}
+          genUIEnabled={props.genUIEnabled}
+          isLatestMessagePair={isLatestEditablePair()}
+          canForwardToAgent
+          menuProps={{
+            id: props.message.id,
+          }}
+        />
+      </Show>
+
+      {/* Assistant message: one instance whether streaming or finished. */}
+      <Show when={showReply()}>
+        <ChatMessage
+          outputParts={live()?.output ?? finalizedOutputParts()}
+          streamingArgs={live()?.streamingArgs}
+          pendingModerationText={live()?.pendingModerationText}
+          timestamp={props.message.timestamp}
+          isUser={false}
+          isOptimistic={isPending()}
+          isStreaming={isLiveStreaming()}
+          imagePartial={live()?.generatedImagePartial}
+          // Ditto tuning the request shows only while the reply starts; a
+          // finished reply keeps the details in its ⋯ menu instead.
+          autoDecision={live()?.autoDecision}
+          source={isPending() ? undefined : props.message.source}
+          inference={isPending() ? undefined : inferenceContext()}
+          feedbackType={isPending() ? undefined : props.message.feedbackType}
+          feedbackComment={
+            isPending() ? undefined : props.message.feedbackComment
+          }
+          authorUID={isPending() ? undefined : props.message.authorUID}
+          actorUID={props.actorUID}
+          kgID={props.kgID}
+          canModerate={props.canModerate}
+          genUIEnabled={props.genUIEnabled}
+          saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
+          canForwardToAgent
+          afterReply={
+            <Show when={!isPending() && workflowSuggestion()}>
+              {(offer) => (
+                <WorkflowSuggestionChip
+                  source={offer().source}
+                  suggestion={offer().suggestion}
+                />
+              )}
+            </Show>
+          }
+          menuProps={{
+            id: props.message.id,
+          }}
+        />
+      </Show>
+      <Show when={props.message.interrupted && !isPending()}>
+        <InterruptedReplyNotice message={props.message} />
+      </Show>
+    </>
+  )
+
   return (
     <>
       <Show when={inferenceContext()}>
@@ -2601,102 +2737,21 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           />
         )}
       </Show>
-      <Show when={!inferenceContext() && !platformActivity()}>
-        <Show when={appConnected()}>
-          {(marker) => (
-            <p class="app-connected-marker" data-app-connected-marker>
-              <CheckIcon size={14} aria-hidden="true" />
-              <span>{marker()}</span>
-            </p>
-          )}
-        </Show>
-        <Show when={agentWelcome()}>
-          {(marker) => (
-            <p class="app-connected-marker" data-agent-welcome-marker>
-              <BotIcon size={14} aria-hidden="true" />
-              <span>{marker()}</span>
-            </p>
-          )}
-        </Show>
-        {/* User message - always from cache (stable DOM) */}
-        <Show
-          when={
-            !appConnected() &&
-            !agentWelcome() &&
-            props.message.input &&
-            props.message.input.length > 0
-          }
-        >
-          <ChatMessage
-            inputParts={props.message.input}
-            timestamp={props.message.timestamp}
-            isUser={true}
-            source={props.message.source}
-            memoryMetadata={props.message.metadata}
-            messageOrigin={props.message.messageOrigin}
-            messageContext={props.message.messageContext}
-            isAgentSaved={isAgentSavedMemory()}
-            inference={inferenceContext()}
-            userAvatarSrc={props.userAvatarSrc}
-            senderTag={senderTag()}
-            authorUID={props.message.authorUID}
-            actorUID={props.actorUID}
-            kgID={props.kgID}
-            canModerate={props.canModerate}
-            genUIEnabled={props.genUIEnabled}
-            isLatestMessagePair={isLatestEditablePair()}
-            canForwardToAgent
-            menuProps={{
-              id: props.message.id,
-            }}
-          />
-        </Show>
-
-        {/* Assistant message: one instance whether streaming or finished. */}
-        <Show when={showReply()}>
-          <ChatMessage
-            outputParts={live()?.output ?? finalizedOutputParts()}
-            streamingArgs={live()?.streamingArgs}
-            pendingModerationText={live()?.pendingModerationText}
-            timestamp={props.message.timestamp}
-            isUser={false}
-            isOptimistic={isPending()}
-            isStreaming={isLiveStreaming()}
-            imagePartial={live()?.generatedImagePartial}
-            // Ditto tuning the request shows only while the reply starts; a
-            // finished reply keeps the details in its ⋯ menu instead.
-            autoDecision={live()?.autoDecision}
-            source={isPending() ? undefined : props.message.source}
-            inference={isPending() ? undefined : inferenceContext()}
-            feedbackType={isPending() ? undefined : props.message.feedbackType}
-            feedbackComment={
-              isPending() ? undefined : props.message.feedbackComment
-            }
-            authorUID={isPending() ? undefined : props.message.authorUID}
-            actorUID={props.actorUID}
-            kgID={props.kgID}
-            canModerate={props.canModerate}
-            genUIEnabled={props.genUIEnabled}
-            saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
-            canForwardToAgent
-            afterReply={
-              <Show when={!isPending() && workflowSuggestion()}>
-                {(offer) => (
-                  <WorkflowSuggestionChip
-                    source={offer().source}
-                    suggestion={offer().suggestion}
-                  />
-                )}
-              </Show>
-            }
-            menuProps={{
-              id: props.message.id,
-            }}
-          />
-        </Show>
-        <Show when={props.message.interrupted && !isPending()}>
-          <InterruptedReplyNotice message={props.message} />
-        </Show>
+      <Show when={!inferenceContext() && !platformActivity() && noteKind()}>
+        {(kind) => (
+          <AgentActivityNote
+            kind={kind()}
+            label={noteLabel()}
+            preview={agentActivityPreview(getMemoryText(props.message).prompt)}
+            pairId={props.message.id}
+            live={isLiveStreaming()}
+          >
+            {pairBody}
+          </AgentActivityNote>
+        )}
+      </Show>
+      <Show when={!inferenceContext() && !platformActivity() && !noteKind()}>
+        {pairBody()}
       </Show>
     </>
   )
