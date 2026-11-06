@@ -44937,6 +44937,18 @@
     "Use one Claude import source for a Claude data export or Claude Code session transcripts. Choose an export file or transcript folder, and Ditto detects the format for you.": {
       "hash": "e501cdb59991585f",
       "source": "Use one Claude import source for a Claude data export or Claude Code session transcripts. Choose an export file or transcript folder, and Ditto detects the format for you."
+    },
+    "Mobile security": {
+      "hash": "4c8e28417ddd271a",
+      "source": "Mobile security"
+    },
+    "Stronger protection for native app requests": {
+      "hash": "7ebe35691b69685a",
+      "source": "Stronger protection for native app requests"
+    },
+    "The iOS and Android apps use an updated native proxy with a security fix for origin handling, strengthening protection around app network requests.": {
+      "hash": "e493e56a021b0741",
+      "source": "The iOS and Android apps use an updated native proxy with a security fix for origin handling, strengthening protection around app network requests."
     }
   }
 }
