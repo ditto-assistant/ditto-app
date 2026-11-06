@@ -72,7 +72,8 @@ export class HomePanelsValidationError extends Error {
       | "request_invalid"
       | "snapshot_invalid"
       | "response_invalid"
-      | "response_too_large"
+      | "response_too_large",
+    readonly diagnostic: string = code
   ) {
     super(`Home panel validation failed: ${code}`)
     this.name = "HomePanelsValidationError"
@@ -86,7 +87,7 @@ function validateReferences(plan: HomePlan, sources: HomeSource[]): void {
     ...plan.panels.flatMap((panel) => panel.sourceIds),
   ]
   if (references.some((id) => !ids.has(id))) {
-    throw new HomePanelsValidationError("response_invalid")
+    throw new HomePanelsValidationError("response_invalid", "unknown_source")
   }
   const imageIds = new Set(
     sources
@@ -100,7 +101,10 @@ function validateReferences(plan: HomePlan, sources: HomeSource[]): void {
         panel.sourceIds.some((id) => !imageIds.has(id))
     )
   ) {
-    throw new HomePanelsValidationError("response_invalid")
+    throw new HomePanelsValidationError(
+      "response_invalid",
+      "gallery_source_kind"
+    )
   }
 }
 
@@ -114,10 +118,16 @@ export function parseHomePlan(text: string, sources: HomeSource[]): HomePlan {
   try {
     raw = JSON.parse(text)
   } catch {
-    throw new HomePanelsValidationError("response_invalid")
+    throw new HomePanelsValidationError("response_invalid", "invalid_json")
   }
   const parsed = HomePlanSchema.safeParse(raw)
-  if (!parsed.success) throw new HomePanelsValidationError("response_invalid")
+  if (!parsed.success) {
+    // Report only schema issue codes, never source data or model output.
+    throw new HomePanelsValidationError(
+      "response_invalid",
+      `schema:${parsed.error.issues.map((issue) => issue.code).join(",")}`
+    )
+  }
   validateReferences(parsed.data, snapshot.data)
   return parsed.data
 }

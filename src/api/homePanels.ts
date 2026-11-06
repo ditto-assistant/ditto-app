@@ -7,6 +7,7 @@ import {
   type HomePlan,
   type HomeSource,
   HomeSourcesSchema,
+  HomePanelsValidationError,
   parseHomePlan,
 } from "@/lib/homePanels"
 
@@ -29,5 +30,12 @@ export async function requestHomePanels(input: {
     signal: input.signal,
   })
   input.signal.throwIfAborted()
-  return parseHomePlan(text, sources)
+  try {
+    return parseHomePlan(text, sources)
+  } catch (error) {
+    if (error instanceof HomePanelsValidationError) {
+      console.warn("[Home panels] Invalid response:", error.diagnostic)
+    }
+    throw error
+  }
 }
