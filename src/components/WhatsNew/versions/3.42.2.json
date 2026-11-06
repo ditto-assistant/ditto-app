@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat history",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load older messages as you scroll",
+          "description": "Chat begins loading older history as you approach it, including when there isn't enough content to scroll yet. Your reading position stays steady while more messages appear."
+        }
+      ]
+    }
+  ]
+}

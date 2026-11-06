@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Completed connection reviews get out of your way",
+          "description": "Finished app connection reviews now close out cleanly, while verified accounts and their available aliases remain easy to manage."
+        }
+      ]
+    }
+  ]
+}

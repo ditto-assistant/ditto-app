@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Ditto Code",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when a task is starting",
+          "description": "Ditto Code shows progress while it starts a task. If Ditto Code rejects the request, you can retry with your prompt preserved; if the outcome is uncertain, Ditto keeps the prompt and points you to your tasks rather than risking a duplicate."
+        }
+      ]
+    }
+  ]
+}
