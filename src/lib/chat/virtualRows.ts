@@ -13,6 +13,7 @@ export interface VirtualTurn {
   height: Accessor<number>
   searchableText: Accessor<string>
   setMeasuredHeight: (height: number) => void
+  overlayRef: (element: HTMLElement | undefined) => void
   revealForKeyboard: () => void
   invalidate: () => void
   ref: (element: HTMLElement) => void
@@ -22,6 +23,7 @@ export interface VirtualTurn {
 interface TurnState {
   key: string
   element?: HTMLElement
+  overlay?: HTMLElement
   mayUnmount: () => boolean
   near: boolean
   mounted: boolean
@@ -58,7 +60,11 @@ export function createVirtualRows(enabled: boolean) {
     return false
   }
 
-  const pinned = (turn: TurnState, overlayOpen: boolean) => {
+  const pinned = (
+    turn: TurnState,
+    overlayOpen: boolean,
+    ignoreProxySelection = false
+  ) => {
     const element = turn.element
     if (
       !element ||
@@ -69,26 +75,35 @@ export function createVirtualRows(enabled: boolean) {
       !turn.mayUnmount()
     )
       return true
-    if (element.contains(document.activeElement)) return true
+    if (
+      element.contains(document.activeElement) ||
+      turn.overlay?.contains(document.activeElement)
+    )
+      return true
     // A text part can still render a stateful Markdown control. Only the
     // ordinary message-action rail is eligible for deferred mounting.
+    const surfaces = turn.overlay ? [element, turn.overlay] : [element]
     if (
       turn.mounted &&
-      [...element.querySelectorAll('button, [role="button"]')].some(
-        (control) => !control.closest(".response-actions")
-      )
+      surfaces
+        .flatMap((surface) => [
+          ...surface.querySelectorAll('button, [role="button"]'),
+        ])
+        .some((control) => !control.closest(".response-actions"))
     )
       return true
     // Preserve media, editable drafts and expanded controls while the
     // prototype only handles ordinary text turns. Avatars are decorative.
     if (
       turn.mounted &&
-      element.querySelector(
-        'img:not([data-slot="avatar-image"]), video, audio, canvas, iframe, input, textarea, select, [contenteditable="true"], [aria-expanded="true"], details[open]'
+      surfaces.some((surface) =>
+        surface.querySelector(
+          'img:not([data-slot="avatar-image"]), video, audio, canvas, iframe, input, textarea, select, [contenteditable="true"], [aria-expanded="true"], details[open]'
+        )
       )
     )
       return true
-    const hasSelection = selected(element)
+    const hasSelection = !ignoreProxySelection && selected(element)
     if (hasSelection) selectionWasInFeed = true
     return hasSelection
   }
@@ -196,11 +211,8 @@ export function createVirtualRows(enabled: boolean) {
     return true
   }
 
-  const reconcile = (states: Iterable<TurnState>) => {
-    const changes: Array<{ turn: TurnState; mounted: boolean }> = []
-    // A menu or dialog may be portaled out of its originating turn. Keep all
-    // turns alive until it closes rather than guessing which row owns it.
-    const overlayOpen = [
+  const isOverlayOpen = () =>
+    [
       ...document.querySelectorAll<HTMLElement>(
         '[role="dialog"], [role="menu"], [role="listbox"]'
       ),
@@ -210,7 +222,27 @@ export function createVirtualRows(enabled: boolean) {
         getComputedStyle(element).visibility !== "hidden" &&
         element.getClientRects().length > 0
     )
+
+  const reconcile = (states: Iterable<TurnState>) => {
+    const changes: Array<{ turn: TurnState; mounted: boolean }> = []
+    // A menu or dialog may be portaled out of its originating turn. Keep all
+    // turns alive until it closes rather than guessing which row owns it.
+    const overlayOpen = isOverlayOpen()
     for (const turn of states) {
+      // A selected placeholder must remain in the range, but the live overlay
+      // can be evicted when it leaves overscan. Preserve its proxy and text.
+      if (
+        turn.retainedProxy &&
+        turn.mounted &&
+        !turn.near &&
+        !pinned(turn, overlayOpen, true)
+      ) {
+        turn.mounted = false
+        turn.setMounted(false)
+        turn.retainedProxy = false
+        turn.setRetainedProxy(false)
+        continue
+      }
       // Keep a selected proxy alive if the reader scrolls its row back into
       // view. The real content can mount alongside it without invalidating
       // the browser's range; it is excluded from selection until release.
@@ -299,8 +331,15 @@ export function createVirtualRows(enabled: boolean) {
     const abort = new AbortController()
     const refreshPins = () =>
       queueMicrotask(() => {
+        const overlayOpen = isOverlayOpen()
         for (const turn of turns.values()) {
-          if (turn.retainedProxy && turn.element && !selected(turn.element)) {
+          if (
+            turn.retainedProxy &&
+            turn.element &&
+            !selected(turn.element) &&
+            !overlayOpen &&
+            !turn.overlay?.contains(document.activeElement)
+          ) {
             turn.retainedProxy = false
             turn.setRetainedProxy(false)
           }
@@ -408,6 +447,11 @@ export function createVirtualRows(enabled: boolean) {
       searchableText,
       setMeasuredHeight(height) {
         if (height > 0) turn.setHeight(height)
+      },
+      overlayRef(element) {
+        if (turn.overlay) elements.delete(turn.overlay)
+        turn.overlay = element
+        if (element) elements.set(element, turn)
       },
       invalidate() {
         turn.dirty = true

@@ -2890,6 +2890,7 @@ const TurnRow: Component<TurnRowProps> = (props) => {
                 <RetainedTurnOverlay
                   row={row()}
                   setHeight={virtual.setMeasuredHeight}
+                  overlayRef={virtual.overlayRef}
                 >
                   {props.children}
                 </RetainedTurnOverlay>
@@ -2913,6 +2914,7 @@ const TurnRow: Component<TurnRowProps> = (props) => {
 const RetainedTurnOverlay: Component<{
   row: HTMLElement
   setHeight: (height: number) => void
+  overlayRef: (element: HTMLElement | undefined) => void
   children: JSX.Element
 }> = (props) => {
   const host = props.row.closest<HTMLElement>(".messages-scroll-view")!
@@ -2920,6 +2922,7 @@ const RetainedTurnOverlay: Component<{
   const initialRow = props.row.getBoundingClientRect()
   const initialHost = host.getBoundingClientRect()
   let overlay: HTMLDivElement | undefined
+  onCleanup(() => props.overlayRef(undefined))
   onSettled(() => {
     if (!overlay) return
     const element = overlay
@@ -2959,6 +2962,7 @@ const RetainedTurnOverlay: Component<{
       <div
         ref={(element) => {
           overlay = element
+          props.overlayRef(element)
         }}
         class="message-pair"
         data-virtual-selection-overlay={props.row.dataset.turnKey}
