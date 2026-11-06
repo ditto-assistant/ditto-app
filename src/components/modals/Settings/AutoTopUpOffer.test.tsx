@@ -95,7 +95,7 @@ describe("post-subscribe auto-top-up offer", () => {
     )
     const onSetUp = renderOffer()
     expect(await screen.findByText("Avoid future disruptions")).toBeTruthy()
-    expect(screen.getByText("You're subscribed.")).toBeTruthy()
+    expect(screen.getByText("Your subscription is active.")).toBeTruthy()
     // No consent control lives here: authorization stays in the card's form.
     expect(screen.queryByRole("checkbox")).toBeNull()
     fireEvent.click(
@@ -103,6 +103,37 @@ describe("post-subscribe auto-top-up offer", () => {
     )
     expect(onSetUp).toHaveBeenCalledTimes(1)
   })
+
+  it("reads a Stripe return still in the URL and waits for the webhook", async () => {
+    // The panel mounted before HomeScreen cleaned the URL: no marker yet.
+    window.history.replaceState(
+      {},
+      "",
+      "/settings/usage?success=true&session_id=cs_test_1"
+    )
+    mocks.subscription
+      .mockResolvedValueOnce(subscription({ status: "incomplete" }))
+      .mockResolvedValue(subscription())
+    try {
+      renderOffer()
+      expect(
+        sessionStorage.getItem("ditto.subscriptionCheckoutReturn")
+      ).not.toBeNull()
+      await settle()
+      expect(screen.queryByText("Avoid future disruptions")).toBeNull()
+      // The brief re-read picks up the plan once the webhook has landed.
+      expect(
+        await screen.findByText(
+          "Avoid future disruptions",
+          {},
+          { timeout: 6_000 }
+        )
+      ).toBeTruthy()
+      expect(mocks.subscription.mock.calls.length).toBeGreaterThanOrEqual(2)
+    } finally {
+      window.history.replaceState({}, "", "/")
+    }
+  }, 10_000)
 
   it("remembers Not now for this account", async () => {
     renderOffer()

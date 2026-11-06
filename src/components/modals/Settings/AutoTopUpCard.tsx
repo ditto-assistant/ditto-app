@@ -64,6 +64,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
   // Turned off here while sales were paused: keep the card to confirm it.
   const [turnedOff, setTurnedOff] = createSignal(false)
   let identity = ""
+  let root: HTMLDivElement | undefined = undefined
   createEffect(
     () => `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
     (next) => {
@@ -114,13 +115,18 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
         adopt(data, dirty)
         // Back from saving a card on Stripe: reopen the form at step 2
         // instead of a collapsed card ("Return here to finish setup").
+        // Always consume the marker so a later poll cannot reopen the form.
+        const returnedFromSetup = takeAutoTopUpSetupHandoff(identity)
         if (
+          returnedFromSetup &&
           !data.enabled &&
-          data.status !== "unavailable" &&
-          takeAutoTopUpSetupHandoff(identity)
+          data.status !== "unavailable"
         ) {
           setConsent(false)
           setEditing(true)
+          queueMicrotask(() =>
+            root?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+          )
         }
       }
     }
@@ -256,7 +262,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
           </T>
         }
       >
-        <div class="space-y-3 p-4">
+        <div ref={root} class="space-y-3 p-4">
           <Show when={query.isPending && !config()}>
             <p role="status">
               <T>Loading auto-top-up settings…</T>

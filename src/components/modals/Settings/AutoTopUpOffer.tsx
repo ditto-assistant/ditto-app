@@ -12,6 +12,7 @@ import { T } from "@/i18n"
 import {
   autoTopUpOfferDismissed,
   dismissAutoTopUpOffer,
+  noteSubscriptionCheckoutReturn,
   recentSubscriptionCheckoutReturn,
 } from "@/lib/billingHandoff"
 import { isNativePlatform } from "@/lib/platform"
@@ -28,7 +29,13 @@ const UNPAID_PLAN_KEYS = ["free", "payg"]
  */
 const WebAutoTopUpOffer: Component<{ onSetUp: () => void }> = (props) => {
   const { user } = useAuth()
-  const returnedFromCheckout = recentSubscriptionCheckoutReturn()
+  // HomeScreen records the Stripe return before it cleans the URL, but this
+  // panel can mount first; read the live URL too so either order works.
+  const returnedFromCheckout =
+    noteSubscriptionCheckoutReturn(
+      new URLSearchParams(window.location.search),
+      window.location.pathname
+    ) || recentSubscriptionCheckoutReturn()
   const [dismissed, setDismissed] = createSignal(false)
   createEffect(
     () => user()?.uid ?? "",
@@ -94,14 +101,9 @@ const WebAutoTopUpOffer: Component<{ onSetUp: () => void }> = (props) => {
         <SettingsRow
           tone="positive"
           role="status"
-          title={
-            <Show
-              when={returnedFromCheckout}
-              fallback={<T>Your subscription is active.</T>}
-            >
-              <T>You're subscribed.</T>
-            </Show>
-          }
+          // Credit purchases return with the same success marker, so the
+          // headline does not claim a fresh subscription.
+          title={<T>Your subscription is active.</T>}
           description={
             <T>
               Turn on auto-top-up so Ditto adds credits when your balance runs

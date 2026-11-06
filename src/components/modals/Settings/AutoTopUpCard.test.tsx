@@ -502,6 +502,27 @@ describe("automatic credit top-up controls", () => {
     ).toBeNull()
     expect(mocks.patch).not.toHaveBeenCalled()
   })
+  it("consumes a setup return while auto-top-up is on, without reopening", async () => {
+    mocks.get.mockResolvedValue(
+      configuration({
+        enabled: true,
+        status: "ready",
+        monthlyBudgetCents: 5000,
+      })
+    )
+    sessionStorage.setItem(
+      "ditto.autoTopUpSetupHandoff:me:personal",
+      String(Date.now())
+    )
+    renderCard()
+    await screen.findByRole("button", { name: "Disable auto-top-up" })
+    expect(
+      sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Edit auto-top-up" })
+    ).toHaveAttribute("aria-expanded", "false")
+  })
   it("records the setup handoff only when Stripe opens", async () => {
     sessionStorage.clear()
     mocks.get.mockResolvedValue(configuration({ paymentMethodReady: false }))
@@ -511,17 +532,22 @@ describe("automatic credit top-up controls", () => {
       assign,
     } as Location)
     mocks.setup.mockResolvedValue({ url: "https://checkout.stripe.com/setup" })
-    renderCard()
-    await loaded()
-    fireEvent.click(screen.getByRole("button", { name: "Add payment method" }))
-    flush()
-    await waitFor(() =>
-      expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/setup")
-    )
-    expect(
-      sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
-    ).not.toBeNull()
-    vi.restoreAllMocks()
+    try {
+      renderCard()
+      await loaded()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add payment method" })
+      )
+      flush()
+      await waitFor(() =>
+        expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/setup")
+      )
+      expect(
+        sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
+      ).not.toBeNull()
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
   it("opens setup on request without consenting, once per request", async () => {
     sessionStorage.clear()
