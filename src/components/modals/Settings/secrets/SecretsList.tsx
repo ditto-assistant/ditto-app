@@ -1,9 +1,16 @@
 import { createMemo, For, Show } from "solid-js"
+import "./SecretsList.css"
 import type { SecretMetadata } from "@/api/secrets"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { Lock, Pencil, RefreshCw, Trash2 } from "@/components/shell/AppIcons"
+import {
+  Lock,
+  Pencil,
+  RefreshCw,
+  Trash2,
+  Type,
+} from "@/components/shell/AppIcons"
 import { SettingsEmpty } from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -19,6 +26,8 @@ interface SecretsListProps {
   onEdit: (secret: SecretMetadata) => void
   onDelete: (secret: SecretMetadata) => void
   onAdd: () => void
+  onRename?: (secret: SecretMetadata) => void
+  onRotate?: (secret: SecretMetadata) => void
 }
 
 /**
@@ -99,7 +108,7 @@ export default function SecretsList(props: SecretsListProps) {
                             aria-label={t(msg("Discord bot"))}
                           />
                         </Show>
-                        <span class="font-mono">{secret.name}</span>
+                        <span class="break-all font-mono">{secret.name}</span>
                         <Show when={secret.tier === "sealed"}>
                           <Badge variant="secondary">
                             {tierLabel(secret.tier)}
@@ -162,7 +171,39 @@ export default function SecretsList(props: SecretsListProps) {
                         </Show>
                       </span>
                     </span>
-                    <span class="settings-row-action flex gap-1">
+                    <span class="settings-row-action secrets-row-actions flex gap-1">
+                      <Show when={props.onRename}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="min-h-11 min-w-11"
+                          onClick={() => props.onRename?.(secret)}
+                          aria-label={t(msg("Rename {{name}}"), {
+                            name: secret.name,
+                          })}
+                        >
+                          <Type class="h-4 w-4" />
+                          <span class="sm:sr-only">
+                            <T>Rename</T>
+                          </span>
+                        </Button>
+                      </Show>
+                      <Show when={!secret.provider && props.onRotate}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="min-h-11 min-w-11"
+                          onClick={() => props.onRotate?.(secret)}
+                          aria-label={t(msg("Replace value for {{name}}"), {
+                            name: secret.name,
+                          })}
+                        >
+                          <RefreshCw class="h-4 w-4" />
+                          <span class="sm:sr-only">
+                            <T>Replace value</T>
+                          </span>
+                        </Button>
+                      </Show>
                       {/*
                         A provider credential's policy is fixed, so its one
                         edit is a rotation; same slot, different verb.
@@ -170,6 +211,7 @@ export default function SecretsList(props: SecretsListProps) {
                       <Button
                         variant="ghost"
                         size="sm"
+                        class="min-h-11 min-w-11"
                         onClick={() => props.onEdit(secret)}
                         aria-label={
                           secret.provider
@@ -187,16 +229,28 @@ export default function SecretsList(props: SecretsListProps) {
                         >
                           <RefreshCw class="h-4 w-4" />
                         </Show>
+                        <span class="sm:sr-only">
+                          <Show
+                            when={secret.provider}
+                            fallback={<T>Edit access</T>}
+                          >
+                            <T>Rotate token</T>
+                          </Show>
+                        </span>
                       </Button>
                       <Button
                         variant="ghost"
                         size="sm"
+                        class="min-h-11 min-w-11"
                         onClick={() => props.onDelete(secret)}
                         aria-label={t(msg("Delete {{name}}"), {
                           name: secret.name,
                         })}
                       >
                         <Trash2 class="h-4 w-4" />
+                        <span class="sm:sr-only">
+                          <T>Delete</T>
+                        </span>
                       </Button>
                     </span>
                   </li>
