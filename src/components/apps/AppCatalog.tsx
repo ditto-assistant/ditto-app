@@ -1233,7 +1233,9 @@ export const AppCatalog: Component<{
     // recognize it as user-initiated; the async mutation only decides where
     // that already-open window navigates.
     const initiatingUID = authUser()?.uid
-    const popup = openComposioConnectPopup(app.slug)
+    const popup = openComposioConnectPopup(app.slug, {
+      closeButtonText: t(msg("Cancel")),
+    })
     if (!popup) {
       toast.error(
         t(msg("Allow pop-ups to connect {{name}}."), { name: app.name })

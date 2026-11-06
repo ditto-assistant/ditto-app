@@ -201,7 +201,9 @@ export default function AppsStep(props: {
   const connectSingle = (slug: string, name: string) => {
     if (mintingSlug() === slug) return
     // The window must open inside the click or it is blocked as a popup.
-    const popup = openComposioConnectPopup(slug)
+    const popup = openComposioConnectPopup(slug, {
+      closeButtonText: t(msg("Cancel")),
+    })
     if (!popup) {
       toast.error(t(msg("Allow pop-ups to connect {{name}}."), { name }))
       return

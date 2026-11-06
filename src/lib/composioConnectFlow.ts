@@ -20,6 +20,14 @@
  */
 
 import { closeConnectionWindow } from "@/lib/connectionWindow"
+import {
+  type ComposioConnectWindow,
+  type NativeComposioConnectOptions,
+  openNativeComposioConnectWindow,
+} from "@/lib/nativeComposioConnect"
+import { isNativePlatform } from "@/lib/platform"
+
+export type { ComposioConnectWindow } from "@/lib/nativeComposioConnect"
 
 export const COMPOSIO_CONNECTION_COMPLETE_KEY =
   "apps:composio-connection-complete"
@@ -207,8 +215,18 @@ export function onComposioConnectionComplete(
  * Opens the hosted-flow window inside the click's own call stack so popup
  * blockers recognize it as user-initiated. The URL is assigned later, once the
  * backend has minted a link.
+ *
+ * The native app has no popups — WKWebView returns null from `window.open` —
+ * so there the handle presents the minted link in the in-app or system
+ * browser instead (see nativeComposioConnect). Returns null only when a web
+ * browser blocked the popup.
  */
-export function openComposioConnectPopup(scope: string): Window | null {
+export function openComposioConnectPopup(
+  scope: string,
+  nativeOptions?: NativeComposioConnectOptions
+): ComposioConnectWindow | null {
+  if (isNativePlatform())
+    return openNativeComposioConnectWindow(scope, nativeOptions)
   const popup = window.open(
     "",
     `ditto-composio-connect-${window.location.host}-${scope}`,

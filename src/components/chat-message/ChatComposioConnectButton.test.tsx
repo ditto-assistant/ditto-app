@@ -83,7 +83,7 @@ it("one click reserves OAuth before the request and never navigates the chat", a
   expect(mocks.mutate).not.toHaveBeenCalled()
   const before = window.location.href
   click()
-  expect(mocks.open).toHaveBeenCalledWith("outlook")
+  expect(mocks.open).toHaveBeenCalledWith("outlook", expect.anything())
   expect(mocks.open.mock.invocationCallOrder[0]).toBeLessThan(
     mocks.mutate.mock.invocationCallOrder[0]
   )

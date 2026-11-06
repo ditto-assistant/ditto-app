@@ -17,6 +17,7 @@ import { useSlackOAuth } from "@/hooks/useSlack"
 import { useRefreshConnections } from "@/hooks/useWorkflowTemplates"
 import { msg, useT } from "@/i18n"
 import { getErrorMessage } from "@/types/errors"
+import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
 import { TextAction } from "./WorkflowActions"
 
 // How long to keep re-checking readiness after the person finishes an OAuth
@@ -114,11 +115,9 @@ export const ConnectAppButton: Component<{
   const connectComposio = (slug: string) => {
     // Open the popup inside the click so the browser allows it, then point it
     // at the provider once the backend returns the authorization URL.
-    const popup = window.open(
-      "",
-      `ditto-connect-${slug}`,
-      "popup,width=560,height=760"
-    )
+    const popup = openComposioConnectPopup(slug, {
+      closeButtonText: t(msg("Cancel")),
+    })
     if (!popup) {
       toast.error(
         t(msg("Allow pop-ups to connect {{app}}."), {

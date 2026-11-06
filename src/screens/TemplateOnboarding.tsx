@@ -41,6 +41,7 @@ import {
   stableOnboardingCreateKey,
 } from "@/lib/onboardingIntent"
 import { getErrorMessage } from "@/types/errors"
+import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 
 const templatePath = "/api/v5/templates/google-docs-notion"
@@ -213,11 +214,7 @@ export default function TemplateOnboarding(
   }
 
   const startConnection = (slug: string, label: string) => {
-    const popup = window.open(
-      "",
-      `ditto-onboarding-${slug}`,
-      "popup,width=560,height=760"
-    )
+    const popup = openComposioConnectPopup(slug)
     if (!popup) {
       toast.error(`Allow pop-ups to connect ${label}.`)
       return

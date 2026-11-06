@@ -87,7 +87,9 @@ export function ChatComposioConnectButton(props: {
     }
     // Reserve the window synchronously, before the network request, so the
     // provider's consent can open from this single user gesture.
-    const popup = openComposioConnectPopup(props.slug)
+    const popup = openComposioConnectPopup(props.slug, {
+      closeButtonText: t(msg("Cancel")),
+    })
     if (!popup) {
       toast.error(
         t(msg("Allow pop-ups to connect {{name}}."), { name: props.name })

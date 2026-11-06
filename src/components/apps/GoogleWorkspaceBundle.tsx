@@ -19,10 +19,13 @@ import {
   type ComposioBundleRun,
   type ComposioBundleStepState,
   composioBundleStepStates,
+  type ComposioLinkNavigator,
   onComposioConnectionComplete,
   openComposioConnectPopup,
   readComposioBundleRun,
+  resumeComposioBundleRun,
 } from "@/lib/composioConnectFlow"
+import { isNativePlatform } from "@/lib/platform"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
@@ -161,26 +164,44 @@ export const GoogleWorkspaceBundleDialog: Component<{
 
     // The window has to be created inside this click, or the browser treats
     // step one as an unsolicited popup.
-    const popup = openComposioConnectPopup("google-workspace")
+    //
+    // In the native app there is no popup to drive itself between steps: each
+    // step is its own in-app sheet on a different origin, so this window
+    // advances the run whenever a sheet returns.
+    const native = isNativePlatform()
+    const nativeOptions = native
+      ? {
+          closeButtonText: t(msg("Done")),
+          onReturn: () => {
+            void resumeComposioBundleRun(navigator).then((next) => {
+              if (next) setRun(next)
+            })
+          },
+        }
+      : undefined
+    let popup = openComposioConnectPopup("google-workspace", nativeOptions)
     if (!popup) {
       toast.error(t(msg("Allow pop-ups to connect your Google apps.")))
       return
+    }
+    const navigator: ComposioLinkNavigator = {
+      mintLink: async (slug) => {
+        const { redirectUrl } = await connect.mutate({ slug })
+        return redirectUrl
+      },
+      navigate: (url) => {
+        if (native && popup?.closed)
+          popup = openComposioConnectPopup("google-workspace", nativeOptions)
+        if (popup) popup.location.href = url
+      },
+      close: () => popup?.close(),
     }
     track("apps", {
       action: "google_workspace_bundle_connect",
       count: queue.length,
     })
     finishedRunAt = 0
-    void beginComposioBundleRun(queue, {
-      mintLink: async (slug) => {
-        const { redirectUrl } = await connect.mutate({ slug })
-        return redirectUrl
-      },
-      navigate: (url) => {
-        popup.location.href = url
-      },
-      close: () => popup.close(),
-    }).then(setRun)
+    void beginComposioBundleRun(queue, navigator).then(setRun)
     setRun(readComposioBundleRun())
   }
 
