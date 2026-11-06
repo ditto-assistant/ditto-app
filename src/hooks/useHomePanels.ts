@@ -45,11 +45,12 @@ export function useHomePanels(options: {
   reset: () => void
 } {
   const t = useT()
+  // Recent items can refresh while a request is running. Only identity/scope
+  // changes invalidate it; requestHomePanels validates its captured snapshot.
   const contextIdentity = createMemo(() =>
     JSON.stringify([
       options.scopeKey(),
       options.user()?.uid ?? null,
-      options.sources(),
       options.graphId?.() ?? "",
       options.timezone?.() ?? "",
     ])

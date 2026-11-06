@@ -36,7 +36,7 @@ it("preserves graph and principal and includes chat and externally saved evidenc
     input.user,
     input.backendURL,
     expect.stringContaining("kg=app_project_owner"),
-    input.signal,
+    expect.any(AbortSignal),
     2_000_000
   )
   expect(result.sources.map((source) => source.id)).toEqual([
@@ -68,4 +68,57 @@ it("bounds and deduplicates evidence while retaining external memories", async (
       (source) => source.excerpt.length <= 1200 && source.title.length <= 160
     )
   ).toBe(true)
+})
+
+it("retrieves actual image attachments as gallery sources without exposing URLs to the model", async () => {
+  mocks.read.mockResolvedValue({
+    memories: [
+      {
+        id: "buddy",
+        timestamp: "2024-10-26T12:00:00Z",
+        input: [
+          { type: "text", content: "My dog Buddy" },
+          {
+            type: "image",
+            content: "https://photos.test/buddy.jpg",
+            alt: "Buddy outdoors",
+          },
+          { type: "image", content: "javascript:alert(1)" },
+        ],
+        output: [],
+      },
+    ],
+    details: {},
+    externalMemories: [],
+  })
+  const result = await searchHomeMemories({ ...input, media: "images" })
+  expect(mocks.read.mock.calls[0][2]).toContain("stripImages=false")
+  expect(result.sources).toHaveLength(1)
+  expect(result.sources[0].kind).toBe("image")
+  expect(result.images).toEqual([
+    {
+      sourceId: "memory:buddy:image:1",
+      memoryId: "buddy",
+      url: "https://photos.test/buddy.jpg",
+    },
+  ])
+  expect(JSON.stringify(result.sources)).not.toContain("https://")
+})
+
+it("preserves caller cancellation with the search deadline", async () => {
+  vi.useFakeTimers()
+  try {
+    mocks.read.mockResolvedValue({
+      memories: [],
+      details: {},
+      externalMemories: [],
+    })
+    const controller = new AbortController()
+    await searchHomeMemories({ ...input, signal: controller.signal })
+    const signal = mocks.read.mock.calls[0][3] as AbortSignal
+    controller.abort()
+    expect(signal.aborted).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
 })
