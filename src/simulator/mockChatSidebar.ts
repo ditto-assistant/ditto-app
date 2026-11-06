@@ -1,6 +1,7 @@
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { getActiveSimulatorUserID } from "./simulatorConfig"
+import { measureSimulatorMock } from "./simulatorMockTimings"
 import {
   simulatorChatAgentRows,
   simulatorConversationsBySession,
@@ -74,6 +75,7 @@ export const simulatorSidebarRequests = () => [...sidebarRequests]
  * `__dittoSimulator.setAgentPendingApprovals` to exercise the "needs you" row.
  */
 const pendingApprovalsByAgent = new Map<string, number>()
+let requestDefaultUnreadIDs: Set<string> | undefined
 export function setSimulatorAgentPendingApprovals(
   agentId: string,
   count: number
@@ -91,6 +93,41 @@ export function resetMockChatSidebarState() {
 export function handleMockChatSidebar(
   path: string,
   options: RequestInit = {}
+): MockChatSidebarResult | null {
+  if (!/^\/api\/v3\/users\/[^/]+\/chat-sidebar(?:\/|\?|$)/.test(path))
+    return null
+  const pathname = new URL(path, "https://simulator.local").pathname
+  const kind = pathname.endsWith("/counts")
+    ? "sidebar-counts"
+    : pathname.endsWith("/unread")
+      ? "sidebar-unread"
+      : "sidebar-list"
+  return measureSimulatorMock(kind, () => runMockChatSidebar(path, options))
+}
+
+function runMockChatSidebar(
+  path: string,
+  options: RequestInit
+): MockChatSidebarResult | null {
+  const previous = requestDefaultUnreadIDs
+  const unread = new Set<string>()
+  let count = 0
+  for (const session of simulatorSessions) {
+    if (session.type !== "external") continue
+    unread.add(session.id)
+    if (++count === 3) break
+  }
+  requestDefaultUnreadIDs = unread
+  try {
+    return handleMockChatSidebarRequest(path, options)
+  } finally {
+    requestDefaultUnreadIDs = previous
+  }
+}
+
+function handleMockChatSidebarRequest(
+  path: string,
+  options: RequestInit
 ): MockChatSidebarResult | null {
   const url = new URL(path, "https://simulator.local")
   const method = (options.method ?? "GET").toUpperCase()
@@ -444,7 +481,9 @@ function toSidebarItem(userId: string, kgID: string, session: Session) {
  * nothing, as on the backend.
  */
 export function simulatorChatAgentsForGraph(kgID = ""): ChatAgent[] {
-  return sortAgents([...agentRegistry(getActiveSimulatorUserID(), kgID).values()])
+  return sortAgents([
+    ...agentRegistry(getActiveSimulatorUserID(), kgID).values(),
+  ])
 }
 
 function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
@@ -695,10 +734,13 @@ function truncate(value: string | undefined, max: number) {
 }
 
 function sortSessions(sessions: readonly Session[]) {
-  return [...sessions].sort(
-    (a, b) =>
-      safeMs(b.updatedAt) - safeMs(a.updatedAt) || b.id.localeCompare(a.id)
-  )
+  return sessions
+    .map((session) => ({ session, updatedAt: safeMs(session.updatedAt) }))
+    .sort(
+      (a, b) =>
+        b.updatedAt - a.updatedAt || b.session.id.localeCompare(a.session.id)
+    )
+    .map(({ session }) => session)
 }
 
 function pageByCursor(
@@ -887,10 +929,12 @@ function agentKindFor(session: Session) {
 }
 
 function defaultReadState(session: Session): SidebarReadState {
-  const externalIndex = simulatorSessions
-    .filter((candidate) => candidate.type === "external")
-    .findIndex((candidate) => candidate.id === session.id)
-  const unread = externalIndex >= 0 && externalIndex < 3
+  const unread = requestDefaultUnreadIDs
+    ? requestDefaultUnreadIDs.has(session.id)
+    : simulatorSessions
+        .filter((candidate) => candidate.type === "external")
+        .slice(0, 3)
+        .some((candidate) => candidate.id === session.id)
   return {
     unread,
     unreadMessages: unread ? 1 : 0,

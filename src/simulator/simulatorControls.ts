@@ -33,12 +33,20 @@ import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { forgetConnectorScrollAnchors } from "@/components/shell/connectorScrollMemory"
 import { cancelDraftWrites, clearAllLocalDrafts } from "@/lib/composerDrafts"
 import {
+  activeDualLargeAccountPrefixes,
+  dualLargeAccountSummary,
+  generateDualLargeAccounts,
   loadSimulatorGroupMePage,
   seedSimulatorConnectorThread,
   simulatorConnectorReactionsFor,
   simulatorGroupMePageState,
   simulatorTypingPingsFor,
 } from "@/simulator/mockChatState"
+import { getActiveSimulatorUserID } from "./simulatorConfig"
+import {
+  clearSimulatorMockTimings,
+  simulatorMockTimings,
+} from "./simulatorMockTimings"
 import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
 import {
   requestAgentTasks,
@@ -155,6 +163,18 @@ type WorkflowsQuery = "automations" | "recipes" | "actions" | "tools"
 declare global {
   interface Window {
     __dittoSimulator?: {
+      generateDualLargeAccounts: (options: {
+        agentCount: number
+        chatCount: number
+        todayCount: number
+      }) => Promise<void>
+      dualLargeAccountSummary: () => {
+        activeUID: string
+        activePrefixes: string[]
+        accounts: ReturnType<typeof dualLargeAccountSummary>
+      }
+      mockTimings: typeof simulatorMockTimings
+      clearMockTimings: typeof clearSimulatorMockTimings
       openThread: (threadId: string | null) => void
       openMainThread: () => void
       openNewChat: () => void
@@ -581,6 +601,17 @@ export function installSimulatorControls(
       requestArtifactWorkspaceMode("artifacts")
       requestFiles()
     },
+    generateDualLargeAccounts: async (options) => {
+      generateDualLargeAccounts(options)
+      await queryClient.invalidateQueries()
+    },
+    dualLargeAccountSummary: () => ({
+      activeUID: getActiveSimulatorUserID(),
+      activePrefixes: activeDualLargeAccountPrefixes(),
+      accounts: dualLargeAccountSummary(),
+    }),
+    mockTimings: simulatorMockTimings,
+    clearMockTimings: clearSimulatorMockTimings,
     openSettingsTab: (tab) => {
       setSettingsSurfaceTab(tab)
       requestSettings()

@@ -63,7 +63,12 @@ import {
   clearSimulatorProfileAvatar,
   getSimulatorProfileAvatarURL,
 } from "./mockProfileState"
-import { SIMULATOR_EMAIL, SIMULATOR_USER_ID, getActiveSimulatorUserID } from "./simulatorConfig"
+import {
+  SIMULATOR_EMAIL,
+  SIMULATOR_USER_ID,
+  SIMULATOR_SECOND_USER_ID,
+  getActiveSimulatorUserID,
+} from "./simulatorConfig"
 import {
   appendSimulatorConnectorMessage,
   createSimulatorSession,
@@ -82,6 +87,7 @@ import {
   simulatorGroupMePageState,
   simulatorTimestamp,
   updateSimulatorSession,
+  withSimulatorChatAccount,
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
@@ -120,6 +126,7 @@ export interface FetchDittoAPIOptions {
   body?: unknown
   headers?: Record<string, string>
   signal?: AbortSignal
+  user?: { uid: string } | null
 }
 
 const instructionViews = new Map<string, InstructionView>()
@@ -922,6 +929,14 @@ let simulatorHandleClaimed = false
 export const simulatorUserResponse = () => {
   const base = {
     ...simulatorUser,
+    ...(getActiveSimulatorUserID() === SIMULATOR_SECOND_USER_ID
+      ? {
+          email: "boreal@simulator.invalid",
+          firstName: "Boreal",
+          lastName: "Test Account",
+          username: "boreal-simulator",
+        }
+      : {}),
     avatarURL: getSimulatorProfileAvatarURL(),
     // A brand-new account has claimed no handle yet, so onboarding can ask.
     ...(isNewUserScenario() && !simulatorHandleClaimed
@@ -1487,8 +1502,11 @@ const simulatorPassportVendors = [
   { id: "apple_notes", label: "Apple Notes (folder)" },
 ]
 
-const requestPathFor = (url: string | ((userId: string) => string)) => {
-  const rawURL = typeof url === "function" ? url(getActiveSimulatorUserID()) : url
+const requestPathFor = (
+  url: string | ((userId: string) => string),
+  uid = getActiveSimulatorUserID()
+) => {
+  const rawURL = typeof url === "function" ? url(uid) : url
   if (rawURL.startsWith("http")) {
     return new URL(rawURL).pathname + new URL(rawURL).search
   }
@@ -7490,14 +7508,19 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
   options: FetchDittoAPIOptions = {}
 ): Promise<Result<z.infer<TSchema>>> {
   try {
-    const requestPath = requestPathFor(url)
+    const requestUID = options.user?.uid ?? getActiveSimulatorUserID()
+    const requestPath = requestPathFor(url, requestUID)
     const record = beginSimulatorRequest(requestPath, options.method ?? "GET")
     // Legacy dispatcher first: injected overrides and not-yet-ported routes win.
     // Anything it does not handle is offered to the scenario simulator, which
     // owns the resources that have been ported (see src/simulator/scenarioSim.ts).
     const simulatorResponse =
       (await feedbackReviewResponse(requestPath, options.method ?? "GET")) ??
-      firstHandled(handleSimulatorRequest(requestPath, options)) ??
+      firstHandled(
+        withSimulatorChatAccount(requestUID, () =>
+          handleSimulatorRequest(requestPath, options)
+        )
+      ) ??
       (await handleRestViaScenarioSim(requestPath, options)) ??
       ({ handled: false } as const)
 

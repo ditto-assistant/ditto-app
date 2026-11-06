@@ -28,6 +28,7 @@ import {
   simulatorRawResponse,
   simulatorTopSubjects,
   updateSimulatorSession,
+  withSimulatorChatAccount,
 } from "./mockChatState"
 import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 import { updateSimulatorGoogleStatus } from "./mockGoogleState"
@@ -371,7 +372,10 @@ async function answerSimulatorRequest(
     if (settings)
       return simulatorRawResponse(settings.body, { status: settings.status })
   }
-  const sidebar = handleMockChatSidebar(path, options)
+  const sidebar = withSimulatorChatAccount(
+    user?.uid ?? getActiveSimulatorUserID(),
+    () => handleMockChatSidebar(path, options)
+  )
   if (sidebar) {
     return simulatorRawResponse(sidebar.body, { status: sidebar.status })
   }
