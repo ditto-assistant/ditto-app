@@ -64,14 +64,14 @@ export interface ParsedView {
   memoriesTab: MemoriesTab | null
 }
 
-/** Only an ordinary app entry asks for a fresh personal Main child draft.
+/** Only an ordinary app entry selects the default personal Home.
  * Graph, onboarding, notification, legacy modal and unknown query parameters
  * are intentional destinations. Presentation-only simulator flags are safe.
  * `/chat` is not an entry: it is the canonical path of the Main chat itself
  * (see `buildViewPath`), so a refresh or shared link reopens Main's history.
  * This is a launch policy, not the meaning of navigating back to the directory.
  */
-export function isDefaultChatLaunch(location: {
+export function isDefaultHomeLaunch(location: {
   pathname: string
   search: string
   hash: string
@@ -220,22 +220,21 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
     case "ai":
     case "connections": {
       const tab = normalizeSettingsSurfaceTab(sub)
-      // Model routing used to live at /ai/router; it moved to the developer
-      // console, so old links land on the Settings page that links there.
-      if (tab === "consoles")
+      // A page that lives somewhere else now opens where it lives, so an old
+      // link survives a move between Customize's groups or out to Settings
+      // (DITTO-2122). Model routing used to live at /ai/router and now lands
+      // on the Settings page that links to the developer console.
+      if (tab && tab !== "friends" && tab !== "archived")
         return {
-          surface: "settings",
+          surface: getSettingsTabSpace(tab),
           threadId: null,
-          settingsTab: "consoles",
+          settingsTab: tab,
           memoriesTab: null,
         }
       return {
         surface: head,
         threadId: null,
-        settingsTab:
-          tab && isNavigationSpaceTab(tab, head)
-            ? tab
-            : getNavigationSpaceDefaultTab(head),
+        settingsTab: getNavigationSpaceDefaultTab(head),
         memoriesTab: null,
       }
     }
@@ -350,13 +349,14 @@ export function buildViewPath(args: {
       // Legacy Settings callers are canonicalized to the page's owner too.
       if (args.settingsTab === "friends") return "/friends"
       if (args.settingsTab === "archived") return "/chat/archive"
-      const space =
-        args.surface === "settings"
-          ? getSettingsTabSpace(args.settingsTab)
-          : args.surface
+      // Every page has one owner, so a caller naming the wrong space still
+      // gets the page's canonical URL.
+      const space = getSettingsTabSpace(args.settingsTab)
       const tab = isNavigationSpaceTab(args.settingsTab, space)
         ? args.settingsTab
-        : getNavigationSpaceDefaultTab(space)
+        : getNavigationSpaceDefaultTab(
+            args.surface === "settings" ? space : args.surface
+          )
       return navigationPathForTab(tab)
     }
     case "archived":

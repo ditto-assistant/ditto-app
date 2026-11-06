@@ -395,10 +395,33 @@ const parsePromptErrorResponse = async (response: Response): Promise<Error> => {
   })
 }
 
-export async function cancelPrompt() {
+/**
+ * The (graph, thread) a stream runs in. Thread ids repeat across graphs
+ * ("main" exists in every Ditto), so the backend keys streams by both;
+ * `kgID` "" is the user's main memory.
+ */
+export interface PromptStreamScope {
+  sessionId: string
+  kgID: string
+}
+
+function promptStreamScopeQuery(scope?: PromptStreamScope): string {
+  if (!scope) return ""
+  const params = new URLSearchParams({ session_id: scope.sessionId })
+  if (scope.kgID) params.set("kg", scope.kgID)
+  return `?${params}`
+}
+
+/**
+ * Stop the active prompt stream. Without a scope the backend stops EVERY
+ * stream the user has in any graph (legacy semantics), so a Stop pressed in
+ * one Ditto must pass its own scope (ditto-app#2243).
+ */
+export async function cancelPrompt(scope?: PromptStreamScope) {
   try {
     await fetchDittoAPIOrThrow(
-      (userId) => `/api/v2/users/${userId}/prompt/stop`,
+      (userId) =>
+        `/api/v2/users/${userId}/prompt/stop${promptStreamScopeQuery(scope)}`,
       z.void(),
       { method: "POST" }
     )
@@ -412,9 +435,13 @@ export async function cancelPrompt() {
 // Get stream status for cross-device sync
 const StreamStatusSchema = z.object({ isStreaming: z.boolean() })
 
-export async function getStreamStatus(userID: string) {
+/** Without a scope the backend answers for ANY of the user's streams. */
+export async function getStreamStatus(
+  userID: string,
+  scope?: PromptStreamScope
+) {
   return fetchDittoAPIOrThrow(
-    `/api/v2/users/${userID}/prompt/status`,
+    `/api/v2/users/${userID}/prompt/status${promptStreamScopeQuery(scope)}`,
     StreamStatusSchema
   )
 }

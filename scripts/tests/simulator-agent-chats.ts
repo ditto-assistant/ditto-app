@@ -106,7 +106,7 @@ export async function selectChatFilter(
     .waitFor()
 }
 
-/** Every narrow surface keeps a dedicated app-menu trigger. */
+/** Home nests navigation in its compact menu; other surfaces expose it directly. */
 export async function openMobileAppMenu(page: Page) {
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
   // A closing drawer is briefly visible but no longer interactive. Wait for
@@ -120,13 +120,25 @@ export async function openMobileAppMenu(page: Page) {
   const menuTrigger = navigation.getByRole("button", {
     name: /^(Open navigation|Open app menu)$/,
   })
-  const trigger = menuTrigger
-  await trigger.waitFor({ state: "visible" })
-  assert(
-    (await trigger.count()) === 1,
-    "Narrow header must expose one dedicated app-menu control"
-  )
-  await trigger.click()
+  const homeMenu = navigation.getByRole("button", {
+    name: "Home menu",
+    exact: true,
+  })
+  await menuTrigger.or(homeMenu).waitFor({ state: "visible" })
+  if (await homeMenu.isVisible()) {
+    await homeMenu.click()
+    await page
+      .getByRole("menuitem", { name: "Browse Ditto", exact: true })
+      .click()
+  } else {
+    const trigger = menuTrigger
+    await trigger.waitFor({ state: "visible" })
+    assert(
+      (await trigger.count()) === 1,
+      "Narrow header must expose one dedicated app-menu control"
+    )
+    await trigger.click()
+  }
   await menu.waitFor()
   await page.waitForFunction(() => {
     const drawer = document.querySelector<HTMLElement>("#mobile-sidebar")
@@ -1653,7 +1665,7 @@ export async function runSpaceMainAgentChat(page: Page) {
         })
         .waitFor({ timeout: 5000 })
       await page.waitForURL((url) =>
-        label === "Main Memory"
+        label === "Personal Space"
           ? !url.searchParams.has("graph")
           : url.searchParams.get("graph") === "writing"
       )
@@ -1788,7 +1800,7 @@ export async function runSpaceMainAgentChat(page: Page) {
   )
   // Return the shared stability-harness page to its original graph. This also
   // proves the saved Space name and child never overwrite personal Main.
-  await chooseSpace("Main Memory")
+  await chooseSpace("Personal Space")
   await directory(page)
   await root(page)
     .getByRole("button", { name: "Open Main Ditto details", exact: true })

@@ -1,7 +1,18 @@
 import { Check, Loader2 } from "lucide-solid"
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  Show,
+} from "solid-js"
 import { toast } from "@/lib/toast"
-import { type HandleResponse, validateDittoHandle } from "@/api/handle"
+import {
+  HANDLE_MAX_LENGTH,
+  handleFromInput,
+  type HandleResponse,
+  validateDittoHandle,
+} from "@/api/handle"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useSetDittoHandle } from "@/hooks/useUser"
@@ -26,7 +37,10 @@ export const DittoHandleForm = (props: {
     }
   )
 
-  const validationMessage = createMemo(() => validateDittoHandle(draft()))
+  const validationMessage = createMemo(() => validateDittoHandle(draft(), t))
+  const hintId = createUniqueId()
+  // An untouched empty field says how to fill it, not that it is wrong.
+  const shownProblem = () => (draft().trim() ? validationMessage() : "")
   const canSubmit = () => !validationMessage() && !setHandle.isPending
 
   const handleSubmit = async (event: Event) => {
@@ -58,8 +72,17 @@ export const DittoHandleForm = (props: {
           </span>
           <Input
             value={draft()}
-            onInput={(event) => setDraft(event.currentTarget.value)}
+            onInput={(event) => {
+              // Drop a typed "@" here so it never counts against the cap.
+              const value = handleFromInput(event.currentTarget.value)
+              if (value !== event.currentTarget.value)
+                event.currentTarget.value = value
+              setDraft(value)
+            }}
             class="h-10 pl-7 font-mono"
+            maxlength={HANDLE_MAX_LENGTH}
+            aria-invalid={shownProblem() ? "true" : undefined}
+            aria-describedby={hintId}
             autocapitalize="none"
             autocomplete="off"
             spellcheck={false}
@@ -67,8 +90,19 @@ export const DittoHandleForm = (props: {
             placeholder={t(msg("yourname"))}
           />
         </div>
-        <p class="text-xs text-muted-foreground">
-          <T>Use 3-20 letters, numbers, or underscores.</T>
+        <p
+          id={hintId}
+          class={cn(
+            "text-xs",
+            shownProblem() ? "text-destructive" : "text-muted-foreground"
+          )}
+        >
+          <Show
+            when={shownProblem()}
+            fallback={<T>Use 3-20 letters, numbers, or underscores.</T>}
+          >
+            {(problem) => problem()}
+          </Show>
         </p>
       </div>
       <Button type="submit" size="sm" class="w-full" disabled={!canSubmit()}>

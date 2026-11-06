@@ -1,9 +1,12 @@
-import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
+import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import { createMemo, For, Loading, Show } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { AppMark, BrandIcon, Wordmark } from "./Brand"
 import TemporaryChatsSidebar from "./TemporaryChatsSidebar"
 import { useProfileIdentity } from "./ProfileMenu"
@@ -15,17 +18,22 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  settingsReturnSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
+import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
 import { CodeSidebarPanel } from "@/components/code/CodeSidebarPanel"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
 import BotSidebar from "./BotSidebar"
 import Launcher from "./Launcher"
-import { useAgentPaneDirectory } from "./agentPane"
 import { getSettingsTabSpace } from "@/lib/navigationSpaces"
 import { FilesSidebarDirectory } from "../files/FilesSurface"
 import "./StudioSidebar.css"
@@ -33,8 +41,8 @@ import "./StudioSidebar.css"
 /**
  * The left pane (DITTO-1753): Ditto agents and nothing else. Library, Code,
  * Customize and the other tools are in the launcher beside Search; apps and
- * coding clients too, so they are never mistaken for agents. Connect apps
- * and the account own the bottom of the pane.
+ * coding clients too, so they are never mistaken for agents. The account
+ * sits at the bottom of the pane.
  */
 export default function StudioSidebar(props: {
   collapsed?: boolean
@@ -50,6 +58,7 @@ export default function StudioSidebar(props: {
       />
     )
   const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
@@ -91,17 +100,20 @@ export default function StudioSidebar(props: {
           <BrandIcon name="sidebar" />
         </button>
       </header>
-      <button
-        type="button"
-        class="studio-create"
-        title={t(msg("New chat"))}
-        onClick={() => navigate(() => surfaces.openNewChat())}
-      >
-        <BrandIcon name="chat-plus" />
-        <span>
-          <T>New chat</T>
-        </span>
-      </button>
+      {/* One chat per agent under fold_threads (DITTO-2110). */}
+      <Show when={!threadsFolded()}>
+        <button
+          type="button"
+          class="studio-create"
+          title={t(msg("New chat"))}
+          onClick={() => navigate(() => surfaces.openNewChat())}
+        >
+          <BrandIcon name="chat-plus" />
+          <span>
+            <T>New chat</T>
+          </span>
+        </button>
+      </Show>
       <div class="studio-sidebar-scroll">
         <Show when={!showChatHistory()}>
           <BackToAgents onNavigate={props.onNavigate} />
@@ -156,8 +168,7 @@ function StudioDesktopSidebar(props: {
   const navigation = useShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
-  const customizeActive = () =>
-    destination() === "ai" || destination() === "connections"
+  const customizeActive = () => destination() === "ai"
   const filesActive = () => destination() === "files"
   const studioActive = () => destination() === "studio"
   const codeActive = () => destination() === "code"
@@ -167,6 +178,10 @@ function StudioDesktopSidebar(props: {
     !codeActive() &&
     !studioActive() &&
     !filesActive()
+  const configurationExitLabel = () =>
+    t(msg("Back to {{surface}}"), {
+      surface: t(settingsReturnLabel(settingsReturnSurface())),
+    })
   const panelTitle = () =>
     settingsActive()
       ? t(msg("Settings"))
@@ -215,20 +230,22 @@ function StudioDesktopSidebar(props: {
           </button>
           <Launcher onNavigate={props.onNavigate} />
         </header>
-        <Show when={settingsActive()}>
+        {/* Settings and Customize leave the same way, named for where they
+          return: the chat (or page) they were opened from (ditto-app#2962). */}
+        <Show when={settingsActive() || customizeActive()}>
           <button
             type="button"
             class="studio-nav-search"
             onClick={() => navigate(surfaces.returnFromSettings)}
           >
             <BrandIcon name="back" />
-            <span>
-              <T>Back to app</T>
-            </span>
+            <span>{configurationExitLabel()}</span>
           </button>
+        </Show>
+        <Show when={settingsActive()}>
           <StudioSidebarSettings onNavigate={props.onNavigate} />
         </Show>
-        <Show when={!agentsActive() && !settingsActive()}>
+        <Show when={!agentsActive() && !settingsActive() && !customizeActive()}>
           <BackToAgents onNavigate={props.onNavigate} />
         </Show>
         <Show when={customizeActive()}>
@@ -348,53 +365,47 @@ function SettingsButton(props: { active: boolean; onNavigate?: () => void }) {
 const SUGGESTED_APPS = ["slack", "telegram", "googlemessages"]
 
 /**
- * Bottom-left: the one obvious way to give Ditto more reach. It opens
- * Settings › Apps, where connecting happens, and shows what is connected.
+ * Prompt new users to connect their first app.
  */
 function ConnectAppsCard(props: { onNavigate?: () => void }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
-  const pane = useAgentPaneDirectory()
-  const connected = createMemo(() => pane.apps().map((app) => app.provider))
-  const logos = () =>
-    (connected().length ? connected() : SUGGESTED_APPS).slice(0, 3)
+  const hasConnectedApps = useHasConnectedApps()
   const active = () =>
     mainSurface() === "settings" && settingsSurfaceTab() === "apps"
   return (
-    <button
-      type="button"
-      class="connect-apps"
-      aria-current={active() ? "page" : undefined}
-      onClick={() => {
-        surfaces.openSettings("apps")
-        props.onNavigate?.()
-      }}
-    >
-      <span class="connect-apps__logos" aria-hidden="true">
-        <For each={logos()}>
-          {(provider) => (
-            <span class="connect-apps__logo">
-              <ConnectorLogo provider={provider} size={14} decorative />
-            </span>
-          )}
-        </For>
-      </span>
-      <span class="connect-apps__copy">
-        <strong>
-          <T>Connect apps</T>
-        </strong>{" "}
-        <small>
-          {connected().length
-            ? t(msg("{{count}} connected"), { count: connected().length })
-            : t(msg("Slack, Messages, Telegram…"))}
-        </small>
-      </span>
-      <BrandIcon name="forward" size={16} />
-    </button>
+    <Show when={hasConnectedApps() === false}>
+      <button
+        type="button"
+        class="connect-apps"
+        aria-current={active() ? "page" : undefined}
+        onClick={() => {
+          surfaces.openSettings("apps")
+          props.onNavigate?.()
+        }}
+      >
+        <span class="connect-apps__logos" aria-hidden="true">
+          <For each={SUGGESTED_APPS}>
+            {(provider) => (
+              <span class="connect-apps__logo">
+                <ConnectorLogo provider={provider} size={14} decorative />
+              </span>
+            )}
+          </For>
+        </span>
+        <span class="connect-apps__copy">
+          <strong>
+            <T>Connect apps</T>
+          </strong>{" "}
+          <small>{t(msg("Slack, Messages, Telegram…"))}</small>
+        </span>
+        <BrandIcon name="forward" size={16} />
+      </button>
+    </Show>
   )
 }
 
-/** Customize's panel lists both halves (Agents & AI, Connections) as one menu. */
+/** Customize's panel lists both its groups (Ditto, Connections) as one menu. */
 function StudioSidebarCustomize(props: { onNavigate?: () => void }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
@@ -458,7 +469,12 @@ function StudioAccount(props: {
   const identity = useProfileIdentity()
   const surfaces = useSurfaceCoordinator()
   const appearance = useAppearance()
-  const { signOut } = useAuth()
+  const { signOut, signOutAll } = useAuth()
+  const startFeedbackReport = useStartFeedbackReport()
+  // Closing the menu returns focus to its trigger, which would pull it back
+  // out of the composer the report starts in. Only skipped when the report
+  // started: a leave guard's prompt, or a cancel, still gets the trigger.
+  let focusingComposer = false
   const dark = () => appearance.effectiveTheme() === "dark"
   const go = (action: () => void) => {
     action()
@@ -482,14 +498,25 @@ function StudioAccount(props: {
         </span>
         <span class="studio-account-copy">
           <strong>{identity.name()}</strong>
-          <small>{identity.detail()}</small>
+          <Show when={identity.detail()}>
+            <small>{identity.detail()}</small>
+          </Show>
         </span>
         <BrandIcon name="down" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent class="floating-menu portal-scope studio-account-menu">
+      <DropdownMenuContent
+        class="floating-menu portal-scope studio-account-menu"
+        onCloseAutoFocus={(event: Event) => {
+          if (!focusingComposer) return
+          focusingComposer = false
+          event.preventDefault()
+        }}
+      >
         <div class="studio-account-menu-identity">
           <strong>{identity.name()}</strong>
-          <small>{identity.detail()}</small>
+          <Show when={identity.detail()}>
+            <small>{identity.detail()}</small>
+          </Show>
         </div>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -515,10 +542,25 @@ function StudioAccount(props: {
             <T>Light mode</T>
           </Show>
         </DropdownMenuItem>
+        {/* Always reachable feedback (DITTO-1994): the same chat-drafted
+            report as Settings ▸ Feedback, reviewed before it is sent. */}
+        <DropdownMenuItem
+          onSelect={() => {
+            focusingComposer = startFeedbackReport()
+            props.onNavigate?.()
+          }}
+        >
+          <Megaphone size={16} aria-hidden="true" />
+          <T>Send feedback</T>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void signOut()}>
+        <DropdownMenuItem onSelect={() => void signOut().catch(() => {})}>
           <LogOut size={16} aria-hidden="true" />
           <T>Log out</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void signOutAll().catch(() => {})}>
+          <LogOut size={16} aria-hidden="true" />
+          <T>Sign out of all accounts</T>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

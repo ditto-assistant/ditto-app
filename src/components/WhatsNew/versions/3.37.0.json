@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agent activity",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Spot when an agent needs your approval",
+          "description": "An agent waiting for your decision now shows a “Needs you” indicator in the sidebar, distinct from its unread count. Approving or dismissing the request clears the indicator across your devices."
+        }
+      ]
+    }
+  ]
+}

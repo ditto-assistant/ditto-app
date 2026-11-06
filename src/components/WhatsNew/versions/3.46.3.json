@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Accounts",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sign out without switching accounts",
+          "description": "Signing out now leaves you at the account chooser instead of silently selecting another account. You can also sign out of all accounts at once."
+        }
+      ]
+    }
+  ]
+}

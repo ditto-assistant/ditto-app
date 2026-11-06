@@ -82,7 +82,7 @@ function graphLabel(
   g: AccessibleKnowledgeGraph,
   t: ReturnType<typeof useT>
 ): string {
-  if (g.isMain) return t(msg("Main Memory"))
+  if (g.isMain) return t(msg("Personal Space"))
   return g.name || g.alias
 }
 
@@ -90,8 +90,7 @@ function graphSubtitle(
   g: AccessibleKnowledgeGraph,
   t: ReturnType<typeof useT>
 ): string {
-  if (g.isMain)
-    return t(msg("Your personal Space for agents, chats, and memories"))
+  if (g.isMain) return t(msg("Your own agents, chats, and memories"))
   const parentPath = companyGraphParentPath(g)
   if (parentPath) return t(msg("Inside {{path}}"), { path: parentPath })
   // Subscribed graphs surface as "@handle"; otherwise the alias is informative.
@@ -251,7 +250,7 @@ export default function GraphSwitcher(props: {
     const g = activeGraph()
     if (g) return graphLabel(g, t)
     const alias = activeGraphAlias()
-    if (!alias || alias === "main") return t(msg("Main Memory"))
+    if (!alias || alias === "main") return t(msg("Personal Space"))
     return accessible.isLoading || accessible.isPending
       ? t(msg("Loading Space…"))
       : t(msg("Unavailable Space"))

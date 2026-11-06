@@ -1,3 +1,4 @@
+import { MessageContextSchema } from "@/types/messageContext"
 /**
  * Realtime chat socket client for the v5 agent-chat WebSocket protocol.
  *
@@ -146,6 +147,7 @@ export const ChatSocketEventSchema = z.object({
   agentTitle: z.string().optional().default(""),
   role: z.string().optional().default(""),
   content: z.string().optional().default(""),
+  messageContext: MessageContextSchema.optional().catch(undefined),
   messageOrigin: z.literal("mcp").optional().catch(undefined),
   metadata: MetadataSchema,
   data: z.unknown().optional(),

@@ -82,6 +82,8 @@ export function surfaceLabel(surface: string): string {
       return msg("MCP servers")
     case "browser":
       return msg("Browser")
+    case "chat_platform":
+      return msg("Chat bots")
     default:
       return surface
   }
@@ -127,7 +129,18 @@ export function outcomeLabel(outcome: string): string {
       return msg("No such secret")
     case "failed_unlock":
       return msg("Failed unlock attempt")
+    case "created":
+      return msg("Saved")
+    case "rotated":
+      return msg("Rotated")
+    case "renamed":
+      return msg("Renamed")
+    case "revoked":
+      return msg("Deleted")
     default:
+      // Provider checks are audited as validation_failed:<reason>; the reason
+      // is a fixed vocabulary, never provider text.
+      if (outcome.startsWith("validation_failed")) return msg("Check failed")
       return outcome
   }
 }
@@ -155,7 +168,8 @@ export function isNotableOutcome(entry: AccessLogEntry): boolean {
   return (
     entry.outcome === "denied_host" ||
     entry.outcome === "denied_sealed" ||
-    entry.outcome === "failed_unlock"
+    entry.outcome === "failed_unlock" ||
+    entry.outcome.startsWith("validation_failed")
   )
 }
 
@@ -218,4 +232,22 @@ export function parseList(raw: string): string[] {
     .split(/[,\n]/)
     .map((s) => s.trim())
     .filter((s) => s.length > 0)
+}
+
+/**
+ * The shape of a Discord bot token: three base64url segments. Mirrors the
+ * backend's offline check so an obviously wrong paste (a client secret, an
+ * application id) fails before it costs a round trip.
+ */
+const DISCORD_BOT_TOKEN =
+  /^[A-Za-z0-9_-]{18,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$/
+
+/** Trims what people paste around a token: whitespace and a "Bot " prefix. */
+export function normalizeDiscordBotToken(raw: string): string {
+  const trimmed = raw.trim()
+  return /^bot\s+/i.test(trimmed) ? trimmed.replace(/^bot\s+/i, "") : trimmed
+}
+
+export function looksLikeDiscordBotToken(raw: string): boolean {
+  return DISCORD_BOT_TOKEN.test(normalizeDiscordBotToken(raw))
 }

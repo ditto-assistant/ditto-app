@@ -29,10 +29,15 @@ import {
 import { createStore, reconcile } from "solid-js"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
+import { useOfficialMcpApps } from "@/components/apps/useOfficialMcpApps"
 import {
   GoogleWorkspaceBundleDialog,
   useGoogleWorkspaceBundle,
 } from "@/components/apps/GoogleWorkspaceBundle"
+import {
+  describeGoogleWorkspace,
+  isGoogleWorkspaceConnected,
+} from "@/components/apps/googleWorkspace"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { userAvatarSrc } from "@/lib/userAvatar"
@@ -63,6 +68,7 @@ import {
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
+import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
@@ -135,28 +141,16 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   )
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
   const workspace = useGoogleWorkspaceBundle()
-  const workspaceConnectedCount = () =>
-    workspace.summary().connectedSlugs.length
   const workspaceStatus = (): SettingsAppStatus => {
     if (workspace.summary().needsAttention) return "attention"
-    return workspaceConnectedCount() > 0 ? "connected" : "available"
+    return isGoogleWorkspaceConnected(workspace.summary())
+      ? "connected"
+      : "available"
   }
-  const workspaceSummary = (): string => {
-    if (workspace.isError())
-      return t(msg("Ditto couldn't check these connections. Open to retry."))
-    if (workspace.summary().needsAttention)
-      return t(msg("One or more Google services need their access reviewed."))
-    const connected = workspaceConnectedCount()
-    if (connected === 0)
-      return t(msg("Gmail, Calendar, Drive, Docs, Sheets and more."))
-    const total = workspace.summary().apps.length
-    const account = workspace.summary().accounts[0]
-    const connectedPart = t(msg("{{connected}} of {{total}} services"), {
-      connected,
-      total,
+  const workspaceSummary = (): string =>
+    describeGoogleWorkspace(workspace.summary(), t, {
+      isError: workspace.isError(),
     })
-    return account ? `${connectedPart} · ${account}` : connectedPart
-  }
   const disconnectAllGoogleAccounts = useDisconnectAllGoogleAccounts()
   const { showConfirmationDialog } = useConfirmationDialog()
   // After a Google app connects through the catalog, offer to retire the
@@ -233,6 +227,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     return `${accountPart} · ${servicePart}`
   }
 
+  const officialMcp = useOfficialMcpApps()
   const nativeApps = createMemo<NativeCatalogApp[]>(() => {
     const apps: NativeCatalogApp[] = chatAppsEnabled()
       ? chat.apps().map((app) => ({
@@ -267,7 +262,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         description: workspaceSummary(),
         categories: ["Productivity", "Communication"],
         icon: <AppRowIcon icon={<GoogleWorkspaceGlyph />} />,
-        connected: workspaceConnectedCount() > 0,
+        connected: isGoogleWorkspaceConnected(workspace.summary()),
         status: workspaceStatus(),
         attentionCountedInCatalog: true,
         onManage: () => setOpenAppId(GOOGLE_WORKSPACE_APP_ID),
@@ -287,6 +282,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         status: googleStatus.isError ? "attention" : "connected",
         onManage: () => setOpenAppId(GOOGLE_APP_ID),
       })
+    apps.push(...officialMcp.apps())
     return apps
   })
 
@@ -303,7 +299,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           (chatAppsEnabled() && chat.error()) ||
           githubStatus.isError ||
           googleStatus.isError ||
-          workspace.isError()
+          workspace.isError() ||
+          officialMcp.isError()
         }
       >
         <div
@@ -325,6 +322,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
               void githubStatus.refetch()
               void googleStatus.refetch()
               workspace.refetch()
+              officialMcp.retry()
             }}
           >
             <T>Try again</T>
@@ -344,6 +342,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           void githubStatus.refetch()
           void googleStatus.refetch()
           workspace.refetch()
+          officialMcp.retry()
         }}
         nativePending={
           features.isPending ||
@@ -356,7 +355,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           (chatAppsEnabled() && !!chat.error()) ||
           githubStatus.isError ||
           googleStatus.isError ||
-          workspace.isError()
+          workspace.isError() ||
+          officialMcp.isError()
         }
         onComposioGoogleConnected={
           googleAccounts().length > 0
@@ -1736,6 +1736,7 @@ export const DiscordBotPanel: Component<{
   const status = useDiscordStatus()
   const { connect, disconnect, isConnecting } = useDiscordOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [showOwnBot, setShowOwnBot] = createSignal(false)
 
   const handleConnect = () => {
     if (!props.paidPlanRequired && !props.billingChecking) connect()
@@ -1743,14 +1744,27 @@ export const DiscordBotPanel: Component<{
 
   const installs = createMemo(() => queryData(status)?.installs ?? [])
 
+  const installName = (install: DiscordInstall) => {
+    const server = install.teamName || install.teamId
+    return install.botIdentity === "byob"
+      ? `${server} · ${install.botApplicationId || t(msg("Your bot"))}`
+      : server
+  }
+
   const handleDisconnect = (install: DiscordInstall) => {
     showConfirmationDialog({
-      title: t(msg("Remove Discord server")),
+      title: t(
+        install.botIdentity === "byob"
+          ? msg("Disconnect Discord bot")
+          : msg("Remove Discord server")
+      ),
       content: t(
-        msg(
-          "Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."
-        ),
-        { name: install.teamName || install.teamId }
+        install.botIdentity === "byob"
+          ? msg("Disconnect {{name}} from Ditto? Your bot stays in the server.")
+          : msg(
+              "Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."
+            ),
+        { name: installName(install) }
       ),
       confirmLabel: t(msg("Remove")),
       cancelLabel: t(msg("Cancel")),
@@ -1830,14 +1844,24 @@ export const DiscordBotPanel: Component<{
                       <span class="truncate">
                         {install.teamName || install.teamId}
                       </span>
+                      <Show when={install.botIdentity === "byob"}>
+                        <span class="text-muted-foreground">
+                          <T>Your bot</T>
+                          <Show when={install.botApplicationId}>
+                            {(id) => (
+                              <span class="ml-1 font-mono text-xs">{id()}</span>
+                            )}
+                          </Show>
+                        </span>
+                      </Show>
                     </div>
                     <Button
                       variant="ghost"
                       size="sm"
-                      class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
+                      class="min-h-11 min-w-11 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
                       onClick={() => handleDisconnect(install)}
                       aria-label={t(msg("Remove {{name}}"), {
-                        name: install.teamName || install.teamId,
+                        name: installName(install),
                       })}
                     >
                       <Trash2 class="h-3.5 w-3.5" />
@@ -1868,6 +1892,19 @@ export const DiscordBotPanel: Component<{
             </Button>
           </div>
         </Show>
+      </Show>
+      <Button
+        variant="ghost"
+        class="min-h-11"
+        aria-expanded={showOwnBot() ? "true" : "false"}
+        onClick={() => setShowOwnBot(!showOwnBot())}
+      >
+        <T>Use my own bot</T>
+      </Button>
+      <Show when={showOwnBot()}>
+        <DiscordBYOBPanel
+          disabled={props.paidPlanRequired || props.billingChecking}
+        />
       </Show>
     </div>
   )

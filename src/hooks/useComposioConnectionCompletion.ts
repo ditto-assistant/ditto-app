@@ -4,6 +4,7 @@ import { toast } from "@/lib/toast"
 import {
   checkComposioConnection,
   completeComposioConnection,
+  type ComposioReplyTarget,
 } from "@/api/composio"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -11,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { COMPOSIO_CONNECTION_COMPLETE_KEY } from "@/lib/composioConnectFlow"
 
 type Pending = {
+  replyTarget?: ComposioReplyTarget
   reconnect?: boolean
   returned?: boolean
   slug: string
@@ -95,6 +97,12 @@ function read(uid: string): Pending[] {
             typeof r.slug === "string" &&
             typeof r.id === "string" &&
             typeof r.started === "number" &&
+            (r.replyTarget === undefined ||
+              (r.replyTarget !== null &&
+                typeof r.replyTarget === "object" &&
+                typeof r.replyTarget.threadId === "string" &&
+                r.replyTarget.threadId.trim().length > 0 &&
+                typeof r.replyTarget.kgID === "string")) &&
             Date.now() - r.started < lifetime
         )
         .map((row) => ({
@@ -297,6 +305,8 @@ export function useComposioConnectionCompletion(
               /* BroadcastChannel already records its callback. */
             }
           }
+          // Confluence credential checks do not enqueue app-connected turns.
+          // Renewing an existing grant has no onboarding reply to route.
           const result =
             pending.reconnect && pending.slug === "confluence"
               ? await checkComposioConnection(
@@ -314,7 +324,18 @@ export function useComposioConnectionCompletion(
                       }
                     : undefined,
                 }))
-              : await completeComposioConnection(uid, pending.slug, pending.id)
+              : pending.replyTarget
+                ? await completeComposioConnection(
+                    uid,
+                    pending.slug,
+                    pending.id,
+                    pending.replyTarget
+                  )
+                : await completeComposioConnection(
+                    uid,
+                    pending.slug,
+                    pending.id
+                  )
           if (user()?.uid !== uid) break
           if (
             !read(uid).some(
@@ -394,7 +415,13 @@ export function useComposioConnectionCompletion(
       }
     }
   )
-  return (slug: string, id: string, name?: string, reconnect = false) => {
+  return (
+    slug: string,
+    id: string,
+    name?: string,
+    reconnect = false,
+    replyTarget?: ComposioReplyTarget
+  ) => {
     const uid = user()?.uid
     if (!uid) return
     write(uid, [
@@ -406,6 +433,7 @@ export function useComposioConnectionCompletion(
         authorizing: true,
         ...(reconnect ? { reconnect: true } : {}),
         ...(name ? { name: name.slice(0, 200) } : {}),
+        ...(replyTarget ? { replyTarget: { ...replyTarget } } : {}),
       },
     ])
     void refresh()

@@ -11,9 +11,8 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "@/lib/toast"
-import ChatFeed, { type LoadOlderMessagesControl } from "@/components/ChatFeed"
+import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
-import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import CameraModal from "@/components/modals/CameraModal"
 import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
@@ -79,10 +78,6 @@ export default function HomeScreen() {
   const remoteControlled = () => !!remoteTarget()
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)
-  const [scrollToBottomControl, setScrollToBottomControl] =
-    createSignal<ScrollToBottomControl | null>(null)
-  const [loadOlderMessagesControl, setLoadOlderMessagesControl] =
-    createSignal<LoadOlderMessagesControl | null>(null)
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Prefetch lazy-loaded modal chunks after app is interactive
@@ -248,7 +243,6 @@ export default function HomeScreen() {
     <>
       <FilesDirectoryProvider>
         <Shell
-          loadOlderMessagesControl={loadOlderMessagesControl()}
           chatFeed={
             <div class="flex h-full min-h-0 flex-col">
               <Show when={location.pathname === "/"}>
@@ -264,10 +258,6 @@ export default function HomeScreen() {
                       activeGraph().canWrite &&
                       !isCameraOpen() &&
                       !remoteControlled()
-                    }
-                    onScrollToBottomControlChange={setScrollToBottomControl}
-                    onLoadOlderMessagesControlChange={
-                      setLoadOlderMessagesControl
                     }
                     sendMessage={
                       <Switch>
@@ -317,7 +307,6 @@ export default function HomeScreen() {
                           >
                             <SendMessage
                               onCameraOpen={handleCameraOpen}
-                              scrollToBottomControl={scrollToBottomControl()}
                               onImageCapture={(handler) => {
                                 imageCaptureHandlerRef = handler
                               }}

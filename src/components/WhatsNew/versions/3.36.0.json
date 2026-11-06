@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign up",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose whether to receive product emails",
+          "description": "Sign-up now has one optional choice for product updates and tips that starts off. Emails about your account don't depend on this preference."
+        }
+      ]
+    }
+  ]
+}

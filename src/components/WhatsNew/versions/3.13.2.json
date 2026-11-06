@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat results",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Only web addresses are clickable",
+          "description": "Links in tool results open only when they use an absolute HTTP or HTTPS address. Ditto displays other values as plain text."
+        }
+      ]
+    }
+  ]
+}

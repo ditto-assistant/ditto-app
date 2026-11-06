@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Secrets and Discord",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect your own Discord bots",
+          "description": "When Discord bot connections are available on your account, save a bot token in Secrets and connect that bot to a server. You can connect multiple bots to the same server and manage each connection separately."
+        },
+        {
+          "type": "improved",
+          "title": "Manage saved secrets securely",
+          "description": "Rename a saved secret or replace its value from Settings. Secret values stay protected while you update them."
+        }
+      ]
+    }
+  ]
+}

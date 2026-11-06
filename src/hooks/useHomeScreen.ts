@@ -1,6 +1,7 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
-import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
+import { setSecretFormRequest } from "@/lib/secretFormRequest"
+import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -79,6 +80,8 @@ const setMainSurface = (next: MainSurface): MainSurface => {
   }
   if (mainSurface() === "new-chat" && next !== "new-chat")
     clearPendingAgentThread()
+  if (mainSurface() === "settings" && next !== "settings")
+    setSecretFormRequest(undefined)
   return setMainSurfaceSignal(next)
 }
 // Ditto pops the live browser open by itself when a browser tool runs. A user
@@ -337,7 +340,6 @@ export type SettingsSurfaceTab =
   | "models"
   | "voice"
   | "storage"
-  | "teleport"
   | "mcp"
   | "secrets"
   | "consoles"
@@ -369,7 +371,6 @@ export const normalizeSettingsSurfaceTab = (
     case "models":
     case "voice":
     case "storage":
-    case "teleport":
     case "mcp":
     case "secrets":
     case "consoles":
@@ -417,12 +418,17 @@ export const normalizeSettingsSurfaceTab = (
     case "personality":
     case "memory":
       return "general"
+    // Provider keys moved from Plans & usage to Models (DITTO-2127).
     case "api-keys":
+      return "models"
     case "billing":
       return "usage"
     case "hippius":
     case "private-storage":
       return "storage"
+    // Teleport became a section of the Ditto Code page (DITTO-2124).
+    case "teleport":
+      return "ditto-code"
     default:
       return null
   }
@@ -455,6 +461,7 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
     deferSurfaceLeave(() => setSettingsSurfaceTab(tab))
   )
     return
+  if (tab !== "secrets") setSecretFormRequest(undefined)
   latestSettingsTab = tab
   setSettingsSurfaceTabSignal(tab)
   // Some existing content panels select related pages directly. Keep their

@@ -563,7 +563,7 @@ function LibraryFolders(props: { onOpenMemories: () => void }) {
       <Show when={workspaces.workspaces()[0]}>
         {(graph) => (
           <p class="sr-only">
-            {t(msg("Main memory graph: {{name}}"), {
+            {t(msg("Personal Space: {{name}}"), {
               name: workspaceLabel(graph()),
             })}
           </p>

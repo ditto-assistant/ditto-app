@@ -19,6 +19,7 @@ export type DittoDesktopBrowserSignInProvider =
   | "apple"
   | "github"
   | "twitter"
+  | "microsoft"
 
 export type DittoDesktopBrowserSignInResult =
   /** `credential` is `OAuthCredential.toJSON()` output. */
@@ -31,6 +32,11 @@ export type DittoDesktopGoogleSignInResult =
   | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
 export interface DittoDesktopAuthAPI {
+  /**
+   * Providers this shell's browser sign-in accepts. Shells before Microsoft
+   * sign-in (DITTO-2113) do not publish it.
+   */
+  browserSignInProviders?: readonly string[]
   /** Signs in with a social provider in the default browser. */
   browserSignIn?(options: {
     provider: DittoDesktopBrowserSignInProvider

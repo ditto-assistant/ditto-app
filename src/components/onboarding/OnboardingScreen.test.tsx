@@ -156,10 +156,42 @@ vi.mock("./steps/TermsStep", () => ({
   },
 }))
 vi.mock("./steps/RoleStep", () => ({
-  default: (props: { onSubmit: (role: string, detail: string) => void }) => (
-    <div data-testid="step-role">
+  // The real step keeps its answer in local signals seeded from these props,
+  // so what it would show on mount is `role` / `roleDetail` here.
+  default: (props: {
+    eyebrow?: unknown
+    role: string
+    roleDetail: string
+    onChange?: (role: string, detail: string) => void
+    onSubmit: (role: string, detail: string) => void
+    onSkip: () => void
+  }) => (
+    <div
+      data-testid="step-role"
+      data-role={props.role}
+      data-detail={props.roleDetail}
+      data-eyebrow={String(props.eyebrow ?? "")}
+    >
       <button type="button" onClick={() => props.onSubmit("marketing", "")}>
         role-next
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          props.onChange?.("developer", "")
+          props.onSubmit("developer", "")
+        }}
+      >
+        role-developer
+      </button>
+      <button
+        type="button"
+        onClick={() => props.onChange?.("other", "Real estate agent")}
+      >
+        role-other-unsent
+      </button>
+      <button type="button" onClick={() => props.onSkip()}>
+        role-skip
       </button>
     </div>
   ),
@@ -300,6 +332,42 @@ describe("OnboardingScreen", () => {
     setUid("second")
     flush()
     expect(screen.getByTestId("step-role")).toBeInTheDocument()
+  })
+
+  // DITTO-1767: the About you answer was lost after Back then forward.
+  it("keeps an About you answer that was changed but not sent across Back", () => {
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    click("role-other-unsent")
+    click("Back")
+    expect(screen.getByTestId("step-terms")).toBeInTheDocument()
+    click("terms-next")
+    const role = screen.getByTestId("step-role")
+    expect(role.dataset.role).toBe("other")
+    expect(role.dataset.detail).toBe("Real estate agent")
+  })
+
+  it("shows a sent answer on Back even before the profile reflects it", () => {
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    // The mocked PATCH never updates the profile: a slow or failed write.
+    click("role-developer")
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+    click("Back")
+    expect(screen.getByTestId("step-role").dataset.role).toBe("developer")
+  })
+
+  it("forgets an unsent choice when the step is skipped", () => {
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    click("role-other-unsent")
+    click("role-skip")
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+    click("Back")
+    expect(screen.getByTestId("step-role").dataset.role).toBe("")
   })
 
   it("offers developers the coding-agent step", () => {

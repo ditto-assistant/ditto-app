@@ -6,6 +6,8 @@ import { Result } from "@/types/common"
 
 export const OAuthAuthorizeResponseSchema = z.object({
   redirect_url: z.string(),
+  /** One pending link per extra account the consent asked to connect. */
+  account_links: z.array(z.object({ user_code: z.string() })).optional(),
 })
 
 type OAuthAuthorizeResponse = z.infer<typeof OAuthAuthorizeResponseSchema>
@@ -41,6 +43,12 @@ export type OAuthAuthorizeRequest = {
   new_agent_name?: string
   /** Implicit-session cooldown for tool activity, in seconds. */
   session_cooldown_seconds?: number
+  /**
+   * How many of the person's other signed-in accounts this MCP connection
+   * should also reach. The response carries one link code per account, which
+   * the consent page approves as that account (approveAccountLink).
+   */
+  link_accounts?: number
 }
 
 /** One inbound MCP OAuth grant (a Claude Desktop / Cursor connection). */
@@ -128,6 +136,10 @@ export const ConsentContextSchema = z.object({
   trusted: z.boolean().default(false),
   visibility: z.string().optional(),
   ownerName: z.string().optional(),
+  // Whether the client may also connect other accounts: false for an app
+  // signing someone in or an app id used as the client. Absent on older
+  // backends, which still refuse those links themselves.
+  canLinkAccounts: z.boolean().optional(),
 })
 
 export type ConsentContext = z.infer<typeof ConsentContextSchema>
@@ -158,45 +170,7 @@ export function consentAPIURL(path: string, apiBaseOverride?: string): string {
   return base ? `${base}${path}` : path
 }
 
-// Native-app schemes the backend accepts as a redirect_uri at all
-// (isAllowedCursorMCPRedirectURI). Everything else it registers is https or
-// loopback http.
-const NATIVE_APP_REDIRECT_SCHEMES = new Set(["cursor:"])
-
-const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"]
-
-/**
- * Whether the consent page may navigate to a redirect the backend returned for
- * `redirectUri`, the redirect_uri it validated against the client's
- * registration. Only https, loopback http, or a supported native-app scheme,
- * and only the same scheme, host and path as that redirect_uri: the backend
- * appends the code or error to it and never points anywhere else. Unknown
- * schemes (intent:, ms-msdt:, javascript:, data:, …) are always refused.
- */
-export function isNavigableOAuthRedirect(
-  value: string,
-  redirectUri: string
-): boolean {
-  let url: URL
-  let registered: URL
-  try {
-    url = new URL(value)
-    registered = new URL(redirectUri)
-  } catch {
-    return false
-  }
-  if (
-    url.protocol !== registered.protocol ||
-    url.host !== registered.host ||
-    url.pathname !== registered.pathname ||
-    url.username ||
-    url.password
-  )
-    return false
-  if (url.protocol === "https:") return true
-  if (url.protocol === "http:") return LOOPBACK_HOSTNAMES.includes(url.hostname)
-  return NATIVE_APP_REDIRECT_SCHEMES.has(url.protocol)
-}
+export { isNavigableOAuthRedirect } from "@/lib/oauthRedirect"
 
 export function updateOAuthGrant(
   grantId: string,
@@ -229,6 +203,22 @@ export function createOAuthAuthorize(
     body: req,
     user: actingUser,
   })
+}
+
+/**
+ * Approves one account link the consent opened, as the account to add: the
+ * same approval the /device page sends for a link_account code.
+ */
+export function approveAccountLink(
+  userCode: string,
+  account: User,
+  apiBaseOverride?: string
+): Promise<Result<{ success: boolean }>> {
+  return fetchDittoAPI(
+    consentAPIURL("/api/v2/mcp/device-verify", apiBaseOverride),
+    z.object({ success: z.boolean() }),
+    { method: "POST", body: { user_code: userCode }, user: account }
+  )
 }
 
 type OAuthDenyRequest = {

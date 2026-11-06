@@ -15,7 +15,24 @@ import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
 import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
 import { runMobileCompactionDrawer } from "./simulator-mobile-compaction-drawer"
+import { runComposerOverlayFeedHeight } from "./simulator-composer-overlay-feed-height"
+import {
+  prepareComposerSendMachines,
+  runComposerSendMachines,
+} from "./simulator-composer-send-machines"
+import {
+  prepareQueuePanelFlash,
+  runQueuePanelFlash,
+} from "./simulator-queue-panel-flash"
 import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
+import {
+  prepareFeedRenderCoverage,
+  runFeedRenderCoverage,
+} from "./simulator-feed-render-coverage"
+import {
+  prepareTurnRowIdentity,
+  runTurnRowIdentity,
+} from "./simulator-turn-row-identity"
 import { runSidebarFoldLayout } from "./simulator-sidebar-fold-layout"
 import {
   closeMobileAppMenu,
@@ -37,6 +54,19 @@ declare global {
       /** Captured by the scenario once the error state is visible. */
       mainContentAtError?: Element | null
       mainContentRemovals: number
+    }
+    /**
+     * Installed by folded-thread-pills-keep-composer-and-rows: every pill and
+     * composer node it has seen, and painted frames without a composer.
+     */
+    __dittoFoldedProbe?: {
+      pills: Element[]
+      composer: Element | null
+      pillRemovals: number
+      composerRemovals: number
+      hiddenComposerFrames: number
+      frames: number
+      sampling: boolean
     }
   }
 }
@@ -88,8 +118,17 @@ const parseCsvSet = (value: string | undefined): Set<string> | null => {
   return items.length > 0 ? new Set(items) : null
 }
 
+// SCROLL_HARNESS_MOBILE_SIZE=412x915 runs the phone viewport at another size
+// (412x915 is the Pixel 8 Pro the DITTO-2108 capture came from).
+const MOBILE_SIZE = /^(\d+)x(\d+)$/.exec(
+  process.env.SCROLL_HARNESS_MOBILE_SIZE ?? ""
+)
 const ALL_VIEWPORTS = [
-  { id: "mobile", width: 390, height: 844 },
+  {
+    id: "mobile",
+    width: MOBILE_SIZE ? Number(MOBILE_SIZE[1]) : 390,
+    height: MOBILE_SIZE ? Number(MOBILE_SIZE[2]) : 844,
+  },
   { id: "tablet", width: 768, height: 1024 },
   { id: "desktop", width: 1600, height: 900 },
 ] as const
@@ -138,7 +177,10 @@ async function traceScrollState(
     ...extra,
     scroll: await readScroll(page),
     streamSnapshot: await page.evaluate(
-      () => window.__dittoChatStreamReaderSnapshot ?? null
+      // Foundation B removed the stream reader snapshot; read defensively.
+      () =>
+        (window as { __dittoChatStreamReaderSnapshot?: unknown })
+          .__dittoChatStreamReaderSnapshot ?? null
     ),
   })
 }
@@ -796,8 +838,8 @@ async function openStudioAgentHistory(scope: Locator, agent: string) {
 
 /**
  * There is no rail (DITTO-1753). Library, Customize, Friends and Temporary
- * chat are launcher items; Agents & AI and Connections are the two halves of
- * Customize; Settings is the footer gear; Chats is the pane's "Back to
+ * chat are launcher items; "Customize: Connections" opens Customize on its
+ * Connections group (DITTO-2122); Settings is the footer gear; Chats is the pane's "Back to
  * agents". `scope` is the desktop sidebar or the narrow app menu.
  */
 async function clickStudioDestination(
@@ -825,9 +867,9 @@ async function clickStudioDestination(
       .click()
     await page.getByRole("menuitem", { name: item, exact: true }).click()
   }
-  if (label === "Agents & AI" || label === "Connections") {
+  if (label === "Customize" || label === "Customize: Connections") {
     await launch("Customize")
-    if (label === "Connections") {
+    if (label === "Customize: Connections") {
       // Desktop lists both halves of Customize in the sidebar panel; the
       // mobile section picker lists them too.
       const panelNav = page.locator(".studio-customize-nav")
@@ -839,7 +881,7 @@ async function clickStudioDestination(
         await selectMobileSettingsSection(
           page,
           "Connectors",
-          "Agents & AI section"
+          "Customize section"
         )
     }
     return
@@ -862,15 +904,6 @@ async function readPromptTop(page: Page): Promise<number> {
   return top
 }
 
-async function readGestureBufferPx(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const list = document.querySelector<HTMLElement>(".messages-list")
-    return (
-      parseFloat(list?.style.getPropertyValue("--gesture-buffer") ?? "0") || 0
-    )
-  })
-}
-
 const PROMPT_TOP_INSET_PX = 12
 
 function assertPromptLifted(label: string, promptTop: number) {
@@ -881,13 +914,69 @@ function assertPromptLifted(label: string, promptTop: number) {
   }
 }
 
-async function clickLoadOlderMessages(page: Page) {
-  const button = page.getByTestId("header-load-older-messages")
-  await button.waitFor({ state: "visible", timeout: 15_000 })
-  if (await button.isDisabled()) {
-    throw new Error("Load older messages button is disabled")
+async function autoPageAndCheckAnchor(page: Page, divider: boolean) {
+  const view = page.locator(".messages-scroll-view")
+  const textarea = page.getByTestId("chat-composer-textarea")
+  const draft = await textarea.inputValue()
+  await page.evaluate(() => {
+    const rows = Array.from({ length: 5 }, (_, i) => ({
+      id: `auto-anchor-${i}`,
+      timestamp: "2026-04-01T12:00:00.000Z",
+      input: [{ type: "text", content: `Old question ${i}` }],
+      output: [{ type: "text", content: `Old answer ${i}` }],
+    }))
+    window.__dittoSimulator!.setEndpointOverride(/\/conversations\?.*cursor=/, {
+      method: "GET",
+      status: 200,
+      delayMs: 900,
+      times: 1,
+      body: { items: rows, nextCursor: "" },
+    })
+    const el = document.querySelector<HTMLElement>(".messages-scroll-view")!
+    el.scrollTop = -Math.max(0, el.scrollHeight - el.clientHeight - 200)
+  })
+  await page.waitForTimeout(100)
+  await view.hover()
+  await page.mouse.wheel(0, -100)
+  await page.waitForTimeout(100)
+  const before = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>(".messages-scroll-view")!
+    const top = el.getBoundingClientRect().top
+    const row = [
+      ...el.querySelectorAll<HTMLElement>(".message-pair[data-message-id]"),
+    ].find((candidate) => candidate.getBoundingClientRect().bottom > top + 10)
+    return {
+      id: row?.dataset.messageId,
+      top: row?.getBoundingClientRect().top,
+      rows: el.querySelectorAll(".message-pair[data-message-id]").length,
+      divider: el
+        .querySelector(".messages-list")
+        ?.firstElementChild?.getAttribute("data-testid"),
+    }
+  })
+  if (!before.id || before.top === undefined)
+    throw new Error("No visible reading anchor")
+  if (divider && before.divider !== "chat-day-divider")
+    throw new Error("Missing day-divider control")
+  await page
+    .locator('[data-message-id="auto-anchor-0"]')
+    .waitFor({ state: "attached", timeout: 15000 })
+  await page.waitForTimeout(300)
+  const top = await page
+    .locator(`[data-message-id="${before.id}"]`)
+    .evaluate((row) => row.getBoundingClientRect().top)
+  if (Math.abs(top - before.top) > 2)
+    throw new Error(`Pagination moved the reader by ${top - before.top}px`)
+  if ((await textarea.inputValue()) !== draft)
+    throw new Error("Pagination changed the draft")
+  if (await page.getByRole("button", { name: "Load older messages" }).count())
+    throw new Error("Obsolete history button remains")
+  return {
+    anchor: before.id,
+    drift: top - before.top,
+    divider,
+    draftPreserved: true,
   }
-  await button.click()
 }
 
 async function waitForStreamParagraph(page: Page, n = 4) {
@@ -1660,9 +1749,13 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
   const now = () => page.evaluate(() => performance.now())
 
   await page.locator('[data-message-id="sim-long-40"]').waitFor()
+  // The feed is column-reverse: native scrollTop 0 is the latest message,
+  // negative is scrolled up. `dist` and `top` below are therefore measured
+  // as distance from the latest message and from the oldest loaded row (the
+  // same normalisation readScroll uses), not as normal-flow scrollTop maths.
   await page.evaluate(() => {
     const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
-    view.scrollTop = view.scrollHeight
+    view.scrollTop = 0
   })
   await page.waitForTimeout(400)
   await page.evaluate(() => {
@@ -1695,8 +1788,16 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
         id: last?.getAttribute("data-message-id") ?? null,
         trace: !!last?.querySelector("[data-testid=inference-trace-turn]"),
         tools: last?.querySelectorAll(TOOL_ROWS).length ?? 0,
-        dist: view.scrollHeight - view.clientHeight - view.scrollTop,
-        top: view.scrollTop,
+        dist: Math.min(
+          Math.max(0, view.scrollHeight - view.clientHeight),
+          Math.max(0, -view.scrollTop)
+        ),
+        top:
+          Math.max(0, view.scrollHeight - view.clientHeight) -
+          Math.min(
+            Math.max(0, view.scrollHeight - view.clientHeight),
+            Math.max(0, -view.scrollTop)
+          ),
       })
     }
     const loop = () => {
@@ -1909,26 +2010,32 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   for (const group of [
     {
       space: "ai",
-      label: "Agents & AI",
-      sectionLabel: "Agents & AI section",
+      label: "Customize",
+      sectionLabel: "Customize section",
       tabs: [
         ["agents", "Agents"],
         ["workflows", "Workflows"],
-        ["groups", "Memory settings"],
+        ["groups", "Spaces & sharing"],
         ["models", "Models"],
+        // Ditto Code joined the Ditto group, Teleport inside it (DITTO-2124).
+        ["ditto-code", "Ditto Code"],
       ],
     },
     {
       space: "connections",
-      label: "Connections",
-      sectionLabel: "Connections section",
+      label: "Customize: Connections",
+      sectionLabel: "Customize section",
       tabs: [
         ["apps", "Connectors"],
         ["mcp", "MCP servers & tools"],
-        ["ditto-code", "Ditto Code"],
-        ["teleport", "Teleport"],
-        ["storage", "Private storage"],
       ],
+    },
+    {
+      // Where your data lives moved to Settings (DITTO-2126).
+      space: "settings",
+      label: "Settings",
+      sectionLabel: "Settings section",
+      tabs: [["storage", "Private storage"]],
     },
   ] as const) {
     await openPrimary(group.label)
@@ -2271,6 +2378,47 @@ async function main() {
         run: () => runMobileCompactionDrawer(page, viewport.id),
       },
       {
+        id: "v2-mobile-composer-overlays-keep-feed-height",
+        android: true,
+        pwa: true,
+        run: () => runComposerOverlayFeedHeight(page, viewport.id),
+      },
+      {
+        id: "composer-send-has-no-idle-frame-and-ime-clear-sticks",
+        prepare: () => prepareComposerSendMachines(page),
+        run: () => runComposerSendMachines(page, viewport.id),
+      },
+      {
+        id: "ordinary-send-never-draws-the-queue-panel",
+        // Main, where the device capture was taken; the long history thread
+        // never mounts the queue panel in the simulator.
+        skipLongThread: true,
+        prepare: () => prepareQueuePanelFlash(page),
+        run: () => runQueuePanelFlash(page, viewport.id),
+      },
+      {
+        id: "send-keeps-one-row-per-turn-and-finished-blocks",
+        prepare: () => prepareTurnRowIdentity(page),
+        run: () => runTurnRowIdentity(page, viewport.id),
+      },
+      {
+        // DITTO-2108 stage 4: every renderer and error case the feed can
+        // reach (scripts/tests/feedRenderFixtures.ts).
+        id: "feed-renders-every-fixture-without-jumps",
+        prepare: () => prepareFeedRenderCoverage(page),
+        run: () => runFeedRenderCoverage(page, viewport.id),
+      },
+      {
+        id: "v2-android-composer-send-has-no-idle-frame-and-ime-clear-sticks",
+        android: true,
+        pwa: true,
+        prepare: () => prepareComposerSendMachines(page),
+        run: async () =>
+          viewport.id === "mobile"
+            ? runComposerSendMachines(page, viewport.id)
+            : { skipped: "the Android PWA case is a phone case" },
+      },
+      {
         id: "v2-android-keyboard-scroll-keeps-composer-docked",
         android: true,
         pwa: true,
@@ -2289,27 +2437,23 @@ async function main() {
           const draft = "Keep this Android keyboard draft"
           await composer.fill(draft)
           await page.waitForTimeout(200)
-          const initialHeight = await page.evaluate(
-            () => window.visualViewport!.height
-          )
+          const initialSize = page.viewportSize()!
+          const initialHeight = initialSize.height
           const metrics: Record<string, unknown> = {}
-          // Android Chrome resizes only the visual viewport when its keyboard
-          // opens. Resizing the Playwright layout viewport would hide this bug.
-          // This deterministic geometry test does not emulate a physical IME.
+          // index.html sets interactive-widget=resizes-content, so Android
+          // Chrome shrinks the LAYOUT viewport (innerHeight, and the visual
+          // viewport with it) when its keyboard opens. Resizing the page's
+          // viewport is that resize; faking only visualViewport.height (the
+          // old resizes-visual model) would leave innerHeight at full height,
+          // which the app no longer chases. This deterministic geometry test
+          // does not emulate a physical IME.
           for (const [index, height] of [
             initialHeight - 350,
             initialHeight,
             initialHeight - 400,
             initialHeight,
           ].entries()) {
-            await page.evaluate((height) => {
-              const visualViewport = window.visualViewport!
-              Object.defineProperty(visualViewport, "height", {
-                configurable: true,
-                get: () => height,
-              })
-              visualViewport.dispatchEvent(new Event("resize"))
-            }, height)
+            await page.setViewportSize({ width: initialSize.width, height })
             await page.waitForTimeout(250)
             const measured = await composer.evaluate((node) => {
               const input = node as HTMLTextAreaElement
@@ -2322,6 +2466,7 @@ async function main() {
                 keyboardOpen: document.body.classList.contains("kb-open"),
                 viewportHeight: window.visualViewport!.height,
                 layoutHeight: window.innerHeight,
+                shellTop: shell.top,
                 shellHeight: shell.height,
                 top: rect.top,
                 bottom: rect.bottom,
@@ -2335,7 +2480,8 @@ async function main() {
             if (
               !measured.android ||
               measured.keyboardOpen !== height < initialHeight ||
-              measured.layoutHeight !== initialHeight ||
+              measured.layoutHeight !== height ||
+              Math.abs(measured.shellTop) > 1 ||
               Math.abs(measured.shellHeight - height) > 1 ||
               measured.width <= 0 ||
               measured.height <= 0 ||
@@ -4190,6 +4336,12 @@ async function main() {
           const draftBefore = await textarea.inputValue()
           const deck = page.locator(".composer-context-deck")
           const contextBox = await deck.boundingBox()
+          // DITTO-2108: the drawer is an overlay, so the feed keeps its height.
+          const feedHeightBefore = await page.evaluate(
+            () =>
+              document.querySelector(".messages-scroll-view")?.clientHeight ??
+              -1
+          )
           const modelBox = await modelContext.boundingBox()
           if (!modelBox) throw new Error("Model context has no touch target")
 
@@ -4286,15 +4438,30 @@ async function main() {
               portalCount: document.querySelectorAll(
                 ".composer-context-menu, .composer-context-submenu"
               ).length,
+              drawerPosition: getComputedStyle(drawer).position,
+              feedHeight:
+                document.querySelector(".messages-scroll-view")?.clientHeight ??
+                -1,
               viewportWidth: innerWidth,
               viewportHeight: innerHeight,
             }
           })
           if (
+            feedHeightBefore < 0 ||
+            drawerMetrics.feedHeight !== feedHeightBefore
+          ) {
+            throw new Error(
+              `opening the model drawer resized the feed: ${feedHeightBefore} -> ${drawerMetrics.feedHeight}`
+            )
+          }
+          if (
             !drawerMetrics.owned ||
             drawerMetrics.layout !== "model" ||
             drawerMetrics.portalCount !== 0 ||
+            // The deck sits in the card's action line and stays static, so
+            // the drawer anchors to the card, not the chips (DITTO-2180).
             drawerMetrics.position !== "static" ||
+            drawerMetrics.drawerPosition !== "absolute" ||
             drawerMetrics.borderWidth !== "0px" ||
             !contextBox ||
             Math.abs(drawerMetrics.deck.width - contextBox.width) > 1
@@ -4317,7 +4484,9 @@ async function main() {
                 box.right > drawerMetrics.viewportWidth + 1 ||
                 box.bottom > drawerMetrics.viewportHeight + 1
             ) ||
-            drawerMetrics.drawer.top < drawerMetrics.deck.top - 1 ||
+            // The drawer opens above the card, never over the field.
+            drawerMetrics.drawer.bottom > drawerMetrics.form.top + 1 ||
+            drawerMetrics.drawer.bottom > drawerMetrics.deck.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.context.top + 1 ||
             Math.abs(drawerMetrics.context.bottom - drawerMetrics.deck.bottom) >
               1 ||
@@ -5074,413 +5243,84 @@ async function main() {
         },
       },
       {
-        id: "v2-scroll-control-replaces-model-context-shelf",
+        // Jump to latest used to be a composer deck panel that replaced the
+        // model/context shelf while the reader was away from the latest
+        // message (the scenario that stood here measured that shelf). It is an
+        // overlay on the feed now (DITTO-2108): showing or using it must never
+        // change the composer's or the feed's geometry, it must be reachable,
+        // and it must land on the latest message.
+        id: "v2-jump-to-latest-is-an-overlay",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only composer shelf" }
+            return { skipped: "V2-only feed overlay" }
           }
-
-          const textarea = page.getByTestId("chat-composer-textarea")
-          const deck = page.locator(".composer-context-deck")
-          const settleDrawer = () =>
-            page.waitForFunction(
-              () => {
-                const form = document.querySelector(".composer-form-body")
-                return (
-                  !!form &&
-                  !form
-                    .getAnimations({ subtree: true })
-                    .some(
-                      (animation) =>
-                        animation.playState === "running" &&
-                        Number.isFinite(
-                          Number(animation.effect?.getComputedTiming().endTime)
-                        )
-                    )
-                )
-              },
-              undefined,
-              { timeout: 15_000 }
-            )
-          await textarea.focus()
-          await page
-            .locator('.composer-context-deck[data-layout="context"]')
-            .waitFor({ state: "attached", timeout: 15_000 })
-          await page
-            .locator(
-              '.composer-context-panel[data-active="true"] .composer-model-chip'
-            )
-            .waitFor({ state: "visible", timeout: 15_000 })
-
-          await settleDrawer()
-          const modelShelfBox = await deck.boundingBox()
-          if (!modelShelfBox) throw new Error("model context shelf is missing")
-
-          await textarea.blur()
+          const geometry = () =>
+            page.evaluate(() => {
+              const feed = document.querySelector<HTMLElement>(
+                ".messages-scroll-view"
+              )
+              const form = document.querySelector(".composer-form-body")
+              if (!feed || !form) throw new Error("feed or composer missing")
+              const box = form.getBoundingClientRect()
+              return {
+                feedHeight: feed.clientHeight,
+                composerTop: Math.round(box.top),
+                composerHeight: Math.round(box.height),
+                deckLayout:
+                  document
+                    .querySelector(".composer-context-deck")
+                    ?.getAttribute("data-layout") ?? null,
+              }
+            })
+          const before = await geometry()
           await page
             .locator(".messages-scroll-view")
             .dispatchEvent("wheel", { deltaY: -120 })
           await setScrollFraction(page, 0.35)
-
-          const jumpControl = page.getByTestId("composer-scroll-to-bottom")
-          await jumpControl.waitFor({ state: "visible", timeout: 15_000 })
-
-          await page
-            .locator(".messages-scroll-view")
-            .dispatchEvent("wheel", { deltaY: 120 })
-          await setScrollFraction(page, 0.4)
-          await jumpControl.waitFor({ state: "visible", timeout: 15_000 })
+          const jump = page.locator(
+            '.messages-container [data-testid="chat-jump-to-latest"]'
+          )
+          await jump.waitFor({ state: "visible", timeout: 15_000 })
+          const shown = await geometry()
+          const reachable = await jump.evaluate((button) => {
+            const box = button.getBoundingClientRect()
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2
+            )
+            return !!hit && button.contains(hit)
+          })
+          if (!reachable) throw new Error("Jump to latest is covered")
+          for (const key of [
+            "feedHeight",
+            "composerTop",
+            "composerHeight",
+            "deckLayout",
+          ] as const) {
+            if (shown[key] !== before[key])
+              throw new Error(
+                `showing Jump to latest changed ${key}: ${JSON.stringify({ before, shown })}`
+              )
+          }
+          await jump.click()
           await page.waitForFunction(
             () => {
-              const jump = document.querySelector(
-                '[data-testid="composer-scroll-to-bottom"]'
-              )
-              return !!jump && jump.getBoundingClientRect().height >= 43.9
+              const reading = window.__dittoReadChatScroll?.()
+              return !!reading && !("error" in reading) && reading.wasAtBottom
             },
             undefined,
             { timeout: 15_000 }
           )
-
-          await settleDrawer()
-          const metrics = await page.evaluate(() => {
-            const shelf = document.querySelector(
-              '.composer-context-deck[data-layout="scroll"]'
-            )
-            const jump = document.querySelector(
-              '[data-testid="composer-scroll-to-bottom"]'
-            )
-            const message = document.querySelector(
-              '[data-testid="chat-composer-textarea"]'
-            )
-            const form = document.querySelector(".composer-form-body")
-            const header = document.querySelector(".shell-header")
-            const commandRegion = document.querySelector(
-              ".mobile-command-region"
-            )
-            const contextPanel = document.querySelector(
-              ".composer-context-panel"
-            )
-            if (
-              !shelf ||
-              !jump ||
-              !message ||
-              !form ||
-              !header ||
-              !commandRegion ||
-              !contextPanel
-            ) {
-              throw new Error("composer scroll shelf is incomplete")
-            }
-
-            const shelfBox = shelf.getBoundingClientRect()
-            const jumpBox = jump.getBoundingClientRect()
-            const messageBox = message.getBoundingClientRect()
-            const formBox = form.getBoundingClientRect()
-            const model = contextPanel.querySelector(".composer-model-chip")
-            const shelfStyle = getComputedStyle(shelf)
-            const formStyle = getComputedStyle(form)
-            const contextStyle = getComputedStyle(contextPanel)
-            const jumpStyle = getComputedStyle(jump)
-            const headerStyle = getComputedStyle(header)
-            const outerEdges = (element: Element, sides: string[]) => {
-              const style = getComputedStyle(element)
-              return sides.map((side) => ({
-                side,
-                width: Number.parseFloat(
-                  style.getPropertyValue(`border-${side}-width`)
-                ),
-                style: style.getPropertyValue(`border-${side}-style`),
-                color: style.getPropertyValue(`border-${side}-color`),
-              }))
-            }
-            const desktop = innerWidth >= 1024
-            const perimeterElements = desktop
-              ? [header, form, shelf]
-              : [header, commandRegion]
-            const colorAlpha = (color: string) => {
-              const legacyAlpha = color.match(
-                /^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/
-              )?.[1]
-              if (legacyAlpha !== undefined) return Number(legacyAlpha)
-
-              const modernAlpha = color.match(/\/\s*([\d.]+)\s*\)$/)?.[1]
-              return modernAlpha === undefined ? 1 : Number(modernAlpha)
-            }
-
-            return {
-              studio: Boolean(header.closest(".studio-shell")),
-              headerRadius: headerStyle.borderRadius,
-              headerTopBorder: Number.parseFloat(headerStyle.borderTopWidth),
-              headerLeftBorder: Number.parseFloat(headerStyle.borderLeftWidth),
-              commandBottomBorder: Number.parseFloat(
-                getComputedStyle(commandRegion).borderBottomWidth
-              ),
-              perimeterWithinViewport: perimeterElements.every((element) => {
-                const box = element.getBoundingClientRect()
-                return (
-                  box.left >= -0.5 &&
-                  box.top >= -0.5 &&
-                  box.right <= innerWidth + 0.5 &&
-                  box.bottom <= innerHeight + 0.5
-                )
-              }),
-              outerEdges: [
-                ...outerEdges(
-                  header,
-                  desktop ? ["right", "bottom"] : ["right", "bottom", "left"]
-                ),
-                ...(desktop
-                  ? [
-                      ...outerEdges(form, ["right", "bottom", "left"]),
-                      ...outerEdges(shelf, ["top", "right", "left"]),
-                    ]
-                  : outerEdges(commandRegion, ["top", "right", "left"])),
-              ],
-              commandShadow: getComputedStyle(commandRegion).boxShadow,
-              shelf: {
-                left: shelfBox.left,
-                top: shelfBox.top,
-                width: shelfBox.width,
-                height: shelfBox.height,
-              },
-              shelfBottom: shelfBox.bottom,
-              formTop: formBox.top,
-              formLeft: formBox.left,
-              formBottom: formBox.bottom,
-              formHeight: formBox.height,
-              formWidth: formBox.width,
-              formFirstRowHeight: Number.parseFloat(formStyle.gridTemplateRows),
-              formRowGap: Number.parseFloat(formStyle.rowGap),
-              shelfPosition: shelfStyle.position,
-              shelfContentWidth:
-                shelfBox.width -
-                Number.parseFloat(shelfStyle.paddingLeft) -
-                Number.parseFloat(shelfStyle.paddingRight) -
-                Number.parseFloat(shelfStyle.borderLeftWidth) -
-                Number.parseFloat(shelfStyle.borderRightWidth),
-              viewportWidth: innerWidth,
-              viewportHeight: innerHeight,
-              shelfBottomBorder: Number.parseFloat(
-                shelfStyle.borderBottomWidth
-              ),
-              shelfTopBorder: Number.parseFloat(shelfStyle.borderTopWidth),
-              shelfTopRadius: shelfStyle.borderTopLeftRadius,
-              formTopRadius: formStyle.borderTopLeftRadius,
-              formBottomRadius: formStyle.borderBottomLeftRadius,
-              formTopBorderColor: formStyle.borderTopColor,
-              formTopBorderAlpha: colorAlpha(formStyle.borderTopColor),
-              shelfBackground: shelfStyle.backgroundColor,
-              shelfBackgroundAlpha: colorAlpha(shelfStyle.backgroundColor),
-              shelfComputedHeight: shelfStyle.height,
-              shelfPaddingTop: shelfStyle.paddingTop,
-              shelfPaddingBottom: shelfStyle.paddingBottom,
-              shelfBoxSizing: shelfStyle.boxSizing,
-              formBackground: formStyle.backgroundColor,
-              jumpBottom: jumpBox.bottom,
-              jump: {
-                left: jumpBox.left,
-                top: jumpBox.top,
-                width: jumpBox.width,
-                height: jumpBox.height,
-                minHeight: Number.parseFloat(jumpStyle.minHeight),
-                borderRadius: Number.parseFloat(jumpStyle.borderRadius),
-                paddingInlineStart: Number.parseFloat(
-                  jumpStyle.paddingInlineStart
-                ),
-                paddingInlineEnd: Number.parseFloat(jumpStyle.paddingInlineEnd),
-                backgroundColor: jumpStyle.backgroundColor,
-                color: jumpStyle.color,
-              },
-              messageTop: messageBox.top,
-              contextActive:
-                contextPanel.getAttribute("data-active") === "true",
-              modelVisible:
-                !!model &&
-                contextStyle.display !== "none" &&
-                contextStyle.visibility !== "hidden" &&
-                Number(contextStyle.opacity) > 0,
-              floatingJumpCount:
-                document.querySelectorAll(".follow-button").length,
-              jumpOwnedByShelf: shelf.contains(jump),
-              shelfOwnedByComposer: form.contains(shelf),
-              hasFloatingPillClass:
-                jump.classList.contains("chat-history-pill"),
-            }
-          })
-
-          if (metrics.studio) {
-            const expectedHeaderRadius =
-              viewport.id === "desktop" ? "0px 0px 16px" : "0px 0px 20px 20px"
-            const borderColor = metrics.outerEdges[0].color
-            if (
-              metrics.headerRadius !== expectedHeaderRadius ||
-              metrics.headerTopBorder !== 0 ||
-              (viewport.id === "desktop" && metrics.headerLeftBorder !== 0) ||
-              (viewport.id !== "desktop" &&
-                metrics.commandBottomBorder !== 0) ||
-              !metrics.perimeterWithinViewport ||
-              metrics.outerEdges.some(
-                (edge) =>
-                  edge.width !== 1 ||
-                  edge.style !== "solid" ||
-                  edge.color !== borderColor ||
-                  edge.color === "rgba(0, 0, 0, 0)"
-              ) ||
-              (viewport.id !== "desktop" && metrics.commandShadow !== "none")
-            ) {
-              throw new Error(
-                `bar perimeter is uneven or clipped: ${JSON.stringify({ headerRadius: metrics.headerRadius, withinViewport: metrics.perimeterWithinViewport, edges: metrics.outerEdges, commandShadow: metrics.commandShadow })}`
-              )
-            }
-          }
-          if (metrics.contextActive || metrics.modelVisible) {
-            throw new Error(
-              "model context remained visible with jump to latest"
-            )
-          }
-          if (metrics.floatingJumpCount !== 0) {
-            throw new Error(
-              `rendered ${metrics.floatingJumpCount} legacy floating jump controls`
-            )
-          }
-          if (!metrics.jumpOwnedByShelf) {
-            throw new Error("jump to latest is not owned by the composer shelf")
-          }
-          if (!metrics.shelfOwnedByComposer || metrics.hasFloatingPillClass) {
-            throw new Error("Jump to latest did not join the composer drawer")
-          }
+          await jump.waitFor({ state: "hidden", timeout: 15_000 })
+          const after = await geometry()
           if (
-            Math.abs(metrics.shelf.width - modelShelfBox.width) > 1 ||
-            Math.abs(metrics.shelf.width - metrics.formWidth) > 2
-          ) {
+            after.feedHeight !== before.feedHeight ||
+            after.composerTop !== before.composerTop
+          )
             throw new Error(
-              `jump drawer does not retain the composer width: ${JSON.stringify({ shelf: metrics.shelf, modelShelf: modelShelfBox, formWidth: metrics.formWidth })}`
+              `using Jump to latest changed the layout: ${JSON.stringify({ before, after })}`
             )
-          }
-          if (Math.abs(metrics.jump.width - metrics.shelfContentWidth) > 1) {
-            throw new Error(
-              `jump target does not fill the drawer: ${JSON.stringify({ jump: metrics.jump, contentWidth: metrics.shelfContentWidth })}`
-            )
-          }
-          const jumpCenter = metrics.jump.left + metrics.jump.width / 2
-          const shelfCenter = metrics.shelf.left + metrics.shelf.width / 2
-          if (Math.abs(jumpCenter - shelfCenter) > 1) {
-            throw new Error(
-              `jump action is not centered in the composer drawer: ${Math.abs(jumpCenter - shelfCenter).toFixed(1)}px off center`
-            )
-          }
-          if (metrics.jump.minHeight < 44 || metrics.jump.height < 43.5) {
-            throw new Error(
-              `jump target is ${metrics.jump.height.toFixed(1)}px high with ${metrics.jump.minHeight}px CSS min-height`
-            )
-          }
-          if (
-            metrics.jumpBottom > metrics.messageTop + 1 ||
-            metrics.jump.top < metrics.shelf.top - 1 ||
-            metrics.jumpBottom > metrics.shelfBottom + 1
-          ) {
-            throw new Error(
-              `jump action escapes its drawer or overlaps the composer: ${JSON.stringify(metrics)}`
-            )
-          }
-          if (
-            metrics.shelf.left < -1 ||
-            metrics.shelf.left + metrics.shelf.width >
-              metrics.viewportWidth + 1 ||
-            metrics.shelf.top < -1 ||
-            metrics.formBottom > metrics.viewportHeight + 1
-          ) {
-            throw new Error(
-              `composer drawer escapes the viewport: ${JSON.stringify(metrics)}`
-            )
-          }
-          if (viewport.id === "desktop") {
-            if (
-              Math.abs(metrics.shelfBottom - metrics.formTop - 1) > 1 ||
-              metrics.shelf.height > 45.5 ||
-              metrics.shelfBottomBorder !== 0 ||
-              metrics.shelfTopBorder !== 1 ||
-              metrics.shelfTopRadius !== "28px" ||
-              metrics.formTopRadius !== "0px" ||
-              metrics.formBottomRadius !== "28px" ||
-              metrics.formTopBorderAlpha > 0.01 ||
-              metrics.shelfBackground !== metrics.formBackground
-            ) {
-              throw new Error(
-                `jump drawer is not attached to the desktop composer edge: ${JSON.stringify(metrics)}`
-              )
-            }
-          } else if (
-            metrics.shelfPosition !== "static" ||
-            metrics.shelf.top < metrics.formTop - 1 ||
-            Math.abs(
-              metrics.shelfBottom - metrics.formTop - metrics.formFirstRowHeight
-            ) > 1 ||
-            metrics.formFirstRowHeight < metrics.shelf.height ||
-            metrics.formFirstRowHeight > 44.5 ||
-            metrics.formRowGap !== 0 ||
-            Math.abs(
-              metrics.messageTop - metrics.shelfBottom - metrics.formRowGap
-            ) > 1 ||
-            metrics.formHeight < 91.5
-          ) {
-            throw new Error(
-              `mobile jump drawer does not reserve its inline controls row: ${JSON.stringify(metrics)}`
-            )
-          }
-
-          await jumpControl.click()
-          try {
-            await page.waitForFunction(
-              () => {
-                const reading = window.__dittoReadChatScroll?.()
-                const shelf = document.querySelector(".composer-context-deck")
-                const jumpPanel = document.querySelector(
-                  ".composer-scroll-panel"
-                )
-                return (
-                  !!reading &&
-                  !("error" in reading) &&
-                  reading.wasAtBottom &&
-                  shelf?.getAttribute("data-layout") !== "scroll" &&
-                  !!jumpPanel &&
-                  getComputedStyle(jumpPanel).visibility === "hidden"
-                )
-              },
-              undefined,
-              { timeout: 15_000 }
-            )
-          } catch (error) {
-            const afterClick = await page.evaluate(() => ({
-              scroll: window.__dittoReadChatScroll?.(),
-              jumpCount: document.querySelectorAll(
-                '[data-testid="composer-scroll-to-bottom"]'
-              ).length,
-              layout: document
-                .querySelector(".composer-context-deck")
-                ?.getAttribute("data-layout"),
-            }))
-            throw new Error(
-              `jump to latest did not settle: ${error instanceof Error ? error.message : String(error)}; state=${JSON.stringify(afterClick)}`
-            )
-          }
-
-          await settleDrawer()
-          const afterJump = await readScroll(page)
-          if (!afterJump.wasAtBottom)
-            throw new Error(
-              "jump lost the latest message when the drawer settled"
-            )
-          return {
-            shelf: `${metrics.shelf.width}×${metrics.shelf.height}`,
-            jumpTarget: `${metrics.jump.width}×${metrics.jump.height}`,
-            attached: true,
-            headerRadius: metrics.headerRadius,
-            outerStroke: metrics.outerEdges[0].color,
-            centered: Math.abs(jumpCenter - shelfCenter) <= 1,
-            mutuallyExclusive: !metrics.contextActive && !metrics.modelVisible,
-            atBottomAfterDrawerSettled: afterJump.wasAtBottom,
-          }
+          return { before, shown, after, reachable }
         },
       },
       {
@@ -6051,7 +5891,9 @@ async function main() {
               .click()
           }
           await memoriesFolder.first().click()
-          await page.getByRole("button", { name: "Open Main Memory" }).click()
+          await page
+            .getByRole("button", { name: "Open Personal Space" })
+            .click()
           await page
             .getByRole("button", { name: /^Explore .+, \d+ subjects$/ })
             .first()
@@ -6235,7 +6077,7 @@ async function main() {
             .getByRole("region", { name: "Memories and subjects" })
             .waitFor({ state: "visible" })
           await page
-            .getByRole("button", { name: "Open Main Memory" })
+            .getByRole("button", { name: "Open Personal Space" })
             .waitFor({ state: "visible" })
           await page
             .getByRole("button", { name: "Back to Library" })
@@ -7131,9 +6973,8 @@ async function main() {
                   "Tab origin was not visible before preservation"
                 )
               const top = scroll.scrollTop
-              // Exercise the actual browser module against real transcript
-              // controls, without adding a product-only testing hook.
-              simulator.holdScrollPreservationForTabReveal(800)
+              // No preservation window to hold any more: the browser's own
+              // focus reveal is what moves the transcript here.
               return { top, backwards }
             }, backwards)
             await page.keyboard.press(backwards ? "Shift+Tab" : "Tab")
@@ -7879,8 +7720,10 @@ async function main() {
         // A reply that finalizes within the first frames (and a late usage
         // delta that re-finalizes the pair) used to cancel the slide-up
         // mid-animation, and the stream-end collapse then dragged the short
-        // exchange down to the composer. It must stay parked at the top with
-        // the leftover buffer retained.
+        // exchange down to the composer. It must stay parked at the top. The
+        // --gesture-buffer that used to supply the room is gone: the latest
+        // turn's reservation is CSS (100cqh) and the controller holds it
+        // Lifted, so the buffer assertion went with it.
         id: "short-reply-stays-lifted",
         run: async () => {
           await sendMessage(page, "usage footer race")
@@ -7891,13 +7734,7 @@ async function main() {
           await page.waitForTimeout(2600)
           const settled = await readPromptTop(page)
           assertPromptLifted("after buffer collapse", settled)
-          const retainedBuffer = await readGestureBufferPx(page)
-          if (retainedBuffer <= 0) {
-            throw new Error(
-              "gesture buffer collapsed to 0 under a short exchange; the leftover space should be retained"
-            )
-          }
-          return { lifted, settled, retainedBuffer }
+          return { lifted, settled }
         },
       },
       {
@@ -7932,10 +7769,12 @@ async function main() {
           if (!(await emit("stream.start", "Remote reply"))) {
             throw new Error("simulator chat socket did not accept stream.start")
           }
-          await page.getByTestId("composer-scroll-to-bottom").waitFor({
-            state: "visible",
-            timeout: 5_000,
-          })
+          await page
+            .locator('.messages-container [data-testid="chat-jump-to-latest"]')
+            .waitFor({
+              state: "visible",
+              timeout: 5_000,
+            })
           await page.evaluate(() => {
             const scrollView = document.querySelector<HTMLElement>(
               ".messages-scroll-view"
@@ -8208,10 +8047,7 @@ async function main() {
           const metrics = await page.evaluate(() => {
             const header = document.querySelector(".shell-header")
             const memoryDrawer = header?.querySelector(".header-memory-drawer")
-            const loadOlder = header?.querySelector<HTMLButtonElement>(
-              '[data-testid="header-load-older-messages"]'
-            )
-            if (!header || !memoryDrawer || !loadOlder) {
+            if (!header || !memoryDrawer) {
               throw new Error("mobile header Memory drawer is incomplete")
             }
             const headerBox = header.getBoundingClientRect()
@@ -8231,8 +8067,6 @@ async function main() {
               drawerOwnedByHeader: header.contains(memoryDrawer),
               portaledMenus:
                 document.querySelectorAll(".workspace-menu").length,
-              historyLayout: header.getAttribute("data-history-layout"),
-              historyDisabled: loadOlder.disabled,
             }
           })
 
@@ -8254,11 +8088,6 @@ async function main() {
             metrics.portaledMenus !== 0
           ) {
             throw new Error("mobile Memory choices escaped the header card")
-          }
-          if (metrics.historyLayout !== "idle" || !metrics.historyDisabled) {
-            throw new Error(
-              "mobile Memory and Load older messages are active together"
-            )
           }
 
           const during = await readScroll(page)
@@ -9178,8 +9007,6 @@ async function main() {
           }
 
           await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
-          const loadOlder = page.getByTestId("header-load-older-messages")
-          await loadOlder.waitFor({ state: "visible", timeout: 15_000 })
           const beforeHeaderDrawer = await readScroll(page)
 
           const memoryTrigger = page.locator(".shell-header .workspace-trigger")
@@ -9201,10 +9028,7 @@ async function main() {
           const headerMetrics = await page.evaluate(() => {
             const header = document.querySelector(".shell-header")
             const drawer = header?.querySelector(".header-memory-drawer")
-            const loadOlderButton = header?.querySelector<HTMLButtonElement>(
-              '[data-testid="header-load-older-messages"]'
-            )
-            if (!header || !drawer || !loadOlderButton) {
+            if (!header || !drawer) {
               throw new Error("header memory drawer is incomplete")
             }
             const headerBox = header.getBoundingClientRect()
@@ -9223,9 +9047,6 @@ async function main() {
               headerDrawerLayout: header.getAttribute(
                 "data-header-drawer-layout"
               ),
-              historyLayout: header.getAttribute("data-history-layout"),
-              historyDisabled: loadOlderButton.disabled,
-              historyTabIndex: loadOlderButton.tabIndex,
               portaledMemoryMenus:
                 document.querySelectorAll(".workspace-menu").length,
               drawerOwnedByHeader: header.contains(drawer),
@@ -9251,28 +9072,25 @@ async function main() {
           ) {
             throw new Error("memory choices escaped the header card")
           }
-          if (
-            headerMetrics.headerDrawerLayout !== "memory" ||
-            headerMetrics.historyLayout !== "idle" ||
-            !headerMetrics.historyDisabled ||
-            headerMetrics.historyTabIndex !== -1
-          ) {
-            throw new Error(
-              "Memory and Load older messages are active at the same time"
-            )
+          if (headerMetrics.headerDrawerLayout !== "memory") {
+            throw new Error("Memory drawer did not own the header")
           }
 
           const duringHeaderDrawer = await readScroll(page)
           assertScrollTopStable(beforeHeaderDrawer, duringHeaderDrawer, 2)
           await page.keyboard.press("Escape")
           await page
-            .locator('.shell-header[data-header-drawer-layout="history"]')
+            .locator('.shell-header[data-header-drawer-layout="idle"]')
             .waitFor({ state: "attached", timeout: 15_000 })
 
           await page
             .locator(".messages-scroll-view")
             .dispatchEvent("wheel", { deltaY: 120 })
-          await page.getByTestId("composer-scroll-to-bottom").click()
+          // Jump to latest is an overlay on the feed (DITTO-2108), not a
+          // composer deck panel.
+          await page
+            .locator('.messages-container [data-testid="chat-jump-to-latest"]')
+            .click()
           const textarea = page.getByTestId("chat-composer-textarea")
           await textarea.fill("Drawer regression")
           await page
@@ -9315,10 +9133,7 @@ async function main() {
             const deck = form?.querySelector(".composer-context-deck")
             const drawer = deck?.querySelector(".composer-model-drawer-panel")
             const context = deck?.querySelector(".composer-context-panel")
-            const jump = deck?.querySelector<HTMLButtonElement>(
-              '[data-testid="composer-scroll-to-bottom"]'
-            )
-            if (!form || !deck || !drawer || !context || !jump) {
+            if (!form || !deck || !drawer || !context) {
               throw new Error("composer model drawer is incomplete")
             }
             const formBox = form.getBoundingClientRect()
@@ -9338,8 +9153,10 @@ async function main() {
               drawerOwnedByComposer: form.contains(drawer),
               contextStillActive:
                 context.getAttribute("data-active") === "true",
-              jumpDisabled: jump.disabled,
-              jumpTabIndex: jump.tabIndex,
+              // The deck no longer holds a Jump to latest to exclude.
+              deckJumps: deck.querySelectorAll(
+                '[data-testid="chat-jump-to-latest"]'
+              ).length,
               portaledModelMenus: document.querySelectorAll(
                 ".composer-context-menu"
               ).length,
@@ -9366,11 +9183,10 @@ async function main() {
             !composerMetrics.drawerOwnedByComposer ||
             !composerMetrics.contextStillActive ||
             composerMetrics.portaledModelMenus !== 0 ||
-            !composerMetrics.jumpDisabled ||
-            composerMetrics.jumpTabIndex !== -1
+            composerMetrics.deckJumps !== 0
           ) {
             throw new Error(
-              "Model drawer ownership or Jump to latest exclusion is wrong"
+              "Model drawer ownership is wrong, or Jump to latest is in the deck"
             )
           }
 
@@ -9419,369 +9235,15 @@ async function main() {
       },
       {
         id: "pagination-load-older",
+        run: async () => autoPageAndCheckAnchor(page, false),
+      },
+      {
+        id: "pagination-load-older-under-day-divider",
         run: async () => {
-          const textarea = page.getByTestId("chat-composer-textarea")
-          const draft = await textarea.inputValue()
-          const clearanceProbe = await page.evaluateHandle(() => {
-            const main = document.querySelector("#main-content")
-            const scroller = document.querySelector(".messages-scroll-view")
-            const header = document.querySelector(".shell-header")
-            const backing = header?.querySelector(".studio-header-card")
-            const samples: { layout: string | null; clearance: number }[] = []
-            let sameMain = true
-            let sameScroller = true
-            let running = true
-            let frame = 0
-            const channel = new MessageChannel()
-            channel.port1.onmessage = () => {
-              if (!running) return
-              sameMain &&=
-                main === document.querySelector("#main-content") &&
-                !!main?.isConnected
-              sameScroller &&=
-                scroller === document.querySelector(".messages-scroll-view") &&
-                !!scroller?.isConnected
-              if (
-                header &&
-                backing &&
-                scroller &&
-                header.getAttribute("data-studio-card-visible") === "true"
-              ) {
-                samples.push({
-                  layout: header.getAttribute("data-history-layout"),
-                  clearance:
-                    scroller.getBoundingClientRect().top -
-                    backing.getBoundingClientRect().bottom,
-                })
-              }
-              frame = requestAnimationFrame(() =>
-                channel.port2.postMessage(null)
-              )
-            }
-            frame = requestAnimationFrame(() => channel.port2.postMessage(null))
-            return {
-              stop: () => {
-                running = false
-                cancelAnimationFrame(frame)
-                channel.port1.close()
-                channel.port2.close()
-                return { samples, sameMain, sameScroller }
-              },
-            }
-          })
-          await page.locator(".messages-scroll-view").hover()
-          await page.mouse.wheel(0, -20_000)
-          await page.waitForFunction(() => {
-            const reading = window.__dittoReadChatScroll?.()
-            return reading && !("error" in reading) && reading.scrollTop <= 1
-          })
-          const loadOlder = page.getByTestId("header-load-older-messages")
-          await loadOlder.waitFor({ state: "visible", timeout: 15_000 })
-          await page.waitForFunction(
-            () => {
-              const button = document.querySelector(
-                '[data-testid="header-load-older-messages"]'
-              )
-              return Boolean(
-                button && button.getBoundingClientRect().height >= 43.9
-              )
-            },
-            undefined,
-            { timeout: 15_000 }
-          )
-          await page.waitForFunction(() => {
-            const header = document.querySelector(".shell-header")
-            return (
-              !!header &&
-              !header
-                .getAnimations({ subtree: true })
-                .some(
-                  (animation) =>
-                    animation.playState === "running" &&
-                    Number.isFinite(
-                      Number(animation.effect?.getComputedTiming().endTime)
-                    )
-                )
-            )
-          })
-          const headerMetrics = await loadOlder.evaluate((button) => {
-            const header = button.closest(".shell-header")
-            const shelf = button.closest(".header-history-deck")
-            const scrollView = document.querySelector(".messages-scroll-view")
-            if (!header || !shelf || !scrollView) {
-              throw new Error("chat history header shelf is incomplete")
-            }
-
-            const headerBox = header.getBoundingClientRect()
-            const shelfBox = shelf.getBoundingClientRect()
-            const buttonBox = button.getBoundingClientRect()
-            const headerStyle = getComputedStyle(header)
-            const buttonStyle = getComputedStyle(button)
-            const backing = header.querySelector(".studio-header-card")
-            const outerEdges = (element: Element, sides: string[]) => {
-              const style = getComputedStyle(element)
-              return sides.map((side) => ({
-                side,
-                width: Number.parseFloat(
-                  style.getPropertyValue(`border-${side}-width`)
-                ),
-                style: style.getPropertyValue(`border-${side}-style`),
-                color: style.getPropertyValue(`border-${side}-color`),
-              }))
-            }
-            const backingStyle = backing ? getComputedStyle(backing) : null
-            const desktop = innerWidth >= 1024
-            const firstMessage = scrollView.querySelector(
-              ".message-pair[data-message-id]"
-            )
-            const scrollBox = scrollView.getBoundingClientRect()
-            const firstMessageTop =
-              firstMessage?.getBoundingClientRect().top ?? null
-            return {
-              outerEdges: backing
-                ? [
-                    ...outerEdges(
-                      header,
-                      desktop ? ["right"] : ["right", "left"]
-                    ),
-                    ...outerEdges(
-                      backing,
-                      desktop
-                        ? ["right", "bottom"]
-                        : ["right", "bottom", "left"]
-                    ),
-                  ]
-                : [],
-              perimeterWithinViewport:
-                !!backing &&
-                [header, backing].every((element) => {
-                  const box = element.getBoundingClientRect()
-                  return (
-                    box.left >= -0.5 &&
-                    box.top >= -0.5 &&
-                    box.right <= innerWidth + 0.5 &&
-                    box.bottom <= innerHeight + 0.5
-                  )
-                }),
-              seamHidden:
-                headerStyle.borderBottomColor === "rgba(0, 0, 0, 0)" &&
-                backingStyle?.borderTopWidth === "0px",
-              backingRadius: backingStyle?.borderRadius,
-              headerTopBorder: Number.parseFloat(headerStyle.borderTopWidth),
-              headerLeftBorder: Number.parseFloat(headerStyle.borderLeftWidth),
-              backingLeftBorder: backingStyle
-                ? Number.parseFloat(backingStyle.borderLeftWidth)
-                : null,
-              backingLeftDelta: backing
-                ? backing.getBoundingClientRect().left - headerBox.left
-                : null,
-              scrollTop: scrollView.scrollTop,
-              transcriptTop: scrollBox.top,
-              shelfBottom: shelfBox.bottom,
-              firstMessageTop,
-              firstMessageVisible:
-                firstMessageTop !== null &&
-                firstMessageTop >= scrollBox.top - 1 &&
-                firstMessageTop < scrollBox.bottom,
-              studio: Boolean(header.closest(".studio-shell")),
-              headerHeight: headerBox.height,
-              headerBackground: headerStyle.backgroundColor,
-              headerRadius: headerStyle.borderRadius,
-              headerLayout: header.getAttribute("data-history-layout"),
-              shelfHeight: shelfBox.height,
-              buttonWithinShelf:
-                buttonBox.top >= shelfBox.top - 1 &&
-                buttonBox.bottom <= shelfBox.bottom + 1,
-              centered:
-                Math.abs(
-                  buttonBox.left +
-                    buttonBox.width / 2 -
-                    (shelfBox.left + shelfBox.width / 2)
-                ) <= 1,
-              buttonHeight: buttonBox.height,
-              buttonMinHeight: Number.parseFloat(buttonStyle.minHeight),
-              buttonRadius: Number.parseFloat(buttonStyle.borderRadius),
-              ownedByHeader: header.contains(button),
-              ownedByTranscript: scrollView.contains(button),
-            }
-          })
-
-          if (headerMetrics.headerLayout !== "history") {
-            throw new Error(
-              `Load older messages did not expand the header: ${JSON.stringify(headerMetrics)}; scroll=${JSON.stringify(await readScroll(page))}`
-            )
-          }
-          if (!headerMetrics.ownedByHeader || headerMetrics.ownedByTranscript) {
-            throw new Error(
-              "Load older messages is not exclusively owned by the header shelf"
-            )
-          }
-          if (!headerMetrics.centered) {
-            throw new Error("Load older messages is not centered in its shelf")
-          }
-          if (
-            headerMetrics.buttonHeight < 43.5 ||
-            headerMetrics.buttonMinHeight < 44
-          ) {
-            throw new Error(
-              `Load older messages touch target is ${headerMetrics.buttonHeight.toFixed(1)}px high`
-            )
-          }
-          if (headerMetrics.buttonRadius < headerMetrics.buttonHeight / 2) {
-            throw new Error("Load older messages is not pill-shaped")
-          }
-          if (headerMetrics.headerBackground === "rgba(0, 0, 0, 0)") {
-            throw new Error("the chat header has no surface background")
-          }
-          if (headerMetrics.studio) {
-            const borderColor = headerMetrics.outerEdges[0]?.color
-            const expectedRadius =
-              viewport.id === "desktop" ? "0px 0px 16px" : "0px 0px 20px 20px"
-            if (
-              !headerMetrics.perimeterWithinViewport ||
-              !headerMetrics.seamHidden ||
-              headerMetrics.backingRadius !== expectedRadius ||
-              headerMetrics.headerTopBorder !== 0 ||
-              (viewport.id === "desktop" &&
-                (headerMetrics.headerLeftBorder !== 0 ||
-                  headerMetrics.backingLeftBorder !== 0 ||
-                  headerMetrics.backingLeftDelta === null ||
-                  Math.abs(headerMetrics.backingLeftDelta) > 0.5)) ||
-              headerMetrics.outerEdges.length !==
-                (viewport.id === "desktop" ? 3 : 5) ||
-              headerMetrics.outerEdges.some(
-                (edge) =>
-                  edge.width !== 1 ||
-                  edge.style !== "solid" ||
-                  edge.color !== borderColor ||
-                  edge.color === "rgba(0, 0, 0, 0)"
-              )
-            ) {
-              throw new Error(
-                `history perimeter is uneven, clipped, or has an internal seam: ${JSON.stringify(headerMetrics)}`
-              )
-            }
-            if (headerMetrics.shelfHeight > 45.5) {
-              throw new Error(
-                `history drawer is not compact: ${headerMetrics.shelfHeight}px`
-              )
-            }
-            if (!headerMetrics.buttonWithinShelf) {
-              throw new Error("Load older messages escapes its header shelf")
-            }
-          } else if (headerMetrics.headerRadius === "0px") {
-            throw new Error("the chat header does not read as a card")
-          }
-
-          if (
-            Math.abs(headerMetrics.scrollTop) > 1 ||
-            !headerMetrics.firstMessageVisible
-          ) {
-            throw new Error(
-              `oldest loaded message is clipped at scroll zero: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (headerMetrics.transcriptTop < headerMetrics.shelfBottom - 1) {
-            throw new Error(
-              `history shelf overlaps the transcript: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-
-          const before = await readScroll(page)
-          await clickLoadOlderMessages(page)
-          await page.locator('[data-message-id="sim-long-35"]').waitFor({
-            state: "attached",
-            timeout: 45_000,
-          })
-          await page.waitForTimeout(800)
-          await page
-            .locator('.shell-header[data-history-layout="idle"]')
-            .waitFor({ state: "attached", timeout: 15_000 })
-          const after = await readScroll(page)
-          assertAnchorPreserved(before, after)
-          const collapsedHeaderHeight = await page
-            .locator(".shell-header")
-            .evaluate((header) => header.getBoundingClientRect().height)
-          if (headerMetrics.studio) {
-            if (
-              Math.abs(collapsedHeaderHeight - headerMetrics.headerHeight) > 1
-            ) {
-              throw new Error(
-                "Studio header shifted while its history shelf retracted"
-              )
-            }
-            const shelfState = await loadOlder.evaluate((button) => {
-              const shelf = button.closest(".header-history-deck")
-              return {
-                visibility: shelf ? getComputedStyle(shelf).visibility : null,
-                hidden: shelf?.getAttribute("aria-hidden") === "true",
-                disabled: (button as HTMLButtonElement).disabled,
-                tabIndex: (button as HTMLButtonElement).tabIndex,
-              }
-            })
-            if (
-              shelfState.visibility !== "hidden" ||
-              !shelfState.hidden ||
-              !shelfState.disabled ||
-              shelfState.tabIndex !== -1
-            ) {
-              throw new Error(
-                `Studio history shelf remained active after pagination: ${JSON.stringify(shelfState)}`
-              )
-            }
-          } else if (collapsedHeaderHeight >= headerMetrics.headerHeight - 20) {
-            throw new Error(
-              `header shelf did not retract (${headerMetrics.headerHeight.toFixed(1)}px -> ${collapsedHeaderHeight.toFixed(1)}px)`
-            )
-          }
-          const painted = await clearanceProbe.evaluate((probe) => probe.stop())
-          await clearanceProbe.dispose()
-          if (
-            !painted.sameMain ||
-            !painted.sameScroller ||
-            (await textarea.inputValue()) !== draft
-          ) {
-            throw new Error(
-              "history pagination replaced the shell/scroller or changed the draft"
-            )
-          }
-          if (headerMetrics.studio) {
-            const occluded = painted.samples.filter(
-              (sample) => sample.clearance < -1
-            )
-            if (occluded.length) {
-              throw new Error(
-                `history drawer covered the transcript on ${occluded.length} painted frames: ${JSON.stringify(occluded.slice(0, 5))}`
-              )
-            }
-            if (
-              !painted.samples.some((sample) => sample.layout === "history") ||
-              !painted.samples.some((sample) => sample.layout === "idle")
-            ) {
-              throw new Error(
-                `history clearance sampler missed open or closing frames: ${JSON.stringify(painted.samples)}`
-              )
-            }
-          }
-          return {
-            beforeTop: before.scrollTop,
-            afterTop: after.scrollTop,
-            firstMessageVisible: headerMetrics.firstMessageVisible,
-            paintedFrames: painted.samples.length,
-            minimumClearance: painted.samples.length
-              ? Math.min(...painted.samples.map((sample) => sample.clearance))
-              : null,
-            sameMain: painted.sameMain,
-            sameScroller: painted.sameScroller,
-            draftPreserved: true,
-            headerHeight: headerMetrics.headerHeight,
-            collapsedHeaderHeight,
-            shelfHeight: headerMetrics.shelfHeight,
-            centered: headerMetrics.centered,
-            headerOwned: headerMetrics.ownedByHeader,
-            outerStroke: headerMetrics.outerEdges[0]?.color,
-            backingRadius: headerMetrics.backingRadius,
-          }
+          await sendMessage(page, "A message from today")
+          await waitForStreamParagraph(page)
+          await page.waitForTimeout(500)
+          return autoPageAndCheckAnchor(page, true)
         },
       },
       {
@@ -11418,6 +10880,12 @@ async function main() {
         // loading state were unchanged between two cached threads), so the
         // ready scroll never fired and the thread sat at scrollTop 0 until
         // something else nudged it — the "top then jump to bottom" flash.
+        //
+        // The feed is column-reverse now: native scrollTop is 0 AT the latest
+        // message and negative above it, so "scrollTop < 50" no longer means
+        // "at the top". Each painted frame is measured as distance from the
+        // latest message instead, and every frame must be at the bottom (the
+        // old check only refused frames near the top).
         id: "thread-switch-cached-starts-at-bottom",
         run: async () => {
           await openLongThread(page)
@@ -11429,6 +10897,7 @@ async function main() {
                 Array<{
                   frame: number
                   scrollTop: number
+                  fromLatest: number
                   maxScroll: number
                   rows: number
                 }>
@@ -11436,6 +10905,7 @@ async function main() {
                 const out: Array<{
                   frame: number
                   scrollTop: number
+                  fromLatest: number
                   maxScroll: number
                   rows: number
                 }> = []
@@ -11443,12 +10913,16 @@ async function main() {
                   const el = document.querySelector(
                     ".messages-scroll-view"
                   ) as HTMLElement | null
+                  const maxScroll = el
+                    ? Math.max(0, el.scrollHeight - el.clientHeight)
+                    : 0
                   out.push({
                     frame,
                     scrollTop: el?.scrollTop ?? -1,
-                    maxScroll: el
-                      ? Math.max(0, el.scrollHeight - el.clientHeight)
-                      : 0,
+                    fromLatest: el
+                      ? Math.min(maxScroll, Math.max(0, -el.scrollTop))
+                      : -1,
+                    maxScroll,
                     rows: el
                       ? el.querySelectorAll(".message-pair[data-message-id]")
                           .length
@@ -11467,15 +10941,24 @@ async function main() {
                 requestAnimationFrame(tick)
               })
           )
-          const topFrames = samples.filter(
+          const awayFrames = samples.filter(
             (s) =>
-              s.frame > 0 && s.rows > 0 && s.maxScroll > 100 && s.scrollTop < 50
+              s.frame > 0 &&
+              s.rows > 0 &&
+              s.maxScroll > 100 &&
+              s.fromLatest > 50
           )
-          if (topFrames.length > 0) {
+          if (
+            !samples.some((s) => s.frame > 0 && s.rows > 0 && s.maxScroll > 100)
+          )
             throw new Error(
-              `cached thread switch painted at the top on frame(s) ${topFrames
+              `no painted frame showed the cached thread: ${JSON.stringify(samples.slice(0, 3))}`
+            )
+          if (awayFrames.length > 0) {
+            throw new Error(
+              `cached thread switch painted away from the latest message on frame(s) ${awayFrames
                 .map((s) => s.frame)
-                .join(",")}: ${JSON.stringify(topFrames[0])}`
+                .join(",")}: ${JSON.stringify(awayFrames[0])}`
             )
           }
           const after = await readScroll(page)
@@ -11555,10 +11038,10 @@ async function main() {
             return { skipped: "V2-only connector surface" }
           }
           await openConnector()
-          const older = page.locator(".connector-load-older button")
           for (let i = 0; i < 3; i += 1) {
-            if ((await older.count()) === 0) break
-            await older.click()
+            const scroller = page.locator(SCROLLER)
+            await scroller.hover()
+            await page.mouse.wheel(0, -100_000)
             await page.waitForTimeout(700)
           }
           await park()
@@ -12235,17 +11718,23 @@ async function main() {
                   `${provider} composer frame changed: ${JSON.stringify(threadComposer)} ${JSON.stringify(threadFrameStyle)} -> ${JSON.stringify(privateComposer)} ${JSON.stringify(privateFrameStyle)}`
                 )
               await page.getByTestId("chat-composer-textarea").click()
+              // Focus shows the context chips. Since DITTO-2108 they are an
+              // overlay over the feed when no row is in flow, so wait for the
+              // deck to be visible rather than for an in-flow first row.
               if (viewport.id !== "desktop")
                 await page.waitForFunction(() => {
                   const form = document.querySelector(
                     ".primary-compose-shell .composer-form-body"
                   )
+                  const deck = form?.querySelector<HTMLElement>(
+                    ".composer-context-deck"
+                  )
                   return (
                     form?.getAttribute("data-v2-composer-layout") ===
                       "context" &&
-                    Number.parseFloat(
-                      getComputedStyle(form).gridTemplateRows
-                    ) >= 50
+                    !!deck &&
+                    getComputedStyle(deck).visibility === "visible" &&
+                    deck.getBoundingClientRect().height >= 40
                   )
                 })
               const focusedPrivateToggle = await page
@@ -12322,9 +11811,11 @@ async function main() {
               throw new Error(
                 `Destination toggle moved when switching modes: ${JSON.stringify(toggleBefore)} -> ${JSON.stringify(after)}`
               )
+            // The private Ditto composer is a card whose action line sits
+            // under its field (DITTO-2180), so the toggle follows the card.
             const input = await page
               .locator(
-                `${CONNECTOR_FIELD}:visible, [data-testid="chat-composer-textarea"]:visible`
+                `${CONNECTOR_FIELD}:visible, .primary-compose-shell .composer-form-body:visible`
               )
               .boundingBox()
             if (!input || after.y < input.y + input.height)
@@ -12424,10 +11915,44 @@ async function main() {
           await page.getByTestId("composer-mode-thread").click()
           await assertTogglePosition()
           await page.getByTestId("composer-mode-ditto").click()
+          const connectorGeometry = () =>
+            page.evaluate(() => {
+              const root = document.querySelector<HTMLElement>(
+                ".chat-feed-container.has-inline-connector"
+              )!
+              const scroller = root.querySelector<HTMLElement>(
+                ".connector-chat-scroll"
+              )!
+              const region = root.querySelector<HTMLElement>(
+                ".mobile-command-region:not(.is-composer-hidden)"
+              )!
+              return {
+                feedHeight: scroller.clientHeight,
+                regionTop: region.getBoundingClientRect().top,
+                marginTop: getComputedStyle(region).marginTop,
+                dockOverlap: getComputedStyle(root)
+                  .getPropertyValue("--connector-dock-overlap")
+                  .trim(),
+                growth: root.style.getPropertyValue("--composer-growth"),
+              }
+            })
+          const connectorBeforeGrowth = await connectorGeometry()
           await page
             .getByTestId("chat-composer-textarea")
             .fill(Array(16).fill("Long private draft").join("\n"))
           await page.waitForTimeout(300)
+          const connectorAfterGrowth = await connectorGeometry()
+          if (
+            viewport.id !== "desktop" &&
+            (connectorBeforeGrowth.feedHeight <= 0 ||
+              connectorAfterGrowth.feedHeight !==
+                connectorBeforeGrowth.feedHeight ||
+              connectorAfterGrowth.regionTop >
+                connectorBeforeGrowth.regionTop - 40)
+          )
+            throw new Error(
+              `Growing private draft resized the connector transcript or failed to lift: ${JSON.stringify({ connectorBeforeGrowth, connectorAfterGrowth })}`
+            )
           toggleBefore = await toggle.boundingBox()
           await assertTogglePosition(false)
           await page.getByTestId("composer-mode-thread").click()
@@ -12435,20 +11960,88 @@ async function main() {
           await assertTogglePosition(false)
           await page.getByTestId("composer-mode-ditto").click()
           await parkConnectorReader(page, 0.35)
-          const jumpToLatest = page.getByTestId("composer-scroll-to-bottom")
+          // Jump to latest is an overlay over the transcript now, not a
+          // composer deck panel (DITTO-2108 stage 1): same action, new id.
+          const jumpToLatest = page.locator(
+            '.connector-jump-latest[data-testid="chat-jump-to-latest"]'
+          )
           await jumpToLatest.waitFor({ state: "visible", timeout: 5_000 })
-          await jumpToLatest.click()
-          await page.waitForFunction(() => {
-            const scroller = document.querySelector<HTMLElement>(
+          // Visible is not reachable: the overlay must not sit under the
+          // composer, whatever height a long draft gives it.
+          const jumpHit = await jumpToLatest.evaluate((button) => {
+            const box = button.getBoundingClientRect()
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2
+            )
+            const describe = (node: Element | null) =>
+              node
+                ? `${node.tagName.toLowerCase()}.${String(node.className).split(" ")[0]}`
+                : null
+            const composer = document
+              .querySelector('[data-testid="chat-composer-textarea"]')
+              ?.closest(".primary-compose-shell, .composer-form-body")
+            return {
+              reachable: !!hit && button.contains(hit),
+              hit: describe(hit),
+              pill: { top: box.top, bottom: box.bottom },
+              composerTop: composer?.getBoundingClientRect().top ?? null,
+              chatBottom:
+                button.parentElement?.getBoundingClientRect().bottom ?? null,
+            }
+          })
+          if (!jumpHit.reachable)
+            throw new Error(
+              `Jump to latest is covered: ${JSON.stringify(jumpHit)}`
+            )
+          const topsAfterJump: number[] = []
+          await page.evaluate(() => {
+            const el = document.querySelector<HTMLElement>(
               ".connector-chat-scroll"
             )!
-            return (
-              scroller.scrollHeight -
-                scroller.scrollTop -
-                scroller.clientHeight <
-              100
-            )
+            const tops: number[] = []
+            ;(window as unknown as { __jumpTops: number[] }).__jumpTops = tops
+            const sample = () => {
+              tops.push(Math.round(el.scrollTop))
+              if (tops.length < 40) requestAnimationFrame(sample)
+            }
+            requestAnimationFrame(sample)
           })
+          await jumpToLatest.click()
+          await page
+            .waitForFunction(() => {
+              const scroller = document.querySelector<HTMLElement>(
+                ".connector-chat-scroll"
+              )!
+              return (
+                scroller.scrollHeight -
+                  scroller.scrollTop -
+                  scroller.clientHeight <
+                100
+              )
+            })
+            .catch(async (error: unknown) => {
+              const state = await page.evaluate(() => {
+                const el = document.querySelector<HTMLElement>(
+                  ".connector-chat-scroll"
+                )!
+                return {
+                  top: el.scrollTop,
+                  height: el.scrollHeight,
+                  client: el.clientHeight,
+                }
+              })
+              topsAfterJump.push(
+                ...(await page.evaluate(
+                  () =>
+                    (window as unknown as { __jumpTops?: number[] })
+                      .__jumpTops ?? []
+                ))
+              )
+              throw new Error(
+                `Jump to latest did not reach the newest message: ${JSON.stringify({ ...state, frames: topsAfterJump })} (${String(error)})`
+              )
+            })
           await parkConnectorReader(page, 0.35)
           await page.getByTestId("chat-composer-textarea").fill(prompt)
           await page
@@ -12466,6 +12059,7 @@ async function main() {
               const pair = document.querySelector(
                 '[data-testid="connector-private-pair"] .message-pair'
               )
+              // (Waits for the private reply to finish streaming.)
               return (
                 pair &&
                 pair.getAttribute("data-streaming") !== "true" &&
@@ -12506,7 +12100,13 @@ async function main() {
             throw new Error("Returning to provider replaced the timeline")
           if ((await pair.count()) !== 1)
             throw new Error("Private pair disappeared on provider toggle")
-          return { platformRows: rows, privatePairs: await pair.count() }
+          return {
+            platformRows: rows,
+            privatePairs: await pair.count(),
+            connectorBeforeGrowth,
+            connectorAfterGrowth,
+            jumpHit,
+          }
         },
       },
       {
@@ -13114,6 +12714,293 @@ async function main() {
             caretAfterEnd: end.start,
             scrollTopBefore: before.scrollTop,
             scrollTopAfter: after.scrollTop,
+          }
+        },
+      },
+      {
+        // DITTO-2110 folded-thread pills in an agent's main chat, inside the
+        // column-reverse feed. With `fold_threads` on from a cold boot, the
+        // Launch agent's main chat (sim-history-long) lists three of its other
+        // chats, each begun between two of the newest pairs. Asserts:
+        //   - the chat still loads at the latest message, with each pill
+        //     painted between the two pairs it fell between;
+        //   - a conversation history refetch keeps every pill node (no row
+        //     remount from re-parsed fixtures);
+        //   - opening a pill and pressing Back keeps one composer textarea
+        //     mounted and painted on every frame, shows the back bar only on
+        //     the opened chat, and returns to the main chat at its latest
+        //     message with the draft it had.
+        id: "folded-thread-pills-keep-composer-and-rows",
+        prepare: async () => {
+          await page.addInitScript(() => {
+            sessionStorage.setItem(
+              "ditto-simulator-flags",
+              JSON.stringify({ fold_threads: true })
+            )
+            // The pills' lookup: chats that began between pairs 36/37, 37/38
+            // and 38/39 (sim-long-N is at 18:NN). They are real fixture chats,
+            // so opening one loads a real transcript.
+            const pill = (id: string, title: string, firstAt: string) => ({
+              id,
+              type: "chat",
+              title,
+              status: "active",
+              pinned: false,
+              metadata: { folded: { firstAt, pairs: 3 } },
+              agentId: "sim-history-long",
+              threadKind: "normal",
+              createdAt: firstAt,
+              updatedAt: firstAt,
+            })
+            localStorage.setItem(
+              "ditto-simulator-endpoint-overrides",
+              JSON.stringify([
+                {
+                  matcher: "/api/v5/chat-agents/sim-history-long/threads",
+                  override: {
+                    status: 200,
+                    method: "GET",
+                    body: {
+                      items: [
+                        pill(
+                          "sim-agent-message-origin",
+                          "Agent Message QA",
+                          "2026-04-29T18:36:30.000Z"
+                        ),
+                        pill(
+                          "sim-usage-footer-race",
+                          "Usage Footer Race QA",
+                          "2026-04-29T18:37:30.000Z"
+                        ),
+                        pill(
+                          "sim-workflow-proposal",
+                          "Workflow Proposal QA",
+                          "2026-04-29T18:38:30.000Z"
+                        ),
+                      ],
+                      nextCursor: "",
+                    },
+                  },
+                },
+              ])
+            )
+          })
+        },
+        run: async () => {
+          const pills = page.getByTestId("folded-thread-pill")
+          await page
+            .locator(
+              '[data-testid="folded-thread-pill"][data-thread-id="sim-workflow-proposal"]'
+            )
+            .waitFor({ state: "attached", timeout: 15_000 })
+          await page.waitForTimeout(600)
+
+          const placement = await page.evaluate(() => {
+            const rect = (selector: string) => {
+              const el = document.querySelector(selector)
+              if (!el) return null
+              const box = el.getBoundingClientRect()
+              return { top: box.top, bottom: box.bottom }
+            }
+            const row = (n: number) =>
+              rect(`.message-pair[data-message-id="sim-long-${n}"]`)
+            const pill = (id: string) =>
+              rect(`[data-testid="folded-thread-pill"][data-thread-id="${id}"]`)
+            const between = (
+              id: string,
+              before: number,
+              after: number
+            ): string | null => {
+              const p = pill(id)
+              const a = row(before)
+              const b = row(after)
+              if (!p || !a || !b) return `${id}: missing pill or rows`
+              // One pixel of tolerance for sub-pixel rounding.
+              if (p.top < a.bottom - 1 || p.bottom > b.top + 1)
+                return `${id}: painted at ${p.top}-${p.bottom}, not between sim-long-${before} (ends ${a.bottom}) and sim-long-${after} (starts ${b.top})`
+              return null
+            }
+            return {
+              count: document.querySelectorAll(
+                '[data-testid="folded-thread-pill"]'
+              ).length,
+              errors: [
+                between("sim-agent-message-origin", 36, 37),
+                between("sim-usage-footer-race", 37, 38),
+                between("sim-workflow-proposal", 38, 39),
+              ].filter((error): error is string => error !== null),
+            }
+          })
+          if (placement.count !== 3)
+            throw new Error(`expected 3 pills, found ${placement.count}`)
+          if (placement.errors.length > 0)
+            throw new Error(`pill placement: ${placement.errors.join("; ")}`)
+
+          const loaded = await readScroll(page)
+          if (!loaded.wasAtBottom && loaded.fractionFromTop < 0.85)
+            throw new Error(
+              `main chat with pills did not load at the latest message: fraction ${loaded.fractionFromTop.toFixed(3)}`
+            )
+
+          // Watch pill and composer nodes from here on, sampling every frame
+          // after paint (rAF → MessageChannel) for a visible composer.
+          await page.evaluate(() => {
+            const composerSelector =
+              "textarea[data-testid='chat-composer-textarea']"
+            const probe: NonNullable<Window["__dittoFoldedProbe"]> = {
+              pills: Array.from(
+                document.querySelectorAll('[data-testid="folded-thread-pill"]')
+              ),
+              composer: document.querySelector(composerSelector),
+              pillRemovals: 0,
+              composerRemovals: 0,
+              hiddenComposerFrames: 0,
+              frames: 0,
+              sampling: false,
+            }
+            window.__dittoFoldedProbe = probe
+            new MutationObserver((records) => {
+              for (const record of records)
+                for (const node of record.removedNodes) {
+                  if (node.nodeType !== Node.ELEMENT_NODE) continue
+                  const el = node as Element
+                  if (
+                    probe.pills.some((pill) => el === pill || el.contains(pill))
+                  )
+                    probe.pillRemovals += 1
+                  if (
+                    probe.composer &&
+                    (el === probe.composer || el.contains(probe.composer))
+                  )
+                    probe.composerRemovals += 1
+                }
+            }).observe(document.body, { childList: true, subtree: true })
+            const channel = new MessageChannel()
+            channel.port1.onmessage = () => {
+              const ta =
+                document.querySelector<HTMLTextAreaElement>(composerSelector)
+              const box = ta?.getBoundingClientRect()
+              const visible =
+                !!ta &&
+                !!box &&
+                box.width > 0 &&
+                box.height > 0 &&
+                ta.checkVisibility({
+                  checkOpacity: true,
+                  checkVisibilityCSS: true,
+                })
+              probe.frames += 1
+              if (!visible) probe.hiddenComposerFrames += 1
+            }
+            const loop = () => {
+              if (!probe.sampling) return
+              channel.port2.postMessage(0)
+              requestAnimationFrame(loop)
+            }
+            probe.sampling = true
+            requestAnimationFrame(loop)
+          })
+
+          await page.evaluate(() =>
+            window.__dittoSimulator!.refetchConversations()
+          )
+          await page.waitForTimeout(800)
+          const afterRefetch = await page.evaluate(() => {
+            const probe = window.__dittoFoldedProbe!
+            const now = Array.from(
+              document.querySelectorAll('[data-testid="folded-thread-pill"]')
+            )
+            return {
+              removals: probe.pillRemovals,
+              sameNodes:
+                now.length === probe.pills.length &&
+                now.every((pill, index) => pill === probe.pills[index]),
+            }
+          })
+          if (afterRefetch.removals > 0 || !afterRefetch.sameNodes)
+            throw new Error(
+              `history refetch remounted pill rows: ${JSON.stringify(afterRefetch)}`
+            )
+
+          const composer = page.getByTestId("chat-composer-textarea")
+          const draft = "draft kept across a folded chat"
+          await composer.fill(draft)
+
+          await page
+            .locator(
+              '[data-testid="folded-thread-pill"][data-thread-id="sim-agent-message-origin"] button'
+            )
+            .click()
+          await page
+            .locator('[data-message-id="origin-agent-long"]')
+            .first()
+            .waitFor({ state: "attached", timeout: 15_000 })
+          const backBar = page.getByTestId("folded-thread-back-bar")
+          await backBar.waitFor({ state: "visible", timeout: 15_000 })
+          const backBarFirst = await backBar.evaluate(
+            (bar) => bar.parentElement?.firstElementChild === bar
+          )
+          if (!backBarFirst)
+            throw new Error("back bar is not the first row of .messages-list")
+          if ((await pills.count()) !== 0)
+            throw new Error("pills rendered inside the opened folded chat")
+
+          await page.getByTestId("folded-thread-back").click()
+          await page
+            .locator('.message-pair[data-message-id="sim-long-40"]')
+            .waitFor({ state: "attached", timeout: 15_000 })
+          await backBar.waitFor({ state: "detached", timeout: 15_000 })
+          await page.waitForTimeout(800)
+
+          const composerAfter = await page.evaluate(() => {
+            const probe = window.__dittoFoldedProbe!
+            probe.sampling = false
+            const ta = document.querySelector<HTMLTextAreaElement>(
+              "textarea[data-testid='chat-composer-textarea']"
+            )
+            return {
+              sameNode: !!ta && ta === probe.composer,
+              removals: probe.composerRemovals,
+              hiddenFrames: probe.hiddenComposerFrames,
+              frames: probe.frames,
+              value: ta?.value ?? null,
+              pillsBack: document.querySelectorAll(
+                '[data-testid="folded-thread-pill"]'
+              ).length,
+            }
+          })
+          if (composerAfter.frames < 10)
+            throw new Error(
+              `sampled only ${composerAfter.frames} painted frames`
+            )
+          if (
+            !composerAfter.sameNode ||
+            composerAfter.removals > 0 ||
+            composerAfter.hiddenFrames > 0
+          )
+            throw new Error(
+              `composer did not stay mounted through pill → Back: ${JSON.stringify(composerAfter)}`
+            )
+          if (composerAfter.value !== draft)
+            throw new Error(
+              `main chat draft ${JSON.stringify(draft)} came back as ${JSON.stringify(composerAfter.value)}`
+            )
+          if (composerAfter.pillsBack !== 3)
+            throw new Error(
+              `expected 3 pills after Back, found ${composerAfter.pillsBack}`
+            )
+          const back = await readScroll(page)
+          if (!back.wasAtBottom && back.fractionFromTop < 0.85)
+            throw new Error(
+              `Back did not return to the latest message: fraction ${back.fractionFromTop.toFixed(3)}`
+            )
+          await composer.fill("")
+
+          return {
+            pills: placement.count,
+            loadedFraction: loaded.fractionFromTop,
+            backFraction: back.fractionFromTop,
+            framesSampled: composerAfter.frames,
           }
         },
       },

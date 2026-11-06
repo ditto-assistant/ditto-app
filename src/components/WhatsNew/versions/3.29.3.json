@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Jump to the latest without reopening the keyboard",
+          "description": "On Android, using the jump-to-latest control after dismissing the keyboard no longer brings the keyboard back."
+        }
+      ]
+    }
+  ]
+}

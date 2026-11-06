@@ -88,11 +88,28 @@ export function presentationalSvg(markup: string): string {
   })
 }
 
+/**
+ * Wrap a glyph's drawing in one `<g data-sway>` group, so a working agent
+ * avatar can rock the drawing inside the SVG (repainted as vectors) rather
+ * than transform the HTML box (resampled as a bitmap, DITTO-1901).
+ * Self-closing or unrecognised markup is returned unchanged.
+ */
+export function swayableSvg(markup: string): string {
+  const open = /<svg\b[^>]*>/i.exec(markup)
+  const close = markup.lastIndexOf("</svg>")
+  if (!open || open[0].endsWith("/>") || close < open.index + open[0].length)
+    return markup
+  const start = open.index + open[0].length
+  return `${markup.slice(0, start)}<g data-sway="">${markup.slice(start, close)}</g>${markup.slice(close)}`
+}
+
 interface ConnectorLogoProps {
   /** Adjacent text already names the logo. */
   decorative?: boolean
   /** Only opted-in MCP contact surfaces enable client-specific marks. */
   mcpClient?: boolean
+  /** Group the glyph's drawing so an agent avatar can rock it (`swayableSvg`). */
+  swayable?: boolean
   /** Brand key: a connector's logoKey, falling back to its provider/id. */
   logoKey?: string
   provider?: string
@@ -157,7 +174,11 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
     >
       {(content) => (
         <span
-          innerHTML={presentationalSvg(content())}
+          innerHTML={
+            props.swayable
+              ? swayableSvg(presentationalSvg(content()))
+              : presentationalSvg(content())
+          }
           class={cn(
             "inline-flex items-center justify-center align-middle [&>svg]:h-full [&>svg]:w-full",
             props.mcpClient && "shrink-0"

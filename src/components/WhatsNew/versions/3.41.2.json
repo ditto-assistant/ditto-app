@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Remote sessions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See remote session connection status",
+          "description": "Remote sessions now show their connection state more clearly and retain unsent messages when a session is offline. Ditto also distinguishes a message the remote session declined from one whose delivery is still uncertain."
+        }
+      ]
+    }
+  ]
+}

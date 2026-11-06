@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign-in and consent",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A more dependable sign-in experience",
+          "description": "Ditto's sign-in and connection approval pages now render forms on the server, so you can use them even when JavaScript is unavailable."
+        }
+      ]
+    }
+  ]
+}

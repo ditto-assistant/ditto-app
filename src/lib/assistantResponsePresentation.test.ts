@@ -14,6 +14,35 @@ describe("assistant response presentation evidence", () => {
       kind: "unknown",
       copyableText: "",
       hasVisibleOutput: false,
+      hasUnsupportedPart: false,
+    })
+  })
+
+  it("tells a saved reply it cannot show apart from no reply", () => {
+    const result = assistantResponsePresentation({
+      parts: [{ type: "hologram/v9" as ContentV2["type"], content: "x" }],
+    })
+    expect(result).toMatchObject({
+      kind: "unknown",
+      hasVisibleOutput: false,
+      hasUnsupportedPart: true,
+    })
+  })
+
+  it("treats a reply hidden by a setting as saved, not missing", () => {
+    const genUI: ContentV2 = {
+      type: "tool_call",
+      content: "",
+      toolCall: { name: "gen_ui", args: {} },
+    } as ContentV2
+    const result = assistantResponsePresentation({
+      parts: [genUI],
+      isHiddenPart: (part) => part === genUI,
+    })
+    expect(result).toMatchObject({
+      kind: "unknown",
+      hasVisibleOutput: false,
+      hasUnsupportedPart: true,
     })
   })
 

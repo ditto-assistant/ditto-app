@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
 import BillingTabContent from "./BillingTabContent"
 
+vi.mock("./UsageForecast", () => ({ default: () => null }))
 vi.mock("@solidjs/router", () => ({ useLocation: () => ({ search: "" }) }))
 
 const mocks = vi.hoisted(() => ({

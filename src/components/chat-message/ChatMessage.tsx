@@ -1,3 +1,4 @@
+import type { MessageContext } from "@/types/messageContext"
 import { mcpHarnessIdentity } from "@/lib/mcpHarness"
 import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
@@ -67,6 +68,7 @@ interface ChatMessageProps {
   timestamp: number | Date
   isUser: boolean
   /** Server-owned delivery origin, separate from caller metadata/source. */
+  messageContext?: MessageContext
   messageOrigin?: string
   isOptimistic?: boolean
   /** Whether the reply is still arriving. Defaults to `isOptimistic`; a
@@ -111,6 +113,8 @@ interface ChatMessageProps {
    * structured outputs, and the system-prompt disclosure.
    */
   inference?: InferenceContext | null
+  /** Offer "Send to another agent" in the ⋯ menu (chat feed only). */
+  canForwardToAgent?: boolean
   menuProps: {
     id: string
   }
@@ -417,9 +421,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     !props.inference &&
     !["realtime", "artifact_edit", "onboarding"].includes(props.source ?? "")
 
+  // A reply that is still pending already renders its parts renderer (empty),
+  // so its footer lives there from the first frame rather than moving in
+  // when the first part arrives. The renderer only mounts with outputParts.
   const usesRendererFooter = () =>
     !props.isUser &&
-    (props.outputParts?.length ?? 0) > 0 &&
+    ((props.outputParts?.length ?? 0) > 0 ||
+      (!!props.outputParts && !!props.isOptimistic)) &&
     !connectorTranscript() &&
     !structuredOutput() &&
     !isRealtimeSummary() &&
@@ -555,6 +563,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   ? getMessageText()
                   : undefined
               }
+              forwardSource={
+                props.canForwardToAgent &&
+                !connectorSource() &&
+                !isAndroidExplicitContentHidden()
+                  ? getMessageText()
+                  : undefined
+              }
               pairID={props.menuProps.id}
               kgID={props.kgID}
               hideActions={props.hideActions}
@@ -619,7 +634,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               props.isUser && props.messageOrigin === "mcp" && isArtifactEdit()
             }
           >
-            <AgentMessageLabel />
+            <AgentMessageLabel messageContext={props.messageContext} />
           </Show>
           <Show
             when={isRealtimeSummary()}
@@ -645,7 +660,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     )}
                   >
                     <Show when={props.isUser && props.messageOrigin === "mcp"}>
-                      <AgentMessageLabel />
+                      <AgentMessageLabel
+                        messageContext={props.messageContext}
+                      />
                     </Show>
                     <Show when={isAgentMemory()}>
                       <div
@@ -685,7 +702,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             class="chat-response-unavailable"
                             data-testid="response-outcome-unknown"
                           >
-                            <T>No reply was saved.</T>
+                            <Show
+                              when={responsePresentation().hasUnsupportedPart}
+                              fallback={<T>No reply was saved.</T>}
+                            >
+                              <T>
+                                This reply has content this version of Ditto
+                                can't show.
+                              </T>
+                            </Show>
                           </p>
                         </Show>
                         {/* Render v2 parts if provided (images/files already presigned) */}

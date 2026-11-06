@@ -1,5 +1,12 @@
 import { queryData } from "@/lib/queryData"
-import { type Accessor, createEffect, createMemo, createSignal } from "solid-js"
+import {
+  type Accessor,
+  createContext,
+  createEffect,
+  createMemo,
+  createSignal,
+  useContext,
+} from "solid-js"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import {
@@ -40,7 +47,7 @@ export function accessibleGraphAccessRefetchInterval(query: {
 /** How long one access answer serves a burst of components mounting. */
 export const ACCESS_REMOUNT_FRESH_MS = 10_000
 
-export function useAccessibleKnowledgeGraphs() {
+function createAccessibleKnowledgeGraphsQuery() {
   return useDittoQuery({
     queryKey: "accessibleKnowledgeGraphs",
     url: "/api/v5/knowledge-graphs",
@@ -61,6 +68,18 @@ export function useAccessibleKnowledgeGraphs() {
     // is visible, including currently-writable grants that may be downgraded.
     refetchInterval: accessibleGraphAccessRefetchInterval,
   })
+}
+
+/** A feed can share one live query observer across its many message parts. */
+export const AccessibleKnowledgeGraphsContext = createContext<ReturnType<
+  typeof createAccessibleKnowledgeGraphsQuery
+> | null>(null)
+
+export function useAccessibleKnowledgeGraphs() {
+  return (
+    useContext(AccessibleKnowledgeGraphsContext) ??
+    createAccessibleKnowledgeGraphsQuery()
+  )
 }
 
 interface ResolvedAliasAnswer {

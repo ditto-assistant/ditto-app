@@ -3,14 +3,37 @@ import { type Component, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { settingsTabForUIActionTarget, type UIAction } from "@/lib/uiAction"
+import { useAuth } from "@/hooks/useAuth"
+import { setSecretFormRequest } from "@/lib/secretFormRequest"
+import { T } from "@/i18n"
 
 export const UIActionCard: Component<{ action: UIAction }> = (props) => {
+  const { user } = useAuth()
+  const isSecretForm = () =>
+    props.action.action.target === "secrets.add" ||
+    props.action.action.target === "secrets.discord"
   const settingsTab = () =>
     settingsTabForUIActionTarget(props.action.action.target)
 
   const openSettings = (): void => {
     const tab = settingsTab()
     if (!tab) return
+    if (isSecretForm()) {
+      const uid = user()?.uid
+      if (!uid) {
+        setSecretFormRequest(undefined)
+        setSettingsSurfaceTab(tab)
+        requestSettings()
+        return
+      }
+      setSecretFormRequest({
+        userId: uid,
+        provider:
+          props.action.action.target === "secrets.discord"
+            ? "discord"
+            : undefined,
+      })
+    }
     setSettingsSurfaceTab(tab)
     requestSettings()
   }
@@ -45,7 +68,9 @@ export const UIActionCard: Component<{ action: UIAction }> = (props) => {
           class="mt-4 min-h-11 w-full justify-between rounded-full px-4"
           onClick={openSettings}
         >
-          Open Settings
+          <Show when={isSecretForm()} fallback={<T>Open Settings</T>}>
+            <T>Open secure form</T>
+          </Show>
           <ArrowRight size={16} aria-hidden="true" />
         </Button>
       </Show>

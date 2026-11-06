@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover when a chat is no longer available",
+          "description": "If a selected chat is unavailable or you no longer have access to it, Ditto now clears the invalid selection and tells you it couldn’t open the chat instead of leaving you on an empty conversation."
+        }
+      ]
+    }
+  ]
+}

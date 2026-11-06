@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Smoother trace details",
+          "description": "Opening trace details avoids an unnecessary scroll reset, keeping the conversation more responsive as it grows."
+        }
+      ]
+    }
+  ]
+}

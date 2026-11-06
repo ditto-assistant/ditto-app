@@ -20,7 +20,14 @@ export function TracePage<T>(props: {
     )
   )
   let rows: HTMLDivElement | undefined
+  let initialized = false
   createEffect(start, () => {
+    // A newly mounted list is already at the top. Writing scrollTop during
+    // every trace mount forces layout across an increasingly long transcript.
+    if (!initialized) {
+      initialized = true
+      return
+    }
     if (rows) rows.scrollTop = 0
   })
   return (

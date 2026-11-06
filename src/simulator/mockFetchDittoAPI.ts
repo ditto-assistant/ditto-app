@@ -1,3 +1,7 @@
+import {
+  CATALOG_SEARCH_MISS,
+  catalogSearchRank,
+} from "@/components/apps/catalogPresentation"
 import { simulatorCodeRouterFeatures } from "./simulatorCodeRouter"
 import { feedbackReviewResponse } from "./feedbackReviewRequests"
 import { handleMockChatSections } from "./mockChatSections"
@@ -12,6 +16,7 @@ import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import { handleMockChatAgents } from "./mockChatAgents"
 import { handleMockAgentSkills } from "./mockAgentSkills"
+import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import { handleMockRecipes } from "./mockRecipes"
 import {
@@ -32,6 +37,7 @@ import {
   discardSimulatorRequest,
   finishSimulatorRequest,
 } from "./simulatorLatency"
+import { handlePattern } from "@/api/handle"
 import type { InstructionView } from "@/api/instructionExtensions"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
@@ -71,6 +77,7 @@ import {
   makeSimulatorMemory,
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
+  setSimulatorCardFields,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
@@ -521,6 +528,16 @@ function simulatorArtifactMatchesKind(
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 // The completely empty account has not accepted anything yet; onboarding asks.
 let simulatorTOSAccepted = !isEmptyAccountScenario()
+let simulatorTOSAcceptFailures = 0
+
+/** Make the next `count` Terms acceptances answer 500 (see simulatorControls). */
+export function failNextSimulatorTermsAccepts(count: number) {
+  simulatorTOSAcceptFailures = Math.max(0, count)
+}
+
+export function simulatorTermsAcceptFailuresLeft() {
+  return simulatorTOSAcceptFailures
+}
 const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
 
 /** Google Workspace services the empty account's onboarding bundle offers. */
@@ -1460,6 +1477,7 @@ const simulatorPassportVendors = [
   { id: "chatgpt", label: "ChatGPT export (.zip)" },
   { id: "claude", label: "Claude export (.zip)" },
   { id: "gemini", label: "Gemini (Google Takeout)" },
+  { id: "grok", label: "Grok export (.zip or .json)" },
   { id: "perplexity", label: "Perplexity (threads .json)" },
   { id: "ditto", label: "Ditto passport" },
   { id: "obsidian", label: "Obsidian vault (folder)" },
@@ -1481,8 +1499,6 @@ const getArtifactIdFromPath = (path: string) => {
   const match = path.match(/^\/api\/v5\/agents\/[^/]+\/artifacts\/([^/?]+)/)
   return match ? decodeURIComponent(match[1]) : ""
 }
-
-const handlePattern = /^[a-zA-Z0-9_]{3,20}$/
 
 const reservedSimulatorHandles = new Set([
   "admin",
@@ -1792,6 +1808,17 @@ export type SimulatorFeedbackReport = Record<string, unknown> & {
   attachments: Array<Record<string, unknown>>
   sourceToolCallId?: string
 }
+
+/** Follow-ups sent in this simulator session, newest last. */
+export const simulatorFeedbackFollowUps: Array<{
+  id: string
+  reportId: string
+  authorType: string
+  visibility: string
+  body: string
+  createdAt: string
+  sourceToolCallId?: string
+}> = []
 
 export const simulatorFeedbackReports: SimulatorFeedbackReport[] = [
   {
@@ -2588,6 +2615,12 @@ const handleSimulatorRequest = (
   }
   const skills = handleMockAgentSkills(path, options)
   if (skills) return skills
+  const agentModel = handleMockAgentModel(
+    path,
+    options,
+    simulatorUser.preferences.preferredModels.mainModel
+  )
+  if (agentModel) return agentModel
   const chatAgents = handleMockChatAgents(path, options)
   if (chatAgents) {
     if (
@@ -4777,13 +4810,49 @@ const handleSimulatorRequest = (
   // legacy one has no live placement (plain chat composer).
   {
     const sessionMatch = path.match(
-      /^\/api\/v5\/sessions\/([^/]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/]+\/answer)?(\?.*)?$/
+      /^\/api\/v5\/sessions\/([^/?]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/?]+\/answer)?(\?.*)?$/
     )
-    // "active" is the live-session directory (routes/agentsMisc.ts), not a
-    // thread id.
-    if (sessionMatch && sessionMatch[1] !== "active") {
-      const threadId = decodeURIComponent(sessionMatch[1])
+    if (sessionMatch) {
+      const launchId = decodeURIComponent(sessionMatch[1])
+      const allSessions = listSimulatorSessions(
+        new URLSearchParams({ limit: "10000" })
+      )
+      const fixture = allSessions.items.find(
+        (session) =>
+          session.id === launchId ||
+          session.metadata?.inference?.session === launchId
+      )
+      const threadId = fixture?.id ?? launchId
       const action = sessionMatch[2]
+      if (method === "GET" && launchId === "active" && !action) {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            sessions: allSessions.items
+              .filter((session) =>
+                [
+                  "external:inference-sim-named",
+                  "external:inference-sim-offline",
+                ].includes(session.id)
+              )
+              .map((session) => ({
+                threadId: session.id,
+                agentId: session.agentId,
+                threadKind: "router_session",
+                sessionId: session.metadata?.inference?.session,
+                title: session.title,
+                kgID: session.kgID ?? "",
+                harness: "claude-code",
+                host: "Peyton's MacBook Pro",
+                online: !session.id.endsWith("sim-offline"),
+                metadata: session.metadata,
+                createdAt: session.createdAt,
+                updatedAt: session.updatedAt,
+              })),
+          },
+        }
+      }
       const headless = threadId === "external:inference-sim-placeholder"
       if (method === "GET" && action === "/commands") {
         return {
@@ -4853,6 +4922,7 @@ const handleSimulatorRequest = (
           body: {
             turnId: `sim-turn-${Date.now()}`,
             status: offline ? "host_offline" : "delivered",
+            queued: false,
           },
         }
       }
@@ -4860,12 +4930,16 @@ const handleSimulatorRequest = (
         return { handled: true, status: 200, body: { status: "interrupted" } }
       }
       if (method === "GET" && !action) {
-        if (threadId === "external:inference-sim-named") {
+        if (
+          threadId === "external:inference-sim-named" ||
+          threadId === "external:inference-sim-offline"
+        ) {
           return {
             handled: true,
             status: 200,
             body: {
               placement: { kind: "local", hostId: "sim-host-laptop" },
+              online: !threadId.endsWith("sim-offline"),
               host: {
                 id: "sim-host-laptop",
                 name: "Peyton's MacBook Pro",
@@ -5337,6 +5411,15 @@ const handleSimulatorRequest = (
       }
     }
 
+    if (simulatorTOSAcceptFailures > 0) {
+      simulatorTOSAcceptFailures--
+      return {
+        handled: true,
+        status: 500,
+        body: { error: "Simulated Terms save failure" },
+      }
+    }
+
     simulatorTOSAccepted = true
     return {
       handled: true,
@@ -5613,6 +5696,69 @@ const handleSimulatorRequest = (
         connectionStatus: "needs_attention",
         maxConnections: 10,
       },
+      // Apps catalog tickets (DITTO-1888, 1892): a near-name, a substring
+      // name, a description that mentions "target", and a Composio variant
+      // of a native app.
+      {
+        slug: "loomio",
+        name: "Loomio",
+        description: "Group decision making.",
+        categories: ["Collaboration"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "alpha_vantage",
+        name: "Alpha Vantage",
+        description: "Stock market data.",
+        categories: ["Finance"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "klaviyo",
+        name: "Klaviyo",
+        description: "Send targeted email to the right target audience.",
+        categories: ["Marketing"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "github_mcp",
+        name: "GitHub MCP",
+        description: "Repositories, issues and pull requests.",
+        categories: ["Developer tools"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
     ]
     // The empty account has connected nothing; it does see the Google
     // Workspace services the onboarding bundle offers, and whatever it
@@ -5644,16 +5790,18 @@ const handleSimulatorRequest = (
         )
       : established
     // Renamed accounts (PATCH …/connections/:id in routes/connectionsApps.ts).
-    const filtered = catalog
-      .map(withSimulatorComposioAliases)
-      .filter(
-        (app) =>
-          (!slugs.size || slugs.has(app.slug)) &&
-          (!query ||
-            app.name.toLowerCase().includes(query) ||
-            app.description.toLowerCase().includes(query)) &&
-          (!status || app.connectionStatus === status) &&
-          (!category || app.categories.includes(category))
+    const filtered = catalog.map(withSimulatorComposioAliases).filter(
+      (app) =>
+        (!slugs.size || slugs.has(app.slug)) &&
+        // Same rule as the backend: names, not descriptions.
+        (!query || catalogSearchRank(app, query) !== CATALOG_SEARCH_MISS) &&
+        (!status || app.connectionStatus === status) &&
+        (!category || app.categories.includes(category))
+    )
+    if (query)
+      filtered.sort(
+        (left, right) =>
+          catalogSearchRank(left, query) - catalogSearchRank(right, query)
       )
     return {
       handled: true,
@@ -5662,9 +5810,12 @@ const handleSimulatorRequest = (
         apps: filtered,
         total: filtered.length,
         categories: [
+          "Collaboration",
           "Communication",
           "CRM",
           "Developer tools",
+          "Finance",
+          "Marketing",
           "Productivity",
           "Project management",
         ],
@@ -7236,26 +7387,39 @@ const handleSimulatorRequest = (
         }
       if (sub === "messages") {
         if (method === "POST") {
-          return {
-            handled: true,
-            status: 201,
-            body: {
-              id: `sim-feedback-msg-${Date.now()}`,
-              reportId,
-              authorType: "human",
-              visibility: "user",
-              body: String(
-                (options.body as { body?: string } | undefined)?.body ?? ""
-              ),
-              createdAt: simulatorTimestamp,
-            },
+          const sent = options.body as
+            | { body?: string; sourceToolCallId?: string }
+            | undefined
+          const toolCallId = sent?.sourceToolCallId ?? ""
+          // Idempotent on the card's tool call, like the backend (FB-82).
+          const existing = toolCallId
+            ? simulatorFeedbackFollowUps.find(
+                (m) => m.sourceToolCallId === toolCallId
+              )
+            : undefined
+          if (existing) return { handled: true, status: 200, body: existing }
+          const message = {
+            id: `sim-feedback-msg-${simulatorFeedbackFollowUps.length + 2}`,
+            reportId,
+            authorType: "human",
+            visibility: "user",
+            body: String(sent?.body ?? ""),
+            createdAt: simulatorTimestamp,
+            ...(toolCallId ? { sourceToolCallId: toolCallId } : {}),
           }
+          simulatorFeedbackFollowUps.push(message)
+          if (toolCallId)
+            setSimulatorCardFields(toolCallId, {
+              status: "applied",
+              message: "The user sent this follow-up to the Ditto team.",
+            })
+          return { handled: true, status: 201, body: message }
         }
         return {
           handled: true,
           status: 200,
-          body:
-            reportId === "sim-feedback-1"
+          body: [
+            ...(reportId === "sim-feedback-1"
               ? [
                   {
                     id: "sim-feedback-msg-1",
@@ -7266,7 +7430,11 @@ const handleSimulatorRequest = (
                     createdAt: simulatorTimestamp,
                   },
                 ]
-              : [],
+              : []),
+            ...simulatorFeedbackFollowUps.filter(
+              (m) => m.reportId === reportId
+            ),
+          ],
         }
       }
       if (sub === "attachments") {

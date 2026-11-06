@@ -267,6 +267,45 @@ describe("promptStatusComposerIntent", () => {
     ).toBe(false)
   })
 
+  it("ignores the same thread id in another graph (ditto-app#2243)", () => {
+    const company = "app_42_" + OWNER
+    for (const isStreaming of [true, false]) {
+      // A company graph's Main Agent while the personal main graph is open.
+      expect(
+        promptStatusComposerIntent(
+          event({
+            type: "prompt.status",
+            graphID: company,
+            data: { isStreaming, authorUID: SELF, sessionID: MAIN_SESSION_ID },
+          }),
+          composerScope({ kgID: "" })
+        )
+      ).toBe(null)
+      // The personal main graph's stream while the company graph is open.
+      expect(
+        promptStatusComposerIntent(
+          promptStatus({
+            isStreaming,
+            authorUID: SELF,
+            sessionID: MAIN_SESSION_ID,
+          }),
+          composerScope({ kgID: company })
+        )
+      ).toBe(null)
+      // The same graph still drives the composer.
+      expect(
+        promptStatusComposerIntent(
+          event({
+            type: "prompt.status",
+            graphID: company,
+            data: { isStreaming, authorUID: SELF, sessionID: MAIN_SESSION_ID },
+          }),
+          composerScope({ kgID: company })
+        )
+      ).toBe(isStreaming)
+    }
+  })
+
   it("ignores another member's stream in a shared graph", () => {
     for (const isStreaming of [true, false]) {
       expect(
@@ -857,7 +896,7 @@ describe("promptStatusThreadWaiting", () => {
           data: { isStreaming: true, sessionID: "t-1" },
         })
       )
-    ).toEqual({ sessionId: "t-1", waiting: true })
+    ).toEqual({ sessionId: "t-1", graphID: "", waiting: true })
     expect(
       promptStatusThreadWaiting(
         event({
@@ -865,7 +904,7 @@ describe("promptStatusThreadWaiting", () => {
           data: { isStreaming: false, sessionID: "t-1" },
         })
       )
-    ).toEqual({ sessionId: "t-1", waiting: false })
+    ).toEqual({ sessionId: "t-1", graphID: "", waiting: false })
   })
 
   it("does NOT filter by author (background threads still light up)", () => {
@@ -876,7 +915,7 @@ describe("promptStatusThreadWaiting", () => {
           data: { isStreaming: true, authorUID: OWNER, sessionID: "t-9" },
         })
       )
-    ).toEqual({ sessionId: "t-9", waiting: true })
+    ).toEqual({ sessionId: "t-9", graphID: "", waiting: true })
   })
 
   it("falls back to the thread topic's threadID, then main", () => {
@@ -888,12 +927,12 @@ describe("promptStatusThreadWaiting", () => {
           data: { isStreaming: true },
         })
       )
-    ).toEqual({ sessionId: "t-topic", waiting: true })
+    ).toEqual({ sessionId: "t-topic", graphID: "", waiting: true })
     expect(
       promptStatusThreadWaiting(
         event({ type: "prompt.status", data: { isStreaming: true } })
       )
-    ).toEqual({ sessionId: MAIN_SESSION_ID, waiting: true })
+    ).toEqual({ sessionId: MAIN_SESSION_ID, graphID: "", waiting: true })
   })
 
   it("maps stream terminal frames to their thread's waiting state", () => {
@@ -904,7 +943,7 @@ describe("promptStatusThreadWaiting", () => {
           topic: threadTopic(OWNER, "t-stream"),
         })
       )
-    ).toEqual({ sessionId: "t-stream", waiting: true })
+    ).toEqual({ sessionId: "t-stream", graphID: "", waiting: true })
     expect(
       promptStatusThreadWaiting(
         event({
@@ -912,7 +951,7 @@ describe("promptStatusThreadWaiting", () => {
           topic: threadTopic(OWNER, "t-stream"),
         })
       )
-    ).toEqual({ sessionId: "t-stream", waiting: false })
+    ).toEqual({ sessionId: "t-stream", graphID: "", waiting: false })
     expect(
       promptStatusThreadWaiting(
         event({
@@ -920,7 +959,69 @@ describe("promptStatusThreadWaiting", () => {
           topic: threadTopic(OWNER, "t-stream"),
         })
       )
-    ).toEqual({ sessionId: "t-stream", waiting: false })
+    ).toEqual({ sessionId: "t-stream", graphID: "", waiting: false })
+  })
+
+  it("carries the frame's graph so one Ditto's stream stays in that Ditto", () => {
+    // ditto-app#2243: "main" exists in every graph; without the graph a
+    // company graph's stream lit up the personal Main Agent.
+    const company = "app_42_" + OWNER
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "prompt.status",
+          graphID: company,
+          data: { isStreaming: true, sessionID: MAIN_SESSION_ID },
+        })
+      )
+    ).toEqual({ sessionId: MAIN_SESSION_ID, graphID: company, waiting: true })
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "prompt.status",
+          data: {
+            isStreaming: false,
+            sessionID: MAIN_SESSION_ID,
+            graphID: company,
+          },
+        })
+      )
+    ).toEqual({ sessionId: MAIN_SESSION_ID, graphID: company, waiting: false })
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "stream.done",
+          graphID: company,
+          topic: threadTopic(OWNER, "t-stream"),
+        })
+      )
+    ).toEqual({ sessionId: "t-stream", graphID: company, waiting: false })
+  })
+
+  it("reads a graph-less frame as the main graph's, never the open one", () => {
+    // The backend omits graphID only for the main graph, so a graph-less
+    // "main" frame must not land on another Ditto's "main" thread.
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "prompt.status",
+          data: { isStreaming: true, sessionID: MAIN_SESSION_ID },
+        })
+      )
+    ).toEqual({ sessionId: MAIN_SESSION_ID, graphID: "", waiting: true })
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "stream.done",
+          topic: threadTopic(OWNER, "t-stream"),
+          data: { graphID: "app_7_" + OWNER },
+        })
+      )
+    ).toEqual({
+      sessionId: "t-stream",
+      graphID: "app_7_" + OWNER,
+      waiting: false,
+    })
   })
 
   it("ignores non-prompt.status and frames without a streaming flag", () => {
@@ -2477,7 +2578,7 @@ describe("provider authentication recovery", () => {
       })
     )
     expect(text).toContain("OpenRouter rejected the API key")
-    expect(text).toContain("Agents & AI → Models")
+    expect(text).toContain("Customize → Models")
     expect(text).not.toContain("secret-example-token")
   })
 })
@@ -2500,5 +2601,201 @@ describe("withStoppedNotice", () => {
   it("leaves turns that were not stopped untouched", () => {
     expect(withStoppedNotice(partial, false)).toBe(partial)
     expect(withStoppedNotice(partial, undefined)).toBe(partial)
+  })
+})
+
+// ditto-assistant/ditto-app#3747: a queued message rendered more than once
+// when an optimistic row, live frames and a snapshot named it by different
+// identifiers. Each case fails on the reducers that keyed snapshots by one
+// preferred id and folded a live frame into only the first matching row.
+describe("queue row identity across snapshots and live frames (#3747)", () => {
+  const SERVER_ID = "6d7c3e7e-0000-4000-8000-000000000001"
+  const CLIENT_ID = "client-1"
+  const server = (extra: Record<string, unknown> = {}) =>
+    event({
+      type: "message",
+      id: SERVER_ID,
+      messageID: SERVER_ID,
+      clientMessageID: CLIENT_ID,
+      status: "queued",
+      content: "hello",
+      ...extra,
+    })
+
+  it("collapses an optimistic row and its server row inside one snapshot", () => {
+    const optimistic = event({
+      type: "message",
+      id: CLIENT_ID,
+      messageID: CLIENT_ID,
+      clientMessageID: CLIENT_ID,
+      status: "queued",
+      content: "hello",
+    })
+    const state = applyQueueMessages(undefined, "main", [optimistic, server()])
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0].id).toBe(SERVER_ID)
+    expect(state.queuedCount).toBe(1)
+  })
+
+  it("collapses rows linked only transitively (client id ↔ server id ↔ message id)", () => {
+    const state = applyQueueMessages(undefined, "main", [
+      event({ type: "message", clientMessageID: CLIENT_ID, status: "queued" }),
+      event({ type: "message", messageID: SERVER_ID, status: "running" }),
+      server({ status: "running" }),
+      event({ type: "message", id: "other", status: "queued" }),
+    ])
+    expect(state.items.map((row) => row.id || row.messageID)).toEqual([
+      SERVER_ID,
+      "other",
+    ])
+    expect(state.runningCount).toBe(1)
+    expect(state.queuedCount).toBe(1)
+  })
+
+  it("folds every cached row a live frame names into one", () => {
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", clientMessageID: CLIENT_ID, status: "queued" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({ type: "message", messageID: SERVER_ID, status: "running" })
+    )
+    expect(state.items).toHaveLength(2)
+    state = applyQueueMessageEvent(state, "main", server({ status: "running" }))
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0]).toMatchObject({
+      id: SERVER_ID,
+      clientMessageID: CLIENT_ID,
+      status: "running",
+    })
+    expect(state.runningCount).toBe(1)
+  })
+
+  it("removes every copy when the turn completes", () => {
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", clientMessageID: CLIENT_ID, status: "queued" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({ type: "message", messageID: SERVER_ID, status: "running" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      server({ status: "completed" })
+    )
+    expect(state.items).toEqual([])
+    expect(state.runningCount).toBe(0)
+  })
+
+  it("keeps a row's ids when a stream frame names it by messageID only", () => {
+    const [startPatch] = planQueueMessage(
+      event({
+        type: "stream.start",
+        agentID: "main",
+        messageID: SERVER_ID,
+        content: "hello",
+      })
+    )!
+    let state = applyQueueMessages(undefined, "main", [server()])
+    state = startPatch.apply(state)
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0]).toMatchObject({
+      id: SERVER_ID,
+      clientMessageID: CLIENT_ID,
+      status: "running",
+    })
+    // A later frame addressed only by the client id (an ack echo) still finds
+    // the row instead of appending a second copy.
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "message",
+        id: CLIENT_ID,
+        messageID: CLIENT_ID,
+        clientMessageID: CLIENT_ID,
+        status: "running",
+      })
+    )
+    expect(state.items).toHaveLength(1)
+    expect(state.runningCount).toBe(1)
+  })
+
+  it("does not let a snapshot built before a live frame move the row back", () => {
+    let state = applyQueueMessages(undefined, "main", [
+      server({ updatedAt: "2026-11-03T10:00:00Z" }),
+    ])
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      server({ status: "running", updatedAt: "2026-11-03T10:00:02Z" })
+    )
+    state = applyQueueMessages(state, "main", [
+      server({ updatedAt: "2026-11-03T10:00:00Z" }),
+    ])
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0].status).toBe("running")
+    expect(state.runningCount).toBe(1)
+    expect(state.queuedCount).toBe(0)
+  })
+
+  it("compares a late snapshot with the newest of several cached copies", () => {
+    // An optimistic row (no stamp) and a live running row (stamped) cached
+    // separately because neither frame carried the other's id.
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", clientMessageID: CLIENT_ID, status: "queued" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "message",
+        messageID: SERVER_ID,
+        status: "running",
+        updatedAt: "2026-11-03T10:00:02Z",
+      })
+    )
+    expect(state.items).toHaveLength(2)
+    state = applyQueueMessages(state, "main", [
+      server({ updatedAt: "2026-11-03T10:00:00Z" }),
+    ])
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0]).toMatchObject({
+      id: SERVER_ID,
+      clientMessageID: CLIENT_ID,
+      status: "running",
+    })
+    expect(state.runningCount).toBe(1)
+    expect(state.queuedCount).toBe(0)
+  })
+
+  it("lets a newer snapshot row replace the cached one", () => {
+    let state = applyQueueMessages(undefined, "main", [
+      server({ status: "running", updatedAt: "2026-11-03T10:00:02Z" }),
+    ])
+    state = applyQueueMessages(state, "main", [
+      server({ status: "failed", updatedAt: "2026-11-03T10:00:05Z" }),
+    ])
+    expect(state.items[0].status).toBe("failed")
+  })
+
+  it("reconciles an optimistic row into the snapshot's server row", () => {
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", clientMessageID: CLIENT_ID, status: "queued" })
+    )
+    state = applyQueueMessages(state, "main", [server()])
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0].id).toBe(SERVER_ID)
   })
 })

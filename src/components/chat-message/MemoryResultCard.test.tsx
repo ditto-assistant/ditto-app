@@ -74,4 +74,33 @@ describe("MemoryResultCard", () => {
       )
     ).toBeInTheDocument()
   })
+
+  it("links an http(s) tool-result URL", () => {
+    render(() => (
+      <MemoryResultCard
+        type="url"
+        result={{ url: "https://example.com/page", title: "Example page" }}
+      />
+    ))
+
+    expect(screen.getByRole("link", { name: /Example page/ })).toHaveAttribute(
+      "href",
+      "https://example.com/page"
+    )
+  })
+
+  it.each([
+    "javascript:alert(document.domain)",
+    "data:text/html,<script>alert(1)</script>",
+    "vbscript:msgbox(1)",
+    "/settings",
+    "not a url",
+  ])("renders %s as plain text, never as a link", (url) => {
+    render(() => (
+      <MemoryResultCard type="url" result={{ url, title: "Tool result" }} />
+    ))
+
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+    expect(screen.getByText("Tool result")).toBeInTheDocument()
+  })
 })

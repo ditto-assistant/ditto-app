@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { ContentV2 } from "@/api/getMemories"
 
 /**
  * Wire contract for a view: a typed card the chat model asks for with one
@@ -123,3 +124,86 @@ export const VIEW_TOOL_NAMES = [
 
 export const isViewToolName = (name: string | undefined): boolean =>
   !!name && (VIEW_TOOL_NAMES as readonly string[]).includes(name)
+
+const parseOutput = (output: string | undefined): unknown => {
+  if (!output) return undefined
+  try {
+    return JSON.parse(output)
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether a tool result output is a view the card can draw. */
+export const isDrawableViewOutput = (output: string | undefined): boolean =>
+  ViewSchema.safeParse(parseOutput(output)).success
+
+/**
+ * What a reply's show_* calls came to. A call is refused when its result is
+ * anything but a drawable view: the backend's repair error (which carries the
+ * turn's error `ref`, DITTO-1229) or a view this app cannot draw.
+ */
+export type ViewOutcome = {
+  /** Call ids of refused views. */
+  refusedCallIds: Set<string>
+  /** Whether any view in the reply was drawn. */
+  anyShown: boolean
+  /** Part index of the last refused view's result, or -1. */
+  lastRefusedAt: number
+  /** The error reference of the last refused view, when the backend sent one. */
+  ref?: string
+}
+
+export function viewOutcome(parts: readonly ContentV2[]): ViewOutcome {
+  const viewCallIds = new Set(
+    parts.flatMap((part) =>
+      part.type === "tool_call" &&
+      part.toolCall?.id &&
+      isViewToolName(part.toolCall.name)
+        ? [part.toolCall.id]
+        : []
+    )
+  )
+  const outcome: ViewOutcome = {
+    refusedCallIds: new Set(),
+    anyShown: false,
+    lastRefusedAt: -1,
+  }
+  parts.forEach((part, index) => {
+    const id = part.toolCallResponse?.id
+    if (part.type !== "tool_result" || !id || !viewCallIds.has(id)) return
+    const output = parseOutput(part.toolCallResponse?.output)
+    if (ViewSchema.safeParse(output).success) {
+      outcome.anyShown = true
+      return
+    }
+    outcome.refusedCallIds.add(id)
+    outcome.lastRefusedAt = index
+    const ref =
+      output && typeof output === "object" && "ref" in output
+        ? (output as { ref?: unknown }).ref
+        : undefined
+    outcome.ref = typeof ref === "string" && ref ? ref : undefined
+  })
+  return outcome
+}
+
+/**
+ * A finished reply needs a fallback when a view was refused, none was drawn,
+ * and nothing readable came after the refusal: the model neither repaired the
+ * card nor answered in prose, so without it the person sees only a step row.
+ */
+export function needsViewFallback(
+  parts: readonly ContentV2[],
+  outcome: ViewOutcome,
+  streaming: boolean
+): boolean {
+  if (streaming || outcome.anyShown || outcome.lastRefusedAt < 0) return false
+  return !parts.some(
+    (part, index) =>
+      index > outcome.lastRefusedAt &&
+      (((part.type === "text" || part.type === "image") &&
+        !!part.content?.trim()) ||
+        part.type === "tool_result_image")
+  )
+}

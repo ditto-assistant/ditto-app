@@ -91,6 +91,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "org-space",
   useActiveGraphState: () => () => ({
     ready: true,
     canWrite: mocks.graphCanWrite,
@@ -150,6 +151,12 @@ vi.mock("@/hooks/useAutoModel", () => ({
       )
     },
   }),
+}))
+
+vi.mock("./ProviderKeysSection", () => ({
+  ProviderKeysSection: () => (
+    <section data-testid="provider-keys">Your provider keys</section>
+  ),
 }))
 
 vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
@@ -492,6 +499,9 @@ describe("Models settings controls", () => {
       fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
       flush()
       expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
+      // A key is what unlocks picking models here, so the Auto-only view
+      // carries the provider keys too (DITTO-2127).
+      expect(screen.getByTestId("provider-keys")).toBeVisible()
     }
   )
 
@@ -705,7 +715,8 @@ describe("Models settings controls", () => {
       expect(setup).toContainElement(screen.getByTestId("selected-model"))
       expect(options).toHaveAttribute("aria-expanded", "false")
       expect(payment).not.toBeVisible()
-      expect(screen.queryByRole("button", { name: "Model routing" })).toBeNull()
+      expect(screen.queryByText("Model routing")).toBeNull()
+      expect(screen.getByTestId("provider-keys")).not.toBeVisible()
       expect(
         screen.queryByRole("switch", { name: "Toggle Fusion mode" })
       ).toBeNull()
@@ -722,8 +733,16 @@ describe("Models settings controls", () => {
       expect(options).toHaveAttribute("aria-expanded", "true")
       expect(payment).toBeVisible()
       expect(payment).toHaveAttribute("data-provider", "openrouter")
+      // Provider keys sit beside the billing source (DITTO-2127), and the old
+      // "Model routing" button is a plainly labelled link out.
+      const keys = screen.getByTestId("provider-keys")
+      expect(keys).toBeVisible()
+      expect(
+        payment.compareDocumentPosition(keys) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(screen.queryByText("Model routing")).toBeNull()
       const routing = within(setup).getByRole("link", {
-        name: "Model routing",
+        name: "Router endpoints (developer console)",
       })
       expect(routing.getAttribute("href")).toMatch(/\/endpoints$/)
       expect(routing).toHaveAttribute("target", "_blank")

@@ -14,6 +14,24 @@ const cases = [
     "Synthetic uncertain receipt; never claims delivery or resends.",
   ],
   [
+    "groupme-delivered",
+    "GroupMe send delivered",
+    "permissions",
+    "Synthetic GroupMe send; receipt confirms delivery.",
+  ],
+  [
+    "groupme-failed",
+    "GroupMe send failed",
+    "permissions",
+    "Synthetic rejected GroupMe send; shows the reference and Try again.",
+  ],
+  [
+    "groupme-uncertain",
+    "GroupMe delivery uncertain",
+    "permissions",
+    "Synthetic uncertain GroupMe receipt; reads pending, never failed.",
+  ],
+  [
     "dialog-feedback-flag",
     "Report response",
     "general",

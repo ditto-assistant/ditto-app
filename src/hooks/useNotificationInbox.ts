@@ -13,8 +13,10 @@ import { listDecidableToolApprovals } from "@/api/toolApprovals"
 import { FLAG_NOTIFICATIONS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
+import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
 import { queryClient } from "@/lib/queryClient"
+import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { setErrorInboxSink } from "@/lib/errors/errorInbox"
 import {
   errorDetailFromMetadata,
@@ -60,6 +62,15 @@ export const NOTIFICATION_KINDS = [
     kind: "turn_completed",
     label: "Replies",
     hint: "When a message finishes while you're somewhere else.",
+  },
+  {
+    // An OPT-IN preference rather than a kind: the backend reads it with an
+    // absent-row default of OFF, so a workflow started from a chat that stops
+    // on a question only notifies (as workflow_needs_you) once this is on.
+    kind: "workflow_needs_you_in_chat",
+    label: "Workflow questions in chats",
+    hint: "When a workflow you started in a chat stops to ask you something. Off unless you turn it on.",
+    defaultEnabled: false,
   },
   {
     kind: "agent_job_awaiting_approval",
@@ -206,14 +217,19 @@ function toStoreEntry(
         ? ((row.metadata?.toolName as string | undefined) ?? "")
         : undefined,
     threadKey:
-      row.agentId || row.kgId ? `${row.kgId}:${row.agentId}` : undefined,
+      row.agentId || row.kgId
+        ? `${notificationGraphId(row.kgId, userId)}:${row.agentId}`
+        : undefined,
     // A turn notification is ABOUT a conversation, so the row should open it.
     // Only set when there is a session to open — a file share carries an
     // agentId too, but it means the sharer's session, which the recipient
     // cannot navigate to.
     thread:
       row.kind === "turn_completed" && row.agentId
-        ? { graphId: row.kgId, sessionId: row.agentId }
+        ? {
+            graphId: notificationGraphId(row.kgId, userId),
+            sessionId: row.agentId,
+          }
         : undefined,
     // An error entry opens its own detail — what went wrong, where, and the
     // reference — rather than navigating anywhere.
@@ -419,6 +435,10 @@ export function refreshNotificationInbox(): void {
   // row at all, only whether it is still answerable, so invalidating the inbox
   // alone would re-render the same live buttons on a settled approval.
   void queryClient.invalidateQueries({ queryKey: decidableApprovalsKey })
+  // And the agent pane's "needs you" counts: a park or a decision moves them,
+  // and the agent that parked a call is the one that was just active, so the
+  // directory's first page is enough.
+  void refreshAgentDirectoryHeads(queryClient)
 }
 
 /**
@@ -445,9 +465,25 @@ export function dismissInboxNotification(serverId: string): void {
 }
 
 /**
+ * Whether a notification preference is on. The server returns only explicit
+ * rows, so an absent one takes the kind's default: on for the per-kind mutes,
+ * off for an opt-in (`defaultEnabled: false`), matching how the backend reads
+ * each.
+ */
+export function resolveNotificationPreference(
+  preferences: Record<string, boolean>,
+  kind: string
+): boolean {
+  const explicit = preferences[kind]
+  if (explicit !== undefined) return explicit
+  const entry = NOTIFICATION_KINDS.find((item) => item.kind === kind)
+  return !(entry && "defaultEnabled" in entry && entry.defaultEnabled === false)
+}
+
+/**
  * Per-kind mutes. The server returns ONLY explicit rows, so `isEnabled`
- * resolves the documented default (absent = enabled) here rather than
- * expecting the server to enumerate every kind.
+ * resolves the documented default (absent = enabled, or off for an opt-in)
+ * here rather than expecting the server to enumerate every kind.
  */
 export function useNotificationPreferences() {
   const enabled = useFeature(FLAG_NOTIFICATIONS)
@@ -467,7 +503,8 @@ export function useNotificationPreferences() {
     () => queryData(query)?.preferences ?? {}
   )
 
-  const isEnabled = (kind: string): boolean => preferences()[kind] !== false
+  const isEnabled = (kind: string): boolean =>
+    resolveNotificationPreference(preferences(), kind)
 
   const update = useMutation(() => ({
     mutationFn: (next: Record<string, boolean>) =>

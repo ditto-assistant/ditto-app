@@ -1,7 +1,11 @@
 import { createSignal, Match, Switch } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import PaperAvatar, { createOnScreen, storedPaperLook } from "./PaperAvatar"
+import PaperAvatar, {
+  centeredMarkSize,
+  createOnScreen,
+  storedPaperLook,
+} from "./PaperAvatar"
 import { AppMark } from "./Brand"
 
 /** A stable 0–359 hue per agent id, so a bot keeps its colour everywhere. */
@@ -65,14 +69,15 @@ export default function AgentAvatar(props: {
         }
       >
         <Match when={props.agent.kind === "main"}>
-          <AppMark size={Math.round(props.size * 0.62)} />
+          <AppMark size={centeredMarkSize(props.size, 0.62)} />
         </Match>
         <Match when={logoKey()}>
           <ConnectorLogo
             logoKey={logoKey()}
             mcpClient
             decorative
-            size={Math.round(props.size * 0.6)}
+            swayable
+            size={centeredMarkSize(props.size, 0.6)}
           />
         </Match>
       </Switch>

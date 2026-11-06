@@ -31,7 +31,24 @@ export const ToolApprovalSchema = z.object({
   arguments: z.record(z.string(), z.unknown()).nullish(),
   result: z.unknown().optional(),
   error: z.string().nullish(),
+  /** Reference of the decision that recorded a failure (backend request id). */
+  errorRef: z.string().nullish(),
   expiresAt: z.string().nullish(),
+  /**
+   * Provider-side outcome of an approved connected-chat send (GroupMe),
+   * resolved by the server from the durable send receipt on every read.
+   * `pending` means the provider's answer was uncertain: the message may be in
+   * the conversation, so it must not be sent again without checking.
+   */
+  delivery: z
+    .object({
+      status: z.enum(["delivered", "failed", "pending"]),
+      provider: z.string().nullish(),
+      operationId: z.string().nullish(),
+      messageId: z.string().nullish(),
+    })
+    .nullish()
+    .catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>

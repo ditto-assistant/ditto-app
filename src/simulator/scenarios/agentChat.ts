@@ -101,10 +101,33 @@ interface SimTurn {
   failed: boolean
   /** Retried attempts stream normally, so the error variant can recover. */
   retried: boolean
+  /** Its reply has begun: the thread is this turn's until it ends. */
+  claimed: boolean
+  /** Queue position: submit order. A retry keeps it (re-queued in place). */
+  order: number
+}
+
+const isLiveTurn = (turn: SimTurn) =>
+  !turn.finished && !turn.canceled && !turn.failed
+
+/**
+ * The queue worker runs one turn per thread, oldest first: a turn may start
+ * when no other live turn holds the thread and none older is waiting. One rule
+ * for submits and retries, so neither can overtake the other and nothing
+ * waits on a turn that is waiting on it.
+ */
+function mayStartTurn(turns: Map<string, SimTurn>, turn: SimTurn): boolean {
+  for (const other of turns.values()) {
+    if (other === turn || other.threadID !== turn.threadID) continue
+    if (!isLiveTurn(other)) continue
+    if (other.claimed || other.order < turn.order) return false
+  }
+  return true
 }
 
 function agentChatStreams(timing: Timing) {
   const turns = new Map<string, SimTurn>()
+  let nextTurnOrder = 0
   return [
     ws(AGENT_CHAT_WS_PATH, {
       protocols: ["ditto-agent-chat"],
@@ -212,19 +235,22 @@ function agentChatStreams(timing: Timing) {
               const streamID = String(r.streamID ?? "")
               const lastSeq = Number(r.lastSeq ?? 0)
               let replayed = 0
+              let known = false
               for (const topic of socket.subscriptions.keys()) {
                 const { events } = ctx.streams.topics.replay(topic, "0")
                 for (const e of events) {
-                  if (
-                    e.data.streamID !== streamID ||
-                    Number(e.data.seq ?? 0) <= lastSeq
-                  )
-                    continue
+                  if (e.data.streamID !== streamID) continue
+                  known = true
+                  if (Number(e.data.seq ?? 0) <= lastSeq) continue
                   socket.send({ ...e.data, topic, eventID: e.eventID })
                   replayed++
                 }
               }
-              if (replayed === 0) {
+              // As the backend's broker.ReplayStream: a stream it holds that
+              // has nothing after lastSeq is caught up, not missed. Only an
+              // unknown stream is a resume.miss (the client then drops the
+              // live row and rehydrates over REST).
+              if (!known) {
                 socket.send({
                   type: "resume.miss",
                   streamID,
@@ -295,7 +321,9 @@ function agentChatStreams(timing: Timing) {
                 canceled: false,
                 failed: false,
                 retried: true,
+                claimed: false,
               })
+              const retryWaits = !mayStartTurn(turns, turn)
               const requeued = {
                 type: "message",
                 id: turn.messageID,
@@ -320,7 +348,7 @@ function agentChatStreams(timing: Timing) {
                 data: {
                   turnID: turn.messageID,
                   messageID: turn.messageID,
-                  disposition: "starting",
+                  disposition: retryWaits ? "queued" : "starting",
                   revision: 3,
                   queuePosition: 0,
                   message: {
@@ -330,16 +358,27 @@ function agentChatStreams(timing: Timing) {
                   },
                 },
               })
-              reply(
-                ctx,
-                socket,
-                turn.topic,
-                turn.threadID,
-                turn.content,
-                timing,
-                turn.messageID,
-                turn
-              )
+              // Mirrors the submit path: a retry waits its turn behind a reply
+              // already running in the thread rather than streaming beside it.
+              const startRetry = () => {
+                if (turn.canceled) return
+                if (!mayStartTurn(turns, turn)) {
+                  ctx.clock.after(timing.chunkMs, startRetry, "retried turn")
+                  return
+                }
+                turn.claimed = true
+                reply(
+                  ctx,
+                  socket,
+                  turn.topic,
+                  turn.threadID,
+                  turn.content,
+                  timing,
+                  turn.messageID,
+                  turn
+                )
+              }
+              startRetry()
               return
             }
             if (name !== "turn.submit") {
@@ -356,6 +395,12 @@ function agentChatStreams(timing: Timing) {
             const topic = threadTopic(SIMULATOR_USER_ID, threadID)
             if (!socket.subscriptions.has(topic))
               socket.subscribe(topic, { since: null })
+            // turn.submit's depth: a turn starts at once only when no other
+            // turn in its thread is still queued or running. Otherwise it
+            // waits in the queue, and its row stays `queued`, until they end.
+            const threadBusy = [...turns.values()].some(
+              (turn) => turn.threadID === threadID && isLiveTurn(turn)
+            )
             // The backend uses one id for the queue row and its turn.
             const messageID = ctx.rng.id("msg")
             const turnID = messageID
@@ -375,6 +420,9 @@ function agentChatStreams(timing: Timing) {
                 null,
               createdAt: ctx.clock.iso(),
             }
+            // The backend publishes the inserted row to the user topic and the
+            // thread topic before it answers the command.
+            ctx.streams.publish(userTopic(SIMULATOR_USER_ID), message)
             const published = ctx.streams.publish(topic, message)
             // A Ditto Code task's follow-up starts a continuation job, whose
             // turn streams from Ditto Router rather than the chat queue
@@ -382,7 +430,7 @@ function agentChatStreams(timing: Timing) {
             const routerThread = isRouterCodeThread(threadID)
             const routerStarts =
               routerThread && !routerRunsByThread.has(threadID)
-            socket.send({
+            const ack = {
               type: "command.ack",
               commandID,
               topic,
@@ -390,12 +438,19 @@ function agentChatStreams(timing: Timing) {
               data: {
                 turnID,
                 messageID,
-                disposition: routerStarts ? "starting" : "queued",
+                disposition: (routerThread ? routerStarts : !threadBusy)
+                  ? "starting"
+                  : "queued",
                 revision: 1,
                 queuePosition: 0,
                 message: { ...message, topic, eventID: published.eventID },
               },
-            })
+            }
+            // A real acknowledgement is a network round trip away;
+            // `window.__dittoSimCommandAckMs` puts one in (default: none).
+            const ackMs = commandAckMs()
+            if (ackMs > 0) ctx.clock.after(ackMs, () => socket.send(ack))
+            else socket.send(ack)
             if (routerThread) {
               routerTurn(ctx, {
                 threadID,
@@ -421,18 +476,29 @@ function agentChatStreams(timing: Timing) {
               canceled: false,
               failed: false,
               retried: false,
+              claimed: false,
+              order: nextTurnOrder++,
             }
             turns.set(turnID, turn)
-            reply(
-              ctx,
-              socket,
-              topic,
-              threadID,
-              String(payload.content ?? ""),
-              timing,
-              turnID,
-              turn
-            )
+            const startWhenFree = () => {
+              if (turn.canceled) return
+              if (!mayStartTurn(turns, turn)) {
+                ctx.clock.after(timing.chunkMs, startWhenFree, "queued turn")
+                return
+              }
+              turn.claimed = true
+              reply(
+                ctx,
+                socket,
+                topic,
+                threadID,
+                String(payload.content ?? ""),
+                timing,
+                turnID,
+                turn
+              )
+            }
+            startWhenFree()
             return
           }
           default:
@@ -444,6 +510,48 @@ function agentChatStreams(timing: Timing) {
       },
     }),
   ]
+}
+
+function scriptedReplyMarkdown(): string {
+  if (typeof window === "undefined") return ""
+  const value = (window as { __dittoSimReplyMarkdown?: unknown })
+    .__dittoSimReplyMarkdown
+  return typeof value === "string" ? value : ""
+}
+
+/** Split a scripted reply into stream deltas of about 24 characters. */
+function chunkScriptedReply(markdown: string): string[] {
+  const chunks: string[] = []
+  for (let index = 0; index < markdown.length; index += 24)
+    chunks.push(markdown.slice(index, index + 24))
+  return chunks
+}
+
+/**
+ * Mirrors publishPromptStreamStatusForGraph: the queue worker announces each
+ * turn's stream starting and ending on the user topic and the thread topic.
+ * The composer leaves Stop on the `false` frame for a turn it was told was
+ * starting.
+ */
+function publishPromptStatus(
+  streams: { publish(topic: string, data: Record<string, unknown>): unknown },
+  topic: string,
+  threadID: string,
+  isStreaming: boolean
+) {
+  const event = {
+    type: "prompt.status",
+    agentID: threadID,
+    authorUID: SIMULATOR_USER_ID,
+    data: {
+      isStreaming,
+      sessionID: threadID,
+      authorUID: SIMULATOR_USER_ID,
+      graphID: "",
+    },
+  }
+  streams.publish(userTopic(SIMULATOR_USER_ID), event)
+  streams.publish(topic, event)
 }
 
 function reply(
@@ -472,14 +580,22 @@ function reply(
   if (turn) turn.streamID = streamID
   // A cancelled turn's pending frames must never publish.
   const live = () => !turn?.canceled
-  const words = [
-    ...REPLY_WORDS,
-    ...prompt
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 6)
-      .map((w) => `“${w}”`),
-  ]
+  // A page may script the reply's markdown (`window.__dittoSimReplyMarkdown`,
+  // e.g. a long multi-block answer for render measurements). It then streams
+  // in small chunks and is saved as a pair (pair.created) before stream.done,
+  // as the backend's queue worker records it, so the post-turn refetch reads
+  // the same turn back.
+  const scripted = scriptedReplyMarkdown()
+  const words = scripted
+    ? chunkScriptedReply(scripted)
+    : [
+        ...REPLY_WORDS,
+        ...prompt
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 6)
+          .map((w) => `“${w}”`),
+      ]
   ctx.clock.after(
     timing.startMs,
     () => {
@@ -487,6 +603,22 @@ function reply(
       if (turn) {
         turn.started = true
         turn.seq = 1
+        // The queue worker claims the row (running) before the stream opens.
+        const running = {
+          type: "message",
+          id: turn.messageID,
+          messageID: turn.messageID,
+          turnID: turn.messageID,
+          threadID,
+          graphID: "",
+          role: "user",
+          status: "running",
+          content: turn.content,
+          authorUID: SIMULATOR_USER_ID,
+          createdAt: ctx.clock.iso(),
+        }
+        ctx.streams.publish(userTopic(SIMULATOR_USER_ID), running)
+        ctx.streams.publish(topic, running)
       }
       ctx.streams.publish(topic, {
         type: "stream.start",
@@ -496,6 +628,7 @@ function reply(
         graphID: "",
         seq: 1,
       })
+      if (turn) publishPromptStatus(ctx.streams, topic, threadID, true)
       // Auto's decision, as the backend announces it before the first token
       // (`model.routing`), so the reply shows the choice while it streams.
       ctx.streams.publish(topic, {
@@ -548,6 +681,7 @@ function reply(
               error: "simulated upstream failure",
               retryable: true,
             })
+            if (turn) publishPromptStatus(ctx.streams, topic, threadID, false)
             // Mirrors failAgentChatQueueMessage: the queue row turns `failed`
             // with the default retryable failure, which is what renders the
             // Retry card.
@@ -589,7 +723,7 @@ function reply(
               threadID,
               graphID: "",
               seq: i + 2,
-              content: (i ? " " : "") + word,
+              content: scripted ? word : (i ? " " : "") + word,
             })
             if (timing.dropAfterChunk && i + 1 === timing.dropAfterChunk) {
               ctx.log("dropping agent-chat socket mid-stream", {
@@ -611,15 +745,38 @@ function reply(
           if (!live()) return
           if (turn) turn.finished = true
           const messageID = ctx.rng.id("msg")
+          let pairID = ""
+          if (scripted) {
+            const pair = addSimulatorPartsConversation(
+              threadID,
+              [{ type: "text", content: prompt }],
+              [{ type: "text", content: scripted }]
+            )
+            ctx.streams.publish(topic, {
+              type: "pair.created",
+              id: pair.id,
+              streamID,
+              turnID,
+              threadID,
+              graphID: "",
+              // After the last chunk (seq words.length + 1).
+              seq: words.length + 2,
+              data: { pairID: pair.id },
+            })
+            pairID = pair.id
+          }
           ctx.streams.publish(topic, {
             type: "stream.done",
             streamID,
             turnID,
             threadID,
             graphID: "",
-            seq: words.length + 2,
+            seq: words.length + (scripted ? 3 : 2),
             messageID,
+            // The backend's stream.done carries the persisted pair id.
+            ...(pairID ? { data: { pairID } } : {}),
           })
+          if (turn) publishPromptStatus(ctx.streams, topic, threadID, false)
           ctx.streams.publish(topic, {
             type: "message",
             id: messageID,
@@ -628,7 +785,7 @@ function reply(
             threadID,
             role: "assistant",
             status: "completed",
-            content: words.join(" "),
+            content: scripted || words.join(" "),
             createdAt: ctx.clock.iso(),
           })
         },
@@ -714,6 +871,7 @@ function cancelTurn(
         seq: turn.seq + 1,
         error: AGENT_CHAT_NO_PAIR_ERROR,
       })
+      publishPromptStatus(ctx.streams, topic, turn.threadID, false)
       ctx.streams.publish(topic, message("canceled"))
     },
     "turn.cancel terminal"
@@ -727,6 +885,14 @@ function isRouterCodeThread(threadID: string): boolean {
   )?.metadata
   const inference = metadata?.inference as Record<string, unknown> | undefined
   return !!metadata?.codeTask && inference?.systemKind === "ditto-code"
+}
+
+function commandAckMs(): number {
+  const configured =
+    typeof window === "undefined"
+      ? undefined
+      : (window as { __dittoSimCommandAckMs?: unknown }).__dittoSimCommandAckMs
+  return typeof configured === "number" && configured > 0 ? configured : 0
 }
 
 function routerFollowUpStartMs(): number {
@@ -1172,6 +1338,16 @@ const actions: ScenarioDefinition["actions"] = {
       chunkMs:
         typeof ctx.args.chunkMs === "number" ? ctx.args.chunkMs : undefined,
     }),
+  /**
+   * Publish one raw frame on a topic, through the server's event log (so it
+   * has an eventID and replays on resume): `{ topic, frame }`. For fault
+   * fixtures — out-of-order, duplicated or truncated stream frames.
+   */
+  publishFrame: ({ streams, args }) =>
+    streams.publish(
+      String(args.topic ?? ""),
+      (args.frame as Record<string, unknown> | undefined) ?? {}
+    ),
   /**
    * Several agents busy at once, announced the way the backend does it: one
    * `prompt.status` per agent's main thread on the personal topic, naming the

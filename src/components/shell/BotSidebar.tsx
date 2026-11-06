@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   Match,
   Show,
@@ -17,7 +18,10 @@ import type { LocalService } from "@/desktop/local-chat-model"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { isFoldedChat } from "@/lib/foldedThreads"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
+import { useFeature } from "@/hooks/useFeatures"
 import { useChatSections } from "@/hooks/useChatSections"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { mainSurface } from "@/hooks/useHomeScreen"
@@ -26,6 +30,7 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
+import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
 import { toast } from "@/lib/toast"
@@ -38,6 +43,8 @@ import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
 import {
   APP_LABELS,
+  isOtherAppsContainer,
+  PERSONAL_MAIN_AGENT,
   recentThreadsByAgent,
   setSidebarDrill,
   sidebarDrill,
@@ -92,6 +99,17 @@ function writeCollapsed(ids: ReadonlySet<string>): void {
 /** Recent threads shown under Ditto and under every other agent. */
 const MAIN_RECENT_LIMIT = 5
 const AGENT_RECENT_LIMIT = 3
+// Agent rows mounted in the first frame. A row (avatar, menu trigger, recent
+// threads) costs ~8 ms of main thread at 4× CPU throttle, so building a few
+// hundred in one task held the composer dead for seconds on a heavy
+// account's first load (DITTO-2237). A first screenful paints at once and
+// the rest follow a slice per frame; the finished list is the same.
+const FIRST_AGENT_ROWS = 16
+// Each later slice is sized from how long the previous one took, so a slice
+// stays near this many milliseconds on any device and input keeps flowing.
+const AGENT_ROW_SLICE_MS = 12
+const AGENT_ROW_SLICE_MIN = 2
+const AGENT_ROW_SLICE_MAX = 48
 
 /**
  * The left pane: Ditto agents and nothing else (DITTO-1753).
@@ -107,6 +125,7 @@ const AGENT_RECENT_LIMIT = 3
  */
 export default function BotSidebar(props: { onNavigate?: () => void }) {
   const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const modal = useModal()
@@ -114,15 +133,19 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     useThreadStreaming()
   const pane = useAgentPaneDirectory()
   const { directory, agents, primary } = pane
-  // Every agent with a reply in flight animates, not just the open one.
-  const working = createMemo(() =>
-    workingAgentIds(
+  // Every agent with a reply in flight animates, not just the open one. The
+  // fallback Ditto is not in the directory yet, but its first reply streams
+  // on "main" like any other (DITTO-2163); it is only ever Personal Main, so
+  // a Space's Main threads cannot land on it.
+  const working = createMemo(() => {
+    const main = primary()
+    return workingAgentIds(
       streamingThreadIds(),
       threads.sessions(),
-      agents(),
+      main === PERSONAL_MAIN_AGENT ? [main, ...agents()] : agents(),
       threadAgentId
     )
-  )
+  })
   const isWorking = (agent: ChatAgent): boolean => working().has(agent.id)
   const updateAgent = useUpdateChatAgent()
   const sections = useChatSections()
@@ -132,6 +155,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const others = createMemo(() =>
     pane.others().filter((agent) => !archived().has(agent.id))
   )
+  const sessionById = createMemo(
+    () => new Map(threads.sessions().map((session) => [session.id, session]))
+  )
   const groupedAgents = createMemo(() => {
     const all = others()
     if (!sections.available())
@@ -139,7 +165,15 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     const entries = sections.sections().map((section) => ({
       id: section.id,
       name: section.name,
-      threadIds: section.threadIds,
+      // Folded chats are pills in their agent's chat, not section rows. A
+      // section row whose thread has not loaded yet could be either, so it
+      // waits; sessions (MCP, coding clients) stay.
+      threadIds: threadsFolded()
+        ? section.threadIds.filter((id) => {
+            const session = sessionById().get(id)
+            return !!session && !isFoldedChat(session)
+          })
+        : section.threadIds,
       agents: sections.agentsAvailable()
         ? all.filter((agent) => section.agentIds.includes(agent.id))
         : [],
@@ -160,6 +194,64 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
         threadIds: [],
       })
     return entries
+  })
+  // How many agent rows may be mounted so far (see FIRST_AGENT_ROWS). It only
+  // grows, and a built row stays mounted while its agent is listed.
+  const [agentRowBudget, setAgentRowBudget] = createSignal(FIRST_AGENT_ROWS)
+  const agentRowCount = createMemo(() =>
+    groupedAgents().reduce((count, group) => count + group.agents.length, 0)
+  )
+  let agentRowSlice = 4
+  createEffect(
+    () => ({ budget: agentRowBudget(), total: agentRowCount() }),
+    ({ budget, total }) => {
+      if (budget >= total) return
+      // Yield a frame (and the input queue behind it) before the next slice.
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => {
+          const started = performance.now()
+          setAgentRowBudget(budget + agentRowSlice)
+          flush()
+          const spent = Math.max(1, performance.now() - started)
+          // At most double or halve per step, so one quick slice cannot
+          // overshoot into a long one.
+          const ratio = Math.min(2, Math.max(0.5, AGENT_ROW_SLICE_MS / spent))
+          agentRowSlice = Math.min(
+            AGENT_ROW_SLICE_MAX,
+            Math.max(AGENT_ROW_SLICE_MIN, Math.round(agentRowSlice * ratio))
+          )
+        })
+      })
+      return () => {
+        cancelAnimationFrame(frame)
+        if (timer !== undefined) clearTimeout(timer)
+      }
+    }
+  )
+  // Rows are kept by agent id, not position: the directory reorders by
+  // activity, and a positional slice would swap a built row out for a new
+  // one when an agent moves up while the list is still filling in. New rows
+  // fill whatever budget is left, in directory order.
+  const mountedAgentIds = new Set<string>()
+  const mountedGroups = createMemo(() => {
+    const groups = groupedAgents()
+    let left = agentRowBudget()
+    for (const group of groups)
+      for (const agent of group.agents)
+        if (mountedAgentIds.has(agent.id)) left -= 1
+    return groups.map((group) => {
+      const agents = group.agents.filter((agent) => {
+        if (mountedAgentIds.has(agent.id)) return true
+        if (left <= 0) return false
+        left -= 1
+        mountedAgentIds.add(agent.id)
+        return true
+      })
+      return agents.length === group.agents.length
+        ? group
+        : { ...group, agents }
+    })
   })
   const [editingSection, setEditingSection] = createSignal("")
   const [sectionName, setSectionName] = createSignal("")
@@ -211,10 +303,14 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     }
   )
 
+  // Folded chats (DITTO-2110) live as pills in each agent's main chat, so
+  // under the flag an agent's rows are only its sessions (MCP, coding
+  // clients), which have no pill.
   const recent = createMemo(() =>
     recentThreadsByAgent(
       threads
         .sessions()
+        .filter((session) => !(threadsFolded() && isFoldedChat(session)))
         .filter((session) => session.pinned || !sections.sectionOf(session.id)),
       agents(),
       Date.now(),
@@ -337,9 +433,43 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       ? t(msg("{{count}} chats"), { count: agent.threadCount })
       : "")
   const unreadOf = (agent: ChatAgent): number => agent.unreadMessages ?? 0
+  const needsYouOf = (agent: ChatAgent): number => agent.pendingApprovals ?? 0
+
+  // An agent waiting on a decision outranks unread replies: it cannot go on
+  // until you answer, so the row shows that instead of the message count.
+  // Opening the agent shows the waiting card; deciding it clears this on every
+  // device, because the count is the server's approvals queue.
+  const NeedsYou = (row: { agent: ChatAgent }) => (
+    <Show when={needsYouOf(row.agent) > 0}>
+      <span
+        class="bot-row__needs-you"
+        role="img"
+        aria-label={
+          needsYouOf(row.agent) === 1
+            ? t(msg("{{name}} needs your approval"), {
+                name: agentName(row.agent),
+              })
+            : t(msg("{{name}} needs {{count}} approvals"), {
+                name: agentName(row.agent),
+                count: needsYouOf(row.agent),
+              })
+        }
+      >
+        <span aria-hidden="true">
+          {needsYouOf(row.agent) > 1 ? (
+            t(msg("Needs you · {{count}}"), {
+              count: needsYouOf(row.agent) > 99 ? "99+" : needsYouOf(row.agent),
+            })
+          ) : (
+            <T>Needs you</T>
+          )}
+        </span>
+      </span>
+    </Show>
+  )
 
   const UnreadCount = (row: { agent: ChatAgent }) => (
-    <Show when={unreadOf(row.agent) > 0}>
+    <Show when={unreadOf(row.agent) > 0 && needsYouOf(row.agent) === 0}>
       <span
         class="bot-row__count"
         role="img"
@@ -464,6 +594,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     class="bot-primary__card"
                     aria-current={isActive(main()) ? "page" : undefined}
                     data-unread={unreadOf(main()) > 0 ? "" : undefined}
+                    data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
                     onClick={() => openBot(main())}
                   >
                     <AgentAvatar
@@ -474,16 +605,16 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     <span class="bot-primary__copy">
                       <span class="bot-primary__name">
                         <T>Ditto</T>
-                      </span>{" "}
-                      <span class="bot-row__subtitle">
-                        <T>Your main agent</T>
                       </span>
                     </span>
+                    <NeedsYou agent={main()} />
                     <UnreadCount agent={main()} />
                     <Show when={isThreadStreaming(mainThreadOf(main()))}>
                       <span
                         class="bot-row__live"
-                        aria-label={t(msg("Replying"))}
+                        aria-label={t(msg("{{name}} is thinking…"), {
+                          name: thinkingNameForAgent(main()),
+                        })}
                       />
                     </Show>
                   </button>
@@ -492,6 +623,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     agentName={t(msg("Ditto"))}
                     mainThreadId={main().mainThreadId || undefined}
                     onNavigate={props.onNavigate}
+                    newThread={!threadsFolded()}
                     onShowHistory={() =>
                       setSidebarDrill({ kind: "agent", agent: main() })
                     }
@@ -529,7 +661,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                 </span>
               </button>
             </h3>
-            <For each={groupedAgents()} keyed={(group) => group.id}>
+            <For each={mountedGroups()} keyed={(group) => group.id}>
               {(group) => (
                 <section aria-label={group().name || t(msg("Agents"))}>
                   <Show when={group().name}>
@@ -630,10 +762,8 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                             <ThreadTitle
                               threadId={threadId}
                               title={
-                                threads
-                                  .sessions()
-                                  .find((session) => session.id === threadId)
-                                  ?.title || t(msg("Chat"))
+                                sessionById().get(threadId)?.title ||
+                                t(msg("Chat"))
                               }
                               streaming={isThreadStreaming(threadId)}
                             />
@@ -654,6 +784,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               data-unread={
                                 unreadOf(agent()) > 0 ? "" : undefined
                               }
+                              data-needs-you={
+                                needsYouOf(agent()) > 0 ? "" : undefined
+                              }
                               onClick={() => openBot(agent())}
                             >
                               <AgentAvatar
@@ -671,13 +804,16 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                   </span>
                                 </Show>
                               </span>
+                              <NeedsYou agent={agent()} />
                               <UnreadCount agent={agent()} />
                               <Show
                                 when={isThreadStreaming(mainThreadOf(agent()))}
                               >
                                 <span
                                   class="bot-row__live"
-                                  aria-label={t(msg("Replying"))}
+                                  aria-label={t(msg("{{name}} is thinking…"), {
+                                    name: thinkingNameForAgent(agent()),
+                                  })}
                                 />
                               </Show>
                             </button>
@@ -687,6 +823,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                 agentName={agent().name}
                                 mainThreadId={agent().mainThreadId || undefined}
                                 onNavigate={props.onNavigate}
+                                newThread={!threadsFolded()}
                                 onShowHistory={() =>
                                   setSidebarDrill({
                                     kind: "agent",
@@ -721,6 +858,67 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                 </section>
               )}
             </For>
+          </Show>
+          {/* Connected chat apps open their chats here, in the pane. They
+              were only in the launcher, and people looking for their
+              Telegram chats ended up in Settings › Apps (DITTO-2191). */}
+          <Show when={pane.apps().length}>
+            <section aria-label={t(msg("Chat apps"))}>
+              <h3 class="bot-heading">
+                <span>
+                  <T>Chat apps</T>
+                </span>
+              </h3>
+              <ul class="bot-list" aria-label={t(msg("Chat apps"))}>
+                <For each={pane.apps()} keyed={(app) => app.provider}>
+                  {(app) => (
+                    <li class="bot-row">
+                      <button
+                        type="button"
+                        class="bot-row__open"
+                        data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
+                        onClick={(event) => {
+                          // The list sits below the agents; open the app's
+                          // chats at their header, not at this offset.
+                          const scroller = event.currentTarget.closest(
+                            ".studio-sidebar-scroll"
+                          )
+                          if (scroller) scroller.scrollTop = 0
+                          setSidebarDrill({
+                            kind: "app",
+                            provider: app().provider,
+                          })
+                        }}
+                      >
+                        <span class="bot-row__logo" aria-hidden="true">
+                          <ConnectorLogo provider={app().provider} size={20} />
+                        </span>
+                        <span class="bot-row__copy">
+                          <span class="bot-row__name">
+                            {APP_LABELS[app().provider] ?? app().provider}
+                          </span>
+                        </span>
+                        <Show when={(app().unread ?? 0) > 0}>
+                          <span
+                            class="bot-row__count"
+                            role="img"
+                            aria-label={
+                              app().unread === 1
+                                ? t(msg("1 unread message"))
+                                : t(msg("{{count}} unread messages"), {
+                                    count: app().unread ?? 0,
+                                  })
+                            }
+                          >
+                            {app().unread! > 99 ? "99+" : app().unread}
+                          </span>
+                        </Show>
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </section>
           </Show>
         </Match>
       </Switch>
@@ -799,6 +997,7 @@ function BotThreads(props: {
   isWorking: (agent: ChatAgent) => boolean
 }) {
   const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const [search, setSearch] = createSignal("")
@@ -822,12 +1021,18 @@ function BotThreads(props: {
   }
   const title = () => {
     const current = agent()
+    if (current && isOtherAppsContainer(current)) return t(msg("Other apps"))
     if (current) return current.name || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }
+  // Under fold_threads (DITTO-2110) an agent's plain chats are pills in its
+  // main chat; its sessions (MCP, coding clients) and an app's chats stay.
   const rows = createMemo(() =>
     lane
       .sessions()
+      .filter(
+        (session) => !(threadsFolded() && agent() && isFoldedChat(session))
+      )
       .filter(
         (session) =>
           session.status !== "archived" &&
@@ -882,20 +1087,25 @@ function BotThreads(props: {
         <Show when={agent()}>
           {(current) => (
             <>
-              <button
-                type="button"
-                class="bot-threads__new"
-                aria-label={t(msg("New chat with {{name}}"), { name: title() })}
-                title={t(msg("New chat with {{name}}"), { name: title() })}
-                onClick={newChat}
-              >
-                <BrandIcon name="chat-plus" size={16} />
-              </button>
+              <Show when={!threadsFolded()}>
+                <button
+                  type="button"
+                  class="bot-threads__new"
+                  aria-label={t(msg("New chat with {{name}}"), {
+                    name: title(),
+                  })}
+                  title={t(msg("New chat with {{name}}"), { name: title() })}
+                  onClick={newChat}
+                >
+                  <BrandIcon name="chat-plus" size={16} />
+                </button>
+              </Show>
               <AgentRowMenu
                 agentId={current().kind === "main" ? "main" : current().id}
                 agentName={title()}
                 mainThreadId={current().mainThreadId || undefined}
                 onNavigate={props.onNavigate}
+                newThread={!threadsFolded()}
               />
             </>
           )}

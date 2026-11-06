@@ -23,15 +23,28 @@ call it, revise errors and consider warnings. Both the draft and publish jobs
 independently lint final new notes; an error prevents publication.
 
 The pipeline checks translation freshness without inference. Fresh catalogs
-and no missing notes are a no-op. Only stale catalogs trigger translation. If any generated combined PR is open, even for an older tag, generation defers until its merge deploy, avoiding repeated AI
-work against an unmerged catalog. A branch older than main's package version
-is already superseded and does not block a replacement. This comparison uses the
+and no missing notes are a no-op. Only stale catalogs trigger translation. While
+an open generated combined PR already reaches the newest planned release,
+generation defers until its merge deploy, avoiding repeated AI work against an
+unmerged catalog. An open generated PR that a newer planned release has outgrown
+does not defer anything: the run treats it as the reuse source of a recovery,
+seeds its notes and translations into a combined replacement through the newest
+tag, and closes it once the replacement contains every notes file it added
+(`scripts/release/supersede-release-notes.ts`). So the generated PR keeps moving
+with main instead of one blocked head starving every later release (DITTO-2247:
+#3834 sat on v3.35.3 for 42 hours behind 37 newer releases). A newer tag with no
+`src/` changes plans nothing new and does not churn the open PR. A branch older
+than main's package version is already superseded and does not block a
+replacement. This comparison uses the
 package version, not the latest tag: tags normally advance ahead of package.json.
 A fresh publish job recomputes the allowed targets, checks them against an immutable
 plan artifact uploaded before the agent ran, copies only missing notes, formats
 and validates every new entry, and updates only package.json's version line.
-If a newer release appeared during drafting, publication fails rather than
-mislabeling the draft. A new trigger or manual rerun plans the latest backlog.
+If a newer release appears during drafting, publication can proceed only for
+the drafted version and its still-missing, unchanged tagged ranges. The PR and
+package version remain bounded by the drafted version; the next run handles
+newer releases. Changed or newly discovered earlier ranges, a missing drafted
+tip, and an advancing recovery run still fail closed and require a fresh run.
 
 After applying the notes, publication extracts their headings and descriptions
 alongside the app strings. A generated extraction-only marker file lives under
@@ -61,9 +74,13 @@ deployment; the feature deploy that cut the tag still precedes generation.
 the loop. Repository protections remain enforced; no one needs to approve the
 wording of routine generated content.
 Unmerged notes remain missing on main, so the next release includes them
-again. Same-version reruns preserve an existing branch and reviewer edits.
-Older generated PRs are closed only after their version exists in the new
-PR's tree; their branches are retained.
+again. Same-version reruns preserve a branch that still has an open PR and its
+reviewer edits. A `release-notes/vX.Y.Z` branch that survives a closed PR no
+longer blocks that version silently (DITTO-1348): the publisher replaces it
+under an exact lease on the head it observed, and the old head stays reachable
+from the closed PR. Older generated PRs are closed only after the new PR's tree
+contains their own version's notes or every notes file they added; their
+branches are retained.
 
 ## Automatic review and merge
 

@@ -52,6 +52,7 @@ import {
   useToggleHippiusStorage,
 } from "@/hooks/useHippiusStorage"
 import { useTeleportTargets } from "@/hooks/useTeleport"
+import { openTeleport } from "@/lib/settingsDeepLinks"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
@@ -250,6 +251,18 @@ const BucketConnectionRow: Component<{
             <span>
               <T>Teleport mirror</T>
             </span>
+            {/* Storage lives in Settings; Teleport is a section of Ditto
+                Code in Customize (DITTO-2126, DITTO-2124), so the mirror
+                links to where its capsules are managed. */}
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              class="h-auto p-0 text-xs"
+              onClick={openTeleport}
+            >
+              <T>Manage Teleport</T>
+            </Button>
           </div>
         </Show>
         <Show when={props.bucket.providerKind === "s3"}>

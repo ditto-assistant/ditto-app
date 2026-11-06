@@ -5,7 +5,7 @@ import {
 } from "@/lib/interfaceMotion"
 
 const PANEL_SELECTOR =
-  ".header-memory-drawer, .header-notifications-drawer, .header-context-drawer, .header-history-deck, .quick-search.is-header .quick-search-results"
+  ".header-memory-drawer, .header-notifications-drawer, .header-context-drawer, .quick-search.is-header .quick-search-results"
 
 /** The moving edge and the content reveal share one interruptible transition.
  * Only the backing moves; text keeps its size and is clipped inside that edge. */
@@ -20,7 +20,7 @@ export default function StudioHeaderCard() {
     const animations = new Map<HTMLElement, Animation[]>()
     let active: HTMLElement | null = null
     let targetHeight = 0
-    let historyClearance = 0
+    let drawerClearance = 0
     const originalMarginBottom = header.style.marginBottom
 
     const cancel = (element: HTMLElement) => {
@@ -41,7 +41,7 @@ export default function StudioHeaderCard() {
     }
     const settle = () => {
       cancel(header)
-      header.style.marginBottom = `${historyClearance}px`
+      header.style.marginBottom = `${drawerClearance}px`
       cancel(backing)
       backing.style.height = `${targetHeight}px`
       backing.style.transform = "none"
@@ -82,13 +82,8 @@ export default function StudioHeaderCard() {
           ".quick-search.is-header .quick-search-results.has-content"
         )
       }
-      return (
-        header.querySelector<HTMLElement>(
-          ".header-memory-drawer[data-active='true'], .header-notifications-drawer[data-active='true'], .header-context-drawer[data-active='true']"
-        ) ??
-        (header.dataset.historyLayout === "history"
-          ? header.querySelector<HTMLElement>(".header-history-deck")
-          : null)
+      return header.querySelector<HTMLElement>(
+        ".header-memory-drawer[data-active='true'], .header-notifications-drawer[data-active='true'], .header-context-drawer[data-active='true']"
       )
     }
     const sync = () => {
@@ -118,10 +113,8 @@ export default function StudioHeaderCard() {
       for (const panel of panels) cancel(panel)
       active = next
       targetHeight = height
-      // Expanded header panels are part of the page's reading viewport. Reserve
-      // their measured extent so they move the surface below instead of covering
-      // its first row or controls.
-      historyClearance = next ? height : 0
+      // Expanded drawers reserve their extent above the reading viewport.
+      drawerClearance = next ? height : 0
       if (
         !interfaceSpatialMotionAllowed() ||
         typeof backing.animate !== "function"
@@ -139,13 +132,13 @@ export default function StudioHeaderCard() {
       const easing =
         tokens.getPropertyValue("--app-ease-out-expo").trim() ||
         "cubic-bezier(0.16, 1, 0.3, 1)"
-      header.style.marginBottom = `${historyClearance}px`
-      if (Math.abs(currentClearance - historyClearance) >= 0.5) {
+      header.style.marginBottom = `${drawerClearance}px`
+      if (Math.abs(currentClearance - drawerClearance) >= 0.5) {
         animate(
           header,
           [
             { marginBottom: `${currentClearance}px` },
-            { marginBottom: `${historyClearance}px` },
+            { marginBottom: `${drawerClearance}px` },
           ],
           { duration, easing }
         )
@@ -216,10 +209,10 @@ export default function StudioHeaderCard() {
     }
     // Mutation callbacks run before paint: the backing and content begin in the
     // same frame. New Suspense children are enrolled in resize observation too.
-    const observer = new MutationObserver(sync)
+    const observer = new MutationObserver(() => sync())
     observer.observe(header, {
       attributes: true,
-      attributeFilter: ["data-active", "data-history-layout", "class"],
+      attributeFilter: ["data-active", "class"],
       subtree: true,
       childList: true,
     })

@@ -6,6 +6,10 @@ import {
   prepareWhatsAppApprovalReview,
   WhatsAppApprovalReview,
 } from "./WhatsAppApprovalReview"
+import {
+  GroupMeApprovalReview,
+  prepareGroupMeApprovalReview,
+} from "./GroupMeApprovalReview"
 import AIDataConsentDialog from "@/components/AIDataConsentDialog"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import FeedbackFlagDialog from "@/components/chat-message/FeedbackFlagDialog"
@@ -301,6 +305,19 @@ export function installSimulatorFeedbackReview(
       case "whatsapp-uncertain": {
         const id = prepareWhatsAppApprovalReview(name === "whatsapp-uncertain")
         mountView(() => createComponent(WhatsAppApprovalReview, { id }))
+        break
+      }
+      case "groupme-delivered":
+      case "groupme-failed":
+      case "groupme-uncertain": {
+        const id = prepareGroupMeApprovalReview(
+          name === "groupme-delivered"
+            ? "delivered"
+            : name === "groupme-failed"
+              ? "failed"
+              : "uncertain"
+        )
+        mountView(() => createComponent(GroupMeApprovalReview, { id }))
         break
       }
       case "dialog-feedback-flag":

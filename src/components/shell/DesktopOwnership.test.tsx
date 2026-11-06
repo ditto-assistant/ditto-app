@@ -1,3 +1,6 @@
+vi.mock("@/components/continuity/ContinueHome", () => ({
+  default: () => <section aria-label="Your home">Personal Home</section>,
+}))
 vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => [],
@@ -151,6 +154,15 @@ vi.mock("@/hooks/useAuth", () => ({
 // Welcome suggestion fetching is outside these shell ownership contracts.
 // Keep the home surface on its safe loading fallback without mounting the
 // application's query provider in this broad layout test suite.
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({
+    isPending: true,
+    isSuccess: false,
+    isRefetchError: false,
+    data: undefined,
+  }),
+}))
+
 vi.mock("@/hooks/useWelcomeSuggestions", () => ({
   useWelcomeSuggestions: () => ({ data: undefined, isPending: true }),
 }))
@@ -319,6 +331,7 @@ vi.mock("@/hooks/useHomeScreen", async () => {
     mainSurface: () => mocks.mainSurface,
     memoriesTab: () => "subjects",
     settingsSurfaceTab: () => "general",
+    settingsReturnSurface: () => "chat",
     requestAgentTasks: mocks.requestAgentTasks,
     requestFiles: mocks.requestFiles,
     requestMainAgent: mocks.requestMainAgent,
@@ -1150,7 +1163,7 @@ describe("V2 desktop content ownership", () => {
       expectMemoryList()
       expect(
         screen
-          .getByRole("button", { name: "Open Main Memory" })
+          .getByRole("button", { name: "Open Personal Space" })
           .querySelector(
             '[data-v2-icon="knowledge-graph"][data-v2-provided-icon="knowledge-graph-brain-network"]'
           )
@@ -1161,7 +1174,7 @@ describe("V2 desktop content ownership", () => {
       expect(mocks.openMemories).not.toHaveBeenCalled()
 
       await fireEvent.click(
-        screen.getByRole("button", { name: "Open Main Memory" })
+        screen.getByRole("button", { name: "Open Personal Space" })
       )
       expect(mocks.selectWorkspace).toHaveBeenCalled()
       expect(mocks.openMemories).not.toHaveBeenCalled()
@@ -1171,7 +1184,7 @@ describe("V2 desktop content ownership", () => {
         })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("heading", { name: "Main Memory", level: 2 })
+        screen.getByRole("heading", { name: "Personal Space", level: 2 })
       ).toBeInTheDocument()
       expect(
         screen.getByRole("button", { name: "Back to memories list" })
@@ -1195,7 +1208,7 @@ describe("V2 desktop content ownership", () => {
         })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("heading", { name: "Main Memory", level: 2 })
+        screen.getByRole("heading", { name: "Personal Space", level: 2 })
       ).toBeInTheDocument()
 
       await fireEvent.click(
@@ -1550,22 +1563,24 @@ describe("V2 desktop content ownership", () => {
     expect(mocks.requestAgentTasks).toHaveBeenCalledTimes(1)
   })
 
-  it("does not repeat the workspace selector on the desktop chat canvas", () => {
-    render(() => <HomeSurface />)
+  it("shows Home without repeating the desktop workspace selector", async () => {
+    render(() => (
+      <TestRouter url="/" routes={[{ path: "*", component: HomeSurface }]} />
+    ))
 
     expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
     expect(
-      screen.getByRole("heading", { name: "What can I help with?" })
+      await screen.findByRole("region", { name: "Your home" })
     ).toBeInTheDocument()
     expect(
       screen.queryByText("Start with the work, not setup")
     ).not.toBeInTheDocument()
   })
 
-  it("lets the mobile shell own the workspace selector above Chats", () => {
+  it("shows Home on mobile without opening a chat draft", async () => {
     mocks.isDesktop.mockReturnValue(false)
 
-    // The phone home enters its draft only on the home URL (DITTO-1937).
+    // The same Home is the default at every viewport.
     render(() => (
       <TestRouter url="/" routes={[{ path: "*", component: HomeSurface }]} />
     ))
@@ -1574,6 +1589,9 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.queryByRole("region", { name: "Dittos and chats" })
     ).not.toBeInTheDocument()
-    expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+    expect(
+      await screen.findByRole("region", { name: "Your home" })
+    ).toBeInTheDocument()
+    expect(mocks.requestNewChat).not.toHaveBeenCalled()
   })
 })

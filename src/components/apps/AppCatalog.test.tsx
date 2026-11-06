@@ -10,8 +10,9 @@ import {
   within,
 } from "@solidjs/testing-library"
 
-import { createSignal } from "solid-js"
+import { createSignal, createStore } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { toast } from "@/lib/toast"
 import AppCatalog from "./AppCatalog"
 import type { ComposioApp } from "@/api/composio"
 import type { NativeApp } from "@/api/nativeApps"
@@ -87,6 +88,7 @@ const mocks = vi.hoisted(() => ({
   catalogState: undefined as (() => ComposioApp[]) | undefined,
   lookupApps: undefined as ComposioApp[] | undefined,
   lookupState: undefined as (() => ComposioApp[]) | undefined,
+  lookupFetching: (() => false) as () => boolean,
   lookupRefetch: vi.fn(),
   attentionTotal: undefined as number | undefined,
   catalogTotal: undefined as number | undefined,
@@ -209,6 +211,9 @@ vi.mock("@/hooks/useComposioApps", () => ({
         isPending: false,
         isSuccess: true,
         isPlaceholderData: false,
+        get isFetching() {
+          return mocks.lookupFetching()
+        },
         isError: false,
         error: null,
       }
@@ -360,6 +365,7 @@ describe("AppCatalog", () => {
     mocks.catalogState = undefined
     mocks.lookupApps = undefined
     mocks.lookupState = undefined
+    mocks.lookupFetching = () => false
     mocks.lookupRefetch.mockReset()
     mocks.attentionTotal = undefined
     mocks.catalogTotal = undefined
@@ -374,6 +380,26 @@ describe("AppCatalog", () => {
   })
 
   afterEach(cleanup)
+
+  it("shows setup guidance only until the app is connected", () => {
+    const base = apps.find((app) => app.slug === "notion")!
+    const [catalog, setCatalog] = createSignal<ComposioApp[]>([
+      { ...base, setupInstructions: "Create a private token." },
+    ])
+    mocks.catalogState = catalog
+    render(() => <AppCatalog connectionDirectory />)
+    expect(screen.getByText(/Create a private token/)).toBeVisible()
+    setCatalog([
+      {
+        ...base,
+        connectionStatus: "connected",
+        setupInstructions: "Create a private token.",
+      },
+    ])
+    flush()
+    expect(screen.queryByText(/Create a private token/)).toBeNull()
+    expect(screen.getByText(/Search and update pages/)).toBeVisible()
+  })
 
   it("hides and stops suggestions when the feature grant is absent or revoked", () => {
     const [granted, setGranted] = createSignal(false)
@@ -1355,6 +1381,44 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("closes the window and says so when handing it the sign-in page throws", async () => {
+    // Navigating a window the user closed while the request was in flight can
+    // throw. The success handler must not leave it open, silent and unhandled.
+    const close = vi.fn()
+    const popup = {
+      opener: window,
+      closed: false,
+      close,
+      location: {
+        set href(_url: string) {
+          throw new Error("window is gone")
+        },
+        get href() {
+          return "about:blank"
+        },
+      },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    const toastError = vi.spyOn(toast, "error")
+    mocks.connect.mockResolvedValue({
+      redirectUrl: "https://connect.composio.dev/session",
+      connectedAccountId: "ca_thrown",
+    })
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /^Connect$/ }))
+    flush()
+
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(toastError).toHaveBeenCalledWith(
+      expect.stringMatching(/^Couldn't start the .+ connection\.$/)
+    )
+    toastError.mockRestore()
+    open.mockRestore()
+  })
+
   it("preserves a connection when its popup closes without a completion event", async () => {
     vi.useFakeTimers()
     const popup = {
@@ -2029,6 +2093,199 @@ describe("AppCatalog", () => {
     expect(window.location.search).toBe("?connect=notion")
   })
 
+  it.each(["notion", "qa-notion"])(
+    "retires the %s review only after its live account is healthy, even when filtered out",
+    async (slug) => {
+      const notion = { ...apps.find((app) => app.slug === "notion")!, slug }
+      const [lookup, setLookup] = createStore<ComposioApp[]>([
+        structuredClone(notion),
+      ])
+      const [catalog, setCatalog] = createSignal([notion])
+      const [fetching, setFetching] = createSignal(false)
+      mocks.lookupState = () => lookup
+      mocks.lookupFetching = fetching
+      mocks.catalogState = catalog
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+      flush()
+      const review = screen.getByRole("region", {
+        name: "Review Notion connection",
+      })
+      setLookup((rows) => {
+        rows[0].connectionStatus = "connecting"
+        rows[0].connections = [
+          { id: "ca-review", status: "INITIATED", alias: "QA" },
+        ]
+      })
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "apps:composio-connection-complete",
+        })
+      )
+      flush()
+      expect(review).toBeVisible()
+      expect(mocks.lookupRefetch).toHaveBeenCalled()
+      // ACTIVE alone is insufficient when the catalog still requires reconnect.
+      setLookup((rows) => {
+        rows[0].connectionStatus = "needs_attention"
+        rows[0].connections[0].status = "ACTIVE"
+        rows[0].connections[0].needsReconnect = true
+      })
+      flush()
+      expect(review).toBeVisible()
+      // Solid Query reconciles this same proxy in place. The directory's
+      // filtered page can omit it; the slug lookup remains authoritative.
+      setCatalog([])
+      setFetching(true)
+      setLookup((rows) => {
+        rows[0].slug = slug.replace(/-/g, "_")
+        rows[0].connectionStatus = "connected"
+        rows[0].connections[0].needsReconnect = false
+      })
+      flush()
+      expect(review).toBeVisible()
+      setFetching(false)
+      flush()
+      await waitFor(() => expect(review).not.toBeInTheDocument())
+      expect(mocks.connect).not.toHaveBeenCalled()
+    }
+  )
+
+  it("completes another app's review without consuming the URL-requested connection", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=notion")
+    const notion = structuredClone(apps.find((app) => app.slug === "notion")!)
+    const [rows, setRows] = createStore<ComposioApp[]>([
+      notion,
+      { ...structuredClone(notion), slug: "linear", name: "Linear" },
+    ])
+    mocks.lookupState = () => rows
+    mocks.catalogState = () => rows
+    render(() => <AppCatalog connectionDirectory />)
+    await screen.findByRole("region", { name: "Review Notion connection" })
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      {
+        target: { value: "" },
+      }
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect Linear" })
+    )
+    flush()
+    expect(
+      screen.getByRole("region", { name: "Review Linear connection" })
+    ).toBeVisible()
+    setRows((draft) => {
+      draft[1].connectionStatus = "connected"
+      draft[1].connections = [
+        { id: "ca-linear", status: "ACTIVE", alias: "QA" },
+      ]
+    })
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Review Linear connection" })
+      ).toBeNull()
+    )
+    expect(new URL(window.location.href).searchParams.get("connect")).toBe(
+      "notion"
+    )
+    expect(
+      screen.getByRole("region", { name: "Review Notion connection" })
+    ).toBeVisible()
+    setRows((draft) => {
+      draft[0].connectionStatus = "connected"
+      draft[0].connections = [
+        { id: "ca-notion", status: "ACTIVE", alias: "QA" },
+      ]
+    })
+    flush()
+    await screen.findByRole("heading", { name: "Manage Notion accounts" })
+  })
+
+  it("restores review focus without consuming an unmatched URL request", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=unavailable")
+    const notion = structuredClone(apps.find((app) => app.slug === "notion")!)
+    const [lookup, setLookup] = createSignal([notion])
+    mocks.lookupState = lookup
+    mocks.catalogApps = [notion]
+    render(() => <AppCatalog connectionDirectory />)
+    await screen.findByRole("alert")
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "" } }
+    )
+    const trigger = await screen.findByRole("button", {
+      name: "Connect Notion",
+    })
+    trigger.focus()
+    fireEvent.click(trigger)
+    flush()
+    const continueButton = await screen.findByRole("button", {
+      name: "Continue to Notion",
+    })
+    continueButton.focus()
+    setLookup([
+      {
+        ...notion,
+        connectionStatus: "connected",
+        connections: [{ id: "ca-notion", status: "ACTIVE", alias: "QA" }],
+      },
+    ])
+    flush()
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
+    expect(new URL(window.location.href).searchParams.get("connect")).toBe(
+      "unavailable"
+    )
+  })
+
+  it("manages the exact selected app when normalized catalog slugs collide", async () => {
+    const variant = (slug: string, name: string): ComposioApp => ({
+      ...structuredClone(apps.find((app) => app.slug === "notion")!),
+      slug,
+      name,
+      connectionStatus: "connected",
+      connections: [{ id: `ca-${slug}`, status: "ACTIVE", alias: name }],
+    })
+    mocks.catalogApps = [
+      variant("google-calendar", "Calendar hyphen"),
+      variant("google_calendar", "Calendar underscore"),
+    ]
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open Calendar underscore" })
+    )
+    flush()
+    await screen.findByRole("heading", {
+      name: "Manage Calendar underscore accounts",
+    })
+    expect(
+      screen.queryByRole("heading", { name: "Manage Calendar hyphen accounts" })
+    ).toBeNull()
+  })
+
+  it("keeps account management open across equivalent catalog slug variants", async () => {
+    const notion = {
+      ...structuredClone(apps.find((app) => app.slug === "notion")!),
+      slug: "qa-notion",
+      connectionStatus: "connected" as const,
+      connections: [
+        { id: "ca-notion", status: "ACTIVE" as const, alias: "QA" },
+      ],
+    }
+    const [catalog, setCatalog] = createSignal([notion])
+    mocks.catalogState = catalog
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: "Open Notion" }))
+    flush()
+    await screen.findByRole("heading", { name: "Manage Notion accounts" })
+    setCatalog([{ ...notion, slug: "qa_notion" }])
+    flush()
+    expect(
+      screen.getByRole("heading", { name: "Manage Notion accounts" })
+    ).toBeVisible()
+  })
+
   it("opens the requested app's connection panel from a ?connect= link", async () => {
     // The Router sends a member here when an endpoint needs their own Jira.
     // It must land on that app's panel, browsing, without starting the hosted
@@ -2197,6 +2454,77 @@ describe("AppCatalog", () => {
     expect(document.activeElement).toBe(search)
   })
 
+  // DITTO-1892: a Composio MCP variant of a native app is a duplicate row
+  // unless the user connected it.
+  it("folds Composio variants of native apps unless connected", async () => {
+    const variant = (slug: string, name: string, connected: boolean) => ({
+      ...apps[2],
+      slug,
+      name,
+      connections: connected
+        ? [{ ...apps[3].connections[0], id: `ca_${slug}` }]
+        : [],
+      connectionStatus: connected
+        ? ("connected" as const)
+        : ("available" as const),
+    })
+    mocks.catalogApps = [
+      variant("github_mcp", "GitHub MCP", false),
+      variant("zulip_mcp", "Zulip MCP", true),
+      apps[2],
+    ]
+    mocks.catalogTotal = 3
+    const { container } = render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "github",
+            name: "GitHub",
+            description: "Repositories",
+            categories: ["Developer tools"],
+            connected: false,
+            onManage: vi.fn(),
+          },
+          {
+            slug: "zulip",
+            name: "Zulip",
+            description: "Chat",
+            categories: ["Communication"],
+            connected: false,
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    await waitFor(() =>
+      expect(
+        [...container.querySelectorAll(".settings-row-title")].map(
+          (node) => node.textContent
+        )
+      ).toEqual(["Zulip MCP", "Notion", "GitHub", "Zulip"])
+    )
+    // The count leaves out the folded GitHub MCP row.
+    expect(container.textContent).toContain("4 apps")
+  })
+
+  // DITTO-1888: a prefix match must not read as "Ditto has Loom".
+  it("says when no app has the searched name", async () => {
+    mocks.catalogApps = [{ ...apps[2], slug: "loomio", name: "Loomio" }]
+    render(() => <AppCatalog connectionDirectory nativeApps={[]} />)
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "Loom" } }
+    )
+    flush()
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({ query: "Loom" })
+    )
+    expect(
+      await screen.findByText(/No app is named “Loom”/)
+    ).toBeInTheDocument()
+  })
+
   it("shows native search matches past the catalog cursor without loading another page", async () => {
     mocks.catalogApps = [apps[2]]
     mocks.catalogHasNextPage = true
@@ -2220,12 +2548,13 @@ describe("AppCatalog", () => {
     fireEvent.input(
       screen.getByRole("searchbox", { name: "Search connections" }),
       {
-        target: { value: "search" },
+        // Names match, descriptions do not (DITTO-1888).
+        target: { value: "zul" },
       }
     )
     flush()
     await waitFor(() =>
-      expect(mocks.options?.()).toMatchObject({ query: "search" })
+      expect(mocks.options?.()).toMatchObject({ query: "zul" })
     )
     expect(
       screen.getByRole("button", { name: "Open Zulip" })
@@ -2234,7 +2563,7 @@ describe("AppCatalog", () => {
       [...container.querySelectorAll(".settings-row-title")].map(
         (node) => node.textContent
       )
-    ).toEqual(["Notion", "Zulip"])
+    ).toEqual(["Zulip"])
     expect(mocks.fetchNextPage).not.toHaveBeenCalled()
   })
 

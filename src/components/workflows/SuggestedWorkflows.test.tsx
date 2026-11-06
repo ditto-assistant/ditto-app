@@ -425,8 +425,7 @@ describe("SuggestedWorkflows", () => {
     expect(state.toastError).toHaveBeenCalledExactlyOnceWith(
       "Drafting took too long",
       {
-        description:
-          "It was stopped after a minute. Nothing was saved. Try again.",
+        description: "Couldn't draft a workflow — try again.",
       }
     )
     expect(screen.getByRole("button", { name: "Review" })).not.toBeDisabled()

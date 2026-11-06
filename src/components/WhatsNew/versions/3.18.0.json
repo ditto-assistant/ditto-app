@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Search messages and browse shared files",
+          "description": "Open Chat details from the chat header to search messages in the current conversation and browse its images and files. Select a result to jump to the matching message."
+        }
+      ]
+    }
+  ]
+}

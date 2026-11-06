@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest"
+import { type Session, SessionSchema } from "@/api/sessions"
+import { foldedThreadMarkers, isFoldedChat } from "./foldedThreads"
+
+const session = (over: Record<string, unknown>): Session =>
+  SessionSchema.parse({
+    id: "t",
+    title: "Trip",
+    status: "active",
+    type: "chat",
+    threadKind: "normal",
+    createdAt: "2026-10-01T09:00:00Z",
+    updatedAt: "2026-10-01T09:00:00Z",
+    ...over,
+  })
+
+describe("foldedThreadMarkers", () => {
+  it("gives every plain chat a pill, oldest first, at its first message", () => {
+    const markers = foldedThreadMarkers([
+      session({ id: "late", createdAt: "2026-10-05T09:00:00Z" }),
+      session({
+        id: "folded",
+        status: "folded",
+        createdAt: "2026-10-09T09:00:00Z",
+        metadata: { folded: { firstAt: "2026-10-02T08:00:00Z", pairs: 3 } },
+      }),
+      session({ id: "archived", status: "archived" }),
+    ])
+    expect(markers.map((m) => m.threadId)).toEqual([
+      "archived",
+      "folded",
+      "late",
+    ])
+    expect(markers[1].at.toISOString()).toBe("2026-10-02T08:00:00.000Z")
+  })
+
+  it("leaves out the main thread, sessions, connectors, deleted and empty folded chats", () => {
+    const markers = foldedThreadMarkers([
+      session({ id: "main", threadKind: "main" }),
+      session({ id: "mcp", threadKind: "mcp_session" }),
+      session({ id: "router", threadKind: "router_session" }),
+      session({ id: "external", type: "external" }),
+      session({ id: "deleted", status: "deleted" }),
+      session({
+        id: "inference",
+        metadata: { inference: { session: "abc" } },
+      }),
+      session({
+        id: "empty",
+        status: "folded",
+        metadata: { folded: { pairs: 0 } },
+      }),
+      session({ id: "kept" }),
+    ])
+    expect(markers.map((m) => m.threadId)).toEqual(["kept"])
+  })
+})
+
+describe("isFoldedChat", () => {
+  it("is a plain chat, which has a pill, and never a session, which has none", () => {
+    expect(isFoldedChat(session({}))).toBe(true)
+    expect(isFoldedChat(session({ threadKind: "mcp_session" }))).toBe(false)
+    expect(isFoldedChat(session({ threadKind: "router_session" }))).toBe(false)
+    expect(isFoldedChat(session({ threadKind: "main" }))).toBe(false)
+    expect(isFoldedChat(session({ type: "external" }))).toBe(false)
+    expect(
+      isFoldedChat(session({ metadata: { kind: "inference_endpoint" } }))
+    ).toBe(false)
+    // A deleted chat has no pill either.
+    expect(isFoldedChat(session({ status: "deleted" }))).toBe(false)
+    expect(isFoldedChat(session({ status: "archived" }))).toBe(true)
+    // A thread of unknown kind gets no pill, so it stays in the sidebar.
+    expect(isFoldedChat(session({ threadKind: undefined }))).toBe(false)
+  })
+})

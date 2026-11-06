@@ -1,4 +1,8 @@
 import { flush } from "solid-js"
+import {
+  secretFormRequest,
+  setSecretFormRequest,
+} from "@/lib/secretFormRequest"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
@@ -63,6 +67,20 @@ const resetHomeScreen = () => {
 }
 
 describe("useHomeScreen settings navigation", () => {
+  it("cancels an unconsumed secure-form request on leaving Settings", () => {
+    requestSettings("secrets")
+    flush()
+    setSecretFormRequest({ userId: "qa-owner", provider: "discord" })
+    flush()
+    expect(secretFormRequest()?.userId).toBe("qa-owner")
+    returnFromSettings()
+    flush()
+    expect(secretFormRequest()).toBeUndefined()
+    requestSettings("secrets")
+    flush()
+    expect(secretFormRequest()).toBeUndefined()
+  })
+
   beforeEach(() => {
     resetHomeScreen()
     flush()
@@ -198,7 +216,9 @@ describe("useHomeScreen settings navigation", () => {
   it("normalizes legacy settings tab aliases", () => {
     expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("billing")).toBe("usage")
-    expect(normalizeSettingsSurfaceTab("api-keys")).toBe("usage")
+    expect(normalizeSettingsSurfaceTab("api-keys")).toBe("models")
+    // Teleport is a section of Ditto Code now (DITTO-2124).
+    expect(normalizeSettingsSurfaceTab("teleport")).toBe("ditto-code")
     expect(normalizeSettingsSurfaceTab("hippius")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("private-storage")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")
@@ -507,7 +527,11 @@ describe("configuration destination ownership", () => {
     ["models", "ai"],
     ["apps", "connections"],
     ["mcp", "connections"],
-    ["storage", "connections"],
+    // Ditto Code joined the Ditto group, Teleport inside it (DITTO-2124).
+    ["ditto-code", "ai"],
+    // Data and credentials live in Settings (DITTO-2126).
+    ["storage", "settings"],
+    ["secrets", "settings"],
     ["general", "settings"],
     ["preferences", "settings"],
     ["friends", "friends"],
@@ -525,11 +549,11 @@ describe("configuration destination ownership", () => {
     flush()
     requestAI("models")
     flush()
-    requestConnections("storage")
+    requestConnections("mcp")
     flush()
     expect(getLastNavigationSpaceTab("settings")).toBe("preferences")
     expect(getLastNavigationSpaceTab("ai")).toBe("models")
-    expect(getLastNavigationSpaceTab("connections")).toBe("storage")
+    expect(getLastNavigationSpaceTab("connections")).toBe("mcp")
     requestAI()
     flush()
     expect(settingsSurfaceTab()).toBe("models")
@@ -540,7 +564,8 @@ describe("configuration destination ownership", () => {
     expect(getLastNavigationSpaceTab("settings")).toBe("general")
     requestAI("storage")
     flush()
-    expect(settingsSurfaceTab()).toBe("agents")
+    // Customize's default tab: the first of its Ditto group (DITTO-2122).
+    expect(settingsSurfaceTab()).toBe("instructions")
     expect(mainSurface()).toBe("ai")
   })
 

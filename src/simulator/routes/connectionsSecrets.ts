@@ -9,7 +9,7 @@
  * that resembles a working credential.
  */
 import { isNewUserScenario } from "../simulatorScenario"
-import { failure, route, type SimulatorRoute } from "./router"
+import { failure, reply, route, type SimulatorRoute } from "./router"
 
 type VaultEntry = {
   scope: string
@@ -24,6 +24,9 @@ type VaultEntry = {
   createdAt: string
   updatedAt: string
   lastUsedAt?: string | null
+  // provider credentials only (a validated Discord bot token)
+  provider?: string
+  providerAccount?: { id: string; label?: string }
   // browser_login entries only
   usernameHint?: string
   domains?: string[]
@@ -59,6 +62,7 @@ const VOCABULARY = {
     "automation",
     "mcp",
     "browser",
+    "chat_platform",
   ],
   tiers: ["standard", "sealed"],
   accessModes: ["ask", "session", "always"],
@@ -305,6 +309,9 @@ const secretView = (entry: VaultEntry) => ({
   createdAt: entry.createdAt,
   updatedAt: entry.updatedAt,
   lastUsedAt: entry.lastUsedAt ?? null,
+  ...(entry.provider
+    ? { provider: entry.provider, providerAccount: entry.providerAccount }
+    : {}),
 })
 
 const loginView = (entry: VaultEntry) => ({
@@ -395,6 +402,29 @@ const createGrant = (input: Omit<Grant, "id">): Grant => {
 }
 
 export const secretsRoutes: SimulatorRoute[] = [
+  route("POST", "/api/v5/secrets/rename", ({ body }) => {
+    if (!vault.configured) return noVault()
+    const refused = checkPassphrase(str(body.passphrase))
+    if (refused) return refused
+    const scope = str(body.scope)
+    const name = str(body.newName)
+    if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(name))
+      return failure(400, "Use a valid secret name")
+    const existing = findEntry(str(body.name), scope)
+    if (!existing) return failure(404, "Secret not found")
+    if (name !== existing.name && findEntry(name, scope))
+      return reply(
+        {
+          message: "A secret already uses that name",
+          code: "secret_name_taken",
+          status: 409,
+        },
+        409
+      )
+    existing.name = name
+    existing.updatedAt = nowIso()
+    return secretView(existing)
+  }),
   route("GET", "/api/v5/secrets/vocabulary", () => VOCABULARY),
 
   // --- Keyring ----------------------------------------------------------------
@@ -483,6 +513,60 @@ export const secretsRoutes: SimulatorRoute[] = [
     const existing = findEntry(name, scope)
     if (existing && existing.kind !== "api_key") {
       return failure(409, "a secret of a different kind already uses that name")
+    }
+    const provider = str(body.provider)
+    if ((existing?.provider ?? "") !== provider && existing) {
+      return reply(
+        {
+          message:
+            "A different kind of secret already uses that name. Pick another name, or delete the existing secret first.",
+          code: "secret_provider_conflict",
+          status: 409,
+        },
+        409
+      )
+    }
+    if (provider === "discord") {
+      // Mirrors the backend's Discord check without a network call: a token
+      // containing "rejected" is the one Discord refuses.
+      if (value.includes("rejected")) {
+        return reply(
+          {
+            message:
+              "Discord didn't accept that bot token. It may have been reset; generate a new one under Bot → Reset Token and paste it here.",
+            code: "discord_token_rejected",
+            action: "fix_input",
+            status: 422,
+          },
+          422
+        )
+      }
+      const now = nowIso()
+      const entry: VaultEntry = {
+        scope,
+        name,
+        description: str(body.description) || existing?.description,
+        valueHint: maskValue(value),
+        tier: "standard",
+        kind: "api_key",
+        accessMode: "always",
+        allowedHosts: ["discord.com"],
+        allowedSurfaces: ["chat_platform"],
+        provider: "discord",
+        providerAccount: existing?.providerAccount ?? {
+          id: "100000000000000000",
+          label: "SimulatorBot",
+        },
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        lastUsedAt: existing?.lastUsedAt ?? null,
+      }
+      vault.entries = existing
+        ? vault.entries.map((candidate) =>
+            candidate === existing ? entry : candidate
+          )
+        : [...vault.entries, entry]
+      return secretView(entry)
     }
     const now = nowIso()
     const entry: VaultEntry = {

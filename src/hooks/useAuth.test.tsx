@@ -12,6 +12,7 @@ const firebaseMocks = vi.hoisted(() => {
   const state = {
     emittedUser: null as Record<string, unknown> | null,
     sessions: [] as Array<{ id: string; uid?: string; email: string | null }>,
+    activeAccountID: "default",
   }
   return {
     state,
@@ -29,6 +30,7 @@ const firebaseMocks = vi.hoisted(() => {
       async (): Promise<Array<{ accountID: string; user: unknown }>> => []
     ),
     removeAccountSession: vi.fn(() => Promise.resolve()),
+    removeAllAccountSessions: vi.fn(() => Promise.resolve()),
     restoreAccountSessionUser: vi.fn(
       async (_accountID: string): Promise<unknown> => null
     ),
@@ -63,6 +65,10 @@ const queryClientMocks = vi.hoisted(() => ({
   invalidateQueries: vi.fn(async () => {}),
 }))
 
+const toastMocks = vi.hoisted(() => ({ error: vi.fn() }))
+
+vi.mock("@/lib/toast", () => ({ toast: { error: toastMocks.error } }))
+
 const notificationMocks = vi.hoisted(() => ({
   unregisterDevice: vi.fn(() => Promise.resolve()),
 }))
@@ -91,7 +97,8 @@ vi.mock("@/lib/firebase", () => ({
   ACCOUNT_SESSIONS_STORAGE_KEY: "ditto.auth.accounts.v1",
   ACTIVE_ACCOUNT_STORAGE_KEY: "ditto.auth.activeAccount.v1",
   beginAddAccountSession: firebaseMocks.beginAddAccountSession,
-  getActiveAccountID: () => "default",
+  DEFAULT_ACCOUNT_ID: "default",
+  getActiveAccountID: () => firebaseMocks.state.activeAccountID,
   getActiveAuth: () => firebaseMocks.auth,
   hydrateAccountSession: firebaseMocks.hydrateAccountSession,
   listSignedInUsers: firebaseMocks.listSignedInUsers,
@@ -99,6 +106,7 @@ vi.mock("@/lib/firebase", () => ({
   onAccountSessionsChanged: vi.fn(() => vi.fn()),
   onActiveAuthChanged: vi.fn(() => vi.fn()),
   removeAccountSession: firebaseMocks.removeAccountSession,
+  removeAllAccountSessions: firebaseMocks.removeAllAccountSessions,
   restoreAccountSessionUser: firebaseMocks.restoreAccountSessionUser,
   setActiveAccountSession: firebaseMocks.setActiveAccountSession,
   syncActiveAccountSession: vi.fn(),
@@ -133,6 +141,15 @@ vi.mock("../lib/queryClient", () => ({
 function SignOutButton() {
   const auth = useAuth()
   return <button onClick={() => void auth.signOut()}>Sign out</button>
+}
+
+function SignOutAllButton() {
+  const auth = useAuth()
+  return (
+    <button onClick={() => void auth.signOutAll().catch(() => {})}>
+      Sign out of all
+    </button>
+  )
 }
 
 function AuthActionButtons() {
@@ -222,6 +239,149 @@ describe("AuthProvider signOut", () => {
       expect(identity.signOut.mock.invocationCallOrder[0]).toBeLessThan(
         clearAuthSession.mock.invocationCallOrder[0]
       )
+    } finally {
+      delete window.dittoDesktop
+    }
+  })
+
+  it("signs out of all accounts and cleans up an active user not yet in the registry", async () => {
+    const identity = {
+      setActiveAccount: vi.fn(async () => ({ ok: true, value: {} })),
+      signOut: vi.fn(async () => ({ ok: true, value: {} })),
+    }
+    const clearAuthSession = vi.fn(async () => ({ ok: true }))
+    window.dittoDesktop = { identity, clearAuthSession } as never
+    firebaseMocks.state.emittedUser = {
+      uid: "user-unregistered",
+      email: "new@example.com",
+      getIdToken: async () => "token",
+    }
+    firebaseMocks.state.sessions = [
+      { id: "music-session", uid: "user-music", email: "music@example.com" },
+    ]
+    try {
+      render(() => (
+        <AuthProvider>
+          <SignOutAllButton />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(identity.setActiveAccount).toHaveBeenCalledWith(
+          "user-unregistered"
+        )
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Sign out of all" }))
+      await waitFor(() =>
+        expect(queryClientMocks.clearQueryCaches).toHaveBeenCalled()
+      )
+      expect(firebaseMocks.removeAllAccountSessions).toHaveBeenCalledTimes(1)
+      expect(identity.signOut).toHaveBeenCalledWith("user-music")
+      expect(identity.signOut).toHaveBeenCalledWith("user-unregistered")
+      expect(clearAuthSession).toHaveBeenCalled()
+    } finally {
+      delete window.dittoDesktop
+    }
+  })
+
+  it("reports a rejected sign-out and keeps the account's links", async () => {
+    const identity = {
+      setActiveAccount: vi.fn(async () => ({ ok: true, value: {} })),
+      signOut: vi.fn(async () => ({ ok: true, value: {} })),
+    }
+    window.dittoDesktop = {
+      identity,
+      clearAuthSession: vi.fn(async () => ({ ok: true })),
+    } as never
+    firebaseMocks.state.emittedUser = {
+      uid: "user-work",
+      email: "work@example.com",
+      getIdToken: async () => "token",
+    }
+    firebaseMocks.state.sessions = [
+      { id: "default", uid: "user-work", email: "work@example.com" },
+    ]
+    firebaseMocks.removeAccountSession.mockRejectedValueOnce(
+      new Error("storage unavailable")
+    )
+    localStorage.setItem("transient-chat-state", "keep-me")
+    let rejection: unknown
+    function CatchingSignOut() {
+      const auth = useAuth()
+      return (
+        <button
+          onClick={() =>
+            void auth.signOut().catch((err: unknown) => (rejection = err))
+          }
+        >
+          Sign out
+        </button>
+      )
+    }
+    try {
+      render(() => (
+        <AuthProvider>
+          <CatchingSignOut />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(identity.setActiveAccount).toHaveBeenCalledWith("user-work")
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
+      await waitFor(() => expect(rejection).toBeInstanceOf(Error))
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "Couldn't sign out. Please try again."
+      )
+      expect(identity.signOut).not.toHaveBeenCalled()
+      expect(localStorage.getItem("transient-chat-state")).toBe("keep-me")
+    } finally {
+      delete window.dittoDesktop
+    }
+  })
+
+  it("cleans up the accounts that did sign out when sign out of all partly fails", async () => {
+    const identity = {
+      setActiveAccount: vi.fn(async () => ({ ok: true, value: {} })),
+      signOut: vi.fn(async () => ({ ok: true, value: {} })),
+    }
+    const clearAuthSession = vi.fn(async () => ({ ok: true }))
+    window.dittoDesktop = { identity, clearAuthSession } as never
+    firebaseMocks.state.emittedUser = {
+      uid: "user-work",
+      email: "work@example.com",
+      getIdToken: async () => "token",
+    }
+    firebaseMocks.state.sessions = [
+      { id: "default", uid: "user-work", email: "work@example.com" },
+      { id: "music-session", uid: "user-music", email: "music@example.com" },
+    ]
+    // The active account signs out; the music account's sign-out fails.
+    firebaseMocks.removeAllAccountSessions.mockImplementationOnce(async () => {
+      firebaseMocks.state.sessions = firebaseMocks.state.sessions.filter(
+        (session) => session.uid === "user-music"
+      )
+      throw new Error("storage unavailable")
+    })
+    try {
+      render(() => (
+        <AuthProvider>
+          <SignOutAllButton />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(identity.setActiveAccount).toHaveBeenCalledWith("user-work")
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Sign out of all" }))
+      await waitFor(() =>
+        expect(identity.signOut).toHaveBeenCalledWith("user-work")
+      )
+      expect(identity.signOut).not.toHaveBeenCalledWith("user-music")
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "Couldn't sign out of all accounts. Please try again."
+      )
+      // The active account ended, so the desktop shell's session goes too.
+      expect(clearAuthSession).toHaveBeenCalled()
+      // Another account is still signed in, so its cached data stays.
+      expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
     } finally {
       delete window.dittoDesktop
     }
@@ -648,6 +808,51 @@ describe("AuthProvider shared roster enrollment", () => {
     sharedSessionMocks.readSharedSession.mockResolvedValue(null)
     sharedSessionMocks.enrollAccount.mockReset()
     sharedSessionMocks.enrollAccount.mockResolvedValue("failed")
+  })
+
+  it.each([
+    ["a never-used browser adopts", "default", true],
+    [
+      "an emptied slot after Log out stays signed into none",
+      "ditto-account-fresh",
+      false,
+    ],
+  ])("shared roster account: %s", async (_label, activeSlot, adopts) => {
+    firebaseMocks.state.activeAccountID = activeSlot
+    firebaseMocks.listSignedInUsers.mockResolvedValue([])
+    sharedSessionMocks.readSharedSession.mockResolvedValue({
+      ...emptyRoster,
+      accounts: [{ userID: "uid-shared" }],
+    } as SharedSession)
+    sharedSessionMocks.requestHandoff.mockResolvedValueOnce("custom-token")
+    firebaseMocks.hydrateAccountSession.mockResolvedValueOnce({
+      id: "slot-shared",
+    })
+    try {
+      render(() => (
+        <AuthProvider>
+          <span>ready</span>
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(firebaseMocks.hydrateAccountSession).toHaveBeenCalledWith(
+          "custom-token"
+        )
+      )
+      // Let the hydrate pass finish before asserting nothing was adopted.
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      if (adopts) {
+        await waitFor(() =>
+          expect(firebaseMocks.setActiveAccountSession).toHaveBeenCalledWith(
+            "slot-shared"
+          )
+        )
+      } else {
+        expect(firebaseMocks.setActiveAccountSession).not.toHaveBeenCalled()
+      }
+    } finally {
+      firebaseMocks.state.activeAccountID = "default"
+    }
   })
 
   it("stops enrolling at the first roster-full answer", async () => {

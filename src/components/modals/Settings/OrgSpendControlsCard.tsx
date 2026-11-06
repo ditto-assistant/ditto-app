@@ -37,8 +37,50 @@ const OrgSpendControlsCard: Component<{
   const t = useT()
   const rateReady = () =>
     Number.isSafeInteger(props.creditUnitsPerUSD) && props.creditUnitsPerUSD > 0
-  const dollars = (units: number) =>
-    rateReady() ? `$${(units / props.creditUnitsPerUSD).toFixed(2)}` : "—"
+  const dollars = (units: number | undefined) =>
+    units !== undefined && rateReady()
+      ? `$${(units / props.creditUnitsPerUSD).toFixed(2)}`
+      : "—"
+  const fundingBlocker = () => {
+    switch (snapshot()?.fundingBlockedReason) {
+      case "existing_plan":
+        return t(
+          msg(
+            "Your org has an existing plan. Review that plan before switching funding; its credits and billing history will stay with the org."
+          )
+        )
+      case "pending_refill":
+        return t(
+          msg(
+            "An org refill is still processing. Wait for it to finish, then try again."
+          )
+        )
+      case "reserved_work":
+        return t(
+          msg(
+            "Org work is still finishing. Wait for its reserved credits to be released, then try again."
+          )
+        )
+      case "payment_hold":
+      case "debt":
+        if (snapshot()?.ownerFunded) {
+          return t(
+            msg(
+              "Contact support to resolve the org's outstanding payment before continuing org work."
+            )
+          )
+        }
+        return t(
+          msg(
+            "Resolve the org's outstanding payment before switching funding. Your credit history will be preserved."
+          )
+        )
+      default:
+        return snapshot()?.fundingBlockedReason
+          ? t(msg("This org's funding needs attention. Contact support."))
+          : ""
+    }
+  }
   // Use integer division so prefills never contain exponent notation or round
   // an authorization up. A repeating quotient has a canonical bounded display;
   // parseUnits preserves its original units when that display is unchanged.
@@ -364,6 +406,7 @@ const OrgSpendControlsCard: Component<{
     if (
       !props.canManage ||
       !fundingConsent() ||
+      !!fundingBlocker() ||
       !snapshot() ||
       snapshot()?.ownerFunded ||
       query.isError ||
@@ -414,8 +457,8 @@ const OrgSpendControlsCard: Component<{
       title={<T>Org spending limits</T>}
       description={
         <T>
-          Org work uses the owner's credits. Limits include completed and
-          reserved work; they do not create or reserve a separate org balance.
+          Org work uses the owner's Pro plan and keeps existing org credits.
+          Spending limits include completed and reserved work.
         </T>
       }
     >
@@ -436,36 +479,63 @@ const OrgSpendControlsCard: Component<{
               <Show when={!current().ownerFunded}>
                 <p class="text-sm">
                   <T>
-                    This org has not joined your shared plan. An owner on Pro
-                    can authorize org work to use their credits. Existing org
-                    balances and financial commitments must be resolved through
-                    supported billing controls first.
+                    Use your Pro plan to fund this org. Existing credits stay
+                    with the org, along with their purchase and refund history.
                   </T>
                 </p>
                 <Show when={props.canManage}>
+                  <p class="text-sm">
+                    <T>
+                      Org credits to keep:{" "}
+                      <Var>{dollars(current().orgCreditUnits)}</Var>.
+                    </T>
+                  </p>
+                  <Show when={fundingBlocker()}>
+                    <p role="status" class="text-sm">
+                      {fundingBlocker()}
+                    </p>
+                  </Show>
                   <label class="flex items-start gap-2 text-sm">
                     <input
                       type="checkbox"
                       checked={fundingConsent()}
-                      disabled={pending()}
+                      disabled={pending() || !!fundingBlocker()}
                       onChange={(event) =>
                         setFundingConsent(event.currentTarget.checked)
                       }
                     />
                     <T>
-                      I authorize this org to use my shared credits within the
-                      included-allowance cap and default member limits.
+                      I authorize this org to use my Pro plan and shared paid
+                      credits within its spending limits. Org auto-refills will
+                      stop; my personal refill settings will not change.
                     </T>
                   </label>
                   <Button
-                    disabled={!fundingConsent() || query.isError || pending()}
+                    disabled={
+                      !fundingConsent() ||
+                      !!fundingBlocker() ||
+                      query.isError ||
+                      pending()
+                    }
                     onClick={() => void fundOrg()}
                   >
-                    <T>Fund org from my shared credits</T>
+                    <T>Use my Pro plan for this org</T>
                   </Button>
                 </Show>
               </Show>
               <Show when={current().ownerFunded}>
+                <Show when={fundingBlocker()}>
+                  <p role="status" class="text-sm">
+                    {fundingBlocker()}
+                  </p>
+                </Show>
+                <p class="text-sm">
+                  <T>
+                    Org credit balance:{" "}
+                    <Var>{dollars(current().orgCreditUnits)}</Var>. Pro credits
+                    are used first, then org credits, then shared paid credits.
+                  </T>
+                </p>
                 <p class="text-sm">
                   <T>
                     Org usage: <Var>{dollars(current().usedCreditUnits)}</Var>.
@@ -479,8 +549,8 @@ const OrgSpendControlsCard: Component<{
                   <T>
                     Limits reset{" "}
                     <Var>{new Date(current().periodEnd).toLocaleString()}</Var>.
-                    Org billing never grants access to the owner's personal Main
-                    memories. Raising a limit authorizes spending only when the
+                    Org billing never grants access to the owner's personal
+                    Space. Raising a limit authorizes spending only when the
                     shared wallet has funding.
                   </T>
                 </p>

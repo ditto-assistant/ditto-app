@@ -27,12 +27,70 @@ describe("V2 mobile composer drawer styles", () => {
       /\.mobile-command-region\.is-composer-hidden \{\s*display: none;/
     )
   })
-  it("reserves a complete controls shelf before the composer row", () => {
+  it("lays the phone composer out as one card: the field, then one action line", () => {
+    // DITTO-2180: the field takes a full line on top; Add, the context chips
+    // and Live/Send share the line under it.
+    const body = styles.match(
+      /\.product-shell \.mobile-command-region \.composer-form-body \{([^}]*)\}/
+    )?.[1]
+    expect(body).toContain("display: flex !important;")
+    expect(body).toContain("flex-wrap: wrap;")
     expect(styles).toMatch(
-      /\.mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-rows: 0 auto;/
+      /\.mobile-command-region \.composer-form-body > \* \{\s*flex: 0 0 100%;/
     )
     expect(styles).toMatch(
-      /\.composer-form-body:is\([\s\S]*?\[data-v2-composer-layout="context"\],[\s\S]*?\[data-v2-composer-layout="scroll"\][\s\S]*?\) \{[\s\S]*?min-height: 108px !important;[\s\S]*?grid-template-rows: 52px auto;/
+      /\.mobile-command-region \.composer-plus-slot \{[^}]*order: 1;[^}]*flex: none;/
+    )
+    expect(styles).toMatch(
+      /\.mobile-command-region \.composer-send-slot \{\s*order: 3;\s*flex: none;\s*margin-left: auto;/
+    )
+    // No flow adds a row of its own above the field any more.
+    expect(styles).not.toMatch(
+      /data-v2-composer-flow="(?:context|summary-preview)"\]\s*\)?\s*\{\s*min-height: \d+px !important;/
+    )
+  })
+
+  it("lifts a growing draft over the feed instead of shrinking the feed", () => {
+    const sendMessage = readFileSync(
+      resolve("src/components/SendMessage.tsx"),
+      "utf8"
+    )
+    expect(sendMessage).toContain(
+      'feed.style.setProperty("--composer-growth", growth)'
+    )
+    // Published as the draft changes too, not only from the observer, so the
+    // feed never resizes for a frame and the scroll controller never reacts.
+    expect(sendMessage).toMatch(
+      /\(\) =>\s*\[composerFieldElement\(\), composerText\(\), showUsageLimitCard\(\)\] as const,\s*\(\[textarea, , blocked\]\) => \{\s*if \(textarea && !blocked && !isDesktopViewport\(\)\)\s*publishComposerGrowth\(textarea\)/
+    )
+    expect(styles).toMatch(
+      /\.product-shell \.mobile-command-region \{[^}]*margin: calc\(-1 \* var\(--composer-growth, 0px\)\) 0 0;/
+    )
+    expect(styles).toMatch(
+      /\.product-shell \.messages-container \{\s*--chat-feed-bottom-reserve: calc\(18px \+ var\(--composer-growth, 0px\)\);/
+    )
+    // The floating context-row overlay and its fixed reserve are gone.
+    expect(styles).not.toContain(
+      "--chat-feed-bottom-reserve: calc(18px + 48px)"
+    )
+  })
+
+  it("opens the model drawer, picker and summary above the composer, not inside it", () => {
+    // DITTO-2108: no layout sets the composer's height; the in-flow shape
+    // (data-v2-composer-flow) does, so opening one never changes the
+    // transcript's height.
+    expect(styles).not.toMatch(
+      /\.composer-form-body:is\(\s*\[data-v2-composer-layout="model"\],\s*\[data-v2-composer-layout="picker"\],\s*\[data-v2-composer-layout="summary"\]\s*\) \{\s*min-height/
+    )
+    expect(styles).toMatch(
+      /:is\(\s*\.composer-model-drawer-panel,\s*\.composer-model-picker-panel,\s*\.composer-summary-panel\s*\) \{\s*position: absolute;[\s\S]*?bottom: calc\(100% \+ 8px\);/
+    )
+    // No layout grows the composer by an overlay's height any more.
+    expect(styles).not.toMatch(
+      /grid-template-rows: var\(--app-mobile-(?:model-drawer|picker|summary)-height\)/
+    )
+    expect(styles).not.toMatch(
+      /min-height: calc\(var\(--app-mobile-(?:model-drawer|picker|summary)-height\)/
     )
   })
 
@@ -86,12 +144,9 @@ describe("V2 mobile composer drawer styles", () => {
     expect(connectorSurface).toContain('class="connector-composer-dock"')
   })
 
-  it("keeps Add compact and lets the trailing column fit Stop plus Queue", () => {
+  it("keeps Add and Send at the 44px touch minimum", () => {
     expect(styles).toMatch(
-      /\.mobile-command-region \{[\s\S]*?--app-composer-plus-control: 48px;/
-    )
-    expect(styles).toMatch(
-      /\.mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-columns: var\(--app-composer-plus-control\) minmax\(0, 1fr\) auto;/
+      /\.mobile-command-region \{[\s\S]*?--app-composer-control: 44px;[\s\S]*?--app-composer-plus-control: 44px;/
     )
     expect(styles).toMatch(
       /\.mobile-command-region \.composer-plus-slot button \{[\s\S]*?width: var\(--app-composer-plus-control\) !important;[\s\S]*?min-height: var\(--app-composer-plus-control\) !important;/
@@ -142,8 +197,16 @@ describe("V2 composer auto-grow", () => {
       /\.mobile-command-region \.composer-message-box-row \{([^}]*)\}/
     )?.[1]
 
-    expect(mobileComposerRule).toMatch(/min-height: 48px;/)
+    expect(mobileComposerRule).toMatch(
+      /min-height: var\(--app-composer-control\);/
+    )
     expect(mobileComposerRule).not.toMatch(/(^|;)\s*height:/)
+  })
+
+  it("lets a phone draft grow to a third of the viewport, then scroll", () => {
+    expect(styles).toMatch(
+      /\.mobile-command-region \.composer-message-box-row textarea \{[^}]*max-height: 33dvh !important;/
+    )
   })
 
   // The @ mention popover is absolutely positioned above the row
@@ -154,9 +217,8 @@ describe("V2 composer auto-grow", () => {
     )?.[1]
 
     expect(mobileComposerRule).toMatch(/overflow: visible;/)
-    expect(mobileComposerRule).toMatch(
-      /border-radius: calc\(var\(--app-composer-control\) \/ 2\);/
-    )
+    // The card carries the radius; the field has no surface of its own.
+    expect(mobileComposerRule).toMatch(/border-radius: 0;/)
     expect(styles).toMatch(
       /\.mobile-command-region\s+\.composer-message-box-row:has\(\[data-repo-mention-popover\]\) \{\s*z-index: 3;/
     )

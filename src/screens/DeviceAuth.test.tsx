@@ -69,6 +69,7 @@ vi.mock("lucide-solid", () => {
   return {
     CheckCircle: Icon,
     ChevronDown: Icon,
+    Link2: Icon,
     Loader2: Icon,
     Lock: Icon,
     Plus: Icon,
@@ -372,6 +373,69 @@ describe("DeviceAuth", () => {
     renderPage()
     expect(screen.getByText(/already used or has expired/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled()
+  })
+
+  it("links an account to an MCP connection without the CLI or endpoint steps", async () => {
+    mocks.searchParams = {
+      code: "ABCD-1234",
+      intent: "mcp_link",
+      client: "ditto-mcp",
+    }
+    renderPage()
+    // First frame, from query params only: no endpoint step, no CLI copy.
+    expect(
+      screen.getByRole("heading", { name: "Link a Ditto account" })
+    ).toBeInTheDocument()
+    expect(screen.getByText(/your Ditto MCP connection/)).toBeInTheDocument()
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
+    expect(screen.queryByText(/terminal/)).not.toBeInTheDocument()
+
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "pending",
+      intent: "mcp_link",
+      client: "ditto-mcp",
+      client_version: "",
+      hostname: "the Ditto MCP connection of @alice",
+      expires_in: 540,
+      wants_endpoint: false,
+    }
+    mocks.context.isSuccess = true
+    cleanup()
+    renderPage()
+    expect(
+      screen.getByText(/to the Ditto MCP connection of @alice/)
+    ).toBeInTheDocument()
+    expect(screen.getByText("Account to link")).toBeInTheDocument()
+    expect(
+      screen.getByText(/other than the one the connection/)
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Link account" }))
+    flush()
+    await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
+    expect(mocks.verify.mock.calls[0][0]).toEqual({ userCode: "ABCD-1234" })
+    await screen.findByRole("heading", { name: "Account linked" })
+    expect(screen.getByText(/next Ditto tool call/)).toBeInTheDocument()
+    expect(screen.queryByText(/terminal/)).not.toBeInTheDocument()
+  })
+
+  it("points an expired account link back at the agent", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_link" }
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "expired",
+      intent: "mcp_link",
+      client: "ditto-mcp",
+      client_version: "",
+      hostname: "the Ditto MCP connection of @alice",
+      expires_in: 0,
+      wants_endpoint: false,
+    }
+    mocks.context.isSuccess = true
+    renderPage()
+    expect(screen.getByText(/call link_account again/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Link account" })).toBeDisabled()
   })
 
   it("shows which account the CLI connects as", () => {
