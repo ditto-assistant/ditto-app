@@ -1,5 +1,6 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
+import { setSecretFormRequest } from "@/lib/secretFormRequest"
 import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
@@ -79,6 +80,8 @@ const setMainSurface = (next: MainSurface): MainSurface => {
   }
   if (mainSurface() === "new-chat" && next !== "new-chat")
     clearPendingAgentThread()
+  if (mainSurface() === "settings" && next !== "settings")
+    setSecretFormRequest(undefined)
   return setMainSurfaceSignal(next)
 }
 // Ditto pops the live browser open by itself when a browser tool runs. A user
@@ -458,6 +461,7 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
     deferSurfaceLeave(() => setSettingsSurfaceTab(tab))
   )
     return
+  if (tab !== "secrets") setSecretFormRequest(undefined)
   latestSettingsTab = tab
   setSettingsSurfaceTabSignal(tab)
   // Some existing content panels select related pages directly. Keep their

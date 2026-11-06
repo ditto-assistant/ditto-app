@@ -11,7 +11,7 @@ import type { SecretMetadata } from "@/api/secrets"
 import RenameSecretDialog from "./RenameSecretDialog"
 
 const state = vi.hoisted(() => ({
-  user: () => ({ uid: "owner" }),
+  user: (): { uid: string } | undefined => ({ uid: "owner" }),
   rename: vi.fn(),
   invalidate: vi.fn(),
   closed: vi.fn(),
@@ -65,6 +65,19 @@ const submit = () =>
   fireEvent.submit(screen.getByLabelText("New name").closest("form")!)
 
 describe("secure secret rename", () => {
+  it("never binds a selected secret to the first account restored later", () => {
+    const [user, setUser] = createSignal<{ uid: string }>()
+    state.user = user
+    prepare()
+    submit()
+    expect(state.rename).not.toHaveBeenCalled()
+    setUser({ uid: "different-restored-owner" })
+    flush()
+    expect(state.closed).toHaveBeenCalledOnce()
+    submit()
+    expect(state.rename).not.toHaveBeenCalled()
+  })
+
   it("ignores account changes while the success refresh is pending", async () => {
     const [user, setUser] = createSignal({ uid: "owner" })
     state.user = user

@@ -7,21 +7,46 @@ import {
   setSecretFormRequest,
 } from "@/lib/secretFormRequest"
 
-const navigation = vi.hoisted(() => ({ tab: vi.fn(), open: vi.fn() }))
+const navigation = vi.hoisted(() => ({
+  tab: vi.fn(),
+  open: vi.fn(),
+  uid: "owner" as string | undefined,
+}))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "owner" }) }),
+  useAuth: () => ({
+    user: () => (navigation.uid ? { uid: navigation.uid } : undefined),
+  }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   setSettingsSurfaceTab: navigation.tab,
   requestSettings: navigation.open,
 }))
 afterEach(() => {
+  navigation.uid = "owner"
   cleanup()
   vi.clearAllMocks()
   setSecretFormRequest(undefined)
 })
 
 describe("secure vault entry from chat", () => {
+  it("opens Secrets without an owner-bound form request while auth restores", () => {
+    navigation.uid = undefined
+    render(() => (
+      <UIActionCard
+        action={{
+          kind: "ui_action",
+          title: "Save a secret",
+          description: "",
+          action: { type: "open_setting", target: "secrets.add" },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Open secure form" }))
+    expect(navigation.tab).toHaveBeenCalledWith("secrets")
+    expect(navigation.open).toHaveBeenCalledOnce()
+    expect(secretFormRequest()).toBeUndefined()
+  })
+
   it.each(["secrets.add", "secrets.discord"])(
     "opens the native secure form for %s",
     (target) => {

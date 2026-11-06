@@ -101,6 +101,46 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("customer-owned Discord bot setup", () => {
+  it("shows the installed application endpoint even when its invite URL is rejected", async () => {
+    const [user, setUser] = createSignal({ uid: "owner" })
+    state.user = user
+    state.check.mockResolvedValue({
+      ok: {
+        ...guilds,
+        inviteUrl: "https://example.com/oauth2/authorize?client_id=123",
+      },
+    })
+    state.bind.mockResolvedValue({
+      ok: {
+        id: "install-1",
+        provider: "discord",
+        teamId: "guild-1",
+        status: "active",
+        botIdentity: "byob",
+        botApplicationId: "987654321098765432",
+      },
+    })
+    render(() => <DiscordBYOBPanel />)
+    await checkBot()
+    fireEvent.change(screen.getByLabelText("Server"), {
+      target: { value: "guild-1" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Connect this bot" }))
+    await screen.findByRole("button", { name: "Server linked" })
+    expect(screen.getByLabelText("Interactions Endpoint URL")).toHaveValue(
+      "https://api.example.test/v1/discord/interactions/987654321098765432"
+    )
+    expect(
+      screen.queryByRole("link", { name: "Invite this bot to a server" })
+    ).toBeNull()
+    setUser({ uid: "another-owner" })
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Interactions Endpoint URL")).toBeNull()
+    )
+  })
+
   it("does not report a prior account's connection after its refresh completes", async () => {
     const [user, setUser] = createSignal({ uid: "owner" })
     state.user = user

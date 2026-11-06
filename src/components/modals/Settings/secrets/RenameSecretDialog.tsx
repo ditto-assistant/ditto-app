@@ -25,6 +25,8 @@ export default function RenameSecretDialog(props: {
 }) {
   const t = useT()
   const { user } = useAuth()
+  // Bind at selection, never to the first account that later restores auth.
+  // Unknown or changed identity closes this selection; reopen with fresh metadata.
   const ownerId = untrack(() => user()?.uid)
   const queries = useQueryClient()
   const [name, setName] = createSignal("")

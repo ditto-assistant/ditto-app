@@ -33,6 +33,11 @@ export function DiscordBYOBPanel(props: { disabled?: boolean }) {
   }>()
   const [guildId, setGuildId] = createSignal("")
   const [connected, setConnected] = createSignal(false)
+  const [connectedApplicationId, setConnectedApplicationId] = createSignal("")
+  const resetConnected = () => {
+    setConnected(false)
+    setConnectedApplicationId("")
+  }
   const bots = createMemo(() =>
     (queryData(secrets)?.secrets ?? []).filter(
       (secret) => secret.provider === "discord"
@@ -63,7 +68,9 @@ export function DiscordBYOBPanel(props: { disabled?: boolean }) {
     }
   })
   const endpoint = createMemo(() => {
-    const appId = invite()?.searchParams.get("client_id")
+    if (!result()) return ""
+    const appId =
+      connectedApplicationId() || invite()?.searchParams.get("client_id")
     return appId && /^\d+$/.test(appId)
       ? `${getAPIBaseURL()}/v1/discord/interactions/${appId}`
       : ""
@@ -77,7 +84,7 @@ export function DiscordBYOBPanel(props: { disabled?: boolean }) {
     const requestedKey = selectedKey()
     setListing(true)
     setChecked(undefined)
-    setConnected(false)
+    resetConnected()
     setGuildId("")
     try {
       const response = await getDiscordBYOBGuilds(
@@ -124,6 +131,7 @@ export function DiscordBYOBPanel(props: { disabled?: boolean }) {
         queryKey: ["discord-status", owner.uid],
       })
       if (user()?.uid !== owner.uid || selectedKey() !== requestedKey) return
+      setConnectedApplicationId(response.ok.botApplicationId ?? "")
       setConnected(true)
       toast.success(t(msg("Your bot is linked to the server")))
     } catch (error) {
@@ -188,7 +196,7 @@ export function DiscordBYOBPanel(props: { disabled?: boolean }) {
               onChange={(event) => {
                 setSelectedKey(event.currentTarget.value)
                 setChecked(undefined)
-                setConnected(false)
+                resetConnected()
                 setGuildId("")
               }}
             >
@@ -263,7 +271,7 @@ export function DiscordBYOBPanel(props: { disabled?: boolean }) {
                 disabled={busy()}
                 onChange={(event) => {
                   setGuildId(event.currentTarget.value)
-                  setConnected(false)
+                  resetConnected()
                 }}
               >
                 <option value="">{t(msg("Choose a server"))}</option>

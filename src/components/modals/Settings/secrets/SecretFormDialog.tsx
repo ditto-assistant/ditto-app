@@ -639,7 +639,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             />
           </div>
 
-          <Show when={!isEdit() && !isDiscord()}>
+          <Show when={!isEdit() && !isDiscord() && !rotating()}>
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">
                 <T>Who can open it</T>
@@ -669,7 +669,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             </fieldset>
           </Show>
 
-          <Show when={!isDiscord()}>
+          <Show when={!isDiscord() && !rotating()}>
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">
                 <T>When Ditto may use it</T>

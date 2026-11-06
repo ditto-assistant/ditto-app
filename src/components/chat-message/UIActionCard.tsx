@@ -20,7 +20,12 @@ export const UIActionCard: Component<{ action: UIAction }> = (props) => {
     if (!tab) return
     if (isSecretForm()) {
       const uid = user()?.uid
-      if (!uid) return
+      if (!uid) {
+        setSecretFormRequest(undefined)
+        setSettingsSurfaceTab(tab)
+        requestSettings()
+        return
+      }
       setSecretFormRequest({
         userId: uid,
         provider:

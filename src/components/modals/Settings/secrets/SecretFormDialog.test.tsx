@@ -807,6 +807,9 @@ describe("trusted secret form entry", () => {
     flush()
     expect(screen.getByLabelText("Name")).toBeDisabled()
     expect(screen.getByLabelText("Project")).toBeDisabled()
+    expect(screen.queryByText("Who can open it")).toBeNull()
+    expect(screen.queryByText("When Ditto may use it")).toBeNull()
+    expect(screen.queryByLabelText("Allowed destinations")).toBeNull()
     fireEvent.input(screen.getByLabelText("Value"), {
       target: { value: "synthetic-replacement-key" },
     })
