@@ -62,8 +62,8 @@ describe("claude_code vendor", () => {
     expect(PassportVendorIDSchema.options).toContain("claude_code")
   })
 
-  // Distinct from the claude.ai data export: different format, different
-  // adapter. Selecting the wrong one silently yields zero memories.
+  // The legacy id remains valid for existing jobs and API clients, even
+  // though new uploads use the unified Claude option.
   it("is distinct from the claude.ai export vendor", () => {
     expect(VENDOR_DETAILS.claude_code).not.toEqual(VENDOR_DETAILS.claude)
   })
