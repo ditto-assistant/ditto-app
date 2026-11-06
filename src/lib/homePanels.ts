@@ -115,10 +115,25 @@ export function parseHomePlan(text: string, sources: HomeSource[]): HomePlan {
   const snapshot = HomeSourcesSchema.safeParse(sources)
   if (!snapshot.success) throw new HomePanelsValidationError("snapshot_invalid")
   let raw: unknown
+  // Some providers wrap structured output despite the JSON-only instruction.
+  // Accept one complete JSON fence, never extract objects from mixed prose.
+  const trimmed = text.trim()
+  const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed)
+  const json = fenced ? fenced[1] : trimmed
   try {
-    raw = JSON.parse(text)
+    raw = JSON.parse(json)
   } catch {
-    throw new HomePanelsValidationError("response_invalid", "invalid_json")
+    const format = json.startsWith("{")
+      ? "object_syntax"
+      : json.startsWith("data:")
+        ? "event_stream"
+        : json.startsWith("<")
+          ? "markup"
+          : "text"
+    throw new HomePanelsValidationError(
+      "response_invalid",
+      `invalid_json:${format}`
+    )
   }
   const parsed = HomePlanSchema.safeParse(raw)
   if (!parsed.success) {

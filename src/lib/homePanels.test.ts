@@ -39,6 +39,24 @@ describe("Home plan protocol", () => {
     expect(JSON.stringify(sources)).toBe(before)
   })
 
+  it("accepts a complete JSON fence while preserving all schema and source checks", () => {
+    expect(
+      parseHomePlan(
+        `\u0060\u0060\u0060json\n${JSON.stringify(plan())}\n\u0060\u0060\u0060`,
+        sources
+      )
+    ).toEqual(plan())
+    expect(() =>
+      parseHomePlan(`Here is your view: ${JSON.stringify(plan())}`, sources)
+    ).toThrow()
+    expect(() =>
+      parseHomePlan(
+        `\u0060\u0060\u0060json\n${JSON.stringify({ ...plan(), filter: { sourceIds: ["unknown"] } })}\n\u0060\u0060\u0060`,
+        sources
+      )
+    ).toThrow()
+  })
+
   it.each([
     { ...plan(), filter: { sourceIds: [" chat-1"] } },
     { ...plan(), filter: { sourceIds: ["unknown"] } },

@@ -4,10 +4,10 @@ import {
   buildHomePanelsPrompt,
   HOME_PANELS_SYSTEM_PROMPT,
   type HomeMessage,
+  HomePanelsValidationError,
   type HomePlan,
   type HomeSource,
   HomeSourcesSchema,
-  HomePanelsValidationError,
   parseHomePlan,
 } from "@/lib/homePanels"
 
