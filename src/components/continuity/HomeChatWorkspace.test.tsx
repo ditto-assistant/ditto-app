@@ -14,6 +14,7 @@ import { HomeChatWorkspace } from "./HomeChatWorkspace"
 const mocks = vi.hoisted(() => ({
   fail: false,
   memory: false,
+  photo: false,
   open: vi.fn(),
   filter: vi.fn(),
   hidden: vi.fn(),
@@ -84,6 +85,37 @@ vi.mock("@/hooks/useHomePanels", async () => {
               memories: [],
             }
           }
+          if (mocks.photo) {
+            plan.filter = null
+            plan.panels = [
+              {
+                id: "photos",
+                title: "Your photos",
+                layout: "gallery",
+                sourceIds: ["memory:buddy:image:1"],
+              },
+            ]
+            plan.memorySearch = {
+              query: "Buddy dog",
+              media: "images",
+              sources: [
+                {
+                  id: "memory:buddy:image:1",
+                  kind: "image",
+                  title: "Buddy outdoors",
+                  excerpt: "2024-10-26",
+                },
+              ],
+              images: [
+                {
+                  sourceId: "memory:buddy:image:1",
+                  memoryId: "buddy",
+                  url: "https://photos.test/buddy.jpg",
+                },
+              ],
+              memories: [],
+            }
+          }
           setResult(plan)
           return plan
         },
@@ -144,6 +176,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.fail = false
   mocks.memory = false
+  mocks.photo = false
 })
 afterEach(cleanup)
 describe("Home conversation UI", () => {
@@ -280,4 +313,28 @@ it("shows human memory summaries without the provider envelope", async () => {
   await send()
   expect(screen.getByText("2026-11-05 · Human summary.")).toBeInTheDocument()
   expect(screen.queryByText(/provider_user_id/)).not.toBeInTheDocument()
+})
+
+it("renders retrieved photos and pins only the photo search recipe", async () => {
+  mocks.photo = true
+  mount()
+  await fireEvent.input(
+    screen.getByRole("textbox", { name: "Ask Ditto about your Home" }),
+    { target: { value: "Photos of Buddy" } }
+  )
+  await fireEvent.click(screen.getByRole("button", { name: "Send to Home" }))
+  await waitFor(() =>
+    expect(screen.getByAltText("Buddy outdoors").getAttribute("src")).toBe(
+      "https://photos.test/buddy.jpg"
+    )
+  )
+  await fireEvent.click(screen.getByRole("button", { name: "Pin Your photos" }))
+  await waitFor(() =>
+    expect(
+      localStorage.getItem("ditto:home-layout:v1:alice:personal")
+    ).toContain("images")
+  )
+  expect(
+    localStorage.getItem("ditto:home-layout:v1:alice:personal")
+  ).not.toContain("https://photos.test")
 })

@@ -5,10 +5,13 @@ import {
 } from "@/api/memories"
 import type { Memory } from "@/api/getMemories"
 import { readHomeJSON } from "@/api/homeData"
+import { homeImageURL } from "@/lib/continueHome"
 import type { HomeSource } from "@/lib/homePanels"
 
 export interface HomeMemorySearch {
   query: string
+  media?: "images"
+  images?: { sourceId: string; memoryId: string; url: string }[]
   sources: HomeSource[]
   memories: Memory[]
   externalMemories?: ExternalMemory[]
@@ -19,12 +22,13 @@ export async function searchHomeMemories(input: {
   user: User
   graphId: string
   query: string
+  media?: "images"
   backendURL: string
   signal: AbortSignal
 }): Promise<HomeMemorySearch> {
   const params = new URLSearchParams({
     queries: input.query.slice(0, 300),
-    stripImages: "true",
+    stripImages: input.media === "images" ? "false" : "true",
     kg: input.graphId || "main",
   })
   const result = SearchWithDetailsResponseSchema.parse(
@@ -32,7 +36,7 @@ export async function searchHomeMemories(input: {
       input.user,
       input.backendURL,
       `/api/v4/users/${encodeURIComponent(input.user.uid)}/memories/search-with-details?${params}`,
-      input.signal,
+      AbortSignal.any([input.signal, AbortSignal.timeout(20_000)]),
       2_000_000
     )
   )
@@ -45,6 +49,35 @@ export async function searchHomeMemories(input: {
     ).values(),
   ].slice(0, 10)
   const selected = memories.slice(0, 20 - externalMemories.length)
+  if (input.media === "images") {
+    const sources: HomeSource[] = []
+    const images: NonNullable<HomeMemorySearch["images"]> = []
+    const seen = new Set<string>()
+    for (const memory of memories) {
+      for (const [index, part] of (memory.input ?? []).entries()) {
+        if (part.type !== "image" || !homeImageURL(part.content)) continue
+        // Skip unsafe/moderated attachments just as the normal image surface does.
+        if (part.safety?.flagged || part.safety?.androidDisplayBlocked) continue
+        const url = homeImageURL(part.content)
+        if (!url || seen.has(url) || images.length >= 24) continue
+        seen.add(url)
+        const sourceId = `memory:${memory.id}:image:${index}`
+        images.push({ sourceId, memoryId: memory.id, url })
+        const detail = result.details[memory.id]
+        sources.push({
+          id: sourceId,
+          kind: "image",
+          title: (part.alt || detail?.title || "Saved photo").slice(0, 160),
+          excerpt:
+            `${memory.timestamp.toISOString().slice(0, 10)} · ${detail?.description ?? "Photo from your memories"}`.slice(
+              0,
+              1200
+            ),
+        })
+      }
+    }
+    return { query: input.query, media: "images", sources, images, memories }
+  }
   return {
     externalMemories,
     query: input.query,

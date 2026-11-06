@@ -138,7 +138,7 @@ it("shows busy immediately and rejects two submissions in the same tick", async 
   )
 })
 
-it.each(["scope", "account", "sources", "graph", "timezone"])(
+it.each(["scope", "account", "graph", "timezone"])(
   "aborts and rejects a late response after %s changes",
   async (change) => {
     const pending = deferred<string>()
@@ -149,7 +149,6 @@ it.each(["scope", "account", "sources", "graph", "timezone"])(
     const signal = mocks.request.mock.calls[0][0].signal as AbortSignal
     if (change === "scope") h.setScope("graph-b")
     if (change === "account") h.setUser({ uid: "user-b" } as User)
-    if (change === "sources") h.setSources([])
     if (change === "graph") h.setGraph("another-graph")
     if (change === "timezone") h.setTimezone("America/Toronto")
     flush()
@@ -307,4 +306,21 @@ it("bounds retained conversation and permits an honest empty-snapshot response",
     datasets: [],
     requests: [],
   })
+})
+
+it("keeps the captured request and answer when recent Home items refresh", async () => {
+  const pending = deferred<string>()
+  mocks.request.mockReturnValue(pending.promise)
+  const h = mount()
+  const task = h.hook().submit("Show launch")
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+  const signal = mocks.request.mock.calls[0][0].signal as AbortSignal
+  h.setSources([{ ...source(), excerpt: "Background update" }])
+  flush()
+  expect(signal.aborted).toBe(false)
+  pending.resolve(JSON.stringify(plan()))
+  expect(await task).not.toBeNull()
+  h.setSources([])
+  flush()
+  expect(h.hook().result()?.message).toBe(plan().message)
 })

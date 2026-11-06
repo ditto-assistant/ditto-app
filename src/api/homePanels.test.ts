@@ -544,3 +544,72 @@ it("does not answer a zero-match historical search using unrelated Home titles",
   expect(result.message).toContain("search returned no matches")
   expect(mocks.infer).toHaveBeenCalledTimes(1)
 })
+
+it("searches direct photo requests without a model or Calendar waterfall", async () => {
+  const photo = {
+    id: "memory:buddy:image:1",
+    kind: "image",
+    title: "Buddy",
+    excerpt: "Buddy outdoors",
+  }
+  mocks.search.mockResolvedValue({
+    query: "my dog Buddy",
+    media: "images",
+    sources: [photo],
+    memories: [],
+  })
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "Show me photos of my dog Buddy",
+  })
+  expect(mocks.search).toHaveBeenCalledWith(
+    expect.objectContaining({ query: "my dog Buddy", media: "images" })
+  )
+  expect(mocks.infer).not.toHaveBeenCalled()
+  expect(mocks.accounts).not.toHaveBeenCalled()
+  expect(result.panels[0]).toMatchObject({
+    layout: "gallery",
+    sourceIds: [photo.id],
+  })
+})
+
+it("uses the photo search for planner-recognized questions too", async () => {
+  mocks.infer.mockResolvedValueOnce(
+    JSON.stringify({
+      version: 1,
+      focus: "sources",
+      reads: [],
+      searchQuery: "Buddy dog",
+      searchMedia: "images",
+    })
+  )
+  mocks.search.mockResolvedValue({
+    query: "Buddy dog",
+    media: "images",
+    sources: [],
+    memories: [],
+    images: [],
+  })
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "Do you have any pictures featuring Buddy?",
+  })
+  expect(mocks.search).toHaveBeenCalledWith(
+    expect.objectContaining({ media: "images", query: "Buddy dog" })
+  )
+  expect(result.message).toContain(
+    "no photo attachments in the matching memories"
+  )
+  expect(mocks.infer).toHaveBeenCalledTimes(1)
+})
+
+it("does not describe a failed photo search as missing photos", async () => {
+  mocks.search.mockRejectedValue(new DOMException("Timed out", "TimeoutError"))
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "Photos of my dog Buddy",
+  })
+  expect(result.message).toContain("does not mean your photos are missing")
+  expect(result.panels).toEqual([])
+  expect(mocks.infer).not.toHaveBeenCalled()
+})
