@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   filter: vi.fn(),
   hidden: vi.fn(),
+  focus: vi.fn(),
 }))
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
   default: () => <span aria-hidden="true" />,
@@ -88,6 +89,7 @@ const mount = (scope = "alice:personal") =>
           graphId=""
           sources={sources}
           loading={false}
+          onFocusChange={mocks.focus}
           onFilter={(ids) => {
             setFilter(ids)
             mocks.filter(ids)
@@ -130,6 +132,36 @@ describe("Home conversation UI", () => {
     )
     expect(mocks.filter).toHaveBeenLastCalledWith(null)
   })
+  it("keeps the same composer through focus view and returns Home with an empty prompt", async () => {
+    mount()
+    const input = screen.getByRole("textbox")
+    input.focus()
+    await send()
+    expect(screen.getByRole("textbox")).toBe(input)
+    expect(input).toHaveValue("Show my plans")
+    expect(mocks.focus).toHaveBeenLastCalledWith(true)
+    await fireEvent.click(screen.getByRole("button", { name: "Back to Home" }))
+    expect(screen.getByRole("textbox")).toBe(input)
+    expect(input).toHaveValue("")
+    expect(mocks.focus).toHaveBeenLastCalledWith(false)
+    expect(mocks.filter).toHaveBeenLastCalledWith(null)
+    expect(
+      screen.queryByRole("region", { name: "Home response" })
+    ).not.toBeInTheDocument()
+    await waitFor(() => expect(input).toHaveFocus())
+  })
+  it("returns Home with Escape without replacing the input", async () => {
+    mount()
+    const input = screen.getByRole("textbox")
+    await send()
+    await fireEvent.keyDown(input, { key: "Escape" })
+    expect(screen.getByRole("textbox")).toBe(input)
+    expect(input).toHaveValue("")
+    expect(mocks.focus).toHaveBeenLastCalledWith(false)
+    expect(
+      screen.queryByRole("button", { name: "Back to Home" })
+    ).not.toBeInTheDocument()
+  })
   it("keeps a typed draft when suggestion buttons are present", async () => {
     mount()
     await fireEvent.input(screen.getByRole("textbox"), {
@@ -160,6 +192,7 @@ describe("Home conversation UI", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Pin Weekend plans" })
     )
+    await fireEvent.click(screen.getByRole("button", { name: "Back to Home" }))
     await waitFor(() =>
       expect(
         screen.getByRole("region", { name: "Pinned to your Home" })

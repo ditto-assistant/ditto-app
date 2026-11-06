@@ -1,5 +1,14 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import {
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
+import {
+  ArrowLeft,
   ArrowUp,
   ArrowUpRight,
   Check,
@@ -488,13 +497,72 @@ export function HomeChatWorkspace(props: {
   onFilter: (ids: string[] | null) => void
   onHidden: (sections: HomeSection[]) => void
   onConnectCalendar?: () => void
+  onFocusChange?: (focused: boolean) => void
 }) {
   const t = useT()
   const auth = useAuth()
   let input: HTMLTextAreaElement | undefined
-  const focusComposer = () =>
-    requestAnimationFrame(() => input?.isConnected && input.focus())
+  let composer: HTMLElement | undefined
+  let focusFrame: number | undefined
+  let motion: Animation | undefined
+  const [focused, setFocused] = createSignal(false)
+  const focusComposer = () => {
+    if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
+    focusFrame = requestAnimationFrame(() => {
+      focusFrame = undefined
+      if (input?.isConnected) input.focus({ preventScroll: true })
+    })
+  }
+  const changeView = (next: boolean) => {
+    motion?.cancel()
+    const before = composer?.getBoundingClientRect()
+    setFocused(next)
+    props.onFocusChange?.(next)
+    // Keep the same composer node while changing its layout. Only its transform
+    // animates; the dashboard and the surrounding app shell stay mounted.
+    flush()
+    for (
+      let parent = composer?.parentElement;
+      parent;
+      parent = parent.parentElement
+    ) {
+      if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) {
+        parent.scrollTop = 0
+        break
+      }
+    }
+    const after = composer?.getBoundingClientRect()
+    if (
+      before &&
+      after &&
+      composer?.animate &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      motion = composer.animate(
+        [
+          { transform: `translateY(${before.top - after.top}px)` },
+          { transform: "translateY(0)" },
+        ],
+        { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      )
+    }
+  }
+  onCleanup(() => {
+    if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
+    motion?.cancel()
+    props.onFocusChange?.(false)
+  })
   const [draft, setDraft] = createSignal("")
+  createEffect(
+    () => props.scope,
+    (_scope, previous) => {
+      if (previous !== undefined) {
+        setDraft("")
+        setFocused(false)
+        props.onFocusChange?.(false)
+      }
+    }
+  )
   const [storageError, setStorageError] = createSignal(false)
   let initial: HomeLayout
   try {
@@ -542,17 +610,19 @@ export function HomeChatWorkspace(props: {
   const submit = async (text = draft()) => {
     if (!text.trim() || assistant.busy() || props.loading) return
     setDraft(text)
+    if (!focused()) changeView(true)
     const plan = await assistant.submit(text)
     if (!plan) return
-    if (draft() === text) setDraft("")
     props.onFilter(plan.filter?.sourceIds ?? null)
     setFiltered(plan.filter !== null)
   }
   const reset = () => {
-    focusComposer()
     assistant.reset()
+    setDraft("")
     props.onFilter(null)
     setFiltered(false)
+    changeView(false)
+    focusComposer()
   }
   const sectionLabel = (section: HomeSection) =>
     ({
@@ -569,12 +639,31 @@ export function HomeChatWorkspace(props: {
   ]
 
   return (
-    <div class="mb-8" data-home-chat>
+    <div
+      class={
+        focused() && !filtered() ? "mb-8 min-h-[calc(100dvh-120px)]" : "mb-8"
+      }
+      data-home-chat
+      data-home-focused={focused()}
+    >
       <section
-        class="rounded-[26px] border border-primary/15 bg-card p-4 shadow-sm sm:p-6"
+        ref={(element) => {
+          composer = element
+        }}
+        class={
+          focused()
+            ? "sticky top-0 z-20 rounded-2xl border border-primary/15 bg-card p-2 shadow-sm sm:p-3"
+            : "rounded-[26px] border border-primary/15 bg-card p-4 shadow-sm sm:p-6"
+        }
         aria-label={t(msg("Chat with your Home"))}
       >
-        <div class="mb-4 flex items-center justify-between gap-2">
+        <div
+          class={
+            focused()
+              ? "hidden"
+              : "mb-4 flex items-center justify-between gap-2"
+          }
+        >
           <div class="flex items-center gap-2 text-sm font-medium">
             <Sparkles size={17} class="text-primary" />
             {t(msg("Make room for what matters"))}
@@ -621,11 +710,24 @@ export function HomeChatWorkspace(props: {
           </details>
         </div>
         <form
+          class={focused() ? "flex items-center gap-2" : ""}
           onSubmit={(event) => {
             event.preventDefault()
             void submit()
           }}
         >
+          <Show when={focused()}>
+            <button
+              type="button"
+              class={`${button} shrink-0 px-2`}
+              onClick={reset}
+              aria-label={t(msg("Back to Home"))}
+              title={t(msg("Back to Home"))}
+            >
+              <ArrowLeft size={18} />
+              <span class="hidden sm:inline">{t(msg("Home"))}</span>
+            </button>
+          </Show>
           <label for="home-chat-input" class="sr-only">
             {t(msg("Ask Ditto about your Home"))}
           </label>
@@ -637,10 +739,15 @@ export function HomeChatWorkspace(props: {
             value={draft()}
             onInput={(event) => setDraft(event.currentTarget.value)}
             placeholder={t(msg("Ask about your world. Shape what you see."))}
-            rows={2}
+            rows={focused() ? 1 : 2}
             maxlength={4000}
-            class="block w-full resize-none bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-primary/50 rounded-lg"
+            class="block min-w-0 w-full flex-1 resize-none bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-primary/50 rounded-lg"
             onKeyDown={(event) => {
+              if (event.key === "Escape" && focused() && !event.isComposing) {
+                event.preventDefault()
+                reset()
+                return
+              }
               if (
                 event.key === "Enter" &&
                 !event.shiftKey &&
@@ -651,8 +758,20 @@ export function HomeChatWorkspace(props: {
               }
             }}
           />
-          <div class="mt-3 flex items-end justify-between gap-3">
-            <p class="max-w-[35ch] text-[11px] leading-relaxed text-muted-foreground">
+          <div
+            class={
+              focused()
+                ? "flex shrink-0 items-center"
+                : "mt-3 flex items-end justify-between gap-3"
+            }
+          >
+            <p
+              class={
+                focused()
+                  ? "hidden"
+                  : "max-w-[35ch] text-[11px] leading-relaxed text-muted-foreground"
+              }
+            >
               {t(
                 msg(
                   "Ask about your calendar, explore memory trends, or collect a view. Every card keeps its sources."
@@ -686,7 +805,13 @@ export function HomeChatWorkspace(props: {
             </div>
           </div>
         </form>
-        <div class="mt-4 flex gap-1 overflow-x-auto border-t border-border/60 pt-3 sm:flex-wrap">
+        <div
+          class={
+            focused()
+              ? "hidden"
+              : "mt-4 flex gap-1 overflow-x-auto border-t border-border/60 pt-3 sm:flex-wrap"
+          }
+        >
           <For each={examples}>
             {(example) => (
               <button
@@ -703,7 +828,7 @@ export function HomeChatWorkspace(props: {
         </div>
       </section>
       <Show when={props.onConnectCalendar}>
-        <div class="mt-4">
+        <div class={focused() ? "hidden" : "mt-4"}>
           <HomeConnectedApps
             onOpenApps={() => props.onConnectCalendar?.()}
             personalScope={
@@ -742,13 +867,17 @@ export function HomeChatWorkspace(props: {
       </Show>
       <Show when={assistant.result()}>
         <section
-          class="mt-6"
+          class="mt-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 duration-200"
           aria-label={t(msg("Home response"))}
           aria-live="polite"
         >
           <div class="mb-4 flex items-start justify-between gap-3">
             <div>
-              <p class="mb-2 text-xs text-muted-foreground">
+              <p
+                class={
+                  focused() ? "hidden" : "mb-2 text-xs text-muted-foreground"
+                }
+              >
                 {
                   assistant
                     .messages()
@@ -839,7 +968,10 @@ export function HomeChatWorkspace(props: {
         </section>
       </Show>
       <Show when={layout().pins.length}>
-        <section class="mt-8" aria-label={t(msg("Pinned to your Home"))}>
+        <section
+          class={focused() ? "hidden" : "mt-8"}
+          aria-label={t(msg("Pinned to your Home"))}
+        >
           <div class="mb-4 flex items-baseline justify-between gap-3">
             <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
               <Pin size={16} />
@@ -889,14 +1021,7 @@ export function HomeChatWorkspace(props: {
           <p class="text-xs text-muted-foreground">
             {t(msg("Your Home below is focused on this response."))}
           </p>
-          <button
-            type="button"
-            class={button}
-            onClick={() => {
-              props.onFilter(null)
-              setFiltered(false)
-            }}
-          >
+          <button type="button" class={button} onClick={reset}>
             {t(msg("Show everything"))}
           </button>
         </div>
