@@ -83,6 +83,7 @@ vi.mock("@/components/apps/useOfficialMcpApps", () => ({
       },
     ],
     isError: () => state.officialMcpError,
+    isPending: () => false,
     retry: state.retryOfficialMcp,
   }),
 }))

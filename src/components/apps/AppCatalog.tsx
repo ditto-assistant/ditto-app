@@ -153,6 +153,12 @@ export type NativeCatalogApp = {
   icon?: JSX.Element
   onManage?: () => void
   onConnect?: () => void
+  /**
+   * What a `?connect=<slug>&connectSource=ditto` link runs instead of
+   * onManage, for apps whose connect is a single sign-in (official MCP apps).
+   * Unset means the link opens the app's manager.
+   */
+  onLinkConnect?: () => void
   connecting?: boolean
   checkConnection?: boolean
   /** Native account management can remain available after rollout is paused. */
@@ -1163,7 +1169,7 @@ export const AppCatalog: Component<{
         }
         setConnectIssue(undefined)
         setOpenedConnectRequest(requested)
-        untrack(() => native.onManage?.())
+        untrack(() => (native.onLinkConnect ?? native.onManage)?.())
         return
       }
       if (source === "ditto") {

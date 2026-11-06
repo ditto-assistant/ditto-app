@@ -1805,6 +1805,40 @@ describe("AppCatalog", () => {
     expect(mocks.connect).not.toHaveBeenCalled()
   })
 
+  it("starts an official MCP app's sign-in from a chat connect link instead of its settings", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=mcp-highlevel&connectSource=ditto"
+    )
+    const [pending, setPending] = createSignal(true)
+    const manage = vi.fn()
+    const linkConnect = vi.fn()
+    const entry = {
+      slug: "mcp-highlevel",
+      name: "HighLevel",
+      description: "CRM",
+      categories: ["CRM"],
+      connected: false,
+      status: "available" as const,
+      onConnect: vi.fn(),
+      onLinkConnect: linkConnect,
+      onManage: manage,
+    }
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativePending={pending()}
+        nativeApps={pending() ? [] : [entry]}
+      />
+    ))
+    expect(linkConnect).not.toHaveBeenCalled()
+    setPending(false)
+    await waitFor(() => expect(linkConnect).toHaveBeenCalledOnce())
+    expect(manage).not.toHaveBeenCalled()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
   it("waits for native entries and opens GroupMe through its normal management action", async () => {
     window.history.replaceState({}, "", "/settings/apps?connect=groupme&tab=x")
     const [pending, setPending] = createSignal(true)
