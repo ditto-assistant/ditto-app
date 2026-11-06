@@ -502,6 +502,45 @@ describe("automatic credit top-up controls", () => {
     ).toBeNull()
     expect(mocks.patch).not.toHaveBeenCalled()
   })
+  it("decides a setup return on fresh data, not a stale cached read", async () => {
+    sessionStorage.setItem(
+      "ditto.autoTopUpSetupHandoff:me:personal",
+      String(Date.now())
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60_000 } },
+    })
+    // Cached from before the Stripe trip: says on, and is stale.
+    client.setQueryData(
+      ["autoTopUp", "me", "personal"],
+      configuration({
+        enabled: true,
+        status: "ready",
+        monthlyBudgetCents: 5000,
+      }),
+      { updatedAt: Date.now() - 60_000 }
+    )
+    let resolveFresh: (value: AutoTopUp) => void = () => {}
+    mocks.get.mockReturnValue(
+      new Promise<AutoTopUp>((resolve) => (resolveFresh = resolve))
+    )
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AutoTopUpCard />
+      </QueryClientProvider>
+    ))
+    await screen.findByRole("button", { name: "Disable auto-top-up" })
+    // Still fetching: the marker must survive the stale read.
+    expect(
+      sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
+    ).not.toBeNull()
+    resolveFresh(configuration({ paymentMethodReady: true }))
+    await screen.findByRole("button", { name: "Enable auto-top-up" })
+    expect(screen.getByRole("checkbox")).not.toBeChecked()
+    expect(
+      sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
+    ).toBeNull()
+  })
   it("consumes a setup return while auto-top-up is on, without reopening", async () => {
     mocks.get.mockResolvedValue(
       configuration({

@@ -101,8 +101,9 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
       data: deep(queryData(query) ?? null) ?? undefined,
       scope: `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
       dirty: dirty(),
+      fetching: query.isFetching,
     }),
-    ({ error, data, dirty }) => {
+    ({ error, data, dirty, fetching }) => {
       if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
         setConfig(undefined)
         setConsent(false)
@@ -115,8 +116,10 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
         adopt(data, dirty)
         // Back from saving a card on Stripe: reopen the form at step 2
         // instead of a collapsed card ("Return here to finish setup").
-        // Always consume the marker so a later poll cannot reopen the form.
-        const returnedFromSetup = takeAutoTopUpSetupHandoff(identity)
+        // Decide on fresh data, not a cached read from before Stripe, and
+        // consume the marker then so a later poll cannot reopen the form.
+        const returnedFromSetup =
+          !fetching && takeAutoTopUpSetupHandoff(identity)
         if (
           returnedFromSetup &&
           !data.enabled &&
