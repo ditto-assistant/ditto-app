@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-solid"
 import { useAuth } from "@/hooks/useAuth"
+import { LiveModeButton } from "@/components/live/LiveModeDock"
 import { useHomePanels } from "@/hooks/useHomePanels"
 import type { HomePanel, HomeSource } from "@/lib/homePanels"
 import {
@@ -427,28 +428,31 @@ export function HomeChatWorkspace(props: {
                 )
               )}
             </p>
-            <Show
-              when={assistant.busy()}
-              fallback={
-                <button
-                  type="submit"
-                  class={`${button} bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40`}
-                  disabled={!draft().trim() || props.loading}
-                  aria-label={t(msg("Send to Home"))}
-                >
-                  <ArrowUp size={18} />
-                </button>
-              }
-            >
-              <button
-                class={button}
-                type="button"
-                onClick={assistant.stop}
-                aria-label={t(msg("Stop Home response"))}
+            <div class="flex shrink-0 items-center gap-1">
+              <LiveModeButton placement="composer" class="min-h-11 min-w-11" />
+              <Show
+                when={assistant.busy()}
+                fallback={
+                  <button
+                    type="submit"
+                    class={`${button} bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40`}
+                    disabled={!draft().trim() || props.loading}
+                    aria-label={t(msg("Send to Home"))}
+                  >
+                    <ArrowUp size={18} />
+                  </button>
+                }
               >
-                <Square size={17} />
-              </button>
-            </Show>
+                <button
+                  class={button}
+                  type="button"
+                  onClick={assistant.stop}
+                  aria-label={t(msg("Stop Home response"))}
+                >
+                  <Square size={17} />
+                </button>
+              </Show>
+            </div>
           </div>
         </form>
         <div class="mt-4 flex gap-1 overflow-x-auto border-t border-border/60 pt-3 sm:flex-wrap">
