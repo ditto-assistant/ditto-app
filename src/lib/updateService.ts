@@ -24,9 +24,8 @@ const CONFIG = {
   // How long a draft flush may hold up an update the user asked for.
   DRAFT_FLUSH_TIMEOUT_MS: 1500,
   // A requested update must either navigate away or offer a recovery action.
-  // Long enough to wait out a NEWER worker that is still installing: with
-  // several deploys an hour, the worker the prompt offered is routinely
-  // replaced while the user is reaching for the button (DITTO-2475).
+  // Long enough to wait for a new worker that is still downloading the build
+  // (activateNewestWorker), which a fixed 15 s could not.
   ACTIVATION_TIMEOUT_MS: 30_000,
   // How long a replacement worker may take to finish installing (it downloads
   // the whole precache) before the attempt gives up and offers Retry.
@@ -378,14 +377,17 @@ const waitUntilInstalled = (worker: ServiceWorker): Promise<void> =>
   })
 
 /**
- * Activates the newest worker this registration has, following replacements.
+ * Activates the newest worker this registration has: the waiting one, or the
+ * one still installing (waited for), following it if a newer deploy replaces
+ * it on the way.
  *
- * With several production deploys an hour, the worker an "Update available"
- * prompt offered is regularly made `redundant` by an even newer one before
- * the user presses the button (the visibility and periodic checks install
- * it). That used to end the attempt with "Ditto couldn't restart" every time
- * — a deploy burst during a demo turned into a run of failed updates. A
- * replaced worker is not a failed update; the replacement is the update.
+ * The old code only looked at `registration.waiting`. Pressed while the new
+ * worker was still downloading the build — "Update required" after a stale
+ * chunk arrives right after a deploy, before this browser has the new build —
+ * it cleared the offer and did nothing, and the prompt came back moments
+ * later (reproduced in Chromium and Edge, DITTO-2475). A worker made
+ * redundant mid-activation failed the attempt with "Ditto couldn't restart";
+ * its replacement is the update, so it is followed instead.
  *
  * Returns false when there is no newer worker at all.
  */
@@ -510,11 +512,10 @@ export const initUpdateService = () => {
         }, CONFIG.CHECK_INTERVAL_MS)
 
         // Check for updates when page becomes visible (faster detection).
-        // Throttled: every check that finds a newer deploy installs a worker
-        // that REPLACES the one the prompt is offering, so checking on every
-        // tab switch (screen-sharing a demo is nothing but tab switches)
-        // multiplied the chances of an update being pulled out from under the
-        // button. The activation below follows a replacement either way.
+        // Throttled to VISIBILITY_CHECK_INTERVAL_MS, which was declared for
+        // this and never applied: every tab switch (a screen-shared demo is
+        // little else) re-fetched sw.js and, after a deploy, started another
+        // install.
         let lastVisibilityCheck = Date.now()
         const handleVisibilityChange = () => {
           if (document.visibilityState !== "visible") return

@@ -802,9 +802,9 @@ describe("updateService", () => {
       }
     })
 
-    // DITTO-2475: five production deploys in 28 minutes during the Eva demo.
-    // Each one installs a worker that makes the previously offered one
-    // redundant, so "Update" kept ending in "Ditto couldn't restart".
+    // DITTO-2475: a worker made redundant by a newer deploy mid-activation
+    // used to fail the attempt ("Ditto couldn't restart"). Production deployed
+    // five times between 19:04 and 19:32 UTC on 2026-11-06.
     it("follows a waiting worker that a newer deploy replaced", async () => {
       const first = Object.assign(new EventTarget(), {
         state: "installed",
@@ -849,6 +849,8 @@ describe("updateService", () => {
       expect(updateApplyError()).toBeUndefined()
     })
 
+    // DITTO-2475, reproduced in Chromium: Update pressed while the new worker
+    // was still installing cleared the offer and stayed on the old build.
     it("waits for a newer worker that is still installing", async () => {
       const installing = Object.assign(new EventTarget(), {
         state: "installing",
