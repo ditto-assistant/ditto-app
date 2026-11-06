@@ -4,7 +4,10 @@ import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
 import {
+  getActiveSimulatorUserID,
+  setActiveSimulatorUserID,
   SIMULATOR_RECIPE_SEED_TIME,
+  SIMULATOR_SECOND_USER_ID,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
 import {
@@ -13,17 +16,12 @@ import {
   simulatorScenario,
 } from "./simulatorScenario"
 import {
-  LARGE_ACCOUNT_SCENARIO,
-  DUAL_LARGE_ACCOUNT_SCENARIO,
   DUAL_LARGE_ACCOUNT_AGENTS,
   DUAL_LARGE_ACCOUNT_CHATS,
+  DUAL_LARGE_ACCOUNT_SCENARIO,
+  LARGE_ACCOUNT_SCENARIO,
   largeAccountFixture,
 } from "./scenarios/largeAccount"
-import {
-  SIMULATOR_SECOND_USER_ID,
-  getActiveSimulatorUserID,
-  setActiveSimulatorUserID,
-} from "./simulatorConfig"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import servedViews from "@/components/chat-message/served-views.json"

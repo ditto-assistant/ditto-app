@@ -11,12 +11,12 @@ import { activateSimulatorChatAccount } from "./mockChatState"
 import { simulatorScenario } from "./simulatorScenario"
 import { DUAL_LARGE_ACCOUNT_SCENARIO } from "./scenarios/largeAccount"
 import {
+  setActiveSimulatorUserID,
   SIMULATOR_DISPLAY_NAME,
   SIMULATOR_EMAIL,
+  SIMULATOR_SECOND_USER_ID,
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
-  SIMULATOR_SECOND_USER_ID,
-  setActiveSimulatorUserID,
 } from "./simulatorConfig"
 import type { JSX } from "@solidjs/web"
 

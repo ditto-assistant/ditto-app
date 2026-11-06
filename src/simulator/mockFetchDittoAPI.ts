@@ -64,10 +64,10 @@ import {
   getSimulatorProfileAvatarURL,
 } from "./mockProfileState"
 import {
-  SIMULATOR_EMAIL,
-  SIMULATOR_USER_ID,
-  SIMULATOR_SECOND_USER_ID,
   getActiveSimulatorUserID,
+  SIMULATOR_EMAIL,
+  SIMULATOR_SECOND_USER_ID,
+  SIMULATOR_USER_ID,
 } from "./simulatorConfig"
 import {
   appendSimulatorConnectorMessage,

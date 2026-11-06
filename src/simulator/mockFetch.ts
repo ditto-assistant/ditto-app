@@ -15,10 +15,10 @@ import {
   finishSimulatorRequest,
 } from "./simulatorLatency"
 import {
+  getActiveSimulatorUserID,
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
-  getActiveSimulatorUserID,
 } from "./simulatorConfig"
 import {
   createSimulatorSession,
