@@ -61,6 +61,9 @@ function memoryVisualSources(
 ): HomeVisualSource[] {
   return (search?.sources ?? []).map((source) => ({
     ...source,
+    // The model receives matching text; cards show the dated human summary.
+    excerpt:
+      source.kind === "memory" ? source.excerpt.split("\n")[0] : source.excerpt,
     fullText: search?.externalMemories?.find(
       (entry) => `memory:external:${entry.id}` === source.id
     )?.content,
@@ -369,7 +372,7 @@ function Panel(props: {
                       </span>
                       <Show when={props.panel.layout !== "gallery"}>
                         <span
-                          class={`mt-1 block text-xs leading-relaxed opacity-70 ${expandedSource() === row().id ? "whitespace-pre-wrap" : "line-clamp-2"}`}
+                          class={`mt-1 text-xs leading-relaxed opacity-70 ${expandedSource() === row().id ? "block whitespace-pre-wrap" : "line-clamp-2"}`}
                         >
                           {expandedSource() === row().id
                             ? row().source!.fullText
