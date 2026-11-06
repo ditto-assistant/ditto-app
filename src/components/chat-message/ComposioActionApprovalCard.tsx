@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 export const ComposioActionProposalSchema = z.object({
   kind: z.literal("composio_action_proposal"),
@@ -74,6 +75,8 @@ export const ComposioActionApprovalCard: Component<{
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMessage, setErrorMessage] = createSignal("")
   const spec = () => props.proposal.spec
+  // The agent stopped at this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
 
   const serverQuery = useQuery(() => ({
     queryKey: ["composio-action-proposal", auth.user()?.uid, spec().proposalId],
@@ -131,6 +134,13 @@ export const ComposioActionApprovalCard: Component<{
       return
     }
     setOverride(response.ok.status as CardState)
+    const landed = response.ok.status
+    if (landed === "approved" || landed === "denied" || landed === "failed") {
+      reportOutcome(
+        landed === "denied" ? "rejected" : landed,
+        spec().actionName
+      )
+    }
     if (response.ok.status === "failed") {
       setErrorMessage(
         response.ok.error ||

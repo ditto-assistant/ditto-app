@@ -23,6 +23,7 @@ import {
   useFeedbackReportByToolCall,
   useSubmitFeedbackDraft,
 } from "@/hooks/useFeedbackReports"
+import { useCardOutcome } from "./cardOutcome"
 import { FeedbackReportDialog } from "./FeedbackReportDialog"
 
 /**
@@ -138,6 +139,8 @@ export const FeedbackApprovalCard: Component<{
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
   const [open, setOpen] = createSignal(false)
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
 
   const idempotencyKey = () =>
     props.proposal.spec.sourceToolCallId || props.idempotencyKey
@@ -202,6 +205,7 @@ export const FeedbackApprovalCard: Component<{
       }
       setOverride("sent")
       setOpen(false)
+      reportOutcome("submitted", report().title)
     } catch (e) {
       setOverride("error")
       setErrorMsg(
@@ -210,9 +214,17 @@ export const FeedbackApprovalCard: Component<{
     }
   }
   const onDismiss = () => {
+    const title = report().title
     setOverride("cancelled")
     setOpen(false)
-    if (draftId()) discard.mutate({ reportId: draftId()! })
+    if (draftId()) {
+      void discard.mutate({ reportId: draftId()! }).then(
+        () => reportOutcome("dismissed", title),
+        () => {}
+      )
+    } else {
+      reportOutcome("dismissed", title)
+    }
   }
 
   const actions = () => (

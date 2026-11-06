@@ -38,6 +38,7 @@ import {
   rememberHarnessForJob,
   selectedHarnessForJob,
 } from "@/lib/harnessSetupFlow"
+import { useCardOutcome } from "./cardOutcome"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
 
@@ -133,6 +134,8 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   // Optimistic override for the in-flight click; null = derive from server.
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
 
   // Harness selection (#1962). Seeded from the proposed harness; the user can
   // switch before approving. A BYO harness the user hasn't connected is shown
@@ -283,6 +286,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
         await approveAgentJob(uid, props.proposal.jobId)
       }
       setOverride("applied")
+      reportOutcome("approved", agentLabel())
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : t(msg("Failed to approve job"))
@@ -322,6 +326,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     try {
       await cancelAgentJob(uid, props.proposal.jobId)
       setOverride("cancelled")
+      reportOutcome("rejected", agentLabel())
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : t(msg("Failed to cancel job"))

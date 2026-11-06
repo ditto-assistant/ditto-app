@@ -126,6 +126,7 @@ import {
   APP_CONNECTED_ORIGIN,
   appConnectedMarker,
 } from "@/lib/appConnectedEvent"
+import { approvalOutcomeMarker } from "@/lib/approvalOutcomeEvent"
 import {
   AGENT_WELCOME_ORIGIN,
   agentWelcomeMarker,
@@ -2472,6 +2473,14 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     if (origin !== APP_CONNECTED_ORIGIN && !ownTurn) return null
     return appConnectedMarker(getMemoryText(props.message).prompt, origin)
   })
+  // Ditto resuming after the person decided on a card it was waiting on
+  // (DITTO-2468). Origin only: there is no text fallback to forge.
+  const approvalOutcome = createMemo(() =>
+    approvalOutcomeMarker(
+      getMemoryText(props.message).prompt,
+      props.message.messageOrigin
+    )
+  )
   // A new agent's greeting: its prompt is the "Created <name>" event, so the
   // agent appears to speak first. Same own-turn rule for the text fallback.
   const agentWelcome = createMemo(() => {
@@ -2634,6 +2643,14 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
+      <Show when={approvalOutcome()}>
+        {(marker) => (
+          <p class="app-connected-marker" data-approval-outcome-marker>
+            <CheckIcon size={14} aria-hidden="true" />
+            <span>{marker()}</span>
+          </p>
+        )}
+      </Show>
       <Show when={agentWelcome()}>
         {(marker) => (
           <p class="app-connected-marker" data-agent-welcome-marker>
@@ -2646,6 +2663,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       <Show
         when={
           !appConnected() &&
+          !approvalOutcome() &&
           !agentWelcome() &&
           props.message.input &&
           props.message.input.length > 0

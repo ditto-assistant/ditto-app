@@ -8,6 +8,7 @@ import {
   useSendFeedbackFollowUp,
 } from "@/hooks/useFeedbackReports"
 import { msg, T, useT, Var } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 /**
  * send_feedback_followup is proposal-only on the backend: the model drafts
@@ -58,6 +59,9 @@ export const FeedbackFollowUpCard: Component<{
   // The in-flight click; null = derive from what is on record.
   const [local, setLocal] = createSignal<FollowUpCardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
+  const outcomeTitle = () => props.proposal.ticketLabel || props.proposal.title
   // A decision is terminal, whichever surface made it: this session's (a
   // remounted card), then the stored card's (a reload, another device).
   const state = (): FollowUpCardState => {
@@ -79,6 +83,7 @@ export const FeedbackFollowUpCard: Component<{
         sourceToolCallId: props.toolCallId,
       })
       setLocal("sent")
+      reportOutcome("submitted", outcomeTitle())
     } catch (e) {
       setLocal("error")
       setErrorMsg(
@@ -88,7 +93,10 @@ export const FeedbackFollowUpCard: Component<{
   }
   const onDismiss = () => {
     setLocal("cancelled")
-    void dismiss(props.toolCallId)
+    const title = outcomeTitle()
+    void Promise.resolve(dismiss(props.toolCallId)).then(() =>
+      reportOutcome("dismissed", title)
+    )
   }
   return (
     <div class="my-2 rounded-lg border border-border bg-card p-3">

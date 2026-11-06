@@ -1314,6 +1314,17 @@ export function ThreadProvider(props: {
   )
 }
 
+/** useThreads where a thread provider may be absent (a card rendered in a
+ * test or outside the chat shell): undefined instead of throwing. */
+export function useOptionalThreads(): ThreadContextType | undefined {
+  // Solid 2 throws on a provider-less read of a context with no default.
+  try {
+    return useContext(ThreadContext)
+  } catch {
+    return undefined
+  }
+}
+
 export function useThreads() {
   const ctx = useContext(ThreadContext)
   if (!ctx) throw new Error("useThreads must be used within ThreadProvider")
