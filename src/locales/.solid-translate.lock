@@ -44949,6 +44949,18 @@
     "The iOS and Android apps use an updated native proxy with a security fix for origin handling, strengthening protection around app network requests.": {
       "hash": "e493e56a021b0741",
       "source": "The iOS and Android apps use an updated native proxy with a security fix for origin handling, strengthening protection around app network requests."
+    },
+    "Ask Home to find photos by describing them, then browse matching images from your saved memories in a gallery. Home also keeps your current answer available while follow-up results load.": {
+      "hash": "5a7b1b106eb26873",
+      "source": "Ask Home to find photos by describing them, then browse matching images from your saved memories in a gallery. Home also keeps your current answer available while follow-up results load."
+    },
+    "Find photos from Home": {
+      "hash": "55370e7fad637045",
+      "source": "Find photos from Home"
+    },
+    "Search your saved photos": {
+      "hash": "2583ee8bca1311c6",
+      "source": "Search your saved photos"
     }
   }
 }
