@@ -34,7 +34,7 @@ export const documentAssistantRoutes = [
       const memory = /memory|memories|forecast|predict/.test(instruction)
       return reply({
         version: 1,
-        focus: calendar || memory ? "data" : "clarify",
+        focus: calendar || memory ? "data" : "sources",
         message: "Ask for a calendar or recorded-memory view.",
         reads: [
           ...(calendar

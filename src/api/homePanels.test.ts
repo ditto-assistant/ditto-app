@@ -8,7 +8,9 @@ const mocks = vi.hoisted(() => ({
   infer: vi.fn(),
   data: vi.fn(),
   accounts: vi.fn(),
+  search: vi.fn(),
 }))
+vi.mock("@/api/homeMemorySearch", () => ({ searchHomeMemories: mocks.search }))
 vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: mocks.infer,
 }))
@@ -140,7 +142,7 @@ describe("two-stage Home planner", () => {
     expect(mocks.infer).toHaveBeenCalledTimes(2)
     expect(mocks.data).not.toHaveBeenCalled()
   })
-  it("uses only one stateless model call and no Calendar metadata for photos", async () => {
+  it("plans source views without reading Calendar events", async () => {
     const plan = {
       message: "Your photos.",
       filter: null,
@@ -153,12 +155,15 @@ describe("two-stage Home planner", () => {
         },
       ],
     }
-    mocks.infer.mockResolvedValueOnce(JSON.stringify(plan))
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({ version: 1, focus: "sources", reads: [] })
+      )
+      .mockResolvedValueOnce(JSON.stringify(plan))
     expect(
       await requestHomePanels({ ...base(), instruction: "Show my photos" })
     ).toEqual({ ...plan, datasets: [], requests: [] })
-    expect(mocks.infer).toHaveBeenCalledTimes(1)
-    expect(mocks.accounts).not.toHaveBeenCalled()
+    expect(mocks.infer).toHaveBeenCalledTimes(2)
     expect(mocks.data).not.toHaveBeenCalled()
   })
   it("presents only fetched dataset references and does not carry old topic panels", async () => {
@@ -421,4 +426,98 @@ it("allows a validated calendar name on a follow-up but still rejects invented n
     })
   ).rejects.toThrow()
   expect(mocks.data).toHaveBeenCalledTimes(1)
+})
+
+it("plans Calendar reads for natural shorthand without keyword gating", async () => {
+  mocks.infer
+    .mockResolvedValueOnce(planning())
+    .mockResolvedValueOnce(JSON.stringify(dataPlan))
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "when is my laser appt",
+  })
+  expect(mocks.data).toHaveBeenCalledTimes(1)
+  expect(result.panels[0].layout).toBe("timeline")
+})
+
+it("renders ready datasets even when the presentation model omits cards", async () => {
+  mocks.infer
+    .mockResolvedValueOnce(planning())
+    .mockResolvedValueOnce(
+      JSON.stringify({ message: "Nothing found", filter: null, panels: [] })
+    )
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "Show my calendar",
+  })
+  expect(result.panels).toEqual([
+    {
+      id: "data-0",
+      title: "Calendar",
+      layout: "calendar",
+      sourceIds: ["dataset:trusted"],
+    },
+  ])
+})
+
+it("searches the active space for historical questions and renders retrieved evidence", async () => {
+  const evidence = {
+    id: "memory:old",
+    kind: "memory",
+    title: "Home redesign discussion",
+    excerpt: "Peyton proposed notebook-like panels.",
+  }
+  mocks.search.mockResolvedValueOnce({
+    query: "Peyton home redesign",
+    sources: [evidence],
+    memories: [],
+  })
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        searchQuery: "Peyton home redesign",
+        reads: [],
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({ message: "Nothing found", filter: null, panels: [] })
+    )
+  const result = await requestHomePanels({
+    ...base(),
+    graphId: "app_test_owner",
+    instruction: "What did Peyton and I discuss about the home redesign?",
+  })
+  expect(mocks.search).toHaveBeenCalledWith(
+    expect.objectContaining({
+      graphId: "app_test_owner",
+      user: { uid: "user-a" },
+    })
+  )
+  expect(
+    JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources
+  ).toContainEqual(evidence)
+  expect(result.panels[0].sourceIds).toEqual(["memory:old"])
+  expect(result.message).not.toContain("Nothing found")
+  expect(result.memorySearch?.sources).toEqual([evidence])
+})
+
+it("distinguishes memory search failure from zero matches", async () => {
+  mocks.search.mockRejectedValueOnce(new Error("offline"))
+  mocks.infer.mockResolvedValueOnce(
+    JSON.stringify({
+      version: 1,
+      focus: "sources",
+      searchQuery: "Peyton home redesign",
+      reads: [],
+    })
+  )
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What did Peyton and I decide?",
+  })
+  expect(result.message).toContain("couldn't search")
+  expect(result.panels).toEqual([])
+  expect(mocks.infer).toHaveBeenCalledTimes(1)
 })

@@ -1,3 +1,7 @@
+import {
+  type HomeMemorySearch,
+  searchHomeMemories,
+} from "@/api/homeMemorySearch"
 import type { User } from "firebase/auth"
 import { requestDocumentAssistant } from "@/api/documentAssistant"
 import { getHomeCalendarAccounts, requestHomeData } from "@/api/homeData"
@@ -37,7 +41,7 @@ export async function requestHomePanels(input: {
   timezone?: string
 }): Promise<HomePanelsResult> {
   // Resolve against the exact snapshot sent, even if a caller updates its array.
-  const sources = HomeSourcesSchema.parse(input.sources)
+  let sources = HomeSourcesSchema.parse(input.sources)
   // Validate the bounded request before any metadata, model, or data call.
   buildHomePanelsPrompt({ ...input, sources, previousPlan: null })
   const backendURL = getAPIBaseURL()
@@ -73,13 +77,14 @@ export async function requestHomePanels(input: {
     explicitlyRequestsHomeForecast(input.instruction)
   let dataIntent = explicitDataIntent || previousDatasets.length > 0
   const datasets: HomeDataset[] = []
-  if (dataIntent) {
+  let memorySearch: HomeMemorySearch | undefined
+  {
+    // Every question gets a read plan; keyword guesses must not prevent retrieval.
     let accounts: Awaited<ReturnType<typeof getHomeCalendarAccounts>> = []
     if (
-      calendarIntent &&
-      (!graphId ||
-        graphId === "main" ||
-        graphId === `user_memories_${input.user.uid}`)
+      !graphId ||
+      graphId === "main" ||
+      graphId === `user_memories_${input.user.uid}`
     ) {
       try {
         accounts = await getHomeCalendarAccounts({
@@ -112,11 +117,9 @@ export async function requestHomePanels(input: {
           accountId: dataset.accountId,
         })),
       previousRequests: previousDatasets.map((dataset) => dataset.request),
-      conversation: followup
-        ? input.messages
-            .slice(-8)
-            .map(({ role, content }) => ({ role, content }))
-        : [],
+      conversation: input.messages
+        .slice(-8)
+        .map(({ role, content }) => ({ role, content })),
     })
     let planned: ReturnType<typeof parseHomeReadPlan>
     const initialReadPlan = await infer(HOME_READS_SYSTEM_PROMPT, readPrompt)
@@ -136,7 +139,10 @@ export async function requestHomePanels(input: {
         throw new HomePanelsValidationError("response_invalid", "read_plan")
       }
     }
-    if (planned.focus !== "data" && explicitDataIntent) {
+    if (
+      planned.focus === "clarify" ||
+      (planned.focus !== "data" && explicitDataIntent && !planned.searchQuery)
+    ) {
       // A data question never falls through to unrelated previous/source panels.
       return {
         message: explicitlyRequestsHomeForecast(input.instruction)
@@ -148,7 +154,30 @@ export async function requestHomePanels(input: {
         requests: [],
       }
     }
-    if (planned.focus !== "data") dataIntent = false
+    dataIntent = planned.focus === "data"
+    if (planned.searchQuery) {
+      try {
+        memorySearch = await searchHomeMemories({
+          user: input.user,
+          graphId,
+          query: planned.searchQuery,
+          backendURL,
+          signal: input.signal,
+        })
+        checkCurrent()
+        sources = [...sources.slice(0, 60), ...memorySearch.sources]
+      } catch {
+        checkCurrent()
+        return {
+          message:
+            "I couldn't search your memories just now. Please try again; this does not mean there are no matches.",
+          filter: null,
+          panels: [],
+          datasets: [],
+          requests: [],
+        }
+      }
+    }
     for (const read of dataIntent ? planned.reads : []) {
       checkCurrent()
       if (
@@ -227,7 +256,12 @@ export async function requestHomePanels(input: {
       }
   }
   // Fresh data has new IDs. Old presentation references must not be rebound by the model.
-  const previousPlan = dataIntent ? null : input.previousPlan
+  const previousPlan =
+    dataIntent ||
+    memorySearch ||
+    (input.previousPlan && "memorySearch" in input.previousPlan)
+      ? null
+      : input.previousPlan
   const prompt = buildHomePanelsPrompt({
     ...input,
     previousPlan,
@@ -272,6 +306,20 @@ export async function requestHomePanels(input: {
                   : "Here is recorded-memory activity for the requested window."))
         )
         .join(" ")
+      for (const [index, dataset] of datasets.entries()) {
+        if (
+          dataset.status !== "ready" ||
+          plan.panels.some((panel) => panel.sourceIds.includes(dataset.id))
+        )
+          continue
+        if (plan.panels.length >= 6) plan.panels.pop()
+        plan.panels.push({
+          id: `data-${index}`,
+          title: "Data",
+          layout: dataset.kind === "calendar" ? "calendar" : "line",
+          sourceIds: [dataset.id],
+        })
+      }
       plan.panels = plan.panels.map((panel) => ({
         ...panel,
         title:
@@ -283,8 +331,33 @@ export async function requestHomePanels(input: {
               : "Recorded-memory activity",
       }))
     }
+    if (memorySearch) {
+      // A corpus search must not hide Home's unrelated sections or overstate absence.
+      plan.filter = null
+      if (!memorySearch.sources.length)
+        plan.message =
+          "The memory search returned no matches for this question. Try a person's name or a shorter topic."
+      else if (
+        !plan.panels.some((panel) =>
+          panel.sourceIds.some((id) => id.startsWith("memory:"))
+        )
+      ) {
+        if (plan.panels.length >= 6) plan.panels.pop()
+        plan.panels.push({
+          id: "memory-evidence",
+          title: "Related memories",
+          layout: "list",
+          sourceIds: memorySearch.sources
+            .slice(0, 6)
+            .map((source) => source.id),
+        })
+        plan.message =
+          "I found related memories. Open the evidence below to check the details."
+      }
+    }
     return {
       ...plan,
+      ...(memorySearch ? { memorySearch } : {}),
       datasets,
       requests: datasets.map((dataset) => dataset.request),
     }
