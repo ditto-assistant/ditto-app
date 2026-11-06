@@ -86,7 +86,7 @@ export default function HomeConnectedApps(props: {
     native.isError ||
     catalog.isError ||
     google.isError ||
-    !!nativeData()?.apps.some((app) => app.statusUnavailable)
+    !!nativeData()?.apps.some((app) => app.enabled && app.statusUnavailable)
   const ready = () => !!nativeData() && !!catalogData() && !!googleData()
   const incomplete = () => !!catalogData()?.pages.at(-1)?.nextCursor
   const count = () =>

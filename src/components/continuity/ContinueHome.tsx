@@ -303,12 +303,15 @@ export function ContinueHomeContent() {
         title: homeExcerpt(item.prompt, 159),
         excerpt: homeExcerpt(item.output || item.prompt, 1000),
         status: homeActivity(item.status)!,
-        open: () =>
+        open: () => {
+          const user = auth.user()
+          if (!user) return
           requestAgentTask({
             jobId: item.id,
-            userId: auth.user()!.uid,
+            userId: user.uid,
             kgID: home.graph().kgID,
-          }),
+          })
+        },
       })),
   ])
   const refresh = async () => {

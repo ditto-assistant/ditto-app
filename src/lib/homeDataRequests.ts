@@ -455,7 +455,9 @@ export function resolveHomeRead(
 }
 
 export const explicitlyRequestsHomeForecast = (text: string): boolean =>
-  /\b(forecasts?|predict(?:ions?|s)?|project(?:ions?|ed))\b/i.test(text)
+  /\b(forecast(?:s|ed|ing)?|predict(?:ions?|s|ed|ing)?|project(?:ions?|ed|ing))\b/i.test(
+    text
+  )
 export const referencesPreviousHomeView = (text: string): boolean =>
   /\b(it|that|those|them|these|same|previous|earlier|above|instead)\b/i.test(
     text

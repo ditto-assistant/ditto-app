@@ -39,23 +39,24 @@ export function useHomePinnedData(options: {
           signal: AbortSignal
         }): Promise<HomeDataset[]> => {
           if (!user || panel.dataBackend !== backend) return []
-          const datasets: HomeDataset[] = []
-          for (const entry of panel.dataRequests ?? []) {
-            const data = await requestHomeData({
-              user,
-              graphId,
-              request: entry.request,
-              signal,
+          const datasets = await Promise.all(
+            (panel.dataRequests ?? []).map(async (entry) => {
+              const data = await requestHomeData({
+                user,
+                graphId,
+                request: entry.request,
+                signal,
+              })
+              return { ...data, id: entry.sourceId }
             })
-            signal.throwIfAborted()
-            if (
-              options.user()?.uid !== user.uid ||
-              options.graphId() !== graphId ||
-              getAPIBaseURL() !== backend
-            )
-              throw new DOMException("Scope changed", "AbortError")
-            datasets.push({ ...data, id: entry.sourceId })
-          }
+          )
+          signal.throwIfAborted()
+          if (
+            options.user()?.uid !== user.uid ||
+            options.graphId() !== graphId ||
+            getAPIBaseURL() !== backend
+          )
+            throw new DOMException("Scope changed", "AbortError")
           return datasets
         },
         staleTime: 5 * 60_000,
@@ -67,7 +68,7 @@ export function useHomePinnedData(options: {
     () => client
   )
   return {
-    datasets: () => (query.isSuccess ? query.data : []),
+    datasets: () => (query.isPending ? [] : (query.data ?? [])),
     loading: () => query.isPending && query.isFetching,
     error: () =>
       query.isError

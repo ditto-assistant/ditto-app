@@ -1,5 +1,11 @@
 import { createSignal } from "solid-js"
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "firebase/auth"
 import type { HomePinnedPanel } from "@/lib/homeLayout"
@@ -100,4 +106,69 @@ describe("Home pin refresh scope", () => {
     await Promise.resolve()
     expect(screen.getByRole("status")).not.toHaveTextContent("Old account")
   })
+})
+
+it("starts independent pinned reads together and preserves recipe order", async () => {
+  let finish: ((value: unknown) => void) | undefined
+  mocks.read
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    .mockResolvedValueOnce({ ...ready, id: "second" })
+  render(() => {
+    const data = useHomePinnedData({
+      user: () => ({ uid: "alice" }) as User,
+      graphId: () => "",
+      panel: () => ({
+        ...panel,
+        dataRequests: [
+          { sourceId: "saved-first", request },
+          { sourceId: "saved-second", request: { ...request, id: "second" } },
+        ],
+      }),
+    })
+    return <output>{JSON.stringify(data.datasets())}</output>
+  })
+  await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(2))
+  expect(screen.getByRole("status")).not.toHaveTextContent("saved-second")
+  finish?.(ready)
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent("saved-first")
+  )
+  const result = JSON.parse(screen.getByRole("status").textContent ?? "[]")
+  expect(result.map((entry: { id: string }) => entry.id)).toEqual([
+    "saved-first",
+    "saved-second",
+  ])
+})
+
+it("retains cached rows alongside a background refresh error", async () => {
+  mocks.read
+    .mockResolvedValueOnce(ready)
+    .mockRejectedValueOnce(new Error("offline"))
+  render(() => {
+    const data = useHomePinnedData({
+      user: () => ({ uid: "alice" }) as User,
+      graphId: () => "",
+      panel: () => panel,
+    })
+    return (
+      <>
+        <output>{JSON.stringify(data.datasets())}</output>
+        <p>{data.error()}</p>
+        <button onClick={data.refresh}>Refresh</button>
+      </>
+    )
+  })
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent("saved-source")
+  )
+  await fireEvent.click(screen.getByRole("button", { name: "Refresh" }))
+  await waitFor(() =>
+    expect(screen.getByText(/could not be refreshed/)).toBeInTheDocument()
+  )
+  expect(screen.getByRole("status")).toHaveTextContent("saved-source")
 })

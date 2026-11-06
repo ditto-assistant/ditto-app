@@ -3,6 +3,8 @@ import { documentAssistantRoutes } from "./documentAssistant"
 import { createRouter } from "./router"
 import { parseHomePlan } from "@/lib/homePanels"
 
+import { parseHomeReadPlan } from "@/lib/homeDataRequests"
+
 const dispatch = createRouter(documentAssistantRoutes)
 
 describe("stateless document assistant simulator", () => {
@@ -50,3 +52,45 @@ describe("stateless document assistant simulator", () => {
     expect(plan.panels[0].layout).toBe("gallery")
   })
 })
+
+describe("Home data simulator validation", () => {
+  it.each(["{", "null", "[]", "42"])(
+    "rejects invalid input %s",
+    (userPrompt) => {
+      expect(
+        dispatch("/v1/prompt", "POST", {
+          systemPrompt: "HOME_DATA_REQUESTS_V1",
+          userPrompt,
+        })?.status
+      ).toBe(400)
+    }
+  )
+  it.each([
+    "forecasted",
+    "forecasting",
+    "predicted",
+    "predicting",
+    "projecting",
+  ])("aligns %s intent with the client", (word) => {
+    const instruction = `Show ${word} memory counts`
+    const response = dispatch("/v1/prompt", "POST", {
+      systemPrompt: "HOME_DATA_REQUESTS_V1",
+      userPrompt: JSON.stringify({ instruction }),
+    })
+    expect(
+      parseHomeReadPlan(JSON.stringify(response?.body), instruction).reads[0]
+    ).toMatchObject({ forecastDays: 14 })
+  })
+})
+
+it.each(["null", "[]", "42"])(
+  "rejects invalid panel input %s",
+  (userPrompt) => {
+    expect(
+      dispatch("/v1/prompt", "POST", {
+        systemPrompt: "HOME_PANELS_PROTOCOL_V1",
+        userPrompt,
+      })?.status
+    ).toBe(400)
+  }
+)

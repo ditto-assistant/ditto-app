@@ -338,3 +338,23 @@ it("keeps pending and failed recommendation reads guarded and offers only an exp
   fireEvent.click(screen.getByRole("button", { name: "Try suggestions again" }))
   expect(refetch).toHaveBeenCalledTimes(1)
 })
+
+it("does not degrade connections for a disabled app with unavailable status", () => {
+  mocks.native.mockReturnValue(
+    ready({
+      apps: [
+        {
+          id: "disabled",
+          name: "Disabled",
+          enabled: false,
+          statusUnavailable: true,
+        },
+      ],
+    })
+  )
+  render(() => <HomeConnectedApps personalScope={true} onOpenApps={() => {}} />)
+  expect(screen.getByText("Connect the apps you use")).toBeInTheDocument()
+  expect(
+    screen.queryByText("Connection status unavailable")
+  ).not.toBeInTheDocument()
+})

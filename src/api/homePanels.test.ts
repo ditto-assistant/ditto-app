@@ -325,3 +325,100 @@ describe("two-stage Home planner", () => {
     expect(mocks.infer).not.toHaveBeenCalled()
   })
 })
+
+it("switches from a data view to photos instead without dropping the source request", async () => {
+  const request: HomeDataRequest = {
+    id: "calendar",
+    kind: "calendar",
+    from: "2026-11-01T00:00:00Z",
+    to: "2026-12-01T00:00:00Z",
+    timezone: "UTC",
+  }
+  const previous: HomePanelsResult = {
+    message: "Calendar",
+    filter: null,
+    panels: [],
+    datasets: [dataset(request)],
+    requests: [request],
+  }
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        message: "",
+        reads: [],
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "Your photos",
+        filter: null,
+        panels: [
+          {
+            id: "photos",
+            title: "Photos",
+            layout: "gallery",
+            sourceIds: [source.id],
+          },
+        ],
+      })
+    )
+  const result = await requestHomePanels({
+    ...base(),
+    previousPlan: previous,
+    instruction: "Show my photos instead",
+  })
+  expect(result.panels[0]).toMatchObject({
+    layout: "gallery",
+    sourceIds: [source.id],
+  })
+  expect(result.datasets).toEqual([])
+  expect(mocks.data).not.toHaveBeenCalled()
+  expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([
+    source,
+  ])
+})
+
+it("allows a validated calendar name on a follow-up but still rejects invented names", async () => {
+  const request: HomeDataRequest = {
+    id: "calendar",
+    kind: "calendar",
+    calendarName: "Work",
+    from: "2026-11-01T00:00:00Z",
+    to: "2026-12-01T00:00:00Z",
+    timezone: "UTC",
+  }
+  const previous: HomePanelsResult = {
+    message: "Calendar",
+    filter: null,
+    panels: [],
+    datasets: [dataset(request)],
+    requests: [request],
+  }
+  const plan = JSON.parse(planning())
+  plan.reads[0].calendarName = "Work"
+  mocks.infer
+    .mockResolvedValueOnce(JSON.stringify(plan))
+    .mockResolvedValueOnce(JSON.stringify(dataPlan))
+  await requestHomePanels({
+    ...base(),
+    previousPlan: previous,
+    instruction: "Show that calendar tomorrow",
+  })
+  expect(mocks.data).toHaveBeenCalledWith(
+    expect.objectContaining({
+      request: expect.objectContaining({ calendarName: "Work" }),
+    })
+  )
+  plan.reads[0].calendarName = "Invented"
+  mocks.infer.mockResolvedValueOnce(JSON.stringify(plan))
+  await expect(
+    requestHomePanels({
+      ...base(),
+      previousPlan: previous,
+      instruction: "Show that calendar tomorrow",
+    })
+  ).rejects.toThrow()
+  expect(mocks.data).toHaveBeenCalledTimes(1)
+})

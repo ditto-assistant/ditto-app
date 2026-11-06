@@ -1,3 +1,4 @@
+import { explicitlyRequestsHomeForecast } from "@/lib/homeDataRequests"
 import { failure, reply, route } from "./router"
 
 /** A stateless demo answer: never pretend that a production model ran. */
@@ -12,8 +13,23 @@ export const documentAssistantRoutes = [
       return failure(400, "Add an instruction for this document.")
     }
     if (body.systemPrompt.startsWith("HOME_DATA_REQUESTS_V1")) {
-      const input = JSON.parse(body.userPrompt)
-      const instruction = String(input.instruction).toLowerCase()
+      let input: unknown
+      try {
+        const parsed: unknown = JSON.parse(body.userPrompt)
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return failure(400, "Invalid Home request")
+        }
+        input = parsed as typeof input
+      } catch {
+        return failure(400, "Invalid Home request")
+      }
+      if (!input || typeof input !== "object" || Array.isArray(input)) {
+        return failure(400, "Invalid Home request")
+      }
+      const instruction =
+        "instruction" in input && typeof input.instruction === "string"
+          ? input.instruction.toLowerCase()
+          : ""
       const calendar = /calendar|appointment|schedule|meeting/.test(instruction)
       const memory = /memory|memories|forecast|predict/.test(instruction)
       return reply({
@@ -37,7 +53,7 @@ export const documentAssistantRoutes = [
                   kind: "memory_stats",
                   range: { preset: "last_30_days" },
                   bucket: "day",
-                  ...(/forecast|predict|projection/.test(instruction)
+                  ...(explicitlyRequestsHomeForecast(instruction)
                     ? { forecastDays: 14 }
                     : {}),
                 },
@@ -53,7 +69,11 @@ export const documentAssistantRoutes = [
         datasets?: Array<{ id: string; kind: string; status: string }>
       }
       try {
-        input = JSON.parse(body.userPrompt)
+        const parsed: unknown = JSON.parse(body.userPrompt)
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return failure(400, "Invalid Home request")
+        }
+        input = parsed as typeof input
       } catch {
         return failure(400, "Invalid Home request")
       }

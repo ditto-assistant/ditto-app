@@ -67,11 +67,11 @@ export async function requestHomePanels(input: {
       ? (input.previousPlan as HomePanelsResult).datasets
       : []
   const calendarIntent = likelyHomeCalendarRequest(input.instruction)
-  const dataIntent =
+  const explicitDataIntent =
     calendarIntent ||
     likelyHomeStatisticsRequest(input.instruction) ||
-    explicitlyRequestsHomeForecast(input.instruction) ||
-    previousDatasets.length > 0
+    explicitlyRequestsHomeForecast(input.instruction)
+  let dataIntent = explicitDataIntent || previousDatasets.length > 0
   const datasets: HomeDataset[] = []
   if (dataIntent) {
     let accounts: Awaited<ReturnType<typeof getHomeCalendarAccounts>> = []
@@ -136,7 +136,7 @@ export async function requestHomePanels(input: {
         throw new HomePanelsValidationError("response_invalid", "read_plan")
       }
     }
-    if (planned.focus !== "data") {
+    if (planned.focus !== "data" && explicitDataIntent) {
       // A data question never falls through to unrelated previous/source panels.
       return {
         message: explicitlyRequestsHomeForecast(input.instruction)
@@ -148,14 +148,23 @@ export async function requestHomePanels(input: {
         requests: [],
       }
     }
-    for (const read of planned.reads) {
+    if (planned.focus !== "data") dataIntent = false
+    for (const read of dataIntent ? planned.reads : []) {
       checkCurrent()
       if (
         read.kind === "calendar" &&
         read.calendarName &&
         !input.instruction
           .toLocaleLowerCase()
-          .includes(read.calendarName.toLocaleLowerCase())
+          .includes(read.calendarName.toLocaleLowerCase()) &&
+        !previousDatasets.some(
+          (dataset) =>
+            dataset.kind === "calendar" &&
+            dataset.status === "ready" &&
+            dataset.request.kind === "calendar" &&
+            dataset.request.calendarName?.toLocaleLowerCase() ===
+              read.calendarName?.toLocaleLowerCase()
+        )
       )
         throw new HomePanelsValidationError(
           "response_invalid",
@@ -202,7 +211,7 @@ export async function requestHomePanels(input: {
       )
       checkCurrent()
     }
-    if (!datasets.some((dataset) => dataset.status === "ready"))
+    if (dataIntent && !datasets.some((dataset) => dataset.status === "ready"))
       return {
         message: [
           ...new Set(

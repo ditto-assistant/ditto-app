@@ -462,7 +462,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const showComposer = () =>
     !(
       homeChatPreviewEnabled &&
-      mainSurface() === "new-chat" &&
+      showHome() &&
+      !activeThreadId() &&
       !pendingAgentThread()
     ) &&
     !localSelection() &&
