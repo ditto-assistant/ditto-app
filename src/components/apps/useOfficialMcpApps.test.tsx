@@ -73,7 +73,11 @@ function Harness() {
       </button>
       <For each={official.apps()}>
         {(app) => (
-          <div data-testid={app.slug} data-status={app.status}>
+          <div
+            data-testid={app.slug}
+            data-status={app.status}
+            data-logo={app.logoKey}
+          >
             {app.name}
             {app.onConnect ? (
               <button type="button" onClick={() => app.onConnect?.()}>
@@ -177,6 +181,11 @@ describe("useOfficialMcpApps", () => {
     )
     await vi.waitFor(() => expect(mocks.startOAuth).toHaveBeenCalledWith("hl"))
     expect(mocks.requestSettings).not.toHaveBeenCalled()
+  })
+
+  it("brands HighLevel with its own logo key", () => {
+    render(() => <Harness />)
+    expect(screen.getByTestId("mcp-highlevel").dataset.logo).toBe("highlevel")
   })
 
   it("gives a connected app no link connect action", () => {

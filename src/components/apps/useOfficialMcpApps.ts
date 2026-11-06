@@ -180,6 +180,7 @@ export function useOfficialMcpApps(): OfficialMcpApps {
       const status = officialMcpAppStatus(findOfficialMcpServer(app, servers()))
       return {
         slug: `mcp-${app.slug}`,
+        logoKey: app.slug,
         name: app.name,
         description: description(app),
         categories: app.categories,
