@@ -477,6 +477,7 @@ jobs:
           status=$?
           set -e
           lease=()
+          dead=""
           if [ "$status" -eq 0 ]; then
             open_for_branch="$(gh api "repos/${REPO}/pulls?state=open&base=main&head=ditto-assistant:${branch}" --jq length)"
             if [ "$open_for_branch" != "0" ]; then
@@ -484,14 +485,17 @@ jobs:
               exit 0
             fi
             # DITTO-1348: a closed PR's surviving branch must not silently block
-            # this version forever. Its old head stays reachable from that PR;
-            # the lease refuses to replace anything but the head observed here.
+            # this version forever. The new commit descends from its head (as
+            # recovery does), so the push only fast-forwards and no history is
+            # rewritten even if that PR is reopened meanwhile; the lease also
+            # rejects any concurrent push to the branch.
             dead="$(printf '%s\n' "$existing" | awk 'NR==1 {print $1}')"
             if [[ ! "$dead" =~ ^[0-9a-f]{40}$ ]]; then
               echo "::error::Could not read the existing $branch head."
               exit 1
             fi
-            echo "::warning::$branch survives without an open PR (head $dead); replacing it with freshly generated content."
+            echo "::warning::$branch survives without an open PR (head $dead); advancing it with freshly generated content."
+            authed_git fetch --no-tags "$remote" "$dead"
             lease=("--force-with-lease=refs/heads/${branch}:${dead}")
           elif [ "$status" -ne 2 ]; then
             echo "::error::Could not check for an existing $branch (git ls-remote exit $status)."
@@ -510,10 +514,27 @@ jobs:
           # Scope this to this commit; GitHub review and merge gates still run.
           HUSKY=0 git -c user.name="ditto-bot" -c user.email="bot@heyditto.ai" \
             commit -m "chore(release): v${VERSION} release notes and translations"
+          if [ -n "${dead:-}" ]; then
+            # Same validated tree; parents are the surviving head and main, so
+            # the PR diff against main is exactly the generated data.
+            commit="$(git -c user.name="ditto-bot" -c user.email="bot@heyditto.ai" \
+              commit-tree "$(git rev-parse 'HEAD^{tree}')" -p "$dead" -p "$(git rev-parse HEAD~1)" \
+              -m "chore(release): v${VERSION} release notes and translations")"
+            git merge-base --is-ancestor "$dead" "$commit"
+            git reset -q --soft "$commit"
+          fi
           authed_git push "${lease[@]}" "$remote" "HEAD:refs/heads/${branch}"
-          new_pr="$(gh pr create --repo "$REPO" --base main --head "$branch" \
+          if ! new_pr="$(gh pr create --repo "$REPO" --base main --head "$branch" \
             --title "chore(release): v${VERSION} release notes and translations" \
-            --body-file "$body_file")"
+            --body-file "$body_file")"; then
+            # A closed PR reopened during this run now carries the pushed head.
+            new_pr="$(gh api "repos/${REPO}/pulls?state=open&base=main&head=ditto-assistant:${branch}" --jq '.[0].html_url // empty')"
+            if [ -z "$new_pr" ]; then
+              echo "::error::Could not open a PR for $branch."
+              exit 1
+            fi
+            echo "::warning::$branch already had a reopened PR; it now carries the generated head."
+          fi
           echo "Opened $new_pr"
           # This PR backfills missing releases individually. Close older
           # generated notes PRs only when this commit contains every notes file

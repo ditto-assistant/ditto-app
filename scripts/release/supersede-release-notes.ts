@@ -126,12 +126,25 @@ export function closeSuperseded(
       state: string
     }
     if (live.state !== "open") continue
-    request(`repos/${REPOSITORY}/issues/${pr.number}/comments`, {
-      method: "POST",
-      body: {
-        body: `Superseded by #${newPr}: it regenerates release content through v${newVersion} and includes every notes entry this PR added. Branch history is kept.`,
-      },
-    })
+    // Idempotent: a retry after a failed close does not comment twice.
+    const marker = `<!-- release-notes-superseded-by:${newPr} -->`
+    const comments = (
+      request(`repos/${REPOSITORY}/issues/${pr.number}/comments?per_page=100`, {
+        paginate: true,
+      }) as { body?: string; user?: { id?: number } }[][]
+    ).flat()
+    if (
+      !comments.some(
+        (comment) =>
+          comment.user?.id === RELEASE_BOT && comment.body?.includes(marker)
+      )
+    )
+      request(`repos/${REPOSITORY}/issues/${pr.number}/comments`, {
+        method: "POST",
+        body: {
+          body: `Superseded by #${newPr}: it regenerates release content through v${newVersion} and includes every notes entry this PR added. Branch history is kept.\n\n${marker}`,
+        },
+      })
     request(`repos/${REPOSITORY}/pulls/${pr.number}`, {
       method: "PATCH",
       body: { state: "closed" },

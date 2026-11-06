@@ -86,7 +86,9 @@ describe("closing superseded PRs", () => {
     ).toBe(true)
   })
 
-  it("closes only covered, still-open release-bot PRs and comments first", () => {
+  function fakeGitHub(
+    existingComments: { body: string; user: { id: number } }[] = []
+  ) {
     const calls: string[] = []
     const files: Record<number, { filename: string; status: string }[]> = {
       3834: [
@@ -105,20 +107,36 @@ describe("closing superseded PRs", () => {
         ]
       const match = /pulls\/(\d+)\/files/.exec(endpoint)
       if (match) return [files[Number(match[1])]]
+      if (/issues\/\d+\/comments\?/.test(endpoint)) return [existingComments]
       if (/pulls\/\d+$/.test(endpoint) && !options?.method)
         return { state: "open" }
       return {}
     }) as never
-    const closed = closeSuperseded(4000, "3.51.0", {
-      request,
-      exists: present([notes("3.35.1"), notes("3.35.2"), notes("3.51.0")]),
-    })
-    expect(closed).toEqual([3834])
-    const writes = calls.filter((call) => !call.startsWith("GET"))
-    expect(writes).toEqual([
+    const exists = present([notes("3.35.1"), notes("3.35.2"), notes("3.51.0")])
+    const writes = () => calls.filter((call) => !call.startsWith("GET"))
+    return { calls, request, exists, writes }
+  }
+
+  it("closes only covered, still-open release-bot PRs and comments first", () => {
+    const gh = fakeGitHub()
+    expect(closeSuperseded(4000, "3.51.0", gh)).toEqual([3834])
+    expect(gh.writes()).toEqual([
       "POST repos/ditto-assistant/ditto-app/issues/3834/comments",
       "PATCH repos/ditto-assistant/ditto-app/pulls/3834",
     ])
-    expect(calls.some((call) => call.includes("3901"))).toBe(false)
+    expect(gh.calls.some((call) => call.includes("3901"))).toBe(false)
+  })
+
+  it("does not comment twice when retrying a failed close", () => {
+    const gh = fakeGitHub([
+      {
+        body: "Superseded by #4000 ...\n\n<!-- release-notes-superseded-by:4000 -->",
+        user: { id: 316714704 },
+      },
+    ])
+    expect(closeSuperseded(4000, "3.51.0", gh)).toEqual([3834])
+    expect(gh.writes()).toEqual([
+      "PATCH repos/ditto-assistant/ditto-app/pulls/3834",
+    ])
   })
 })
