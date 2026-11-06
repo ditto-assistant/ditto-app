@@ -631,7 +631,19 @@ body.kb-open
   }
 }
 
-/* The modal body reuses chat bubbles; let them use the full dialog width. */
+/* The modal body reuses chat bubbles. The top drawer is translucent, so the
+   transcript gets its own opaque surface: an audit read must not show the
+   feed behind it. */
+.agent-activity-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 12px;
+  background: var(--app-surface, var(--background));
+}
+
 .agent-activity-dialog-body .chat-message-bubble {
   max-width: 100%;
 }
