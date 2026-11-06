@@ -44265,6 +44265,202 @@
     "GitHub sign-in now works in Ditto preview apps, so you can connect your GitHub account while testing a preview.": {
       "hash": "731751d284014fbc",
       "source": "GitHub sign-in now works in Ditto preview apps, so you can connect your GitHub account while testing a preview."
+    },
+    "A secret in this project already uses that name. Your saved secrets are unchanged.": {
+      "hash": "27035be22294c93e",
+      "source": "A secret in this project already uses that name. Your saved secrets are unchanged."
+    },
+    "Check bot and servers": {
+      "hash": "f783f97a7159a093",
+      "source": "Check bot and servers"
+    },
+    "Checking bot...": {
+      "hash": "99e242871ec80a78",
+      "source": "Checking bot..."
+    },
+    "Choose a bot": {
+      "hash": "9bf9c8e83ac5213d",
+      "source": "Choose a bot"
+    },
+    "Choose a server": {
+      "hash": "89d099e88aef7225",
+      "source": "Choose a server"
+    },
+    "Choose another secret name": {
+      "hash": "dbb41fac07e2c94a",
+      "source": "Choose another secret name"
+    },
+    "Connect this bot": {
+      "hash": "35b472fe8c366471",
+      "source": "Connect this bot"
+    },
+    "Connect this bot independently. Other bots in the server stay connected.": {
+      "hash": "addee0e733c914e1",
+      "source": "Connect this bot independently. Other bots in the server stay connected."
+    },
+    "Connect your own Discord bots": {
+      "hash": "b81eb947c56652b8",
+      "source": "Connect your own Discord bots"
+    },
+    "Couldn't build an invite link for this bot. Check the bot configuration and try again.": {
+      "hash": "7d2b864af771a0de",
+      "source": "Couldn't build an invite link for this bot. Check the bot configuration and try again."
+    },
+    "Couldn't check your Discord bot": {
+      "hash": "c63bfdbdbe2956b2",
+      "source": "Couldn't check your Discord bot"
+    },
+    "Couldn't connect your Discord bot": {
+      "hash": "64e39243aae51ec7",
+      "source": "Couldn't connect your Discord bot"
+    },
+    "Couldn't rename the secret": {
+      "hash": "818ad4a9f6f6582f",
+      "source": "Couldn't rename the secret"
+    },
+    "Disconnect {{name}} from Ditto? Your bot stays in the server.": {
+      "hash": "08870590b8684022",
+      "source": "Disconnect {{name}} from Ditto? Your bot stays in the server."
+    },
+    "Disconnect Discord bot": {
+      "hash": "333f6c182a973a67",
+      "source": "Disconnect Discord bot"
+    },
+    "Discord bot setup isn't available right now. Wait a moment, or choose to save an ordinary secret instead.": {
+      "hash": "5e0f62b9cc11054c",
+      "source": "Discord bot setup isn't available right now. Wait a moment, or choose to save an ordinary secret instead."
+    },
+    "Enter a new value for {{bot}}. It replaces the saved value after you confirm.": {
+      "hash": "2904efe9e1ee34af",
+      "source": "Enter a new value for {{bot}}. It replaces the saved value after you confirm."
+    },
+    "Finish setup in your bot's Discord Developer Portal: set its Interactions Endpoint URL to the address below. Then run its /ditto command in the server.": {
+      "hash": "6b5386dc1dd99e66",
+      "source": "Finish setup in your bot's Discord Developer Portal: set its Interactions Endpoint URL to the address below. Then run its /ditto command in the server."
+    },
+    "Interactions Endpoint URL": {
+      "hash": "94de8ad16d65c791",
+      "source": "Interactions Endpoint URL"
+    },
+    "Invite this bot to a server": {
+      "hash": "db857d1d0e3a4b6a",
+      "source": "Invite this bot to a server"
+    },
+    "Loading saved bots...": {
+      "hash": "173ff41dba1be651",
+      "source": "Loading saved bots..."
+    },
+    "Manage saved secrets securely": {
+      "hash": "e5dfbe73964aadb1",
+      "source": "Manage saved secrets securely"
+    },
+    "No saved Discord bots yet.": {
+      "hash": "bd5841027f11567c",
+      "source": "No saved Discord bots yet."
+    },
+    "Open Secrets": {
+      "hash": "88f5a8fac17eb7a1",
+      "source": "Open Secrets"
+    },
+    "Open secure form": {
+      "hash": "6d10066f745adda4",
+      "source": "Open secure form"
+    },
+    "Rename a saved secret or replace its value from Settings. Secret values stay protected while you update them.": {
+      "hash": "e784f5b41c58834f",
+      "source": "Rename a saved secret or replace its value from Settings. Secret values stay protected while you update them."
+    },
+    "Rename secret": {
+      "hash": "4eaf6d8e910a77de",
+      "source": "Rename secret"
+    },
+    "Renamed": {
+      "hash": "05487af3f074b4f3",
+      "source": "Renamed"
+    },
+    "Renaming...": {
+      "hash": "75595af6803156eb",
+      "source": "Renaming..."
+    },
+    "Replace secret value": {
+      "hash": "91ef35c669cf1757",
+      "source": "Replace secret value"
+    },
+    "Replace value": {
+      "hash": "11905ed0f856c551",
+      "source": "Replace value"
+    },
+    "Replace value for {{name}}": {
+      "hash": "1f45238c24dc62d6",
+      "source": "Replace value for {{name}}"
+    },
+    "Retry loading saved bots": {
+      "hash": "fd456dd3f12532a2",
+      "source": "Retry loading saved bots"
+    },
+    "Rotate token": {
+      "hash": "4ade788283fe9a33",
+      "source": "Rotate token"
+    },
+    "Save your bot token as a Discord bot in Secrets, then choose the bot and server here.": {
+      "hash": "d728faba000f4f75",
+      "source": "Save your bot token as a Discord bot in Secrets, then choose the bot and server here."
+    },
+    "Saved bot": {
+      "hash": "5ae60c505b0002af",
+      "source": "Saved bot"
+    },
+    "Secrets and Discord": {
+      "hash": "bff837df307fa770",
+      "source": "Secrets and Discord"
+    },
+    "Server": {
+      "hash": "aef7de28d52977f1",
+      "source": "Server"
+    },
+    "Server linked": {
+      "hash": "f313df55f168bfef",
+      "source": "Server linked"
+    },
+    "Start with a letter; use letters, numbers, or underscores, up to 64 characters.": {
+      "hash": "41d6943757214b37",
+      "source": "Start with a letter; use letters, numbers, or underscores, up to 64 characters."
+    },
+    "The saved value and permissions stay the same. Update code and workflows that refer to the old name.": {
+      "hash": "d65c85816e59caae",
+      "source": "The saved value and permissions stay the same. Update code and workflows that refer to the old name."
+    },
+    "This bot isn't in any servers yet. Invite it, then check again.": {
+      "hash": "e97cfcb5778d5531",
+      "source": "This bot isn't in any servers yet. Invite it, then check again."
+    },
+    "Use an ordinary secret": {
+      "hash": "61322523fbd9c4f4",
+      "source": "Use an ordinary secret"
+    },
+    "Use my own bot": {
+      "hash": "355bf377b0be410b",
+      "source": "Use my own bot"
+    },
+    "Use your own Discord bot": {
+      "hash": "faee1ad450630bbb",
+      "source": "Use your own Discord bot"
+    },
+    "Wait for Discord setup to finish loading, then try again.": {
+      "hash": "14dbacc55059fe6a",
+      "source": "Wait for Discord setup to finish loading, then try again."
+    },
+    "When Discord bot connections are available on your account, save a bot token in Secrets and connect that bot to a server. You can connect multiple bots to the same server and manage each connection separately.": {
+      "hash": "6cbe3fb2c855dc34",
+      "source": "When Discord bot connections are available on your account, save a bot token in Secrets and connect that bot to a server. You can connect multiple bots to the same server and manage each connection separately."
+    },
+    "Your bot": {
+      "hash": "fda7275aac36c903",
+      "source": "Your bot"
+    },
+    "Your bot is linked to the server": {
+      "hash": "233004014460fba4",
+      "source": "Your bot is linked to the server"
     }
   }
 }
