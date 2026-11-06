@@ -27,6 +27,7 @@ import { isNativePlatform } from "@/lib/platform"
 import { notifyError } from "@/lib/errors"
 import {
   markAutoTopUpSetupHandoff,
+  peekAutoTopUpSetupHandoff,
   takeAutoTopUpSetupHandoff,
 } from "@/lib/billingHandoff"
 import { hasErrorStatus } from "@/types/errors"
@@ -101,9 +102,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
       data: deep(queryData(query) ?? null) ?? undefined,
       scope: `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
       dirty: dirty(),
-      fetching: query.isFetching,
     }),
-    ({ error, data, dirty, fetching }) => {
+    ({ error, data, dirty }) => {
       if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
         setConfig(undefined)
         setConsent(false)
@@ -114,24 +114,27 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
         setDirty(false)
       } else if (data) {
         adopt(data, dirty)
-        // Back from saving a card on Stripe: reopen the form at step 2
-        // instead of a collapsed card ("Return here to finish setup").
-        // Decide on fresh data, not a cached read from before Stripe, and
-        // consume the marker then so a later poll cannot reopen the form.
-        const returnedFromSetup =
-          !fetching && takeAutoTopUpSetupHandoff(identity)
-        if (
-          returnedFromSetup &&
-          !data.enabled &&
-          data.status !== "unavailable"
-        ) {
-          setConsent(false)
-          setEditing(true)
-          queueMicrotask(() =>
-            root?.scrollIntoView?.({ behavior: "smooth", block: "start" })
-          )
-        }
       }
+    }
+  )
+  // Back from saving a card on Stripe: reopen the form at step 2 instead of a
+  // collapsed card ("Return here to finish setup"). Decide on a read made
+  // after the return, never on cached data from before the trip, and keep the
+  // marker if that read fails.
+  createEffect(
+    () => `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+    (scope) => {
+      if (scope.startsWith(":") || !peekAutoTopUpSetupHandoff(scope)) return
+      void query.refetch().then((result) => {
+        if (scope !== identity || !result.isSuccess || !result.data) return
+        if (!takeAutoTopUpSetupHandoff(scope)) return
+        if (result.data.enabled || result.data.status === "unavailable") return
+        setConsent(false)
+        setEditing(true)
+        queueMicrotask(() =>
+          root?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+        )
+      })
     }
   )
   const limits = () => ({

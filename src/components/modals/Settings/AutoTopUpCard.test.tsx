@@ -541,6 +541,58 @@ describe("automatic credit top-up controls", () => {
       sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
     ).toBeNull()
   })
+  it("re-reads after a setup return even when the cache is still fresh", async () => {
+    sessionStorage.setItem(
+      "ditto.autoTopUpSetupHandoff:me:personal",
+      String(Date.now())
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60_000 } },
+    })
+    // Read seconds before leaving for Stripe: inside staleTime, no card yet.
+    client.setQueryData(
+      ["autoTopUp", "me", "personal"],
+      configuration({ paymentMethodReady: false }),
+      { updatedAt: Date.now() - 5_000 }
+    )
+    mocks.get.mockResolvedValue(configuration({ paymentMethodReady: true }))
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AutoTopUpCard />
+      </QueryClientProvider>
+    ))
+    await screen.findByText("Payment method saved.")
+    expect(mocks.get).toHaveBeenCalled()
+    expect(screen.getByRole("checkbox")).not.toBeChecked()
+    expect(
+      sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
+    ).toBeNull()
+    // A later poll with the same settings leaves the reopened form alone.
+    client.setQueryData(
+      ["autoTopUp", "me", "personal"],
+      configuration({ paymentMethodReady: true })
+    )
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Enable auto-top-up" })
+    ).toBeVisible()
+  })
+  it("keeps the setup marker when the re-read fails", async () => {
+    sessionStorage.setItem(
+      "ditto.autoTopUpSetupHandoff:me:personal",
+      String(Date.now())
+    )
+    mocks.get.mockRejectedValue(new Error("Unavailable"))
+    renderCard()
+    await screen.findByRole("alert")
+    expect(
+      screen.queryByRole("button", { name: "Enable auto-top-up" })
+    ).toBeNull()
+    expect(
+      sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
+    ).not.toBeNull()
+    sessionStorage.clear()
+  })
   it("consumes a setup return while auto-top-up is on, without reopening", async () => {
     mocks.get.mockResolvedValue(
       configuration({
@@ -555,9 +607,12 @@ describe("automatic credit top-up controls", () => {
     )
     renderCard()
     await screen.findByRole("button", { name: "Disable auto-top-up" })
-    expect(
-      sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
-    ).toBeNull()
+    // Consumed once the post-return re-read succeeds.
+    await waitFor(() =>
+      expect(
+        sessionStorage.getItem("ditto.autoTopUpSetupHandoff:me:personal")
+      ).toBeNull()
+    )
     expect(
       screen.getByRole("button", { name: "Edit auto-top-up" })
     ).toHaveAttribute("aria-expanded", "false")

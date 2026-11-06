@@ -64,6 +64,18 @@ export function markAutoTopUpSetupHandoff(identity: string): void {
   }
 }
 
+/** Whether a fresh setup handoff is waiting, without consuming it. */
+export function peekAutoTopUpSetupHandoff(identity: string): boolean {
+  try {
+    return fresh(
+      sessionStorage.getItem(SETUP_HANDOFF_PREFIX + identity),
+      SETUP_HANDOFF_WINDOW_MS
+    )
+  } catch {
+    return false
+  }
+}
+
 /** Reads and clears the marker, so setup reopens once per handoff. */
 export function takeAutoTopUpSetupHandoff(identity: string): boolean {
   try {
