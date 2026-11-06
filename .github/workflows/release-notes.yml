@@ -124,9 +124,11 @@ jobs:
             echo "::error::No tagged release to synchronize"
             exit 1
           fi
-          # Wait across versions too: a newer tag must reuse the catalogs in
-          # the pending combined PR after its merge, rather than translate
-          # that same backlog again from an older main checkout.
+          # An open combined PR that already reaches the newest planned release
+          # is the one to finish: defer. One that a newer planned release has
+          # outgrown arrives here as RECOVERY (supersede-release-notes.ts), so
+          # its notes and catalogs are reused in a replacement through the
+          # newest tag instead of starving every later release behind it.
           if [ "$OBSOLETE" = true ]; then echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           package_version="$(jq -r '.version' package.json)"
           if [[ ! "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
@@ -471,12 +473,26 @@ jobs:
           # a reviewer); never overwrite it. Merging that PR resolves the run.
           # Exit code 2 means "no such branch"; anything else is an error.
           set +e
-          authed_git ls-remote --exit-code --heads "$remote" "$branch" >/dev/null
+          existing="$(authed_git ls-remote --exit-code --heads "$remote" "$branch")"
           status=$?
           set -e
+          lease=()
           if [ "$status" -eq 0 ]; then
-            echo "::notice::$branch already exists; leaving the open release-notes PR as it is."
-            exit 0
+            open_for_branch="$(gh api "repos/${REPO}/pulls?state=open&base=main&head=ditto-assistant:${branch}" --jq length)"
+            if [ "$open_for_branch" != "0" ]; then
+              echo "::notice::$branch already has an open PR; leaving it as it is."
+              exit 0
+            fi
+            # DITTO-1348: a closed PR's surviving branch must not silently block
+            # this version forever. Its old head stays reachable from that PR;
+            # the lease refuses to replace anything but the head observed here.
+            dead="$(printf '%s\n' "$existing" | awk 'NR==1 {print $1}')"
+            if [[ ! "$dead" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Could not read the existing $branch head."
+              exit 1
+            fi
+            echo "::warning::$branch survives without an open PR (head $dead); replacing it with freshly generated content."
+            lease=("--force-with-lease=refs/heads/${branch}:${dead}")
           elif [ "$status" -ne 2 ]; then
             echo "::error::Could not check for an existing $branch (git ls-remote exit $status)."
             exit 1
@@ -494,24 +510,17 @@ jobs:
           # Scope this to this commit; GitHub review and merge gates still run.
           HUSKY=0 git -c user.name="ditto-bot" -c user.email="bot@heyditto.ai" \
             commit -m "chore(release): v${VERSION} release notes and translations"
-          authed_git push "$remote" "HEAD:refs/heads/${branch}"
+          authed_git push "${lease[@]}" "$remote" "HEAD:refs/heads/${branch}"
           new_pr="$(gh pr create --repo "$REPO" --base main --head "$branch" \
             --title "chore(release): v${VERSION} release notes and translations" \
             --body-file "$body_file")"
           echo "Opened $new_pr"
           # This PR backfills missing releases individually. Close older
-          # generated notes PRs only when their version was actually included,
-          # so a partial/no-op agent draft cannot discard uncovered notes. They
-          # can no longer merge, roll package.json back, or duplicate entries.
-          gh api --paginate "repos/${REPO}/pulls?state=open&base=main&per_page=100" \
-            --jq '.[] | select(.head.ref | test("^release-notes/(backfill-)?v[0-9]+\\.[0-9]+\\.[0-9]+$")) | "\(.number) \(.head.ref | sub("^release-notes/(backfill-)?v"; ""))"' |
-            while read -r number older; do
-              [ "$number" = "${new_pr##*/}" ] && continue
-              if git cat-file -e "HEAD:src/components/WhatsNew/versions/${older}.json" 2>/dev/null; then
-                gh pr close "$number" --repo "$REPO" \
-                  --comment "Superseded by $new_pr: the backfill includes a separate entry for v${older}."
-              fi
-            done
+          # generated notes PRs only when this commit contains every notes file
+          # they added (or their own version's entry), so a partial/no-op agent
+          # draft cannot discard uncovered notes. They can no longer merge, roll
+          # package.json back, or duplicate entries.
+          bun scripts/release/supersede-release-notes.ts close "${new_pr##*/}" "$VERSION"
           # Retire the legacy standalone translation PR only after a
           # complete combined replacement exists. No branch history is removed.
           gh api --paginate "repos/${REPO}/pulls?state=open&base=main&per_page=100" \

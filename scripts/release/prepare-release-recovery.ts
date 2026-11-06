@@ -10,6 +10,11 @@ import {
 } from "./auto-merge-release-notes.mjs"
 import type { ReleaseNotesPlan } from "./plan-release-notes"
 import type { RecoveryCache } from "./reuse-release-translations"
+import {
+  discoverSupersedeSource,
+  isStale,
+  prVersion,
+} from "./supersede-release-notes"
 
 export interface Recovery {
   number: number
@@ -47,9 +52,22 @@ if (import.meta.main) {
   const original = preservedPlan
     ? JSON.parse(readFileSync(preservedPlan, "utf8"))
     : null
-  const number =
+  let number =
     original?.recovery?.number ?? Number(process.env.REGENERATE_PR || 0)
-  const head = original?.recovery?.head ?? process.env.REGENERATE_HEAD ?? ""
+  let head = original?.recovery?.head ?? process.env.REGENERATE_HEAD ?? ""
+  // Draft time only: an open generated PR older than a newly planned release
+  // is superseded through the newest tag instead of starving it. The publish
+  // job keeps the draft-time identity from the preserved plan, never rediscovers.
+  if (!preservedPlan && !number && !head) {
+    const stale = discoverSupersedeSource(plan)
+    if (stale) {
+      console.error(
+        `Superseding #${stale.number} (${stale.head.ref}) through v${plan.version}`
+      )
+      number = stale.number
+      head = stale.head.sha
+    }
+  }
   if (!number && !head) {
     console.log("recovery=false\nrecovery_pr=0")
   } else {
@@ -61,10 +79,13 @@ if (import.meta.main) {
       throw new Error("Invalid recovery identity")
     const snapshot = readRecoverySnapshot(number)
     const recovery = validateRecovery(snapshot, { number, head })
+    const version = prVersion(snapshot.pr)
     if (
       !preservedPlan &&
       snapshot.pr.mergeable === true &&
-      !scopeProblem(snapshot)
+      !scopeProblem(snapshot) &&
+      // A clean PR is only obsolete to regenerate while it is current.
+      !(version && isStale(version, plan))
     ) {
       console.log("recovery=false\nrecovery_pr=0\nobsolete=true")
     } else {
