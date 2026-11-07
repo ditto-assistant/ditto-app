@@ -54,6 +54,7 @@ const HARNESS_LABEL: Record<DeviceCodeIntent, string> = {
   claude: "Claude Code",
   codex: "Codex",
   mcp_link: "Ditto MCP",
+  mcp_inbox_recovery: "Ditto MCP",
 }
 
 export function formatUserCode(input: string): string {
@@ -133,6 +134,7 @@ export default function DeviceAuth() {
       queryData(context)?.wants_endpoint ?? deviceIntentWantsEndpoint(intent())
   )
   const accountLink = createMemo(() => intent() === "mcp_link")
+  const inboxRecovery = createMemo(() => intent() === "mcp_inbox_recovery")
   const harnessLabel = createMemo(() => HARNESS_LABEL[intent()])
   const expiresInMinutes = createMemo(() =>
     Math.max(1, Math.ceil((queryData(context)?.expires_in ?? 0) / 60))
@@ -205,6 +207,7 @@ export default function DeviceAuth() {
   const canSubmit = createMemo(() => {
     if (userCode().length < 9 || verifyState() === "verifying") return false
     if (codeUnusable()) return false
+    if (inboxRecovery() && (!queryData(context)?.previous_inbox || !queryData(context)?.current_inbox)) return false
     if (wantsEndpoint() && !selectedEndpointId()) return false
     return true
   })
@@ -262,6 +265,9 @@ export default function DeviceAuth() {
               </Match>
               <Match when={accountLink()}>
                 <T>Link a Ditto account</T>
+              </Match>
+              <Match when={inboxRecovery()}>
+                <T>Reconnect an inbox</T>
               </Match>
             </Switch>
           </CardTitle>
@@ -321,6 +327,9 @@ export default function DeviceAuth() {
                   </T>
                 </Show>
               </Match>
+              <Match when={inboxRecovery()}>
+                <T>Review the two connections before reconnecting this inbox.</T>
+              </Match>
               <Match when={wantsEndpoint() && requestedEndpoint()}>
                 <T>
                   Confirm the code from your terminal to run{" "}
@@ -358,6 +367,21 @@ export default function DeviceAuth() {
                 </T>
               </p>
             </Show>
+            <Show when={inboxRecovery() && queryData(context)?.previous_inbox && queryData(context)?.current_inbox}>
+              <div class="mb-6 space-y-3 rounded-lg border p-4 text-sm" data-testid="inbox-recovery-details">
+                <div>
+                  <p class="font-medium"><T>Previous inbox</T></p>
+                  <p>{queryData(context)?.previous_inbox?.name}</p>
+                  <code class="break-all text-xs">{queryData(context)?.previous_inbox?.address}</code>
+                </div>
+                <div>
+                  <p class="font-medium"><T>Current connection</T></p>
+                  <p>{queryData(context)?.current_inbox?.name}</p>
+                  <code class="break-all text-xs">{queryData(context)?.current_inbox?.address}</code>
+                </div>
+                <p class="text-muted-foreground"><T>The current connection can read retained messages and receive future messages sent to the previous inbox. The previous connection will lose access.</T></p>
+              </div>
+            </Show>
           </Show>
           <Switch>
             {/* Success State */}
@@ -368,9 +392,10 @@ export default function DeviceAuth() {
                 </div>
                 <div>
                   <h3 class="text-lg font-semibold">
-                    <Show when={accountLink()} fallback={<T>Connected</T>}>
-                      <T>Account linked</T>
-                    </Show>
+                    <Switch fallback={<T>Connected</T>}>
+                      <Match when={accountLink()}><T>Account linked</T></Match>
+                      <Match when={inboxRecovery()}><T>Inbox reconnected</T></Match>
+                    </Switch>
                   </h3>
                   <p class="text-sm text-muted-foreground mt-1">
                     <Switch
@@ -386,6 +411,9 @@ export default function DeviceAuth() {
                           The connection picks this account up on its next Ditto
                           tool call. You can close this page.
                         </T>
+                      </Match>
+                      <Match when={inboxRecovery()}>
+                        <T>Return to your agent and ask it to check its inbox again.</T>
                       </Match>
                       <Match when={wantsEndpoint()}>
                         <T>
@@ -660,6 +688,9 @@ export default function DeviceAuth() {
                       <Switch fallback={<T>Authorize</T>}>
                         <Match when={accountLink()}>
                           <T>Link account</T>
+                        </Match>
+                        <Match when={inboxRecovery()}>
+                          <T>Reconnect inbox</T>
                         </Match>
                         <Match when={wantsEndpoint()}>
                           <T>Connect</T>

@@ -69,6 +69,7 @@ export const DEVICE_CODE_INTENTS = [
   "claude",
   "codex",
   "mcp_link",
+  "mcp_inbox_recovery",
 ] as const
 export const DeviceCodeIntentSchema = z.enum(DEVICE_CODE_INTENTS)
 export type DeviceCodeIntent = z.infer<typeof DeviceCodeIntentSchema>
@@ -93,6 +94,8 @@ export const DeviceCodeContextSchema = z.object({
   hostname: z.string().default(""),
   expires_in: z.number().int().default(0),
   wants_endpoint: z.boolean().default(false),
+  previous_inbox: z.object({ address: z.string(), name: z.string() }).optional(),
+  current_inbox: z.object({ address: z.string(), name: z.string() }).optional(),
 })
 
 export type DeviceCodeContext = z.infer<typeof DeviceCodeContextSchema>

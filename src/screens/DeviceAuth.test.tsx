@@ -438,6 +438,32 @@ describe("DeviceAuth", () => {
     expect(screen.getByRole("button", { name: "Link account" })).toBeDisabled()
   })
 
+  it("requires the owner's connection details before approving inbox recovery", async () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_inbox_recovery" }
+    renderPage()
+    expect(screen.getByRole("heading", { name: "Reconnect an inbox" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Reconnect inbox" })).toBeDisabled()
+    cleanup()
+
+    mocks.context.data = {
+      user_code: "ABCD-1234", status: "pending", intent: "mcp_inbox_recovery",
+      client: "ditto-mcp-inbox", client_version: "", hostname: "", expires_in: 540, wants_endpoint: false,
+      previous_inbox: { name: "Grok Bot", address: "oauth_old" },
+      current_inbox: { name: "Grok", address: "oauth_new" },
+    }
+    mocks.context.isSuccess = true
+    renderPage()
+    const details = screen.getByTestId("inbox-recovery-details")
+    expect(details).toHaveTextContent("Grok Bot")
+    expect(details).toHaveTextContent("oauth_old")
+    expect(details).toHaveTextContent("oauth_new")
+    expect(details).toHaveTextContent("previous connection will lose access")
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect inbox" }))
+    flush()
+    await waitFor(() => expect(mocks.verify).toHaveBeenCalledWith({ userCode: "ABCD-1234" }))
+    await screen.findByRole("heading", { name: "Inbox reconnected" })
+  })
+
   it("shows which account the CLI connects as", () => {
     mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
     renderPage()

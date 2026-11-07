@@ -97,7 +97,7 @@ export interface VerifyDeviceCodeVars extends VerifyDeviceCodeOptions {
 export function useDeviceCodeContext(userCode: Accessor<string>) {
   const { user } = useAuth()
   return useQuery(() => ({
-    queryKey: ["deviceCodeContext", userCode()],
+    queryKey: ["deviceCodeContext", user()?.uid, userCode()],
     enabled: Boolean(user()?.uid) && userCode().length === 9,
     staleTime: 30 * 1000,
     retry: false,
