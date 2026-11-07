@@ -17,7 +17,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.kg(),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: (url: () => string) => mocks.fetch(url()),
+  fetchDittoAPIOrThrow: (
+    url: () => string,
+    _schema: unknown,
+    options: unknown
+  ) => mocks.fetch(url(), options),
 }))
 
 const page = (id: string, cursor = "") =>
@@ -79,6 +83,7 @@ describe("agent directory and owned chats", () => {
       </QueryClientProvider>
     ))
     await screen.findByText("pinned-one,recent")
+    expect(mocks.fetch.mock.calls[0][1]).toEqual({ expectedUserID: "user" })
     const second = page("recent")
     second.pinned = {
       ...second.pinned,
@@ -122,6 +127,7 @@ describe("agent directory and owned chats", () => {
     await screen.findByText("first")
     expect(mocks.fetch.mock.calls[0][0]).toContain("view=agents")
     expect(mocks.fetch.mock.calls[0][0]).toContain("agentLimit=50")
+    expect(mocks.fetch.mock.calls[0][1]).toEqual({ expectedUserID: "user" })
     mocks.fetch.mockResolvedValueOnce(page("older"))
     await lane.fetchNextPage()
     expect(mocks.fetch.mock.calls[1][0]).toContain("agentCursor=next")

@@ -1013,7 +1013,8 @@ export function ThreadProvider(props: {
           if (!inScope() || !observed) return
           const fresh = await fetchDittoAPIOrThrow(
             () => chatSidebarItemUrl(uid, sessionId, kgID),
-            ChatSidebarSelectedItemSchema
+            ChatSidebarSelectedItemSchema,
+            { expectedUserID: uid }
           )
           if (!inScope()) return
           const current = cachedSessionById(sessionId)
@@ -1378,7 +1379,8 @@ export function useThreadSearch(
             pinnedCursor: cursors.pinnedDone ? undefined : cursors.pinnedCursor,
             agentCursor: cursors.agentsDone ? undefined : cursors.agentCursor,
           }),
-        ChatSidebarListSchema
+        ChatSidebarListSchema,
+        { expectedUserID: uid }
       )
     },
     initialPageParam: {} as SidebarSearchPageParam,

@@ -16,9 +16,14 @@ import {
 
 // Mock fetchWithDittoHeaders from ./fetch module
 const mockFetchWithDittoHeaders = vi.fn()
+const mockFetchForUser = vi.fn()
+const mockWaitForAuthReady = vi.fn()
 vi.mock("./fetch", () => ({
   fetchWithDittoHeaders: (...args: unknown[]) =>
     mockFetchWithDittoHeaders(...args),
+  fetchWithDittoHeadersForUser: (...args: unknown[]) =>
+    mockFetchForUser(...args),
+  waitForAuthReady: () => mockWaitForAuthReady(),
 }))
 
 // BASE_URL is mocked globally in test-setup.ts as "http://localhost:3400"
@@ -105,6 +110,40 @@ describe("fetchDittoAPI", () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it("does not dispatch a stale account-scoped request with a different principal", async () => {
+    mockWaitForAuthReady.mockResolvedValue({ uid: "new-account" })
+    const result = await fetchDittoAPI(
+      "/api/v3/users/old-account/chat-sidebar",
+      SimpleSchema,
+      {
+        expectedUserID: "old-account",
+      }
+    )
+    expect(result.err?.name).toBe("AbortError")
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+  })
+
+  it("pins an account-scoped request to the matching principal", async () => {
+    const principal = { uid: "old-account" }
+    mockWaitForAuthReady.mockResolvedValue(principal)
+    mockFetchForUser.mockResolvedValue(mockResponse({ message: "ok" }))
+    const result = await fetchDittoAPI(
+      "/api/v3/users/old-account/chat-sidebar",
+      SimpleSchema,
+      {
+        expectedUserID: "old-account",
+      }
+    )
+    expect(result.ok).toEqual({ message: "ok" })
+    expect(mockFetchForUser).toHaveBeenCalledWith(
+      principal,
+      expect.any(String),
+      expect.any(Object)
+    )
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
   })
 
   // --------------------------------------------------------------------------
