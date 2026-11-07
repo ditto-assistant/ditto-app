@@ -70,7 +70,8 @@ describe("cascadeChart (Pele)", () => {
     const root = parse(renderCascadeChart(input))
     expect(root.getAttribute("role")).toBe("img")
     expect(root.getAttribute("aria-label")).toBe("Credits this month")
-    expect(root.querySelector("title")?.textContent).toContain(
+    const descId = root.getAttribute("aria-describedby")!
+    expect(root.querySelector(`desc[id="${descId}"]`)?.textContent).toBe(
       "Used $10 so far"
     )
     expect(root.querySelector("path.cascade-today")).not.toBeNull()
@@ -92,6 +93,19 @@ describe("cascadeChart (Pele)", () => {
     )
     expect(root.querySelector("path.cascade-band")).toBeNull()
     expect(root.querySelector('[data-id="expected"]')).toBeNull()
+  })
+
+  it("never bridges a gap inside the band; keeps the edges as lines", () => {
+    const gap = (v: (number | undefined)[]) =>
+      v.map((x, i) => (i === 15 ? undefined : x))
+    const root = parse(
+      renderCascadeChart({
+        ...input,
+        band: { low: gap(from(1)), high: gap(from(3)) },
+      })
+    )
+    expect(root.querySelector("path.cascade-band")).toBeNull()
+    expect(root.querySelector('[data-id="band-high"]')).not.toBeNull()
   })
 
   it("anchors the today label inward on the last day of the month", () => {

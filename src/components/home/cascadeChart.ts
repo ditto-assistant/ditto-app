@@ -42,6 +42,8 @@ export interface CascadeChartInput {
   height?: number
 }
 
+let chartSeq = 0
+
 const ID = {
   actual: "actual",
   expected: "expected",
@@ -136,18 +138,35 @@ export function renderCascadeChart(input: CascadeChartInput): string {
   root.setAttribute("aria-label", input.label)
   root.removeAttribute("aria-roledescription")
   const title = el(doc, "title", {})
-  title.textContent = `${input.label}. ${input.description}`
+  title.textContent = input.label
+  // aria-label names the image; the description must be a <desc> referenced
+  // by aria-describedby or assistive technology never reads it.
+  const descId = `cascade-desc-${++chartSeq}`
+  const desc = el(doc, "desc", { id: descId })
+  desc.textContent = input.description
+  root.insertBefore(desc, root.firstChild)
   root.insertBefore(title, root.firstChild)
+  root.setAttribute("aria-describedby", descId)
 
   const group = (id: string) =>
     root.querySelector(`g.pele-series[data-id="${id}"]`)
-  const points = (id: string) =>
-    pathPoints(group(id)?.querySelector("path")?.getAttribute("d") ?? null)
+  const edge = (id: string) =>
+    group(id)?.querySelector("path")?.getAttribute("d") ?? null
+  const points = (id: string) => pathPoints(edge(id))
+  // A gap splits Pele's path into several runs (one "M" each). A polygon
+  // over flattened runs would bridge the gap, so draw no band then and keep
+  // the edges as lines.
+  const runs = (d: string | null) => (d?.match(/M/gi) ?? []).length
 
   // Band: high edge left→right, then low edge right→left.
   const high = points(ID.high)
   const low = points(ID.low)
-  if (high.length > 1 && low.length === high.length) {
+  const banded =
+    high.length > 1 &&
+    low.length === high.length &&
+    runs(edge(ID.high)) === 1 &&
+    runs(edge(ID.low)) === 1
+  if (banded) {
     const ring = [...high, ...low.slice().reverse()]
     const band = el(doc, "path", {
       class: "cascade-band",
@@ -159,7 +178,7 @@ export function renderCascadeChart(input: CascadeChartInput): string {
     const plot = root.querySelector("g.pele-plot")
     plot?.insertBefore(band, plot.firstChild)
   }
-  for (const id of [ID.low, ID.high]) group(id)?.remove()
+  if (banded) for (const id of [ID.low, ID.high]) group(id)?.remove()
 
   // Markers belong to the facts only; the projection is a line, not dots.
   // Styling is set as attributes (no component stylesheet): expected is a

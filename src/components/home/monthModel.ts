@@ -27,13 +27,14 @@ export type SpendView =
       total: { q10: number; q50: number; q90: number }
       range: boolean
       chart?: ChartSpec
-      weeks: number
+      weeks: number | undefined
       method: "recent_pace" | "cascade"
     }
 
-/** How much history the estimate rests on, in whole weeks (at least 1). */
+/** How much history the estimate rests on, in whole weeks (at least 1);
+ *  undefined when the server did not say, so the card makes no claim. */
 export const historyWeeks = (days: number | undefined) =>
-  Math.max(1, Math.round((days ?? 0) / 7))
+  days === undefined ? undefined : Math.max(1, Math.round(days / 7))
 
 export function spendView(f: UsageForecast | undefined): SpendView {
   if (!f || f.status === "usage_history_unavailable") return { kind: "hidden" }
@@ -59,7 +60,10 @@ export function spendView(f: UsageForecast | undefined): SpendView {
     range,
     chart: spendChart(f, range),
     weeks: historyWeeks(f.history_days),
-    method: f.method === "recent_rate_baseline" ? "recent_pace" : "cascade",
+    method:
+      (f.method ?? month.method) === "recent_rate_baseline"
+        ? "recent_pace"
+        : "cascade",
   }
 }
 

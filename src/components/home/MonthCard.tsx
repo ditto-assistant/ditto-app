@@ -246,15 +246,20 @@ export default function MonthCard() {
                           range: forecastRange(s().total.q10, s().total.q90),
                         }
                       )
-                    : t(
-                        msg(
-                          "At your recent pace, {{month}} lands around {{likely}}."
-                        ),
-                        {
+                    : s().method === "cascade"
+                      ? t(msg("{{month}} lands around {{likely}}."), {
                           month: monthLong(s().monthStart),
                           likely: forecastDollars(s().total.q50),
-                        }
-                      )}
+                        })
+                      : t(
+                          msg(
+                            "At your recent pace, {{month}} lands around {{likely}}."
+                          ),
+                          {
+                            month: monthLong(s().monthStart),
+                            likely: forecastDollars(s().total.q50),
+                          }
+                        )}
                 </p>
                 <p class="mt-1 text-sm text-muted-foreground">
                   {t(msg("{{amount}} used so far."), {
@@ -291,15 +296,25 @@ export default function MonthCard() {
                                 ),
                               }
                             )
-                          : t(
-                              msg(
-                                "Used {{used}} so far; about {{likely}} by month end at recent pace."
+                          : s().method === "cascade"
+                            ? t(
+                                msg(
+                                  "Used {{used}} so far; about {{likely}} by month end."
+                                ),
+                                {
+                                  used: forecastDollars(s().recorded),
+                                  likely: forecastDollars(s().total.q50),
+                                }
+                              )
+                            : t(
+                                msg(
+                                  "Used {{used}} so far; about {{likely}} by month end at recent pace."
+                                ),
+                                {
+                                  used: forecastDollars(s().recorded),
+                                  likely: forecastDollars(s().total.q50),
+                                }
                               ),
-                              {
-                                used: forecastDollars(s().recorded),
-                                likely: forecastDollars(s().total.q50),
-                              }
-                            ),
                         todayLabel: t(msg("today")),
                         actualLabel: forecastDollars(s().recorded),
                         endLabel: s().range
@@ -312,12 +327,14 @@ export default function MonthCard() {
                 <Calibration forecast={forecast()} />
                 <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
                   <p class="text-[11px] text-muted-foreground">
-                    {t(
-                      msg(
-                        "Based on your last {{weeks}} weeks. Recomputed daily; a range, not a promise."
-                      ),
-                      { weeks: s().weeks }
-                    )}
+                    {s().weeks
+                      ? t(
+                          msg(
+                            "Based on your last {{weeks}} weeks. Recomputed daily; a range, not a promise."
+                          ),
+                          { weeks: s().weeks ?? 0 }
+                        )
+                      : t(msg("Recomputed daily; a range, not a promise."))}
                   </p>
                   <button
                     type="button"

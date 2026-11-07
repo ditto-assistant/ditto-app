@@ -159,4 +159,30 @@ describe("Home month card", () => {
     expect(screen.queryByTestId("home-month-spend")).toBeNull()
     expect(screen.queryByTestId("home-month")).toBeNull()
   })
+
+  it("never calls a Cascade forecast without a range 'recent pace'", () => {
+    const f = readySpend()
+    mocks.spend = UsageForecastSchema.parse({
+      ...f,
+      method: undefined,
+      range_available: false,
+      months: f.months!.map((m) => ({ ...m, method: "cascade" })),
+    })
+    render(() => <MonthCard />)
+    expect(screen.getByText("Cascade forecast · credits")).toBeTruthy()
+    const headline = screen.getByTestId("home-month-spend-headline").textContent
+    expect(headline).toMatch(/November lands around \$60\./)
+    expect(headline).not.toMatch(/recent pace/)
+  })
+
+  it("makes no history claim when the server omits history_days", () => {
+    mocks.spend = UsageForecastSchema.parse({
+      ...readySpend(),
+      history_days: undefined,
+    })
+    render(() => <MonthCard />)
+    const card = screen.getByTestId("home-month-spend").textContent
+    expect(card).toMatch(/Recomputed daily/)
+    expect(card).not.toMatch(/Based on your last/)
+  })
 })
