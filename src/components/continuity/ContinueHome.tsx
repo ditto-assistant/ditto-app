@@ -1,4 +1,12 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  lazy,
+  Loading,
+  Show,
+} from "solid-js"
 import {
   ArrowDown,
   ArrowUpRight,
@@ -32,6 +40,10 @@ import { HomeChatWorkspace, type HomeVisualSource } from "./HomeChatWorkspace"
 import type { HomeSection } from "@/lib/homeLayout"
 
 import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
+
+// The month card loads after Home's resume content and never holds it up:
+// its own chunk, its own boundary, queries that never suspend.
+const MonthCard = lazy(() => import("@/components/home/MonthCard"))
 
 const palettes = [
   {
@@ -879,6 +891,18 @@ export function ContinueHomeContent() {
             </Show>
           </Show>
         </section>
+
+        {/* Personal Main only: credit spend is the person's, not a shared
+            space's. Hidden while a Home question filters the sources. */}
+        <Show
+          when={
+            home.graph().ready && !home.graph().kgID && sourceFilter() === null
+          }
+        >
+          <Loading fallback={null}>
+            <MonthCard />
+          </Loading>
+        </Show>
 
         <div
           class={`mt-9 grid gap-8 ${visible("image", home.images().length) && visible("document", home.documents().length) ? "min-[850px]:grid-cols-[1.15fr_1fr]" : ""}`}
