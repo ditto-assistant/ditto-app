@@ -157,7 +157,12 @@ describe("two-stage Home planner", () => {
     }
     mocks.infer
       .mockResolvedValueOnce(
-        JSON.stringify({ version: 1, focus: "sources", reads: [] })
+        JSON.stringify({
+          version: 1,
+          focus: "sources",
+          context: "provided",
+          reads: [],
+        })
       )
       .mockResolvedValueOnce(JSON.stringify(plan))
     expect(
@@ -221,7 +226,9 @@ describe("two-stage Home planner", () => {
       instruction: "Show my calendar",
     })
     expect(result.message).toBe("Calendar is unavailable on this backend.")
-    expect(result.panels).toEqual([])
+    expect(result.panels).toEqual([
+      expect.objectContaining({ layout: "brief", body: result.message }),
+    ])
     expect(mocks.infer).toHaveBeenCalledTimes(1)
   })
   it("replaces fabricated data prose and distinguishes an empty partial Calendar read", async () => {
@@ -351,6 +358,7 @@ it("switches from a data view to photos instead without dropping the source requ
       JSON.stringify({
         version: 1,
         focus: "sources",
+        context: "provided",
         message: "",
         reads: [],
       })
@@ -525,7 +533,9 @@ it("distinguishes memory search failure from zero matches", async () => {
     instruction: "What did Peyton and I decide?",
   })
   expect(result.message).toContain("couldn't search")
-  expect(result.panels).toEqual([])
+  expect(result.panels).toEqual([
+    expect.objectContaining({ layout: "brief", body: result.message }),
+  ])
   expect(mocks.infer).toHaveBeenCalledTimes(2)
   expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt)).toMatchObject({
     sources: [],
@@ -558,7 +568,9 @@ it("does not answer a zero-match historical search using unrelated Home titles",
     ...base(),
     instruction: "What did Peyton and I discuss about the redesign?",
   })
-  expect(result.panels).toEqual([])
+  expect(result.panels).toEqual([
+    expect.objectContaining({ layout: "brief", body: result.message }),
+  ])
   expect(result.message).toContain("search returned no matches")
   expect(mocks.infer).toHaveBeenCalledTimes(2)
   expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt)).toMatchObject({
@@ -632,7 +644,9 @@ it("does not describe a failed photo search as missing photos", async () => {
     instruction: "Photos of my dog Buddy",
   })
   expect(result.message).toContain("does not mean your photos are missing")
-  expect(result.panels).toEqual([])
+  expect(result.panels).toEqual([
+    expect.objectContaining({ layout: "brief", body: result.message }),
+  ])
   expect(mocks.infer).not.toHaveBeenCalled()
 })
 
@@ -693,7 +707,12 @@ it.each([
   async (instruction) => {
     mocks.infer
       .mockResolvedValueOnce(
-        JSON.stringify({ version: 1, focus: "answer", reads: [] })
+        JSON.stringify({
+          version: 1,
+          focus: "answer",
+          context: "provided",
+          reads: [],
+        })
       )
       .mockResolvedValueOnce(JSON.stringify(generalPlan))
     const result = await requestHomePanels({ ...base(), instruction })
@@ -735,6 +754,7 @@ it("retains the previous answer's card text for a semantic follow-up", async () 
       JSON.stringify({
         version: 1,
         focus: "answer",
+        context: "provided",
         reads: [],
         useConversation: true,
       })
@@ -828,4 +848,142 @@ it("qualifies stale evidence for recency questions even if the model calls it re
   expect(result.message).toContain("may not reflect your latest activity")
   expect(result.message).not.toContain("Recently")
   expect(result.panels[0].title).not.toContain("Latest")
+})
+
+it.each([
+  "Tell me my life story",
+  "Can you give me an Omni Aura daily briefing",
+])(
+  "retrieves personal context even when classified as an answer with an empty Home: %s",
+  async (instruction) => {
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({ version: 1, focus: "answer", reads: [] })
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          message: "From your memories",
+          filter: null,
+          panels: [
+            {
+              id: "story",
+              title: "Your journey",
+              layout: "brief",
+              body: "You started a company.",
+              sourceIds: ["memory:one"],
+            },
+          ],
+        })
+      )
+    mocks.search.mockResolvedValueOnce({
+      query: instruction,
+      memories: [],
+      sources: [
+        {
+          id: "memory:one",
+          kind: "memory",
+          title: "Founding",
+          excerpt: "Started a company",
+        },
+      ],
+    })
+    const progress = vi.fn()
+    const result = await requestHomePanels({
+      ...base(),
+      sources: [],
+      instruction,
+      onProgress: progress,
+    })
+    expect(mocks.search).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: instruction,
+        graphId: "",
+        user: base().user,
+      })
+    )
+    expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt)).toMatchObject({
+      retrievalStatus: "ready",
+      sources: [expect.objectContaining({ id: "memory:one" })],
+    })
+    expect(result.panels[0].body).toContain("company")
+    expect(progress.mock.calls.map(([p]) => p.phase)).toEqual([
+      "planning",
+      "searching",
+      "composing",
+    ])
+  }
+)
+it("uses complementary queries for broad synthesis and reports only actual searches", async () => {
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        context: "personal",
+        searchQuery: "Omni Aura decisions",
+        additionalQueries: [
+          "Omni Aura active projects",
+          "Omni Aura priorities open loops",
+        ],
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "No matching evidence in this search.",
+        filter: null,
+        panels: [],
+      })
+    )
+  mocks.search.mockResolvedValueOnce({
+    query: "Omni Aura decisions",
+    sources: [],
+    memories: [],
+  })
+  const onProgress = vi.fn()
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "Daily briefing",
+    onProgress,
+  })
+  expect(mocks.search).toHaveBeenCalledWith(
+    expect.objectContaining({
+      additionalQueries: [
+        "Omni Aura active projects",
+        "Omni Aura priorities open loops",
+      ],
+    })
+  )
+  expect(onProgress).toHaveBeenCalledWith({
+    phase: "searching",
+    queries: [
+      "Omni Aura decisions",
+      "Omni Aura active projects",
+      "Omni Aura priorities open loops",
+    ],
+  })
+  expect(result.panels[0]).toMatchObject({
+    layout: "brief",
+    body: result.message,
+  })
+})
+it("renders a short general answer as a card even if the model omits cards", async () => {
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({ version: 1, focus: "answer", context: "provided" })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "A queue is first in, first out.",
+        filter: null,
+        panels: [],
+      })
+    )
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What is a queue?",
+  })
+  expect(result.panels).toEqual([
+    expect.objectContaining({ layout: "brief", body: result.message }),
+  ])
+  expect(mocks.search).not.toHaveBeenCalled()
 })

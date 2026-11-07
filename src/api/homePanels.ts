@@ -27,8 +27,13 @@ import {
   parseHomePlan,
 } from "@/lib/homePanels"
 
-/** Temporary transport reuse: /v1/prompt has no chat tools or source writes. */
-export async function requestHomePanels(input: {
+export interface HomeQueryProgress {
+  phase: "planning" | "searching" | "calendar" | "statistics" | "composing"
+  queries?: string[]
+  sourceCount?: number
+}
+
+type HomeQueryInput = {
   user: User
   sources: HomeSource[]
   previousPlan: HomePlan | null
@@ -37,7 +42,30 @@ export async function requestHomePanels(input: {
   signal: AbortSignal
   graphId?: string
   timezone?: string
-}): Promise<HomePanelsResult> {
+  onProgress?: (progress: HomeQueryProgress) => void
+}
+
+/** Every completed reply has a pinnable card, including partial/empty reads. */
+export async function requestHomePanels(
+  input: HomeQueryInput
+): Promise<HomePanelsResult> {
+  const result = await runHomeQuery(input)
+  input.signal.throwIfAborted()
+  if (!result.panels.length)
+    result.panels = [
+      {
+        id: "home-answer",
+        title: "Ditto",
+        layout: "brief",
+        body: result.message,
+        sourceIds: [],
+      },
+    ]
+  return result
+}
+
+/** Read-only orchestration: captured identity, bounded retrieval, validated cards. */
+async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
   // Resolve against the exact snapshot sent, even if a caller updates its array.
   let sources = HomeSourcesSchema.parse(input.sources)
   // Validate the bounded request before any metadata, model, or data call.
@@ -52,6 +80,11 @@ export async function requestHomePanels(input: {
     if (getAPIBaseURL() !== backendURL)
       throw new DOMException("Backend changed", "AbortError")
   }
+  const progress = (value: HomeQueryProgress) => {
+    checkCurrent()
+    input.onProgress?.(value)
+  }
+  progress({ phase: "planning" })
   const infer = async (systemPrompt: string, prompt: string) => {
     checkCurrent()
     const output = await requestDocumentAssistant({
@@ -65,6 +98,7 @@ export async function requestHomePanels(input: {
   }
   const photoResult = async (query: string): Promise<HomePanelsResult> => {
     try {
+      progress({ phase: "searching", queries: [query] })
       const search = await searchHomeMemories({
         user: input.user,
         graphId,
@@ -165,6 +199,7 @@ export async function requestHomePanels(input: {
     // Ordinary questions should not wait for unrelated connector metadata.
     const readPrompt = JSON.stringify({
       now: now.toISOString(),
+      userName: input.user.displayName ?? undefined,
       timezone,
       instruction: input.instruction,
       accounts: accounts.map(({ id, email, nickname, primary, selected }) => ({
@@ -240,7 +275,7 @@ export async function requestHomePanels(input: {
         requests: [],
       }
     }
-    answerIntent = planned.focus === "answer"
+    answerIntent = planned.focus === "answer" && planned.context === "provided"
     if (answerIntent) sources = []
     const photoIntent =
       /\b(photos?|photographs?|pictures?|images?|pics|snapshots?)\b/i.test(
@@ -258,12 +293,24 @@ export async function requestHomePanels(input: {
     )
       return photoResult(planned.searchQuery)
     dataIntent = planned.focus === "data"
-    if (planned.searchQuery) {
+    // Personal context is opt-out only for self-contained/general questions.
+    // A planner that chooses "answer" must not silently bypass retrieval.
+    const searchQuery =
+      planned.searchQuery ??
+      (!dataIntent && planned.context === "personal"
+        ? input.instruction.slice(0, 300)
+        : undefined)
+    if (searchQuery) {
+      progress({
+        phase: "searching",
+        queries: [searchQuery, ...planned.additionalQueries],
+      })
       try {
         memorySearch = await searchHomeMemories({
           user: input.user,
           graphId,
-          query: planned.searchQuery,
+          query: searchQuery,
+          additionalQueries: planned.additionalQueries,
           backendURL,
           signal: input.signal,
         })
@@ -328,6 +375,7 @@ export async function requestHomePanels(input: {
           "response_invalid",
           "unknown_calendar"
         )
+      progress({ phase: read.kind === "calendar" ? "calendar" : "statistics" })
       const request = resolveHomeRead(read, timezone, now)
       datasets.push(
         await requestHomeData({
@@ -374,6 +422,10 @@ export async function requestHomePanels(input: {
     previousPlan,
     sources: dataIntent ? [] : sources,
     ...(dataIntent ? { datasets, dataOnly: true } : {}),
+  })
+  progress({
+    phase: "composing",
+    sourceCount: sources.length + datasets.length,
   })
   const text = await infer(HOME_PANELS_SYSTEM_PROMPT, prompt)
   try {
@@ -468,7 +520,7 @@ export async function requestHomePanels(input: {
           typeof value === "number" && Number.isFinite(value)
       )
       if (
-        /\b(recent(?:ly)?|latest|lately|these days|this (?:week|month)|today)\b/i.test(
+        /\b(recent(?:ly)?|latest|lately|daily|briefing|these days|this (?:week|month)|today)\b/i.test(
           input.instruction
         ) &&
         timestamps.length &&

@@ -95,6 +95,7 @@ export async function searchHomeMemories(input: {
   user: User
   graphId: string
   query: string
+  additionalQueries?: string[]
   media?: "images"
   backendURL: string
   signal: AbortSignal
@@ -104,6 +105,8 @@ export async function searchHomeMemories(input: {
     stripImages: "true",
     kg: input.graphId || "main",
   })
+  for (const query of (input.additionalQueries ?? []).slice(0, 3))
+    params.append("queries", query.slice(0, 300))
   const signal = AbortSignal.any([input.signal, AbortSignal.timeout(20_000)])
   const result = homeSearchResponseSchema.parse(
     await readHomeJSON(

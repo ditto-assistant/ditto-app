@@ -16,7 +16,12 @@ vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: (input: { systemPrompt: string }) =>
     input.systemPrompt.startsWith("HOME_DATA_REQUESTS_V1")
       ? Promise.resolve(
-          JSON.stringify({ version: 1, focus: "sources", reads: [] })
+          JSON.stringify({
+            version: 1,
+            focus: "sources",
+            context: "provided",
+            reads: [],
+          })
         )
       : mocks.request(input),
 }))
@@ -304,6 +309,7 @@ it("bounds retained conversation and permits an honest empty-snapshot response",
   mocks.request.mockResolvedValueOnce(JSON.stringify(empty))
   await expect(h.hook().submit("What can you see?")).resolves.toEqual({
     ...empty,
+    panels: [expect.objectContaining({ layout: "brief", body: empty.message })],
     datasets: [],
     requests: [],
   })
@@ -324,4 +330,20 @@ it("keeps the captured request and answer when recent Home items refresh", async
   h.setSources([])
   flush()
   expect(h.hook().result()?.message).toBe(plan().message)
+})
+
+it("clears progress when stopped and ignores completion from the abandoned request", async () => {
+  const pending = deferred<string>()
+  mocks.request.mockReturnValueOnce(pending.promise)
+  const h = mount()
+  const submission = h.hook().submit("Arrange my Home")
+  await waitFor(() => expect(h.hook().progress()?.phase).toBe("composing"))
+  h.hook().stop()
+  flush()
+  expect(h.hook().progress()).toBeNull()
+  pending.resolve(JSON.stringify(plan()))
+  await submission
+  flush()
+  expect(h.hook().progress()).toBeNull()
+  expect(h.hook().result()).toBeNull()
 })

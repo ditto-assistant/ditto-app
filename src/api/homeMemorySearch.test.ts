@@ -286,3 +286,25 @@ it("keeps moderation on expanded Markdown photos and excludes image URLs from te
   expect(memories.sources[0].excerpt).toContain("My dog Buddy")
   expect(JSON.stringify(memories.sources)).not.toContain("photos.test")
 })
+
+it("sends complementary searches in one bounded graph-scoped request", async () => {
+  mocks.read.mockResolvedValueOnce({ memories: [], details: {} })
+  await searchHomeMemories({
+    ...input,
+    additionalQueries: [
+      "company decisions",
+      "career milestones",
+      "family interests",
+      "excess",
+    ],
+  })
+  const url = new URL(mocks.read.mock.calls[0][2], input.backendURL)
+  expect(url.searchParams.getAll("queries")).toEqual([
+    input.query,
+    "company decisions",
+    "career milestones",
+    "family interests",
+  ])
+  expect(url.searchParams.get("kg")).toBe(input.graphId)
+  expect(mocks.read).toHaveBeenCalledTimes(1)
+})

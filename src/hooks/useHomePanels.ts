@@ -8,7 +8,7 @@ import {
   flush,
   onCleanup,
 } from "solid-js"
-import { requestHomePanels } from "@/api/homePanels"
+import { type HomeQueryProgress, requestHomePanels } from "@/api/homePanels"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { msg, useT } from "@/i18n"
 import { toUserFacingError } from "@/lib/errors"
@@ -23,6 +23,7 @@ import {
 interface HomeState {
   identity: string
   busy: boolean
+  progress: HomeQueryProgress | null
   error: string | null
   messages: HomeMessage[]
   result: HomePanelsResult | null
@@ -37,6 +38,7 @@ export function useHomePanels(options: {
   timezone?: Accessor<string>
 }): {
   busy: Accessor<boolean>
+  progress: Accessor<HomeQueryProgress | null>
   error: Accessor<string | null>
   messages: Accessor<HomeMessage[]>
   result: Accessor<HomePanelsResult | null>
@@ -74,7 +76,9 @@ export function useHomePanels(options: {
     requestVersion += 1
     activeController?.abort()
     activeController = null
-    setState((value) => (value ? { ...value, busy: false } : null))
+    setState((value) =>
+      value ? { ...value, busy: false, progress: null } : null
+    )
     request.reset()
   }
   const reset = () => {
@@ -100,6 +104,7 @@ export function useHomePanels(options: {
     const initial: HomeState = previous ?? {
       identity: capturedIdentity,
       busy: false,
+      progress: null,
       error: null,
       messages: [],
       result: null,
@@ -137,7 +142,12 @@ export function useHomePanels(options: {
       identity() === capturedIdentity &&
       options.user()?.uid === principal &&
       getAPIBaseURL() === backendURL
-    setState({ ...initial, busy: true, error: null })
+    setState({
+      ...initial,
+      busy: true,
+      error: null,
+      progress: { phase: "planning" },
+    })
     // Paint busy state before Query's mutation transition begins.
     flush()
     try {
@@ -148,6 +158,10 @@ export function useHomePanels(options: {
         previousPlan: initial.result,
         messages: initial.messages.slice(-8),
         signal: controller.signal,
+        onProgress: (progress) => {
+          if (isCurrent())
+            setState((value) => (value ? { ...value, progress } : null))
+        },
         graphId: options.graphId?.() ?? "",
         timezone:
           options.timezone?.() ??
@@ -157,6 +171,7 @@ export function useHomePanels(options: {
       setState({
         identity: capturedIdentity,
         busy: false,
+        progress: null,
         error: null,
         result: plan,
         messages: [
@@ -170,15 +185,11 @@ export function useHomePanels(options: {
       if (!isCurrent()) return null
       const error =
         cause instanceof HomePanelsValidationError
-          ? t(
-              msg(
-                "Ditto couldn't prepare that Home view. Try a more specific request."
-              )
-            )
+          ? t(msg("Ditto couldn't finish this answer. Please try again."))
           : toUserFacingError(cause, t, {
               operation: t(msg("Couldn't arrange Home")),
             }).message
-      setState({ ...initial, error, busy: false })
+      setState({ ...initial, error, busy: false, progress: null })
       return null
     } finally {
       if (version === requestVersion && !disposed) {
@@ -190,6 +201,7 @@ export function useHomePanels(options: {
 
   return {
     busy: () => current()?.busy ?? false,
+    progress: () => current()?.progress ?? null,
     error: () => current()?.error ?? null,
     messages: () => current()?.messages ?? [],
     result: () => current()?.result ?? null,
