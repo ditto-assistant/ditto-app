@@ -166,6 +166,26 @@ describe("passport workspace safety", () => {
     ).toHaveAttribute("rel", "noopener noreferrer")
   })
 
+  it("explains encrypted passport recovery while keeping download available", async () => {
+    passportMocks.estimate.mockResolvedValueOnce({
+      ok: {
+        memories: 2,
+        subjects: 1,
+        subject_links: 1,
+        approx_bytes: 100,
+        encrypted: true,
+      },
+    })
+    render(() => <ExportPassportCard />)
+    await screen.findByText("Encrypted passport")
+    expect(
+      screen.getByText(/Keep your vault password or recovery kit/)
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Download passport.zip" })
+    ).toBeEnabled()
+  })
+
   it("announces unavailable estimates through a danger-toned Settings row", async () => {
     passportMocks.estimate.mockResolvedValueOnce({
       err: new Error("Estimate service unavailable"),
@@ -182,7 +202,7 @@ describe("passport workspace safety", () => {
       expect(metric?.querySelector("output")).toBeNull()
     }
     expect(error).toHaveAttribute("data-tone", "danger")
-    expect(error).toHaveTextContent("Estimate service unavailable")
+    expect(error).not.toHaveTextContent("Estimate service unavailable")
     expect(
       screen.getByRole("button", { name: "Download passport.zip" })
     ).toBeDisabled()
