@@ -10,8 +10,8 @@ import { readHomeJSON } from "@/api/homeData"
 import { homeImageURL } from "@/lib/continueHome"
 import type { HomeSource } from "@/lib/homePanels"
 
-/** Older returned memories still use prompt/response Markdown, not content arrays.
- * Normalize only absent/empty arrays, without changing storage or trusting HTML.
+/** Older photos use Markdown in prompt/response or canonical text parts.
+ * Normalize without changing storage or trusting HTML.
  * Image URLs remain app-owned and never enter the model's source snapshot.
  */
 function legacyParts(
@@ -32,27 +32,52 @@ function legacyParts(
     parts.push({ type: "text", content: text.slice(start) })
   return parts
 }
+
+function normalizePhotoParts(
+  parts: ContentV2[] | undefined,
+  marker: "image" | "DittoImage"
+): ContentV2[] | undefined {
+  return parts?.flatMap((part) => {
+    if (
+      (part.type !== "text" && part.type !== "text/markdown") ||
+      !part.content.includes(`![${marker}](`)
+    )
+      return [part]
+    // Retain moderation and attachment metadata when expanding older Markdown.
+    return legacyParts(part.content, marker).map((expanded) => ({
+      ...part,
+      ...expanded,
+    }))
+  })
+}
 const homeSearchResponseSchema = SearchWithDetailsResponseSchema.extend({
   memories: z.array(
-    z.preprocess((value) => {
-      if (!value || typeof value !== "object") return value
-      const row = value as Record<string, unknown>
-      return {
-        ...row,
-        input:
-          (!row.input ||
-            (Array.isArray(row.input) && row.input.length === 0)) &&
-          typeof row.prompt === "string"
-            ? legacyParts(row.prompt, "image")
-            : row.input,
-        output:
-          (!row.output ||
-            (Array.isArray(row.output) && row.output.length === 0)) &&
-          typeof row.response === "string"
-            ? legacyParts(row.response, "DittoImage")
-            : row.output,
-      }
-    }, MemorySchema)
+    z.preprocess(
+      (value) => {
+        if (!value || typeof value !== "object") return value
+        const row = value as Record<string, unknown>
+        return {
+          ...row,
+          input:
+            (!row.input ||
+              (Array.isArray(row.input) && row.input.length === 0)) &&
+            typeof row.prompt === "string"
+              ? legacyParts(row.prompt, "image")
+              : row.input,
+          output:
+            (!row.output ||
+              (Array.isArray(row.output) && row.output.length === 0)) &&
+            typeof row.response === "string"
+              ? legacyParts(row.response, "DittoImage")
+              : row.output,
+        }
+      },
+      MemorySchema.transform((memory) => ({
+        ...memory,
+        input: normalizePhotoParts(memory.input, "image"),
+        output: normalizePhotoParts(memory.output, "DittoImage"),
+      }))
+    )
   ),
 })
 
