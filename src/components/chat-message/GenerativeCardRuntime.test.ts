@@ -107,6 +107,37 @@ describe("GenerativeCardRuntime", () => {
     )
     expect(screen.getByText("Trusted local billing controls")).toBeTruthy()
   })
+  it.each([
+    ["create", "Workflow requested"],
+    ["update", "Workflow update requested"],
+  ] as const)("renders an immutable %s receipt", (operation, title) => {
+    render(() =>
+      renderGenerativeCard({
+        kind: "workflow_authoring_started",
+        status: "queued",
+        operation,
+        operation_id: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+      })
+    )
+    expect(screen.getByText(title)).toBeTruthy()
+    expect(
+      screen.getByText(
+        "Ditto will follow up here and send a notification when it finishes."
+      )
+    ).toBeTruthy()
+  })
+
+  it("rejects an authoring receipt without a valid operation handle", () => {
+    expect(
+      renderGenerativeCard({
+        kind: "workflow_authoring_started",
+        status: "queued",
+        operation: "create",
+        operation_id: "invalid",
+      })
+    ).toBeNull()
+  })
+
   it("owns the complete supported card-kind registry", () => {
     expect(GENERATIVE_CARD_KINDS).toEqual([
       "billing_control",
@@ -118,6 +149,7 @@ describe("GenerativeCardRuntime", () => {
       "workflow_approval_proposal",
       "job_approval_proposal",
       "automation_proposal",
+      "workflow_authoring_started",
       "recipe_proposal",
       "feedback_proposal",
       "workflow_template_list",

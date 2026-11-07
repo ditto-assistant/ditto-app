@@ -38,6 +38,10 @@ import {
 } from "./WorkflowActionProposalCard"
 import { WorkflowCard, WorkflowCardSchema } from "./WorkflowCard"
 import {
+  WorkflowAuthoringStartedCard,
+  WorkflowAuthoringStartedSchema,
+} from "./WorkflowAuthoringStartedCard"
+import {
   WorkflowTemplateListCard,
   WorkflowTemplateListSchema,
 } from "./WorkflowTemplateListCard"
@@ -189,6 +193,11 @@ const CARD_ADAPTERS = [
         idempotencyKey={context.toolCallId}
       />
     )
+  ),
+  defineCardAdapter(
+    "workflow_authoring_started",
+    WorkflowAuthoringStartedSchema,
+    (receipt) => <WorkflowAuthoringStartedCard receipt={receipt} />
   ),
   defineCardAdapter(
     "recipe_proposal",
