@@ -209,7 +209,9 @@ export default function DeviceAuth() {
     if (codeUnusable()) return false
     if (
       inboxRecovery() &&
-      (!queryData(context)?.previous_inbox ||
+      (context.isError ||
+        !context.isSuccess ||
+        !queryData(context)?.previous_inbox ||
         !queryData(context)?.current_inbox)
     )
       return false
@@ -382,6 +384,38 @@ export default function DeviceAuth() {
                   Agents using that connection can then read and act in this
                   account, within the connection's permissions. Pick an account
                   other than the one the connection already uses.
+                </T>
+              </p>
+            </Show>
+            <Show when={inboxRecovery() && context.isError}>
+              <div class="mb-6 space-y-2 text-sm" role="alert">
+                <p class="text-destructive">
+                  <T>
+                    Could not load the inbox details. Check that you are signed
+                    in to the right Ditto account, then try again.
+                  </T>
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void context.refetch()}
+                >
+                  <T>Try again</T>
+                </Button>
+              </div>
+            </Show>
+            <Show
+              when={
+                inboxRecovery() &&
+                context.isSuccess &&
+                (!queryData(context)?.previous_inbox ||
+                  !queryData(context)?.current_inbox)
+              }
+            >
+              <p class="mb-6 text-sm text-destructive" role="alert">
+                <T>
+                  The connection details are incomplete. Ask your agent to
+                  restart inbox recovery.
                 </T>
               </p>
             </Show>
