@@ -45861,6 +45861,150 @@
     "Return to the chat you came from": {
       "hash": "064d27f27aba009d",
       "source": "Return to the chat you came from"
+    },
+    "About {{likely}} in {{month}}": {
+      "source": "About {{likely}} in {{month}}",
+      "hash": "7e4cbece35a6d594"
+    },
+    "Based on your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.": {
+      "source": "Based on your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.",
+      "hash": "2ad7cfd082163680"
+    },
+    "Browse Router endpoints and sessions together": {
+      "source": "Browse Router endpoints and sessions together",
+      "hash": "94cf3068287e1d84"
+    },
+    "Chat apps now appear above agents": {
+      "source": "Chat apps now appear above agents",
+      "hash": "941d6973a1146c1f"
+    },
+    "Connect Instant as a model provider": {
+      "source": "Connect Instant as a model provider",
+      "hash": "50b34afceef036fd"
+    },
+    "Find Router work in Code": {
+      "source": "Find Router work in Code",
+      "hash": "004b4a01b3b8ee1d"
+    },
+    "Find your Chat apps sooner": {
+      "source": "Find your Chat apps sooner",
+      "hash": "a7edb8f02f4bacb8"
+    },
+    "If you have your own enabled Instant key, you can now use Instant models in the model picker, Settings, and Ditto Code. Add or reconnect your key to get started.": {
+      "source": "If you have your own enabled Instant key, you can now use Instant models in the model picker, Settings, and Ditto Code. Add or reconnect your key to get started.",
+      "hash": "02bb9f277f16f640"
+    },
+    "Likely {{range}}.": {
+      "source": "Likely {{range}}.",
+      "hash": "821c1a95a15d30b3"
+    },
+    "Not enough steady history for a range yet.": {
+      "source": "Not enough steady history for a range yet.",
+      "hash": "66fbfd1e31b7fdea"
+    },
+    "Pace from your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.": {
+      "source": "Pace from your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.",
+      "hash": "6eaced2601cffd02"
+    },
+    "Pace from your last week. Recomputed daily. An estimate, not a promise.": {
+      "source": "Pace from your last week. Recomputed daily. An estimate, not a promise.",
+      "hash": "df674b599ce9bb82"
+    },
+    "Recomputed daily. An estimate, not a promise.": {
+      "source": "Recomputed daily. An estimate, not a promise.",
+      "hash": "323d84df2f90bc26"
+    },
+    "Router endpoints now appear in the Code group instead of the Agents list. Open an endpoint to find its sessions, and archive a finished session with the option to undo.": {
+      "source": "Router endpoints now appear in the Code group instead of the Agents list. Open an endpoint to find its sessions, and archive a finished session with the option to undo.",
+      "hash": "92685e0452a43096"
+    },
+    "See a clearer estimate before your plan resets": {
+      "source": "See a clearer estimate before your plan resets",
+      "hash": "0b6f8ddb69990301"
+    },
+    "The Chat apps list now appears just below Ditto, so you can find conversations from connected apps without scrolling past your agents.": {
+      "source": "The Chat apps list now appears just below Ditto, so you can find conversations from connected apps without scrolling past your agents.",
+      "hash": "6041f373f79fa91c"
+    },
+    "The Home month card leads with a central estimate of your spend, with a likely range shown separately when available. It explains when your usage history is too limited for a range, highlights when the estimate could exceed your remaining included credit, and tells you what history informs the forecast.": {
+      "source": "The Home month card leads with a central estimate of your spend, with a likely range shown separately when available. It explains when your usage history is too limited for a range, highlights when the estimate could exceed your remaining included credit, and tells you what history informs the forecast.",
+      "hash": "b1aa3fd8235904e0"
+    },
+    "Understand your monthly credit outlook": {
+      "source": "Understand your monthly credit outlook",
+      "hash": "809f00b7441a8ad4"
+    },
+    "Use your Instant key with Ditto": {
+      "source": "Use your Instant key with Ditto",
+      "hash": "606e28e0c3872f7d"
+    },
+    "Used {{used}} so far; about {{likely}} by month end, likely {{range}}.": {
+      "source": "Used {{used}} so far; about {{likely}} by month end, likely {{range}}.",
+      "hash": "6db38a37d616a05c"
+    },
+    "Your usage swings a lot from week to week, so this is rough.": {
+      "source": "Your usage swings a lot from week to week, so this is rough.",
+      "hash": "1cb575570b2fffa4"
+    },
+    "A more comfortable sign-in and consent experience": {
+      "hash": "2d4f1b5a0c0e3e9c",
+      "source": "A more comfortable sign-in and consent experience"
+    },
+    "Agent and partner connections no longer ask you to choose an access duration. Consent explains whether the connection lasts until you disconnect it or for up to 30 days, depending on what’s available for your account.": {
+      "hash": "f237f954084b4c0a",
+      "source": "Agent and partner connections no longer ask you to choose an access duration. Consent explains whether the connection lasts until you disconnect it or for up to 30 days, depending on what’s available for your account."
+    },
+    "Agent lists load as you scroll": {
+      "hash": "b74147cb372287c1",
+      "source": "Agent lists load as you scroll"
+    },
+    "Choose agent connections that last until revoked": {
+      "hash": "ace344299fe9f929",
+      "source": "Choose agent connections that last until revoked"
+    },
+    "In the Agents pane, rows and additional agents now load as you scroll, helping large lists feel more responsive. Ditto stays pinned at the top so it’s always easy to find.": {
+      "hash": "deb081ec69bce4c1",
+      "source": "In the Agents pane, rows and additional agents now load as you scroll, helping large lists feel more responsive. Ditto stays pinned at the top so it’s always easy to find."
+    },
+    "Memories saved through this connection are filed under this name. Connecting a second account of the same app? Give each its own name, such as the account's email. Ditto is not told which account is connecting.": {
+      "hash": "c90776c6fc38676c",
+      "source": "Memories saved through this connection are filed under this name. Connecting a second account of the same app? Give each its own name, such as the account's email. Ditto is not told which account is connecting."
+    },
+    "Sign-in and consent pages use dark mode": {
+      "hash": "dfdfb426056a95f5",
+      "source": "Sign-in and consent pages use dark mode"
+    },
+    "Sign-in, sign-up, consent, and error pages now match Ditto’s dark appearance, including before the page finishes loading.": {
+      "hash": "63fbe6860d511a35",
+      "source": "Sign-in, sign-up, consent, and error pages now match Ditto’s dark appearance, including before the page finishes loading."
+    },
+    "This access lasts up to 30 days unless you revoke it sooner; connect again after that. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents.": {
+      "hash": "c0630a2be09bab44",
+      "source": "This access lasts up to 30 days unless you revoke it sooner; connect again after that. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents."
+    },
+    "This access stays until you revoke it. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents.": {
+      "hash": "f31b35913ef99df6",
+      "source": "This access stays until you revoke it. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents."
+    },
+    "This connection lasts up to 30 days unless you disconnect it sooner, in Ditto Settings or in the app; reconnect it after that. The app gets access tokens that last an hour and are renewed while it stays connected.": {
+      "hash": "592f12530ca894e0",
+      "source": "This connection lasts up to 30 days unless you disconnect it sooner, in Ditto Settings or in the app; reconnect it after that. The app gets access tokens that last an hour and are renewed while it stays connected."
+    },
+    "This connection lasts up to 30 days unless you disconnect it sooner; reconnect it after that. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents.": {
+      "hash": "0f4d1c2a471ad56c",
+      "source": "This connection lasts up to 30 days unless you disconnect it sooner; reconnect it after that. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents."
+    },
+    "This connection stays until you disconnect it, in Ditto Settings or in the app. The app gets access tokens that last an hour and are renewed while it stays connected.": {
+      "hash": "eda8e164287793d1",
+      "source": "This connection stays until you disconnect it, in Ditto Settings or in the app. The app gets access tokens that last an hour and are renewed while it stays connected."
+    },
+    "This connection stays until you disconnect it. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents.": {
+      "hash": "6808e1c94248aadd",
+      "source": "This connection stays until you disconnect it. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents."
+    },
+    "You can revoke access any time in Ditto Settings. Ditto uses short-lived access tokens and can renew them for 30 days.": {
+      "hash": "69ad9f8099ce725b",
+      "source": "You can revoke access any time in Ditto Settings. Ditto uses short-lived access tokens and can renew them for 30 days."
     }
   }
 }
