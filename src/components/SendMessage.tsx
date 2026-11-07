@@ -1174,6 +1174,9 @@ export default function SendMessage(props: SendMessageProps) {
   const composerField = createComposerField({
     onComposingChange: setPromptComposing,
   })
+  // The uncontrolled field can still display the previous account's text
+  // after auth changes and before the draft writer runs.
+  let composerFieldAccountScope: string | null = null
   // Set by the textarea's ref. Tracked so a field the user has not typed in
   // yet is brought back to the draft if anything (the Textarea wrapper's own
   // initial value) wrote over it after the ref ran.
@@ -1548,6 +1551,7 @@ export default function SendMessage(props: SendMessageProps) {
     setIsWaitingForResponse,
     registerSubmitCallback,
     beforeSubmit,
+    appliedAccountScope,
     appendToMessage,
     images,
     setImages,
@@ -1564,15 +1568,6 @@ export default function SendMessage(props: SendMessageProps) {
     isAnyThreadWaitingInAnyGraph,
     setDepartingPrompt,
   } = useComposeContext()
-  // Declared after `message` exists: a Solid 2 effect's compute runs at
-  // creation, and reading `composerText()` before this point threw
-  // "Cannot access 'message' before initialization" on every mount.
-  createEffect(
-    () => [composerFieldElement(), composerText()] as const,
-    ([element, text]) => {
-      if (element) composerField.write(text)
-    }
-  )
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
@@ -1583,6 +1578,31 @@ export default function SendMessage(props: SendMessageProps) {
     isLoading: isAuthLoading,
     accountScopedStateVersion,
   } = useAuth()
+  const activeComposerAccountScope = () =>
+    `${accountScopedStateVersion()}:${authUser()?.uid ?? ""}`
+  const composerFieldBelongsToActiveAccount = () =>
+    composerFieldAccountScope === activeComposerAccountScope()
+  // Only assign ownership once the provider has applied that account and
+  // its text has reached the field. Composition can postpone that write.
+  createEffect(
+    () =>
+      [
+        composerFieldElement(),
+        composerText(),
+        appliedAccountScope(),
+        promptComposing(),
+      ] as const,
+    ([element, text, scope, composing]) => {
+      if (!element || !scope) return
+      composerField.write(text, {
+        replace:
+          composerFieldAccountScope !== null &&
+          composerFieldAccountScope !== scope,
+      })
+      if (!composing && element.value === text)
+        composerFieldAccountScope = scope
+    }
+  )
   const canUseThreadQueue = () => {
     const uid = authUser()?.uid
     const graph = activeGraph()
@@ -6121,9 +6141,13 @@ export default function SendMessage(props: SendMessageProps) {
     options: { targetThreadID?: string } = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
+    if (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+      return { status: "blocked", reason: "The account is still switching." }
     // Composing + Send: commit the open word first, so it is part of what is
     // sent and the keyboard no longer holds a copy of it to type back later.
     if (composerField.composing()) await composerField.commitComposition()
+    if (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+      return { status: "blocked", reason: "The account is still switching." }
     if (codeComposerActive()) return submitCodeTask()
     const codeReplyBlocked = codeThreadReplyBlockedReason()
     if (codeReplyBlocked) {
@@ -8067,6 +8091,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleTextareaChange = (
     e: Event & { currentTarget: HTMLTextAreaElement }
   ) => {
+    if (!composerFieldBelongsToActiveAccount()) return
     if (shouldAutoFocusTextarea()) {
       renewComposerFocusLease()
     }
@@ -9024,6 +9049,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const attachTextarea = (textarea: HTMLTextAreaElement) => {
     textAreaRef = textarea
+    composerFieldAccountScope = null
     composerField.attach(textarea, untrack(composerText))
     setComposerFieldElement(textarea)
     textarea.addEventListener(

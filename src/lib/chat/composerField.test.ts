@@ -47,6 +47,23 @@ afterEach(() => {
 })
 
 describe("createComposerField", () => {
+  it("replaces touched text when switching accounts, but waits for composition to end", () => {
+    const { textarea, field, type, start, end } = mount()
+    type("previous account")
+    start()
+    field.write("", { replace: true })
+    expect(textarea.value).toBe("previous account")
+    end()
+    expect(textarea.value).toBe("")
+  })
+
+  it("replaces a touched field even if the new account has the same empty draft", () => {
+    const { textarea, field } = mount()
+    textarea.value = "previous account"
+    textarea.dispatchEvent(new Event("input"))
+    field.write("", { replace: true })
+    expect(textarea.value).toBe("")
+  })
   it("keeps what was typed when a stale, unchanged draft is written", () => {
     // The draft signal lags the DOM by a flush; a write of the old draft
     // must not erase the keystroke that is about to update it.

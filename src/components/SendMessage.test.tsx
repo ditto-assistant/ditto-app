@@ -227,6 +227,7 @@ const mockAuthUser = createSignal<{ uid: string } | null>({
 })
 const mockIsAuthLoading = createSignal(false)
 const mockAccountStateVersion = createSignal(0)
+const mockAppliedAccountScope = createSignal<string | null>(null)
 const mockUserRefetch = vi.fn()
 const mockUserDataVersion = createSignal(0)
 const mockUserDataUpdatedAt = createSignal(1)
@@ -622,6 +623,9 @@ vi.mock("@/contexts/LiveModeContext", () => ({
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     message: mockMessage[0],
+    appliedAccountScope: () =>
+      mockAppliedAccountScope[0]() ??
+      `${mockAccountStateVersion[0]()}:${mockAuthUser[0]()?.uid ?? ""}`,
     setMessage: mockSetMessage,
     appendToMessage: mockAppendToMessage,
     images: mockImages[0],
@@ -1747,6 +1751,7 @@ beforeEach(() => {
     ready: true,
   })
   mockAuthUser[1]({ uid: "test-user-123" })
+  mockAppliedAccountScope[1](null)
   mockIsAuthLoading[1](false)
   mockUserDataVersion[1](0)
   mockUserDataUpdatedAt[1](1)
@@ -2269,6 +2274,45 @@ describe("prompt autocomplete in the real composer", () => {
 })
 
 describe("SendMessage", () => {
+  it("does not submit the previous account's still-visible field after auth changes", async () => {
+    mockMessage[1]("previous account draft")
+    mockAppliedAccountScope[1](
+      `${mockAccountStateVersion[0]()}:test-user-123`
+    )
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    expect(textarea.value).toBe("previous account draft")
+    const submit = mockRegisterSubmitCallback.mock.calls.at(-1)![0] as () => Promise<{
+      status: string
+      reason?: string
+    }>
+    mockAuthUser[1]({ uid: "other-account" })
+    // Publish auth while the provider still exposes the prior applied scope.
+    flush()
+    const writesBeforeSwitchSettles = mockSetMessage.mock.calls.length
+    dispatchEvent.input(textarea, {
+      target: { value: "previous account draft plus input" },
+    })
+    expect(mockSetMessage).toHaveBeenCalledTimes(writesBeforeSwitchSettles)
+    expect(await submit()).toEqual({
+      status: "blocked",
+      reason: "The account is still switching.",
+    })
+    expect(mockPrompt).not.toHaveBeenCalled()
+
+    mockMessage[1]("")
+    mockAppliedAccountScope[1](
+      `${mockAccountStateVersion[0]()}:other-account`
+    )
+    flush()
+    fireEvent.input(textarea, { target: { value: "new account draft" } })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
   it("hides skills and retries a failed policy in an existing chat", async () => {
     const [failed, setFailed] = createSignal(true)
     const retry = vi.fn(async () => {
