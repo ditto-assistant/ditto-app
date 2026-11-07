@@ -227,21 +227,37 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     () => rowsEnd(),
     (element) => {
       if (!element || typeof IntersectionObserver === "undefined") return
-      const observer = new IntersectionObserver(
-        (entries) => {
-          const entry = entries[entries.length - 1]
-          if (entry) setNearRowsEnd(entry.isIntersecting)
-        },
-        {
-          // The scroller, not the viewport: rootMargin only reaches past the
-          // root, and the scroller would clip the marker before it.
-          root: element.closest(".studio-sidebar-scroll"),
-          rootMargin: AGENT_ROWS_AHEAD,
-        }
-      )
-      observer.observe(element)
+      let observer: IntersectionObserver | undefined
+      let attaching: MutationObserver | undefined
+      // The marker can be created while its subtree is still detached (a
+      // loading boundary builds it off-document); its scroller is only known
+      // once it is attached, so wait for that before observing.
+      const observe = (): void => {
+        if (!element.isConnected) return
+        attaching?.disconnect()
+        attaching = undefined
+        observer = new IntersectionObserver(
+          (entries) => {
+            const entry = entries[entries.length - 1]
+            if (entry) setNearRowsEnd(entry.isIntersecting)
+          },
+          {
+            // The scroller, not the viewport: rootMargin only reaches past
+            // the root, and the scroller would clip the marker before it.
+            root: element.closest(".studio-sidebar-scroll"),
+            rootMargin: AGENT_ROWS_AHEAD,
+          }
+        )
+        observer.observe(element)
+      }
+      observe()
+      if (!observer) {
+        attaching = new MutationObserver(observe)
+        attaching.observe(document, { childList: true, subtree: true })
+      }
       return () => {
-        observer.disconnect()
+        attaching?.disconnect()
+        observer?.disconnect()
         setNearRowsEnd(false)
       }
     }
@@ -630,7 +646,10 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   )
 
   return (
-    <div class="bot-sidebar">
+    <div
+      class="bot-sidebar"
+      data-directory-fetching={directory.isFetching() ? "" : undefined}
+    >
       <Switch>
         <Match
           when={(() => {

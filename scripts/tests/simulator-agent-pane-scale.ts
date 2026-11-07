@@ -17,7 +17,7 @@
  * presses on the navigation clock. The probe then reports, per run:
  *   - firstAgentMs: first agent row painted in the pane
  *   - settledMs: agent row count unchanged for PANE_SETTLE_MS and no
- *     directory read in flight (the time is when the count last changed)
+ *     directory read in flight (the pane's data-directory-fetching mark) (the time is when the count last changed)
  *   - agentRows / paneNodes: agent rows and DOM elements in the pane at settle
  *   - directoryReads: agent-directory requests and the agentLimit each asked
  *   - longTasks / longTaskMs / tbtMs: long tasks from first paint of the
@@ -40,6 +40,8 @@ import { writeFileSync } from "node:fs"
 
 const BASE = process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173"
 const RUNS = Number(process.env.PANE_RUNS ?? "3")
+if (!Number.isInteger(RUNS) || RUNS < 1)
+  throw new Error("PANE_RUNS must be a positive integer")
 const CPU = Number(process.env.PANE_CPU ?? "4")
 const SCENARIO = process.env.PANE_SCENARIO ?? "heavy-account"
 const START_PATH = process.env.PANE_PATH ?? "/chat"
@@ -157,11 +159,9 @@ async function runOnce(): Promise<Run> {
       lastRows = s.rows
       lastChange = s.now
     }
+    // The pane marks itself while a directory page is in flight.
     const busy = await page.evaluate(
-      () =>
-        !!document.querySelector(
-          ".studio-sidebar-scroll .infinite-list-sentinel[aria-busy='true']"
-        )
+      () => !!document.querySelector(".bot-sidebar[data-directory-fetching]")
     )
     if (s.rows > 0 && !busy && s.now - lastChange >= SETTLE_MS) break
     await page.waitForTimeout(100)
@@ -278,7 +278,9 @@ for (let i = 0; i < RUNS; i++) {
 }
 const med = (xs: Array<number | null>) => {
   const v = xs.filter((x): x is number => x !== null).sort((a, b) => a - b)
-  return v.length ? v[Math.floor(v.length / 2)] : null
+  if (!v.length) return null
+  const mid = Math.floor(v.length / 2)
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2
 }
 const keys: Array<keyof Run> = [
   "firstAgentMs",
