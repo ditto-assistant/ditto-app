@@ -11962,6 +11962,10 @@
       "hash": "93314c1df0e3a4f3",
       "source": "Add the Hermes skill tap and create an API key."
     },
+    "Add third-party MCP servers whose tools Ditto can use in your chats.": {
+      "hash": "50531982fa89ef6c",
+      "source": "Add third-party MCP servers whose tools Ditto can use in your chats."
+    },
     "Add to Discord": {
       "hash": "52db1ef8e045447c",
       "source": "Add to Discord"
@@ -17682,6 +17686,10 @@
       "hash": "a901aa25b833cf33",
       "source": "Open thread"
     },
+    "Open Use Ditto in other apps": {
+      "hash": "cdc30d99d067a484",
+      "source": "Open Use Ditto in other apps"
+    },
     "Opening…": {
       "hash": "c926c2c50e65d5a5",
       "source": "Opening…"
@@ -18125,6 +18133,10 @@
     "Connect Claude Code": {
       "hash": "dad252a1ef19c315",
       "source": "Connect Claude Code"
+    },
+    "Connect Claude, Codex, Cursor and other MCP clients to your Ditto memories, and manage your personal MCP keys.": {
+      "hash": "16a41f1037c1d928",
+      "source": "Connect Claude, Codex, Cursor and other MCP clients to your Ditto memories, and manage your personal MCP keys."
     },
     "Connect Codex": {
       "hash": "dcec95b21584480e",
@@ -40890,6 +40902,10 @@
       "hash": "64436af6c39df6e7",
       "source": "Use Ditto in a dedicated desktop app"
     },
+    "Use Ditto in other apps": {
+      "hash": "30779560dba9c07e",
+      "source": "Use Ditto in other apps"
+    },
     "Use Ditto workspace": {
       "hash": "99798e9bfd059815",
       "source": "Use Ditto workspace"
@@ -41533,6 +41549,10 @@
     "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Customize, under MCP servers & tools.": {
       "hash": "1c1b67c52133c8c0",
       "source": "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Customize, under MCP servers & tools."
+    },
+    "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under Use Ditto in other apps.": {
+      "hash": "6d9dcefe5399a212",
+      "source": "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under Use Ditto in other apps."
     },
     "Queue controls reflect your access": {
       "hash": "f09c9021d66e4aea",
@@ -45181,6 +45201,10 @@
     "Open MCP exchanges and saved memories on demand": {
       "hash": "a8d4d55921675122",
       "source": "Open MCP exchanges and saved memories on demand"
+    },
+    "Open MCP servers": {
+      "hash": "e4df4133bd25b029",
+      "source": "Open MCP servers"
     },
     "replying…": {
       "hash": "0385c732ab9103b8",

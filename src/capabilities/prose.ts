@@ -513,7 +513,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "consoles",
     category: "account",
     summary:
-      "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → Use Ditto in other apps. These consoles replaced the app's Companies, App development and Model routing pages.",
+      "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → Connections → Use Ditto in other apps. These consoles replaced the app's Companies, App development and Model routing pages.",
     exampleQueries: [
       "create a company",
       "invite someone to my team",
@@ -524,7 +524,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: [
       "Open Settings → Admin & developer",
       "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps, and organization and endpoint keys",
-      "Create or revoke your personal MCP keys in Settings → Use Ditto in other apps",
+      "Create or revoke your personal MCP keys in Settings → Connections → Use Ditto in other apps",
       "The console opens in a new tab, signed in with the same account",
     ],
     keywords: [
