@@ -16,7 +16,10 @@ const mocks = vi.hoisted(() => ({
   byKeyData: undefined as unknown,
   byKeyPending: false,
   cardStatus: undefined as
-    | { status: "pending" | "dismissed" | "applied"; recipeId?: string }
+    | {
+        status: "pending" | "applying" | "dismissed" | "applied"
+        recipeId?: string
+      }
     | undefined,
   cardStatusError: false,
   recordDecision: vi.fn(),
@@ -491,6 +494,26 @@ describe("RecipeApprovalCard self-heal", () => {
     expect(
       screen.queryByRole("button", { name: /save workflow/i })
     ).not.toBeInTheDocument()
+  })
+
+  it("keeps an async card locked while its durable apply is in progress", () => {
+    mocks.cardStatus = { status: "applying" }
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+          idempotencyKey="call-applying"
+        />
+      ))
+    )
+    expect(screen.getByRole("button", { name: /saving/i })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /don.t save/i })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /^edit$/i })).toBeDisabled()
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(mocks.recordDecision).not.toHaveBeenCalled()
   })
 
   it("requests an append-only decision for an async card", async () => {

@@ -20,6 +20,8 @@ export function useChatCardDecision(
       },
       enabled: !!uid && !!id && enabled(),
       staleTime: 10_000,
+      refetchInterval: (query) =>
+        query.state.data?.status === "applying" ? 3_000 : false,
       refetchOnWindowFocus: true,
       retry: false,
     }

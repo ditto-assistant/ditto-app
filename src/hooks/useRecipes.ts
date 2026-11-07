@@ -270,6 +270,8 @@ export function useRecordChatCardDecision() {
         exact: true,
       })
       queryClient.setQueryData(["chat-card-status", uid, toolCallId], res.ok)
+      if (appendOnly && res.ok.status !== body.status)
+        throw new Error("Workflow decision changed")
     }
   }
 }

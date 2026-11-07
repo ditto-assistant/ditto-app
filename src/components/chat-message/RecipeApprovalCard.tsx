@@ -446,6 +446,8 @@ export const RecipeApprovalCard: Component<{
     | "error"
     | "superseded"
   >(() => {
+    // The durable decision wins over any stale local save or recovery cache.
+    if (persistedDecision()?.status === "applying") return "applying"
     const decided = sessionDecision()?.decision
     if (decided === "applied" || seededApplied()) return "applied"
     if (decided === "dismissed" || seededDismissed()) return "cancelled"

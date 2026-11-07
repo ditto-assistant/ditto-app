@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { RecipeWriteSpecSchema } from "./recipeSpecSchema"
 import {
+  ChatCardStatusReadSchema,
   FAILURE_OUTPUT_FORMAT,
   listPendingRecipeActions,
   PendingRecipeActionsResponseSchema,
@@ -10,6 +11,14 @@ import {
   runRecipeNow,
   synthesizeRecipeFromThread,
 } from "./recipes"
+
+describe("workflow card decisions", () => {
+  it("accepts a durable in-progress decision", () => {
+    expect(ChatCardStatusReadSchema.parse({ status: "applying" }).status).toBe(
+      "applying"
+    )
+  })
+})
 
 const mockFetchDittoAPI = vi.fn()
 vi.mock("@/lib/fetchDittoAPI", () => ({
