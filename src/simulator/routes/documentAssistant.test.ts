@@ -51,6 +51,27 @@ describe("stateless document assistant simulator", () => {
     expect(plan.filter?.sourceIds).toEqual(["image:one"])
     expect(plan.panels[0].layout).toBe("gallery")
   })
+
+  it("keeps the Markdown layout demo self-contained and protocol-valid", () => {
+    const userPrompt = JSON.stringify({ instruction: "Show a Markdown demo" })
+    const read = dispatch("/v1/prompt", "POST", {
+      systemPrompt: "HOME_DATA_REQUESTS_V1",
+      userPrompt,
+    })
+    expect(
+      parseHomeReadPlan(JSON.stringify(read?.body), "Show a Markdown demo")
+    ).toMatchObject({ context: "provided", focus: "answer", reads: [] })
+    const response = dispatch("/v1/prompt", "POST", {
+      systemPrompt: "HOME_PANELS_PROTOCOL_V1",
+      userPrompt,
+    })
+    const plan = parseHomePlan(JSON.stringify(response?.body), [])
+    expect(plan.message).toContain("Simulator preview")
+    expect(plan.panels).toHaveLength(3)
+    expect(plan.panels.every((panel) => panel.sourceIds.length === 0)).toBe(
+      true
+    )
+  })
 })
 
 describe("Home data simulator validation", () => {
