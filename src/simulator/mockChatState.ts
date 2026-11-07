@@ -23,6 +23,12 @@ import {
   heavyTelegramChatId,
   heavyTelegramMessages,
 } from "./scenarios/heavyAccount"
+import {
+  LARGE_SPACE_DITTO_SCENARIO,
+  LARGE_SPACE_SUBNET_SCENARIO,
+  largeSpaceConversationPage,
+  largeSpaceFixture,
+} from "./scenarios/largeSpace"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import servedViews from "@/components/chat-message/served-views.json"
@@ -1143,6 +1149,9 @@ export type SimulatorChatAgentRow = Pick<
     Pick<ChatAgent, "kgId" | "metadata" | "connections" | "lastActivityAt">
   >
 
+/** Unread messages a scenario seeds per thread id (see mockChatSidebar). */
+export const simulatorUnreadSeeds = new Map<string, number>()
+
 export const simulatorChatAgentRows: SimulatorChatAgentRow[] = [
   // Quiet agents make the second directory page real without flooding Recents
   // with synthetic chats. Their main chats have not been opened in this run.
@@ -1940,6 +1949,8 @@ export const listSimulatorConversations = (
 ) => {
   const limit = Math.max(Number(params.get("limit") ?? "5") || 5, 1)
   const cursor = Math.max(Number(params.get("cursor") ?? "0") || 0, 0)
+  const lazy = largeSpaceConversationPage(sessionId, cursor, limit)
+  if (lazy) return lazy
   const items = isNewUserScenario()
     ? (newUserConversations.get(sessionId) ?? [])
     : (simulatorConversationsBySession.get(sessionId) ?? [])
@@ -3110,6 +3121,21 @@ if (simulatorScenario() === HEAVY_ACCOUNT_SCENARIO) {
       map.set(key, heavyTelegramMessages(index))
     }
     return read.call(map, key)
+  }
+}
+
+// ?scenario=large-space-subnet / large-space-ditto: a company space full of
+// Ditto Router data (scenarios/largeSpace.ts). Turns are built per page.
+{
+  const scenario = simulatorScenario()
+  if (
+    scenario === LARGE_SPACE_SUBNET_SCENARIO ||
+    scenario === LARGE_SPACE_DITTO_SCENARIO
+  ) {
+    const space = largeSpaceFixture(scenario)
+    simulatorChatAgentRows.push(...space.agents)
+    simulatorSessions.push(...space.sessions)
+    for (const [id, count] of space.unread) simulatorUnreadSeeds.set(id, count)
   }
 }
 

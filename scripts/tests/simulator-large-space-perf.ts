@@ -1,0 +1,345 @@
+#!/usr/bin/env bun
+/**
+ * Does a space full of Ditto Router data keep the page responsive? (DITTO-2529)
+ *
+ * SIMULATOR_URL=http://127.0.0.1:4173 bun scripts/tests/simulator-large-space-perf.ts
+ *   LS_SCENARIO=large-space-subnet   or large-space-ditto (src/simulator/scenarios/largeSpace.ts)
+ *   LS_RUNS=3                        fresh browser context per run
+ *   LS_CPU=4                         CDP CPU throttle
+ *   SIM_LATENCY=300                  ms per mocked API round trip
+ *   LS_PHASE_MS=6000                 how long each phase types and watches
+ *   LS_MAX_TASK_MS=200               failure bound for any one task
+ *   LS_PROFILE_DIR=dir               also write a CPU profile per phase and
+ *                                    print the top self-time functions
+ *   LS_OUT=path.json                 raw records
+ *
+ * A run walks the path the freeze was reported on, in the space:
+ *   home      open the app on Home in the space (?graph=<alias>)
+ *   chat      open a small ordinary chat ("Public Comms")
+ *   endpoint  open the busiest endpoint agent (inference:screener / glm-for-claude)
+ *   session   open its longest Router session (3,424 / 7,426 turns)
+ *   scroll    page that session's history back 8 times
+ *   pane      drill into the endpoint in the Agents pane and back
+ * Each phase types into the visible composer one key every 80 ms (Event
+ * Timing gives each key's real wait) and records every long task that
+ * overlaps it. It reports per phase: longest task, total blocking time (the
+ * time beyond 50 ms of each long task), the longest key wait, and keys lost.
+ * A run FAILS when any task or key wait exceeds LS_MAX_TASK_MS.
+ *
+ * The simulator answers the API in-process, so building and serialising
+ * mocked pages also costs main-thread time that production does not spend.
+ * Compare before/after on the same build mode; build with
+ * SIMULATOR_SOLID_BUILD=production for numbers and use LS_PROFILE_DIR on a
+ * development build (`SIMULATOR_BUILD_MODE=development`) for attribution.
+ */
+import { mkdirSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { type CDPSession, chromium, type Page } from "playwright"
+
+import {
+  LARGE_SPACE_SPECS,
+  type LargeSpaceScenario,
+  largeSpaceSessionId,
+} from "../../src/simulator/scenarios/largeSpace"
+
+const BASE = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173").replace(
+  /\/$/,
+  ""
+)
+const SCENARIO = (process.env.LS_SCENARIO ??
+  "large-space-subnet") as LargeSpaceScenario
+const SPEC = LARGE_SPACE_SPECS[SCENARIO]
+if (!SPEC) throw new Error(`Unknown LS_SCENARIO: ${SCENARIO}`)
+const RUNS = Number(process.env.LS_RUNS ?? "3")
+const CPU = Number(process.env.LS_CPU ?? "4")
+const LATENCY = process.env.SIM_LATENCY ?? "300"
+const PHASE_MS = Number(process.env.LS_PHASE_MS ?? "6000")
+const MAX_TASK = Number(process.env.LS_MAX_TASK_MS ?? "200")
+const PROFILE_DIR = process.env.LS_PROFILE_DIR
+const OUT = process.env.LS_OUT
+const COMPOSER =
+  "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
+
+// The busiest endpoint is the one holding the longest session.
+const busiest = SPEC.endpoints.reduce(
+  (best, e, i) =>
+    Math.max(...e.sessions) > Math.max(...SPEC.endpoints[best].sessions)
+      ? i
+      : best,
+  0
+)
+const endpointAgent = `external:inference-sim-${SPEC.key}-${busiest}`
+const longest = SPEC.endpoints[busiest].sessions.indexOf(
+  Math.max(...SPEC.endpoints[busiest].sessions)
+)
+const sessionThread = largeSpaceSessionId(SPEC, busiest, longest)
+const smallChat = `sim-${SPEC.key}-chat-${Math.max(
+  1,
+  SPEC.chats.findIndex((c) => c.turns <= 4) + 1
+)}-main`
+
+interface Probe {
+  tasks: [number, number][]
+  keys: { start: number; delay: number; duration: number }[]
+}
+declare global {
+  interface Window {
+    __lsProbe?: Probe
+  }
+}
+
+function installProbe() {
+  const probe: Probe = { tasks: [], keys: [] }
+  window.__lsProbe = probe
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) probe.tasks.push([e.startTime, e.duration])
+  }).observe({ type: "longtask", buffered: true })
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries() as PerformanceEventTiming[])
+      if (e.name === "keydown")
+        probe.keys.push({
+          start: e.startTime,
+          delay: e.processingStart - e.startTime,
+          duration: e.duration,
+        })
+  }).observe({
+    type: "event",
+    durationThreshold: 16,
+    buffered: true,
+  } as PerformanceObserverInit)
+}
+
+interface Phase {
+  name: string
+  longestTask: number
+  blockingMs: number
+  maxKeyWait: number
+  typed: number
+  landed: number
+  wallMs: number
+  topSelf?: string[]
+}
+
+/** Wall-clock now in the page's performance timeline, read from Node. */
+async function pageNow(page: Page): Promise<number> {
+  // evaluate waits for the main thread; that delay is itself the evidence,
+  // so the phase start is taken before the action, never after.
+  return page.evaluate(() => performance.now())
+}
+
+async function typeFor(page: Page, ms: number): Promise<[number, number]> {
+  const box = page.locator(COMPOSER).first()
+  let typed = 0
+  try {
+    await box.click({ timeout: Math.max(1000, ms) })
+  } catch {
+    // No composer on this surface: the phase still records long tasks.
+    await page.waitForTimeout(ms)
+    return [0, 0]
+  }
+  const before = (await box.inputValue().catch(() => "")).length
+  const until = Date.now() + ms
+  while (Date.now() < until) {
+    await page.keyboard.press("a")
+    typed++
+    await page.waitForTimeout(80)
+  }
+  await page.waitForTimeout(300)
+  const after = (await box.inputValue().catch(() => "")).length
+  await box.fill("").catch(() => {})
+  return [typed, Math.max(0, after - before)]
+}
+
+function summarizeProfile(profile: {
+  nodes: {
+    id: number
+    callFrame: { functionName: string; url: string; lineNumber: number }
+  }[]
+  samples: number[]
+  timeDeltas: number[]
+}): string[] {
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]))
+  const self = new Map<string, number>()
+  profile.samples.forEach((id, i) => {
+    const frame = byId.get(id)?.callFrame
+    if (!frame) return
+    const file = frame.url.split("/").pop()?.split("?")[0] || "(native)"
+    const key = `${frame.functionName || "(anon)"} ${file}:${frame.lineNumber + 1}`
+    self.set(key, (self.get(key) ?? 0) + (profile.timeDeltas[i] ?? 0) / 1000)
+  })
+  return [...self]
+    .filter(([k]) => !/^\((idle|program|garbage collector)\)/.test(k))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(([k, v]) => `${Math.round(v)}ms ${k}`)
+}
+
+async function phase(
+  page: Page,
+  cdp: CDPSession,
+  name: string,
+  run: number,
+  action: () => Promise<void>
+): Promise<Phase> {
+  if (PROFILE_DIR) {
+    await cdp.send("Profiler.enable")
+    await cdp.send("Profiler.start")
+  }
+  const start = await pageNow(page)
+  const wall = Date.now()
+  await action()
+  const [typed, landed] = await typeFor(page, PHASE_MS)
+  const end = await pageNow(page)
+  const probe = (await page.evaluate(() => window.__lsProbe))!
+  let topSelf: string[] | undefined
+  if (PROFILE_DIR) {
+    const { profile } = await cdp.send("Profiler.stop")
+    mkdirSync(PROFILE_DIR, { recursive: true })
+    writeFileSync(
+      join(PROFILE_DIR, `${SCENARIO}-${run}-${name}.cpuprofile`),
+      JSON.stringify(profile)
+    )
+    topSelf = summarizeProfile(profile as never)
+  }
+  const tasks = probe.tasks.filter(([s, d]) => s + d > start && s < end)
+  const keys = probe.keys.filter((k) => k.start >= start && k.start < end)
+  return {
+    name,
+    longestTask: Math.max(0, ...tasks.map(([, d]) => d)),
+    blockingMs: tasks.reduce((sum, [, d]) => sum + Math.max(0, d - 50), 0),
+    maxKeyWait: Math.max(0, ...keys.map((k) => k.delay)),
+    typed,
+    landed,
+    wallMs: Date.now() - wall,
+    topSelf,
+  }
+}
+
+const openThread = (page: Page, id: string) =>
+  page.evaluate(
+    (threadId) =>
+      (
+        window as unknown as {
+          __dittoSimulator: { openThread: (id: string) => void }
+        }
+      ).__dittoSimulator.openThread(threadId),
+    id
+  )
+
+async function oneRun(
+  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  run: number
+) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  })
+  await context.addInitScript(installProbe)
+  const page = await context.newPage()
+  const cdp = await context.newCDPSession(page)
+  if (CPU > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU })
+  const query = new URLSearchParams({
+    simLatency: LATENCY,
+    scenario: SCENARIO,
+    graph: SPEC.alias,
+  })
+  const phases: Phase[] = []
+  phases.push(
+    await phase(page, cdp, "home", run, async () => {
+      await page.goto(`${BASE}/?${query}`, { waitUntil: "commit" })
+      await page
+        .locator(COMPOSER)
+        .first()
+        .waitFor({ state: "visible", timeout: 180_000 })
+    })
+  )
+  await page.waitForFunction(
+    () =>
+      !!(window as unknown as { __dittoSimulator?: unknown }).__dittoSimulator,
+    undefined,
+    { timeout: 60_000 }
+  )
+  phases.push(
+    await phase(page, cdp, "chat", run, () => openThread(page, smallChat))
+  )
+  phases.push(
+    await phase(page, cdp, "endpoint", run, () =>
+      openThread(page, endpointAgent)
+    )
+  )
+  phases.push(
+    await phase(page, cdp, "session", run, () =>
+      openThread(page, sessionThread)
+    )
+  )
+  phases.push(
+    await phase(page, cdp, "scroll", run, async () => {
+      const feed = page.locator(".messages-scroll-view").first()
+      for (let i = 0; i < 8; i++) {
+        await feed.hover({ timeout: 5_000 }).catch(() => {})
+        await page.mouse.wheel(0, -5_000_000)
+        await page.waitForTimeout(400)
+      }
+    })
+  )
+  phases.push(
+    await phase(page, cdp, "pane", run, async () => {
+      const row = page
+        .getByRole("button", {
+          name: new RegExp(`inference:${SPEC.endpoints[busiest].slug}`),
+        })
+        .first()
+      await row.click({ timeout: 5_000 }).catch(() => {})
+      await page.waitForTimeout(800)
+      await page.keyboard.press("Escape").catch(() => {})
+    })
+  )
+  await context.close()
+  return phases
+}
+
+const fmt = (v: number) => (Number.isFinite(v) ? String(Math.round(v)) : "—")
+const median = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b)
+  if (!v.length) return NaN
+  const m = Math.floor(v.length / 2)
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2
+}
+
+const browser = await chromium.launch()
+const all: { run: number; phases: Phase[] }[] = []
+try {
+  for (let run = 1; run <= RUNS; run++) {
+    const phases = await oneRun(browser, run)
+    all.push({ run, phases })
+    for (const p of phases) {
+      console.log(
+        `#${run} ${p.name.padEnd(8)} longestTask=${fmt(p.longestTask)} blockingMs=${fmt(p.blockingMs)} maxKeyWait=${fmt(p.maxKeyWait)} keys=${p.landed}/${p.typed} wall=${p.wallMs}`
+      )
+      for (const line of p.topSelf ?? []) console.log(`      ${line}`)
+    }
+  }
+} finally {
+  await browser.close()
+}
+
+console.log(
+  `\nconfig: scenario=${SCENARIO} graph=${SPEC.alias} cpu=${CPU}x simLatency=${LATENCY} runs=${RUNS} phase=${PHASE_MS}ms bound=${MAX_TASK}ms`
+)
+console.log(
+  "| phase | longest task | blocking time | longest key wait | keys kept | runs over bound |"
+)
+console.log("|---|---|---|---|---|---|")
+let failed = 0
+for (const name of all[0]?.phases.map((p) => p.name) ?? []) {
+  const ps = all.map((r) => r.phases.find((p) => p.name === name)!)
+  const over = ps.filter(
+    (p) => p.longestTask > MAX_TASK || p.maxKeyWait > MAX_TASK
+  ).length
+  failed += over
+  console.log(
+    `| ${name} | ${fmt(median(ps.map((p) => p.longestTask)))} | ${fmt(median(ps.map((p) => p.blockingMs)))} | ${fmt(median(ps.map((p) => p.maxKeyWait)))} | ${ps.filter((p) => p.landed >= p.typed).length}/${ps.length} | ${over}/${ps.length} |`
+  )
+}
+console.log("(ms, medians across runs)")
+if (OUT) writeFileSync(OUT, JSON.stringify(all, null, 2))
+process.exit(failed > 0 ? 1 : 0)
