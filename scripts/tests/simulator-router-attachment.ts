@@ -55,8 +55,14 @@ await page.locator("#image-upload").setInputFiles({
   mimeType: "image/png",
   buffer: PNG,
 })
-// The attachment uploads while composing.
-await page.waitForTimeout(1_500)
+// The attachment uploads while composing: send only once its chip says the
+// upload finished ("ready"), or that it is held for Send ("deferred").
+await page
+  .locator(
+    '[data-upload-status="ready"], [data-upload-status="deferred"]'
+  )
+  .first()
+  .waitFor({ timeout: 30_000 })
 await page.evaluate((prompt) => {
   ;(
     window as unknown as { __dittoSimRouterStartMs: number }
