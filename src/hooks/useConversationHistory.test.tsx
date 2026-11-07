@@ -3530,6 +3530,99 @@ describe("remote stream ingestion", () => {
     ).toBe(sourceContext)
   })
 
+  // ditto-app#2109: a queued turn's stream.start carries only the prompt text.
+  // The user bubble must keep the image it was sent with while the reply
+  // streams, and must not lose it when a later turn retires this stream.
+  it("keeps a queued turn's image attachments while its reply streams", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const input = [
+      { type: "text" as const, content: "What is in this photo?" },
+      {
+        type: "image" as const,
+        content: "https://example.com/queued-photo.png",
+      },
+    ]
+    const pendingId = get().addCommandMessage(input, "main", "turn-queued-img")
+    flush()
+    const bubble = () =>
+      get()
+        .messages()
+        .filter((message) => message.id === pendingId)
+    const images = () =>
+      bubble().flatMap((message) =>
+        (message.input ?? []).filter((part) => part.type === "image")
+      )
+    expect(images()).toHaveLength(1)
+
+    get().startRemoteStream("main", "What is in this photo?", "", {
+      turnID: "turn-queued-img",
+    })
+    flush()
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+    expect(bubble()).toHaveLength(1)
+    expect(images()).toEqual([input[1]])
+
+    get().appendRemoteStream("main", "A dog on a beach")
+    flush()
+    expect(bubble()).toHaveLength(1)
+    expect(images()).toEqual([input[1]])
+
+    // The next queued turn starts before this one's durable pair lands: the
+    // retired snapshot of this turn must still carry its image.
+    get().startRemoteStream("main", "Next question", "", {
+      turnID: "turn-after-img",
+    })
+    flush()
+    expect(bubble()).toHaveLength(1)
+    expect(images()).toEqual([input[1]])
+    get().clearRemoteStream("main")
+    flush()
+  })
+
+  it("keeps the queued command's image on the Router turn that answers it", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "Fix the layout in this screenshot"
+    const image = {
+      type: "image" as const,
+      content: "https://example.com/router-screenshot.png",
+    }
+    get().addCommandMessage(
+      [{ type: "text", content: typed }, image],
+      "main",
+      "queue-turn-img"
+    )
+    get().startRemoteStream("main", typed, "", { turnID: "queue-turn-img" })
+    flush()
+    const identity = {
+      streamID: "router-stream-img",
+      turnID: "router-stream-img",
+      sourceContext: routerSourceContext,
+    }
+    get().startRemoteStream(
+      "main",
+      `You are working in the task's repository.\n\nTASK\n${typed}\n`,
+      "",
+      identity
+    )
+    flush()
+    get().appendRemoteStream("main", "Looking at it", "", identity)
+    flush()
+
+    const rows = get()
+      .messages()
+      .filter((message) =>
+        (message.input ?? []).some((part) => part.content.includes(typed))
+      )
+    expect(rows.map((message) => message.id)).toEqual([
+      "remote-router-stream-img",
+    ])
+    expect(rows[0].input).toContainEqual(image)
+    get().clearRemoteStream("main")
+    flush()
+  })
+
   it("marks only a slot this device's command send started as a local send", () => {
     const get = renderProvider()
     const identity = { turnID: "turn-local-command" }
