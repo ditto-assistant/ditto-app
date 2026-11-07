@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Switch accounts from the sidebar",
+      "features": [
+        {
+          "type": "new",
+          "title": "Choose an account from the sidebar",
+          "description": "The sidebar account menu now lists the accounts signed in on this device, so you can switch accounts or add another without signing out first."
+        }
+      ]
+    }
+  ]
+}
