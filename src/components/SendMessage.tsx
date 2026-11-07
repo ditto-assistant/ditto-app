@@ -3547,30 +3547,42 @@ export default function SendMessage(props: SendMessageProps) {
   // else is running or waiting in its chat, and says so in a later frame.
   // Only the device that sent it can mark it starting, so on every other
   // device a lone queued row is read as about to start for
-  // ABOUT_TO_START_GRACE_MS. One still queued after that is a real wait.
+  // ABOUT_TO_START_GRACE_MS. One still queued after that is a real wait, and
+  // rows already waiting when a chat's queue loads show at once.
   const queuedRowFirstSeen = new Map<string, number>()
+  let queuedRowSeenAgentID: string | null = null
   const [queuedRowGraceVersion, setQueuedRowGraceVersion] = createSignal(0)
   let queuedRowGraceTimer: ReturnType<typeof setTimeout> | null = null
-  createEffect(activeQueueState, (state) => {
-    const now = Date.now()
-    const present = new Set<string>()
-    for (const row of state?.items ?? []) {
-      if (row.status !== "queued") continue
-      const key = queueRowID(row)
-      if (!key) continue
-      present.add(key)
-      if (!queuedRowFirstSeen.has(key)) queuedRowFirstSeen.set(key, now)
-    }
-    for (const key of queuedRowFirstSeen.keys())
-      if (!present.has(key)) queuedRowFirstSeen.delete(key)
-    if (queuedRowGraceTimer !== null) clearTimeout(queuedRowGraceTimer)
-    queuedRowGraceTimer = null
-    if (present.size === 0) return
-    queuedRowGraceTimer = setTimeout(() => {
+  createEffect(
+    () => [activeQueueState(), activeAgentId()] as const,
+    ([state, agentID]) => {
+      if (!state) {
+        queuedRowSeenAgentID = null
+        return
+      }
+      const loaded = queuedRowSeenAgentID === agentID
+      queuedRowSeenAgentID = agentID
+      // 0 = known before this chat's queue loaded: never about to start.
+      const now = loaded ? Date.now() : 0
+      const present = new Set<string>()
+      for (const row of state.items) {
+        if (row.status !== "queued") continue
+        const key = queueRowID(row)
+        if (!key) continue
+        present.add(key)
+        if (!queuedRowFirstSeen.has(key)) queuedRowFirstSeen.set(key, now)
+      }
+      for (const key of queuedRowFirstSeen.keys())
+        if (!present.has(key)) queuedRowFirstSeen.delete(key)
+      if (queuedRowGraceTimer !== null) clearTimeout(queuedRowGraceTimer)
       queuedRowGraceTimer = null
-      setQueuedRowGraceVersion((version) => version + 1)
-    }, ABOUT_TO_START_GRACE_MS)
-  })
+      if (present.size === 0) return
+      queuedRowGraceTimer = setTimeout(() => {
+        queuedRowGraceTimer = null
+        setQueuedRowGraceVersion((version) => version + 1)
+      }, ABOUT_TO_START_GRACE_MS)
+    }
+  )
   onCleanup(() => {
     if (queuedRowGraceTimer !== null) clearTimeout(queuedRowGraceTimer)
   })
@@ -3584,7 +3596,11 @@ export default function SendMessage(props: SendMessageProps) {
         item !== row && (item.status === "queued" || item.status === "running")
     )
     if (othersActive) return false
-    const seen = queuedRowFirstSeen.get(queueRowID(row)) ?? Date.now()
+    // A row not recorded yet is new only once this chat's queue has loaded;
+    // before that it was already waiting when the queue arrived.
+    const seen =
+      queuedRowFirstSeen.get(queueRowID(row)) ??
+      (queuedRowSeenAgentID === activeAgentId() ? Date.now() : 0)
     return Date.now() - seen < ABOUT_TO_START_GRACE_MS
   }
   const activeQueuedMessages = createMemo(() => {
