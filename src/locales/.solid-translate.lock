@@ -45861,6 +45861,18 @@
     "Return to the chat you came from": {
       "hash": "064d27f27aba009d",
       "source": "Return to the chat you came from"
+    },
+    "Browse Router endpoints and sessions together": {
+      "hash": "94cf3068287e1d84",
+      "source": "Browse Router endpoints and sessions together"
+    },
+    "Find Router work in Code": {
+      "hash": "004b4a01b3b8ee1d",
+      "source": "Find Router work in Code"
+    },
+    "Router endpoints now appear in the Code group instead of the Agents list. Open an endpoint to find its sessions, and archive a finished session with the option to undo.": {
+      "hash": "92685e0452a43096",
+      "source": "Router endpoints now appear in the Code group instead of the Agents list. Open an endpoint to find its sessions, and archive a finished session with the option to undo."
     }
   }
 }
