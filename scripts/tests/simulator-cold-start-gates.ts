@@ -10,7 +10,8 @@
  *   SIM_LATENCY=563                 ms per mocked API round trip (slow-4G RTT)
  *   SIM_SLOW=/chat-sidebar:8000     extra hold on matching API paths
  *   COLD_SCENARIO=large-account     simulator scenario (default: Maya's account)
- *   COLD_PATH=/chat                 start path (default "/", Home)
+ *   COLD_PATH=/                     start path (default "/chat"; "/" is Home,
+ *                                  which has no mobile left-pane button)
  *   COLD_TRY_AT_MS=0                when > 0, the interaction check runs this
  *                                   long after the shell paints instead of
  *                                   as soon as the composer and pane allow it
@@ -49,9 +50,12 @@ const NETWORK = process.env.COLD_NETWORK ?? "slow4g"
 const LATENCY = process.env.SIM_LATENCY ?? "563"
 const SLOW = process.env.SIM_SLOW ?? "/chat-sidebar:8000"
 const SCENARIO = process.env.COLD_SCENARIO ?? ""
-// Where the cold load starts: "/" opens on Home (the default surface); "/chat"
-// opens the chat surface, where the mobile header has the app-menu button.
-const START_PATH = process.env.COLD_PATH ?? "/"
+// Where the cold load starts. Defaults to "/chat": the left-pane check needs
+// the pane's own controls, and Home hides the mobile sidebar button by design
+// (#3887, the header's Home menu replaces it), so a Home run cannot open the
+// pane on mobile whatever loads. COLD_PATH=/ measures Home; read only its
+// composer column on mobile.
+const START_PATH = process.env.COLD_PATH ?? "/chat"
 const TRY_AT_MS = Number(process.env.COLD_TRY_AT_MS ?? "0")
 const OUT = process.env.COLD_OUT
 const SIZES: Record<string, { width: number; height: number }> = {
