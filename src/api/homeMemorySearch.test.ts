@@ -92,7 +92,7 @@ it("retrieves actual image attachments as gallery sources without exposing URLs 
     externalMemories: [],
   })
   const result = await searchHomeMemories({ ...input, media: "images" })
-  expect(mocks.read.mock.calls[0][2]).toContain("stripImages=false")
+  expect(mocks.read.mock.calls[0][2]).toContain("stripImages=true")
   expect(result.sources).toHaveLength(1)
   expect(result.sources[0].kind).toBe("image")
   expect(result.images).toEqual([
@@ -175,4 +175,50 @@ it("preserves canonical content and rejects unsafe legacy image URLs", async () 
   expect(result.images?.map((image) => image.url)).toEqual([
     "https://photos.test/current.jpg",
   ])
+})
+
+it("loads the exact original when search has omitted an older attachment", async () => {
+  mocks.read.mockResolvedValueOnce({
+    memories: [
+      {
+        id: "older",
+        timestamp: "2024-10-26",
+        input: [{ type: "text", content: "[image] My dog Buddy" }],
+      },
+    ],
+    details: {},
+    externalMemories: [],
+  })
+  mocks.read.mockResolvedValueOnce({
+    memory: {
+      id: "older",
+      kgID: input.graphId,
+      timestamp: "2024-10-26",
+      prompt: "![image](https://photos.test/buddy-original.jpg) My dog Buddy",
+    },
+  })
+  const result = await searchHomeMemories({ ...input, media: "images" })
+  expect(mocks.read.mock.calls[1][2]).toContain(
+    "/memories/older/network?limit=1"
+  )
+  expect(result.images?.[0].url).toBe("https://photos.test/buddy-original.jpg")
+})
+
+it("rejects an original from another graph instead of showing an empty gallery", async () => {
+  mocks.read.mockResolvedValueOnce({
+    memories: [{ id: "older", timestamp: "2024-10-26" }],
+    details: {},
+    externalMemories: [],
+  })
+  mocks.read.mockResolvedValueOnce({
+    memory: {
+      id: "older",
+      kgID: "another-graph",
+      timestamp: "2024-10-26",
+      prompt: "![image](https://photos.test/wrong.jpg)",
+    },
+  })
+  await expect(
+    searchHomeMemories({ ...input, media: "images" })
+  ).rejects.toThrow("Photo originals could not be loaded")
 })
