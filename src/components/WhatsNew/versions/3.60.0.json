@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Manage your sign-in methods",
+      "features": [
+        {
+          "type": "new",
+          "title": "Add or remove ways to sign in",
+          "description": "In Settings, review the sign-in methods connected to your account, set or change a password, and remove methods you no longer use. Ditto helps you connect another method when needed so you can keep access to your account."
+        },
+        {
+          "type": "improved",
+          "title": "Get help linking accounts when you sign in",
+          "description": "If a sign-in provider is already connected to a Ditto account, the sign-in flow now guides you through linking it to the account you intended to use. Microsoft sign-in is now available to everyone, and recovery keeps you on track if you choose the wrong account."
+        }
+      ]
+    }
+  ]
+}
