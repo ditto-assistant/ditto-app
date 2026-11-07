@@ -57,6 +57,7 @@ import { msg, useT } from "@/i18n"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { onCredentialRevoked } from "@/lib/sessionRevocation"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { userQueryKey } from "./useUser"
 import { preloadAvatar } from "./useUserAvatar"
 import { getDeviceID } from "@/lib/deviceId"
@@ -320,6 +321,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
     // Reset the Memories KG selection so an app-KG alias from the previous
     // session can't carry into the next user's session (wrong ?kg= / data).
     setActiveGraphAlias("main")
+    // A not-yet-created thread names one of the previous account's agents;
+    // carried over, the next account's composer would target it.
+    clearPendingAgentThread()
   }
 
   const clearQueryCachesIfFullySignedOut = () => {

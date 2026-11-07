@@ -448,6 +448,27 @@ describe("AuthProvider signOut", () => {
     expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
   })
 
+  it("drops the previous account's not-yet-created thread target when switching (DITTO-2482)", async () => {
+    const pending = await import("@/hooks/usePendingAgentThread")
+    pending.startNewAgentThread({
+      agentId: "agent-of-a",
+      agentName: "A's agent",
+    })
+    render(() => (
+      <AuthProvider>
+        <AuthActionButtons />
+      </AuthProvider>
+    ))
+    expect(pending.pendingAgentThread()?.agentId).toBe("agent-of-a")
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId("account-state-version")).toHaveTextContent("1")
+    })
+    expect(pending.pendingAgentThread()).toBeNull()
+  })
+
   it("clears account-scoped state before awaiting active account removal fallback", async () => {
     let finishRemoval!: () => void
     firebaseMocks.removeAccountSession.mockReturnValueOnce(

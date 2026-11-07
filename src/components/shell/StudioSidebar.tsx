@@ -4,12 +4,23 @@ import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
-import { createMemo, For, Loading, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Loading,
+  Show,
+} from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { AppMark, BrandIcon, Wordmark } from "./Brand"
 import TemporaryChatsSidebar from "./TemporaryChatsSidebar"
 import { useProfileIdentity } from "./ProfileMenu"
+import {
+  SidebarAccountSwitcher,
+  useRecordActiveAccountProfile,
+} from "./SidebarAccountSwitcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
   DropdownMenu,
@@ -471,6 +482,14 @@ function StudioAccount(props: {
   const appearance = useAppearance()
   const { signOut, signOutAll } = useAuth()
   const startFeedbackReport = useStartFeedbackReport()
+  useRecordActiveAccountProfile()
+  // Controlled so a switch can keep the menu open until the new account is
+  // active, then close it.
+  const [menuOpen, setMenuOpen] = createSignal(false)
+  const [avatarFailed, setAvatarFailed] = createSignal(false)
+  createEffect(identity.avatarURL, () => {
+    setAvatarFailed(false)
+  })
   // Closing the menu returns focus to its trigger, which would pull it back
   // out of the composer the report starts in. Only skipped when the report
   // started: a leave guard's prompt, or a cancel, still gets the trigger.
@@ -483,6 +502,8 @@ function StudioAccount(props: {
   return (
     <DropdownMenu
       modal={false}
+      open={menuOpen()}
+      onOpenChange={setMenuOpen}
       placement={props.collapsed ? "right-end" : "top-start"}
       gutter={6}
     >
@@ -494,7 +515,16 @@ function StudioAccount(props: {
         title={identity.name()}
       >
         <span class="studio-avatar" aria-hidden="true">
-          {identity.initials()}
+          <Show
+            when={identity.avatarURL() && !avatarFailed()}
+            fallback={identity.initials()}
+          >
+            <img
+              src={identity.avatarURL()}
+              alt=""
+              onError={() => setAvatarFailed(true)}
+            />
+          </Show>
         </span>
         <span class="studio-account-copy">
           <strong>{identity.name()}</strong>
@@ -512,12 +542,24 @@ function StudioAccount(props: {
           event.preventDefault()
         }}
       >
-        <div class="studio-account-menu-identity">
-          <strong>{identity.name()}</strong>
-          <Show when={identity.detail()}>
-            <small>{identity.detail()}</small>
-          </Show>
-        </div>
+        {/* Every signed-in account, the active one checked, and Add
+            another account (DITTO-2482). Replaces the identity header: the
+            checked row is the current account. */}
+        <SidebarAccountSwitcher
+          active={{
+            get name() {
+              return identity.name()
+            },
+            get detail() {
+              return identity.detail()
+            },
+            get avatarURL() {
+              return avatarFailed() ? undefined : identity.avatarURL()
+            },
+          }}
+          onClose={() => setMenuOpen(false)}
+          onNavigate={props.onNavigate}
+        />
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => go(() => surfaces.openSettings("general"))}

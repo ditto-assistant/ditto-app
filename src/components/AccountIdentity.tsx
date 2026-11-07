@@ -1,6 +1,6 @@
 import { Show } from "solid-js"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { msg } from "@/i18n"
+import { msg, type useT } from "@/i18n"
 import type { DittoAccountSession } from "@/lib/firebase"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import type { JSX } from "@solidjs/web"
@@ -22,6 +22,16 @@ export const accountInitial = (account: AccountIdentity): string =>
 export const accountDetail = (account: AccountIdentity): string => {
   const detail = account.email || account.uid
   return detail === accountLabel(account) ? "" : detail
+}
+
+/** Copy for a saved account whose session ended before it could be used. */
+export function endedSessionMessage(
+  t: ReturnType<typeof useT>,
+  account: AccountIdentity
+): string {
+  return t(msg("{{account}} was signed out on this device. Sign in again."), {
+    account: account.email ?? t(accountLabel(account)),
+  })
 }
 
 /** Avatar with an initial fallback, shared by the account choosers on
