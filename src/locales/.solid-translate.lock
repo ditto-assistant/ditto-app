@@ -44961,6 +44961,18 @@
     "Search your saved photos": {
       "hash": "2583ee8bca1311c6",
       "source": "Search your saved photos"
+    },
+    "Find photos saved in older memories": {
+      "hash": "bf83c7c30747a703",
+      "source": "Find photos saved in older memories"
+    },
+    "Home now displays photo attachments from older memories in photo searches, so you can find pictures saved before the newer memory format.": {
+      "hash": "b563d8ff11f583ad",
+      "source": "Home now displays photo attachments from older memories in photo searches, so you can find pictures saved before the newer memory format."
+    },
+    "More photos from your memories": {
+      "hash": "02d6b92e0fb84d4e",
+      "source": "More photos from your memories"
     }
   }
 }
