@@ -16,7 +16,7 @@ const input = {
   expected: from(2),
   band: { low: from(1), high: from(3) },
   reference: { value: 60, label: "Oct" },
-  endLabel: "$36–$88",
+  endLabel: "$40",
   actualLabel: "$10",
   todayLabel: "today",
 }
@@ -77,7 +77,7 @@ describe("cascadeChart (Pele)", () => {
     expect(root.querySelector("path.cascade-today")).not.toBeNull()
     const texts = [...root.querySelectorAll("text")].map((t) => t.textContent)
     expect(texts).toEqual(
-      expect.arrayContaining(["today", "$10", "$36–$88", "Oct"])
+      expect.arrayContaining(["today", "$10", "$40", "Oct"])
     )
     expect(root.querySelector(".pele-legend")).toBeNull()
   })
