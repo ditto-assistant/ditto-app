@@ -368,6 +368,7 @@ export async function requestHomePanels(input: {
     ...input,
     messages,
     includeConversation: followup,
+    now: now.toISOString(),
     retrievalStatus,
     answerIntent,
     previousPlan,
