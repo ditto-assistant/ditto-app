@@ -24,6 +24,26 @@ describe("large-space scenario", () => {
     expect(last.items[1].output).toHaveLength(40_319)
   })
 
+  it("pairs every tool call with its result and dates turns inside the session", () => {
+    for (const turn of largeSpaceHistoryPage(longest, [], 3418, 6)!.items) {
+      const calls = (turn.output ?? []).filter(
+        (p) => p.type === "tool_call"
+      ).length
+      const results = (turn.output ?? []).filter(
+        (p) => p.type === "tool_result"
+      )
+      expect(results).toHaveLength(calls)
+    }
+    const session = largeSpaceFixture(
+      "large-space-subnet",
+      Date.UTC(2026, 10, 7)
+    ).sessions.find((s) => s.id === longest)!
+    const oldest = largeSpaceHistoryPage(longest, [], 3423, 1)!.items[0]
+    expect(new Date(session.createdAt).getTime()).toBeLessThanOrEqual(
+      new Date(oldest.timestamp).getTime()
+    )
+  })
+
   it("keeps turns sent in this run in front of the generated history", () => {
     const sent = [{ id: "sent-2" }, { id: "sent-1" }] as Memory[]
     const first = largeSpaceHistoryPage(longest, sent, 0, 5)!

@@ -39,6 +39,8 @@ export type LargeSpaceScenario =
   | typeof LARGE_SPACE_DITTO_SCENARIO
 
 const HOUR_MS = 60 * 60 * 1000
+/** Time between two turns of a Router session. */
+const ROUTER_TURN_GAP_MS = 2 * 60 * 1000
 
 /** One Router endpoint agent and the turn counts of its sessions, newest first. */
 type EndpointSpec = {
@@ -268,7 +270,8 @@ export function largeSpaceFixture(
         },
         agentId,
         threadKind: "router_session",
-        createdAt: new Date(at - turns * 60 * 1000).toISOString(),
+        // Turns are ROUTER_TURN_GAP_MS apart, so the session began at its oldest.
+        createdAt: new Date(at - turns * ROUTER_TURN_GAP_MS).toISOString(),
         updatedAt: new Date(at).toISOString(),
       } as Session)
       const giants = new Map<number, number>(endpoint.giants?.[s] ?? [])
@@ -338,33 +341,38 @@ function routerTurn(session: LazySession, rank: number): Memory {
     session.giants.get(rank) ?? partsFor(session.index * 9973 + rank)
   const key = `${session.spec.key}-${session.endpoint}-${session.index}-${rank}`
   const output: ContentV2[] = []
-  for (let i = 0; output.length < parts - 1; i++) {
+  // Calls always come with their result; an odd slot left before the final
+  // answer is a short progress note.
+  const pairs = Math.floor((parts - 1) / 2)
+  for (let i = 0; i < pairs; i++) {
     const id = `call_${key}_${i}`
-    const name = TOOLS[i % TOOLS.length]
-    output.push({
-      type: "tool_call",
-      content: "",
-      toolCall: {
-        id,
-        name,
-        args: JSON.stringify({
-          command: `step ${i + 1} of turn ${rank}`,
-          path: `src/screener/part_${i % 40}.ts`,
-        }),
-      },
-    } as ContentV2)
-    if (output.length < parts - 1)
-      output.push({
+    output.push(
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id,
+          name: TOOLS[i % TOOLS.length],
+          args: JSON.stringify({
+            command: `step ${i + 1} of turn ${rank}`,
+            path: `src/screener/part_${i % 40}.ts`,
+          }),
+        },
+      } as ContentV2,
+      {
         type: "tool_result",
         content: "",
         toolCallResponse: { id, output: RESULT_BODY },
-      } as ContentV2)
+      } as ContentV2
+    )
   }
+  if (output.length < parts - 1)
+    output.push({ type: "text", content: "Checking the results." })
   output.push({ type: "text", content: `Done with step ${rank}. Tests pass.` })
   return {
     id: `sim-ls-pair-${key}`,
     score: 1,
-    timestamp: new Date(session.newestAt - (rank - 1) * 2 * 60 * 1000),
+    timestamp: new Date(session.newestAt - (rank - 1) * ROUTER_TURN_GAP_MS),
     vector_distance: 0.82,
     depth: 0,
     input: [
@@ -430,12 +438,4 @@ export function largeSpaceHistoryPage(
         : routerTurn(session, i + 1)
     )
   return { items, nextCursor: end < total ? String(end) : "" }
-}
-
-/** Test-only: total turns a scenario's threads hold. */
-export function largeSpaceTurnCount(scenario: LargeSpaceScenario): number {
-  return LARGE_SPACE_SPECS[scenario].endpoints.reduce(
-    (sum, e) => sum + e.sessions.reduce((a, b) => a + b, 0),
-    0
-  )
 }
