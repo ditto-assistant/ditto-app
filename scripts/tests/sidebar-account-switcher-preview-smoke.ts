@@ -185,6 +185,17 @@ const accountMenu = (page: Page) => page.locator(".studio-account-menu")
 const rows = (page: Page) => accountMenu(page).getByRole("menuitemradio")
 
 async function openMenu(page: Page): Promise<void> {
+  // A switch that is still finishing (a restore through the shared HeyDitto
+  // session takes a few seconds) keeps the menu open with every row disabled
+  // and then closes it. Reusing that menu races its close: the next click
+  // lands on a row that is no longer there. Let the switch settle first.
+  await page
+    .waitForFunction(
+      () => !document.querySelector('[role="menuitemradio"][data-disabled]'),
+      null,
+      { timeout: 30_000 }
+    )
+    .catch(() => undefined)
   if (
     await rows(page)
       .first()

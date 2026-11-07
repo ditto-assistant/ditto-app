@@ -13,7 +13,13 @@ export const OAuthAuthorizeResponseSchema = z.object({
 type OAuthAuthorizeResponse = z.infer<typeof OAuthAuthorizeResponseSchema>
 
 export type OAuthAuthorizeRequest = {
-  authorization_duration_seconds: number
+  /** A bounded authorization (1 hour to 30 days). Never sent with never_expires. */
+  authorization_duration_seconds?: number
+  /**
+   * The authorization lasts until it is revoked (DITTO-2489). Access tokens
+   * still last an hour; only the refresh authorization has no end date.
+   */
+  authorization_never_expires?: boolean
   client_id: string
   redirect_uri: string
   code_challenge: string

@@ -655,6 +655,21 @@ describe("OAuth grant spending details", () => {
       spendPeriod: "daily",
     })
   })
+  it("reads a connection with no expiry as lasting until revoked (DITTO-2489)", () => {
+    const grant = OAuthGrantSchema.parse({
+      id: "forever",
+      createdAt: "2026-11-07T00:00:00Z",
+      authorizationExpiresAt: null,
+    })
+    expect(grant.authorizationExpiresAt).toBeNull()
+    expect(
+      OAuthGrantSchema.parse({
+        id: "dated",
+        createdAt: "2026-11-07T00:00:00Z",
+        authorizationExpiresAt: "2026-11-14T00:00:00Z",
+      }).authorizationExpiresAt
+    ).toEqual(new Date("2026-11-14T00:00:00Z"))
+  })
   it("does not invent a cap or usage for legacy grants", () => {
     const grant = OAuthGrantSchema.parse({
       id: "legacy",

@@ -6,13 +6,12 @@ import {
   NEW_AGENT_ID,
 } from "@/lib/agentConnectionValue"
 import {
-  type ConnectionDuration,
   SESSION_COOLDOWNS,
   type SessionCooldown,
 } from "@/lib/connectionDuration"
 import {
   buildConsentRequest,
-  CONSENT_DURATIONS,
+  CONSENT_DURATION,
   consentCanLinkAccounts,
   hasMemoryReadWriteScopes,
   MAX_LINKED_ACCOUNTS,
@@ -144,7 +143,6 @@ export function parseOAuthConsentForm(
   if (!capability.contextReady || capability.accessDenied) return null
   const params = page.oauth.params
   const name = scalar(form, "connection_name")
-  const duration = scalar(form, "connection_duration", "1w")
   const cooldown = scalar(form, "session_cooldown_seconds", "600")
   const mode = scalar(form, "agent_mode", "existing")
   const newName = scalar(form, "new_agent_name")
@@ -157,8 +155,6 @@ export function parseOAuthConsentForm(
     name.length > 200 ||
     newName === null ||
     newName.length > 120 ||
-    !duration ||
-    !(CONSENT_DURATIONS as readonly string[]).includes(duration) ||
     !cooldown ||
     !(SESSION_COOLDOWNS as readonly number[]).includes(Number(cooldown)) ||
     !mode ||
@@ -197,10 +193,13 @@ export function parseOAuthConsentForm(
   }
   const connection = defaultAgentConnectionValue({
     name,
+    // No picker (DITTO-2489): a connection or partner guidance lasts until
+    // it is revoked; a plain sign-in keeps its 30-day grant. A posted
+    // connection_duration (an older cached page) is ignored, not trusted.
     duration:
       !capability.usesAgents && !capability.partnerConsent
         ? "1mo"
-        : (duration as ConnectionDuration),
+        : CONSENT_DURATION,
     cooldownSeconds: Number(cooldown) as SessionCooldown,
     agentId: creating
       ? NEW_AGENT_ID

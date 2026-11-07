@@ -16,12 +16,9 @@
 * {
   box-sizing: border-box;
 }
-/* Native controls and the canvas follow the mode the page actually renders:
-   light without JavaScript, the system scheme once MODE_BOOTSTRAP runs. */
+/* Auth renders dark only (Document.tsx), so native controls, scrollbars and
+   autofill follow suit. */
 html {
-  color-scheme: light;
-}
-html.dark {
   color-scheme: dark;
 }
 html,
