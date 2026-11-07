@@ -38,6 +38,7 @@ import {
 } from "@/lib/bittensorAlphaHoldings"
 import { notifyError } from "@/lib/errors"
 import { isNativePlatform } from "@/lib/platform"
+import { previewServiceURL } from "@/lib/previewEnvironment"
 
 const PRESETS = [25, 50, 100, 250, 500, 1000]
 function requestIdentity(key: string): string {
@@ -157,6 +158,11 @@ const WebTaoFundingCard: Component = () => {
     status()?.enabled === true &&
     status()?.mode === "live" &&
     status()?.methods.includes(method())
+  const isWalletPreview =
+    previewServiceURL("app", window.location.hostname) ===
+    window.location.origin
+  const canConnect = () =>
+    !!user() && method() === "wallet" && (allowed() || isWalletPreview)
   const canQuote = () =>
     allowed() &&
     !busy() &&
@@ -193,7 +199,7 @@ const WebTaoFundingCard: Component = () => {
     )
   }
   const connect = async () => {
-    if (busy()) return
+    if (!canConnect() || busy()) return
     const uid = user()?.uid,
       version = revision
     setBusy(true)
@@ -429,7 +435,9 @@ const WebTaoFundingCard: Component = () => {
             inputmode="decimal"
             value={usd()}
             disabled={busy()}
-            aria-invalid={parseCreditUsdCents(usd()) === null ? "true" : undefined}
+            aria-invalid={
+              parseCreditUsdCents(usd()) === null ? "true" : undefined
+            }
             onInput={(event) => {
               setUsd(event.currentTarget.value)
               changed()
@@ -504,10 +512,20 @@ const WebTaoFundingCard: Component = () => {
         </Show>
         <Show when={query.isError || (status() && !allowed())}>
           <p role="status" class="text-sm text-muted-foreground">
-            <T>
-              TAO and alpha payments are not available for this account yet. No
-              funds will be requested until payments are ready.
-            </T>
+            <Show
+              when={isWalletPreview && method() === "wallet"}
+              fallback={
+                <T>
+                  TAO and alpha payments are not available for this account yet.
+                  No funds will be requested until payments are ready.
+                </T>
+              }
+            >
+              <T>
+                You can connect a wallet to check your accounts. Payment quotes
+                and approvals are unavailable for this selection.
+              </T>
+            </Show>
           </p>
           <Button
             type="button"
@@ -526,7 +544,7 @@ const WebTaoFundingCard: Component = () => {
                 type="button"
                 variant="outline"
                 class="min-h-11 w-full"
-                disabled={!allowed() || busy()}
+                disabled={!canConnect() || busy()}
                 onClick={() => void connect()}
               >
                 <T>Connect wallet</T>

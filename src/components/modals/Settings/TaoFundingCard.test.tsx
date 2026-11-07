@@ -19,6 +19,10 @@ const mocks = vi.hoisted(() => ({
   holdings: vi.fn(),
   user: (() => null) as () => User | null,
   native: false,
+  preview: false,
+}))
+vi.mock("@/lib/previewEnvironment", () => ({
+  previewServiceURL: () => (mocks.preview ? window.location.origin : null),
 }))
 vi.mock("@/api/liveCryptoPayments", async (original) => ({
   ...(await original<typeof import("@/api/liveCryptoPayments")>()),
@@ -49,6 +53,7 @@ describe("TAO payment entry", () => {
     vi.clearAllMocks()
     sessionStorage.clear()
     mocks.native = false
+    mocks.preview = false
     mocks.user = () =>
       ({ uid: "ordinary-user", email: "miner@example.com" }) as User
     mocks.getStatus.mockResolvedValue(paymentStatus())
@@ -92,6 +97,23 @@ describe("TAO payment entry", () => {
       screen.getByRole("button", { name: "Connect wallet" })
     ).toBeDisabled()
     expect(mocks.connect).not.toHaveBeenCalled()
+  })
+  it("discovers wallet accounts in a preview with live payments disabled", async () => {
+    mocks.preview = true
+    mocks.getStatus.mockResolvedValue({
+      mode: "unavailable",
+      enabled: false,
+      intents: [],
+      methods: [],
+    })
+    mount()
+    await connect()
+    expect(screen.getByLabelText("Paying account")).toHaveTextContent("Miner")
+    expect(
+      screen.getByRole("button", { name: "Get payment quote" })
+    ).toBeDisabled()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.approve).not.toHaveBeenCalled()
   })
   it("uses dollar presets and accepts custom amounts above 1000", async () => {
     mount()
