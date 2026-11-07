@@ -29,6 +29,7 @@ import {
   type SidebarDrill,
   useAgentPaneDirectory,
 } from "./agentPane"
+import { routerEndpointName } from "./dittoCodeFilter"
 import "./Launcher.css"
 
 /** Destinations that left the pane for the launcher, in the order shown. */
@@ -193,6 +194,18 @@ export default function Launcher(props: {
               {(agent) => (
                 <Cell
                   label={clientName(agent())}
+                  icon={() => <AgentAvatar agent={agent()} size={28} />}
+                  onSelect={() => drillInto({ kind: "agent", agent: agent() })}
+                />
+              )}
+            </For>
+            {/* Ditto Router endpoints and their recorded sessions
+                (DITTO-2489): dev work, kept out of the agent list. A
+                finished session is archived from its row menu. */}
+            <For each={pane.routers()} keyed={(agent) => agent.id}>
+              {(agent) => (
+                <Cell
+                  label={routerEndpointName(agent()) || t(msg("Router"))}
                   icon={() => <AgentAvatar agent={agent()} size={28} />}
                   onSelect={() => drillInto({ kind: "agent", agent: agent() })}
                 />
