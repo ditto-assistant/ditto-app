@@ -45841,6 +45841,26 @@
     "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under MCP servers & tools.": {
       "hash": "ac457caf2481b5b8",
       "source": "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under MCP servers & tools."
+    },
+    "Customize is now part of Settings": {
+      "hash": "854baa8eea383ddb",
+      "source": "Customize is now part of Settings"
+    },
+    "Find everything in one Settings destination": {
+      "hash": "a7c26db726498ae9",
+      "source": "Find everything in one Settings destination"
+    },
+    "Instructions & style, Spaces & sharing, Models, Workflows, Ditto Code, Agents, Connectors, and MCP servers & tools now live as tabs in Settings. Older links and bookmarks still take you to the right place.": {
+      "hash": "444bee2060a5f9fa",
+      "source": "Instructions & style, Spaces & sharing, Models, Workflows, Ditto Code, Agents, Connectors, and MCP servers & tools now live as tabs in Settings. Older links and bookmarks still take you to the right place."
+    },
+    "Opening Settings adds one step to your history, and switching tabs doesn't add more. Use browser, device, or in-app Back to return to the chat where you opened Settings.": {
+      "hash": "9df3d87bfed9f4ac",
+      "source": "Opening Settings adds one step to your history, and switching tabs doesn't add more. Use browser, device, or in-app Back to return to the chat where you opened Settings."
+    },
+    "Return to the chat you came from": {
+      "hash": "064d27f27aba009d",
+      "source": "Return to the chat you came from"
     }
   }
 }
