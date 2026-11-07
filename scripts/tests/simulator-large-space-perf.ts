@@ -117,6 +117,8 @@ interface Phase {
   typed: number
   landed: number
   wallMs: number
+  /** What the action did: a row that was not found makes the phase moot. */
+  note?: string
   topSelf?: string[]
 }
 
@@ -179,7 +181,7 @@ async function phase(
   cdp: CDPSession,
   name: string,
   run: number,
-  action: () => Promise<void>
+  action: () => Promise<string | void>
 ): Promise<Phase> {
   if (PROFILE_DIR) {
     await cdp.send("Profiler.enable")
@@ -187,7 +189,7 @@ async function phase(
   }
   const start = await pageNow(page)
   const wall = Date.now()
-  await action()
+  const note = (await action()) || undefined
   const [typed, landed] = await typeFor(page, PHASE_MS)
   const end = await pageNow(page)
   const probe = (await page.evaluate(() => window.__lsProbe))!
@@ -211,6 +213,7 @@ async function phase(
     typed,
     landed,
     wallMs: Date.now() - wall,
+    note,
     topSelf,
   }
 }
@@ -279,6 +282,8 @@ async function oneRun(
         await page.mouse.wheel(0, -5_000_000)
         await page.waitForTimeout(400)
       }
+      const turns = await page.locator("[data-turn-key]").count()
+      return `${turns} turns rendered`
     })
   )
   phases.push(
@@ -288,9 +293,13 @@ async function oneRun(
           name: new RegExp(`inference:${SPEC.endpoints[busiest].slug}`),
         })
         .first()
-      await row.click({ timeout: 5_000 }).catch(() => {})
+      const clicked = await row
+        .click({ timeout: 5_000 })
+        .then(() => true)
+        .catch(() => false)
       await page.waitForTimeout(800)
       await page.keyboard.press("Escape").catch(() => {})
+      return clicked ? "row clicked" : "ROW NOT FOUND (phase is moot)"
     })
   )
   await context.close()
@@ -313,7 +322,7 @@ try {
     all.push({ run, phases })
     for (const p of phases) {
       console.log(
-        `#${run} ${p.name.padEnd(8)} longestTask=${fmt(p.longestTask)} blockingMs=${fmt(p.blockingMs)} maxKeyWait=${fmt(p.maxKeyWait)} keys=${p.landed}/${p.typed} wall=${p.wallMs}`
+        `#${run} ${p.name.padEnd(8)} longestTask=${fmt(p.longestTask)} blockingMs=${fmt(p.blockingMs)} maxKeyWait=${fmt(p.maxKeyWait)} keys=${p.landed}/${p.typed} wall=${p.wallMs}${p.note ? ` (${p.note})` : ""}`
       )
       for (const line of p.topSelf ?? []) console.log(`      ${line}`)
     }
