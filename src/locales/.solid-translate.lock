@@ -45685,6 +45685,150 @@
     "When you ask about recent activity but matching memories are older, Home now bases its date range and freshness note on the timestamps of those memories. This helps distinguish older results from your latest activity.": {
       "hash": "2771cedf6c443818",
       "source": "When you ask about recent activity but matching memories are older, Home now bases its date range and freshness note on the timestamps of those memories. This helps distinguish older results from your latest activity."
+    },
+    "A clearer onboarding flow": {
+      "source": "A clearer onboarding flow",
+      "hash": "662e6993ed93a552"
+    },
+    "Always allowed. Ditto is picking it up from here.": {
+      "source": "Always allowed. Ditto is picking it up from here.",
+      "hash": "1ac5323a6bf082ab"
+    },
+    "Approval cards can show the operation and its details, with an option to always allow it. Clearer status messages tell you when Ditto is waiting for your decision or when a card is ready for review.": {
+      "source": "Approval cards can show the operation and its details, with an option to always allow it. Clearer status messages tell you when Ditto is waiting for your decision or when a card is ready for review.",
+      "hash": "510ab196ac3eda68"
+    },
+    "Approved. Ditto is picking it up from here.": {
+      "source": "Approved. Ditto is picking it up from here.",
+      "hash": "2e170322f7e9060a"
+    },
+    "Clearer approval cards": {
+      "source": "Clearer approval cards",
+      "hash": "acc95adfdd2fb057"
+    },
+    "Continue after you decide": {
+      "source": "Continue after you decide",
+      "hash": "57ede096ca706bbc"
+    },
+    "Continue appears after you connect an app; until then, you can skip setup for now. On phones, the credits card takes up less space so you can see the first app sooner.": {
+      "source": "Continue appears after you connect an app; until then, you can skip setup for now. On phones, the credits card takes up less space so you can see the first app sooner.",
+      "hash": "c7ad4cb6ead72e17"
+    },
+    "Ditto is waiting for your answer and continues once you decide.": {
+      "source": "Ditto is waiting for your answer and continues once you decide.",
+      "hash": "1f86e39a24020863"
+    },
+    "Know when an onboarding step has more below": {
+      "source": "Know when an onboarding step has more below",
+      "hash": "76cff584dab32989"
+    },
+    "More below": {
+      "source": "More below",
+      "hash": "7ce098de9f3eaf54"
+    },
+    "Move through app setup with one clear choice": {
+      "source": "Move through app setup with one clear choice",
+      "hash": "546c23df142e9a64"
+    },
+    "One command connects Claude Code or Codex to Ditto, so it remembers your projects and decisions between sessions.": {
+      "source": "One command connects Claude Code or Codex to Ditto, so it remembers your projects and decisions between sessions.",
+      "hash": "a1f2521c5a049010"
+    },
+    "Read and use the coding-agent setup on your phone": {
+      "source": "Read and use the coding-agent setup on your phone",
+      "hash": "265436e24193bede"
+    },
+    "Ready for you to review and send.": {
+      "source": "Ready for you to review and send.",
+      "hash": "fda25aaa0d55d312"
+    },
+    "Rejected. Nothing was sent or changed.": {
+      "source": "Rejected. Nothing was sent or changed.",
+      "hash": "55eb8a9b0a494895"
+    },
+    "Review what an action will do": {
+      "source": "Review what an action will do",
+      "hash": "a33006d815f226a6"
+    },
+    "Run this on the computer you code on. You can skip it now and find it later in Settings.": {
+      "source": "Run this on the computer you code on. You can skip it now and find it later in Settings.",
+      "hash": "0a2474622bdae956"
+    },
+    "The setup command now wraps cleanly on smaller screens, with guidance to run it on the computer you code on. On phones, skipping is the primary option; the completion step also confirms your free credits.": {
+      "source": "The setup command now wraps cleanly on smaller screens, with guidance to run it on the computer you code on. On phones, skipping is the primary option; the completion step also confirms your free credits.",
+      "hash": "c2e5d6fa28681a3e"
+    },
+    "When a step continues beneath the action bar, a “More below” cue lets you know there’s more to see. The action bar now keeps the content behind it clear.": {
+      "source": "When a step continues beneath the action bar, a “More below” cue lets you know there’s more to see. The action bar now keeps the content behind it clear.",
+      "hash": "2a58ec6862202c88"
+    },
+    "When you decide on a card, the conversation receives your choice so Ditto can pick up where it left off. Decisions remain visible after you reload, and dismissing a card no longer leaves the conversation waiting.": {
+      "source": "When you decide on a card, the conversation receives your choice so Ditto can pick up where it left off. Decisions remain visible after you reload, and dismissing a card no longer leaves the conversation waiting.",
+      "hash": "7e159a45eb50dbe0"
+    },
+    "You have {{amount}} in free credits.": {
+      "source": "You have {{amount}} in free credits.",
+      "hash": "f527d2f530ad68ca"
+    },
+    "You're in": {
+      "source": "You're in",
+      "hash": "0fbb72da4e9ff80e"
+    },
+    "Could not load the inbox details. Check that you are signed in to the right Ditto account, then try again.": {
+      "hash": "3c1b8afa3dee94e5",
+      "source": "Could not load the inbox details. Check that you are signed in to the right Ditto account, then try again."
+    },
+    "Current connection": {
+      "hash": "46d2f61048a3b2ef",
+      "source": "Current connection"
+    },
+    "Inbox reconnected": {
+      "hash": "90577f8d0e293d6f",
+      "source": "Inbox reconnected"
+    },
+    "Loading inbox details…": {
+      "hash": "12d9b94987b72c8c",
+      "source": "Loading inbox details…"
+    },
+    "Previous inbox": {
+      "hash": "bdd3475c84125ad4",
+      "source": "Previous inbox"
+    },
+    "Reconnect an inbox": {
+      "hash": "2d6fe032f61d0424",
+      "source": "Reconnect an inbox"
+    },
+    "Reconnect an inbox with confidence": {
+      "hash": "14478bcf11fe6523",
+      "source": "Reconnect an inbox with confidence"
+    },
+    "Reconnect inbox": {
+      "hash": "fc11261ab7dad828",
+      "source": "Reconnect inbox"
+    },
+    "Return to your agent and ask it to check its inbox again.": {
+      "hash": "4ce9f2f5112a6814",
+      "source": "Return to your agent and ask it to check its inbox again."
+    },
+    "Review inbox connections before reconnecting": {
+      "hash": "c376eaac66932657",
+      "source": "Review inbox connections before reconnecting"
+    },
+    "Review the two connections before reconnecting this inbox.": {
+      "hash": "10b5e2733aaf8d89",
+      "source": "Review the two connections before reconnecting this inbox."
+    },
+    "The connection details are incomplete. Ask your agent to restart inbox recovery.": {
+      "hash": "7b3ab20a59f6e409",
+      "source": "The connection details are incomplete. Ask your agent to restart inbox recovery."
+    },
+    "The current connection can read retained messages and receive future messages sent to the previous inbox. The previous connection will lose access.": {
+      "hash": "13b9b3397df85b2f",
+      "source": "The current connection can read retained messages and receive future messages sent to the previous inbox. The previous connection will lose access."
+    },
+    "When an agent asks you to recover an inbox, Ditto shows the previous inbox and the current connection before you approve. Confirming lets the current connection receive future messages and read retained ones; the previous connection then loses access.": {
+      "hash": "cc1f67e3431f19c6",
+      "source": "When an agent asks you to recover an inbox, Ditto shows the previous inbox and the current connection before you approve. Confirming lets the current connection receive future messages and read retained ones; the previous connection then loses access."
     }
   }
 }
