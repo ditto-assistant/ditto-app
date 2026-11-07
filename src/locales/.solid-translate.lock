@@ -45025,6 +45025,170 @@
     "Your subscription is active.": {
       "hash": "9a17e1608a3e8f48",
       "source": "Your subscription is active."
+    },
+    "{{bot}} is ready. Type /ditto in your server; the command can take a minute to appear the first time.": {
+      "hash": "1918ba7785b3e4ad",
+      "source": "{{bot}} is ready. Type /ditto in your server; the command can take a minute to appear the first time."
+    },
+    "Answer as your own Discord application, with its own name and avatar. You'll need Manage Server on the server you add it to.": {
+      "hash": "b65c76d7fda30b16",
+      "source": "Answer as your own Discord application, with its own name and avatar. You'll need Manage Server on the server you add it to."
+    },
+    "Bot": {
+      "hash": "41e35ba1a1fd8b4c",
+      "source": "Bot"
+    },
+    "Checking your setup...": {
+      "hash": "cc35752ad9a12638",
+      "source": "Checking your setup..."
+    },
+    "Connect the server to Ditto": {
+      "hash": "84fc93f326498140",
+      "source": "Connect the server to Ditto"
+    },
+    "Connected {{names}}": {
+      "hash": "7518c2f10759c8b0",
+      "source": "Connected {{names}}"
+    },
+    "Connecting your own bot needs a paid plan. Your saved bot stays in Secrets until then.": {
+      "hash": "88eeb1164e2fa26c",
+      "source": "Connecting your own bot needs a paid plan. Your saved bot stays in Secrets until then."
+    },
+    "Couldn't build an invite link for this bot. Check the bot's configuration in the Developer Portal, then check again.": {
+      "hash": "abd2ff40b2df11d1",
+      "source": "Couldn't build an invite link for this bot. Check the bot's configuration in the Developer Portal, then check again."
+    },
+    "Create a bot and paste its token": {
+      "hash": "948845712a824e74",
+      "source": "Create a bot and paste its token"
+    },
+    "current step": {
+      "hash": "3d59ee1ecd6391e5",
+      "source": "current step"
+    },
+    "Follow guided steps to connect your bot": {
+      "hash": "28a2308b6e9647f1",
+      "source": "Follow guided steps to connect your bot"
+    },
+    "Getting Discord bot setup steps...": {
+      "hash": "fc506933886338b1",
+      "source": "Getting Discord bot setup steps..."
+    },
+    "Got Discord bot setup steps": {
+      "hash": "bf439216f11da3ff",
+      "source": "Got Discord bot setup steps"
+    },
+    "I saved it": {
+      "hash": "ca668385a62325cc",
+      "source": "I saved it"
+    },
+    "If Discord says it can't verify the URL, check that you copied it exactly and that a server is connected above, then save again.": {
+      "hash": "7c19b628ec6655d7",
+      "source": "If Discord says it can't verify the URL, check that you copied it exactly and that a server is connected above, then save again."
+    },
+    "In {n} servers": {
+      "hash": "ba3178ed55f9d6d7",
+      "source": "In {n} servers"
+    },
+    "In 1 server": {
+      "hash": "f42375d6a2bc37e6",
+      "source": "In 1 server"
+    },
+    "In the Developer Portal choose New Application, open its Bot page, then choose Reset Token and copy the token. Discord shows it only once.": {
+      "hash": "dd4c083e5c77c0a1",
+      "source": "In the Developer Portal choose New Application, open its Bot page, then choose Reset Token and copy the token. Discord shows it only once."
+    },
+    "Interactions Endpoint URL saved in Discord": {
+      "hash": "ae214c3f04f425a9",
+      "source": "Interactions Endpoint URL saved in Discord"
+    },
+    "Invite the bot to a server": {
+      "hash": "bb0fa75a5d64c35c",
+      "source": "Invite the bot to a server"
+    },
+    "Invite to a server": {
+      "hash": "68f5df8b6ef844d3",
+      "source": "Invite to a server"
+    },
+    "Invite to another server": {
+      "hash": "44c21a95e92f2a57",
+      "source": "Invite to another server"
+    },
+    "More servers for this bot": {
+      "hash": "49a3baf3a59628fc",
+      "source": "More servers for this bot"
+    },
+    "On your application's General Information page, paste this into Interactions Endpoint URL and choose Save Changes.": {
+      "hash": "01f368ea47c1cade",
+      "source": "On your application's General Information page, paste this into Interactions Endpoint URL and choose Save Changes."
+    },
+    "Open Bot page": {
+      "hash": "5bf225ad1759d2e9",
+      "source": "Open Bot page"
+    },
+    "Open Developer Portal": {
+      "hash": "79d723663b70b146",
+      "source": "Open Developer Portal"
+    },
+    "Open General Information": {
+      "hash": "4dbe56cc9901a586",
+      "source": "Open General Information"
+    },
+    "Open the invite, pick your server and choose Authorize. It already asks for the permissions Ditto needs.": {
+      "hash": "8b1d5cf44252d124",
+      "source": "Open the invite, pick your server and choose Authorize. It already asks for the permissions Ditto needs."
+    },
+    "Other bots in the server stay connected.": {
+      "hash": "23cb624d0c064268",
+      "source": "Other bots in the server stay connected."
+    },
+    "Paste a new token": {
+      "hash": "0d412a0f56597e6b",
+      "source": "Paste a new token"
+    },
+    "Paste bot token": {
+      "hash": "153d7df1d6616f52",
+      "source": "Paste bot token"
+    },
+    "Saved {{bot}} in Secrets": {
+      "hash": "16dbdf44bf2246e4",
+      "source": "Saved {{bot}} in Secrets"
+    },
+    "Set up Secrets first": {
+      "hash": "1b41cd6f195f8c09",
+      "source": "Set up Secrets first"
+    },
+    "Set up your Discord bot": {
+      "hash": "58fd438ddf33a5b5",
+      "source": "Set up your Discord bot"
+    },
+    "Show step 4 again": {
+      "hash": "f174acad4ecd2f21",
+      "source": "Show step 4 again"
+    },
+    "Step {{n}} of {{total}}": {
+      "hash": "bb2f86df6da5f675",
+      "source": "Step {{n}} of {{total}}"
+    },
+    "The setup for your own Discord bot now walks you through creating the bot, inviting it to a server, connecting the server, and enabling Ditto. You can open the setup directly from a chat request, and the instructions adapt to the bot you select.": {
+      "hash": "3abbbe0e59a10950",
+      "source": "The setup for your own Discord bot now walks you through creating the bot, inviting it to a server, connecting the server, and enabling Ditto. You can open the setup directly from a chat request, and the instructions adapt to the bot you select."
+    },
+    "The token is stored encrypted in Secrets, so Secrets needs a passphrase first. The token form opens there once it is set up; then come back to Connectors → Discord → Use my own bot.": {
+      "hash": "a1a21d6ccb5931ac",
+      "source": "The token is stored encrypted in Secrets, so Secrets needs a passphrase first. The token form opens there once it is set up; then come back to Connectors → Discord → Use my own bot."
+    },
+    "Turn on /ditto": {
+      "hash": "649c95be354c7e9f",
+      "source": "Turn on /ditto"
+    },
+    "Wrong bot or reset the token?": {
+      "hash": "bf7a533a0a1b18d2",
+      "source": "Wrong bot or reset the token?"
+    },
+    "your bot": {
+      "hash": "5859c6fae7d235a9",
+      "source": "your bot"
     }
   }
 }
