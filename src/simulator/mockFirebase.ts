@@ -94,3 +94,12 @@ export async function restoreAccountSessionUser(
 ): Promise<unknown> {
   return accountID === "default" ? fakeUser : null
 }
+
+/**
+ * The account switcher (DITTO-2482) records each signed-in account's Ditto
+ * profile so it can show it while another account is active. The simulator
+ * has one account and no registry, so there is nothing to record. Without
+ * this export the switcher's module fails to load and the simulator never
+ * boots ("does not provide an export named 'rememberAccountProfile'").
+ */
+export function rememberAccountProfile(_uid: string, _profile: unknown) {}
