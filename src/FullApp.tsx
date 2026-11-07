@@ -88,6 +88,7 @@ const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
+const PeerTalk = lazy(() => import("@/screens/PeerTalk"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
@@ -445,6 +446,19 @@ const FullAppRouter = createRouter({
               <AuthenticatedRoute>
                 <Layout class="device-auth-layout">
                   <AgentClaim />
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/talk/:handle/:address?",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  <PeerTalk />
                 </Layout>
               </AuthenticatedRoute>
             </Loading>
