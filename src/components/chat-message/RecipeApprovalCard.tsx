@@ -312,6 +312,13 @@ export const RecipeApprovalCard: Component<{
   const t = useT()
   const { user } = useAuth()
   const saveKey = () => props.operationKey ?? props.idempotencyKey
+  // Replayed tool results have different tool-call IDs but represent one
+  // authoring operation. Persist their shared decision under that operation,
+  // while the outcome hook continues to identify the actual displayed card.
+  const decisionKey = () =>
+    props.proposal.authoringOperationId
+      ? `workflow-authoring:${props.proposal.authoringOperationId}`
+      : props.idempotencyKey
   const progressKey = () =>
     saveKey() && user()?.uid ? `${user()!.uid}:${saveKey()}` : undefined
   // Quiet: the card itself turns into the live workflow card, so a toast
@@ -340,7 +347,7 @@ export const RecipeApprovalCard: Component<{
   // Async authoring cards read their decision from the separate ledger; the
   // earlier tool result stays unchanged for prompt caching.
   const statusQuery = useChatCardDecision(
-    () => props.idempotencyKey,
+    decisionKey,
     () => !!props.proposal.authoringOperationId && props.recordToChat !== false
   )
   const persistedDecision = () => queryData(statusQuery)
@@ -367,7 +374,7 @@ export const RecipeApprovalCard: Component<{
     props.recordToChat === false
       ? Promise.resolve(undefined as never)
       : props.proposal.authoringOperationId
-        ? recordChatDecision(id, body, true)
+        ? recordChatDecision(decisionKey(), body, true)
         : recordChatDecision(id, body)
   // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
   // Only a card that is itself a chat tool result reports (not template-list

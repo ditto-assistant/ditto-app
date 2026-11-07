@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     | { status: "pending" | "dismissed" | "applied"; recipeId?: string }
     | undefined,
   recordDecision: vi.fn(),
+  decisionLookup: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -20,15 +21,18 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useChatCardDecision", () => ({
-  useChatCardDecision: () => ({
-    get isSuccess() {
-      return mocks.cardStatus !== undefined
-    },
-    isRefetchError: false,
-    get data() {
-      return mocks.cardStatus
-    },
-  }),
+  useChatCardDecision: (key: () => string | undefined) => {
+    mocks.decisionLookup(key())
+    return {
+      get isSuccess() {
+        return mocks.cardStatus !== undefined
+      },
+      isRefetchError: false,
+      get data() {
+        return mocks.cardStatus
+      },
+    }
+  },
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
@@ -107,6 +111,7 @@ describe("RecipeApprovalCard self-heal", () => {
     mocks.byKeyPending = false
     mocks.cardStatus = undefined
     mocks.recordDecision.mockReset()
+    mocks.decisionLookup.mockReset()
   })
 
   it("renders the Save workflow button before the proposal is applied", () => {
@@ -209,9 +214,12 @@ describe("RecipeApprovalCard self-heal", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: /don.t save/i }))
+    expect(mocks.decisionLookup).toHaveBeenCalledWith(
+      "workflow-authoring:7fa8acdd-cd46-4352-bb87-a06587a6267f"
+    )
     await waitFor(() =>
       expect(mocks.recordDecision).toHaveBeenCalledWith(
-        "call-append-only",
+        "workflow-authoring:7fa8acdd-cd46-4352-bb87-a06587a6267f",
         { status: "dismissed" },
         true
       )
