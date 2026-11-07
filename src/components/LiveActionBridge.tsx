@@ -113,7 +113,11 @@ export default function LiveActionBridge() {
   const navigate = useNavigate()
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
-  const chatAgents = useChatAgents()
+  // Live actions only need the full roster when resolving an agent that is
+  // absent from the loaded sidebar. Keep the observer disabled until that
+  // happens; this bridge also serves desktop actions, independently of the
+  // web Live Mode's active state.
+  const chatAgents = useChatAgents({ enabled: () => false })
   const activeKgID = useActiveGraphKgID()
   const chatSocket = useChatSocket()
   const queryClient = useQueryClient()
@@ -327,6 +331,12 @@ export default function LiveActionBridge() {
   }
 
   const driver: LiveActionDriver = {
+    agentScope: () =>
+      JSON.stringify([
+        auth.user()?.uid,
+        activeKgID(),
+        auth.accountScopedStateVersion(),
+      ]),
     snapshot,
     navigate: async (destination) => {
       const { path } = destination.target
@@ -357,13 +367,26 @@ export default function LiveActionBridge() {
     resolveAgent,
     refreshAgents: async () => {
       // What creating an agent in the app does: the sidebar reads both lists.
-      // Invalidation refetches the active queries (this bridge observes the
-      // agent list). Only the agent list gates the action; the sidebar's
-      // session lanes catch up in the background.
+      // Invalidation refreshes any other active observers. The bridge's own
+      // observer is deliberately disabled, so explicitly fetch it as well.
+      // Only the agent list gates the action; the sidebar's session lanes
+      // catch up in the background.
+      const uid = auth.user()?.uid
+      const kgID = activeKgID()
       void queryClient.invalidateQueries({ queryKey: ["sessions"] })
-      await queryClient.invalidateQueries({
+      const invalidation = queryClient.invalidateQueries({
         queryKey: [CHAT_AGENTS_QUERY_KEY],
       })
+      if (!uid || kgID === undefined) {
+        await invalidation
+        return
+      }
+      // When another surface observes this query, invalidation may already
+      // have started its fetch. Join it instead of canceling or duplicating it.
+      await Promise.all([
+        invalidation,
+        chatAgents.refetch({ cancelRefetch: false }),
+      ])
     },
     openAgent,
     focusAgent,
