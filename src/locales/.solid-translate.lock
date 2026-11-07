@@ -45597,6 +45597,30 @@
     "Your agent list is ready for voice actions when you start a Live session, while the app avoids fetching it when Live is idle.": {
       "hash": "2c31752f1fd8438a",
       "source": "Your agent list is ready for voice actions when you start a Live session, while the app avoids fetching it when Live is idle."
+    },
+    "A calmer chat queue": {
+      "source": "A calmer chat queue",
+      "hash": "8584865160382533"
+    },
+    "Avoid a queue flash on other devices": {
+      "source": "Avoid a queue flash on other devices",
+      "hash": "6b19aeb5c6831950"
+    },
+    "When you send a message, other devices watching the chat no longer briefly show it in the queue while it starts. Messages that remain queued still appear after a short delay.": {
+      "source": "When you send a message, other devices watching the chat no longer briefly show it in the queue while it starts. Messages that remain queued still appear after a short delay.",
+      "hash": "d4d82a75302a1411"
+    },
+    "Images attached to your message now stay visible in the chat while a queued reply is streaming, including when the next turn starts.": {
+      "hash": "3e3eb7b349a6fa69",
+      "source": "Images attached to your message now stay visible in the chat while a queued reply is streaming, including when the next turn starts."
+    },
+    "Keep images with your message": {
+      "hash": "7396ef8b3a87cf46",
+      "source": "Keep images with your message"
+    },
+    "See image attachments while a queued reply streams": {
+      "hash": "1829c69aebcc57c7",
+      "source": "See image attachments while a queued reply streams"
     }
   }
 }
