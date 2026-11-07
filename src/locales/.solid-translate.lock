@@ -45290,6 +45290,150 @@
       "hash": "e3419c55bcd3bb9d",
       "source": "View memory"
     },
+    " · inside the range": {
+      "hash": "888ccac42633f4fd",
+      "source": " · inside the range"
+    },
+    " · outside the range": {
+      "hash": "62ac3abd10cd1238",
+      "source": " · outside the range"
+    },
+    "{{amount}} recorded this month": {
+      "hash": "2598f94bcde577be",
+      "source": "{{amount}} recorded this month"
+    },
+    "{{amount}} used so far.": {
+      "hash": "241e7c25d61a4940",
+      "source": "{{amount}} used so far."
+    },
+    "{{month}} lands around {{likely}}, likely {{range}}.": {
+      "hash": "924373cda35cfb61",
+      "source": "{{month}} lands around {{likely}}, likely {{range}}."
+    },
+    "{{month}} lands around {{likely}}.": {
+      "hash": "96516dac5b05ccf2",
+      "source": "{{month}} lands around {{likely}}."
+    },
+    "{{month}}: predicted {{range}} · actual {{actual}}{{verdict}}": {
+      "hash": "b7e4e8d968fe7936",
+      "source": "{{month}}: predicted {{range}} · actual {{actual}}{{verdict}}"
+    },
+    "{{month}}: predicted about {{likely}} · actual {{actual}}": {
+      "hash": "476a47b00d937da2",
+      "source": "{{month}}: predicted about {{likely}} · actual {{actual}}"
+    },
+    "Ask Ditto about this month": {
+      "hash": "5f048c6055f759e0",
+      "source": "Ask Ditto about this month"
+    },
+    "At your recent pace, {{month}} lands around {{likely}}.": {
+      "hash": "526ece1c02485efd",
+      "source": "At your recent pace, {{month}} lands around {{likely}}."
+    },
+    "Based on your last {{weeks}} weeks. Recomputed daily; a range, not a promise.": {
+      "hash": "9835795009468f05",
+      "source": "Based on your last {{weeks}} weeks. Recomputed daily; a range, not a promise."
+    },
+    "between {{from}} and {{to}}": {
+      "hash": "1e453288d0c56ee4",
+      "source": "between {{from}} and {{to}}"
+    },
+    "Cascade forecast · credits": {
+      "hash": "3764faef38875d41",
+      "source": "Cascade forecast · credits"
+    },
+    "Check this month’s projected credit spend on Home": {
+      "hash": "7863e54ac14ee1ce",
+      "source": "Check this month’s projected credit spend on Home"
+    },
+    "Could use up your included credit {{when}}.": {
+      "hash": "a9e5856404d8a7e9",
+      "source": "Could use up your included credit {{when}}."
+    },
+    "Could use up your included credit before it resets {{reset}}.": {
+      "hash": "70a22116a96e9800",
+      "source": "Could use up your included credit before it resets {{reset}}."
+    },
+    "Could use up your included credit before it resets.": {
+      "hash": "28dd4f4d6ce3a95b",
+      "source": "Could use up your included credit before it resets."
+    },
+    "Credits this month": {
+      "hash": "af2d4fcb2ab7c9fb",
+      "source": "Credits this month"
+    },
+    "Fits your {{plan}} allowance until it resets {{reset}}.": {
+      "hash": "d096b1889c35c77d",
+      "source": "Fits your {{plan}} allowance until it resets {{reset}}."
+    },
+    "Fits your {{plan}} allowance.": {
+      "hash": "0bc2fdd4e9c1f1e7",
+      "source": "Fits your {{plan}} allowance."
+    },
+    "from {{from}}": {
+      "hash": "c16b8c45856664bd",
+      "source": "from {{from}}"
+    },
+    "Home now shows a projected range for your credit use this month and whether it fits your plan. Compare last month’s prediction with your recorded spend to see how the estimate is tracking.": {
+      "hash": "5d298e7d13328e5c",
+      "source": "Home now shows a projected range for your credit use this month and whether it fits your plan. Compare last month’s prediction with your recorded spend to see how the estimate is tracking."
+    },
+    "Likely to use up your included credit {{when}}.": {
+      "hash": "401ea6b3df44a5cf",
+      "source": "Likely to use up your included credit {{when}}."
+    },
+    "Likely to use up your included credit before it resets {{reset}}.": {
+      "hash": "ace1f686748a4cb9",
+      "source": "Likely to use up your included credit before it resets {{reset}}."
+    },
+    "Likely to use up your included credit before it resets.": {
+      "hash": "ebe611d613e45036",
+      "source": "Likely to use up your included credit before it resets."
+    },
+    "No forecast yet: there isn’t enough usage history to estimate this month.": {
+      "hash": "015e43a0ba91eb59",
+      "source": "No forecast yet: there isn’t enough usage history to estimate this month."
+    },
+    "Pay as you go: credits are charged as you use them.": {
+      "hash": "5fefa5db55d22980",
+      "source": "Pay as you go: credits are charged as you use them."
+    },
+    "Recent pace · credits": {
+      "hash": "a4a506c732d7ebd2",
+      "source": "Recent pace · credits"
+    },
+    "Recomputed daily; a range, not a promise.": {
+      "hash": "4a32b64a81d859ca",
+      "source": "Recomputed daily; a range, not a promise."
+    },
+    "See your monthly credit outlook": {
+      "hash": "4ff5be9b9a16cee1",
+      "source": "See your monthly credit outlook"
+    },
+    "Send or clear your unsent message, then ask again.": {
+      "hash": "c4f39113c3a2c44a",
+      "source": "Send or clear your unsent message, then ask again."
+    },
+    "Some usage has no current price, so there is no forecast.": {
+      "hash": "d93f67ab9c653896",
+      "source": "Some usage has no current price, so there is no forecast."
+    },
+    "This month": {
+      "hash": "fd787ef3d46c9b82",
+      "source": "This month"
+    },
+    "Used {{used}} so far; about {{likely}} by month end at recent pace.": {
+      "hash": "4412bafa3579ea07",
+      "source": "Used {{used}} so far; about {{likely}} by month end at recent pace."
+    },
+    "Used {{used}} so far; about {{likely}} by month end.": {
+      "hash": "7f94b2aa2a9974d3",
+      "source": "Used {{used}} so far; about {{likely}} by month end."
+    },
+    "Used {{used}} so far; expected {{likely}} by month end, likely {{range}}.": {
+      "hash": "a28698da0f6b65b5",
+      "source": "Used {{used}} so far; expected {{likely}} by month end, likely {{range}}."
+    },
     "No multi-step workflows yet — create one in Settings → Workflows first.": {
       "hash": "ebcb3ad71913aab0",
       "source": "No multi-step workflows yet — create one in Settings → Workflows first."
