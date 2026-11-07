@@ -16,6 +16,13 @@ import {
   LARGE_ACCOUNT_SCENARIO,
   largeAccountFixture,
 } from "./scenarios/largeAccount"
+import {
+  HEAVY_ACCOUNT_SCENARIO,
+  HEAVY_ACCOUNT_TELEGRAM_CHATS,
+  heavyAccountFixture,
+  heavyTelegramChatId,
+  heavyTelegramMessages,
+} from "./scenarios/heavyAccount"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import servedViews from "@/components/chat-message/served-views.json"
@@ -3083,6 +3090,27 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
   const large = largeAccountFixture()
   simulatorChatAgentRows.push(...large.agents)
   simulatorSessions.push(...large.sessions)
+}
+
+// ?scenario=heavy-account: the heaviest real account's shape
+// (scenarios/heavyAccount.ts). Telegram messages are built on first read.
+if (simulatorScenario() === HEAVY_ACCOUNT_SCENARIO) {
+  const heavy = heavyAccountFixture()
+  simulatorChatAgentRows.push(...heavy.agents)
+  simulatorSessions.push(...heavy.sessions)
+  const lazy = new Map<string, number>()
+  for (let i = 0; i < HEAVY_ACCOUNT_TELEGRAM_CHATS; i++)
+    lazy.set(heavyTelegramChatId(i), i)
+  const map = simulatorConnectorThreadMessages
+  const read = Map.prototype.get
+  map.get = (key: string) => {
+    const index = lazy.get(key)
+    if (index !== undefined && !Map.prototype.has.call(map, key)) {
+      lazy.delete(key)
+      map.set(key, heavyTelegramMessages(index))
+    }
+    return read.call(map, key)
+  }
 }
 
 // ?scenario=empty: a real signup has no agents and no threads, Main included.
