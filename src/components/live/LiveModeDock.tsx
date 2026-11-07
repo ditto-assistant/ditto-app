@@ -383,10 +383,18 @@ export function useReturnToLiveCall(): () => void {
       return
     }
     const graph = live.callGraph?.()
+    const startedAt = live.callStartedAt?.()
+    // The same call is still on the line: not ended, and not replaced by a
+    // new call to another agent while a leave guard was asking.
+    const sameCall = () =>
+      live.isActive() &&
+      live.callThreadId?.() === callThread &&
+      live.callStartedAt?.() === startedAt
     // One navigation: a dirty editor's leave guard defers it as a whole, so
     // the graph switch and the thread request (each of which would otherwise
     // defer separately, the second replacing the first) land together.
     runAfterSurfaceLeave(() => {
+      if (!sameCall()) return
       if (graph?.kgID !== undefined && graph.kgID !== kgID()) {
         // The call's thread id only means something in its own graph: switch
         // back to that graph, and let the graph-scoped request open the thread
@@ -397,8 +405,7 @@ export function useReturnToLiveCall(): () => void {
         setMainSurface("chat")
         if (activeThreadId() !== callThread) setActiveThreadId(callThread)
       }
-      // A call that ended while the guard was asking has nothing to expand.
-      if (live.isActive()) live.setLiveView("expanded")
+      live.setLiveView("expanded")
     })
   }
 }

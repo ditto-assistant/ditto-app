@@ -449,6 +449,46 @@ describe("LiveModeDock", () => {
     }
   })
 
+  it("does not navigate for a call that ended while the leave guard was asking", async () => {
+    let approve!: (allowed: boolean) => void
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () =>
+        new Promise<boolean>((resolve) => {
+          approve = resolve
+        }),
+    })
+    try {
+      startCallHere()
+      render(() => <LiveModeDock />)
+      setKgID("app_7_u1")
+      flush()
+      setActiveThreadId("t-cursor")
+      flush()
+      mocks.setActiveThreadId.mockClear()
+
+      fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
+      flush()
+      // The call ends while the editor is asked.
+      setActive(false)
+      flush()
+      setCallThreadId(undefined)
+      flush()
+      approve(true)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
+      expect(mocks.requestThread).not.toHaveBeenCalled()
+      expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+      expect(mocks.setLiveView).not.toHaveBeenCalled()
+      expect(activeThreadId()).toBe("t-cursor")
+    } finally {
+      unregister()
+    }
+  })
+
   it("keeps the elapsed time readable but out of the live status region", () => {
     startCallHere()
     setCallStartedAt(Date.now())
