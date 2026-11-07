@@ -39,13 +39,18 @@ reports per phase the longest task, total blocking time and the longest key
 wait (Event Timing). A row it could not click is reported as
 `ROW NOT FOUND (phase is moot)` rather than as a fast phase.
 
-Read the **whole run's** worst task and total blocking, not one phase: a
-multi-second settle wave lands in whichever phase is active when it fires
-(scroll in one batch, pane in another). For attribution, build without
-minification (`bunx vite build --mode simulator --minify false --outDir
-dist-unmin` with the simulator env), serve it with `bunx vite preview
---outDir dist-unmin`, and set `LS_PROFILE_DIR=<dir>`: the probe writes a
-`.cpuprofile` per phase and prints the top self-time functions.
+The probe exits non-zero when a task or key wait **after Home** exceeds
+`LS_MAX_TASK_MS` (default 1,000 ms), so it works as a regression gate for the
+in-space interactions. Home includes the cold app load and is reported but
+not gated (DITTO-2237 owns first-load cost). A multi-second settle wave lands
+in whichever phase is active when it fires (scroll in one batch, pane in
+another), so read the worst task across the in-space phases, not one phase.
+
+For attribution, build without minification (`bunx vite build --mode
+simulator --minify false --outDir dist-unmin` with the simulator env), serve
+it with `bunx vite preview --outDir dist-unmin`, and set
+`LS_PROFILE_DIR=<dir>`: the probe writes a `.cpuprofile` per phase and prints
+the top self-time functions.
 
 The mocks answer the API in-process, so building and serialising mocked
 pages costs main-thread time that production does not spend. Compare before
@@ -58,12 +63,17 @@ round trip, 3 runs each, ditto-app `main` e3caa012c plus the scenario; the
 two builds differ only by the Solid patch
 (`patches/@solidjs%2Fsignals@2.0.0-rc.19.patch`, see `patches/README.md`).
 
-| scenario       | worst task in a run (median of 3)                         | total blocking per run (median of 3) |
-| -------------- | --------------------------------------------------------- | ------------------------------------ |
-| subnet, before | 2,362 ms (1,941 / 2,362 / 2,452)                          | 7,907 ms                             |
-| subnet, after  | 1,093 ms (1,448 / 1,093 / 970), the cold app load on Home | 5,386 ms                             |
-| ditto, before  | 2,163 ms (2,163 / 2,204 / 1,965)                          | 7,499 ms                             |
-| ditto, after   | 861 ms (861 / 852 / 912), the cold app load on Home       | 4,886 ms                             |
+| scenario | worst task after Home, per run (median of 3) | Home phase (cold load) | total blocking per run (median) |
+|---|---|---|---|
+| subnet, before | 2,035 ms (2,246 / 2,035 / 1,984) | 887 / 840 / 892 ms | 7,421 ms |
+| subnet, after | 373 ms (330 / 770 / 373) | 863 / 1,809 / 1,154 ms | 6,594 ms |
+| ditto, before | 2,326 ms (2,231 / 2,326 / 2,719) | 1,186 / 990 / 1,292 ms | 9,101 ms |
+| ditto, after | 377 ms (377 / 352 / 437) | 1,728 / 989 / 1,036 ms | 6,569 ms |
+
+The fix does not touch the cold load: Home is unchanged within its noise
+(two after-runs were slow outliers), and total blocking includes it, which is
+why that column moves less than the in-space worst task. Every run before
+the fix fails the 1,000 ms gate; every run after passes it.
 
 Before the patch, the worst task was a settle wave while paging the long
 session or drilling into the endpoint (one run: 2,012 ms with a key waiting

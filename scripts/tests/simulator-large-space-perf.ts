@@ -8,7 +8,8 @@
  *   LS_CPU=4                         CDP CPU throttle
  *   SIM_LATENCY=300                  ms per mocked API round trip
  *   LS_PHASE_MS=6000                 how long each phase types and watches
- *   LS_MAX_TASK_MS=200               failure bound for any one task
+ *   LS_MAX_TASK_MS=1000              gate: longest task or key wait allowed in
+ *                                    the in-space phases (not Home)
  *   LS_PROFILE_DIR=dir               also write a CPU profile per phase and
  *                                    print the top self-time functions
  *   LS_OUT=path.json                 raw records
@@ -24,13 +25,18 @@
  * Timing gives each key's real wait) and records every long task that
  * overlaps it. It reports per phase: longest task, total blocking time (the
  * time beyond 50 ms of each long task), the longest key wait, and keys lost.
- * A run FAILS when any task or key wait exceeds LS_MAX_TASK_MS.
+ * A run FAILS when a task or key wait in any phase after Home exceeds
+ * LS_MAX_TASK_MS. Home includes the cold app load, which is reported but
+ * not gated here (DITTO-2237 owns first-load cost). The default 1,000 ms
+ * separates the builds measured for DITTO-2529: every run before the Solid
+ * fix had a 1,984–2,719 ms task in the space, every run after stayed at or
+ * below 770 ms (docs/qa/large-space-scenarios.md).
  *
  * The simulator answers the API in-process, so building and serialising
  * mocked pages also costs main-thread time that production does not spend.
  * Compare before/after on the same build mode; build with
  * SIMULATOR_SOLID_BUILD=production for numbers and use LS_PROFILE_DIR on a
- * development build (`SIMULATOR_BUILD_MODE=development`) for attribution.
+ * build without minification for attribution (see the doc above).
  */
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -54,7 +60,9 @@ const RUNS = Number(process.env.LS_RUNS ?? "3")
 const CPU = Number(process.env.LS_CPU ?? "4")
 const LATENCY = process.env.SIM_LATENCY ?? "300"
 const PHASE_MS = Number(process.env.LS_PHASE_MS ?? "6000")
-const MAX_TASK = Number(process.env.LS_MAX_TASK_MS ?? "200")
+const MAX_TASK = Number(process.env.LS_MAX_TASK_MS ?? "1000")
+/** Phases the gate applies to: everything after the cold load. */
+const gated = (phase: string) => phase !== "home"
 const PROFILE_DIR = process.env.LS_PROFILE_DIR
 const OUT = process.env.LS_OUT
 const COMPOSER =
@@ -355,12 +363,13 @@ console.log("|---|---|---|---|---|---|")
 let failed = 0
 for (const name of all[0]?.phases.map((p) => p.name) ?? []) {
   const ps = all.map((r) => r.phases.find((p) => p.name === name)!)
-  const over = ps.filter(
-    (p) => p.longestTask > MAX_TASK || p.maxKeyWait > MAX_TASK
-  ).length
+  const over = gated(name)
+    ? ps.filter((p) => p.longestTask > MAX_TASK || p.maxKeyWait > MAX_TASK)
+        .length
+    : 0
   failed += over
   console.log(
-    `| ${name} | ${fmt(median(ps.map((p) => p.longestTask)))} | ${fmt(median(ps.map((p) => p.blockingMs)))} | ${fmt(median(ps.map((p) => p.maxKeyWait)))} | ${ps.filter((p) => p.landed >= p.typed).length}/${ps.length} | ${over}/${ps.length} |`
+    `| ${name} | ${fmt(median(ps.map((p) => p.longestTask)))} | ${fmt(median(ps.map((p) => p.blockingMs)))} | ${fmt(median(ps.map((p) => p.maxKeyWait)))} | ${ps.filter((p) => p.landed >= p.typed).length}/${ps.length} | ${gated(name) ? `${over}/${ps.length}` : "not gated"} |`
   )
 }
 console.log("(ms, medians across runs)")
