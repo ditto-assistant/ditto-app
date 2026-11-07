@@ -117,4 +117,28 @@ describe("ComposioActionApprovalCard outcome", () => {
       expect(mocks.report).toHaveBeenCalledWith("approved", "Delete page")
     )
   })
+
+  it("follows a run the recovery read finds executing, and reports only once it settles", async () => {
+    mocks.get
+      .mockResolvedValueOnce({ ok: row("pending") })
+      .mockResolvedValueOnce({ ok: row("executing") })
+      .mockResolvedValue({ ok: row("approved") })
+    mocks.approve.mockResolvedValue({ err: new Error("connection reset") })
+    renderCard()
+    await settled()
+    fireEvent.click(await screen.findByRole("button", { name: /approve/i }))
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
+    await Promise.resolve()
+    flush()
+    // Still running: "executing" is not an outcome.
+    expect(mocks.report).not.toHaveBeenCalled()
+    await waitFor(
+      () => {
+        flush()
+        expect(mocks.report).toHaveBeenCalledWith("approved", "Delete page")
+      },
+      { timeout: 4000 }
+    )
+    expect(mocks.report).toHaveBeenCalledTimes(1)
+  }, 10_000)
 })

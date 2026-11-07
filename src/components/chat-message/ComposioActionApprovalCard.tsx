@@ -1,7 +1,13 @@
 import { useQuery } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
 import { Check, Loader2, ShieldAlert, X } from "lucide-solid"
-import { Component, createMemo, createSignal, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  Show,
+} from "solid-js"
 import { z } from "zod"
 import {
   approveComposioActionProposal,
@@ -57,6 +63,10 @@ export function parseComposioActionProposal(
   return result.success ? result.data : null
 }
 
+// How often a card whose decision recovered to "executing" re-reads the row
+// until the run settles.
+const EXECUTING_POLL_MS = 1500
+
 type CardState =
   | "pending"
   | "approving"
@@ -77,10 +87,16 @@ export const ComposioActionApprovalCard: Component<{
   const spec = () => props.proposal.spec
   // The agent stopped at this card; the decision resumes it (DITTO-2468).
   const reportOutcome = useCardOutcome()
+  // True after this card's decision request errored and the row showed the
+  // run still executing (another request of ours is running it): the card
+  // then follows the row until it settles, and only that settled status is
+  // reported. "executing" is never an outcome on its own.
+  const [awaitingRun, setAwaitingRun] = createSignal(false)
 
   const serverQuery = useQuery(() => ({
     queryKey: ["composio-action-proposal", auth.user()?.uid, spec().proposalId],
     enabled: !!auth.user()?.uid,
+    refetchInterval: awaitingRun() ? EXECUTING_POLL_MS : false,
     queryFn: async () => {
       const userId = auth.user()?.uid
       if (!userId) throw new Error("Sign in to review this action")
@@ -125,6 +141,15 @@ export const ComposioActionApprovalCard: Component<{
     }
   }
 
+  createEffect(
+    () => (awaitingRun() ? serverState()?.status : undefined),
+    (status) => {
+      if (!status || status === "executing") return
+      setAwaitingRun(false)
+      reportLanded(status)
+    }
+  )
+
   const runDecision = async (decision: "approve" | "deny") => {
     const userId = auth.user()?.uid
     if (!userId) {
@@ -142,6 +167,8 @@ export const ComposioActionApprovalCard: Component<{
       if (refreshed.isError) {
         setOverride("error")
         setErrorMessage(response.err.message)
+      } else if (refreshed.data?.status === "executing") {
+        setAwaitingRun(true)
       } else {
         reportLanded(refreshed.data?.status)
       }

@@ -230,4 +230,15 @@ describe("FeedbackApprovalCard", () => {
     )
     expect(mocks.report).toHaveBeenCalledTimes(1)
   })
+
+  it("tells the agent about a dismissal at once, without waiting for the delete", () => {
+    mocks.draftData = draftRow
+    mocks.draftSuccess = true
+    mocks.discard.mockReturnValue(new Promise(() => {}))
+    render(withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />))
+    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }))
+    flush()
+    expect(mocks.discard).toHaveBeenCalledWith({ reportId: "draft-1" })
+    expect(mocks.report).toHaveBeenCalledWith("dismissed", "Settings crash")
+  })
 })
