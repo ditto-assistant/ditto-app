@@ -703,6 +703,12 @@
           "Loading CSS chunk",
         ]
         var RESET_KEY = "ditto:bootResetAt"
+        // Caches that hold user content rather than app code, kept through a
+        // reset: `images` is useUserAvatar's offline avatar cache. Every other
+        // cache is code (the precache, and the locale, KaTeX and release-note
+        // chunk caches) and any of them can hold a stale or HTML-poisoned
+        // chunk, so a "workbox|vite|…" name filter would miss real culprits.
+        var KEEP_CACHES = ["images"]
         var RESET_WINDOW_MS = 60000
         var WATCHDOG_MS = 20000
 
@@ -753,9 +759,13 @@
               work.push(
                 caches.keys().then(function (names) {
                   return Promise.all(
-                    names.map(function (name) {
-                      return caches.delete(name)
-                    })
+                    names
+                      .filter(function (name) {
+                        return KEEP_CACHES.indexOf(name) === -1
+                      })
+                      .map(function (name) {
+                        return caches.delete(name)
+                      })
                   )
                 })
               )

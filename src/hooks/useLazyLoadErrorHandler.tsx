@@ -110,7 +110,11 @@ function LazyLoadErrorBoundary(props: {
     return (
       <ErrorBoundaryContext value={contextValue}>
         <Show when={!reloading()} fallback={<PageLoader />}>
-          <AppErrorFallback error={error} reportAs={false} />
+          <AppErrorFallback
+            error={error}
+            component="AppRoot"
+            reportCrash={false}
+          />
         </Show>
       </ErrorBoundaryContext>
     )

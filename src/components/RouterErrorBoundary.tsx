@@ -73,15 +73,18 @@ function reloadLatestBuild() {
 // place (activates the new service worker, or reloads onto the current deploy,
 // keeping the SAME URL so an in-progress OAuth / cursor-mcp flow survives)
 // instead of stranding the user on a dead-end "Something Went Wrong" page.
-export function AppUpdatingScreen() {
+export function AppUpdatingScreen(props: { component?: string }) {
   const t = useT()
+  // Which boundary recovered, so router and app-root recoveries are counted
+  // apart (the app root catches a missing app-shell chunk).
+  const component = props.component ?? "Router"
   const [stuck, setStuck] = createSignal(false)
   onSettled(() => {
     // A stale-chunk auto-update is a RECOVERY, not a crash, and it is invisible
     // to the user (a flash, then the app works). Counting it separately is what
     // tells deploy churn apart from a real fault — without it, a rise in router
     // errors reads as a regression when it is just a rollout.
-    track("error", { component: "Router", action: "auto_update" })
+    track("error", { component, action: "auto_update" })
     try {
       sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(Date.now()))
     } catch {
@@ -123,7 +126,7 @@ export function AppUpdatingScreen() {
         </p>
         <Button
           onClick={() => {
-            track("error", { component: "Router", action: "updating_reload" })
+            track("error", { component, action: "updating_reload" })
             reloadLatestBuild()
           }}
           class="min-h-11 cursor-pointer"
@@ -142,12 +145,19 @@ export function AppUpdatingScreen() {
 export function AppErrorFallback(props: {
   error: unknown
   /**
-   * The analytics `component` for this crash, or false when the caller has
-   * already reported it (the app-root boundary tracks its own event).
+   * The analytics `component` for this boundary's crash, recovery and action
+   * events (`auto_update`, `updating_reload`, `go_home`, `retry`,
+   * `copy_details`).
    */
-  reportAs?: string | false
+  component?: string
+  /**
+   * Whether this fallback reports the crash itself. The app-root boundary
+   * passes false because it tracks its own crash event.
+   */
+  reportCrash?: boolean
 }) {
   const error = props.error
+  const component = props.component ?? "Router"
   // A deploy rotates content-hashed chunk filenames, so a browser still on the
   // old shell can't fetch a lazy route chunk ("Failed to fetch dynamically
   // imported module"). There is nothing to retry — the chunk is gone — so pull
@@ -158,13 +168,14 @@ export function AppErrorFallback(props: {
   // update prompt) knows "nothing waiting" still means "leave this build".
   if (outdated) handleLazyLoadError(error)
   if (outdated && !recentlyAutoReloaded()) {
-    return <AppUpdatingScreen />
+    return <AppUpdatingScreen component={component} />
   }
   return (
     <AppCrashScreen
       error={error}
       outdated={outdated}
-      reportAs={props.reportAs ?? "Router"}
+      component={component}
+      reportCrash={props.reportCrash ?? true}
     />
   )
 }
@@ -172,12 +183,14 @@ export function AppErrorFallback(props: {
 function AppCrashScreen(props: {
   error: unknown
   outdated: boolean
-  reportAs: string | false
+  component: string
+  reportCrash: boolean
 }) {
   const t = useT()
   // A fallback instance renders one caught error; it never changes.
   const error = props.error
   const outdated = props.outdated
+  const component = props.component
   const getErrorMessage = (): string => {
     if (error instanceof Error) {
       return error.message
@@ -203,13 +216,13 @@ function AppCrashScreen(props: {
   }
 
   const handleGoHome = () => {
-    track("error", { component: "Router", action: "go_home" })
+    track("error", { component, action: "go_home" })
     // Hard navigation so a stale shell fetches fresh assets for "/".
     window.location.href = "/"
   }
 
   const handleReload = () => {
-    track("error", { component: "Router", action: "retry" })
+    track("error", { component, action: "retry" })
     // A soft reset() just re-runs the same failed import. For a stale-chunk
     // error pull the new version; otherwise hard-reload the SAME URL (which
     // preserves query params like an in-progress OAuth flow).
@@ -227,7 +240,7 @@ function AppCrashScreen(props: {
   // prefilled with the stack trace.)
   const [copied, setCopied] = createSignal(false)
   const handleCopyDetails = async () => {
-    track("error", { component: "Router", action: "copy_details" })
+    track("error", { component, action: "copy_details" })
     const ok = await copyTextToClipboard(
       [
         `Reference: ${errorId()}`,
@@ -252,9 +265,9 @@ function AppCrashScreen(props: {
   // `errorId` is the code printed at the bottom of this screen, so a user's
   // screenshot ties straight back to the event. `outdated` separates a stale
   // deploy chunk that got past the auto-update guard from a real fault.
-  if (props.reportAs) {
+  if (props.reportCrash) {
     track("error", {
-      component: props.reportAs,
+      component,
       error: getErrorMessage(),
       stack:
         error instanceof Error ? (error.stack ?? "").substring(0, 500) : "",

@@ -921,6 +921,22 @@ describe("updateService", () => {
       expect(window.location.reload).toHaveBeenCalledTimes(1)
     })
 
+    // Review on #3928: the fallback used to be armed only after the plugin's
+    // handover settled, so a handover that never settles left "Updating…" up.
+    it("recovery before registration reloads even if the plugin never settles", async () => {
+      // Recovery is budgeted per session; earlier tests in this file spend it.
+      sessionStorage.clear()
+      mockUpdateSW.mockReturnValue(new Promise(() => {}))
+      const { initUpdateService, recoverFromBrokenBuild } = await freshImport()
+      initUpdateService()
+
+      expect(recoverFromBrokenBuild("stale chunk import failed")).toBe(true)
+      await vi.advanceTimersByTimeAsync(4999)
+      expect(window.location.reload).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
+
     it("Update on an outdated build reloads even with no worker waiting", async () => {
       const registration = {
         waiting: null,

@@ -1,15 +1,22 @@
 /// <reference lib="dom" />
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { lazy, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useLazyLoadErrorHandler } from "./useLazyLoadErrorHandler"
 
 const mocks = vi.hoisted(() => ({
+  track: vi.fn(),
   recoverFromBrokenBuild: vi.fn(() => true),
   attemptPersistedCacheRecovery: vi.fn(() => false),
 }))
 
-vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 vi.mock("@/lib/queryClient", () => ({
   attemptPersistedCacheRecovery: mocks.attemptPersistedCacheRecovery,
 }))
@@ -68,6 +75,14 @@ describe("app-root boundary when the app shell cannot load", () => {
       expect(mocks.recoverFromBrokenBuild).toHaveBeenCalledOnce()
     )
     expect(container.textContent).not.toBe("")
+    // The app root recovered, not the router (review on #3928).
+    expect(mocks.track).toHaveBeenCalledWith("error", {
+      component: "AppRoot",
+      action: "auto_update",
+    })
+    expect(
+      mocks.track.mock.calls.some(([, p]) => p?.component === "Router")
+    ).toBe(false)
   })
 
   it("says it is stuck, with a button, when no automatic attempt is left", async () => {
@@ -90,5 +105,23 @@ describe("app-root boundary when the app shell cannot load", () => {
     expect(await screen.findByText("Something Went Wrong")).toBeTruthy()
     expect(screen.queryByTestId("app-updating-screen")).toBeNull()
     expect(mocks.recoverFromBrokenBuild).not.toHaveBeenCalled()
+
+    // The root boundary reports the crash once, as AppRoot; the shared crash
+    // screen must not add a second report, and its actions say AppRoot too.
+    fireEvent.click(screen.getByRole("button", { name: "Copy details" }))
+    expect(mocks.track).toHaveBeenCalledWith("error", {
+      component: "AppRoot",
+      action: "copy_details",
+    })
+    await waitFor(() =>
+      expect(
+        mocks.track.mock.calls.filter(
+          ([, p]) => p?.component === "AppRoot" && p?.error
+        )
+      ).toHaveLength(1)
+    )
+    expect(
+      mocks.track.mock.calls.some(([, p]) => p?.component === "Router")
+    ).toBe(false)
   })
 })

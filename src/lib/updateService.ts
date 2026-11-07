@@ -563,15 +563,16 @@ export const initUpdateService = () => {
       const mustLeave = reason === "recovery" || state.status === "outdated"
       const registration = workerRegistration
       if (!registration) {
+        // With no worker to take over (none waiting, or no service worker at
+        // all), the network serves the current deploy, so a reload IS the
+        // update. Never leave a stale build on "Updating…". Armed BEFORE the
+        // plugin call, so a handover that never settles still reloads.
+        if (mustLeave)
+          setTimeout(reloadIfCurrent, CONFIG.UNREGISTERED_RELOAD_MS)
         // Registration can still be starting on the broken-build recovery
         // path; the plugin waits for it and activates a waiting worker, whose
         // takeover reloads the page (onNeedReload).
         await updateSW(true)
-        // With no worker to take over (none waiting, or no service worker at
-        // all), the network serves the current deploy, so a reload IS the
-        // update. Never leave a stale build on "Updating…".
-        if (mustLeave)
-          setTimeout(reloadIfCurrent, CONFIG.UNREGISTERED_RELOAD_MS)
         return
       }
       if (await activateNewestWorker(registration)) {
