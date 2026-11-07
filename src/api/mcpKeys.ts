@@ -94,7 +94,9 @@ export const DeviceCodeContextSchema = z.object({
   hostname: z.string().default(""),
   expires_in: z.number().int().default(0),
   wants_endpoint: z.boolean().default(false),
-  previous_inbox: z.object({ address: z.string(), name: z.string() }).optional(),
+  previous_inbox: z
+    .object({ address: z.string(), name: z.string() })
+    .optional(),
   current_inbox: z.object({ address: z.string(), name: z.string() }).optional(),
 })
 
