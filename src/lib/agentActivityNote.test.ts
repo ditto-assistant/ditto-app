@@ -176,15 +176,33 @@ describe("replyWaitsOnPerson", () => {
   })
 
   it("keeps every waiting status unresolved", () => {
-    for (const status of [
-      "pending",
-      "awaiting_approval",
-      "awaiting_confirmation",
-      "draft",
-    ]) {
-      const output = [jobCall, jobResult(status)] as Memory["output"]
+    expect(
+      replyWaitsOnPerson([
+        jobCall,
+        jobResult("awaiting_approval"),
+      ] as Memory["output"])
+    ).toBe(true)
+    for (const status of ["pending", "awaiting_confirmation", "draft"]) {
+      const output = [
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "r1",
+            output: JSON.stringify({ kind: "recipe_proposal", status }),
+          },
+        },
+      ] as Memory["output"]
       expect(replyWaitsOnPerson(output)).toBe(true)
     }
+  })
+
+  it("reads a job approval's pending status as dispatched, like its card", () => {
+    const output = [jobCall, jobResult("pending")] as Memory["output"]
+    expect(replyWaitsOnPerson(output)).toBe(false)
+    expect(
+      agentActivityNoteKind(pair({ messageOrigin: "mcp", output }), saved)
+    ).toBe("exchange")
   })
 
   it("treats a tool approval with no status as unresolved", () => {

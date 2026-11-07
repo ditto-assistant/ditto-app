@@ -72,6 +72,17 @@ const SETTLED_STATUSES: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Job and workflow approvals carry the durable job/workflow status, where
+ * `pending` means already approved and dispatched. Their cards
+ * (JobApprovalCard, WorkflowApprovalCard `statusToCardState`) ask the person
+ * only while the status is absent or `awaiting_approval`.
+ */
+const LIFECYCLE_APPROVAL_KINDS: ReadonlySet<string> = new Set([
+  "job_approval_proposal",
+  "workflow_approval_proposal",
+])
+
+/**
  * Whether a tool result is an interactive card that may still need the
  * person: any interactive kind whose recorded status is absent or not
  * settled. Unknown status reads as unresolved, so the card stays visible.
@@ -80,5 +91,8 @@ export const isUnresolvedInteractiveResult = (output: unknown): boolean => {
   const record = getInteractiveToolResultRecord(output)
   if (!record) return false
   const status = record.status
+  if (LIFECYCLE_APPROVAL_KINDS.has(record.kind as string)) {
+    return !status || status === "awaiting_approval"
+  }
   return !(typeof status === "string" && SETTLED_STATUSES.has(status))
 }
