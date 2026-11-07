@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See your monthly credit outlook",
+      "features": [
+        {
+          "type": "new",
+          "title": "Check this month’s projected credit spend on Home",
+          "description": "Home now shows a projected range for your credit use this month and whether it fits your plan. Compare last month’s prediction with your recorded spend to see how the estimate is tracking."
+        }
+      ]
+    }
+  ]
+}
