@@ -24,6 +24,7 @@ import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
 import { useLiveMode, useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { computerLiveBridge } from "@/desktop/desktopComputerLive"
 import {
   desktopLiveActive,
@@ -318,13 +319,17 @@ export function useLiveAgentLabel(): () => string | null {
     }
     const label = chatHeaderTitle(thread, sessions(), sidebarAgents(), graph)
     if (!inCall) return label
-    const known =
-      thread === null ||
-      thread === "main" ||
-      sessions().some((session) => session.id === thread)
+    const isMain = thread === null || thread === "main"
+    const session = isMain
+      ? undefined
+      : sessions().find((entry) => entry.id === thread)
+    // "Chat" is chatHeaderTitle's fallback for a missing session or an empty
+    // title; a session really titled "Chat" is a resolved name.
+    const unresolved =
+      !isMain && (!session || (label === "Chat" && !session.title?.trim()))
     // Keep the name already resolved for this call when the thread drops out
     // of the cached page or only resolves to the generic fallback for now.
-    if ((!known || label === "Chat") && retained?.thread === thread) {
+    if (unresolved && retained?.thread === thread) {
       return retained.label
     }
     retained = { thread, label }
@@ -373,8 +378,15 @@ export function useReturnToLiveCall(): () => void {
   const kgID = useActiveGraphKgID()
   return () => {
     const callThread = live.callThreadId?.()
-    if (live.isActive() && callThread !== undefined) {
-      const graph = live.callGraph?.()
+    if (!live.isActive() || callThread === undefined) {
+      live.setLiveView("expanded")
+      return
+    }
+    const graph = live.callGraph?.()
+    // One navigation: a dirty editor's leave guard defers it as a whole, so
+    // the graph switch and the thread request (each of which would otherwise
+    // defer separately, the second replacing the first) land together.
+    runAfterSurfaceLeave(() => {
       if (graph?.kgID !== undefined && graph.kgID !== kgID()) {
         // The call's thread id only means something in its own graph: switch
         // back to that graph, and let the graph-scoped request open the thread
@@ -385,8 +397,9 @@ export function useReturnToLiveCall(): () => void {
         setMainSurface("chat")
         if (activeThreadId() !== callThread) setActiveThreadId(callThread)
       }
-    }
-    live.setLiveView("expanded")
+      // A call that ended while the guard was asking has nothing to expand.
+      if (live.isActive()) live.setLiveView("expanded")
+    })
   }
 }
 

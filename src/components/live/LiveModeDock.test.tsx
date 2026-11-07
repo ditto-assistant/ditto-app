@@ -3,6 +3,7 @@ import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LiveModeFaceState } from "@/components/LiveModeFace"
 import { liveDockLift } from "@/lib/liveDockObstacles"
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import {
   formatCallElapsed,
   LiveModeButton,
@@ -397,6 +398,55 @@ describe("LiveModeDock", () => {
     // The id is not applied to the company graph's thread list.
     expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
     expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
+  })
+
+  it('updates the label when the called thread is really titled "Chat"', () => {
+    startCallHere()
+    render(() => <LiveModeDock />)
+    expect(screen.getByTestId("live-orb-agent")).toHaveTextContent("with Codex")
+    setSessions([
+      { id: "t-codex", title: "Chat", type: "chat" },
+      { id: "t-cursor", title: "Cursor", type: "chat" },
+    ])
+    flush()
+    expect(screen.getByTestId("live-orb-agent")).toHaveTextContent("with Chat")
+  })
+
+  it("defers the cross-graph return as one navigation behind a leave guard", async () => {
+    let approve!: (allowed: boolean) => void
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () =>
+        new Promise<boolean>((resolve) => {
+          approve = resolve
+        }),
+    })
+    try {
+      startCallHere()
+      render(() => <LiveModeDock />)
+      setKgID("app_7_u1")
+      flush()
+
+      fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
+      flush()
+      // Nothing moves while the editor is asked.
+      expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
+      expect(mocks.requestThread).not.toHaveBeenCalled()
+      expect(mocks.setLiveView).not.toHaveBeenCalled()
+
+      approve(true)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+      expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
+      expect(mocks.requestThread).toHaveBeenCalledWith({
+        graphId: "",
+        sessionId: "t-codex",
+      })
+      expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
+    } finally {
+      unregister()
+    }
   })
 
   it("keeps the elapsed time readable but out of the live status region", () => {
