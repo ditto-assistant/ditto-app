@@ -348,7 +348,9 @@ export default function OAuthConsent() {
     queryKey: () => ["oauth-consent-features", apiBase() ?? "", featuresVisit],
     url: () => consentAPIURL("/api/v5/features", apiBase()),
     schema: FeaturesResponseSchema,
-    enabled: () => usesAgentConnection(scope()),
+    // Partner guidance reads it too, for its lifetime copy (it offers no
+    // CRM boxes: offeredOptIns is empty for partner consent).
+    enabled: () => usesAgentConnection(scope()) || partnerConsent(),
     retry: 1,
     // Read once: a failed refetch on focus would drop isSuccess and silently
     // retract a CRM box the person already ticked.
@@ -1440,10 +1442,32 @@ export default function OAuthConsent() {
                               </T>
                             }
                           >
-                            <T>
-                              You can revoke access any time from Settings →
-                              Agents.
-                            </T>
+                            {/* Partner guidance asks for no expiry too
+                                (DITTO-2489); say what the backend stores. */}
+                            <Show
+                              when={
+                                consentFeatures.isSuccess &&
+                                connectionLastsUntilRevoked(
+                                  queryData(consentFeatures)?.features
+                                )
+                              }
+                              fallback={
+                                <T>
+                                  This access lasts up to 30 days unless you
+                                  revoke it sooner; connect again after that.
+                                  Ditto uses access tokens that last an hour and
+                                  renews them meanwhile. You can revoke it any
+                                  time from Settings → Agents.
+                                </T>
+                              }
+                            >
+                              <T>
+                                This access stays until you revoke it. Ditto
+                                uses access tokens that last an hour and renews
+                                them meanwhile. You can revoke it any time from
+                                Settings → Agents.
+                              </T>
+                            </Show>
                           </Show>
                         }
                       >

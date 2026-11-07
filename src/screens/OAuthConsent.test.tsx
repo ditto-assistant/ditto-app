@@ -225,9 +225,30 @@ describe("OAuth multi-agent consent UI", () => {
     expect(body.authorization_never_expires).toBe(true)
     expect(body).not.toHaveProperty("authorization_duration_seconds")
     expect(mocks.agentsFetch).not.toHaveBeenCalled()
-    expect(mocks.featureFetch).not.toHaveBeenCalled()
-    expect(mocks.agentsFetch).not.toHaveBeenCalled()
+    // The lifetime copy says what the backend stores: up to 30 days until
+    // it reports oauth_connections_until_revoked (DITTO-2489).
+    expect(mocks.featureFetch).toHaveBeenCalled()
+    expect(
+      screen.getByText(/This access lasts up to 30 days unless you revoke it/)
+    ).toBeVisible()
+    expect(
+      screen.queryByText(/This access stays until you revoke it/)
+    ).toBeNull()
     mocks.params.resource = ""
+  })
+
+  it("tells partner guidance it stays until revoked once the backend does", async () => {
+    mocks.params.scope = "partner:guide offline_access"
+    mocks.features = { oauth_connections_until_revoked: true }
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByText(/This access stays until you revoke it/)
+    ).toBeVisible()
+    expect(screen.queryByText(/lasts up to 30 days/)).toBeNull()
+    await clickContinue()
+    const body = mocks.authorize.mock.calls[0][0]
+    expect(body.authorization_never_expires).toBe(true)
+    expect(body).not.toHaveProperty("authorization_duration_seconds")
   })
 
   it("does not describe mixed memory scopes as partner-only access", async () => {
