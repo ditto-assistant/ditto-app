@@ -23,7 +23,7 @@ import {
   onComposioConnectionComplete,
   openComposioConnectPopup,
   readComposioBundleRun,
-  resumeComposioBundleRun,
+  resumeNativeComposioBundleRun,
 } from "@/lib/composioConnectFlow"
 import { isNativePlatform } from "@/lib/platform"
 import { msg, Plural, T, useT, Var } from "@/i18n"
@@ -53,6 +53,9 @@ import { Skeleton } from "../ui/skeleton"
  * on its own — while letting someone tick the services they want and sign in
  * once per service without hunting for each card.
  */
+const NATIVE_CONNECTED_CHECKS = 3
+const NATIVE_CONNECTED_CHECK_INTERVAL_MS = 1_000
+
 export const useGoogleWorkspaceBundle = () => {
   const catalog = useComposioApps(() => ({
     slugs: [...GOOGLE_WORKSPACE_SLUGS],
@@ -67,6 +70,25 @@ export const useGoogleWorkspaceBundle = () => {
     isPending: () => catalog.isPending,
     isError: () => catalog.isError,
     refetch: () => void catalog.refetch(),
+    /**
+     * Whether the backend now reports `slug` connected. Composio can take a
+     * moment to mark a just-authorized account active, so a negative answer
+     * is re-checked briefly before it is believed.
+     */
+    isConnected: async (slug: string): Promise<boolean> => {
+      for (let attempt = 0; attempt < NATIVE_CONNECTED_CHECKS; attempt++) {
+        if (attempt > 0)
+          await new Promise((resolve) =>
+            setTimeout(resolve, NATIVE_CONNECTED_CHECK_INTERVAL_MS)
+          )
+        const result = await catalog.refetch()
+        const app = result.data?.pages
+          .flatMap((page) => page.apps)
+          .find((candidate) => candidate.slug === slug)
+        if (app?.connectionStatus === "connected") return true
+      }
+      return false
+    },
   }
 }
 
@@ -166,14 +188,18 @@ export const GoogleWorkspaceBundleDialog: Component<{
     // step one as an unsolicited popup.
     //
     // In the native app there is no popup to drive itself between steps: each
-    // step is its own in-app sheet on a different origin, so this window
-    // advances the run whenever a sheet returns.
+    // step is its own browser sheet on a different origin, whose callback page
+    // cannot see this run. This window advances it when a sheet returns, and
+    // only once the backend confirms that step connected.
     const native = isNativePlatform()
     const nativeOptions = native
       ? {
           closeButtonText: t(msg("Done")),
           onReturn: () => {
-            void resumeComposioBundleRun(navigator).then((next) => {
+            void resumeNativeComposioBundleRun(
+              navigator,
+              props.bundle.isConnected
+            ).then((next) => {
               if (next) setRun(next)
             })
           },

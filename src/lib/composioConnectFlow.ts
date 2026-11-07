@@ -356,6 +356,37 @@ export async function resumeComposioBundleRun(
 }
 
 /**
+ * Advances a run from the native app after one of its browser sheets returns.
+ *
+ * On the web the callback page proves a step finished. In the native app the
+ * sheet's return proves nothing: the system browser Google needs reports a
+ * cancelled consent and a finished one the same way. So the step only counts
+ * once `isConnected` confirms it against the backend; otherwise the person
+ * left the consent screen, and the run stops instead of recording a
+ * connection that does not exist or opening the next Google service.
+ */
+export async function resumeNativeComposioBundleRun(
+  navigator: ComposioLinkNavigator,
+  isConnected: (slug: string) => Promise<boolean>,
+  now = Date.now()
+): Promise<ComposioBundleRun | null> {
+  const run = readComposioBundleRun(now)
+  if (!run || run.status !== "running") return run
+  const slug = run.slugs[run.index]
+  const confirmed = slug ? await isConnected(slug).catch(() => false) : false
+  const current = readComposioBundleRun()
+  // The person may have stopped the run while the check was in flight.
+  if (!current || current.status !== "running" || current.index !== run.index)
+    return current
+  if (!confirmed) {
+    const stopped = writeComposioBundleRun({ ...current, status: "cancelled" })
+    navigator.close()
+    return stopped
+  }
+  return resumeComposioBundleRun(navigator)
+}
+
+/**
  * The callback page. Returns true when this page load was a connection
  * callback, in which case the caller must not treat it as a normal mount.
  */

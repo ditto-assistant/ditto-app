@@ -52,17 +52,38 @@ export interface NativeComposioConnectOptions {
   onReturn?: (reason: "callback" | "dismissed") => void
 }
 
-/** Whether a URL is Ditto's Composio callback, on any first-party origin. */
+const CALLBACK_PATH = "/settings/apps"
+
+/**
+ * Hosts the backend can send a native callback to: production and its
+ * first-party aliases, Firebase preview channels, and local development.
+ */
+function isDittoCallbackHost(url: URL): boolean {
+  const host = url.hostname.toLowerCase()
+  if (host === "heyditto.ai" || host.endsWith(".heyditto.ai"))
+    return url.protocol === "https:"
+  if (host.endsWith(".web.app") && host.startsWith("ditto-app"))
+    return url.protocol === "https:"
+  return host === "localhost" || host === "127.0.0.1"
+}
+
+/**
+ * Whether a URL is Ditto's own Composio callback. A provider or third-party
+ * page carrying the same query must not end the flow early.
+ */
 export function isComposioCallbackURL(value: string | undefined): boolean {
   if (!value) return false
+  let url: URL
   try {
-    return (
-      new URL(value).searchParams.get(NATIVE_COMPOSIO_CALLBACK_PARAM) ===
-      "complete"
-    )
+    url = new URL(value)
   } catch {
     return false
   }
+  return (
+    isDittoCallbackHost(url) &&
+    url.pathname === CALLBACK_PATH &&
+    url.searchParams.get(NATIVE_COMPOSIO_CALLBACK_PARAM) === "complete"
+  )
 }
 
 const GOOGLE_TOOLKIT = /^(google|gmail)/i
@@ -72,37 +93,35 @@ export function needsSystemBrowser(scope: string): boolean {
   return GOOGLE_TOOLKIT.test(scope)
 }
 
-/** Only one native browser can be on screen; a new flow replaces the last. */
+/**
+ * Only one native browser can be on screen, and `InAppBrowser.close()` closes
+ * whichever one is showing. A new flow therefore replaces the last one and
+ * waits for its teardown to finish before it listens or presents anything, so
+ * an old flow's close can never reach its successor's sheet.
+ */
 let activeHandle: { dispose: () => Promise<void> } | undefined
+let lastTeardown: Promise<void> = Promise.resolve()
 
 export function openNativeComposioConnectWindow(
   scope: string,
   options: NativeComposioConnectOptions = {}
 ): ComposioConnectWindow {
   void activeHandle?.dispose()
+  const ready = lastTeardown
 
   let closed = false
   let opened = false
   let returned = false
   let listeners: PluginListenerHandle[] = []
+  let presenting: Promise<void> | undefined
+  let disposal: Promise<void> | undefined
 
   const removeListeners = async () => {
     const current = listeners
     listeners = []
     await Promise.all(
-      current.map((handle) => handle.remove().catch(() => undefined))
+      current.map((listener) => listener.remove().catch(() => undefined))
     )
-  }
-
-  const finish = (reason: "callback" | "dismissed") => {
-    if (closed) return
-    if (!returned) {
-      returned = true
-      options.onReturn?.(reason)
-    }
-    closed = true
-    void removeListeners()
-    if (activeHandle === handle) activeHandle = undefined
   }
 
   const closeBrowser = async () => {
@@ -113,37 +132,58 @@ export function openNativeComposioConnectWindow(
     }
   }
 
-  const handle = {
-    dispose: async () => {
-      closed = true
+  /**
+   * Ends this flow once. A presentation still in flight is allowed to finish
+   * first, so a close requested meanwhile closes the sheet it produced rather
+   * than running before it and leaving that sheet orphaned.
+   */
+  const dispose = () => {
+    if (disposal) return disposal
+    closed = true
+    if (activeHandle === handle) activeHandle = undefined
+    disposal = (async () => {
+      await presenting
       await removeListeners()
       if (opened) await closeBrowser()
-    },
+    })()
+    lastTeardown = lastTeardown.then(() => disposal)
+    return disposal
   }
+
+  const handle = { dispose }
   activeHandle = handle
 
+  const finish = (reason: "callback" | "dismissed") => {
+    if (closed) return
+    if (!returned) {
+      returned = true
+      options.onReturn?.(reason)
+    }
+    void dispose()
+  }
+
   const present = async (url: string) => {
+    await ready
     if (closed) return
     const systemBrowser = needsSystemBrowser(scope)
+    // Events are ignored until this flow's own browser is being opened: a
+    // predecessor's close can still be delivered after its teardown resolved.
     listeners.push(
-      await InAppBrowser.addListener("browserClosed", () => finish("dismissed"))
+      await InAppBrowser.addListener("browserClosed", () => {
+        if (opened) finish("dismissed")
+      })
     )
     if (!systemBrowser) {
       listeners.push(
         await InAppBrowser.addListener(
           "browserPageNavigationCompleted",
           (event) => {
-            if (!isComposioCallbackURL(event.url)) return
-            finish("callback")
-            void closeBrowser()
+            if (opened && isComposioCallbackURL(event.url)) finish("callback")
           }
         )
       )
     }
-    if (closed) {
-      await removeListeners()
-      return
-    }
+    if (closed) return
     opened = true
     if (systemBrowser) {
       await InAppBrowser.openInSystemBrowser({
@@ -176,9 +216,10 @@ export function openNativeComposioConnectWindow(
     },
     set href(url: string) {
       href = url
+      if (presenting || closed) return
       // A link that fails to open must end the flow, or callers polling
       // `closed` would wait on a browser that never appeared.
-      present(url).catch(() => finish("dismissed"))
+      presenting = present(url).catch(() => finish("dismissed"))
     },
   }
 
@@ -188,10 +229,7 @@ export function openNativeComposioConnectWindow(
       return closed
     },
     close() {
-      if (closed) return
-      closed = true
-      void handle.dispose()
-      if (activeHandle === handle) activeHandle = undefined
+      void dispose()
     },
   }
 }

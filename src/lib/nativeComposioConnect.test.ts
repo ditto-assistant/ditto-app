@@ -4,9 +4,9 @@ type Listener = (event: { url?: string }) => void
 
 const mocks = vi.hoisted(() => ({
   listeners: new Map<string, Listener>(),
-  openInWebView: vi.fn(async () => undefined),
-  openInSystemBrowser: vi.fn(async () => undefined),
-  close: vi.fn(async () => undefined),
+  openInWebView: vi.fn(async (): Promise<void> => undefined),
+  openInSystemBrowser: vi.fn(async (): Promise<void> => undefined),
+  close: vi.fn(async (): Promise<void> => undefined),
   native: true,
 }))
 
@@ -155,6 +155,57 @@ describe("openNativeComposioConnectWindow", () => {
   })
 })
 
+const deferred = () => {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+describe("replacing and closing flows", () => {
+  it("waits for the previous browser to close before a replacement listens or opens", async () => {
+    const first = openNativeComposioConnectWindow("jira")
+    first.location.href = "https://backend.composio.dev/link/a"
+    await settle()
+    expect(mocks.openInWebView).toHaveBeenCalledTimes(1)
+
+    const closing = deferred()
+    mocks.close.mockImplementationOnce(() => closing.promise)
+    const onReturn = vi.fn()
+    const second = openNativeComposioConnectWindow("confluence", { onReturn })
+    second.location.href = "https://backend.composio.dev/link/b"
+    await settle()
+    // The first browser is still closing: the replacement has not opened.
+    expect(mocks.openInWebView).toHaveBeenCalledTimes(1)
+
+    closing.resolve()
+    await settle()
+    expect(mocks.openInWebView).toHaveBeenCalledTimes(2)
+    expect(second.closed).toBe(false)
+    expect(onReturn).not.toHaveBeenCalled()
+    // Only the first flow's teardown closed a browser.
+    expect(mocks.close).toHaveBeenCalledTimes(1)
+  })
+
+  it("closes the sheet a pending open produces when the flow is closed meanwhile", async () => {
+    const opening = deferred()
+    mocks.openInWebView.mockImplementationOnce(() => opening.promise)
+    const flow = openNativeComposioConnectWindow("jira")
+    flow.location.href = "https://backend.composio.dev/link/a"
+    await settle()
+    flow.close()
+    expect(flow.closed).toBe(true)
+    await settle()
+    // Not closed before the sheet exists...
+    expect(mocks.close).not.toHaveBeenCalled()
+    opening.resolve()
+    await settle()
+    // ...and closed once it does, instead of being left orphaned.
+    expect(mocks.close).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe("helpers", () => {
   it("keeps the callback marker in step with composioConnectFlow", () => {
     expect(NATIVE_COMPOSIO_CALLBACK_PARAM).toBe(COMPOSIO_CALLBACK_PARAM)
@@ -167,7 +218,32 @@ describe("helpers", () => {
         "https://v2.heyditto.ai/settings/apps?composio_connection=complete"
       )
     ).toBe(true)
+    expect(
+      isComposioCallbackURL(
+        "https://ditto-app-dev--pr-3895.web.app/settings/apps?composio_connection=complete"
+      )
+    ).toBe(true)
     expect(isComposioCallbackURL("https://auth.atlassian.com/")).toBe(false)
+    expect(
+      isComposioCallbackURL(
+        "https://attacker.example/settings/apps?composio_connection=complete"
+      )
+    ).toBe(false)
+    expect(
+      isComposioCallbackURL(
+        "https://heyditto.ai.attacker.example/settings/apps?composio_connection=complete"
+      )
+    ).toBe(false)
+    expect(
+      isComposioCallbackURL(
+        "https://app.heyditto.ai/other?composio_connection=complete"
+      )
+    ).toBe(false)
+    expect(
+      isComposioCallbackURL(
+        "http://app.heyditto.ai/settings/apps?composio_connection=complete"
+      )
+    ).toBe(false)
     expect(isComposioCallbackURL(undefined)).toBe(false)
     expect(isComposioCallbackURL("not a url")).toBe(false)
   })

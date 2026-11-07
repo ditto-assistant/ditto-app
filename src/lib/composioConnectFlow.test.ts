@@ -14,6 +14,7 @@ import {
   readComposioBundleRun,
   readComposioConnectParam,
   resumeComposioBundleRun,
+  resumeNativeComposioBundleRun,
   signalComposioConnectionComplete,
   writeComposioBundleRun,
 } from "./composioConnectFlow"
@@ -157,6 +158,68 @@ describe("resumeComposioBundleRun", () => {
     })
 
     expect(await resumeComposioBundleRun(navigatorFor(win))).toBeNull()
+    expect(win.visited).toEqual([])
+  })
+})
+
+describe("resumeNativeComposioBundleRun", () => {
+  it("advances only once the backend confirms the step connected", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+    const isConnected = vi.fn(async () => true)
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      isConnected
+    )
+
+    expect(isConnected).toHaveBeenCalledWith("gmail")
+    expect(run?.connected).toEqual(["gmail"])
+    expect(run?.status).toBe("running")
+    expect(win.visited).toEqual(["https://connect.composio.dev/googlecalendar"])
+  })
+
+  it("stops without recording a connection when consent was dismissed", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => false
+    )
+
+    expect(run?.status).toBe("cancelled")
+    expect(run?.connected).toEqual([])
+    expect(win.visited).toEqual([])
+    expect(win.closed).toBe(true)
+  })
+
+  it("treats a failed check as unconfirmed", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail"]))
+
+    const run = await resumeNativeComposioBundleRun(navigatorFor(win), () =>
+      Promise.reject(new Error("offline"))
+    )
+
+    expect(run?.status).toBe("cancelled")
+    expect(run?.connected).toEqual([])
+  })
+
+  it("does nothing when the run was stopped while the check was in flight", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => {
+        cancelComposioBundleRun()
+        return true
+      }
+    )
+
+    expect(run?.status).toBe("cancelled")
+    expect(run?.connected).toEqual([])
     expect(win.visited).toEqual([])
   })
 })
