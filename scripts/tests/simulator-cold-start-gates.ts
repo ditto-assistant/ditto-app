@@ -10,6 +10,7 @@
  *   SIM_LATENCY=563                 ms per mocked API round trip (slow-4G RTT)
  *   SIM_SLOW=/chat-sidebar:8000     extra hold on matching API paths
  *   COLD_SCENARIO=large-account     simulator scenario (default: Maya's account)
+ *   COLD_PATH=/chat                 start path (default "/", Home)
  *   COLD_TRY_AT_MS=0                when > 0, the interaction check runs this
  *                                   long after the shell paints instead of
  *                                   as soon as the composer and pane allow it
@@ -48,6 +49,9 @@ const NETWORK = process.env.COLD_NETWORK ?? "slow4g"
 const LATENCY = process.env.SIM_LATENCY ?? "563"
 const SLOW = process.env.SIM_SLOW ?? "/chat-sidebar:8000"
 const SCENARIO = process.env.COLD_SCENARIO ?? ""
+// Where the cold load starts: "/" opens on Home (the default surface); "/chat"
+// opens the chat surface, where the mobile header has the app-menu button.
+const START_PATH = process.env.COLD_PATH ?? "/"
 const TRY_AT_MS = Number(process.env.COLD_TRY_AT_MS ?? "0")
 const OUT = process.env.COLD_OUT
 const SIZES: Record<string, { width: number; height: number }> = {
@@ -184,7 +188,7 @@ async function oneRun(
   await throttle(context, page)
   const query = new URLSearchParams({ simLatency: LATENCY, simSlow: SLOW })
   if (SCENARIO) query.set("scenario", SCENARIO)
-  await page.goto(`${BASE}/?${query}`, { waitUntil: "commit" })
+  await page.goto(`${BASE}${START_PATH}?${query}`, { waitUntil: "commit" })
 
   // Wait for the earliest moment the probe should act: both controls usable,
   // or the chat list answered (whichever first), or TRY_AT_MS after shell.
@@ -382,7 +386,7 @@ try {
 }
 
 console.log(
-  `\nconfig: scenario=${SCENARIO || "default"} cpu=${CPU}x network=${NETWORK} simLatency=${LATENCY} simSlow=${SLOW} runs=${RUNS}`
+  `\nconfig: path=${START_PATH} scenario=${SCENARIO || "default"} cpu=${CPU}x network=${NETWORK} simLatency=${LATENCY} simSlow=${SLOW} runs=${RUNS}`
 )
 console.log(
   "| viewport | FCP | shell | composer usable | pane usable | chats answered | chat row | typed before chats | pane opened before chats | draft kept |"

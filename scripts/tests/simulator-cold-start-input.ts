@@ -9,7 +9,9 @@
  *                                  of an already signed-in tab
  *   INPUT_VIEWPORTS=desktop,mobile
  *   INPUT_RUNS=3                   fresh browser context per run
- *   INPUT_SCENARIO=large-account   300 agents and 2,000 chats
+ *   INPUT_SCENARIO=large-account   300 agents and 2,000 chats (heavy-account:
+ *                                  510 agents, 662 chats, 54 Telegram chats)
+ *   INPUT_START_PATH=/chat         start path (default "/", Home)
  *   INPUT_CPU=4                    CDP CPU throttle
  *   SIM_LATENCY=563                ms per mocked API round trip (slow-4G RTT)
  *   INPUT_TYPE_MS=4000             how long to type after the composer paints
@@ -52,6 +54,8 @@ const PATHS = list(process.env.INPUT_PATHS ?? "signin,signed-in")
 const VIEWPORTS = list(process.env.INPUT_VIEWPORTS ?? "desktop,mobile")
 const RUNS = Number(process.env.INPUT_RUNS ?? "3")
 const SCENARIO = process.env.INPUT_SCENARIO ?? "large-account"
+// "/" opens on Home (the default surface); "/chat" opens the chat surface.
+const START_PATH = process.env.INPUT_START_PATH ?? "/"
 const CPU = Number(process.env.INPUT_CPU ?? "4")
 const LATENCY = process.env.SIM_LATENCY ?? "563"
 const MAX_DELAY = Number(process.env.INPUT_MAX_DELAY_MS ?? "200")
@@ -170,7 +174,7 @@ async function oneRun(
   const query = new URLSearchParams({ simLatency: LATENCY })
   if (SCENARIO) query.set("scenario", SCENARIO)
   if (path === "signin") query.set("simSignedOut", "1")
-  await page.goto(`${BASE}/?${query}`, { waitUntil: "commit" })
+  await page.goto(`${BASE}${START_PATH}?${query}`, { waitUntil: "commit" })
 
   let submittedAt: number | undefined
   if (path === "signin") {
@@ -281,7 +285,7 @@ try {
 }
 
 console.log(
-  `\nconfig: scenario=${SCENARIO || "default"} cpu=${CPU}x simLatency=${LATENCY} runs=${RUNS} bound=${MAX_DELAY}ms`
+  `\nconfig: path=${START_PATH} scenario=${SCENARIO || "default"} cpu=${CPU}x simLatency=${LATENCY} runs=${RUNS} bound=${MAX_DELAY}ms`
 )
 console.log(
   "| path | viewport | composer painted | lists answered | max key wait | max key→paint | longest task after composer | blocking time after composer | keys waiting (sum) | keys kept | pass |"
