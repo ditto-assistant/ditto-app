@@ -1796,6 +1796,10 @@ export default function SendMessage(props: SendMessageProps) {
         return "Anthropic"
       case "chutes":
         return "Chutes"
+      case "engy":
+        return "Engy"
+      case "instant":
+        return "Instant"
       case "gm":
         return "GM"
       case "openrouter":

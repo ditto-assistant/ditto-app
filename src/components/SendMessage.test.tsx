@@ -255,6 +255,7 @@ let mockModelDetailsData:
         | "anthropic"
         | "chutes"
         | "engy"
+        | "instant"
         | "google-ai"
       catalogLabel?: string
       modelFamilyDisplayName?: string
@@ -6646,6 +6647,31 @@ describe("SendMessage", () => {
       })
       expect(screen.getByTestId("chat-composer-textarea")).toHaveValue("hello")
       expect(toast.error).not.toHaveBeenCalled()
+    })
+
+    it("names Instant in provider-key recovery when its saved key cannot be decrypted", async () => {
+      mockMessage[1]("hello")
+      mockModelDetailsData = {
+        displayName: "GLM 5.3 Flash Uncensored FP8",
+        provider: "instant",
+        catalogProvider: "instant",
+      }
+      mockPrompt.mockRejectedValue(
+        new DittoBackendError({
+          status: 422,
+          message:
+            "saved provider key could not be decrypted — please re-enter it in Settings → Usage",
+        })
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(
+          screen.getByRole("dialog", { name: "Reconnect Instant" })
+        ).toBeInTheDocument()
+      })
     })
 
     it("treats a missing OpenRouter billing user as a usage error", async () => {
