@@ -167,6 +167,10 @@ function json(
   response.end(JSON.stringify(body))
 }
 
+// Whether the fixture backend says a never-expiring consent gets no expiry
+// (its rollout is on). A case flips it to check the 30-day copy.
+let fixtureUntilRevoked = true
+
 const fixture = createServer(async (request, response) => {
   try {
     const url = new URL(request.url || "/", apiOrigin || "http://127.0.0.1")
@@ -284,7 +288,12 @@ const fixture = createServer(async (request, response) => {
       return
     }
     if (url.pathname === "/api/v5/features") {
-      json(response, 200, { features: { partner_program: true } })
+      json(response, 200, {
+        features: {
+          partner_program: true,
+          oauth_connections_until_revoked: fixtureUntilRevoked,
+        },
+      })
       return
     }
     if (/^\/api\/v5\/consent-requests\/[^/]+$/.test(url.pathname)) {
@@ -540,6 +549,42 @@ try {
         "unattachable active agents must not be offered"
       )
       await page.screenshot({ path: `${output}/oauth-ssr.png`, fullPage: true })
+      // DITTO-2489: no expiry picker; the page says the connection stays
+      // until it is disconnected, and that Ditto is not told which account
+      // of the app is connecting.
+      check(
+        (await page
+          .locator('select[name="connection_duration"], #oauth-duration')
+          .count()) === 0,
+        "the consent screen offers no expiry picker"
+      )
+      const consentText = await page.locator("body").innerText()
+      check(
+        /stays until you disconnect it/.test(consentText) &&
+          !/Allow access for/.test(consentText),
+        "the consent screen says the connection lasts until disconnected"
+      )
+      check(
+        /not told which account is connecting/.test(consentText),
+        "the naming hint is honest about which account connects"
+      )
+      // Before the backend's rollout the same consent lasts 30 days, and the
+      // page must not promise more.
+      fixtureUntilRevoked = false
+      try {
+        const gated = await context()
+        const gatedPage = await gated.newPage()
+        await gatedPage.goto(authOrigin + oauthPath())
+        const gatedText = await gatedPage.locator("body").innerText()
+        check(
+          /lasts up to 30 days/.test(gatedText) &&
+            !/stays until you disconnect it/.test(gatedText),
+          "before the rollout the consent screen says the connection lasts up to 30 days"
+        )
+        await gated.close()
+      } finally {
+        fixtureUntilRevoked = true
+      }
       const csrf = await page
         .locator('form[action="/auth/oauth/approve"] input[name="csrfToken"]')
         .inputValue()
@@ -618,6 +663,11 @@ try {
         "state and resource survive native POST"
       )
       check(call?.body.agent_id === "main", "the selected destination is sent")
+      check(
+        call?.body.authorization_never_expires === true &&
+          !("authorization_duration_seconds" in (call?.body ?? {})),
+        `a connection asks to last until revoked, with no duration (sent ${JSON.stringify({ never: call?.body.authorization_never_expires, seconds: call?.body.authorization_duration_seconds })})`
+      )
     }
   )
 
@@ -969,14 +1019,12 @@ try {
             styles: downloadedStyles,
             requests,
             sockets,
-            scriptTags: await page
-              .locator("script")
-              .evaluateAll((elements) =>
-                elements.map((element) => ({
-                  src: element.getAttribute("src"),
-                  type: element.getAttribute("type"),
-                }))
-              ),
+            scriptTags: await page.locator("script").evaluateAll((elements) =>
+              elements.map((element) => ({
+                src: element.getAttribute("src"),
+                type: element.getAttribute("type"),
+              }))
+            ),
           },
           null,
           2

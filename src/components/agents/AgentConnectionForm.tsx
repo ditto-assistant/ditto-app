@@ -127,6 +127,8 @@ export function AgentConnectionForm(props: {
   agents: ChatAgent[] | undefined
   /** Duration choices to offer (default: all). */
   durations?: readonly ConnectionDuration[]
+  /** Hide the expiry choice (the caller fixes the duration, e.g. consent). */
+  hideDuration?: boolean
   /** Hide the connection-name field (e.g. the name comes from elsewhere). */
   hideName?: boolean
   namePlaceholder?: string
@@ -177,31 +179,33 @@ export function AgentConnectionForm(props: {
           />
         </div>
       </Show>
-      <div class="space-y-1">
-        <Label>
-          <T>Expires</T>
-        </Label>
-        <div
-          class="flex flex-wrap gap-1"
-          role="group"
-          aria-label={t(msg("Expires"))}
-        >
-          <For each={durations()}>
-            {(d) => (
-              <Button
-                type="button"
-                size="sm"
-                variant={props.value.duration === d ? "secondary" : "ghost"}
-                aria-pressed={props.value.duration === d ? "true" : "false"}
-                disabled={props.disabled}
-                onClick={() => set({ duration: d })}
-              >
-                {t(durationLabel(d))}
-              </Button>
-            )}
-          </For>
+      <Show when={!props.hideDuration}>
+        <div class="space-y-1">
+          <Label>
+            <T>Expires</T>
+          </Label>
+          <div
+            class="flex flex-wrap gap-1"
+            role="group"
+            aria-label={t(msg("Expires"))}
+          >
+            <For each={durations()}>
+              {(d) => (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={props.value.duration === d ? "secondary" : "ghost"}
+                  aria-pressed={props.value.duration === d ? "true" : "false"}
+                  disabled={props.disabled}
+                  onClick={() => set({ duration: d })}
+                >
+                  {t(durationLabel(d))}
+                </Button>
+              )}
+            </For>
+          </div>
         </div>
-      </div>
+      </Show>
       <Show when={props.showCooldown !== false}>
         <div class="space-y-1">
           <Label for={`${props.idPrefix}-cooldown`}>

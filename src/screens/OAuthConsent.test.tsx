@@ -211,8 +211,9 @@ describe("OAuth multi-agent consent UI", () => {
     expect(screen.queryByText("Connect agents")).toBeNull()
     expect(screen.queryByText("Read your memories")).toBeNull()
     expect(screen.queryByText("Spend your Ditto credits")).toBeNull()
-    await fireEvent.click(screen.getByRole("button", { name: /^1 week$/ }))
-    flush()
+    // No expiry picker (DITTO-2489): partner guidance lasts until revoked.
+    expect(screen.queryByRole("button", { name: /^1 week$/ })).toBeNull()
+    expect(screen.queryByText("Expires")).toBeNull()
     await clickContinue()
     const body = mocks.authorize.mock.calls[0][0]
     expect(body.scope).toBe("partner:guide offline_access")
@@ -221,7 +222,8 @@ describe("OAuth multi-agent consent UI", () => {
     expect(body.agent_ids).toBeUndefined()
     expect(body.new_agent_name).toBeUndefined()
     expect(body.spend_limit_tokens).toBeUndefined()
-    expect(body.authorization_duration_seconds).toBe(7 * 24 * 60 * 60)
+    expect(body.authorization_never_expires).toBe(true)
+    expect(body).not.toHaveProperty("authorization_duration_seconds")
     expect(mocks.agentsFetch).not.toHaveBeenCalled()
     expect(mocks.featureFetch).not.toHaveBeenCalled()
     expect(mocks.agentsFetch).not.toHaveBeenCalled()
@@ -331,6 +333,22 @@ describe("OAuth multi-agent consent UI", () => {
     flush()
     expect(await screen.findByText("Optional access")).toBeVisible()
     expect(mocks.featureFetch).toHaveBeenCalled()
+  })
+
+  it("promises a connection until disconnected only when the backend does", async () => {
+    // DITTO-2489: before the backend's rollout a consent lasts 30 days.
+    const gated = render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByText(/lasts up to 30 days unless you disconnect it/)
+    ).toBeVisible()
+    expect(screen.queryByText(/stays until you disconnect it/)).toBeNull()
+    gated.unmount()
+    mocks.features = { oauth_connections_until_revoked: true }
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByText(/stays until you disconnect it/)
+    ).toBeVisible()
+    expect(screen.queryByText(/lasts up to 30 days/)).toBeNull()
   })
 
   it("offers partner CRM opt-ins to a partner member on a memory connection", async () => {
