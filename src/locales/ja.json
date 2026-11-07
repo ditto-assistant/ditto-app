@@ -8510,7 +8510,6 @@
   "Searched memories in subjects": "件名で検索された記憶",
   "Searched subjects": "検索されたサブジェクト",
   "Searched the web": "ウェブを検索済み",
-  "Searched this memory space · {{count}} related results": "このメモリスペースを検索しました · {{count}}件の関連結果",
   "Searched TikTok": "TikTokを検索しました",
   "Searched X": "Xを検索しました",
   "searches {{things}} on {{app}}": "{{app}}で{{things}}を検索",
@@ -11463,5 +11462,15 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Searching your memories": "記憶を検索しています",
+  "Reading your calendar": "カレンダーを確認しています",
+  "Reading memory activity": "記憶のアクティビティを確認しています",
+  "Putting your cards together": "カードを作成しています",
+  "Checking your answer against the sources": "回答を情報源と照合しています",
+  "Understanding your question": "質問を分析しています",
+  "Working with {{count}} sources": "{{count}}件の情報源を使用しています",
+  "Saved memories · {{count}} related results": "保存された記憶 · 関連する結果{{count}}件",
+  "Current status may have changed": "現在の状況は変わっている可能性があります",
+  "Ditto couldn't finish this answer. Please try again.": "Dittoはこの回答を完了できませんでした。もう一度お試しください。"
 }

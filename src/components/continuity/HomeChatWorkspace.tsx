@@ -941,10 +941,11 @@ export function HomeChatWorkspace(props: {
                 class={[
                   "max-w-[70ch] whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]",
                   {
-                    hidden:
-                      assistant.result()!.panels.length === 1 &&
-                      assistant.result()!.panels[0].body ===
-                        assistant.result()!.message,
+                    hidden: assistant
+                      .result()!
+                      .panels.some(
+                        (panel) => panel.body === assistant.result()!.message
+                      ),
                   },
                 ]}
               >

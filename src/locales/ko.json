@@ -8510,7 +8510,6 @@
   "Searched memories in subjects": "주제에서 검색된 기억",
   "Searched subjects": "검색된 주제",
   "Searched the web": "웹 검색됨",
-  "Searched this memory space · {{count}} related results": "이 메모리 공간을 검색했습니다 · 관련 결과 {{count}}개",
   "Searched TikTok": "TikTok 검색 완료",
   "Searched X": "X 검색 완료",
   "searches {{things}} on {{app}}": "{{app}}에서 {{things}} 검색",
@@ -11463,5 +11462,15 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Searching your memories": "기억을 검색하고 있어요",
+  "Reading your calendar": "캘린더를 확인하고 있어요",
+  "Reading memory activity": "기억 활동을 확인하고 있어요",
+  "Putting your cards together": "카드를 만들고 있어요",
+  "Checking your answer against the sources": "출처를 바탕으로 답변을 확인하고 있어요",
+  "Understanding your question": "질문을 분석하고 있어요",
+  "Working with {{count}} sources": "출처 {{count}}개를 활용하고 있어요",
+  "Saved memories · {{count}} related results": "저장된 기억 · 관련 결과 {{count}}개",
+  "Current status may have changed": "현재 상태는 달라졌을 수 있어요",
+  "Ditto couldn't finish this answer. Please try again.": "Ditto가 답변을 완료하지 못했어요. 다시 시도해 주세요."
 }

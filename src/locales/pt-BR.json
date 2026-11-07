@@ -8510,7 +8510,6 @@
   "Searched memories in subjects": "Memórias pesquisadas em assuntos",
   "Searched subjects": "Assuntos pesquisados",
   "Searched the web": "Pesquisado na web",
-  "Searched this memory space · {{count}} related results": "Pesquisou neste espaço de memórias · {{count}} resultados relacionados",
   "Searched TikTok": "TikTok pesquisado",
   "Searched X": "X pesquisado",
   "searches {{things}} on {{app}}": "pesquisa {{things}} no {{app}}",
@@ -11463,5 +11462,15 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Searching your memories": "Buscando nas suas memórias",
+  "Reading your calendar": "Consultando seu calendário",
+  "Reading memory activity": "Consultando a atividade das memórias",
+  "Putting your cards together": "Preparando seus cartões",
+  "Checking your answer against the sources": "Verificando sua resposta com as fontes",
+  "Understanding your question": "Entendendo sua pergunta",
+  "Working with {{count}} sources": "Trabalhando com {{count}} fontes",
+  "Saved memories · {{count}} related results": "Memórias salvas · {{count}} resultados relacionados",
+  "Current status may have changed": "O status atual pode ter mudado",
+  "Ditto couldn't finish this answer. Please try again.": "O Ditto não conseguiu concluir esta resposta. Tente novamente."
 }

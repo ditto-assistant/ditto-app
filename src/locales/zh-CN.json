@@ -8510,7 +8510,6 @@
   "Searched memories in subjects": "在主题中搜索的记忆",
   "Searched subjects": "已搜索主题",
   "Searched the web": "已搜索网页",
-  "Searched this memory space · {{count}} related results": "已搜索此记忆空间 · {{count}} 个相关结果",
   "Searched TikTok": "已搜索 TikTok",
   "Searched X": "已搜索 X",
   "searches {{things}} on {{app}}": "在 {{app}} 中搜索 {{things}}",
@@ -11463,5 +11462,15 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Searching your memories": "正在搜索你的记忆",
+  "Reading your calendar": "正在查看你的日历",
+  "Reading memory activity": "正在查看记忆活动",
+  "Putting your cards together": "正在整理你的卡片",
+  "Checking your answer against the sources": "正在根据来源核实回答",
+  "Understanding your question": "正在理解你的问题",
+  "Working with {{count}} sources": "正在使用 {{count}} 个来源",
+  "Saved memories · {{count}} related results": "已保存的记忆 · {{count}} 个相关结果",
+  "Current status may have changed": "当前状态可能已发生变化",
+  "Ditto couldn't finish this answer. Please try again.": "Ditto 未能完成此回答。请重试。"
 }

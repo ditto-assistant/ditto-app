@@ -44798,10 +44798,6 @@
       "source": "Saved on this device",
       "hash": "ade5400f2170d79f"
     },
-    "Searched this memory space · {{count}} related results": {
-      "source": "Searched this memory space · {{count}} related results",
-      "hash": "65d71a5cfd156916"
-    },
     "See a clearer scope for Calendar searches": {
       "source": "See a clearer scope for Calendar searches",
       "hash": "211beaddddd48f1f"
@@ -45861,6 +45857,46 @@
     "Return to the chat you came from": {
       "hash": "064d27f27aba009d",
       "source": "Return to the chat you came from"
+    },
+    "Searching your memories": {
+      "hash": "c5719df987f7a48a",
+      "source": "Searching your memories"
+    },
+    "Reading your calendar": {
+      "hash": "3c1e515476f635f8",
+      "source": "Reading your calendar"
+    },
+    "Reading memory activity": {
+      "hash": "76be672f1c63025e",
+      "source": "Reading memory activity"
+    },
+    "Putting your cards together": {
+      "hash": "62b1fa104f8c2de0",
+      "source": "Putting your cards together"
+    },
+    "Checking your answer against the sources": {
+      "hash": "bf0934dad3536b86",
+      "source": "Checking your answer against the sources"
+    },
+    "Understanding your question": {
+      "hash": "76413efa8af4c8ea",
+      "source": "Understanding your question"
+    },
+    "Working with {{count}} sources": {
+      "hash": "0365c6ee730e4c8c",
+      "source": "Working with {{count}} sources"
+    },
+    "Saved memories · {{count}} related results": {
+      "hash": "6b39c9eee89d9322",
+      "source": "Saved memories · {{count}} related results"
+    },
+    "Current status may have changed": {
+      "hash": "13d765faad61fc7f",
+      "source": "Current status may have changed"
+    },
+    "Ditto couldn't finish this answer. Please try again.": {
+      "hash": "fc19ef1a170f5090",
+      "source": "Ditto couldn't finish this answer. Please try again."
     }
   }
 }
