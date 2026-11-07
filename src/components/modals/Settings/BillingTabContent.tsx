@@ -746,7 +746,6 @@ const WebBillingTabContent: Component<{
                 >
                   <>
                     <SettingsRow
-                      class="[&>.settings-row-action]:w-full"
                       description={
                         <span id={portalDescriptionID}>
                           <T>
@@ -757,7 +756,6 @@ const WebBillingTabContent: Component<{
                       }
                       action={
                         <Button
-                          class="w-full"
                           aria-describedby={portalDescriptionID}
                           variant="outline"
                           disabled={billingAction() !== null || !isUserReady()}

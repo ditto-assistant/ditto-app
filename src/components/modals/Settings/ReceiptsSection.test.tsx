@@ -1,12 +1,17 @@
 /// <reference lib="dom" />
-import { render, screen, within } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { type ReceiptsResponse, ReceiptsResponseSchema } from "@/api/receipts"
-import ReceiptsSection from "./ReceiptsSection"
+import ReceiptsSection, {
+  matchingCalls,
+  RECEIPTS_PAGE_SIZE,
+} from "./ReceiptsSection"
 
 const mocks = vi.hoisted(() => ({
   data: { receipts: [], summary: [] } as ReceiptsResponse | undefined,
   isSuccess: true,
+  url: undefined as (() => string) | undefined,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -14,12 +19,16 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => ({
-    data: mocks.data,
-    isSuccess: mocks.isSuccess,
-    isPending: !mocks.isSuccess,
-    isError: false,
-  }),
+  useDittoQuery: (options: { url: () => string }) => {
+    mocks.url = options.url
+    return {
+      data: mocks.data,
+      isSuccess: mocks.isSuccess,
+      isPending: !mocks.isSuccess,
+      isError: false,
+      isPlaceholderData: false,
+    }
+  },
 }))
 
 describe("ReceiptsSection charge precision", () => {
@@ -98,4 +107,76 @@ describe("ReceiptsSection charge precision", () => {
       expect(within(row).getAllByRole("cell").at(-1)).toHaveTextContent("—")
     }
   )
+})
+
+describe("ReceiptsSection pagination", () => {
+  const page = (count: number) =>
+    ReceiptsResponseSchema.parse({
+      receipts: Array.from({ length: count }, (_, index) => ({
+        id: index + 1,
+        timestamp: "2026-11-07T14:10:00Z",
+        leg: "byok",
+        model: `Model ${index + 1}`,
+      })),
+      summary: [{ leg: "byok", calls: 58 }],
+    })
+
+  beforeEach(() => {
+    mocks.isSuccess = true
+  })
+
+  it("shows one page, a total, and asks for the next page by offset", () => {
+    // The section fetches one extra row to learn a next page exists.
+    mocks.data = page(RECEIPTS_PAGE_SIZE + 1)
+    render(() => <ReceiptsSection />)
+
+    expect(screen.getAllByRole("row")).toHaveLength(RECEIPTS_PAGE_SIZE + 1)
+    expect(screen.queryByText(`Model ${RECEIPTS_PAGE_SIZE + 1}`)).toBeNull()
+    expect(screen.getByText("1–25 of 58")).toBeInTheDocument()
+    expect(mocks.url?.()).toContain(`limit=${RECEIPTS_PAGE_SIZE + 1}`)
+    expect(mocks.url?.()).not.toContain("offset=")
+    expect(screen.getByRole("button", { name: /Previous/ })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }))
+    flush()
+    expect(mocks.url?.()).toContain(`offset=${RECEIPTS_PAGE_SIZE}`)
+  })
+
+  it("resets to the first page when a filter changes", () => {
+    mocks.data = page(RECEIPTS_PAGE_SIZE + 1)
+    render(() => <ReceiptsSection />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }))
+    flush()
+    expect(mocks.url?.()).toContain(`offset=${RECEIPTS_PAGE_SIZE}`)
+    fireEvent.click(screen.getByRole("button", { name: "Your own keys" }))
+    flush()
+    expect(mocks.url?.()).toContain("leg=byok")
+    expect(mocks.url?.()).not.toContain("offset=")
+  })
+
+  it("hides the pager when everything fits on one page", () => {
+    mocks.data = page(3)
+    render(() => <ReceiptsSection />)
+    expect(screen.queryByRole("navigation")).toBeNull()
+  })
+
+  it("counts calls for the active billing and app filters", () => {
+    const summary = [
+      { leg: "ditto", calls: 2, dittoTokens: 0, estimatedTokens: 0 },
+      {
+        leg: "ditto",
+        appID: "a",
+        appName: "A",
+        calls: 3,
+        dittoTokens: 0,
+        estimatedTokens: 0,
+      },
+      { leg: "byok", calls: 5, dittoTokens: 0, estimatedTokens: 0 },
+    ]
+    expect(matchingCalls(summary, "", "")).toBe(10)
+    expect(matchingCalls(summary, "ditto", "")).toBe(5)
+    expect(matchingCalls(summary, "", "-")).toBe(7)
+    expect(matchingCalls(summary, "ditto", "a")).toBe(3)
+  })
 })
