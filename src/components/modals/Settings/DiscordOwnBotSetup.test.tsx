@@ -399,4 +399,28 @@ describe("Discord own-bot setup", () => {
         .filter((b) => b.closest('[role="alert"]'))
     ).toHaveLength(0)
   })
+  it("keeps focus on Connect while the request is pending", async () => {
+    state.bots = [bot]
+    api.guilds.mockResolvedValue({
+      ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild] },
+    })
+    let finish: (v: unknown) => void = () => {}
+    api.connect.mockReturnValue(new Promise((r) => (finish = r)))
+    mount()
+    const connect = await screen.findByRole("button", {
+      name: "Connect Northstar Builders",
+    })
+    connect.focus()
+    fireEvent.click(connect)
+    await vi.waitFor(() =>
+      expect(connect).toHaveAttribute("aria-disabled", "true")
+    )
+    // A disabled button would have dropped focus to <body>.
+    expect(connect).not.toBeDisabled()
+    expect(document.activeElement).toBe(connect)
+    // A second click while pending does not send a second request.
+    fireEvent.click(connect)
+    expect(api.connect).toHaveBeenCalledTimes(1)
+    finish({ ok: {} })
+  })
 })

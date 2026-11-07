@@ -66,6 +66,9 @@ type StepState = "done" | "current" | "upcoming"
 
 const ENDPOINT_SAVED_KEY = "ditto.discordOwnBot.endpointSaved."
 
+// How a pending (aria-disabled) button looks: the same as a disabled one.
+const PENDING = "pointer-events-none opacity-50"
+
 // Server-list errors a new token fixes; anything else (Discord unreachable,
 // rate limited) is worth a retry with the token already saved.
 const TOKEN_PROBLEMS = new Set([
@@ -232,13 +235,18 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
       onConfirm: () => disconnect(install.id),
     })
 
+  // Pending buttons stay focusable (aria-disabled, not disabled): a disabled
+  // button drops focus to <body>, and the dialog's focus trap then focuses
+  // its first control and scrolls the dialog to the top.
   const CheckAgain = () => (
     <Button
       variant="outline"
       size="sm"
-      class="min-h-11 gap-2"
-      disabled={guilds.isFetching}
-      onClick={() => void guilds.refetch()}
+      class={cn("min-h-11 gap-2", guilds.isFetching && PENDING)}
+      aria-disabled={guilds.isFetching ? "true" : "false"}
+      onClick={() => {
+        if (!guilds.isFetching) void guilds.refetch()
+      }}
     >
       <RefreshCw
         class={cn("h-4 w-4", guilds.isFetching && "animate-spin")}
@@ -247,21 +255,26 @@ export const DiscordOwnBotSetup: Component<{ disabled?: boolean }> = (
       <T>Check again</T>
     </Button>
   )
-  const ConnectButton = (p: { guild: { id: string; name: string } }) => (
-    <Button
-      variant="default"
-      size="sm"
-      class="min-h-11 shrink-0 gap-2"
-      disabled={connect.isPending || props.disabled}
-      aria-label={t(msg("Connect {{name}}"), { name: p.guild.name })}
-      onClick={() => connect.mutate(p.guild.id)}
-    >
-      <Show when={connect.isPending && connect.variables === p.guild.id}>
-        <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-      </Show>
-      <T>Connect</T>
-    </Button>
-  )
+  const ConnectButton = (p: { guild: { id: string; name: string } }) => {
+    const blocked = () => connect.isPending || !!props.disabled
+    return (
+      <Button
+        variant="default"
+        size="sm"
+        class={cn("min-h-11 shrink-0 gap-2", blocked() && PENDING)}
+        aria-disabled={blocked() ? "true" : "false"}
+        aria-label={t(msg("Connect {{name}}"), { name: p.guild.name })}
+        onClick={() => {
+          if (!blocked()) connect.mutate(p.guild.id)
+        }}
+      >
+        <Show when={connect.isPending && connect.variables === p.guild.id}>
+          <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+        </Show>
+        <T>Connect</T>
+      </Button>
+    )
+  }
 
   const openSecrets = () => {
     setSettingsSurfaceTab("secrets")
