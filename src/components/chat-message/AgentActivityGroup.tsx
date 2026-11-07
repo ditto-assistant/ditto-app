@@ -27,7 +27,9 @@ export function AgentActivityGroupRow(props: {
   }
   const counts = () => {
     const parts = [
-      t(msg("{{count}} messages"), { count: props.group.messages }),
+      props.group.messages === 1
+        ? t(msg("1 message"))
+        : t(msg("{{count}} messages"), { count: props.group.messages }),
     ]
     if (props.group.compactions > 0)
       parts.push(

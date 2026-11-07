@@ -3240,14 +3240,15 @@ function simulatorAgentActivityRun(): Memory[] {
 }
 
 /** Compaction markers interleaved with the run above (anchored by pair). */
+// Newest first, as GET .../compactions returns them (ListThreadCompactions).
 export const simulatorAgentActivityCompactions = [
   {
-    id: 901,
-    createdAt: at26("10"),
+    id: 903,
+    createdAt: at26("23"),
     foldedPairs: 4,
-    anchorPairID: "run-01",
-    compactedState: { summary: "Agent activity folded (pass 1)." },
-    anchorTimestamp: at26("09"),
+    anchorPairID: "run-10",
+    compactedState: { summary: "Agent activity folded (pass 3)." },
+    anchorTimestamp: at26("22"),
   },
   {
     id: 902,
@@ -3258,12 +3259,12 @@ export const simulatorAgentActivityCompactions = [
     anchorTimestamp: at26("16"),
   },
   {
-    id: 903,
-    createdAt: at26("23"),
+    id: 901,
+    createdAt: at26("10"),
     foldedPairs: 4,
-    anchorPairID: "run-10",
-    compactedState: { summary: "Agent activity folded (pass 3)." },
-    anchorTimestamp: at26("22"),
+    anchorPairID: "run-01",
+    compactedState: { summary: "Agent activity folded (pass 1)." },
+    anchorTimestamp: at26("09"),
   },
 ]
 function at26(minute: string) {

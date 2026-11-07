@@ -50,6 +50,22 @@ describe("AgentActivityGroupRow", () => {
     expect(trigger.textContent).not.toContain("compaction")
   })
 
+  it("says 1 message, not 1 messages, in the text and the label", () => {
+    render(() => (
+      <AgentActivityGroupRow
+        group={group({ senders: ["Claude"], messages: 1, compactions: 1 })}
+        expanded={false}
+        onToggle={() => {}}
+      />
+    ))
+    const trigger = screen.getByTestId("agent-activity-group-trigger")
+    expect(trigger.textContent).toContain("1 message · 1 compaction")
+    expect(trigger.textContent).not.toContain("1 messages")
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Show agent activity: Claude, 1 message · 1 compaction"
+    )
+  })
+
   it("toggles open and closed from the whole row", async () => {
     const [open, setOpen] = createSignal(false)
     render(() => (
