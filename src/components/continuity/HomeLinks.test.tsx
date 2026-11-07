@@ -81,6 +81,8 @@ describe("HomeLinks", () => {
     expect(screen.getByRole("link", { name: /ENG-4/ }).textContent).toContain(
       "from Sam in Telegram"
     )
+    // The unread dot is announced, not only drawn.
+    expect(screen.getByRole("img", { name: "Unread" })).toBeTruthy()
     await fireEvent.click(pr)
     expect(mocks.opened).toHaveBeenCalledWith("a")
     // Only missed links can be hidden.

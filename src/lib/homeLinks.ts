@@ -1,4 +1,57 @@
-import type { HomeLink } from "@/api/homeLinks"
+import type { HomeLink, HomeLinks } from "@/api/homeLinks"
+
+/** How long Home keeps refetching while any preview is still pending. */
+export const PREVIEW_POLL_BUDGET_MS = 24_000
+export const PREVIEW_POLL_INTERVAL_MS = 6_000
+
+/**
+ * The refetch policy for pending previews: poll every 6 s while any link has
+ * a pending preview, for at most PREVIEW_POLL_BUDGET_MS from when pending
+ * was first seen. Measured in time, so cache writes that are not fetches
+ * (an optimistic hide or open) cannot use up the budget. Resets once no
+ * preview is pending.
+ */
+export function createPreviewPoll(now: () => number = Date.now) {
+  let pendingSince: number | undefined
+  return (data: HomeLinks | undefined): number | false => {
+    const pending = [...(data?.recent ?? []), ...(data?.missed ?? [])].some(
+      (link) => link.previewPending
+    )
+    if (!pending) {
+      pendingSince = undefined
+      return false
+    }
+    pendingSince ??= now()
+    return now() - pendingSince < PREVIEW_POLL_BUDGET_MS
+      ? PREVIEW_POLL_INTERVAL_MS
+      : false
+  }
+}
+
+/** Cache state after opening a link: it leaves "missed" and is no longer unread. */
+export function withLinkOpened(data: HomeLinks, id: string): HomeLinks {
+  return {
+    ...data,
+    recent: data.recent.map((link) =>
+      link.id === id ? { ...link, unread: false } : link
+    ),
+    missed: data.missed.filter((link) => link.id !== id),
+  }
+}
+
+/** Cache state after hiding a link: gone from both lists. */
+export function withLinkDismissed(data: HomeLinks, id: string): HomeLinks {
+  return {
+    ...data,
+    recent: data.recent.filter((link) => link.id !== id),
+    missed: data.missed.filter((link) => link.id !== id),
+  }
+}
+
+/** Truncate by code point so a surrogate pair is never split. */
+function truncate(text: string, max: number): string {
+  return Array.from(text).slice(0, max).join("")
+}
 
 /** Display name for a provider key from the backend's linkindex.Classify. */
 const providerNames: Record<string, string> = {
@@ -64,9 +117,9 @@ export function homeLinkTitle(link: HomeLink): string {
   try {
     const u = new URL(link.url)
     const path = decodeURIComponent(u.pathname).replace(/\/$/, "")
-    return `${u.hostname.replace(/^www\./, "")}${path}`.slice(0, 90)
+    return truncate(`${u.hostname.replace(/^www\./, "")}${path}`, 90)
   } catch {
-    return link.url.slice(0, 90)
+    return truncate(link.url, 90)
   }
 }
 

@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest"
 import type { HomeLink } from "@/api/homeLinks"
 import {
+  createPreviewPoll,
   homeLinkHref,
   homeLinkImage,
   homeLinkProviderName,
   homeLinkRefLine,
   homeLinkTitle,
+  PREVIEW_POLL_BUDGET_MS,
+  withLinkDismissed,
+  withLinkOpened,
 } from "@/lib/homeLinks"
 
 const link = (patch: Partial<HomeLink>): HomeLink => ({
@@ -58,5 +62,58 @@ describe("home links", () => {
       undefined
     )
     expect(homeLinkHref(link({ url: "javascript:alert(1)" }))).toBe(undefined)
+  })
+
+  it("truncates titles by code point, never splitting a surrogate pair", () => {
+    // 89 ASCII units then an emoji: a UTF-16 slice(0, 90) would keep only
+    // the emoji's high surrogate.
+    const path = `/${"a".repeat(89 - "example.com/".length)}😀tail`
+    const title = homeLinkTitle(
+      link({ ref: "", provider: "web", url: `https://example.com${path}` })
+    )
+    expect(title.endsWith("😀")).toBe(true)
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(title)).toBe(false)
+  })
+
+  it("moves an opened link out of missed and clears unread", () => {
+    const data = {
+      sealed: false,
+      recent: [link({ id: "r", unread: true })],
+      missed: [link({ id: "m", unread: true })],
+    }
+    expect(withLinkOpened(data, "m").missed).toEqual([])
+    expect(withLinkOpened(data, "r").recent[0].unread).toBe(false)
+    expect(withLinkDismissed(data, "r").recent).toEqual([])
+  })
+})
+
+describe("preview polling", () => {
+  const pending = {
+    sealed: false,
+    recent: [link({ previewPending: true })],
+    missed: [],
+  }
+  const settled = { ...pending, recent: [link({})] }
+
+  it("keeps polling across cache writes until the time budget runs out", () => {
+    let clock = 0
+    const poll = createPreviewPoll(() => clock)
+    expect(poll(pending)).toBe(6_000)
+    // Ten non-fetch cache writes (hide/open) in quick succession: still polling.
+    for (let i = 0; i < 10; i++) expect(poll(pending)).toBe(6_000)
+    clock = PREVIEW_POLL_BUDGET_MS - 1
+    expect(poll(pending)).toBe(6_000)
+    clock = PREVIEW_POLL_BUDGET_MS
+    expect(poll(pending)).toBe(false)
+  })
+
+  it("stops when nothing is pending and starts a fresh budget later", () => {
+    let clock = 0
+    const poll = createPreviewPoll(() => clock)
+    expect(poll(settled)).toBe(false)
+    clock = 100_000
+    expect(poll(pending)).toBe(6_000)
+    clock = 100_000 + PREVIEW_POLL_BUDGET_MS - 1
+    expect(poll(pending)).toBe(6_000)
   })
 })
