@@ -192,6 +192,55 @@ describe("agent directory and owned chats", () => {
     expect(screen.queryByText("private")).not.toBeInTheDocument()
   })
 
+  it("re-derives its agents on new data only, not on every fetch-status change or other query (DITTO-2539)", async () => {
+    let derived = 0
+    const Harness = () => {
+      const lane = useChatAgentDirectory(
+        () => true,
+        () => ""
+      )
+      return (
+        <span>
+          {(() => {
+            derived += 1
+            return lane
+              .agents()
+              .map((agent) => agent.name)
+              .join(",")
+          })()}
+        </span>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Loading fallback="Suspended">
+          <Harness />
+        </Loading>
+      </QueryClientProvider>
+    ))
+    await screen.findByText("first")
+    flush()
+    const settled = derived
+
+    // Another query's whole lifecycle changes nothing here.
+    await client.fetchQuery({
+      queryKey: ["sessions", "", "user", "recent", ""],
+      queryFn: () => Promise.resolve({ rows: [] }),
+    })
+    flush()
+    expect(derived).toBe(settled)
+
+    // A refetch moves through invalidate and fetch before success; only the
+    // success can change what the list shows.
+    mocks.fetch.mockResolvedValueOnce(page("second", "next"))
+    await client.invalidateQueries({
+      queryKey: ["sessions", "", "user", "agent-directory"],
+    })
+    await screen.findByText("second")
+    flush()
+    expect(derived - settled).toBe(1)
+  })
+
   it("uses exact owning agent and Space before pagination and retains chats through a scoped reset", async () => {
     mocks.kg = () => "work-space"
     const [agentId, setAgentId] = createSignal("owner")
