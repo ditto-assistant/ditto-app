@@ -90,6 +90,22 @@ describe("structured simulator conversation history", () => {
     })
   }
 
+  it("clears stored turns after deleting a session in another scenario", () => {
+    selectScenario("new-user")
+    const session = createSimulatorSession({ title: "Scenario switch" })
+    addSimulatorConversation(
+      session.id,
+      [{ type: "text", content: "Fresh prompt" }],
+      "Fresh reply"
+    )
+    selectScenario("default")
+    expect(deleteSimulatorSession(session.id)).toBe(true)
+    selectScenario("new-user")
+    expect(
+      listSimulatorConversations(session.id, new URLSearchParams()).items
+    ).toEqual([])
+  })
+
   it("keeps fresh-account structured turns out of established-account fixtures", () => {
     selectScenario("new-user")
     const session = createSimulatorSession({ title: "Fresh isolation" })

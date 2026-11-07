@@ -1917,10 +1917,8 @@ export const deleteSimulatorSession = (sessionId: string) => {
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   if (idx === -1) return false
   simulatorSessions.splice(idx, 1)
-  const store = isNewUserScenario()
-    ? newUserConversations
-    : simulatorConversationsBySession
-  store.delete(sessionId)
+  simulatorConversationsBySession.delete(sessionId)
+  newUserConversations.delete(sessionId)
   return true
 }
 
