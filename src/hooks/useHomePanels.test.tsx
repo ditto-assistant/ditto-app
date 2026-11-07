@@ -219,9 +219,10 @@ it("stop preserves the accepted view and a new request wins over the cancelled o
   ).toBe(false)
 })
 
-it("never publishes partial or invalid responses and does not retry failures", async () => {
+it("never publishes partial or invalid responses after one bounded repair", async () => {
   mocks.request
     .mockResolvedValueOnce(JSON.stringify(plan()))
+    .mockResolvedValueOnce('{"message":')
     .mockResolvedValueOnce('{"message":')
   const h = mount()
   await h.hook().submit("Show launch")
@@ -229,7 +230,7 @@ it("never publishes partial or invalid responses and does not retry failures", a
   await waitFor(() => expect(h.hook().error()).toBeTruthy())
   expect(h.hook().result()).toEqual(result())
   expect(h.hook().messages()).toHaveLength(2)
-  expect(mocks.request).toHaveBeenCalledTimes(2)
+  expect(mocks.request).toHaveBeenCalledTimes(3)
 })
 
 it("keeps request evidence fixed if the caller's source array changes in flight", async () => {
