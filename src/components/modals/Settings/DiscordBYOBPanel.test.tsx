@@ -1,295 +1,488 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@solidjs/testing-library"
-import { createSignal, flush } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { JSX } from "@solidjs/web"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
 
+const APP = "123456789012345678"
+const INVITE = `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot+applications.commands`
+
 const state = vi.hoisted(() => ({
-  user: () => ({ uid: "owner" }),
-  secrets: [] as Array<{
-    name: string
-    scope: string
-    provider: string
-    providerAccount?: { label: string }
-  }>,
-  check: vi.fn(),
-  bind: vi.fn(),
-  invalidate: vi.fn(),
-  notify: vi.fn(),
-  success: vi.fn(),
+  vault: true,
+  bots: [] as unknown[],
+  installs: [] as unknown[],
+}))
+const api = vi.hoisted(() => ({
+  guilds: vi.fn(),
+  connect: vi.fn(),
+}))
+const nav = vi.hoisted(() => ({
+  tab: vi.fn(),
+  open: vi.fn(),
+  secretForm: vi.fn(),
+}))
+
+const ok = <T,>(data: T) => ({
+  data,
+  isSuccess: true,
+  isPending: false,
+  isError: false,
+  isRefetchError: false,
+})
+
+const owner = vi.hoisted(() => ({ uid: "u1" }))
+vi.mock("@/lib/secretFormRequest", () => ({
+  setSecretFormRequest: nav.secretForm,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => state.user() }),
-}))
-vi.mock("@/hooks/useSecrets", () => ({
-  useSecretsList: () => ({
-    isSuccess: true,
-    isRefetchError: false,
-    isPending: false,
-    isError: false,
-    data: { secrets: state.secrets },
-  }),
-}))
-vi.mock("@tanstack/solid-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: state.invalidate }),
-}))
-vi.mock("@/api/discord", () => ({
-  getDiscordBYOBGuilds: (...args: unknown[]) => state.check(...args),
-  connectDiscordBYOB: (...args: unknown[]) => state.bind(...args),
+  useAuth: () => ({ user: () => owner }),
 }))
 vi.mock("@/firebaseConfig", () => ({
   getAPIBaseURL: () => "https://api.example.test",
 }))
-vi.mock("@/lib/errors", () => ({
-  notifyError: (...args: unknown[]) => state.notify(...args),
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: nav.open,
+  setSettingsSurfaceTab: nav.tab,
 }))
-vi.mock("@/lib/toast", () => ({
-  toast: { success: (...args: unknown[]) => state.success(...args) },
+vi.mock("@/hooks/useSecrets", () => ({
+  useSecretsKeyring: () =>
+    ok({ configured: state.vault, unattendedAvailable: true }),
+  useSecretsList: () => ok({ secrets: state.bots }),
 }))
-vi.mock("@/i18n", () => ({
-  T: (props: { children: JSX.Element }) => <>{props.children}</>,
-  msg: (key: string) => key,
-  useT: () => (key: string) => key,
+vi.mock("@/hooks/useDiscord", () => ({
+  useDiscordStatus: () =>
+    ok({ connected: state.installs.length > 0, installs: state.installs }),
+}))
+vi.mock("@/api/discord", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/discord")>()),
+  getDiscordBYOBGuilds: api.guilds,
+  connectDiscordBYOB: api.connect,
+}))
+// The token is pasted into the real add-secret dialog; here it is enough to
+// see that the setup opens it as a Discord bot token.
+vi.mock("./secrets/SecretFormDialog", () => ({
+  default: (props: {
+    open: boolean
+    initialProvider?: string
+    secret?: { name: string }
+  }) => (
+    <Show when={props.open}>
+      <div data-testid="paste-dialog" data-rotating={props.secret?.name ?? ""}>
+        {props.initialProvider}
+      </div>
+    </Show>
+  ),
 }))
 
 const bot = {
-  name: "CUSTOMER_BOT",
-  scope: "project-a",
+  scope: "",
+  name: "MY_BOT",
+  tier: "standard",
+  kind: "api_key",
+  accessMode: "always",
+  allowedHosts: ["discord.com"],
+  allowedSurfaces: ["chat_platform"],
+  createdAt: "2026-11-05T00:00:00Z",
+  updatedAt: "2026-11-05T00:00:00Z",
   provider: "discord",
-  providerAccount: { label: "Customer Bot" },
+  providerAccount: { id: APP, label: "Northstar Bot" },
 }
-const guilds = {
-  bot: "Customer Bot",
-  inviteUrl:
-    "https://discord.com/oauth2/authorize?client_id=123456789012345678",
-  guilds: [{ id: "guild-1", name: "Customer Server" }],
-}
-async function checkBot() {
-  fireEvent.change(screen.getByLabelText("Saved bot"), {
-    target: { value: JSON.stringify([bot.scope, bot.name]) },
+const guild = { id: "999999999999999999", name: "Northstar Builders" }
+
+const mount = (disabled = false) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
   })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <DiscordBYOBPanel disabled={disabled} />
+    </QueryClientProvider>
+  ))
   flush()
-  await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Check bot and servers" })
-    ).not.toBeDisabled()
-  )
-  fireEvent.click(screen.getByRole("button", { name: "Check bot and servers" }))
-  await screen.findByLabelText("Server")
 }
+
+const stateOf = (n: number) =>
+  screen
+    .getAllByRole("listitem")
+    .filter((li) => li.hasAttribute("data-step-state"))[n - 1].dataset.stepState
+
 beforeEach(() => {
   vi.clearAllMocks()
-  state.user = () => ({ uid: "owner" })
-  state.secrets = [bot, { name: "OTHER_KEY", scope: "", provider: "other" }]
-  state.check.mockResolvedValue({ ok: guilds })
-  state.bind.mockResolvedValue({
-    ok: {
-      id: "install-1",
-      provider: "discord",
-      teamId: "guild-1",
-      status: "active",
-      botIdentity: "byob",
-    },
+  state.vault = true
+  state.bots = []
+  state.installs = []
+  localStorage.clear()
+  api.guilds.mockResolvedValue({
+    ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [] },
   })
 })
 afterEach(cleanup)
 
-describe("customer-owned Discord bot setup", () => {
-  it("shows the installed application endpoint even when its invite URL is rejected", async () => {
-    const [user, setUser] = createSignal({ uid: "owner" })
-    state.user = user
-    state.check.mockResolvedValue({
-      ok: {
-        ...guilds,
-        inviteUrl: "https://example.com/oauth2/authorize?client_id=123",
-      },
-    })
-    state.bind.mockResolvedValue({
-      ok: {
-        id: "install-1",
-        provider: "discord",
-        teamId: "guild-1",
-        status: "active",
-        botIdentity: "byob",
-        botApplicationId: "987654321098765432",
-      },
-    })
-    render(() => <DiscordBYOBPanel />)
-    await checkBot()
-    fireEvent.change(screen.getByLabelText("Server"), {
-      target: { value: "guild-1" },
-    })
-    flush()
-    fireEvent.click(screen.getByRole("button", { name: "Connect this bot" }))
-    await screen.findByRole("button", { name: "Server linked" })
-    expect(screen.getByLabelText("Interactions Endpoint URL")).toHaveValue(
-      "https://api.example.test/v1/discord/interactions/987654321098765432"
+describe("Discord own-bot setup", () => {
+  it("starts at the token step and opens the existing paste dialog as a Discord token", () => {
+    mount()
+    expect(screen.getByTestId("discord-own-bot-progress")).toHaveTextContent(
+      "Step 1 of 4"
     )
+    expect(stateOf(1)).toBe("current")
+    expect(stateOf(2)).toBe("upcoming")
     expect(
-      screen.queryByRole("link", { name: "Invite this bot to a server" })
-    ).toBeNull()
-    setUser({ uid: "another-owner" })
+      screen.getByRole("link", { name: /Open Developer Portal/ })
+    ).toHaveAttribute("href", "https://discord.com/developers/applications")
+    fireEvent.click(screen.getByRole("button", { name: /Paste bot token/ }))
     flush()
-    await waitFor(() =>
-      expect(screen.queryByLabelText("Interactions Endpoint URL")).toBeNull()
+    expect(screen.getByTestId("paste-dialog")).toHaveTextContent("discord")
+    expect(api.guilds).not.toHaveBeenCalled()
+  })
+
+  it("sends a person without Secrets to set it up before pasting", () => {
+    state.vault = false
+    mount()
+    expect(screen.queryByRole("button", { name: /Paste bot token/ })).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", { name: /Set up Secrets first/ })
+    )
+    expect(nav.tab).toHaveBeenCalledWith("secrets")
+  })
+
+  it("invites the saved bot with its own invite link, then finds the server", async () => {
+    state.bots = [bot]
+    mount()
+    const invite = await screen.findByRole("link", {
+      name: /Invite to a server/,
+    })
+    expect(invite).toHaveAttribute("href", INVITE)
+    expect(stateOf(1)).toBe("done")
+    expect(
+      screen.getByText("Saved Northstar Bot in Secrets")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /Open Bot page/ })).toHaveAttribute(
+      "href",
+      `https://discord.com/developers/applications/${APP}/bot`
+    )
+
+    api.guilds.mockResolvedValue({
+      ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild] },
+    })
+    fireEvent.click(screen.getByRole("button", { name: /Check again/ }))
+    const connect = await screen.findByRole("button", {
+      name: "Connect Northstar Builders",
+    })
+    api.connect.mockResolvedValue({
+      ok: {
+        id: "i1",
+        provider: "discord",
+        teamId: guild.id,
+        teamName: guild.name,
+        status: "active",
+        createdAt: "",
+        botIdentity: "byob",
+        botApplicationId: APP,
+      },
+    })
+    fireEvent.click(connect)
+    await vi.waitFor(() =>
+      expect(api.connect).toHaveBeenCalledWith(owner, "MY_BOT", "", guild.id)
     )
   })
 
-  it("does not report a prior account's connection after its refresh completes", async () => {
-    const [user, setUser] = createSignal({ uid: "owner" })
-    state.user = user
-    let finish!: () => void
-    state.invalidate.mockReturnValue(
-      new Promise<void>((resolve) => {
-        finish = resolve
-      })
-    )
-    render(() => <DiscordBYOBPanel />)
-    await checkBot()
-    fireEvent.change(screen.getByLabelText("Server"), {
-      target: { value: "guild-1" },
+  it("ends with the exact interactions URL, then a ready state", async () => {
+    state.bots = [bot]
+    state.installs = [
+      {
+        id: "i1",
+        provider: "discord",
+        teamId: guild.id,
+        teamName: guild.name,
+        status: "active",
+        createdAt: "",
+        botIdentity: "byob",
+        botApplicationId: APP,
+      },
+    ]
+    api.guilds.mockResolvedValue({
+      ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild] },
     })
+    mount()
+    const endpoint = await screen.findByTestId("discord-own-bot-endpoint")
+    expect(endpoint).toHaveTextContent(
+      `https://api.example.test/v1/discord/interactions/${APP}`
+    )
+    expect(
+      screen.getByRole("link", { name: /Open General Information/ })
+    ).toHaveAttribute(
+      "href",
+      `https://discord.com/developers/applications/${APP}/information`
+    )
+    expect(screen.getByTestId("discord-own-bot-progress")).toHaveTextContent(
+      "Step 4 of 4"
+    )
+    fireEvent.click(screen.getByRole("button", { name: /I saved it/ }))
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Connect this bot" }))
-    await waitFor(() => expect(state.invalidate).toHaveBeenCalledOnce())
-    setUser({ uid: "other-owner" })
+    expect(screen.getByTestId("discord-own-bot-ready")).toHaveTextContent(
+      "Northstar Bot is ready"
+    )
+    expect(screen.getByTestId("discord-own-bot-progress")).toHaveTextContent(
+      "Ready"
+    )
+    // The button that finished the step is gone; focus goes to the ready card,
+    // not <body>, where the dialog's focus trap would jump to the top.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByTestId("discord-own-bot-ready")
+      )
+    )
+    // Self-attested, so it can be taken back.
+    fireEvent.click(screen.getByRole("button", { name: /Show step 4 again/ }))
     flush()
-    finish()
-    await Promise.resolve()
-    flush()
-    expect(state.success).not.toHaveBeenCalled()
+    expect(screen.getByTestId("discord-own-bot-endpoint")).toBeInTheDocument()
   })
-  it("explains a rejected invite URL without rendering an unsafe link", async () => {
-    state.check.mockResolvedValue({
+
+  it("does not count a server connected through the Ditto bot", async () => {
+    state.bots = [bot]
+    state.installs = [
+      {
+        id: "i0",
+        provider: "discord",
+        teamId: guild.id,
+        teamName: guild.name,
+        status: "active",
+        createdAt: "",
+      },
+    ]
+    api.guilds.mockResolvedValue({
+      ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild] },
+    })
+    mount()
+    expect(
+      await screen.findByRole("button", { name: "Connect Northstar Builders" })
+    ).toBeInTheDocument()
+  })
+
+  it("explains a token Discord stopped accepting, with the fix and no token", async () => {
+    state.bots = [bot]
+    api.guilds.mockResolvedValue({
+      err: (() => {
+        const body = JSON.stringify({
+          message:
+            "Discord no longer accepts the saved bot token. Rotate it in Settings → Secrets, then try again.",
+          code: "discord_token_rejected",
+          action: "update_settings",
+          ref: "req-123",
+        })
+        return parseDittoErrorResponse(
+          new Response(body, {
+            status: 422,
+            headers: {
+              "content-type": "application/json",
+              "request-id": "req-123",
+            },
+          }),
+          body
+        )
+      })(),
+    })
+    mount()
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(/Reference: req-123/)
+    expect(
+      screen.getAllByRole("button", { name: /Paste a new token/ }).length
+    ).toBeGreaterThan(0)
+  })
+  it("renders no invite link for an invite URL that is not Discord's", async () => {
+    state.bots = [bot]
+    api.guilds.mockResolvedValue({
       ok: {
-        ...guilds,
-        inviteUrl: "https://example.com/oauth2/authorize?client_id=123",
+        bot: "Northstar Bot",
+        inviteUrl: "https://evil.example/oauth2/authorize?client_id=" + APP,
         guilds: [],
       },
     })
-    render(() => <DiscordBYOBPanel />)
-    fireEvent.change(screen.getByLabelText("Saved bot"), {
-      target: { value: JSON.stringify([bot.scope, bot.name]) },
-    })
-    flush()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Check bot and servers" })
-    )
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't build an invite link"
-    )
+    mount()
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(/Couldn't build an invite link/)
     expect(
-      screen.queryByRole("link", { name: "Invite this bot to a server" })
+      screen.queryByRole("link", { name: /Invite to a server/ })
     ).toBeNull()
   })
-  it("links only a checked server using the selected secret's exact scope and immutable owner", async () => {
-    render(() => <DiscordBYOBPanel />)
-    expect(screen.queryByText(/OTHER_KEY/)).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: "Connect this bot" })
-    ).toBeNull()
-    await checkBot()
-    expect(state.check).toHaveBeenCalledWith(
-      { uid: "owner" },
-      "CUSTOMER_BOT",
-      "project-a"
-    )
-    expect(screen.queryByLabelText("Interactions Endpoint URL")).toBeNull()
-    fireEvent.change(screen.getByLabelText("Server"), {
-      target: { value: "guild-1" },
-    })
-    flush()
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Connect this bot" })
-      ).not.toBeDisabled()
-    )
-    fireEvent.click(screen.getByRole("button", { name: "Connect this bot" }))
-    await screen.findByRole("button", { name: "Server linked" })
-    expect(state.bind).toHaveBeenCalledWith(
-      { uid: "owner" },
-      "CUSTOMER_BOT",
-      "project-a",
-      "guild-1"
-    )
-    expect(state.invalidate).toHaveBeenCalledWith({
-      queryKey: ["discord-status", "owner"],
-    })
-    expect(screen.getByLabelText("Interactions Endpoint URL")).toHaveValue(
-      "https://api.example.test/v1/discord/interactions/123456789012345678"
-    )
-  })
-
-  it("does not project a prior account's delayed check into the new account", async () => {
-    const [user, setUser] = createSignal({ uid: "owner" })
-    state.user = user
-    let finish!: (result: unknown) => void
-    state.check.mockReturnValue(
-      new Promise((resolve) => {
-        finish = resolve
-      })
-    )
-    render(() => <DiscordBYOBPanel />)
-    fireEvent.change(screen.getByLabelText("Saved bot"), {
-      target: { value: JSON.stringify([bot.scope, bot.name]) },
-    })
-    flush()
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Check bot and servers" })
-      ).not.toBeDisabled()
-    )
+  it("sends a person without Secrets to the secure Discord form", () => {
+    state.vault = false
+    mount()
     fireEvent.click(
-      screen.getByRole("button", { name: "Check bot and servers" })
+      screen.getByRole("button", { name: /Set up Secrets first/ })
     )
-    await waitFor(() => expect(state.check).toHaveBeenCalledTimes(1))
-    setUser({ uid: "other-owner" })
-    finish({ ok: guilds })
-    flush()
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Check bot and servers" })
-      ).not.toBeDisabled()
-    )
-    expect(screen.queryByLabelText("Server")).toBeNull()
-    expect(state.bind).not.toHaveBeenCalled()
-  })
-
-  it("keeps a refused binding unlinked and delegates safe error presentation", async () => {
-    const error = new Error("private provider diagnostic")
-    state.bind.mockResolvedValue({ err: error })
-    render(() => <DiscordBYOBPanel />)
-    await checkBot()
-    fireEvent.change(screen.getByLabelText("Server"), {
-      target: { value: "guild-1" },
+    expect(nav.secretForm).toHaveBeenCalledWith({
+      userId: "u1",
+      provider: "discord",
     })
-    flush()
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Connect this bot" })
-      ).not.toBeDisabled()
-    )
-    fireEvent.click(screen.getByRole("button", { name: "Connect this bot" }))
-    await waitFor(() => expect(state.notify).toHaveBeenCalled())
-    expect(screen.queryByText("private provider diagnostic")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Server linked" })).toBeNull()
-    expect(state.success).not.toHaveBeenCalled()
   })
-
-  it("offers Secrets when there are no saved bots", () => {
-    state.secrets = []
-    render(() => <DiscordBYOBPanel />)
-    expect(screen.getByRole("link", { name: "Open Secrets" })).toHaveAttribute(
-      "href",
-      "/settings/secrets"
+  it("binds with the chosen bot's exact scope when there are several", async () => {
+    const other = {
+      ...bot,
+      scope: "team",
+      name: "TEAM_BOT",
+      updatedAt: "2026-11-01T00:00:00Z",
+      providerAccount: { id: "333333333333333333", label: "Team Bot" },
+    }
+    state.bots = [bot, other]
+    api.guilds.mockResolvedValue({
+      ok: { bot: "Team Bot", inviteUrl: INVITE, guilds: [guild] },
+    })
+    mount()
+    const select = await screen.findByLabelText("Bot")
+    fireEvent.change(select, {
+      target: { value: JSON.stringify(["team", "TEAM_BOT"]) },
+    })
+    await vi.waitFor(() =>
+      expect(api.guilds).toHaveBeenLastCalledWith(owner, "TEAM_BOT", "team")
     )
-    expect(screen.getByText("No saved Discord bots yet.")).toBeInTheDocument()
-    expect(state.check).not.toHaveBeenCalled()
+  })
+  it("keeps connecting servers after the first one", async () => {
+    const second = { id: "888888888888888888", name: "Second Server" }
+    state.bots = [bot]
+    state.installs = [
+      {
+        id: "i1",
+        provider: "discord",
+        teamId: guild.id,
+        teamName: guild.name,
+        status: "active",
+        createdAt: "",
+        botIdentity: "byob",
+        botApplicationId: APP,
+      },
+    ]
+    api.guilds.mockResolvedValue({
+      ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild, second] },
+    })
+    mount()
+    const servers = await screen.findByTestId("discord-own-bot-more-servers")
+    expect(servers).toHaveTextContent("Second Server")
+    expect(
+      screen.getByRole("link", { name: /Invite to another server/ })
+    ).toHaveAttribute("href", INVITE)
+    api.connect.mockResolvedValue({ ok: {} })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect Second Server" })
+    )
+    await vi.waitFor(() =>
+      expect(api.connect).toHaveBeenCalledWith(owner, "MY_BOT", "", second.id)
+    )
+  })
+  it("does not count another bot's servers as this bot's", async () => {
+    state.bots = [bot]
+    state.installs = [
+      {
+        id: "i9",
+        provider: "discord",
+        teamId: guild.id,
+        teamName: guild.name,
+        status: "active",
+        createdAt: "",
+        botIdentity: "byob",
+        botApplicationId: "222222222222222222",
+      },
+    ]
+    api.guilds.mockResolvedValue({
+      ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild] },
+    })
+    mount()
+    expect(
+      await screen.findByRole("button", { name: "Connect Northstar Builders" })
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("discord-own-bot-progress")).toHaveTextContent(
+      "Step 3 of 4"
+    )
+  })
+  it("offers a retry, not a new token, when Discord is unreachable", async () => {
+    state.bots = [bot]
+    const body = JSON.stringify({
+      message:
+        "Couldn't reach Discord to check your bot. Nothing changed; try again shortly.",
+      code: "discord_unavailable",
+      action: "retry",
+    })
+    api.guilds.mockResolvedValue({
+      err: parseDittoErrorResponse(
+        new Response(body, {
+          status: 502,
+          headers: { "content-type": "application/json" },
+        }),
+        body
+      ),
+    })
+    mount()
+    await screen.findByRole("alert")
+    expect(
+      screen.getByRole("button", { name: /Check again/ })
+    ).toBeInTheDocument()
+    expect(
+      screen
+        .queryAllByRole("button", { name: /Paste a new token/ })
+        .filter((b) => b.closest('[role="alert"]'))
+    ).toHaveLength(0)
+  })
+  it("keeps focus on Connect while the request is pending", async () => {
+    state.bots = [bot]
+    api.guilds.mockResolvedValue({
+      ok: { bot: "Northstar Bot", inviteUrl: INVITE, guilds: [guild] },
+    })
+    let finish: (v: unknown) => void = () => {}
+    api.connect.mockReturnValue(new Promise((r) => (finish = r)))
+    mount()
+    const connect = await screen.findByRole("button", {
+      name: "Connect Northstar Builders",
+    })
+    connect.focus()
+    fireEvent.click(connect)
+    await vi.waitFor(() =>
+      expect(connect).toHaveAttribute("aria-disabled", "true")
+    )
+    // A disabled button would have dropped focus to <body>.
+    expect(connect).not.toBeDisabled()
+    expect(document.activeElement).toBe(connect)
+    // A second click while pending does not send a second request.
+    fireEvent.click(connect)
+    expect(api.connect).toHaveBeenCalledTimes(1)
+    finish({ ok: {} })
+  })
+  it("adds a different bot as a new secret, not a rotation of the saved one", async () => {
+    state.bots = [bot]
+    const body = JSON.stringify({
+      message:
+        "The saved token now belongs to a different bot than the one stored.",
+      code: "discord_bot_mismatch",
+      action: "update_settings",
+    })
+    api.guilds.mockResolvedValue({
+      err: parseDittoErrorResponse(
+        new Response(body, {
+          status: 409,
+          headers: { "content-type": "application/json" },
+        }),
+        body
+      ),
+    })
+    mount()
+    const alert = await screen.findByRole("alert")
+    const button = Array.from(alert.querySelectorAll("button")).find((b) =>
+      /Paste a new token/.test(b.textContent ?? "")
+    )
+    if (!button) throw new Error("no recovery button in the alert")
+    fireEvent.click(button)
+    flush()
+    expect(screen.getByTestId("paste-dialog")).toHaveAttribute(
+      "data-rotating",
+      ""
+    )
+  })
+  it("explains the paid plan instead of an empty step when disabled", () => {
+    state.bots = [bot]
+    mount(true)
+    expect(api.guilds).not.toHaveBeenCalled()
+    expect(
+      screen.getByText(/Connecting your own bot needs a paid plan/)
+    ).toBeInTheDocument()
   })
 })
