@@ -25,6 +25,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
@@ -119,12 +120,22 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   // section so reopening the app later starts from its usual view.
   const [openSection, setOpenSection] =
     createSignal<SettingsAppRequest["section"]>()
-  createEffect(pendingSettingsApp, (request) => {
-    if (!request) return
-    clearSettingsAppRequest()
-    setOpenSection(request.section)
-    setOpenAppId(request.appId)
-  })
+  // The app list can still be loading when the request arrives, so it is
+  // taken once the app is there; leaving the tab drops it unopened.
+  createEffect(
+    () => {
+      const request = pendingSettingsApp()
+      const found = !!request && chat.apps().some((a) => a.id === request.appId)
+      return found ? request : undefined
+    },
+    (request) => {
+      if (!request) return
+      clearSettingsAppRequest()
+      setOpenSection(request.section)
+      setOpenAppId(request.appId)
+    }
+  )
+  onCleanup(clearSettingsAppRequest)
 
   const githubStatusData = useRetainedQueryData(githubStatus)
   const githubConnected = (): boolean => !!githubStatusData()?.connected
@@ -401,7 +412,10 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         }}
         onConnect={async (provider, creds, signal) => {
           const step = await chat.handleConnect(provider, creds, signal)
-          if (step.kind === "done" && !signal?.aborted) setOpenAppId(null)
+          if (step.kind === "done" && !signal?.aborted) {
+            setOpenAppId(null)
+            setOpenSection(undefined)
+          }
           return step
         }}
         onDisconnect={chat.handleDisconnect}

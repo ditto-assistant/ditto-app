@@ -62,9 +62,15 @@ vi.mock("@/api/discord", async (importOriginal) => ({
 // The token is pasted into the real add-secret dialog; here it is enough to
 // see that the setup opens it as a Discord bot token.
 vi.mock("./secrets/SecretFormDialog", () => ({
-  default: (props: { open: boolean; initialProvider?: string }) => (
+  default: (props: {
+    open: boolean
+    initialProvider?: string
+    secret?: { name: string }
+  }) => (
     <Show when={props.open}>
-      <div data-testid="paste-dialog">{props.initialProvider}</div>
+      <div data-testid="paste-dialog" data-rotating={props.secret?.name ?? ""}>
+        {props.initialProvider}
+      </div>
     </Show>
   ),
 }))
@@ -84,13 +90,13 @@ const bot = {
 }
 const guild = { id: "999999999999999999", name: "Northstar Builders" }
 
-const mount = () => {
+const mount = (disabled = false) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   render(() => (
     <QueryClientProvider client={client}>
-      <DiscordBYOBPanel />
+      <DiscordBYOBPanel disabled={disabled} />
     </QueryClientProvider>
   ))
   flush()
@@ -440,5 +446,43 @@ describe("Discord own-bot setup", () => {
     fireEvent.click(connect)
     expect(api.connect).toHaveBeenCalledTimes(1)
     finish({ ok: {} })
+  })
+  it("adds a different bot as a new secret, not a rotation of the saved one", async () => {
+    state.bots = [bot]
+    const body = JSON.stringify({
+      message:
+        "The saved token now belongs to a different bot than the one stored.",
+      code: "discord_bot_mismatch",
+      action: "update_settings",
+    })
+    api.guilds.mockResolvedValue({
+      err: parseDittoErrorResponse(
+        new Response(body, {
+          status: 409,
+          headers: { "content-type": "application/json" },
+        }),
+        body
+      ),
+    })
+    mount()
+    const alert = await screen.findByRole("alert")
+    const button = Array.from(alert.querySelectorAll("button")).find((b) =>
+      /Paste a new token/.test(b.textContent ?? "")
+    )
+    if (!button) throw new Error("no recovery button in the alert")
+    fireEvent.click(button)
+    flush()
+    expect(screen.getByTestId("paste-dialog")).toHaveAttribute(
+      "data-rotating",
+      ""
+    )
+  })
+  it("explains the paid plan instead of an empty step when disabled", () => {
+    state.bots = [bot]
+    mount(true)
+    expect(api.guilds).not.toHaveBeenCalled()
+    expect(
+      screen.getByText(/Connecting your own bot needs a paid plan/)
+    ).toBeInTheDocument()
   })
 })

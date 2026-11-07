@@ -186,10 +186,12 @@ export const appConnectionRoutes: SimulatorRoute[] = [
       query.get("secret") ?? ""
     )
     if (!bot) return byobSecretMissing()
-    const key = `${bot.scope}\u0000${bot.name}`
+    const appId = bot.providerAccount?.id ?? ""
+    if (!appId) return byobSecretMissing()
+    // The bot behind a name can be replaced; key by the bot, not the name.
+    const key = `${bot.scope}\u0000${bot.name}\u0000${appId}\u0000${bot.createdAt}`
     const looks = (byobGuildLooks.get(key) ?? 0) + 1
     byobGuildLooks.set(key, looks)
-    const appId = bot.providerAccount?.id ?? ""
     return {
       bot: bot.providerAccount?.label ?? bot.name,
       inviteUrl: `https://discord.com/oauth2/authorize?client_id=${appId}&permissions=274878286848&scope=bot+applications.commands`,
@@ -202,7 +204,7 @@ export const appConnectionRoutes: SimulatorRoute[] = [
       typeof b.scope === "string" ? b.scope : "",
       typeof b.secret === "string" ? b.secret : ""
     )
-    if (!bot) return byobSecretMissing()
+    if (!bot || !bot.providerAccount?.id) return byobSecretMissing()
     if (b.guildId !== BYOB_GUILD.id)
       return reply(
         {

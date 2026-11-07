@@ -70,11 +70,14 @@ const PENDING = "pointer-events-none opacity-50"
 
 // Server-list errors a new token fixes; anything else (Discord unreachable,
 // rate limited, setup updating) is worth a retry with the token already saved.
-const TOKEN_PROBLEMS = new Set([
-  "discord_token_rejected",
+// A token for a different bot is a new secret, not a rotation: rotating keeps
+// the same bot, and the server refuses a token for another one.
+const ROTATE_FIXES = new Set(["discord_token_rejected"])
+const NEW_SECRET_FIXES = new Set([
   "discord_bot_mismatch",
   "discord_byob_secret_missing",
 ])
+const TOKEN_PROBLEMS = new Set([...ROTATE_FIXES, ...NEW_SECRET_FIXES])
 
 const readEndpointSaved = (appId: string): boolean => {
   try {
@@ -192,12 +195,11 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
         guildId
       )
       if (res.err) throw res.err
-      return res.ok
+      // The account that started this, even if another signs in meanwhile.
+      return { install: res.ok, uid: owner.uid }
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["discord-status", user()?.uid],
-      }),
+    onSuccess: ({ uid }) =>
+      queryClient.invalidateQueries({ queryKey: ["discord-status", uid] }),
   }))
 
   const guildsError = (): UserFacingError | null =>
@@ -239,10 +241,12 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
     appId()
       ? `${getAPIBaseURL().replace(/\/+$/, "")}/v1/discord/interactions/${appId()}`
       : ""
+  let copiedTimer: number | undefined
   const copyEndpoint = async () => {
     const ok = await copyTextToClipboard(endpointURL())
+    window.clearTimeout(copiedTimer)
     setCopied(ok ? "copied" : "failed")
-    window.setTimeout(() => setCopied("idle"), 2000)
+    copiedTimer = window.setTimeout(() => setCopied("idle"), 2000)
   }
 
   const openPaste = (secret?: SecretMetadata) => {
@@ -521,6 +525,14 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
               }
             >
               <Switch>
+                <Match when={props.disabled}>
+                  <p class="text-muted-foreground">
+                    <T>
+                      Connecting your own bot needs a paid plan. Your saved bot
+                      stays in Secrets until then.
+                    </T>
+                  </p>
+                </Match>
                 <Match when={guildsError()}>
                   {(err) => (
                     <ErrorNote
@@ -534,7 +546,13 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
                             variant="outline"
                             size="sm"
                             class="min-h-11 gap-2"
-                            onClick={() => openPaste(bot())}
+                            onClick={() =>
+                              openPaste(
+                                ROTATE_FIXES.has(err().code ?? "")
+                                  ? bot()
+                                  : undefined
+                              )
+                            }
                           >
                             <KeyRound class="h-4 w-4" aria-hidden="true" />
                             <T>Paste a new token</T>
