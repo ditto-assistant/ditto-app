@@ -254,13 +254,20 @@ async function oneRun(
   })
   const phases: Phase[] = []
   phases.push(
-    await phase(page, cdp, "home", run, async () => {
-      await page.goto(`${BASE}/?${query}`, { waitUntil: "commit" })
-      await page
-        .locator(COMPOSER)
-        .first()
-        .waitFor({ state: "visible", timeout: 180_000 })
-    }, true)
+    await phase(
+      page,
+      cdp,
+      "home",
+      run,
+      async () => {
+        await page.goto(`${BASE}/?${query}`, { waitUntil: "commit" })
+        await page
+          .locator(COMPOSER)
+          .first()
+          .waitFor({ state: "visible", timeout: 180_000 })
+      },
+      true
+    )
   )
   await page.waitForFunction(
     () =>

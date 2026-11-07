@@ -425,7 +425,9 @@ export function largeSpaceHistoryPage(
   const generatedTo = Math.max(end - sent.length, 0)
   for (let i = generatedFrom; i < generatedTo; i++)
     items.push(
-      session.endpoint < 0 ? chatTurn(session, i + 1) : routerTurn(session, i + 1)
+      session.endpoint < 0
+        ? chatTurn(session, i + 1)
+        : routerTurn(session, i + 1)
     )
   return { items, nextCursor: end < total ? String(end) : "" }
 }
