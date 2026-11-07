@@ -44973,6 +44973,18 @@
     "More photos from your memories": {
       "hash": "02d6b92e0fb84d4e",
       "source": "More photos from your memories"
+    },
+    "More reliable photo searches": {
+      "hash": "8ea0151fb158b34b",
+      "source": "More reliable photo searches"
+    },
+    "Photo searches now load the original attachments from matching memories, including older memories. Regular questions about your memories still search for relevant details rather than restricting results to photos.": {
+      "hash": "30ae8d63d7cae375",
+      "source": "Photo searches now load the original attachments from matching memories, including older memories. Regular questions about your memories still search for relevant details rather than restricting results to photos."
+    },
+    "See photos from matching memories": {
+      "hash": "20ea366c503c20d2",
+      "source": "See photos from matching memories"
     }
   }
 }
