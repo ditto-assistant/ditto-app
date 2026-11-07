@@ -448,6 +448,66 @@ describe("AuthProvider signOut", () => {
     expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
   })
 
+  it("drops the previous account's not-yet-created thread target when switching (DITTO-2482)", async () => {
+    const pending = await import("@/hooks/usePendingAgentThread")
+    pending.startNewAgentThread({
+      agentId: "agent-of-a",
+      agentName: "A's agent",
+    })
+    render(() => (
+      <AuthProvider>
+        <AuthActionButtons />
+      </AuthProvider>
+    ))
+    expect(pending.pendingAgentThread()?.agentId).toBe("agent-of-a")
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId("account-state-version")).toHaveTextContent("1")
+    })
+    expect(pending.pendingAgentThread()).toBeNull()
+  })
+
+  it.each([
+    { removing: "another saved account", active: "account-2", kept: true },
+    { removing: "the active account", active: "default", kept: false },
+  ])(
+    "keeps the pending thread target only when removing $removing leaves the active account in place",
+    async ({ active, kept }) => {
+      const pending = await import("@/hooks/usePendingAgentThread")
+      firebaseMocks.state.activeAccountID = active
+      try {
+        pending.startNewAgentThread({
+          agentId: "agent-of-active",
+          agentName: "Active account's agent",
+        })
+        render(() => (
+          <AuthProvider>
+            <AuthActionButtons />
+          </AuthProvider>
+        ))
+
+        fireEvent.click(screen.getByRole("button", { name: "Remove account" }))
+
+        await waitFor(() => {
+          expect(screen.getByTestId("account-state-version")).toHaveTextContent(
+            "1"
+          )
+        })
+        expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith(
+          "default"
+        )
+        expect(pending.pendingAgentThread()?.agentId ?? null).toBe(
+          kept ? "agent-of-active" : null
+        )
+      } finally {
+        firebaseMocks.state.activeAccountID = "default"
+        pending.clearPendingAgentThread()
+      }
+    }
+  )
+
   it("clears account-scoped state before awaiting active account removal fallback", async () => {
     let finishRemoval!: () => void
     firebaseMocks.removeAccountSession.mockReturnValueOnce(

@@ -360,6 +360,134 @@ describe("Firebase account session registry", () => {
   })
 })
 
+describe("account profile identity (DITTO-2482)", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    firebaseMocks.apps.clear()
+    firebaseMocks.auths.clear()
+  })
+
+  const seedTwoAccounts = () => {
+    localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, "personal-session")
+    localStorage.setItem(
+      ACCOUNT_SESSIONS_STORAGE_KEY,
+      JSON.stringify([
+        account({ id: "personal-session", uid: "personal" }),
+        account({ id: "work-session", uid: "work" }),
+      ])
+    )
+  }
+
+  it("records one account's profile without touching the other, and keeps it across a reload", async () => {
+    seedTwoAccounts()
+    const firebase = await importFreshFirebaseModule()
+    const listener = vi.fn()
+    firebase.onAccountSessionsChanged(listener)
+
+    firebase.rememberAccountProfile("personal", {
+      name: "Peyton Spencer",
+      handle: "futuretrees",
+      avatarURL: "https://cdn.example/p.png",
+    })
+    expect(listener).toHaveBeenCalledOnce()
+    // Recording the same identity again is a no-op: no write, no re-render.
+    firebase.rememberAccountProfile("personal", {
+      name: "Peyton Spencer",
+      handle: "futuretrees",
+      avatarURL: "https://cdn.example/p.png",
+    })
+    expect(listener).toHaveBeenCalledOnce()
+
+    const reloaded = await importFreshFirebaseModule()
+    const byID = new Map(
+      reloaded.listAccountSessions().map((session) => [session.id, session])
+    )
+    expect(byID.get("personal-session")?.profile).toEqual({
+      name: "Peyton Spencer",
+      handle: "futuretrees",
+      avatarURL: "https://cdn.example/p.png",
+    })
+    expect(byID.get("work-session")?.profile).toBeUndefined()
+  })
+
+  it("ignores a uid the registry does not hold instead of adding it", async () => {
+    seedTwoAccounts()
+    const firebase = await importFreshFirebaseModule()
+    firebase.rememberAccountProfile("stranger", {
+      name: "Someone",
+      handle: "someone",
+      avatarURL: null,
+    })
+    expect(firebase.listAccountSessions().map((s) => s.uid)).toEqual([
+      "personal",
+      "work",
+    ])
+    expect(
+      firebase.listAccountSessions().every((s) => s.profile === undefined)
+    ).toBe(true)
+  })
+
+  it("keeps a recorded profile when the auth listener re-syncs the account", async () => {
+    seedTwoAccounts()
+    const firebase = await importFreshFirebaseModule()
+    firebase.rememberAccountProfile("work", {
+      name: "Work Me",
+      handle: "work-me",
+      avatarURL: null,
+    })
+    firebase.syncActiveAccountSession(
+      {
+        uid: "work",
+        email: "work@example.com",
+        displayName: null,
+        photoURL: null,
+      } as never,
+      "work-session"
+    )
+    const work = firebase
+      .listAccountSessions()
+      .find((session) => session.id === "work-session")
+    expect(work?.profile).toEqual({
+      name: "Work Me",
+      handle: "work-me",
+      avatarURL: null,
+    })
+  })
+
+  it("drops malformed stored profiles instead of rejecting the account", async () => {
+    localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, "personal-session")
+    localStorage.setItem(
+      ACCOUNT_SESSIONS_STORAGE_KEY,
+      JSON.stringify([
+        { ...account({ id: "personal-session", uid: "personal" }), profile: 7 },
+        {
+          ...account({ id: "work-session", uid: "work" }),
+          profile: { handle: 3, name: "  " },
+        },
+      ])
+    )
+    const firebase = await importFreshFirebaseModule()
+    expect(firebase.listAccountSessions().map((s) => s.profile)).toEqual([
+      undefined,
+      undefined,
+    ])
+  })
+
+  it("forgets the profile with the account on removal", async () => {
+    seedTwoAccounts()
+    const firebase = await importFreshFirebaseModule()
+    firebase.rememberAccountProfile("work", {
+      name: "Work Me",
+      handle: "work-me",
+      avatarURL: null,
+    })
+    await firebase.removeAccountSession("work-session")
+    expect(
+      localStorage.getItem(ACCOUNT_SESSIONS_STORAGE_KEY) ?? ""
+    ).not.toContain("work-me")
+  })
+})
+
 describe("restoreAccountSessionUser", () => {
   beforeEach(() => {
     localStorage.clear()
