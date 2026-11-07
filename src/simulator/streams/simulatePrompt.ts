@@ -100,7 +100,7 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   // "connect my own Discord bot": the discord_bot_setup tool's card, so the
   // inline setup can be exercised in a real chat turn.
   if (
-    /\b(set ?up|connect|add)\b.*\b(own|my)\b.*\bdiscord bot\b|\bdiscord bot setup\b/i.test(
+    /\b(set ?up|connect|add|use)\b.*\b(own|my)\b.*\bdiscord bot\b|\bdiscord bot setup\b/i.test(
       inputText
     )
   ) {
