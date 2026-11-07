@@ -66,8 +66,10 @@ const agentDescription = (agent: ChatAgent): string => {
 /**
  * Directory agents the pane loads by itself. The first page can hold nothing
  * listable (Ditto Code, connector agents and coding clients are filtered out,
- * and Ditto may sort later), so the pane keeps reading until the directory
- * ends rather than showing a "Load older" button. Bounded so a huge directory
+ * and Ditto may sort later), so the pane reads on by itself rather than
+ * showing a "Load older" button: while the loaded pages cannot fill a first
+ * screen, and then whenever the reader scrolls near the last row built from
+ * them (a heavy account's whole directory is not read on load). Bounded so a huge directory
  * cannot download forever; search still reaches the rest. Counted in agents,
  * so an older backend that clamps pages to 100 stops at the same size as the
  * current one (50, then 500), and in requests, so pages that add no listable
@@ -109,6 +111,11 @@ const AGENT_RECENT_LIMIT = 3
 // account's first load (DITTO-2237). A first screenful paints at once and
 // the rest follow a slice per frame; the finished list is the same.
 const FIRST_AGENT_ROWS = 16
+// Rows are built only as the pane scrolls near them: a heavy account lists
+// hundreds of agents and nobody reads past the first screens on load, so the
+// rest (and the directory pages behind them) wait until the reader scrolls
+// within this distance of the last built row.
+const AGENT_ROWS_AHEAD = "800px 0px"
 // Each later slice is sized from how long the previous one took, mount and
 // render together (including up to a frame of waiting for vsync), so a slice
 // stays under the 50 ms long-task line on any device and input keeps flowing.
@@ -209,11 +216,63 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   let agentRowSlice = 4
   // When the last slice started mounting, to time it with the frame it caused.
   let agentRowSliceStarted = 0
+  // The marker after the last built row, and whether the pane's scroller is
+  // within AGENT_ROWS_AHEAD of it. A hidden pane (closed drawer) is not near,
+  // so it builds its first screenful and nothing more. Without
+  // IntersectionObserver every row is built, as before.
+  const [rowsEnd, setRowsEnd] = createSignal<HTMLElement>()
+  const [nearRowsEnd, setNearRowsEnd] = createSignal(
+    typeof IntersectionObserver === "undefined"
+  )
   createEffect(
-    () => ({ budget: agentRowBudget(), total: agentRowCount() }),
-    ({ budget, total }) => {
-      if (budget >= total) {
-        // Idle until the directory grows; do not time across the gap.
+    () => rowsEnd(),
+    (element) => {
+      if (!element || typeof IntersectionObserver === "undefined") return
+      let observer: IntersectionObserver | undefined
+      let attaching: MutationObserver | undefined
+      // The marker can be created while its subtree is still detached (a
+      // loading boundary builds it off-document); its scroller is only known
+      // once it is attached, so wait for that before observing.
+      const observe = (): void => {
+        if (!element.isConnected) return
+        attaching?.disconnect()
+        attaching = undefined
+        observer = new IntersectionObserver(
+          (entries) => {
+            const entry = entries[entries.length - 1]
+            if (entry) setNearRowsEnd(entry.isIntersecting)
+          },
+          {
+            // The scroller, not the viewport: rootMargin only reaches past
+            // the root, and the scroller would clip the marker before it.
+            root: element.closest(".studio-sidebar-scroll"),
+            rootMargin: AGENT_ROWS_AHEAD,
+          }
+        )
+        observer.observe(element)
+      }
+      observe()
+      if (!observer) {
+        attaching = new MutationObserver(observe)
+        attaching.observe(document, { childList: true, subtree: true })
+      }
+      return () => {
+        attaching?.disconnect()
+        observer?.disconnect()
+        setNearRowsEnd(false)
+      }
+    }
+  )
+  createEffect(
+    () => ({
+      budget: agentRowBudget(),
+      total: agentRowCount(),
+      near: nearRowsEnd(),
+    }),
+    ({ budget, total, near }) => {
+      if (budget >= total || !near) {
+        // Idle until the directory grows or the reader scrolls near the end;
+        // do not time across the gap.
         agentRowSliceStarted = 0
         return
       }
@@ -304,15 +363,29 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   }
 
   let autoRequests = 0
+  // A section lists the agents filed in it wherever they sit in the
+  // directory, so with filed agents the pane reads ahead as it always did.
+  const readsAhead = createMemo(
+    () =>
+      sections.agentsAvailable() &&
+      sections.sections().some((section) => section.agentIds.length > 0)
+  )
   createEffect(
     () => ({
       more: directory.hasNextPage(),
       busy: directory.isFetching(),
       failed: directory.isError(),
       loaded: directory.agents().length,
+      // The next page is wanted once the reader nears the end of the rows
+      // already built from the pages loaded, or while those pages cannot
+      // fill a first screen (connector agents are filtered out of the pane).
+      wanted:
+        readsAhead() ||
+        agentRowCount() < FIRST_AGENT_ROWS ||
+        (nearRowsEnd() && agentRowBudget() >= agentRowCount()),
     }),
     (state) => {
-      if (!state.more || state.busy || state.failed) return
+      if (!state.more || state.busy || state.failed || !state.wanted) return
       if (state.loaded >= AUTO_DIRECTORY_AGENTS) return
       if (autoRequests >= AUTO_DIRECTORY_REQUESTS) return
       autoRequests += 1
@@ -574,7 +647,10 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   )
 
   return (
-    <div class="bot-sidebar">
+    <div
+      class="bot-sidebar"
+      data-directory-fetching={directory.isFetching() ? "" : undefined}
+    >
       <Switch>
         <Match
           when={(() => {
@@ -604,8 +680,13 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
         <Match when={true}>
           <Show when={primary()}>
             {(main) => (
-              <div class="bot-primary">
-                <div class="bot-primary__line">
+              <>
+                {/* Ditto stays at the top of the pane however far the agents
+                    below it scroll: it is the person's own assistant, and on
+                    a heavy account it was a few hundred rows away from any
+                    agent they had scrolled to. The line is a direct child of
+                    the full-height pane so the sticky box spans the list. */}
+                <div class="bot-primary__line bot-primary__sticky">
                   <button
                     type="button"
                     class="bot-primary__card"
@@ -646,9 +727,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     }
                   />
                 </div>
-                <CollapseToggle agent={main()} />
-                <RecentThreads agent={main()} />
-              </div>
+                <div class="bot-primary">
+                  <CollapseToggle agent={main()} />
+                  <RecentThreads agent={main()} />
+                </div>
+              </>
             )}
           </Show>
           <ChatAppsSection apps={pane.apps} />
@@ -876,6 +959,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                 </section>
               )}
             </For>
+            <div ref={setRowsEnd} class="bot-rows-end" aria-hidden="true" />
           </Show>
         </Match>
       </Switch>
