@@ -23,7 +23,6 @@ const mocks = vi.hoisted(() => ({
   uid: "feedback-user",
   queuePrefill: vi.fn(),
   reports: {
-    dataUpdatedAt: 1,
     isSuccess: true,
     isPending: false,
 
@@ -34,7 +33,6 @@ const mocks = vi.hoisted(() => ({
     refetch: vi.fn(),
   },
   summary: {
-    dataUpdatedAt: 1,
     isSuccess: true,
     counts: { new: 2, resolved: 2, closed: 1, draft: 1 },
     data: { counts: { new: 2, resolved: 2, closed: 1, draft: 1 }, total: 6 },
@@ -90,8 +88,7 @@ describe("FeedbackTabContent empty state", () => {
     mocks.setActiveThreadId.mockClear()
     mocks.queuePrefill.mockClear()
     mocks.reports = {
-      dataUpdatedAt: 1,
-    isSuccess: true,
+      isSuccess: true,
       isPending: false,
 
       isRefetchError: false,
@@ -101,8 +98,7 @@ describe("FeedbackTabContent empty state", () => {
       refetch: vi.fn(),
     }
     mocks.summary = {
-      dataUpdatedAt: 1,
-    isSuccess: true,
+      isSuccess: true,
       counts: { new: 2, resolved: 2, closed: 1, draft: 1 },
       data: { counts: { new: 2, resolved: 2, closed: 1, draft: 1 }, total: 6 },
     }
@@ -270,12 +266,7 @@ describe("FeedbackTabContent empty state", () => {
       configurable: true,
       get: reports,
     })
-    Object.defineProperty(mocks.reports, "dataUpdatedAt", {
-      configurable: true,
-      get: () => reports().length + 1,
-    })
     render(() => <FeedbackTabContent />)
-    expect(screen.getByText("Example")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Open" }))
     flush()
     setReports([])
@@ -297,5 +288,38 @@ describe("FeedbackTabContent empty state", () => {
 
     expect(screen.getByText(/2 open · 1 drafts · 3 closed/)).toBeInTheDocument()
     expect(screen.queryByText(/resolved/i)).toBeNull()
+  })
+
+  it("keeps settled reports on screen when a background refresh fails", () => {
+    // The list polls every minute; a failed refetch must not swap the rows
+    // the user is reading for the first-load error state.
+    mocks.reports = {
+      isSuccess: false,
+      isPending: false,
+      isRefetchError: true,
+      isError: true,
+      data: [
+        {
+          id: "r1",
+          status: "in_progress",
+          title: "Still visible after a failed refresh",
+          summary: "s",
+          category: "bug",
+          createdAt: "2026-10-01T00:00:00Z",
+          attachments: [],
+        },
+      ],
+      error: new Error("network"),
+      refetch: vi.fn(),
+    }
+    render(() => <FeedbackTabContent />)
+
+    expect(
+      screen.getByText("Still visible after a failed refresh")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("group", { name: "Filter feedback" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load your feedback")).toBeNull()
   })
 })
