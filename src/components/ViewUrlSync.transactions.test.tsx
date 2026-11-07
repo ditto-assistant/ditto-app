@@ -356,6 +356,33 @@ describe("Settings is one history entry", () => {
     expect(mainSurface()).not.toBe("settings")
   })
 
+  it("an alias rename while in Settings keeps where Settings returns to", async () => {
+    mount("/chat/demo-thread?graph=team-a")
+    await waitFor(() => expect(thread()).toBe("demo-thread"))
+    const chatDepth = depth()
+    fireEvent.click(screen.getByText("Models"))
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/settings/models")
+    )
+    fireEvent.click(screen.getByText("Rename alias"))
+    await waitFor(() => expect(window.location.search).toBe("?graph=team-new"))
+    expect(window.location.pathname).toBe("/settings/models")
+    expect(depth()).toBe(chatDepth + 1)
+    expect(window.history.state?.dittoSettingsReturn).toBe(
+      "/chat/demo-thread?graph=team-a"
+    )
+    fireEvent.click(screen.getByText("Back from Settings"))
+    await waitFor(() =>
+      expect(window.location.pathname).not.toMatch(/^\/settings/)
+    )
+    // The alias changed, so the exit writes over the Settings entry: one
+    // Back reaches the opener, never Settings.
+    expect(depth()).toBe(chatDepth + 1)
+    window.history.back()
+    await waitFor(() => expect(depth()).toBe(chatDepth))
+    expect(mainSurface()).not.toBe("settings")
+  })
+
   it("a direct link to Settings has nothing to pop and pushes the way out", async () => {
     mount("/settings/models")
     await waitFor(() => expect(mainSurface()).toBe("settings"))

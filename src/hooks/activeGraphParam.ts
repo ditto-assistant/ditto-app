@@ -136,11 +136,16 @@ export function GraphParamProvider(props: {
     // graph switch and must preserve its selected thread, file and drafts.
     projectedAlias = alias || "main"
     canonicalDestination = `${location.pathname}${search ? `?${search}` : ""}`
+    // On Settings, keep the entry's return path (DITTO-2472): a replace
+    // without state would drop it and leave Back one step short of the chat.
+    const returnState = isSettingsPath(location.pathname)
+      ? settingsReturnState(settingsReturnFromState(window.history.state))
+      : undefined
     applyApprovedSurfaceNavigation(() => {
       setAliasSignal(projectedAlias!)
       navigate(
         `${location.pathname}${search ? `?${search}` : ""}${location.hash}`,
-        { replace: true }
+        returnState ? { replace: true, state: returnState } : { replace: true }
       )
     })
   }

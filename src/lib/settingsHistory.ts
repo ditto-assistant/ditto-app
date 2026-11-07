@@ -41,6 +41,9 @@ export function settingsReturnFromState(state: unknown): string | undefined {
 export function samePlace(a: string, b: string): boolean {
   const parse = (path: string) => {
     const url = new URL(path, "https://ditto.invalid")
+    // An explicit ?graph=main is the same place as no graph (see graphOfPath).
+    const graph = url.searchParams.get("graph")
+    if (!graph || graph === "main") url.searchParams.delete("graph")
     url.searchParams.sort()
     return `${url.pathname}?${url.searchParams.toString()}${url.hash}`
   }

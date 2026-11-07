@@ -97,6 +97,17 @@ describe("planSettingsHistoryStep", () => {
     ).toEqual({ kind: "back" })
   })
 
+  it("pops when Settings was opened on an explicit ?graph=main and exits to Main", () => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/settings/models",
+        desired: "/chat",
+        normalize: false,
+        entryState: from("/chat?graph=main"),
+      })
+    ).toEqual({ kind: "back" })
+  })
+
   it("leaving for somewhere else pushes", () => {
     expect(
       planSettingsHistoryStep({
@@ -215,6 +226,11 @@ describe("graphOfPath", () => {
 describe("samePlace", () => {
   it("ignores query encoding and order", () => {
     expect(samePlace("/chat/a?x=1%202&y=3", "/chat/a?y=3&x=1+2")).toBe(true)
+  })
+  it("treats an explicit ?graph=main as Main", () => {
+    expect(samePlace("/chat?graph=main", "/chat")).toBe(true)
+    expect(samePlace("/chat/a?graph=main&x=1", "/chat/a?x=1")).toBe(true)
+    expect(samePlace("/chat?graph=main", "/chat?graph=team")).toBe(false)
   })
   it("distinguishes paths, values and hashes", () => {
     expect(samePlace("/chat/a", "/chat/b")).toBe(false)
