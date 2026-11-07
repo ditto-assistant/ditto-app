@@ -97,12 +97,17 @@ describe("TAO payment entry", () => {
     mount()
     await connect()
     fireEvent.click(screen.getByRole("button", { name: "$1,000.00" }))
-    expect(screen.getByLabelText("Credits to add (USD)")).toHaveValue("1000")
-    fireEvent.input(screen.getByLabelText("Credits to add (USD)"), {
-      target: { value: "2500" },
-    })
+    await waitFor(() =>
+      expect(screen.getByLabelText("Credits to add (USD)")).toHaveValue("1000")
+    )
+    const amount = screen.getByLabelText("Credits to add (USD)")
+    const quote = screen.getByRole("button", { name: "Get payment quote" })
+    fireEvent.input(amount, { target: { value: "" } })
+    await waitFor(() => expect(quote).toBeDisabled())
+    fireEvent.input(amount, { target: { value: "2500" } })
+    await waitFor(() => expect(quote).toBeEnabled())
     mocks.create.mockResolvedValue({ id: "waiting" })
-    fireEvent.click(screen.getByRole("button", { name: "Get payment quote" }))
+    fireEvent.click(quote)
     await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce())
     expect(mocks.create.mock.calls[0][1]).toMatchObject({
       usdCents: 250000,
@@ -220,7 +225,9 @@ describe("TAO payment entry", () => {
     ])
     await connect()
     fireEvent.click(screen.getByRole("button", { name: "Disconnect wallet" }))
-    expect(screen.queryByLabelText("Paying account")).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Paying account")).not.toBeInTheDocument()
+    )
     expect(
       screen.getByRole("button", { name: "Get payment quote" })
     ).toBeDisabled()
@@ -251,7 +258,7 @@ describe("TAO payment entry", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Review payment" })
     )
-    expect(screen.getByTestId("live-payment-quote")).toHaveTextContent(
+    expect(await screen.findByTestId("live-payment-quote")).toHaveTextContent(
       "0.02 TAO"
     )
     expect(screen.getByTestId("live-payment-quote")).toHaveTextContent(
