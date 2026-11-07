@@ -151,7 +151,7 @@ describe("settingsNavItems", () => {
         "ditto-code",
         "models",
       ],
-      Connections: ["apps", "mcp"],
+      Connections: ["apps", "mcp", "ditto-mcp"],
       "Data & Privacy": [
         "archived",
         "storage",
@@ -182,8 +182,8 @@ describe("settingsNavItems", () => {
     ])
     expect(actual).toEqual(expected)
     // Teleport is a section of Ditto Code, not a tab (DITTO-2124).
-    expect(items.map((item) => item.id)).toHaveLength(26)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 26)
+    expect(items.map((item) => item.id)).toHaveLength(27)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 27)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {

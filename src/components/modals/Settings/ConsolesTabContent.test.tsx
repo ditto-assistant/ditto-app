@@ -23,5 +23,5 @@ it("sends personal MCP keys to Settings and keeps the console's copy accurate", 
   expect(screen.getByText(/organization and endpoint keys/)).toBeInTheDocument()
   expect(screen.queryByText(/agents and MCP keys/)).toBeNull()
   fireEvent.click(screen.getByRole("button", { name: "Manage your MCP keys" }))
-  expect(mocks.requestSettings).toHaveBeenCalledWith("mcp")
+  expect(mocks.requestSettings).toHaveBeenCalledWith("ditto-mcp")
 })
