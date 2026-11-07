@@ -111,11 +111,13 @@ export function saveAgentDraft(
   agentID: string,
   kgID: string | null,
   prompt: string,
-  metadata?: AgentDraftMetadata
+  metadata: AgentDraftMetadata | undefined,
+  expectedUserID: string
 ) {
   return fetchDittoAPI(agentDraftPath(agentID, kgID), AgentDraftSchema, {
     method: "PATCH",
     body: metadata ? { prompt, metadata } : { prompt },
+    expectedUserID,
     // The unload flush issues this while the document is going away; without
     // keepalive the browser cancels it and the server copy stays stale.
     keepalive: true,
@@ -123,9 +125,14 @@ export function saveAgentDraft(
 }
 
 /** Clear a composer's draft (DELETE) — used when the composer is emptied/sent. */
-export function deleteAgentDraft(agentID: string, kgID: string | null) {
+export function deleteAgentDraft(
+  agentID: string,
+  kgID: string | null,
+  expectedUserID: string
+) {
   return fetchDittoAPI(agentDraftPath(agentID, kgID), z.void(), {
     method: "DELETE",
+    expectedUserID,
     keepalive: true,
   })
 }

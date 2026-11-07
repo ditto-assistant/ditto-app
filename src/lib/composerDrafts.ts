@@ -813,7 +813,7 @@ const sendWrite = async ({
   // before the timer fired, drop it rather than writing A's text as B.
   if (writeGuard && !writeGuard(scope)) return
   if (record.prompt === "" && !hasRestorableMeta(record.meta)) {
-    const deleted = await deleteAgentDraft(scope.agentID, scope.kgID)
+    const deleted = await deleteAgentDraft(scope.agentID, scope.kgID, scope.uid)
     if (deleted.err) {
       // The local mirror already holds this text, so a failed write is
       // recoverable rather than lost. Surface it and leave the mirror alone —
@@ -830,7 +830,8 @@ const sendWrite = async ({
     scope.agentID,
     scope.kgID,
     record.prompt,
-    record.meta
+    record.meta,
+    scope.uid
   )
   if (result.err) {
     console.error("Error saving draft:", result.err)
@@ -944,7 +945,7 @@ export const discardDraft = (scope: DraftScope): boolean => {
   // server applies for this key.
   void enqueueNetworkWrite(key, async () => {
     if (writeGuard && !writeGuard(scope)) return
-    const result = await deleteAgentDraft(scope.agentID, scope.kgID)
+    const result = await deleteAgentDraft(scope.agentID, scope.kgID, scope.uid)
     if (result.err) console.error("Error clearing draft:", result.err)
   })
   return mirrored
