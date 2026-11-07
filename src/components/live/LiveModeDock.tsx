@@ -23,6 +23,7 @@ import {
 import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
 import { useLiveMode, useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { computerLiveBridge } from "@/desktop/desktopComputerLive"
 import {
   desktopLiveActive,
@@ -30,7 +31,11 @@ import {
   toggleDesktopLive,
 } from "@/desktop/liveLauncherState"
 import { useAuth } from "@/hooks/useAuth"
-import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  requestThread,
+  setMainSurface,
+} from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
 import {
@@ -106,11 +111,9 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
             {(elapsed) => (
               <>
                 <span class="sr-only"> </span>
-                <span
-                  class="live-dock-timer"
-                  data-testid="live-orb-timer"
-                  aria-hidden="true"
-                >
+                {/* Readable, but outside the live status region, so the
+                  once-a-second tick is never announced. */}
+                <span class="live-dock-timer" data-testid="live-orb-timer">
                   {elapsed()}
                 </span>
               </>
@@ -319,7 +322,11 @@ export function useLiveAgentLabel(): () => string | null {
       thread === null ||
       thread === "main" ||
       sessions().some((session) => session.id === thread)
-    if (!known && retained?.thread === thread) return retained.label
+    // Keep the name already resolved for this call when the thread drops out
+    // of the cached page or only resolves to the generic fallback for now.
+    if ((!known || label === "Chat") && retained?.thread === thread) {
+      return retained.label
+    }
     retained = { thread, label }
     return label
   })
@@ -363,11 +370,21 @@ export function formatCallElapsed(ms: number): string {
 export function useReturnToLiveCall(): () => void {
   const live = useLiveMode()
   const { activeThreadId, setActiveThreadId } = useThreads()
+  const kgID = useActiveGraphKgID()
   return () => {
     const callThread = live.callThreadId?.()
     if (live.isActive() && callThread !== undefined) {
-      setMainSurface("chat")
-      if (activeThreadId() !== callThread) setActiveThreadId(callThread)
+      const graph = live.callGraph?.()
+      if (graph?.kgID !== undefined && graph.kgID !== kgID()) {
+        // The call's thread id only means something in its own graph: switch
+        // back to that graph, and let the graph-scoped request open the thread
+        // once that scope is active (ChatFeed consumes it).
+        setActiveGraphAlias(graph.alias)
+        requestThread({ graphId: graph.kgID, sessionId: callThread ?? "main" })
+      } else {
+        setMainSurface("chat")
+        if (activeThreadId() !== callThread) setActiveThreadId(callThread)
+      }
     }
     live.setLiveView("expanded")
   }

@@ -79,6 +79,10 @@ vi.mock("@/lib/toast", () => ({
 
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ uid: "user-1" }),
@@ -3206,6 +3210,55 @@ describe("LiveModeProvider websocket setup", () => {
           } as never)
         ).toBe(false)
       }
+    })
+
+    it("keeps polling agent A's history for the summary after cleanup", async () => {
+      vi.useFakeTimers()
+      try {
+        const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+        const live = renderLiveModeProvider()
+        await live().startLiveMode()
+        const socket = openSocket()
+        // Enough of a call to be worth summarizing.
+        vi.advanceTimersByTime(MIN_SUMMARIZABLE_LIVE_SESSION_MS + 1000)
+        receiveMessage(socket, {
+          type: "transcript",
+          role: "user",
+          text: "Please plan the release checklist for Friday.",
+        })
+        mocks.activeThreadId.mockReturnValue("thread-b")
+        live().stopLiveMode()
+        flush()
+        expect(live().isSummarizing()).toBe(true)
+        invalidate.mockClear()
+
+        vi.advanceTimersByTime(2500)
+        const polls = invalidate.mock.calls.map(([filter]) => filter!)
+        expect(polls.length).toBeGreaterThan(0)
+        for (const filter of polls) {
+          expect(
+            filter.predicate!({
+              queryKey: ["conversations", "user-1", "", "thread-42"],
+            } as never)
+          ).toBe(true)
+          expect(
+            filter.predicate!({
+              queryKey: ["conversations", "user-1", "", "main"],
+            } as never)
+          ).toBe(false)
+        }
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("records the graph the call was started in", async () => {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      expect(live().callGraph()).toEqual({ alias: "main", kgID: "" })
+      live().stopLiveMode()
+      flush()
+      expect(live().callGraph()).toBeUndefined()
     })
 
     it("restarts a lost call with the same agent", async () => {

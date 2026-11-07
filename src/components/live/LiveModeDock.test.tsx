@@ -31,6 +31,10 @@ const [callThreadId, setCallThreadId] = createSignal<string | null | undefined>(
   undefined
 )
 const [callStartedAt, setCallStartedAt] = createSignal<number | null>(null)
+const [kgID, setKgID] = createSignal<string | undefined>("")
+const [callGraph, setCallGraph] = createSignal<
+  { alias: string; kgID: string | undefined } | undefined
+>(undefined)
 const [sessions, setSessions] = createSignal([
   { id: "t-codex", title: "Codex", type: "chat" },
   { id: "t-cursor", title: "Cursor", type: "chat" },
@@ -48,6 +52,8 @@ const mocks = vi.hoisted(() => ({
   gate: vi.fn(),
   setActiveThreadId: vi.fn(),
   setMainSurface: vi.fn(),
+  setActiveGraphAlias: vi.fn(),
+  requestThread: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -55,7 +61,11 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => kgID,
+}))
+
+vi.mock("@/hooks/activeGraphParam", () => ({
+  setActiveGraphAlias: mocks.setActiveGraphAlias,
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -79,6 +89,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
     flush()
     return next
   },
+  requestThread: mocks.requestThread,
 }))
 
 vi.mock("@/simulator/useSimulatorGate", () => ({
@@ -91,6 +102,7 @@ const liveModeMock = () => ({
   state,
   liveView: view,
   callThreadId,
+  callGraph,
   callStartedAt,
   setLiveView: (next: "orb" | "expanded") => {
     mocks.setLiveView(next)
@@ -146,6 +158,10 @@ beforeEach(() => {
   setCallThreadId(undefined)
   flush()
   setCallStartedAt(null)
+  flush()
+  setKgID("")
+  flush()
+  setCallGraph(undefined)
   flush()
   setSessions([
     { id: "t-codex", title: "Codex", type: "chat" },
@@ -285,6 +301,8 @@ describe("LiveModeDock", () => {
   const startCallHere = () => {
     setCallThreadId(activeThreadId())
     flush()
+    setCallGraph({ alias: "main", kgID: kgID() })
+    flush()
     setActive(true)
     flush()
   }
@@ -344,6 +362,51 @@ describe("LiveModeDock", () => {
     expect(mocks.setActiveThreadId).toHaveBeenCalledWith("t-codex")
     expect(activeThreadId()).toBe("t-codex")
     expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
+  })
+
+  it("keeps the called agent's name while its thread only resolves to the generic title", () => {
+    startCallHere()
+    render(() => <LiveModeDock />)
+    setActiveThreadId("t-cursor")
+    flush()
+    setSessions([
+      { id: "t-codex", title: "", type: "chat" },
+      { id: "t-cursor", title: "Cursor", type: "chat" },
+    ])
+    flush()
+    expect(screen.getByTestId("live-orb-agent")).toHaveTextContent("with Codex")
+  })
+
+  it("expand switches back to the call's graph and requests its thread there", () => {
+    startCallHere()
+    render(() => <LiveModeDock />)
+    // The user moves to a company graph mid-call.
+    setKgID("app_7_u1")
+    flush()
+    setActiveThreadId(null)
+    flush()
+    mocks.setActiveThreadId.mockClear()
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
+    flush()
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "",
+      sessionId: "t-codex",
+    })
+    // The id is not applied to the company graph's thread list.
+    expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
+  })
+
+  it("keeps the elapsed time readable but out of the live status region", () => {
+    startCallHere()
+    setCallStartedAt(Date.now())
+    flush()
+    render(() => <LiveModeDock />)
+    const timer = screen.getByTestId("live-orb-timer")
+    expect(timer).not.toHaveAttribute("aria-hidden")
+    expect(screen.getByRole("status")).not.toContainElement(timer)
   })
 
   it("the in-call launcher in another agent's composer also returns to the call", () => {
