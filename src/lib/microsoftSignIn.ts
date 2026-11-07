@@ -3,14 +3,11 @@ import { getAPIBaseURL } from "@/lib/apiBase"
 
 export const MICROSOFT_PROVIDER_ID = "microsoft.com"
 
-/**
- * Sign in with Microsoft stays hidden until the owner has registered the
- * Azure app and enabled the Microsoft provider in Firebase, then sets the
- * `MICROSOFT_SIGN_IN` repository variable to `true` (DITTO-2113). Before that
- * every Microsoft attempt would fail with `auth/operation-not-allowed`.
- */
-export function isMicrosoftSignInEnabled(): boolean {
-  return import.meta.env.VITE_MICROSOFT_SIGN_IN === "true"
+/** Older desktop browser-handoff shells cannot accept unknown providers. */
+export function microsoftAvailableInCurrentShell(): boolean {
+  const desktopAuth = window.dittoDesktop?.auth
+  if (!desktopAuth?.browserSignIn) return true
+  return desktopAuth.browserSignInProviders?.includes("microsoft") ?? false
 }
 
 /**
