@@ -45433,6 +45433,126 @@
     "Used {{used}} so far; expected {{likely}} by month end, likely {{range}}.": {
       "hash": "a28698da0f6b65b5",
       "source": "Used {{used}} so far; expected {{likely}} by month end, likely {{range}}."
+    },
+    "Back to sign in": {
+      "hash": "71fe31ccd37c3268",
+      "source": "Back to sign in"
+    },
+    "Choose another sign-in method to continue linking.": {
+      "hash": "3cc16905cbac4dad",
+      "source": "Choose another sign-in method to continue linking."
+    },
+    "Choose the method you already use for this account.": {
+      "hash": "f11225d6708c6c53",
+      "source": "Choose the method you already use for this account."
+    },
+    "Confirm sign-in method removal": {
+      "hash": "48baaddd8468e370",
+      "source": "Confirm sign-in method removal"
+    },
+    "Confirm the connection so you can use this method next time.": {
+      "hash": "a93847c846799ad1",
+      "source": "Confirm the connection so you can use this method next time."
+    },
+    "Continue with {{label}}": {
+      "hash": "946d070283ea344a",
+      "source": "Continue with {{label}}"
+    },
+    "Continue with email": {
+      "hash": "8c99a08652d20738",
+      "source": "Continue with email"
+    },
+    "Continue without linking": {
+      "hash": "7de4b32d49778d95",
+      "source": "Continue without linking"
+    },
+    "Couldn't link your sign-in method. Please try again.": {
+      "hash": "f297730301951fd6",
+      "source": "Couldn't link your sign-in method. Please try again."
+    },
+    "Finish linking your account": {
+      "hash": "cd41bd20b54dea41",
+      "source": "Finish linking your account"
+    },
+    "Keep another sign-in method before removing this one.": {
+      "hash": "abb80949eda346aa",
+      "source": "Keep another sign-in method before removing this one."
+    },
+    "Keep Files responsive when changing accounts": {
+      "hash": "91085078d0f636eb",
+      "source": "Keep Files responsive when changing accounts"
+    },
+    "Link {0}": {
+      "hash": "962b3822c8f5da96",
+      "source": "Link {0}"
+    },
+    "Other sign-in methods": {
+      "hash": "9c057c423ace494d",
+      "source": "Other sign-in methods"
+    },
+    "Remove {{provider}} sign-in": {
+      "hash": "53efe0918da047d2",
+      "source": "Remove {{provider}} sign-in"
+    },
+    "Remove {0} as a sign-in method? Signing in with it again may create a separate account.": {
+      "hash": "4c74db1eb05bf549",
+      "source": "Remove {0} as a sign-in method? Signing in with it again may create a separate account."
+    },
+    "Remove sign-in method": {
+      "hash": "8eef41227cc2430d",
+      "source": "Remove sign-in method"
+    },
+    "Sign in and link": {
+      "hash": "5f8471e91de1c852",
+      "source": "Sign in and link"
+    },
+    "Sign in to your existing account to add {0}.": {
+      "hash": "01f2b8b49df49d6f",
+      "source": "Sign in to your existing account to add {0}."
+    },
+    "Sign-in method linked.": {
+      "hash": "fd0de5a488153e98",
+      "source": "Sign-in method linked."
+    },
+    "Sign-in method removed.": {
+      "hash": "7addedef4bc90931",
+      "source": "Sign-in method removed."
+    },
+    "Some sign-in methods can only be removed after you add another available method.": {
+      "hash": "f48ad8e9e8680dd6",
+      "source": "Some sign-in methods can only be removed after you add another available method."
+    },
+    "Switch accounts more smoothly": {
+      "hash": "0c8a2c109d89ad77",
+      "source": "Switch accounts more smoothly"
+    },
+    "Switching accounts is now smoother, especially for accounts with many agents.": {
+      "hash": "7f5ee7c4ba39695d",
+      "source": "Switching accounts is now smoother, especially for accounts with many agents."
+    },
+    "That method couldn't sign in to your existing account. Try another method.": {
+      "hash": "b26bb2f2bbbb8cb8",
+      "source": "That method couldn't sign in to your existing account. Try another method."
+    },
+    "That sign-in didn't match the verified account. Try again with the email above.": {
+      "hash": "8969f89ef94db639",
+      "source": "That sign-in didn't match the verified account. Try again with the email above."
+    },
+    "This account already has a sign-in method from that provider.": {
+      "hash": "b4c4b458443e7bce",
+      "source": "This account already has a sign-in method from that provider."
+    },
+    "We can't tell which methods are linked. Choose one you've used before.": {
+      "hash": "30857f64f943bbc7",
+      "source": "We can't tell which methods are linked. Choose one you've used before."
+    },
+    "You're signed in. Finish linking your sign-in method.": {
+      "hash": "f9525b00f452c6fb",
+      "source": "You're signed in. Finish linking your sign-in method."
+    },
+    "Your signed-in account changed. Sign in again to link your account.": {
+      "hash": "17e49cc7dd42f3b8",
+      "source": "Your signed-in account changed. Sign in again to link your account."
     }
   }
 }
