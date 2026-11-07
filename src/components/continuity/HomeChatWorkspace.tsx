@@ -33,6 +33,7 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { useHomePinnedData } from "@/hooks/useHomePinnedData"
 import type { HomeDataset } from "@/lib/homeDataRequests"
 import HomeConnectedApps from "./HomeConnectedApps"
+import { HomeAnswerText } from "./HomeAnswerText"
 import { HomeDataGrid, HomeDataPanel } from "./HomeDataPanel"
 import { homeDataVisualForPanel, homeEventSourceId } from "./homeDataAdapter"
 import { useHomePanels } from "@/hooks/useHomePanels"
@@ -306,7 +307,7 @@ function Panel(props: {
       </header>
       <Show when={props.panel.body}>
         <p class="mb-4 whitespace-pre-wrap break-words text-sm leading-relaxed opacity-85 [overflow-wrap:anywhere]">
-          {props.panel.body}
+          <HomeAnswerText text={props.panel.body!} />
         </p>
       </Show>
       <Show
@@ -941,7 +942,7 @@ export function HomeChatWorkspace(props: {
                 }
               </p>
               <p class="max-w-[70ch] whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]">
-                {assistant.result()!.message}
+                <HomeAnswerText text={assistant.result()!.message} />
               </p>
               <Show when={assistant.result()?.memorySearch}>
                 <p class="mt-2 text-xs text-muted-foreground">
