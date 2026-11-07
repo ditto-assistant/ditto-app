@@ -107,3 +107,7 @@ export async function restoreAccountSessionUser(
 ): Promise<unknown> {
   return accountID === "default" ? currentFakeUser() : null
 }
+
+// Mirrors lib/firebase (the sidebar account switcher records each account's
+// profile, #3936). The simulator's single fake account has nothing to record.
+export function rememberAccountProfile(_uid: string, _profile: unknown): void {}
