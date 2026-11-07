@@ -98,6 +98,11 @@ import {
   simulatorScenario,
 } from "./simulatorScenario"
 import {
+  WIDE_CSV_ARTIFACT_ID,
+  WIDE_CSV_PATH,
+  wideCsvContent,
+} from "./scenarios/wideCsv"
+import {
   isSimulatorComposioConnected,
   recordSimulatorConnection,
 } from "./routes/onboarding"
@@ -472,6 +477,23 @@ let simulatorArtifacts = [
       }
     )
   ),
+  // ?scenario=wide-csv: a CSV far wider than any viewport (ditto-app#2104).
+  ...(simulatorScenario() === "wide-csv"
+    ? [
+        makeArtifact(
+          WIDE_CSV_ARTIFACT_ID,
+          WIDE_CSV_PATH,
+          "Launch night cue sheet",
+          wideCsvContent(),
+          {
+            artifactType: "csv",
+            fileType: "csv",
+            contentType: "text/csv; charset=utf-8",
+            originalFilename: "launch-night-cue-sheet.csv",
+          }
+        ),
+      ]
+    : []),
   // One full keyset page of Main Agent docs. Without these every agent's files
   // fit on page one, and no simulator scenario can reach the state real
   // accounts are permanently in: a filter judging the whole corpus from the
