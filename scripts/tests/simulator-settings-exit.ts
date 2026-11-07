@@ -225,10 +225,30 @@ for (const viewport of VIEWPORTS) {
       await buttons.nth(usable[0]).click()
       await waitForChat(page, chatUrl, `${where} back button`)
 
-      // Pressing it again on the chat must not bounce back into Settings.
-      await page.waitForTimeout(300)
+      // Settings must not bounce back at any point in a settling window, not
+      // just at one sampled instant.
+      const reopened = await page
+        .waitForFunction(
+          (config) =>
+            [...document.querySelectorAll("[data-main-surface]")].some(
+              (node) =>
+                (node as HTMLElement).checkVisibility() &&
+                config.includes(node.getAttribute("data-main-surface") ?? "")
+            ),
+          [...CONFIG_SURFACES],
+          { timeout: 2_000 }
+        )
+        .then(() => true)
+        .catch((error) => {
+          if (error instanceof Error && error.name === "TimeoutError")
+            return false
+          throw error
+        })
       const settled = await snapshot(page)
-      if (settled.surfaces.some((surface) => CONFIG_SURFACES.has(surface)))
+      if (
+        reopened ||
+        settled.surfaces.some((surface) => CONFIG_SURFACES.has(surface))
+      )
         throw new Error(
           `${where}: Settings reopened after Back: ${JSON.stringify(settled)}`
         )
