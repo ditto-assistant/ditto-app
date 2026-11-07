@@ -188,7 +188,13 @@ export function useComposerDraft(
           queryKey: key,
           exact: true,
         })
-        if (!cached?.state.dataUpdatedAt) return
+        if (!cached) return
+        if (!cached.state.dataUpdatedAt) {
+          // A cold query already fetching will provide its own fresh copy.
+          if (cached.state.fetchStatus === "fetching")
+            refreshedDraftQueries.add(cached)
+          return
+        }
         if (!accountChanged && refreshedDraftQueries.has(cached)) return
         refreshedDraftQueries.add(cached)
         void queryClient.invalidateQueries(

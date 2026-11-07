@@ -102,6 +102,35 @@ describe("cached draft refresh across account lifecycles", () => {
     expect(api.fetch).toHaveBeenCalledTimes(1)
   })
 
+  it("does not repeat a cold query that was already fetching on mount", async () => {
+    currentUser = () => ({ uid: "user-a" })
+    currentVersion = () => 0
+    let resolveFetch!: (value: unknown) => void
+    api.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFetch = resolve
+      })
+    )
+    const first = mount(() => true)
+    await waitFor(() =>
+      expect(client.getQueryState(key("user-a", 0))?.fetchStatus).toBe(
+        "fetching"
+      )
+    )
+    await Promise.resolve()
+    resolveFetch({ prompt: "fetched once", updatedAt: 2000 })
+    await waitFor(() =>
+      expect(first.draft().hydration()?.prompt).toBe("fetched once")
+    )
+    first.unmount()
+    const second = mount(() => true)
+    await waitFor(() =>
+      expect(second.draft().hydration()?.prompt).toBe("fetched once")
+    )
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(api.fetch).toHaveBeenCalledTimes(1)
+  })
+
   it("refreshes a previously seen account when it changes before the first microtask", async () => {
     const [uid, setUID] = createSignal("user-b")
     const [version, setVersion] = createSignal(1)
