@@ -1946,17 +1946,16 @@ export const listSimulatorConversations = (
 }
 
 export const deleteSimulatorConversation = (pairID: string) => {
-  const store = isNewUserScenario()
-    ? newUserConversations
-    : simulatorConversationsBySession
-  for (const [sessionID, conversations] of store) {
-    const next = conversations.filter(
-      (conversation) => conversation.id !== pairID
-    )
-    if (next.length === conversations.length) continue
-    store.set(sessionID, next)
-    updateSimulatorSession(sessionID, {})
-    return true
+  for (const store of [newUserConversations, simulatorConversationsBySession]) {
+    for (const [sessionID, conversations] of store) {
+      const next = conversations.filter(
+        (conversation) => conversation.id !== pairID
+      )
+      if (next.length === conversations.length) continue
+      store.set(sessionID, next)
+      updateSimulatorSession(sessionID, {})
+      return true
+    }
   }
   return false
 }

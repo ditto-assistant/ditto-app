@@ -106,6 +106,26 @@ describe("structured simulator conversation history", () => {
     ).toEqual([])
   })
 
+  it.each([
+    ["new-user", "default"],
+    ["default", "new-user"],
+  ])("deletes a turn made in %s while in %s", (origin, current) => {
+    selectScenario(origin)
+    const session = createSimulatorSession({ title: "Cross-scenario turn" })
+    const turn = addSimulatorPartsConversation(
+      session.id,
+      [{ type: "text", content: "Prompt" }],
+      [{ type: "text", content: "Reply" }]
+    )
+    selectScenario(current)
+    expect(deleteSimulatorConversation(turn.id)).toBe(true)
+    selectScenario(origin)
+    expect(
+      listSimulatorConversations(session.id, new URLSearchParams()).items
+    ).not.toContainEqual(turn)
+    expect(deleteSimulatorSession(session.id)).toBe(true)
+  })
+
   it("keeps fresh-account structured turns out of established-account fixtures", () => {
     selectScenario("new-user")
     const session = createSimulatorSession({ title: "Fresh isolation" })
