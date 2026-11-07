@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   requestAgentTask: vi.fn(),
   refresh: vi.fn(async () => {}),
   chatEnabled: false,
+  graph: { label: "Personal Space", kgID: "", ready: true },
+  monthCardThrows: false,
   empty: false,
   error: false,
 }))
@@ -49,6 +51,12 @@ vi.mock("./HomeChatWorkspace", () => ({
     </div>
   ),
 }))
+vi.mock("@/components/home/MonthCard", () => ({
+  default: () => {
+    if (mocks.monthCardThrows) throw new Error("card failed")
+    return <section data-testid="home-month">This month</section>
+  },
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u" }) }),
 }))
@@ -64,7 +72,7 @@ vi.mock("@/hooks/useAgentTaskNavigation", () => ({
 }))
 vi.mock("@/hooks/useContinueHome", () => ({
   useContinueHome: () => ({
-    graph: () => ({ label: "Personal Space", kgID: "" }),
+    graph: () => mocks.graph,
     name: () => "Sam",
     threads: () =>
       mocks.empty
@@ -137,6 +145,45 @@ beforeEach(() => {
   mocks.empty = false
   mocks.chatEnabled = false
   mocks.error = false
+  mocks.monthCardThrows = false
+  mocks.graph = { label: "Personal Space", kgID: "", ready: true }
+})
+describe("month card on Home", () => {
+  it("shows in personal Main and hides while a Home question filters sources", async () => {
+    mocks.chatEnabled = true
+    render(() => <ContinueHomeContent />)
+    expect(await screen.findByTestId("home-month")).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Filter conversations" })
+    )
+    expect(screen.queryByTestId("home-month")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Return Home" }))
+    expect(await screen.findByTestId("home-month")).toBeInTheDocument()
+  })
+
+  it("is not shown in a shared space or before the graph resolves", async () => {
+    mocks.graph = { label: "Team", kgID: "app_team_owner", ready: true }
+    const { unmount } = render(() => <ContinueHomeContent />)
+    await screen.findByText("Welcome back, Sam.")
+    expect(screen.queryByTestId("home-month")).toBeNull()
+    unmount()
+    mocks.graph = { label: "Personal Space", kgID: "", ready: false }
+    render(() => <ContinueHomeContent />)
+    await screen.findByText("Welcome back, Sam.")
+    expect(screen.queryByTestId("home-month")).toBeNull()
+  })
+
+  it("keeps Home when the card fails", async () => {
+    mocks.monthCardThrows = true
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    render(() => <ContinueHomeContent />)
+    expect(await screen.findByText("Welcome back, Sam.")).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByTestId("home-month")).toBeNull()
+    expect(
+      screen.getByRole("region", { name: "Pick up where you left off" })
+    ).toBeInTheDocument()
+  })
 })
 describe("personal home", () => {
   it("keeps the dashboard mounted while focusing results, reveals matching filters, and restores Home", async () => {
