@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  Errored,
   For,
   lazy,
   Loading,
@@ -899,9 +900,17 @@ export function ContinueHomeContent() {
             home.graph().ready && !home.graph().kgID && sourceFilter() === null
           }
         >
-          <Loading fallback={null}>
-            <MonthCard />
-          </Loading>
+          {/* A failed chunk or render drops only the card, never Home. */}
+          <Errored
+            fallback={(error) => {
+              console.warn("[home] month card unavailable", error())
+              return null
+            }}
+          >
+            <Loading fallback={null}>
+              <MonthCard />
+            </Loading>
+          </Errored>
         </Show>
 
         <div
