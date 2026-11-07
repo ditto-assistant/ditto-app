@@ -29,9 +29,17 @@ export function AgentActivityNote(props: {
   live?: boolean
   /** Full content, mounted only while the modal is open. */
   children: () => JSX.Element
+  /** Controlled open state, so the owner can keep an open audit stable. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   const t = useT()
-  const [open, setOpen] = createSignal(false)
+  const [localOpen, setLocalOpen] = createSignal(false)
+  const open = () => props.open ?? localOpen()
+  const setOpen = (next: boolean) => {
+    setLocalOpen(next)
+    props.onOpenChange?.(next)
+  }
   let trigger: HTMLButtonElement | undefined
   const action = () =>
     props.kind === "exchange" ? t(msg("View exchange")) : t(msg("View memory"))
@@ -50,7 +58,11 @@ export function AgentActivityNote(props: {
         class="agent-activity-note-trigger"
         aria-haspopup="dialog"
         aria-expanded={open() ? "true" : "false"}
-        aria-label={`${props.label}. ${action()}`}
+        aria-label={
+          props.preview
+            ? `${props.label}. ${props.preview}. ${action()}`
+            : `${props.label}. ${action()}`
+        }
         data-testid="agent-activity-note-trigger"
         onClick={() => {
           setOpen(true)

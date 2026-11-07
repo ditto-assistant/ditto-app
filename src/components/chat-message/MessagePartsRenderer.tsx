@@ -150,7 +150,7 @@ import {
   SaveAsWorkflowButton,
   type SaveAsWorkflowSource,
 } from "./SaveAsWorkflowButton"
-import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
+import { getInteractiveToolResultRecord } from "@/lib/interactiveToolResults"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -689,36 +689,6 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_call",
   "tool_result",
 ])
-
-const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
-  "artifact_delete_proposal",
-  "automation_proposal",
-  "browser_action_proposal",
-  "composio_action_proposal",
-  "feedback_followup_proposal",
-  "feedback_proposal",
-  "job_approval_proposal",
-  "recipe_proposal",
-  "recipe_run_proposal",
-  "recipe_update_proposal",
-  "settings_proposal",
-  "ui_action",
-  "tool_approval_proposal",
-  "workflow_action_proposal",
-  "workflow_approval_proposal",
-  "workflow_card",
-  "workflow_guide",
-  "workflow_template_list",
-])
-
-const getInteractiveToolResultRecord = (
-  value: unknown
-): Record<string, unknown> | null => {
-  return findStructuredOutputRecord(value, (record) => {
-    const kind = record.kind
-    return typeof kind === "string" && INTERACTIVE_TOOL_RESULT_KINDS.has(kind)
-  })
-}
 
 const isOtherGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false

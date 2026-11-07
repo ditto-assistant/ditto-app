@@ -115,8 +115,10 @@ import {
   isAgentSavedMemoryPair,
 } from "@/lib/memory-utils"
 import {
+  type AgentActivityNoteKind,
   agentActivityNoteKind,
   agentActivityPreview,
+  settleAgentActivityNoteKind,
 } from "@/lib/agentActivityNote"
 import { AgentActivityNote } from "./chat-message/AgentActivityNote"
 import {
@@ -2583,11 +2585,20 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // DITTO-2089: an exchange an agent sent over MCP, or a memory an agent
   // saved, is machine-to-machine traffic. It rests as a one-line note and the
   // full pair opens in a modal for audit. Server-owned fields only.
-  const noteKind = createMemo(() =>
-    agentActivityNoteKind(props.message, {
-      pending: isPending(),
-      output: live()?.output,
-    })
+  // The presentation is settled against the previous one so a live turn does
+  // not flip between note and inline (each flip remounts the pair) and an
+  // open audit dialog is never torn down; see settleAgentActivityNoteKind.
+  const [noteDialogOpen, setNoteDialogOpen] = createSignal(false)
+  const noteKind = createMemo<AgentActivityNoteKind | null | undefined>(
+    (previous) =>
+      settleAgentActivityNoteKind(
+        previous,
+        agentActivityNoteKind(props.message, {
+          pending: isPending(),
+          output: live()?.output,
+        }),
+        { pending: isPending(), dialogOpen: noteDialogOpen() }
+      )
   )
   const noteLabel = () => {
     if (noteKind() === "saved") {
@@ -2745,6 +2756,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             preview={agentActivityPreview(getMemoryText(props.message).prompt)}
             pairId={props.message.id}
             live={isLiveStreaming()}
+            open={noteDialogOpen()}
+            onOpenChange={setNoteDialogOpen}
           >
             {pairBody}
           </AgentActivityNote>

@@ -1,4 +1,5 @@
 import type { ContentV2, Memory } from "@/api/getMemories"
+import { isUnresolvedInteractiveResult } from "@/lib/interactiveToolResults"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 
 /**
@@ -16,6 +17,15 @@ export type AgentActivityNoteKind = "exchange" | "saved"
 
 const PREVIEW_LENGTH = 120
 
+/** A tool result that finishes its call. An image result counts only once its
+ * final URL has replaced the streaming `data:` preview, as in
+ * MessagePartsRenderer. */
+const answersToolCall = (part: ContentV2) =>
+  part.type === "tool_result" ||
+  (part.type === "tool_result_image" &&
+    !!part.content &&
+    !part.content.startsWith("data:"))
+
 /**
  * A reply that still holds a tool call without its result is waiting on
  * something (an approval, a question). Folding it into a note would hide the
@@ -28,7 +38,7 @@ export const hasUnansweredToolCall = (
   const answered = new Set<string>()
   for (const part of output) {
     const id = part.toolCallResponse?.id
-    if (part.type === "tool_result" && id) answered.add(id)
+    if (id && answersToolCall(part)) answered.add(id)
   }
   return output.some(
     (part) =>
@@ -38,11 +48,26 @@ export const hasUnansweredToolCall = (
   )
 }
 
+/**
+ * Whether the reply asks the person for something: an unanswered tool call,
+ * or a result the renderer draws as an interactive card (a job or tool
+ * approval, a proposal) that has not settled.
+ */
+export const replyWaitsOnPerson = (output: readonly ContentV2[] | undefined) =>
+  hasUnansweredToolCall(output) ||
+  !!output?.some(
+    (part) =>
+      part.type === "tool_result" &&
+      isUnresolvedInteractiveResult(part.toolCallResponse?.output)
+  )
+
 /** One line of text for the note: whitespace folded, clipped. */
 export const agentActivityPreview = (text: string) => {
   const line = text.replace(/\s+/g, " ").trim()
-  return line.length > PREVIEW_LENGTH
-    ? `${line.slice(0, PREVIEW_LENGTH).trimEnd()}…`
+  // Clip by code point so an emoji is never split into a lone surrogate.
+  const chars = Array.from(line)
+  return chars.length > PREVIEW_LENGTH
+    ? `${chars.slice(0, PREVIEW_LENGTH).join("").trimEnd()}…`
     : line
 }
 
@@ -54,7 +79,8 @@ export const agentActivityPreview = (text: string) => {
  * An MCP exchange is a note from its first streamed frame (the live socket
  * row already carries the origin), so the prompt never flashes into the
  * feed. It stays inline only when the person may have to act on it: an
- * interrupted turn, or a reply waiting on an unanswered tool call.
+ * interrupted turn, or a reply waiting on an unanswered tool call or an
+ * unsettled approval card.
  */
 export const agentActivityNoteKind = (
   message: Memory,
@@ -64,8 +90,28 @@ export const agentActivityNoteKind = (
     if (!message.input?.length) return null
     if (message.interrupted && !live.pending) return null
     const output = live.pending ? live.output : message.output
-    return hasUnansweredToolCall(output) ? null : "exchange"
+    return replyWaitsOnPerson(output) ? null : "exchange"
   }
   if (!live.pending && isAgentSavedMemoryPair(message)) return "saved"
   return null
+}
+
+/**
+ * Keep a row's presentation stable while it is live (each switch remounts the
+ * pair). Given the previous presentation and the fresh classification:
+ * - an open audit dialog is never torn down: the note stays while it is open,
+ *   and an approval that arrives is usable inside the dialog;
+ * - a turn that went inline stays inline until it finishes, so a tool result
+ *   arriving mid-stream does not fold it back into a note;
+ * - otherwise (first frame, or a finished turn) the classification applies.
+ */
+export const settleAgentActivityNoteKind = (
+  prev: AgentActivityNoteKind | null | undefined,
+  next: AgentActivityNoteKind | null,
+  state: { pending: boolean; dialogOpen: boolean }
+): AgentActivityNoteKind | null => {
+  if (prev === undefined) return next
+  if (state.dialogOpen && prev !== null) return next ?? prev
+  if (state.pending && prev === null) return null
+  return next
 }

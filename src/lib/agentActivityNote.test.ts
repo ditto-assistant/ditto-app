@@ -4,6 +4,8 @@ import {
   agentActivityNoteKind,
   agentActivityPreview,
   hasUnansweredToolCall,
+  replyWaitsOnPerson,
+  settleAgentActivityNoteKind,
 } from "./agentActivityNote"
 
 const pair = (patch: Partial<Memory>): Memory =>
@@ -121,5 +123,131 @@ describe("agentActivityPreview", () => {
     const preview = agentActivityPreview(long)
     expect(preview.endsWith("…")).toBe(true)
     expect(preview.length).toBeLessThanOrEqual(121)
+  })
+})
+
+const jobCall = {
+  type: "tool_call",
+  content: "",
+  toolCall: { id: "job-1", name: "create_agent_job", args: "{}" },
+}
+const jobResult = (status: string) => ({
+  type: "tool_result",
+  content: "",
+  toolCallResponse: {
+    id: "job-1",
+    output: JSON.stringify({
+      kind: "job_approval_proposal",
+      status,
+      jobId: "j1",
+    }),
+  },
+})
+
+describe("replyWaitsOnPerson", () => {
+  it("keeps an exchange with a pending approval card inline", () => {
+    const output = [jobCall, jobResult("awaiting_approval")] as Memory["output"]
+    expect(hasUnansweredToolCall(output)).toBe(false)
+    expect(replyWaitsOnPerson(output)).toBe(true)
+    expect(
+      agentActivityNoteKind(pair({ messageOrigin: "mcp", output }), saved)
+    ).toBeNull()
+  })
+
+  it("folds the exchange once the approval has settled", () => {
+    for (const status of ["approved", "rejected", "completed"]) {
+      const output = [jobCall, jobResult(status)] as Memory["output"]
+      expect(replyWaitsOnPerson(output)).toBe(false)
+      expect(
+        agentActivityNoteKind(pair({ messageOrigin: "mcp", output }), saved)
+      ).toBe("exchange")
+    }
+  })
+
+  it("treats a tool approval with no status as unresolved", () => {
+    const output = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "t9",
+          output: JSON.stringify({ kind: "tool_approval_proposal" }),
+        },
+      },
+    ] as Memory["output"]
+    expect(replyWaitsOnPerson(output)).toBe(true)
+  })
+
+  it("counts a finalized image result as answering its call", () => {
+    const call = {
+      type: "tool_call",
+      content: "",
+      toolCall: { id: "img-1", name: "generate_image", args: "{}" },
+    }
+    const image = (content: string) => ({
+      type: "tool_result_image",
+      content,
+      toolCallResponse: { id: "img-1", output: "" },
+    })
+    expect(
+      hasUnansweredToolCall([
+        call,
+        image("https://cdn.example/final.png"),
+      ] as Memory["output"])
+    ).toBe(false)
+    expect(
+      hasUnansweredToolCall([
+        call,
+        image("data:image/png;base64,AAAA"),
+      ] as Memory["output"])
+    ).toBe(true)
+  })
+})
+
+describe("agentActivityPreview code points", () => {
+  it("never splits an emoji into a lone surrogate", () => {
+    const preview = agentActivityPreview(`${"a".repeat(119)}😀 trailing text`)
+    expect(preview).toBe(`${"a".repeat(119)}😀…`)
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(preview)).toBe(false)
+  })
+})
+
+describe("settleAgentActivityNoteKind", () => {
+  const live = { pending: true, dialogOpen: false }
+  const done = { pending: false, dialogOpen: false }
+
+  it("takes the classification on the first frame", () => {
+    expect(settleAgentActivityNoteKind(undefined, "exchange", live)).toBe(
+      "exchange"
+    )
+    expect(settleAgentActivityNoteKind(undefined, null, live)).toBeNull()
+  })
+
+  it("keeps a live turn inline once it went inline", () => {
+    // tool_call (inline) → tool_result arrives mid-stream: no fold back.
+    expect(settleAgentActivityNoteKind(null, "exchange", live)).toBeNull()
+  })
+
+  it("lets a finished turn fold into a note", () => {
+    expect(settleAgentActivityNoteKind(null, "exchange", done)).toBe("exchange")
+  })
+
+  it("still unfolds a live note when the person must act", () => {
+    expect(settleAgentActivityNoteKind("exchange", null, live)).toBeNull()
+  })
+
+  it("never tears down an open audit dialog", () => {
+    expect(
+      settleAgentActivityNoteKind("exchange", null, {
+        pending: true,
+        dialogOpen: true,
+      })
+    ).toBe("exchange")
+    expect(
+      settleAgentActivityNoteKind("exchange", null, {
+        pending: false,
+        dialogOpen: true,
+      })
+    ).toBe("exchange")
   })
 })

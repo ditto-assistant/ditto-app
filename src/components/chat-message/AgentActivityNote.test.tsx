@@ -65,8 +65,9 @@ describe("AgentActivityNote", () => {
     ))
     const trigger = screen.getByTestId("agent-activity-note-trigger")
     expect(trigger.textContent).toContain("View memory")
+    // The accessible name carries the visible label, preview and action.
     expect(trigger.getAttribute("aria-label")).toBe(
-      "Saved to memory by Codex. View memory"
+      "Saved to memory by Codex. Completed hourly triage. View memory"
     )
   })
 })
