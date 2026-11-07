@@ -608,3 +608,4 @@ function StudioAccount(props: {
     </DropdownMenu>
   )
 }
+// DITTO-2472 control run: no-op change so the preview runs the account-switcher smoke on main. Do not merge.
