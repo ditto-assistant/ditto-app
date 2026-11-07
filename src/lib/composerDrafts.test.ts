@@ -42,6 +42,7 @@ import {
   setDraftWriteGuard,
   writeLocalDraft,
 } from "./composerDrafts"
+import { forgetAccountDrafts } from "./draftSessionRetention"
 
 const scope = (overrides: Partial<DraftScope> = {}): DraftScope => ({
   accountVersion: 0,
@@ -647,6 +648,33 @@ describe("local mirror", () => {
     expect(removed).toBe(2)
     expect(readLocalDraft(scope({ uid: "user-a" }))?.prompt).toBe("mine")
     expect(readLocalDraft(scope({ uid: "user-b" }))).toBeNull()
+  })
+
+  it("retains only the owner's unsynced draft in memory while another account is active", () => {
+    const owner = scope({ uid: "user-a" })
+    const other = scope({ uid: "user-b", accountVersion: 1 })
+    const returning = scope({ uid: "user-a", accountVersion: 2 })
+    writeLocalDraft(owner, {
+      prompt: "offline A draft",
+      updatedAt: Date.now(),
+      dirty: true,
+      meta: { replyTo: { messageId: "reply-a", preview: "private reply" } },
+    })
+    pruneDraftsOutsideAccount(other)
+    expect(localStorage.getItem(draftStorageKey(owner))).toBeNull()
+    expect(readLocalDraft(other)).toBeNull()
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)).toMatchObject({
+      prompt: "offline A draft",
+      dirty: true,
+      meta: { replyTo: { messageId: "reply-a" } },
+    })
+    expect(localStorage.getItem(draftStorageKey(returning))).not.toBeNull()
+    forgetAccountDrafts("user-a")
+    expect(readLocalDraft(returning)).toBeNull()
+    pruneDraftsOutsideAccount(other)
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)).toBeNull()
   })
 })
 

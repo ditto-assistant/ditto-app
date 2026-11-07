@@ -5,6 +5,7 @@ import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "@/lib/apiBase"
 import { revalidateCredential } from "@/lib/sessionRevocation"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
+import { registerAccountTransitionParticipant } from "@/lib/accountTransition"
 import type { EnrollOutcome, SharedSession } from "@/lib/sharedSession"
 import { AuthProvider, useAuth } from "./useAuth"
 
@@ -12,15 +13,29 @@ const firebaseMocks = vi.hoisted(() => {
   const unsubscribeAuth = vi.fn()
   const state = {
     emittedUser: null as Record<string, unknown> | null,
+    beforeChange: null as null | ((user: unknown) => Promise<void>),
+    abortChange: null as null | (() => void),
+    observer: null as null | ((user: unknown) => void),
     sessions: [] as Array<{ id: string; uid?: string; email: string | null }>,
     activeAccountID: "default",
   }
   return {
     state,
     auth: {
-      currentUser: null,
+      currentUser: null as Record<string, unknown> | null,
+      beforeAuthStateChanged: vi.fn(
+        (callback: (user: unknown) => Promise<void>, abort: () => void) => {
+          state.beforeChange = callback
+          state.abortChange = abort
+          return vi.fn()
+        }
+      ),
       onAuthStateChanged: vi.fn((callback: (user: unknown) => void) => {
-        Promise.resolve().then(() => callback(state.emittedUser))
+        state.observer = callback
+        Promise.resolve().then(() => {
+          firebaseMocks.auth.currentUser = state.emittedUser
+          callback(state.emittedUser)
+        })
         return unsubscribeAuth
       }),
     },
@@ -37,6 +52,13 @@ const firebaseMocks = vi.hoisted(() => {
     ),
     setActiveAccountSession: vi.fn(),
   }
+})
+
+afterEach(() => {
+  firebaseMocks.auth.currentUser = null
+  firebaseMocks.state.beforeChange = null
+  firebaseMocks.state.abortChange = null
+  firebaseMocks.state.observer = null
 })
 
 const sharedSessionMocks = vi.hoisted(() => ({
@@ -143,6 +165,161 @@ function SignOutButton() {
   const auth = useAuth()
   return <button onClick={() => void auth.signOut()}>Sign out</button>
 }
+
+function CurrentAccount() {
+  const auth = useAuth()
+  return (
+    <span data-testid="current-account">
+      {auth.user()?.uid ?? "signed-out"}
+    </span>
+  )
+}
+
+describe("auth account transitions", () => {
+  beforeEach(() => {
+    firebaseMocks.state.emittedUser = { uid: "account-a", email: null }
+    firebaseMocks.state.sessions = []
+    vi.clearAllMocks()
+  })
+
+  it("waits for the composer before a Firebase user change and restores on abort", async () => {
+    let composing = true
+    let finish!: () => void
+    let visible = "account A draft"
+    let remove = () => {}
+    try {
+      render(() => (
+        <AuthProvider>
+          <CurrentAccount />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-a"
+        )
+      )
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: () =>
+          composing
+            ? new Promise<void>((resolve) => (finish = resolve))
+            : Promise.resolve(),
+        ready: () => !composing,
+        isolate: () => {
+          const previous = visible
+          visible = ""
+          return () => {
+            visible = previous
+          }
+        },
+      })
+      const before = firebaseMocks.state.beforeChange!(null)
+      await Promise.resolve()
+      expect(visible).toBe("account A draft")
+      expect(firebaseMocks.auth.currentUser?.uid).toBe("account-a")
+      composing = false
+      finish()
+      await before
+      expect(visible).toBe("")
+      firebaseMocks.state.abortChange!()
+      expect(visible).toBe("account A draft")
+    } finally {
+      remove()
+    }
+  })
+
+  it("restores the old surface if sign-out fails after Firebase preparation", async () => {
+    let visible = "account A draft"
+    let remove = () => {}
+    let signOut!: () => Promise<void>
+    const Capture = () => {
+      const auth = useAuth()
+      signOut = auth.signOut
+      return <CurrentAccount />
+    }
+    try {
+      render(() => (
+        <AuthProvider>
+          <Capture />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-a"
+        )
+      )
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: async () => {},
+        ready: () => true,
+        isolate: () => {
+          visible = ""
+          return () => {
+            visible = "account A draft"
+          }
+        },
+      })
+      firebaseMocks.removeAccountSession.mockImplementationOnce(async () => {
+        await firebaseMocks.state.beforeChange!(null)
+        expect(visible).toBe("")
+        throw new Error("storage failure")
+      })
+      await expect(signOut()).rejects.toThrow("storage failure")
+      expect(visible).toBe("account A draft")
+      expect(firebaseMocks.auth.currentUser?.uid).toBe("account-a")
+    } finally {
+      remove()
+    }
+  })
+
+  it("delays publishing a cross-tab account change until the composer is isolated", async () => {
+    let composing = true
+    let finish!: () => void
+    let visible = "account A draft"
+    let remove = () => {}
+    try {
+      render(() => (
+        <AuthProvider>
+          <CurrentAccount />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-a"
+        )
+      )
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: () =>
+          composing
+            ? new Promise<void>((resolve) => (finish = resolve))
+            : Promise.resolve(),
+        ready: () => !composing,
+        isolate: () => {
+          visible = ""
+          return () => {
+            visible = "account A draft"
+          }
+        },
+      })
+      const next = { uid: "account-b", email: null }
+      firebaseMocks.auth.currentUser = next
+      firebaseMocks.state.observer!(next)
+      await Promise.resolve()
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "account-a"
+      )
+      expect(visible).toBe("account A draft")
+      composing = false
+      finish()
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-b"
+        )
+      )
+      expect(visible).toBe("")
+    } finally {
+      remove()
+    }
+  })
+})
 
 function SignOutAllButton() {
   const auth = useAuth()
@@ -365,6 +542,7 @@ describe("AuthProvider signOut", () => {
       firebaseMocks.state.sessions = firebaseMocks.state.sessions.filter(
         (session) => session.uid === "user-music"
       )
+      firebaseMocks.auth.currentUser = null
       throw new Error("storage unavailable")
     })
     try {
@@ -520,13 +698,15 @@ describe("AuthProvider signOut", () => {
     scopeSurfaceDraft("temporary", "unregistered-removal", "")
     render(() => (
       <AuthProvider>
+        <CurrentAccount />
         <AuthActionButtons />
       </AuthProvider>
     ))
     await waitFor(() =>
-      expect(firebaseMocks.auth.onAuthStateChanged).toHaveBeenCalled()
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "unregistered-removal"
+      )
     )
-    await Promise.resolve()
     fireEvent.click(screen.getByRole("button", { name: "Remove account" }))
     await waitFor(() =>
       expect(firebaseMocks.removeAccountSession).toHaveBeenCalled()
@@ -537,6 +717,39 @@ describe("AuthProvider signOut", () => {
           .text
       ).toBe("")
     )
+  })
+
+  it("waits for composition before resetting the active account during removal", async () => {
+    let composing = true
+    let finish!: () => void
+    const remove = registerAccountTransitionParticipant({
+      waitUntilReady: () =>
+        composing
+          ? new Promise<void>((resolve) => (finish = resolve))
+          : Promise.resolve(),
+      ready: () => !composing,
+      isolate: () => () => {},
+    })
+    try {
+      render(() => (
+        <AuthProvider>
+          <AuthActionButtons />
+        </AuthProvider>
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "Remove account" }))
+      await waitFor(() => expect(finish).toBeTypeOf("function"))
+      expect(screen.getByTestId("account-state-version")).toHaveTextContent("0")
+      expect(firebaseMocks.removeAccountSession).not.toHaveBeenCalled()
+      composing = false
+      finish()
+      await waitFor(() =>
+        expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith(
+          "default"
+        )
+      )
+    } finally {
+      remove()
+    }
   })
 
   it("clears account-scoped state before awaiting active account removal fallback", async () => {

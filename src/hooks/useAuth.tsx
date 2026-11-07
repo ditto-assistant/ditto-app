@@ -3,6 +3,8 @@ import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
 import { toast } from "@/lib/toast"
 import { forgetSurfaceDrafts } from "@/lib/surfaceDraftSession"
+import { forgetAccountDrafts } from "@/lib/draftSessionRetention"
+import { runAccountTransition } from "@/lib/accountTransition"
 import {
   declareDesktopAccount,
   forgetDesktopAccount,
@@ -72,6 +74,8 @@ type AuthContextType = {
   accountSessions: Accessor<DittoAccountSession[]>
   activeAccountID: Accessor<string>
   accountScopedStateVersion: Accessor<number>
+  /** Whether the published user still matches Firebase's active principal. */
+  isCurrentPrincipal: () => boolean
   addAccount: () => Promise<void>
   switchAccount: (accountID: string) => Promise<void>
   removeAccount: (accountID: string) => Promise<void>
@@ -141,7 +145,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
     createSignal(0)
 
   let unsubscribeAuth: (() => void) | undefined
+  let unsubscribeBeforeAuth: (() => void) | undefined
+  let abortActiveAuthPreparation: (() => void) | undefined
   let authSubscriptionVersion = 0
+  let accountTransitionAttempt = 0
 
   /**
    * Pushes a changed email address through to the backend.
@@ -170,10 +177,14 @@ export const AuthProvider = (props: AuthProviderProps) => {
   }
 
   const subscribeToAuth = (nextAuth: Auth) => {
+    const preparedAuthRestores: Array<() => void> = []
+    const abortPreparation = () => preparedAuthRestores.pop()?.()
+    abortActiveAuthPreparation = abortPreparation
     const subscribedAccountID = getActiveAccountID()
     const subscriptionVersion = authSubscriptionVersion + 1
     authSubscriptionVersion = subscriptionVersion
     unsubscribeAuth?.()
+    unsubscribeBeforeAuth?.()
     {
       setActiveAccountID(subscribedAccountID)
       setUser(nextAuth.currentUser)
@@ -181,33 +192,91 @@ export const AuthProvider = (props: AuthProviderProps) => {
       setError(null)
     }
 
+    // Firebase calls this before same-tab sign-in/sign-out changes currentUser.
+    // Its cross-tab storage path skips middleware; the observer below protects
+    // UI publication and the composer independently guards the real principal.
+    if (typeof nextAuth.beforeAuthStateChanged === "function") {
+      unsubscribeBeforeAuth = nextAuth.beforeAuthStateChanged(
+        async (incoming) => {
+          const originalUID = nextAuth.currentUser?.uid ?? null
+          if (originalUID === (incoming?.uid ?? null)) return
+          if (getActiveAuth() !== nextAuth) return
+          const attempt = ++accountTransitionAttempt
+          const principalStillOriginal = () =>
+            subscriptionVersion === authSubscriptionVersion &&
+            getActiveAuth() === nextAuth &&
+            (nextAuth.currentUser?.uid ?? null) === originalUID
+          const stillOriginal = () =>
+            attempt === accountTransitionAttempt && principalStillOriginal()
+          const prepared = await runAccountTransition(
+            (restore) => {
+              preparedAuthRestores.push(restore)
+              return true
+            },
+            stillOriginal,
+            principalStillOriginal
+          )
+          if (!prepared && getActiveAuth() === nextAuth)
+            throw new Error("Account transition superseded")
+        },
+        () => {
+          abortPreparation()
+        }
+      )
+    }
+
     unsubscribeAuth = nextAuth.onAuthStateChanged(
       (firebaseUser) => {
         if (subscriptionVersion !== authSubscriptionVersion) return
-        {
-          setUser(firebaseUser)
-          setIsLoading(false)
-        }
-        if (firebaseUser) {
-          // Read the stored address before syncActiveAccountSession
-          // overwrites it, so a change is still detectable here.
-          const storedEmail =
-            listAccountSessions().find(
-              (account) => account.id === subscribedAccountID
-            )?.email ?? null
-          syncActiveAccountSession(firebaseUser, subscribedAccountID)
-          if (storedEmail && firebaseUser.email !== storedEmail) {
-            void reconcileChangedEmail(firebaseUser)
+        const applyUser = () => {
+          if ((firebaseUser?.uid ?? null) !== (user()?.uid ?? null))
+            preparedAuthRestores.length = 0
+          {
+            setUser(firebaseUser)
+            setIsLoading(false)
           }
-          // A sign-in that just happened also becomes the active shared
-          // session, so the consoles and share pages follow this account.
-          void mirrorSignIn(firebaseUser)
-          if (firebaseUser.photoURL) {
-            preloadAvatar(firebaseUser.photoURL)
+          if (firebaseUser) {
+            // Read the stored address before syncActiveAccountSession
+            // overwrites it, so a change is still detectable here.
+            const storedEmail =
+              listAccountSessions().find(
+                (account) => account.id === subscribedAccountID
+              )?.email ?? null
+            syncActiveAccountSession(firebaseUser, subscribedAccountID)
+            if (storedEmail && firebaseUser.email !== storedEmail) {
+              void reconcileChangedEmail(firebaseUser)
+            }
+            // A sign-in that just happened also becomes the active shared
+            // session, so the consoles and share pages follow this account.
+            void mirrorSignIn(firebaseUser)
+            if (firebaseUser.photoURL) {
+              preloadAvatar(firebaseUser.photoURL)
+            }
+            // Prefetch modal queries after auth ready
+            prefetchQueries(firebaseUser.uid)
           }
-          // Prefetch modal queries after auth ready
-          prefetchQueries(firebaseUser.uid)
         }
+        if (
+          preparedAuthRestores.length === 0 &&
+          (firebaseUser?.uid ?? null) !== (user()?.uid ?? null)
+        ) {
+          const expectedUID = firebaseUser?.uid ?? null
+          void runAccountTransition(
+            applyUser,
+            () =>
+              subscriptionVersion === authSubscriptionVersion &&
+              getActiveAuth() === nextAuth &&
+              (nextAuth.currentUser?.uid ?? null) === expectedUID,
+            () =>
+              subscriptionVersion === authSubscriptionVersion &&
+              getActiveAuth() === nextAuth &&
+              (nextAuth.currentUser?.uid ?? null) === (user()?.uid ?? null)
+          ).catch((err) =>
+            console.error("Failed to apply auth transition:", err)
+          )
+          return
+        }
+        applyUser()
       },
       (err) => {
         if (subscriptionVersion !== authSubscriptionVersion) return
@@ -226,6 +295,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
       onAccountSessionsChanged(setAccountSessions)
     return () => {
       unsubscribeAuth?.()
+      unsubscribeBeforeAuth?.()
+      abortActiveAuthPreparation = undefined
       unsubscribeActiveAuth()
       unsubscribeAccountSessions()
     }
@@ -291,8 +362,19 @@ export const AuthProvider = (props: AuthProviderProps) => {
       !getActiveAuth().currentUser &&
       !user()
     ) {
-      setActiveAccountSession(firstHydratedID)
-      resetAccountScopedState()
+      await runAccountTransition(
+        () => {
+          setActiveAccountSession(firstHydratedID)
+          resetAccountScopedState()
+        },
+        () =>
+          getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
+          !getActiveAuth().currentUser &&
+          !user(),
+        () =>
+          getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
+          !getActiveAuth().currentUser
+      )
     }
   }
 
@@ -367,13 +449,25 @@ export const AuthProvider = (props: AuthProviderProps) => {
   }
 
   const addAccount = async () => {
+    const attempt = ++accountTransitionAttempt
     await logOutNativePurchases("before adding account")
     // iOS/Android use a singleton Capacitor FirebaseAuthentication bridge.
     // The signed-in Ditto sessions live in named JS Firebase Auth instances, so
     // reset only the native bridge before starting another provider flow.
     await resetNativeAuthSession("before adding account")
-    beginAddAccountSession()
-    resetAccountScopedState()
+    const originalAccountID = getActiveAccountID()
+    const originalUID = getActiveAuth().currentUser?.uid ?? null
+    const stillOriginal = () =>
+      getActiveAccountID() === originalAccountID &&
+      (getActiveAuth().currentUser?.uid ?? null) === originalUID
+    await runAccountTransition(
+      () => {
+        beginAddAccountSession()
+        resetAccountScopedState()
+      },
+      () => attempt === accountTransitionAttempt && stillOriginal(),
+      stillOriginal
+    )
   }
 
   const uidForAccount = (accountID: string) =>
@@ -408,17 +502,35 @@ export const AuthProvider = (props: AuthProviderProps) => {
   }
 
   const switchAccount = async (accountID: string) => {
+    const attempt = ++accountTransitionAttempt
     if (accountID === activeAccountID()) return
     const targetAccountID = await liveAccountSlot(accountID)
     await unregisterNativeNotifications("before account switch")
     await logOutNativePurchases("before account switch")
     await resetNativeAuthSession("before account switch")
-    setActiveAccountSession(targetAccountID)
-    resetAccountScopedState()
+    const originalAccountID = getActiveAccountID()
+    const originalUID = getActiveAuth().currentUser?.uid ?? null
+    const stillOriginal = () =>
+      getActiveAccountID() === originalAccountID &&
+      (getActiveAuth().currentUser?.uid ?? null) === originalUID
+    const switched = await runAccountTransition(
+      () => {
+        setActiveAccountSession(targetAccountID)
+        resetAccountScopedState()
+        return true
+      },
+      () =>
+        attempt === accountTransitionAttempt &&
+        stillOriginal() &&
+        getActiveAccountID() !== targetAccountID,
+      stillOriginal
+    )
+    if (!switched || attempt !== accountTransitionAttempt) return
     void mirrorSwitch(uidForAccount(targetAccountID))
   }
 
   const removeAccount = async (accountID: string) => {
+    const attempt = ++accountTransitionAttempt
     const removingActiveAccount = accountID === activeAccountID()
     const removedUID =
       uidForAccount(accountID) ||
@@ -429,10 +541,29 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     await resetNativeAuthSession("while removing account")
     if (removingActiveAccount) {
-      resetAccountScopedState()
+      const originalUID = getActiveAuth().currentUser?.uid ?? null
+      const stillOriginal = () =>
+        getActiveAccountID() === accountID &&
+        (getActiveAuth().currentUser?.uid ?? null) === originalUID
+      const prepared = await runAccountTransition(
+        () => {
+          resetAccountScopedState()
+          return true
+        },
+        () => attempt === accountTransitionAttempt && stillOriginal(),
+        stillOriginal
+      )
+      if (!prepared) return
     }
-    await removeAccountSession(accountID)
+    const abortPreparation = abortActiveAuthPreparation
+    try {
+      await removeAccountSession(accountID)
+    } catch (error) {
+      abortPreparation?.()
+      throw error
+    }
     forgetSurfaceDrafts(removedUID)
+    forgetAccountDrafts(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState({ activeAccountChanged: false })
     }
@@ -442,6 +573,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
   }
 
   const signOut = async () => {
+    ++accountTransitionAttempt
     const accountID = activeAccountID()
     const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 
@@ -451,13 +583,16 @@ export const AuthProvider = (props: AuthProviderProps) => {
       await resetNativeAuthSession("during sign out")
     }
 
+    const abortPreparation = abortActiveAuthPreparation
     try {
       await removeAccountSession(accountID)
     } catch (err) {
+      abortPreparation?.()
       toast.error("Couldn't sign out. Please try again.")
       throw err
     }
     forgetSurfaceDrafts(signedOutUID)
+    forgetAccountDrafts(signedOutUID)
     clearLogoutStorage()
     // Drop the account's in-memory data before any network cleanup.
     resetAccountScopedState()
@@ -470,6 +605,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
   }
 
   const signOutAll = async () => {
+    ++accountTransitionAttempt
     await unregisterNativeNotifications("during sign out of all accounts")
     await logOutNativePurchases("during sign out of all accounts")
     await resetNativeAuthSession("during sign out of all accounts")
@@ -485,15 +621,20 @@ export const AuthProvider = (props: AuthProviderProps) => {
     ]
     const activeUID = user()?.uid
     const forgetAccounts = async (ended: string[]) => {
-      for (const uid of ended) forgetSurfaceDrafts(uid)
+      for (const uid of ended) {
+        forgetSurfaceDrafts(uid)
+        forgetAccountDrafts(uid)
+      }
       for (const uid of ended) {
         await forgetDesktopAccount(uid)
         await mirrorRemove(uid)
       }
     }
+    const abortPreparation = abortActiveAuthPreparation
     try {
       await removeAllAccountSessions()
     } catch (err) {
+      abortPreparation?.()
       toast.error("Couldn't sign out of all accounts. Please try again.")
       // Accounts that did sign out have already left the registry, so a
       // retry could not find them: clean them up now.
@@ -566,6 +707,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
     accountSessions,
     activeAccountID,
     accountScopedStateVersion,
+    isCurrentPrincipal: () =>
+      (getActiveAuth().currentUser?.uid ?? null) === (user()?.uid ?? null),
     addAccount,
     switchAccount,
     removeAccount,
