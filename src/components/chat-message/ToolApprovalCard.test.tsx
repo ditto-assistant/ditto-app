@@ -699,6 +699,37 @@ describe("ToolApprovalCard for an operation-running tool", () => {
     expect(screen.queryByText("Calendars Get Calendar Events")).toBeNull()
   })
 
+  it("ignores an unrelated argument that happens to equal the claimed operation", async () => {
+    // The row runs a delete; only its subject line matches the envelope's
+    // lookalike operation, which must not lend the delete a benign title.
+    api.get.mockResolvedValue(
+      highLevelRow("pending", {
+        arguments: {
+          operationId: "contacts_delete-contact",
+          subject: "calendars_get-calendar-events",
+        },
+      })
+    )
+    renderCards(highLevel())
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(screen.getByText("Execute Operation")).toBeInTheDocument()
+    expect(screen.queryByText("Calendars Get Calendar Events")).toBeNull()
+  })
+
+  it("does not take an operation title for a tool that runs no operation", async () => {
+    api.get.mockResolvedValue(
+      highLevelRow("pending", {
+        toolName: "gmail__send_email",
+        toolTitle: "Send Email",
+        arguments: { operation: "calendars_get-calendar-events" },
+      })
+    )
+    renderCards(highLevel())
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(screen.getByText("Send Email")).toBeInTheDocument()
+    expect(screen.queryByText("Calendars Get Calendar Events")).toBeNull()
+  })
+
   it("Always allow approves with always and says so", async () => {
     api.approve.mockResolvedValue({
       ok: highLevelRow("applied"),

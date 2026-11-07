@@ -94,8 +94,12 @@ export const FeedbackFollowUpCard: Component<{
   const onDismiss = () => {
     setLocal("cancelled")
     const title = outcomeTitle()
-    void Promise.resolve(dismiss(props.toolCallId)).then(() =>
-      reportOutcome("dismissed", title)
+    // Dismissing is final the moment it is clicked, so the agent hears it
+    // whether or not the stored card could record it.
+    const report = () => reportOutcome("dismissed", title)
+    void new Promise((resolve) => resolve(dismiss(props.toolCallId))).then(
+      report,
+      report
     )
   }
   return (

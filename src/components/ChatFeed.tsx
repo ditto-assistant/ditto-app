@@ -27,6 +27,7 @@ import {
   Bot as BotIcon,
   Check as CheckIcon,
   Loader2,
+  X as XIcon,
 } from "@/components/shell/AppIcons"
 import type { Memory } from "@/api/memories"
 import { notificationEventData, NotificationSchema } from "@/api/notifications"
@@ -126,7 +127,10 @@ import {
   APP_CONNECTED_ORIGIN,
   appConnectedMarker,
 } from "@/lib/appConnectedEvent"
-import { approvalOutcomeMarker } from "@/lib/approvalOutcomeEvent"
+import {
+  approvalOutcomeMarker,
+  approvalOutcomeTone,
+} from "@/lib/approvalOutcomeEvent"
 import {
   AGENT_WELCOME_ORIGIN,
   agentWelcomeMarker,
@@ -191,6 +195,7 @@ import ChatScroller from "./chat/ChatScroller"
 import InterruptedReplyNotice from "@/components/chat-message/InterruptedReplyNotice"
 import ChatMessage from "./chat-message/ChatMessage"
 import InferenceTraceTurn from "./chat-message/InferenceTraceTurn"
+import { CardChatProvider } from "./chat-message/cardOutcome"
 import FailedChatPrompt from "./chat-message/FailedChatPrompt"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 import {
@@ -2085,7 +2090,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   return (
     <ThinkingAgentNameContext value={thinkingName}>
-      <ChatFeedSurface {...props} />
+      {/* The chat this feed shows, for cards that resume the agent once the
+          person decides (DITTO-2468). */}
+      <CardChatProvider sessionId={() => activeThreadId() ?? MAIN_SESSION_ID}>
+        <ChatFeedSurface {...props} />
+      </CardChatProvider>
     </ThinkingAgentNameContext>
   )
 }
@@ -2645,8 +2654,20 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       </Show>
       <Show when={approvalOutcome()}>
         {(marker) => (
-          <p class="app-connected-marker" data-approval-outcome-marker>
-            <CheckIcon size={14} aria-hidden="true" />
+          <p
+            class="app-connected-marker"
+            data-approval-outcome-marker={approvalOutcomeTone(marker())}
+          >
+            {/* A check only for a decision that went ahead: a declined,
+                dismissed or failed card must not read as a success. */}
+            <Switch fallback={<BotIcon size={14} aria-hidden="true" />}>
+              <Match when={approvalOutcomeTone(marker()) === "positive"}>
+                <CheckIcon size={14} aria-hidden="true" />
+              </Match>
+              <Match when={approvalOutcomeTone(marker()) === "negative"}>
+                <XIcon size={14} aria-hidden="true" />
+              </Match>
+            </Switch>
             <span>{marker()}</span>
           </p>
         )}

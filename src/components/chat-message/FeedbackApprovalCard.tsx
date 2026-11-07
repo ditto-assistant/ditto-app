@@ -218,9 +218,15 @@ export const FeedbackApprovalCard: Component<{
     setOverride("cancelled")
     setOpen(false)
     if (draftId()) {
-      void discard.mutate({ reportId: draftId()! }).then(
-        () => reportOutcome("dismissed", title),
-        () => {}
+      // Dismissing is final the moment it is clicked (nothing was sent), so
+      // the agent hears it whether or not the draft could be deleted.
+      const reportId = draftId()!
+      const report = () => reportOutcome("dismissed", title)
+      // The executor runs now, so the delete starts in this click and a
+      // synchronous throw settles the promise instead of escaping.
+      void new Promise((resolve) => resolve(discard.mutate({ reportId }))).then(
+        report,
+        report
       )
     } else {
       reportOutcome("dismissed", title)

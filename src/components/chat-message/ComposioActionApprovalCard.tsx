@@ -113,6 +113,18 @@ export const ComposioActionApprovalCard: Component<{
     }
   })
 
+  // A decision that reached a terminal status resumes the agent, whichever
+  // response told us so: the decision's own, or the refetch after an error
+  // (a response lost after the server committed it).
+  const reportLanded = (status: string | undefined) => {
+    if (status === "approved" || status === "denied" || status === "failed") {
+      reportOutcome(
+        status === "denied" ? "rejected" : status,
+        spec().actionName
+      )
+    }
+  }
+
   const runDecision = async (decision: "approve" | "deny") => {
     const userId = auth.user()?.uid
     if (!userId) {
@@ -130,17 +142,13 @@ export const ComposioActionApprovalCard: Component<{
       if (refreshed.isError) {
         setOverride("error")
         setErrorMessage(response.err.message)
+      } else {
+        reportLanded(refreshed.data?.status)
       }
       return
     }
     setOverride(response.ok.status as CardState)
-    const landed = response.ok.status
-    if (landed === "approved" || landed === "denied" || landed === "failed") {
-      reportOutcome(
-        landed === "denied" ? "rejected" : landed,
-        spec().actionName
-      )
-    }
+    reportLanded(response.ok.status)
     if (response.ok.status === "failed") {
       setErrorMessage(
         response.ok.error ||

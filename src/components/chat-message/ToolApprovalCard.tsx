@@ -280,18 +280,19 @@ export const ToolApprovalCard: Component<{
 
   // A tool that runs any operation is stored under its generic title
   // ("Execute Operation"), which says nothing about what is being approved.
-  // The envelope's operation title is used only when the server row's own
-  // arguments name that same operation: the row stays the authority.
+  // The envelope's operation title is used only when the server row is an
+  // operation-running tool whose operation argument names that same
+  // operation: the row stays the authority.
   const operationTitle = () => {
     const operation = props.proposal.spec.operation?.trim()
     const named = props.proposal.spec.toolTitle?.trim()
     if (!operation || !named) return undefined
     const current = row()
     if (!current) return named
-    const matches = Object.values(current.arguments ?? {}).some(
-      (value) => typeof value === "string" && value.trim() === operation
-    )
-    return matches ? named : undefined
+    if (!isOperationRunnerTool(current.toolName)) return undefined
+    return rowOperation(current.arguments ?? undefined) === operation
+      ? named
+      : undefined
   }
 
   const title = () =>
@@ -854,4 +855,33 @@ export const ToolApprovalCard: Component<{
       </div>
     </div>
   )
+}
+
+// Mirrors backend core.IsOperationRunnerTool: a tool that runs whichever
+// operation its arguments name (HighLevel's execute_operation).
+function isOperationRunnerTool(toolName: string | undefined): boolean {
+  const name = toolName ?? ""
+  const i = name.lastIndexOf("__")
+  return (i >= 0 ? name.slice(i + 2) : name) === "execute_operation"
+}
+
+// Mirrors backend core.OperationArgument: the operation a recorded call names
+// under an operation key (operation / operationId / operationName, any case,
+// "_" and "-" ignored), or "" when it names none or two different ones. Any
+// other argument — a subject line, a note — never counts.
+function rowOperation(args: Record<string, unknown> | undefined): string {
+  let found = ""
+  for (const [key, value] of Object.entries(args ?? {})) {
+    const normalized = key.toLowerCase().replace(/[_-]/g, "")
+    if (
+      normalized !== "operation" &&
+      normalized !== "operationid" &&
+      normalized !== "operationname"
+    )
+      continue
+    const op = typeof value === "string" ? value.trim() : ""
+    if (!op || (found && found !== op)) return ""
+    found = op
+  }
+  return found
 }
