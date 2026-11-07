@@ -194,16 +194,45 @@ describe("resumeNativeComposioBundleRun", () => {
     expect(win.closed).toBe(true)
   })
 
-  it("treats a failed check as unconfirmed", async () => {
+  it("advances rather than cancels when the check could not complete", async () => {
     const win = fakeWindow()
-    writeComposioBundleRun(newComposioBundleRun(["gmail"]))
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
 
-    const run = await resumeNativeComposioBundleRun(navigatorFor(win), () =>
+    const failed = await resumeNativeComposioBundleRun(navigatorFor(win), () =>
       Promise.reject(new Error("offline"))
     )
+    expect(failed?.status).toBe("running")
+    expect(failed?.index).toBe(1)
 
-    expect(run?.status).toBe("cancelled")
+    const unknown = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => undefined
+    )
+    expect(unknown?.status).toBe("done")
+    expect(win.visited).toEqual(["https://connect.composio.dev/googlecalendar"])
+  })
+
+  it("does not apply a stale check to a run started while it was pending", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(
+      newComposioBundleRun(["gmail", "googlecalendar"], Date.now() - 1_000)
+    )
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => {
+        // The first run is stopped and a new one starts at the same index.
+        writeComposioBundleRun(
+          newComposioBundleRun(["gmail", "googlecalendar"], Date.now())
+        )
+        return true
+      }
+    )
+
+    expect(run?.status).toBe("running")
+    expect(run?.index).toBe(0)
     expect(run?.connected).toEqual([])
+    expect(win.visited).toEqual([])
   })
 
   it("does nothing when the run was stopped while the check was in flight", async () => {

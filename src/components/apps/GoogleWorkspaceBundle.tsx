@@ -71,23 +71,28 @@ export const useGoogleWorkspaceBundle = () => {
     isError: () => catalog.isError,
     refetch: () => void catalog.refetch(),
     /**
-     * Whether the backend now reports `slug` connected. Composio can take a
-     * moment to mark a just-authorized account active, so a negative answer
-     * is re-checked briefly before it is believed.
+     * Whether the backend now reports `slug` connected: `true`, `false` from a
+     * refresh that succeeded, or `undefined` when no refresh succeeded.
+     * Composio can take a moment to mark a just-authorized account active, so
+     * a negative answer is re-checked briefly before it is believed.
      */
-    isConnected: async (slug: string): Promise<boolean> => {
+    isConnected: async (slug: string): Promise<boolean | undefined> => {
+      let answered = false
       for (let attempt = 0; attempt < NATIVE_CONNECTED_CHECKS; attempt++) {
         if (attempt > 0)
           await new Promise((resolve) =>
             setTimeout(resolve, NATIVE_CONNECTED_CHECK_INTERVAL_MS)
           )
         const result = await catalog.refetch()
+        // A failed refresh resolves with stale data; it answers nothing.
+        if (result.isError) continue
+        answered = true
         const app = result.data?.pages
           .flatMap((page) => page.apps)
           .find((candidate) => candidate.slug === slug)
         if (app?.connectionStatus === "connected") return true
       }
-      return false
+      return answered ? false : undefined
     },
   }
 }

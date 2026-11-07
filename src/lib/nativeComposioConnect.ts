@@ -54,6 +54,10 @@ export interface NativeComposioConnectOptions {
 
 const CALLBACK_PATH = "/settings/apps"
 
+/** Ditto's own Firebase sites and their PR preview channels, nothing else. */
+const FIREBASE_CALLBACK_HOST =
+  /^(?:ditto-app-dev|ditto-v2)(?:--pr[1-9]\d*-[a-z0-9-]+)?\.web\.app$/
+
 /**
  * Hosts the backend can send a native callback to: production and its
  * first-party aliases, Firebase preview channels, and local development.
@@ -62,8 +66,7 @@ function isDittoCallbackHost(url: URL): boolean {
   const host = url.hostname.toLowerCase()
   if (host === "heyditto.ai" || host.endsWith(".heyditto.ai"))
     return url.protocol === "https:"
-  if (host.endsWith(".web.app") && host.startsWith("ditto-app"))
-    return url.protocol === "https:"
+  if (FIREBASE_CALLBACK_HOST.test(host)) return url.protocol === "https:"
   return host === "localhost" || host === "127.0.0.1"
 }
 
@@ -102,6 +105,31 @@ export function needsSystemBrowser(scope: string): boolean {
 let activeHandle: { dispose: () => Promise<void> } | undefined
 let lastTeardown: Promise<void> = Promise.resolve()
 
+/**
+ * `browserClosed` events still owed by browsers a flow closed itself, after
+ * that flow stopped listening. The plugin delivers them to whoever listens
+ * next, so a replacement consumes them instead of reading one as its own
+ * dismissal. Each expires so a lost event cannot swallow a real one later.
+ */
+const STALE_CLOSE_TTL_MS = 3_000
+let staleCloses: number[] = []
+
+function expectStaleClose(now = Date.now()): void {
+  staleCloses.push(now + STALE_CLOSE_TTL_MS)
+}
+
+function consumeStaleClose(now = Date.now()): boolean {
+  staleCloses = staleCloses.filter((expiry) => expiry > now)
+  return staleCloses.shift() !== undefined
+}
+
+/** Test-only: forget owed close events between cases. */
+export function resetNativeComposioConnectForTests(): void {
+  staleCloses = []
+  activeHandle = undefined
+  lastTeardown = Promise.resolve()
+}
+
 export function openNativeComposioConnectWindow(
   scope: string,
   options: NativeComposioConnectOptions = {}
@@ -124,11 +152,21 @@ export function openNativeComposioConnectWindow(
     )
   }
 
+  let sawClose = false
+
+  /**
+   * Closes this flow's browser after its listeners are gone. Unless this flow
+   * already saw its own close, the event it triggers is owed to whoever
+   * listens next.
+   */
   const closeBrowser = async () => {
+    if (sawClose) return
+    expectStaleClose()
     try {
       await InAppBrowser.close()
     } catch {
-      // Already dismissed, or never presented.
+      // Nothing was on screen, so no close event is coming.
+      staleCloses.pop()
     }
   }
 
@@ -166,11 +204,14 @@ export function openNativeComposioConnectWindow(
     await ready
     if (closed) return
     const systemBrowser = needsSystemBrowser(scope)
-    // Events are ignored until this flow's own browser is being opened: a
-    // predecessor's close can still be delivered after its teardown resolved.
+    // A predecessor's close can still be delivered after its teardown
+    // resolved; those events are owed (see staleCloses) and not this flow's.
     listeners.push(
       await InAppBrowser.addListener("browserClosed", () => {
-        if (opened) finish("dismissed")
+        if (consumeStaleClose()) return
+        if (!opened) return
+        sawClose = true
+        finish("dismissed")
       })
     )
     if (!systemBrowser) {

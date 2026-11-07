@@ -360,25 +360,37 @@ export async function resumeComposioBundleRun(
  *
  * On the web the callback page proves a step finished. In the native app the
  * sheet's return proves nothing: the system browser Google needs reports a
- * cancelled consent and a finished one the same way. So the step only counts
- * once `isConnected` confirms it against the backend; otherwise the person
- * left the consent screen, and the run stops instead of recording a
- * connection that does not exist or opening the next Google service.
+ * cancelled consent and a finished one the same way. So `isConnected` asks
+ * the backend: `true` advances, `false` (a successful check that found no
+ * connection) means the person left the consent screen and stops the run
+ * instead of recording a connection that does not exist, and `undefined` (the
+ * check itself failed) advances without that evidence.
  */
 export async function resumeNativeComposioBundleRun(
   navigator: ComposioLinkNavigator,
-  isConnected: (slug: string) => Promise<boolean>,
+  isConnected: (slug: string) => Promise<boolean | undefined>,
   now = Date.now()
 ): Promise<ComposioBundleRun | null> {
   const run = readComposioBundleRun(now)
   if (!run || run.status !== "running") return run
   const slug = run.slugs[run.index]
-  const confirmed = slug ? await isConnected(slug).catch(() => false) : false
+  const confirmed = slug
+    ? await isConnected(slug).catch(() => undefined)
+    : undefined
   const current = readComposioBundleRun()
-  // The person may have stopped the run while the check was in flight.
-  if (!current || current.status !== "running" || current.index !== run.index)
+  // The person may have stopped the run, or started another, while the check
+  // was in flight; this answer belongs to the run that asked.
+  if (
+    !current ||
+    current.status !== "running" ||
+    current.startedAt !== run.startedAt ||
+    current.index !== run.index
+  )
     return current
-  if (!confirmed) {
+  // Only a successful answer of "not connected" stops the run. A check that
+  // could not complete is no evidence of a dismissal, so the step advances as
+  // it does on the web and the catalog refresh decides what is connected.
+  if (confirmed === false) {
     const stopped = writeComposioBundleRun({ ...current, status: "cancelled" })
     navigator.close()
     return stopped

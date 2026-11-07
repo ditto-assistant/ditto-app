@@ -43,6 +43,7 @@ import {
   NATIVE_COMPOSIO_CALLBACK_PARAM,
   needsSystemBrowser,
   openNativeComposioConnectWindow,
+  resetNativeComposioConnectForTests,
 } from "./nativeComposioConnect"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -57,8 +58,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  // Leave no handle active between tests.
-  openNativeComposioConnectWindow("reset").close()
+  resetNativeComposioConnectForTests()
 })
 
 describe("openComposioConnectPopup in the native app (FB-27)", () => {
@@ -188,6 +188,32 @@ describe("replacing and closing flows", () => {
     expect(mocks.close).toHaveBeenCalledTimes(1)
   })
 
+  it("consumes a predecessor's late close event instead of dismissing the replacement", async () => {
+    const first = openNativeComposioConnectWindow("jira")
+    first.location.href = "https://backend.composio.dev/link/a"
+    await settle()
+
+    const opening = deferred()
+    mocks.openInWebView.mockImplementationOnce(() => opening.promise)
+    const onReturn = vi.fn()
+    const second = openNativeComposioConnectWindow("confluence", { onReturn })
+    second.location.href = "https://backend.composio.dev/link/b"
+    await settle()
+    // The replacement has started opening; the first browser's close event
+    // is only now delivered, to the listener that exists: the replacement's.
+    expect(mocks.openInWebView).toHaveBeenCalledTimes(2)
+    mocks.listeners.get("browserClosed")?.({})
+    opening.resolve()
+    await settle()
+    expect(onReturn).not.toHaveBeenCalled()
+    expect(second.closed).toBe(false)
+
+    // The replacement's own dismissal still ends it.
+    mocks.listeners.get("browserClosed")?.({})
+    expect(onReturn).toHaveBeenCalledWith("dismissed")
+    expect(second.closed).toBe(true)
+  })
+
   it("closes the sheet a pending open produces when the flow is closed meanwhile", async () => {
     const opening = deferred()
     mocks.openInWebView.mockImplementationOnce(() => opening.promise)
@@ -220,7 +246,7 @@ describe("helpers", () => {
     ).toBe(true)
     expect(
       isComposioCallbackURL(
-        "https://ditto-app-dev--pr-3895.web.app/settings/apps?composio_connection=complete"
+        "https://ditto-app-dev--pr3895-fix-ios-composio-con-x3bzkg3m.web.app/settings/apps?composio_connection=complete"
       )
     ).toBe(true)
     expect(isComposioCallbackURL("https://auth.atlassian.com/")).toBe(false)
@@ -234,6 +260,16 @@ describe("helpers", () => {
         "https://heyditto.ai.attacker.example/settings/apps?composio_connection=complete"
       )
     ).toBe(false)
+    expect(
+      isComposioCallbackURL(
+        "https://ditto-app-evil.web.app/settings/apps?composio_connection=complete"
+      )
+    ).toBe(false)
+    expect(
+      isComposioCallbackURL(
+        "https://ditto-v2.web.app/settings/apps?composio_connection=complete"
+      )
+    ).toBe(true)
     expect(
       isComposioCallbackURL(
         "https://app.heyditto.ai/other?composio_connection=complete"
