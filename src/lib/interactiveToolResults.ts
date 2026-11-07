@@ -35,24 +35,40 @@ export const getInteractiveToolResultRecord = (
     return typeof kind === "string" && INTERACTIVE_TOOL_RESULT_KINDS.has(kind)
   })
 
-/** Statuses after which a card no longer asks the person for anything. */
+/**
+ * Statuses after which a card no longer asks the person for anything: decided,
+ * launched (the person already confirmed and the work is under way), or
+ * finished. Vocabulary from the approval/proposal cards in chat-message.
+ * Waiting statuses (`pending`, `awaiting_approval`, `awaiting_confirmation`,
+ * `draft`) and any status not listed here stay unresolved.
+ */
 const SETTLED_STATUSES: ReadonlySet<string> = new Set([
   "applied",
   "approved",
   "cancelled",
   "canceled",
+  "committed",
   "completed",
+  "confirmed",
+  "created",
   "declined",
   "delivered",
   "denied",
   "dismissed",
   "done",
   "executed",
+  "executing",
   "expired",
   "failed",
+  "fanning_out",
+  "queued",
+  "ran",
   "rejected",
   "resolved",
+  "running",
+  "started",
   "succeeded",
+  "synthesizing",
 ])
 
 /**

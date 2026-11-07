@@ -155,12 +155,35 @@ describe("replyWaitsOnPerson", () => {
   })
 
   it("folds the exchange once the approval has settled", () => {
-    for (const status of ["approved", "rejected", "completed"]) {
+    for (const status of [
+      "approved",
+      "rejected",
+      "completed",
+      "confirmed",
+      "created",
+      "committed",
+      "started",
+      "ran",
+      "running",
+      "queued",
+    ]) {
       const output = [jobCall, jobResult(status)] as Memory["output"]
       expect(replyWaitsOnPerson(output)).toBe(false)
       expect(
         agentActivityNoteKind(pair({ messageOrigin: "mcp", output }), saved)
       ).toBe("exchange")
+    }
+  })
+
+  it("keeps every waiting status unresolved", () => {
+    for (const status of [
+      "pending",
+      "awaiting_approval",
+      "awaiting_confirmation",
+      "draft",
+    ]) {
+      const output = [jobCall, jobResult(status)] as Memory["output"]
+      expect(replyWaitsOnPerson(output)).toBe(true)
     }
   })
 
