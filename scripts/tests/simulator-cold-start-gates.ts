@@ -54,7 +54,10 @@ const SIZES: Record<string, { width: number; height: number }> = {
   desktop: { width: 1440, height: 900 },
   mobile: { width: 390, height: 844 },
 }
-const COMPOSER = "textarea[data-testid='chat-composer-textarea']"
+// The chat composer, or Home's own input when the app opens on Home (the
+// default surface since DITTO-2332).
+const COMPOSER =
+  "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
 const DRAFT = "typed before the chat list arrived"
 
 // Chrome DevTools "Slow 4G": 562.5 ms RTT, 1.44 Mbps down, 675 kbps up.
@@ -106,7 +109,7 @@ function installSampler() {
   const sample = () => {
     mark("shell", !!document.querySelector("[data-app-shell='v2']"))
     const composer = document.querySelector(
-      "textarea[data-testid='chat-composer-textarea']"
+      "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
     ) as HTMLTextAreaElement | null
     mark(
       "composerUsable",

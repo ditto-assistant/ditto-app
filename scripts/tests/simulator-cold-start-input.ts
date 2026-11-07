@@ -60,7 +60,10 @@ const SIZES: Record<string, { width: number; height: number }> = {
   desktop: { width: 1440, height: 900 },
   mobile: { width: 390, height: 844 },
 }
-const COMPOSER = "textarea[data-testid='chat-composer-textarea']"
+// The chat composer, or Home's own input when the app opens on Home (the
+// default surface since DITTO-2332).
+const COMPOSER =
+  "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
 const KEY_GAP_MS = 80
 const TYPE_MS = Number(process.env.INPUT_TYPE_MS ?? "4000")
 const MAX_KEYS = 120
@@ -106,7 +109,7 @@ function installInputProbe() {
   channel.port1.onmessage = () => {
     if (probe.composerPainted === undefined) {
       const el = document.querySelector(
-        "textarea[data-testid='chat-composer-textarea']"
+        "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
       )
       const box = el?.getBoundingClientRect()
       if (box && box.width > 2 && box.height > 2)
