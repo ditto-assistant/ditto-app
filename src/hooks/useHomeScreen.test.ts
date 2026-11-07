@@ -211,6 +211,30 @@ describe("useHomeScreen settings navigation", () => {
     expect(mainSurface()).toBe("files")
   })
 
+  // Friends and Archive are pages of their own, so neither can be the active
+  // tab while the Settings surface is showing (DITTO-2472, review on #3934):
+  // every way of selecting one from Settings moves to its own surface.
+  it.each(["friends", "archived"] as const)(
+    "never keeps %s active on the Settings surface",
+    (tab) => {
+      setMainSurface("chat")
+      flush()
+      requestSettings("models")
+      flush()
+      expect(mainSurface()).toBe("settings")
+      requestSettings(tab)
+      flush()
+      expect(mainSurface()).toBe(tab)
+      requestSettings("models")
+      flush()
+      expect(mainSurface()).toBe("settings")
+      // A Settings panel that selects the tab directly is routed out too.
+      setSettingsSurfaceTab(tab)
+      flush()
+      expect(mainSurface()).toBe(tab)
+    }
+  )
+
   it("normalizes legacy settings tab aliases", () => {
     expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("billing")).toBe("usage")
