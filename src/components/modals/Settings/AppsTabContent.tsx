@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   AtSign,
   Check,
+  ChevronDown,
   Copy,
   Download,
   FolderGit2,
@@ -1924,11 +1925,19 @@ export const DiscordBotPanel: Component<{
       </Show>
       <Button
         variant="ghost"
-        class="min-h-11"
+        class="min-h-11 gap-2"
         aria-expanded={showOwnBot() ? "true" : "false"}
         onClick={() => setShowOwnBot(!showOwnBot())}
       >
         <T>Use my own bot</T>
+        <ChevronDown
+          class={
+            showOwnBot()
+              ? "h-4 w-4 rotate-180 transition-transform"
+              : "h-4 w-4 transition-transform"
+          }
+          aria-hidden="true"
+        />
       </Button>
       <Show when={showOwnBot()}>
         <DiscordBYOBPanel

@@ -803,7 +803,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                       <Show when={failure().reportable}>
                         <button
                           type="button"
-                          class="underline underline-offset-2 hover:text-foreground"
+                          class="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-foreground"
                           onClick={() => sendFeedback(failure())}
                         >
                           <T>Send feedback</T>
@@ -811,7 +811,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                       </Show>
                       <button
                         type="button"
-                        class="underline underline-offset-2 hover:text-foreground"
+                        class="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-foreground"
                         onClick={() => void copyFailure()}
                       >
                         <T>Copy details</T>

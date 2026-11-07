@@ -28,7 +28,6 @@ import {
   RefreshCw,
 } from "@/components/shell/AppIcons"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useDiscordStatus } from "@/hooks/useDiscord"
@@ -617,15 +616,14 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
                   into Interactions Endpoint URL and choose Save Changes.
                 </T>
               </p>
-              <div class="flex items-stretch gap-2">
-                <Input
-                  class="min-h-11 min-w-0 flex-1 border-border bg-background font-mono"
-                  readonly
-                  value={endpointURL()}
+              <div class="flex items-start gap-2">
+                <p
+                  class="min-h-11 min-w-0 flex-1 select-all break-all rounded-md border border-border bg-background px-3 py-2.5 font-mono text-xs"
                   aria-label={t(msg("Interactions Endpoint URL"))}
-                  onFocus={(e) => e.currentTarget.select()}
                   data-testid="discord-own-bot-endpoint"
-                />
+                >
+                  {endpointURL()}
+                </p>
                 <Button
                   variant="outline"
                   size="sm"

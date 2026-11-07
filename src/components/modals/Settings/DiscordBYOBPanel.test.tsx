@@ -200,7 +200,7 @@ describe("Discord own-bot setup", () => {
     })
     mount()
     const endpoint = await screen.findByTestId("discord-own-bot-endpoint")
-    expect(endpoint).toHaveValue(
+    expect(endpoint).toHaveTextContent(
       `https://api.example.test/v1/discord/interactions/${APP}`
     )
     expect(
