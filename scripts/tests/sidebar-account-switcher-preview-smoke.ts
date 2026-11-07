@@ -317,12 +317,17 @@ async function switchTo(
   mode: "settled" | "immediate" = "settled"
 ): Promise<void> {
   await openMenu(page)
-  const row = rows(page).filter({ hasText: handles[target.label] })
-  if ((await row.count()) !== 1) {
+  // An empty identifier would match every row (`hasText: ""`), so it cannot
+  // pick the target out: say so instead of reporting the row missing.
+  const identifier = handles[target.label]
+  const row = rows(page).filter({ hasText: identifier })
+  if (!identifier || (await row.count()) !== 1) {
     check(
       `${label}: target row present`,
-      "FAIL",
-      `${await row.count()} rows match ${handles[target.label]}`
+      identifier ? "FAIL" : "INCONCLUSIVE",
+      identifier
+        ? `${await row.count()} rows match "${identifier}"`
+        : `no name was read for ${target.label}, so no row can be told apart`
     )
     return
   }

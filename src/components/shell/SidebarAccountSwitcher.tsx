@@ -248,7 +248,8 @@ export function SidebarAccountSwitcher(props: {
         )
       }
     } catch (error) {
-      finish()
+      // The switch did not land: leave the menu (and the phone drawer) open
+      // so the person can retry or pick another account in place.
       if (error instanceof AccountSessionEndedError) {
         // Expired-session recovery: the entry stays listed (the network may
         // be why it could not be restored), and signing in again replaces it.

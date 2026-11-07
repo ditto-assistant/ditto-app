@@ -316,14 +316,18 @@ export const AuthProvider = (props: AuthProviderProps) => {
     })
   })
 
-  const resetAccountScopedState = () => {
+  const resetAccountScopedState = (
+    options: { activeAccountChanged?: boolean } = {}
+  ) => {
     setAccountScopedStateVersion((version) => version + 1)
     // Reset the Memories KG selection so an app-KG alias from the previous
     // session can't carry into the next user's session (wrong ?kg= / data).
     setActiveGraphAlias("main")
-    // A not-yet-created thread names one of the previous account's agents;
-    // carried over, the next account's composer would target it.
-    clearPendingAgentThread()
+    // A not-yet-created thread names one of the active account's agents.
+    // Drop it only when the active account changes: carried over, the next
+    // account's composer would target it, but removing some other saved
+    // account says nothing about the one still in use.
+    if (options.activeAccountChanged !== false) clearPendingAgentThread()
   }
 
   const clearQueryCachesIfFullySignedOut = () => {
@@ -426,7 +430,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     await removeAccountSession(accountID)
     if (!removingActiveAccount) {
-      resetAccountScopedState()
+      resetAccountScopedState({ activeAccountChanged: false })
     }
     await forgetDesktopAccount(removedUID)
     // Await so a reload cannot hydrate the removed account back.

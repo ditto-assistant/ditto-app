@@ -274,6 +274,37 @@ describe("SidebarAccountSwitcher", () => {
     }
   })
 
+  it.each([
+    ["any other failure", () => new Error("offline")],
+    ["an ended session", () => new AccountSessionEndedError(work)],
+  ])(
+    "keeps the menu and the phone drawer open to retry after %s",
+    async (_case, failure) => {
+      mocks.switchAccount.mockRejectedValueOnce(failure())
+      const onNavigate = vi.fn()
+      render(() => <Harness onNavigate={onNavigate} />)
+      const other = screen.getByRole("menuitemradio", {
+        name: "Switch to Peyton at Work, @peyton-work",
+      })
+      await choose(other)
+      await waitFor(() =>
+        expect(
+          mocks.notifyError.mock.calls.length +
+            mocks.toastError.mock.calls.length
+        ).toBe(1)
+      )
+      // Still open, no longer busy, and the same row can be tried again.
+      await waitFor(() => expect(other).not.toHaveAttribute("aria-busy"))
+      expect(other).toBeVisible()
+      expect(other).not.toHaveAttribute("aria-disabled", "true")
+      expect(onNavigate).not.toHaveBeenCalled()
+      expect(mocks.toastSuccess).not.toHaveBeenCalled()
+
+      await choose(other)
+      expect(mocks.switchAccount).toHaveBeenCalledTimes(2)
+    }
+  )
+
   it("reports any other failure with a retry and leaves the active account alone", async () => {
     mocks.switchAccount.mockRejectedValueOnce(new Error("offline"))
     render(() => <Harness />)
