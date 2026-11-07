@@ -5,6 +5,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  onCleanup,
   onSettled,
   untrack,
 } from "solid-js"
@@ -140,6 +141,12 @@ export function useComposerDraft(
     installDraftUnloadFlush()
   })
 
+  let accountRefreshScheduled = false
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+
   // An account change invalidates every queued write and every mirror that is
   // not this account's.
   createEffect(
@@ -154,6 +161,26 @@ export function useComposerDraft(
           uid,
         })
       }
+      if (options.localOnly || accountRefreshScheduled) return
+      accountRefreshScheduled = true
+      // User and account version can change in either order in one turn.
+      // Re-read the final scope after both updates and mark only its cached
+      // server draft stale. The version counter starts over after a reload, so
+      // a persisted query from an earlier session can otherwise look fresh
+      // even though its draft has since changed on the server.
+      queueMicrotask(() => {
+        accountRefreshScheduled = false
+        const current = scope()
+        if (disposed || !current || !enabled()) return
+        const key = [...composerDraftKey(current), current.uid]
+        // A missing or pending query already starts its own fetch. Avoid a
+        // second request, and join a cached query's in-flight read if any.
+        if (!queryClient.getQueryState(key)?.dataUpdatedAt) return
+        void queryClient.invalidateQueries(
+          { queryKey: key, exact: true },
+          { cancelRefetch: false }
+        )
+      })
     }
   )
 
