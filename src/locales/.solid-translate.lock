@@ -45574,6 +45574,30 @@
       "hash": "afb9b8acfaee946a",
       "source": "Manage your sign-in methods"
     },
+    "A cleaner reading experience": {
+      "source": "A cleaner reading experience",
+      "hash": "69ed8bc4752fa4ab"
+    },
+    "On desktop, copy buttons for inline code now appear when you hover over the code or focus it with the keyboard, keeping the text uncluttered while leaving the copy action easy to reach.": {
+      "source": "On desktop, copy buttons for inline code now appear when you hover over the code or focus it with the keyboard, keeping the text uncluttered while leaving the copy action easy to reach.",
+      "hash": "1788246c73949764"
+    },
+    "Show inline code copy buttons when you need them": {
+      "source": "Show inline code copy buttons when you need them",
+      "hash": "adf92f6d4e1dad27"
+    },
+    "A smoother Live voice experience": {
+      "hash": "a39427b278601c3c",
+      "source": "A smoother Live voice experience"
+    },
+    "Prepare your agents when Live starts": {
+      "hash": "10c515187b4d4844",
+      "source": "Prepare your agents when Live starts"
+    },
+    "Your agent list is ready for voice actions when you start a Live session, while the app avoids fetching it when Live is idle.": {
+      "hash": "2c31752f1fd8438a",
+      "source": "Your agent list is ready for voice actions when you start a Live session, while the app avoids fetching it when Live is idle."
+    },
     "No multi-step workflows yet — create one in Settings → Workflows first.": {
       "hash": "ebcb3ad71913aab0",
       "source": "No multi-step workflows yet — create one in Settings → Workflows first."
