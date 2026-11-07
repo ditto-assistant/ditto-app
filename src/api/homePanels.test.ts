@@ -783,3 +783,49 @@ it("resolves multiple calendar accounts after selecting a real Calendar read", a
     })
   )
 })
+
+it("qualifies stale evidence for recency questions even if the model calls it recent", async () => {
+  const evidence = {
+    id: "memory:old",
+    kind: "memory",
+    title: "Project plan",
+    excerpt: "2000-06-19 · Proposed a project",
+  }
+  mocks.search.mockResolvedValueOnce({
+    query: "Peyton projects",
+    sources: [evidence],
+    memories: [{ id: "old", timestamp: new Date("2000-06-19T12:00:00Z") }],
+  })
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        searchQuery: "Peyton projects",
+        reads: [],
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "Recently you launched a project.",
+        filter: null,
+        panels: [
+          {
+            id: "work",
+            title: "Latest work",
+            layout: "brief",
+            sourceIds: [evidence.id],
+            body: "A project was proposed.",
+          },
+        ],
+      })
+    )
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What have Peyton and I worked on lately?",
+  })
+  expect(result.message).toContain("2000-06-19")
+  expect(result.message).toContain("may not reflect your latest activity")
+  expect(result.message).not.toContain("Recently")
+  expect(result.panels[0].title).not.toContain("Latest")
+})
