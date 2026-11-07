@@ -613,3 +613,26 @@ it("does not describe a failed photo search as missing photos", async () => {
   expect(result.panels).toEqual([])
   expect(mocks.infer).not.toHaveBeenCalled()
 })
+
+it("does not turn an ordinary memory question into a photo-only search", async () => {
+  mocks.infer.mockResolvedValueOnce(
+    JSON.stringify({
+      version: 1,
+      focus: "sources",
+      reads: [],
+      searchQuery: "Peyton dashboard",
+      searchMedia: "images",
+    })
+  )
+  mocks.search.mockResolvedValue({
+    query: "Peyton dashboard",
+    sources: [],
+    memories: [],
+  })
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What did Peyton say about the dashboard?",
+  })
+  expect(mocks.search.mock.calls[0][0].media).toBeUndefined()
+  expect(result.message).toContain("memory search returned no matches")
+})

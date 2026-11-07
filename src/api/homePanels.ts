@@ -204,7 +204,20 @@ export async function requestHomePanels(input: {
         requests: [],
       }
     }
-    if (planned.searchMedia === "images" && planned.searchQuery)
+    const photoIntent =
+      /\b(photos?|photographs?|pictures?|images?|pics|snapshots?)\b/i.test(
+        input.instruction
+      )
+    const photoFollowup =
+      followup &&
+      input.previousPlan &&
+      "memorySearch" in input.previousPlan &&
+      (input.previousPlan as HomePanelsResult).memorySearch?.media === "images"
+    if (
+      planned.searchMedia === "images" &&
+      planned.searchQuery &&
+      (photoIntent || photoFollowup)
+    )
       return photoResult(planned.searchQuery)
     dataIntent = planned.focus === "data"
     if (planned.searchQuery) {
