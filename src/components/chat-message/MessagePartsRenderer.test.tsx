@@ -4315,6 +4315,13 @@ describe("chat app connection actions", () => {
     expect(
       screen.getByRole("button", { name: "Reconnect Slack" })
     ).toBeVisible()
+    // Label in Name: what a voice-control user sees is what they can say.
+    expect(
+      screen.getByRole("button", { name: "Connect Slack" })
+    ).toHaveTextContent("Connect Slack")
+    expect(
+      screen.getByRole("button", { name: "Reconnect Slack" })
+    ).toHaveTextContent("Reconnect Slack")
   })
 
   it("never draws an account card from another tool's result", () => {

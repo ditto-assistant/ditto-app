@@ -119,8 +119,13 @@ export function ChatAccountConnectionCard(props: {
       : props.action.app.slug === "teamsnap"
         ? TEAMSNAP_ICON_URL
         : undefined
+  // The visible label is the button's accessible name too: the Composio
+  // button labels itself "Connect/Reconnect {{appName}}", and a voice-control
+  // user says what they see (WCAG 2.5.3 Label in Name).
   const buttonLabel = () =>
-    reconnect() ? t(msg("Sign in again")) : t(msg("Add account"))
+    reconnect()
+      ? t(msg("Reconnect {{appName}}"), { appName: props.action.app.name })
+      : t(msg("Connect {{appName}}"), { appName: props.action.app.name })
 
   return (
     <section
@@ -255,7 +260,15 @@ function NativeAccountButton(props: {
       toast.error(t(msg("This app is not available for your account.")))
       return
     }
-    await native.connect(props.action.app.slug, found.id, authorization())
+    try {
+      await native.connect(props.action.app.slug, found.id, authorization())
+    } catch {
+      toast.error(
+        t(msg("Couldn't start the {{appName}} sign-in."), {
+          appName: props.action.app.name,
+        })
+      )
+    }
   }
   return (
     <Button
