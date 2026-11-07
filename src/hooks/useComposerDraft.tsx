@@ -90,6 +90,10 @@ const composerDraftKey = (scope: DraftScope) =>
 // session. Query identity scopes it and lets the existing cache/GC own its
 // lifetime; it is never a claim of reload-safe storage.
 const failedMirrorDrafts = new WeakMap<object, DraftRecord>()
+// A restored query can share a restarted account-version key. Revalidate it
+// on the first mount in this app session without refetching on every remount.
+// Weak references let query-cache eviction release the bookkeeping too.
+const refreshedDraftQueries = new WeakSet<object>()
 
 /**
  * Durable composer-draft storage for ONE composer.
@@ -142,6 +146,7 @@ export function useComposerDraft(
   })
 
   let accountRefreshScheduled = false
+  let accountChangedWhileScheduled = false
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -152,14 +157,16 @@ export function useComposerDraft(
   createEffect(
     () => `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
     (_scope, previous) => {
-      if (previous === undefined) return
-      cancelDraftWrites()
-      const uid = user()?.uid
-      if (uid) {
-        pruneDraftsOutsideAccount({
-          accountVersion: accountScopedStateVersion(),
-          uid,
-        })
+      if (previous !== undefined) {
+        accountChangedWhileScheduled = true
+        cancelDraftWrites()
+        const uid = user()?.uid
+        if (uid) {
+          pruneDraftsOutsideAccount({
+            accountVersion: accountScopedStateVersion(),
+            uid,
+          })
+        }
       }
       if (options.localOnly || accountRefreshScheduled) return
       accountRefreshScheduled = true
@@ -170,12 +177,20 @@ export function useComposerDraft(
       // even though its draft has since changed on the server.
       queueMicrotask(() => {
         accountRefreshScheduled = false
+        const accountChanged = accountChangedWhileScheduled
+        accountChangedWhileScheduled = false
         const current = scope()
-        if (disposed || !current || !enabled()) return
+        if (disposed || !current) return
         const key = [...composerDraftKey(current), current.uid]
         // A missing or pending query already starts its own fetch. Avoid a
         // second request, and join a cached query's in-flight read if any.
-        if (!queryClient.getQueryState(key)?.dataUpdatedAt) return
+        const cached = queryClient.getQueryCache().find({
+          queryKey: key,
+          exact: true,
+        })
+        if (!cached?.state.dataUpdatedAt) return
+        if (!accountChanged && refreshedDraftQueries.has(cached)) return
+        refreshedDraftQueries.add(cached)
         void queryClient.invalidateQueries(
           { queryKey: key, exact: true },
           { cancelRefetch: false }
