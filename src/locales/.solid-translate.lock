@@ -45597,6 +45597,18 @@
     "Your agent list is ready for voice actions when you start a Live session, while the app avoids fetching it when Live is idle.": {
       "hash": "2c31752f1fd8438a",
       "source": "Your agent list is ready for voice actions when you start a Live session, while the app avoids fetching it when Live is idle."
+    },
+    "A calmer chat queue": {
+      "hash": "8584865160382533",
+      "source": "A calmer chat queue"
+    },
+    "Avoid a queue flash on other devices": {
+      "hash": "6b19aeb5c6831950",
+      "source": "Avoid a queue flash on other devices"
+    },
+    "When you send a message, other devices watching the chat no longer briefly show it in the queue while it starts. Messages that remain queued still appear after a short delay.": {
+      "hash": "d4d82a75302a1411",
+      "source": "When you send a message, other devices watching the chat no longer briefly show it in the queue while it starts. Messages that remain queued still appear after a short delay."
     }
   }
 }
