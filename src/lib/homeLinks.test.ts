@@ -8,6 +8,7 @@ import {
   homeLinkRefLine,
   homeLinkTitle,
   PREVIEW_POLL_BUDGET_MS,
+  truncate,
   withLinkDismissed,
   withLinkOpened,
 } from "@/lib/homeLinks"
@@ -75,6 +76,13 @@ describe("home links", () => {
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(title)).toBe(false)
   })
 
+  it("never splits a flag or a ZWJ emoji at the limit", () => {
+    // 🇫🇷 is two regional-indicator code points; a code-point cut at 3
+    // would keep only the first one.
+    expect(truncate("ab🇫🇷cd", 3)).toBe("ab🇫🇷")
+    expect(truncate("a👩‍👩‍👧b", 2)).toBe("a👩‍👩‍👧")
+  })
+
   it("moves an opened link out of missed and clears unread", () => {
     const data = {
       sealed: false,
@@ -105,6 +113,16 @@ describe("preview polling", () => {
     expect(poll(pending)).toBe(6_000)
     clock = PREVIEW_POLL_BUDGET_MS
     expect(poll(pending)).toBe(false)
+  })
+
+  it("gives a new scope its own budget instead of an expired one", () => {
+    let clock = 0
+    const poll = createPreviewPoll(() => clock)
+    expect(poll(pending, "graph-a")).toBe(6_000)
+    clock = PREVIEW_POLL_BUDGET_MS
+    expect(poll(pending, "graph-a")).toBe(false)
+    // Same mounted hook, another graph whose previews are still pending.
+    expect(poll(pending, "graph-b")).toBe(6_000)
   })
 
   it("stops when nothing is pending and starts a fresh budget later", () => {

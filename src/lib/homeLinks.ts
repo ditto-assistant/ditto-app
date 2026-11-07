@@ -9,11 +9,17 @@ export const PREVIEW_POLL_INTERVAL_MS = 6_000
  * a pending preview, for at most PREVIEW_POLL_BUDGET_MS from when pending
  * was first seen. Measured in time, so cache writes that are not fetches
  * (an optimistic hide or open) cannot use up the budget. Resets once no
- * preview is pending.
+ * preview is pending, and per scope: a hook that stays mounted while its
+ * graph changes gives the new graph a budget of its own.
  */
 export function createPreviewPoll(now: () => number = Date.now) {
   let pendingSince: number | undefined
-  return (data: HomeLinks | undefined): number | false => {
+  let lastScope: string | undefined
+  return (data: HomeLinks | undefined, scope = ""): number | false => {
+    if (scope !== lastScope) {
+      lastScope = scope
+      pendingSince = undefined
+    }
     const pending = [...(data?.recent ?? []), ...(data?.missed ?? [])].some(
       (link) => link.previewPending
     )
@@ -48,9 +54,26 @@ export function withLinkDismissed(data: HomeLinks, id: string): HomeLinks {
   }
 }
 
-/** Truncate by code point so a surrogate pair is never split. */
-function truncate(text: string, max: number): string {
-  return Array.from(text).slice(0, max).join("")
+const graphemes =
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : undefined
+
+/**
+ * Truncate by user-perceived character, so a flag, a ZWJ emoji sequence or
+ * a surrogate pair is never split. Falls back to code points where
+ * Intl.Segmenter is unavailable, which still never splits a surrogate pair.
+ */
+export function truncate(text: string, max: number): string {
+  if (!graphemes) return Array.from(text).slice(0, max).join("")
+  let out = ""
+  let count = 0
+  for (const { segment } of graphemes.segment(text)) {
+    if (count === max) break
+    out += segment
+    count += 1
+  }
+  return out
 }
 
 /** Display name for a provider key from the backend's linkindex.Classify. */

@@ -23,6 +23,10 @@ export function useHomeLinks() {
   // Time-bounded, not dataUpdateCount-bounded: the optimistic cache writes
   // below also bump dataUpdateCount and would end polling early.
   const previewPoll = createPreviewPoll()
+  // While an open or hide is being recorded, a poll could return the
+  // pre-write server state and undo the optimistic update until the final
+  // refetch. Polling pauses until every such write settles.
+  let writesInFlight = 0
   const query = useDittoQuery({
     queryKey: () => homeLinksKey(kg()),
     url: () => homeLinksURL(kg()),
@@ -31,7 +35,13 @@ export function useHomeLinks() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     retry: 1,
-    refetchInterval: (q) => previewPoll(q.state.data as HomeLinks | undefined),
+    refetchInterval: (q) =>
+      writesInFlight > 0
+        ? false
+        : previewPoll(
+            q.state.data as HomeLinks | undefined,
+            JSON.stringify(q.queryKey)
+          ),
   })
 
   // Fire-and-forget: a failed open record must never block opening the link.
@@ -39,6 +49,7 @@ export function useHomeLinks() {
   // refetch after the record settles reconciles a failure.
   const opened = (id: string) => {
     const key = [...homeLinksKey(kg())]
+    writesInFlight += 1
     void queryClient
       .cancelQueries({ queryKey: key })
       .then(() => {
@@ -49,18 +60,21 @@ export function useHomeLinks() {
       })
       .catch(() => undefined)
       .finally(() => {
+        writesInFlight -= 1
         void queryClient.invalidateQueries({ queryKey: key })
       })
   }
   const dismiss = async (id: string) => {
     const key = [...homeLinksKey(kg())]
-    await queryClient.cancelQueries({ queryKey: key })
-    queryClient.setQueriesData<HomeLinks>({ queryKey: key }, (old) =>
-      old ? withLinkDismissed(old, id) : old
-    )
+    writesInFlight += 1
     try {
+      await queryClient.cancelQueries({ queryKey: key })
+      queryClient.setQueriesData<HomeLinks>({ queryKey: key }, (old) =>
+        old ? withLinkDismissed(old, id) : old
+      )
       await markHomeLink(id, "dismiss")
     } finally {
+      writesInFlight -= 1
       void queryClient.invalidateQueries({ queryKey: key })
     }
   }
