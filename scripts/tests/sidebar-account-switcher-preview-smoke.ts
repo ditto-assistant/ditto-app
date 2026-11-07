@@ -124,14 +124,35 @@ interface Sent {
 const sent: Sent[] = []
 const watchRequests = (page: Page) =>
   page.on("request", (request: Request) => {
-    const url = new URL(request.url())
-    if (!url.pathname.startsWith("/api/")) return
+    const path = new URL(request.url()).pathname
+    if (!path.startsWith("/api/")) return
     sent.push({
       at: Date.now(),
-      path: url.pathname,
+      path,
       tokenUID: tokenUID(request.headers()["authorization"]),
     })
   })
+
+/** The uid a `/users/<uid>/...` path names, or "" when it names none. */
+const pathUID = (path: string) =>
+  /\/users\/([^/]+)(?:\/|$)/.exec(path)?.[1] ?? ""
+
+/**
+ * Waits until no API request has started for `quietMs`. Long-lived requests
+ * (streams, long polls) stay open indefinitely, so only new starts count.
+ * Right after a reload the account's first queries wait on a token refresh
+ * and can reach the network late; switching before they have would count
+ * requests that began under the previous account as if a switch made them.
+ */
+async function settleNetwork(page: Page, quietMs = 1_500, maxMs = 25_000) {
+  const deadline = Date.now() + maxMs
+  while (Date.now() < deadline) {
+    const lastStart = sent.at(-1)?.at ?? 0
+    if (Date.now() - lastStart >= quietMs) return true
+    await page.waitForTimeout(250)
+  }
+  return false
+}
 
 const trigger = (page: Page) =>
   page.locator('button[aria-label^="Account menu for"]').first()
@@ -284,7 +305,16 @@ async function switchTo(
   target: Account,
   previous: Account,
   handles: Record<string, string>,
-  label: string
+  label: string,
+  /**
+   * "settled" waits for the previous account's requests to stop starting,
+   * so any request acting as it after the switch was made by the switch:
+   * a FAIL. "immediate" switches as soon as the menu answers, the way a
+   * person might right after a reload; then a late previous-account request
+   * may have started before the click, which this probe cannot see from
+   * outside the page, so it is reported as INCONCLUSIVE.
+   */
+  mode: "settled" | "immediate" = "settled"
 ): Promise<void> {
   await openMenu(page)
   const row = rows(page).filter({ hasText: handles[target.label] })
@@ -296,6 +326,12 @@ async function switchTo(
     )
     return
   }
+  if (mode === "settled" && !(await settleNetwork(page)))
+    check(
+      `${label}: network quiet before switching`,
+      "INCONCLUSIVE",
+      "API requests kept starting for 25 s"
+    )
   const urls: string[] = []
   const onNav = () => urls.push(new URL(page.url()).pathname)
   page.on("framenavigated", onNav)
@@ -358,7 +394,13 @@ async function switchTo(
   const asTarget = burst.filter((entry) => entry.tokenUID === target.uid)
   check(
     `${label}: once ${target.label}'s requests start, none act as ${previous.label}`,
-    !firstAsTarget ? "INCONCLUSIVE" : stale.length === 0 ? "PASS" : "FAIL",
+    !firstAsTarget
+      ? "INCONCLUSIVE"
+      : stale.length === 0
+        ? "PASS"
+        : mode === "settled"
+          ? "FAIL"
+          : "INCONCLUSIVE",
     `${burst.length} API requests in ${Math.round((Date.now() - clickedAt) / 1000)} s, ${asTarget.length} with ${target.label}'s token, ${stale.length} as ${previous.label} after the first` +
       (stale.length
         ? `: ${[...new Set(stale.map((entry) => entry.path))].slice(0, 5).join(", ")}`
@@ -571,12 +613,15 @@ try {
     (await triggerHandle(page)).includes(handles.friend),
     await triggerHandle(page)
   )
+  // Straight after the reload, while friend's first requests may still be
+  // waiting on a token refresh (the case CI caught on the first run).
   await switchTo(
     page,
     accounts.hero,
     accounts.friend,
     handles,
-    "reload, friend → hero"
+    "reload, friend → hero (immediate)",
+    "immediate"
   )
   await page.screenshot({ path: `${output}/6-after-reload-switch-to-hero.png` })
 
@@ -681,6 +726,21 @@ try {
         "after restore, friend → hero"
       )
   }
+
+  // The leak that matters: a request whose path names one account while its
+  // token belongs to another. Checked over every request of the run.
+  const crossed = sent.filter((entry) => {
+    const named = pathUID(entry.path)
+    return !!named && !!entry.tokenUID && named !== entry.tokenUID
+  })
+  expect(
+    "no request names one account in its path and carries another's token",
+    crossed.length === 0,
+    `${sent.filter((entry) => pathUID(entry.path)).length} uid-scoped requests checked` +
+      (crossed.length
+        ? `; mismatched: ${[...new Set(crossed.map((entry) => entry.path))].slice(0, 5).join(", ")}`
+        : "")
+  )
 
   stage = "log out of hero only"
   await openMenu(page)
