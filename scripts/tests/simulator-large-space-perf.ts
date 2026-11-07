@@ -57,6 +57,11 @@ const SCENARIO = (process.env.LS_SCENARIO ??
 const SPEC = LARGE_SPACE_SPECS[SCENARIO]
 if (!SPEC) throw new Error(`Unknown LS_SCENARIO: ${SCENARIO}`)
 const RUNS = Number(process.env.LS_RUNS ?? "3")
+// Zero runs would report nothing and exit 0, a gate that cannot fail.
+if (!Number.isInteger(RUNS) || RUNS < 1)
+  throw new Error(
+    `LS_RUNS must be a positive integer, got ${process.env.LS_RUNS}`
+  )
 const CPU = Number(process.env.LS_CPU ?? "4")
 const LATENCY = process.env.SIM_LATENCY ?? "300"
 const PHASE_MS = Number(process.env.LS_PHASE_MS ?? "6000")
@@ -360,6 +365,13 @@ console.log(
   "| phase | longest task | blocking time | longest key wait | keys kept | runs over bound |"
 )
 console.log("|---|---|---|---|---|---|")
+/** Keys kept, over the runs that typed at all: a phase with no composer typed nothing. */
+const keysKept = (ps: Phase[]) => {
+  const typed = ps.filter((p) => p.typed > 0)
+  return typed.length
+    ? `${typed.filter((p) => p.landed >= p.typed).length}/${typed.length}`
+    : "—"
+}
 let failed = 0
 for (const name of all[0]?.phases.map((p) => p.name) ?? []) {
   const ps = all.map((r) => r.phases.find((p) => p.name === name)!)
@@ -369,7 +381,7 @@ for (const name of all[0]?.phases.map((p) => p.name) ?? []) {
     : 0
   failed += over
   console.log(
-    `| ${name} | ${fmt(median(ps.map((p) => p.longestTask)))} | ${fmt(median(ps.map((p) => p.blockingMs)))} | ${fmt(median(ps.map((p) => p.maxKeyWait)))} | ${ps.filter((p) => p.landed >= p.typed).length}/${ps.length} | ${gated(name) ? `${over}/${ps.length}` : "not gated"} |`
+    `| ${name} | ${fmt(median(ps.map((p) => p.longestTask)))} | ${fmt(median(ps.map((p) => p.blockingMs)))} | ${fmt(median(ps.map((p) => p.maxKeyWait)))} | ${keysKept(ps)} | ${gated(name) ? `${over}/${ps.length}` : "not gated"} |`
   )
 }
 console.log("(ms, medians across runs)")
