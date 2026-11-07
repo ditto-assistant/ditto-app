@@ -1229,6 +1229,13 @@ const simulatorKeyStorageProviders = [
     docsUrl: "https://engy.ai/docs",
   },
   {
+    id: "instant",
+    displayName: "Instant",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://instantnetwork.ai/portal",
+  },
+  {
     id: "google-ai",
     displayName: "Google AI Studio",
     category: "llm",

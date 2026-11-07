@@ -1833,6 +1833,7 @@
         "bring my own key",
         "connect OpenRouter",
         "connect Engy",
+        "connect Instant",
         "byok"
       ],
       "howTo": [
@@ -1847,6 +1848,7 @@
         "api key",
         "openrouter",
         "engy",
+        "instant",
         "own key",
         "provider",
         "precedence",

@@ -5,17 +5,21 @@ import { normalizeCatalogReasoningEfforts } from "@/lib/model-reasoning"
 
 export function providerModelToLLMModel(
   model: OpenRouterModel,
-  provider: "openai" | "anthropic" | "chutes" | "engy" | "google-ai"
+  provider: "openai" | "anthropic" | "chutes" | "engy" | "instant" | "google-ai"
 ): LLMModel {
   const nativeId = model.canonicalSlug || model.id.replace(`${provider}/`, "")
   const displayName = stripProviderNamePrefix(model.name || nativeId)
   const label = providerLabel(provider)
+  // Ditto has no platform Instant key: Instant models run only on the user's key.
+  const byokOnly = provider === "instant"
   return {
     name: model.id,
     displayName,
     description:
       model.description?.trim() ||
-      `${label} model available through Ditto billing or your own ${label} API key.`,
+      (byokOnly
+        ? `${label} model available with your own ${label} API key.`
+        : `${label} model available through Ditto billing or your own ${label} API key.`),
     version: label,
     provider,
     modelFamily: provider,
@@ -28,7 +32,9 @@ export function providerModelToLLMModel(
     characterClass: provider,
     personality: "Direct",
     specialAbility: `Routes directly through ${label}`,
-    strengths: `Native ${label} routing — billed in Ditto credits, or charged to your ${label} account with your own key`,
+    strengths: byokOnly
+      ? `Native ${label} routing — charged to your ${label} account with your own key`
+      : `Native ${label} routing — billed in Ditto credits, or charged to your ${label} account with your own key`,
     weaknesses: `Availability and limits depend on ${label}`,
     avatarStyle: "default",
     minimumTier: 0,
@@ -65,7 +71,7 @@ export function providerModelToLLMModel(
 }
 
 function providerLabel(
-  provider: "openai" | "anthropic" | "chutes" | "engy" | "google-ai"
+  provider: "openai" | "anthropic" | "chutes" | "engy" | "instant" | "google-ai"
 ) {
   switch (provider) {
     case "openai":
@@ -76,6 +82,8 @@ function providerLabel(
       return "Chutes"
     case "engy":
       return "Engy"
+    case "instant":
+      return "Instant"
     case "google-ai":
       return "Google AI Studio"
   }

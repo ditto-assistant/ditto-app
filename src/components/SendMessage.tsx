@@ -1801,6 +1801,10 @@ export default function SendMessage(props: SendMessageProps) {
         return "Anthropic"
       case "chutes":
         return "Chutes"
+      case "engy":
+        return "Engy"
+      case "instant":
+        return "Instant"
       case "gm":
         return "GM"
       case "openrouter":
@@ -1824,6 +1828,8 @@ export default function SendMessage(props: SendMessageProps) {
         return !!queryData(user)?.chutesKey?.enabled
       case "engy":
         return !!queryData(user)?.engyKey?.enabled
+      case "instant":
+        return !!queryData(user)?.instantKey?.enabled
       case "google-ai":
         return !!queryData(user)?.googleAIKey?.enabled
       default:

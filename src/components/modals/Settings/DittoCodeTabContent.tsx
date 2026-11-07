@@ -77,6 +77,7 @@ const DIRECT_CODE_CATALOGS = new Set([
   "anthropic",
   "chutes",
   "engy",
+  "instant",
 ])
 const MODEL_REF_SEPARATOR = "::"
 

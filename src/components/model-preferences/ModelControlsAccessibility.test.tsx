@@ -266,6 +266,7 @@ vi.mock("@/lib/brand-icons", () => {
     SiAnthropic: Icon,
     SiChutes: Icon,
     SiEngy: Icon,
+    SiInstant: Icon,
     SiGM: Icon,
     SiGoogleColor: Icon,
     SiOpenai: Icon,
