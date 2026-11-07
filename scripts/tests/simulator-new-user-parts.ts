@@ -70,8 +70,13 @@ try {
         await feed.getByText(answer, { exact: true }).waitFor({
           timeout: 30_000,
         })
-        // Wait for the saved pair, then discard the optimistic query data.
-        await page.waitForTimeout(1_000)
+        // Wait for the simulator store, independently of the optimistic view.
+        await page.waitForFunction(
+          ({ prompt, answer }) =>
+            window.__dittoSimulator?.hasStoredExchange(prompt, answer) === true,
+          { prompt, answer },
+          { timeout: 30_000 }
+        )
         await page.evaluate(() => window.__dittoSimulator!.resetConversations())
         await feed.getByText(answer, { exact: true }).waitFor({
           timeout: 10_000,
