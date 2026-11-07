@@ -429,7 +429,7 @@ const WebTaoFundingCard: Component = () => {
             inputmode="decimal"
             value={usd()}
             disabled={busy()}
-            aria-invalid={parseCreditUsdCents(usd()) === null || undefined}
+            aria-invalid={parseCreditUsdCents(usd()) === null ? "true" : undefined}
             onInput={(event) => {
               setUsd(event.currentTarget.value)
               changed()

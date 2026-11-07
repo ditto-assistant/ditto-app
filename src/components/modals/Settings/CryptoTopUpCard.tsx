@@ -282,7 +282,7 @@ const WebCryptoTopUpCard: Component = () => {
                   inputmode="numeric"
                   value={netuid()}
                   disabled={busy()}
-                  aria-invalid={selectedNetuid() === null || undefined}
+                  aria-invalid={selectedNetuid() === null ? "true" : undefined}
                   aria-describedby={`${id}-netuid-help`}
                   onInput={(event) => setNetuid(event.currentTarget.value)}
                 />
@@ -306,7 +306,7 @@ const WebCryptoTopUpCard: Component = () => {
                 inputmode="decimal"
                 value={amount()}
                 disabled={busy()}
-                aria-invalid={!validCryptoAmount(amount()) || undefined}
+                aria-invalid={!validCryptoAmount(amount()) ? "true" : undefined}
                 aria-describedby={`${id}-amount-help`}
                 onInput={(event) => setAmount(event.currentTarget.value)}
               />
