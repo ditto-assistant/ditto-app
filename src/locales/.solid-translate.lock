@@ -45861,6 +45861,78 @@
     "Return to the chat you came from": {
       "hash": "064d27f27aba009d",
       "source": "Return to the chat you came from"
+    },
+    "About {{likely}} in {{month}}": {
+      "source": "About {{likely}} in {{month}}",
+      "hash": "7e4cbece35a6d594"
+    },
+    "Based on your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.": {
+      "source": "Based on your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.",
+      "hash": "2ad7cfd082163680"
+    },
+    "Browse Router endpoints and sessions together": {
+      "source": "Browse Router endpoints and sessions together",
+      "hash": "94cf3068287e1d84"
+    },
+    "Find Router work in Code": {
+      "source": "Find Router work in Code",
+      "hash": "004b4a01b3b8ee1d"
+    },
+    "Likely {{range}}.": {
+      "source": "Likely {{range}}.",
+      "hash": "821c1a95a15d30b3"
+    },
+    "Not enough steady history for a range yet.": {
+      "source": "Not enough steady history for a range yet.",
+      "hash": "66fbfd1e31b7fdea"
+    },
+    "Pace from your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.": {
+      "source": "Pace from your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.",
+      "hash": "6eaced2601cffd02"
+    },
+    "Pace from your last week. Recomputed daily. An estimate, not a promise.": {
+      "source": "Pace from your last week. Recomputed daily. An estimate, not a promise.",
+      "hash": "df674b599ce9bb82"
+    },
+    "Recomputed daily. An estimate, not a promise.": {
+      "source": "Recomputed daily. An estimate, not a promise.",
+      "hash": "323d84df2f90bc26"
+    },
+    "Router endpoints now appear in the Code group instead of the Agents list. Open an endpoint to find its sessions, and archive a finished session with the option to undo.": {
+      "source": "Router endpoints now appear in the Code group instead of the Agents list. Open an endpoint to find its sessions, and archive a finished session with the option to undo.",
+      "hash": "92685e0452a43096"
+    },
+    "See a clearer estimate before your plan resets": {
+      "source": "See a clearer estimate before your plan resets",
+      "hash": "0b6f8ddb69990301"
+    },
+    "The Home month card leads with a central estimate of your spend, with a likely range shown separately when available. It explains when your usage history is too limited for a range, highlights when the estimate could exceed your remaining included credit, and tells you what history informs the forecast.": {
+      "source": "The Home month card leads with a central estimate of your spend, with a likely range shown separately when available. It explains when your usage history is too limited for a range, highlights when the estimate could exceed your remaining included credit, and tells you what history informs the forecast.",
+      "hash": "b1aa3fd8235904e0"
+    },
+    "Understand your monthly credit outlook": {
+      "source": "Understand your monthly credit outlook",
+      "hash": "809f00b7441a8ad4"
+    },
+    "Used {{used}} so far; about {{likely}} by month end, likely {{range}}.": {
+      "source": "Used {{used}} so far; about {{likely}} by month end, likely {{range}}.",
+      "hash": "6db38a37d616a05c"
+    },
+    "Your usage swings a lot from week to week, so this is rough.": {
+      "source": "Your usage swings a lot from week to week, so this is rough.",
+      "hash": "1cb575570b2fffa4"
+    },
+    "Connect Instant as a model provider": {
+      "hash": "50b34afceef036fd",
+      "source": "Connect Instant as a model provider"
+    },
+    "If you have your own enabled Instant key, you can now use Instant models in the model picker, Settings, and Ditto Code. Add or reconnect your key to get started.": {
+      "hash": "02bb9f277f16f640",
+      "source": "If you have your own enabled Instant key, you can now use Instant models in the model picker, Settings, and Ditto Code. Add or reconnect your key to get started."
+    },
+    "Use your Instant key with Ditto": {
+      "hash": "606e28e0c3872f7d",
+      "source": "Use your Instant key with Ditto"
     }
   }
 }
