@@ -420,7 +420,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
   const removeAccount = async (accountID: string) => {
     const removingActiveAccount = accountID === activeAccountID()
-    const removedUID = uidForAccount(accountID)
+    const removedUID =
+      uidForAccount(accountID) ||
+      (removingActiveAccount ? (user()?.uid ?? "") : "")
     if (removingActiveAccount) {
       await unregisterNativeNotifications("while removing account")
       await logOutNativePurchases("while removing account")

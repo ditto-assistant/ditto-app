@@ -514,6 +514,31 @@ describe("AuthProvider signOut", () => {
     }
   )
 
+  it("forgets drafts when removing an active user not yet in the registry", async () => {
+    firebaseMocks.state.emittedUser = { uid: "unregistered-removal" }
+    firebaseMocks.state.sessions = []
+    scopeSurfaceDraft("temporary", "unregistered-removal", "")
+    render(() => (
+      <AuthProvider>
+        <AuthActionButtons />
+      </AuthProvider>
+    ))
+    await waitFor(() =>
+      expect(firebaseMocks.auth.onAuthStateChanged).toHaveBeenCalled()
+    )
+    await Promise.resolve()
+    fireEvent.click(screen.getByRole("button", { name: "Remove account" }))
+    await waitFor(() =>
+      expect(firebaseMocks.removeAccountSession).toHaveBeenCalled()
+    )
+    await waitFor(() =>
+      expect(
+        scopeSurfaceDraft("temporary", "unregistered-removal", "private draft")
+          .text
+      ).toBe("")
+    )
+  })
+
   it("clears account-scoped state before awaiting active account removal fallback", async () => {
     let finishRemoval!: () => void
     firebaseMocks.removeAccountSession.mockReturnValueOnce(
