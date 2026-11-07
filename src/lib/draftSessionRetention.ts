@@ -26,12 +26,20 @@ export const retainedDraftKey = (
 export type TransitionInputScope = {
   uid: string
   kgID: string
+  graphAlias: string
+  graphReady: boolean
   agentID: string
   surface: "chat" | "temporary" | "code"
 }
 
 const transitionInputKey = (scope: TransitionInputScope) =>
-  JSON.stringify([scope.uid, scope.kgID, scope.agentID, scope.surface])
+  JSON.stringify([
+    scope.uid,
+    scope.graphAlias,
+    scope.graphReady ? scope.kgID : null,
+    scope.agentID,
+    scope.surface,
+  ])
 
 export function rememberTransitionInput(
   scope: TransitionInputScope,
@@ -44,7 +52,14 @@ export function takeTransitionInput(
   scope: TransitionInputScope
 ): string | undefined {
   const key = transitionInputKey(scope)
-  const input = transitionInputs.get(key)
+  let input = transitionInputs.get(key)
+  // A graph alias is known before its kgID resolves. Only adopt that buffered
+  // text after the same user's same alias and surface have resolved.
+  const unresolvedKey = transitionInputKey({ ...scope, graphReady: false })
+  if (scope.graphReady) {
+    input ??= transitionInputs.get(unresolvedKey)
+    transitionInputs.delete(unresolvedKey)
+  }
   if (!input) return undefined
   transitionInputs.delete(key)
   return input.value

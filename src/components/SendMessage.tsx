@@ -1650,6 +1650,8 @@ export default function SendMessage(props: SendMessageProps) {
   const transitionInputScope = (): TransitionInputScope => ({
     uid: authUser()?.uid ?? "",
     kgID: activeKgID(),
+    graphAlias: activeGraph().alias,
+    graphReady: activeGraph().ready,
     agentID: activeThreadId() ?? MAIN_SESSION_ID,
     surface: temporaryComposerActive()
       ? "temporary"
@@ -1695,6 +1697,7 @@ export default function SendMessage(props: SendMessageProps) {
     ]) => {
       if (!element || !scope || scope !== activeScope || !surfaceReady) return
       if (masked && scope === transitionSourceScope) return
+      if (masked && !inputScope.graphReady) return
       const pending = inputScope.uid
         ? takeTransitionInput(inputScope)
         : undefined

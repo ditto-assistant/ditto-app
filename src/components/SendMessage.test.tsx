@@ -2285,6 +2285,38 @@ describe("prompt autocomplete in the real composer", () => {
 })
 
 describe("SendMessage", () => {
+  it("keeps input typed during account and workspace hydration until that workspace resolves", async () => {
+    mockMessage[1]("old draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    await runAccountTransition(() => mockAuthUser[1]({ uid: "other-account" }))
+    Object.assign(mockActiveGraph.state, {
+      alias: "work",
+      kgID: "",
+      status: "loading",
+      ready: false,
+    })
+    fireEvent.input(textarea, { target: { value: "draft for work" } })
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
+    flush()
+    expect(mockSetMessage).not.toHaveBeenCalledWith("draft for work")
+    Object.assign(mockActiveGraph.state, {
+      kgID: "kg-work",
+      status: "resolved",
+      ready: true,
+    })
+    // The real graph accessor is reactive; the mock is a plain object, so
+    // drive the effect by delivering the destination provider update here.
+    mockMessage[1]("destination draft")
+    flush()
+    expect(textarea.value).toBe("draft for work")
+    expect(mockSetMessage).toHaveBeenCalledWith("draft for work")
+  })
+
   it("does not start an old attachment upload under the next account while its draft settles", async () => {
     const start = vi.spyOn(composerAttachmentUploads, "start")
     mockDocuments[1]([createTestFile("private.pdf", "application/pdf")])
