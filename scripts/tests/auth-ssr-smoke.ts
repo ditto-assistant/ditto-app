@@ -558,7 +558,12 @@ async function checkDarkPage(page: Page, path: string) {
       )
       const box = (el as HTMLElement).getBoundingClientRect()
       if (!own || box.width === 0 || box.height === 0) continue
-      if (el.closest('[disabled], [aria-disabled="true"], [data-disabled], [hidden]')) continue
+      if (
+        el.closest(
+          '[disabled], [aria-disabled="true"], [data-disabled], [hidden]'
+        )
+      )
+        continue
       const style = getComputedStyle(el)
       if (style.visibility === "hidden" || Number(style.opacity) === 0) continue
       const back = backdrop(el)
@@ -566,7 +571,8 @@ async function checkDarkPage(page: Page, path: string) {
       const [hi, lo] = [lum(fore), lum(back)].sort((a, b) => b - a)
       const ratio = (hi + 0.05) / (lo + 0.05)
       const size = parseFloat(style.fontSize)
-      const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700)
+      const large =
+        size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700)
       const score = large ? (ratio * 4.5) / 3 : ratio
       inspected++
       if (score < worst) {
@@ -586,7 +592,10 @@ async function checkDarkPage(page: Page, path: string) {
     }
   })
   check(
-    /\bdark\b/.test(seen.cls) && !/\blight\b/.test(seen.cls) && seen.mode === "dark" && seen.theme === "carbon",
+    /\bdark\b/.test(seen.cls) &&
+      !/\blight\b/.test(seen.cls) &&
+      seen.mode === "dark" &&
+      seen.theme === "carbon",
     `auth renders the Carbon dark palette: ${path} (${JSON.stringify(seen)})`
   )
   check(seen.scheme === "dark", `native controls are dark: ${path}`)
@@ -599,7 +608,10 @@ async function checkDarkPage(page: Page, path: string) {
   darkPages++
   await page.screenshot({
     path: `${output}/dark-${String(darkPages).padStart(2, "0")}-${
-      path.split("?")[0].replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "root"
+      path
+        .split("?")[0]
+        .replace(/[^a-z0-9]+/gi, "-")
+        .replace(/^-|-$/g, "") || "root"
     }.png`,
     fullPage: true,
   })
