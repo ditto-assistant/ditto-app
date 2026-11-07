@@ -6613,11 +6613,15 @@ export default function SendMessage(props: SendMessageProps) {
       // through history or the chats directory, DITTO-2159), whose send went
       // to Main and then aborted as "Workspace changed" once ChatFeed moved.
       // A send that opens another chat leaves Home with that activation below.
+      // A pinned send (Live Mode, an aside) writes a chat that is not on
+      // screen and deliberately stays put, so it leaves nothing.
       if (
         ((draftWritesMain || continuesMain || homePlacement === "main") &&
           !targetThreadId &&
           mainSurface() !== "chat") ||
-        (mainSurface() === "new-chat" && !shouldActivateTargetThread)
+        (mainSurface() === "new-chat" &&
+          !pinnedTargetThreadID &&
+          !shouldActivateTargetThread)
       ) {
         const mayTransferDraft = composerRevisions.owns(
           submissionRevision,

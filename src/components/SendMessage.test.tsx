@@ -53,6 +53,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
   }),
 }))
 import { registerCardProvider } from "@/a2ui/providers/live"
+import { requestLivePrompt } from "@/lib/livePromptEvents"
 import { settingsCard } from "@/a2ui/providers/settings"
 import {
   clearPendingAgentThread,
@@ -13644,13 +13645,22 @@ describe("sending from Home without a draft", () => {
     })
   }
   let previousSurface: ReturnType<typeof mainSurface>
+  // A send draws one of the two rows, so the other emulation is left queued.
+  // vi.clearAllMocks keeps queued implementations: drop them on both sides,
+  // or a later send flips the surface with no row of its own on screen.
+  const resetRowMocks = () => {
+    mockAddSendingCommandMessage.mockReset()
+    mockAddOptimisticMessage.mockReset()
+  }
   beforeEach(() => {
+    resetRowMocks()
     previousSurface = mainSurface()
     // Card lookup is awaited between drawing the row and dispatching, which
     // is the window in which ChatFeed's surface change lands.
     localCards.enabled = true
   })
   afterEach(() => {
+    resetRowMocks()
     setMainSurface(previousSurface)
   })
 
@@ -13700,6 +13710,22 @@ describe("sending from Home without a draft", () => {
       expect(document.querySelector("[data-failed-submission]")).toBeNull()
     })
   }
+
+  it("leaves Home alone for a pinned send into a chat that is not on screen", async () => {
+    setMainSurface("new-chat")
+    renderSendMessage()
+    const receipt = requestLivePrompt({
+      text: "ask research about Lisbon",
+      threadId: "research-thread",
+    })
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
+      sessionId: "research-thread",
+    })
+    expect(toast.error).not.toHaveBeenCalledWith(WORKSPACE_CHANGED)
+    expect(mainSurface()).toBe("new-chat")
+    await receipt
+  })
 
   it("delivers a Home message placed into an existing chat", async () => {
     setMainSurface("new-chat")
