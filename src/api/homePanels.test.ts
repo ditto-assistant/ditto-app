@@ -1159,53 +1159,92 @@ it("does not carry memory evidence into a calendar follow-up", async () => {
   ).toBe(true)
 })
 
-it("keeps earlier evidence and discloses a failed follow-up refresh", async () => {
-  const evidence = {
-    id: "memory:p",
-    kind: "memory" as const,
-    title: "Education",
-    excerpt: "Studied at Auburn",
+it.each(["A concise bio", "x".repeat(1799) + "😀"])(
+  "keeps earlier evidence and discloses a failed follow-up refresh (%#)",
+  async (message) => {
+    const evidence = {
+      id: "memory:p",
+      kind: "memory" as const,
+      title: "Education",
+      excerpt: "Studied at Auburn",
+    }
+    const previous: HomePanelsResult = {
+      ...generalPlan,
+      datasets: [],
+      requests: [],
+      memorySearch: { query: "history", sources: [evidence], memories: [] },
+    }
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          version: 1,
+          focus: "sources",
+          context: "personal",
+          useConversation: true,
+          searchQuery: "education",
+        })
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          message,
+          filter: null,
+          panels: [
+            {
+              id: "bio",
+              title: "Bio",
+              layout: "brief",
+              body: "I studied at Auburn.",
+              sourceIds: [evidence.id],
+            },
+          ],
+        })
+      )
+    mocks.search.mockRejectedValueOnce(new Error("offline"))
+    const result = await requestHomePanels({
+      ...base(),
+      previousPlan: previous,
+      instruction: "Make that a concise bio",
+    })
+    expect(result.memorySearch).toEqual(previous.memorySearch)
+    expect(result.message).toContain("couldn't refresh")
+    expect(result.message).not.toMatch(/[\uD800-\uDBFF]$/)
+    expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([
+      evidence,
+    ])
   }
-  const previous: HomePanelsResult = {
-    ...generalPlan,
-    datasets: [],
-    requests: [],
-    memorySearch: { query: "history", sources: [evidence], memories: [] },
+)
+
+it("marks a current-minute search window as rolling without changing its first read", async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date("2026-11-07T20:36:47.123Z"))
+  try {
+    const window = {
+      since: "2026-10-31T20:36:00.000Z",
+      until: "2026-11-07T20:36:00.000Z",
+    }
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          version: 1,
+          focus: "sources",
+          searchQuery: "company updates",
+          searchWindow: window,
+        })
+      )
+      .mockResolvedValueOnce(JSON.stringify(generalPlan))
+    mocks.search.mockResolvedValueOnce({
+      query: "company updates",
+      sources: [],
+      memories: [],
+      window,
+    })
+    const result = await requestHomePanels({
+      ...base(),
+      instruction: "Give me a daily briefing",
+    })
+    expect(mocks.search.mock.calls[0][0].window).toEqual(window)
+    expect(result.memorySearch?.rollingWindowMs).toBe(7 * 86_400_000)
+  } finally {
+    vi.useRealTimers()
   }
-  mocks.infer
-    .mockResolvedValueOnce(
-      JSON.stringify({
-        version: 1,
-        focus: "sources",
-        context: "personal",
-        useConversation: true,
-        searchQuery: "education",
-      })
-    )
-    .mockResolvedValueOnce(
-      JSON.stringify({
-        message: "A concise bio",
-        filter: null,
-        panels: [
-          {
-            id: "bio",
-            title: "Bio",
-            layout: "brief",
-            body: "I studied at Auburn.",
-            sourceIds: [evidence.id],
-          },
-        ],
-      })
-    )
-  mocks.search.mockRejectedValueOnce(new Error("offline"))
-  const result = await requestHomePanels({
-    ...base(),
-    previousPlan: previous,
-    instruction: "Make that a concise bio",
-  })
-  expect(result.memorySearch).toEqual(previous.memorySearch)
-  expect(result.message).toContain("couldn't refresh")
-  expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([
-    evidence,
-  ])
 })

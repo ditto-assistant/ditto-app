@@ -342,7 +342,7 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
         })
         if (
           searchWindow &&
-          Math.abs(Date.parse(searchWindow.until) - now.getTime()) < 1000
+          Math.abs(Date.parse(searchWindow.until) - now.getTime()) < 60_000
         ) {
           const duration =
             Date.parse(searchWindow.until) - Date.parse(searchWindow.since)
@@ -592,7 +592,7 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
     if (reusedEvidenceAfterFailure)
       plan.message =
         "I couldn't refresh the search, so this answer uses evidence from the previous response. " +
-        plan.message.slice(0, 1800)
+        plan.message.slice(0, 1800).replace(/[\uD800-\uDBFF]$/, "")
     return {
       ...plan,
       ...(memorySearch ? { memorySearch } : {}),
