@@ -62,7 +62,10 @@ type SpaceSpec = {
 
 /** Small sessions fill the rest of a list in prod's proportions (p50 2–7). */
 const smallSessions = (count: number, seed: number): number[] =>
-  Array.from({ length: count }, (_, i) => [7, 2, 12, 3, 5, 1, 9, 4][(i + seed) % 8])
+  Array.from(
+    { length: count },
+    (_, i) => [7, 2, 12, 3, 5, 1, 9, 4][(i + seed) % 8]
+  )
 
 export const LARGE_SPACE_SPECS: Record<LargeSpaceScenario, SpaceSpec> = {
   [LARGE_SPACE_SUBNET_SCENARIO]: {
@@ -73,14 +76,43 @@ export const LARGE_SPACE_SPECS: Record<LargeSpaceScenario, SpaceSpec> = {
       {
         slug: "screener",
         // prod: 3,424 / 1,125 / 930 / 841 / 764 / 646 / 379 turns, then small.
-        sessions: [3424, 1125, 930, 841, 764, 646, 379, ...smallSessions(23, 0)],
+        sessions: [
+          3424,
+          1125,
+          930,
+          841,
+          764,
+          646,
+          379,
+          ...smallSessions(23, 0),
+        ],
         giants: {
-          0: [[3420, 18798], [3422, 40319]],
-          1: [[1123, 3492], [1124, 28950]],
-          2: [[906, 2634], [926, 17109], [928, 37199]],
-          3: [[834, 11008], [839, 30639]],
-          4: [[753, 3040], [761, 23155]],
-          5: [[643, 3441], [644, 10540], [645, 2030]],
+          0: [
+            [3420, 18798],
+            [3422, 40319],
+          ],
+          1: [
+            [1123, 3492],
+            [1124, 28950],
+          ],
+          2: [
+            [906, 2634],
+            [926, 17109],
+            [928, 37199],
+          ],
+          3: [
+            [834, 11008],
+            [839, 30639],
+          ],
+          4: [
+            [753, 3040],
+            [761, 23155],
+          ],
+          5: [
+            [643, 3441],
+            [644, 10540],
+            [645, 2030],
+          ],
           6: [[371, 4850]],
         },
         unread: 140,
@@ -240,7 +272,14 @@ export function largeSpaceFixture(
         updatedAt: new Date(at).toISOString(),
       } as Session)
       const giants = new Map<number, number>(endpoint.giants?.[s] ?? [])
-      lazySessions.set(id, { spec, endpoint: e, index: s, turns, newestAt: at, giants })
+      lazySessions.set(id, {
+        spec,
+        endpoint: e,
+        index: s,
+        turns,
+        newestAt: at,
+        giants,
+      })
       if (left > 0) {
         const n = Math.min(left, Math.max(1, Math.min(turns, 40)))
         unread.set(id, n)
@@ -290,10 +329,13 @@ export function largeSpaceFixture(
 const TOOLS = ["Read", "Bash", "Grep", "Edit", "run_code"] as const
 /** About 0.9–1.2 KB per part, as in prod (30 KB over 25 parts at p50; 36 MB over 40,319 parts at the max). */
 const RESULT_BODY =
-  "ok: screener cache warmed; validator weights unchanged; 0 errors. ".repeat(13)
+  "ok: screener cache warmed; validator weights unchanged; 0 errors. ".repeat(
+    13
+  )
 
 function routerTurn(session: LazySession, rank: number): Memory {
-  const parts = session.giants.get(rank) ?? partsFor(session.index * 9973 + rank)
+  const parts =
+    session.giants.get(rank) ?? partsFor(session.index * 9973 + rank)
   const key = `${session.spec.key}-${session.endpoint}-${session.index}-${rank}`
   const output: ContentV2[] = []
   for (let i = 0; output.length < parts - 1; i++) {
@@ -305,7 +347,10 @@ function routerTurn(session: LazySession, rank: number): Memory {
       toolCall: {
         id,
         name,
-        args: JSON.stringify({ command: `step ${i + 1} of turn ${rank}`, path: `src/screener/part_${i % 40}.ts` }),
+        args: JSON.stringify({
+          command: `step ${i + 1} of turn ${rank}`,
+          path: `src/screener/part_${i % 40}.ts`,
+        }),
       },
     } as ContentV2)
     if (output.length < parts - 1)
@@ -322,7 +367,12 @@ function routerTurn(session: LazySession, rank: number): Memory {
     timestamp: new Date(session.newestAt - (rank - 1) * 2 * 60 * 1000),
     vector_distance: 0.82,
     depth: 0,
-    input: [{ type: "text", content: `Continue the task (turn ${session.turns - rank + 1}).` }],
+    input: [
+      {
+        type: "text",
+        content: `Continue the task (turn ${session.turns - rank + 1}).`,
+      },
+    ],
     output,
     sourceContext: JSON.stringify({
       v: 1,
@@ -368,7 +418,11 @@ export function largeSpaceConversationPage(
   const end = Math.min(cursor + limit, session.turns)
   const items: Memory[] = []
   for (let i = cursor; i < end; i++)
-    items.push(session.endpoint < 0 ? chatTurn(session, i + 1) : routerTurn(session, i + 1))
+    items.push(
+      session.endpoint < 0
+        ? chatTurn(session, i + 1)
+        : routerTurn(session, i + 1)
+    )
   return { items, nextCursor: end < session.turns ? String(end) : "" }
 }
 

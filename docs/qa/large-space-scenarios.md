@@ -5,10 +5,10 @@ app show Chrome's "Page Unresponsive" dialog: spaces full of Ditto Router
 data. Keep them around; they are how a regression in a big space is
 reproduced and checked.
 
-| scenario | open with | shape (copied from prod counts, never content) |
-|---|---|---|
+| scenario             | open with                                                  | shape (copied from prod counts, never content)                                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `large-space-subnet` | `?scenario=large-space-subnet&graph=omniaura/ditto/subnet` | `inference:screener` (30 router sessions, up to 3,424 turns, a 40,319-part turn at the oldest end) and `inference:subnet` (24 sessions), 99+ unread on both, plus 7 ordinary chats such as Public Comms |
-| `large-space-ditto` | `?scenario=large-space-ditto&graph=omniaura/ditto` | `inference:ditto-dev` (311 sessions), `inference:glm-for-claude` (52, up to 7,426 turns), `inference:endpoint-2` (6), 99+ unread, 8 ordinary chats |
+| `large-space-ditto`  | `?scenario=large-space-ditto&graph=omniaura/ditto`         | `inference:ditto-dev` (311 sessions), `inference:glm-for-claude` (52, up to 7,426 turns), `inference:endpoint-2` (6), 99+ unread, 8 ordinary chats                                                      |
 
 Both sit on the `heavy-account` directory (510 agents, 662 chats, 54 Telegram
 chats), because the people who own Router-heavy spaces are the ones with the
@@ -58,12 +58,12 @@ round trip, 3 runs each, ditto-app `main` e3caa012c plus the scenario; the
 two builds differ only by the Solid patch
 (`patches/@solidjs%2Fsignals@2.0.0-rc.19.patch`, see `patches/README.md`).
 
-| scenario | worst task in a run (median of 3) | total blocking per run (median of 3) |
-|---|---|---|
-| subnet, before | 2,362 ms (1,941 / 2,362 / 2,452) | 7,907 ms |
-| subnet, after | 1,093 ms (1,448 / 1,093 / 970), the cold app load on Home | 5,386 ms |
-| ditto, before | 2,163 ms (2,163 / 2,204 / 1,965) | 7,499 ms |
-| ditto, after | 861 ms (861 / 852 / 912), the cold app load on Home | 4,886 ms |
+| scenario       | worst task in a run (median of 3)                         | total blocking per run (median of 3) |
+| -------------- | --------------------------------------------------------- | ------------------------------------ |
+| subnet, before | 2,362 ms (1,941 / 2,362 / 2,452)                          | 7,907 ms                             |
+| subnet, after  | 1,093 ms (1,448 / 1,093 / 970), the cold app load on Home | 5,386 ms                             |
+| ditto, before  | 2,163 ms (2,163 / 2,204 / 1,965)                          | 7,499 ms                             |
+| ditto, after   | 861 ms (861 / 852 / 912), the cold app load on Home       | 4,886 ms                             |
 
 Before the patch, the worst task was a settle wave while paging the long
 session or drilling into the endpoint (one run: 2,012 ms with a key waiting

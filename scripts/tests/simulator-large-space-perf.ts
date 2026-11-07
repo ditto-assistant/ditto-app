@@ -92,7 +92,8 @@ function installProbe() {
   const probe: Probe = { tasks: [], keys: [] }
   window.__lsProbe = probe
   new PerformanceObserver((list) => {
-    for (const e of list.getEntries()) probe.tasks.push([e.startTime, e.duration])
+    for (const e of list.getEntries())
+      probe.tasks.push([e.startTime, e.duration])
   }).observe({ type: "longtask", buffered: true })
   new PerformanceObserver((list) => {
     for (const e of list.getEntries() as PerformanceEventTiming[])
