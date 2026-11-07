@@ -240,7 +240,6 @@ export const WorkflowCard: Component<{
 
   const onRun = async () => {
     if (missingInputs()) return
-    const previous = storedRunId()
     setStarting(true)
     try {
       const inputs = runInputs()
@@ -250,7 +249,7 @@ export const WorkflowCard: Component<{
         ...(Object.keys(inputs).length > 0 ? { inputs } : {}),
         savedCardToolCallId: props.toolCallId,
       })
-      setLocalRun({ id: run.id, previous })
+      setLocalRun({ id: run.id, previous: storedRunId() })
     } catch {
       // The hook already reported the error with its reference.
     } finally {

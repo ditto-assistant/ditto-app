@@ -228,7 +228,17 @@ describe("WorkflowCard", () => {
       "data-run-id",
       "stored-before"
     )
+    let finishRun!: (run: { id: string }) => void
+    mocks.runNow.mockImplementationOnce(
+      () =>
+        new Promise<{ id: string }>((resolve) => {
+          finishRun = resolve
+        })
+    )
     fireEvent.click(screen.getByRole("button", { name: /Run now/ }))
+    setLastRunId("previous-run-stamp")
+    flush()
+    finishRun({ id: "run1" })
     await vi.waitFor(() =>
       expect(screen.getByText("run status")).toHaveAttribute("data-run-id", "run1")
     )

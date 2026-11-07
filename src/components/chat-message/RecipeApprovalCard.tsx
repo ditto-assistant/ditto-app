@@ -479,7 +479,6 @@ export const RecipeApprovalCard: Component<{
   // above, so there is nothing to fill in elsewhere first.
   const runSaved = (recipeId = savedWorkflow()?.recipeId) => {
     if (!recipeId) return
-    const previous = storedRunId()
     runNow
       .mutate({
         id: recipeId,
@@ -488,7 +487,7 @@ export const RecipeApprovalCard: Component<{
         savedCardToolCallId: props.idempotencyKey,
       })
       .then((run) => {
-        setLocalRun({ id: run.id, previous })
+        setLocalRun({ id: run.id, previous: storedRunId() })
       })
       .catch(() => {})
   }
