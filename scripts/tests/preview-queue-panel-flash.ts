@@ -57,6 +57,20 @@ async function signIn(page: Page): Promise<void> {
   await page.keyboard.press("Escape").catch(() => undefined)
 }
 
+// Phones land on the Home dashboard, whose composer is hidden; open Main the
+// way a person does.
+async function openMainChat(page: Page): Promise<void> {
+  const composer = page.locator(TEXTAREA).first()
+  if (await composer.isVisible().catch(() => false)) return
+  const chat = page.getByRole("button", { name: "Chat with Ditto" }).first()
+  const offered = await chat
+    .waitFor({ state: "visible", timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (offered) await chat.click()
+  await composer.waitFor({ state: "visible", timeout: 60_000 })
+}
+
 const installProbe = (page: Page) =>
   page.evaluate(() => {
     const win = window as unknown as {
@@ -216,13 +230,19 @@ async function main(): Promise<void> {
   })
 
   await signIn(page)
-  await page.locator(TEXTAREA).first().waitFor({ timeout: 60_000 })
+  await openMainChat(page).catch(async (error: unknown) => {
+      if (process.env.QA_SCREENSHOT)
+        await page.screenshot({ path: process.env.QA_SCREENSHOT })
+      throw new Error(`composer never became visible at ${page.url()}`, {
+        cause: error,
+      })
+    })
   await installProbe(page)
   // A minted account may carry a durable draft from earlier QA.
   await page.locator(TEXTAREA).first().fill("")
   if (watcher) {
     await signIn(watcher)
-    await watcher.locator(TEXTAREA).first().waitFor({ timeout: 60_000 })
+    await openMainChat(watcher)
     await installProbe(watcher)
   }
   const failures: string[] = []

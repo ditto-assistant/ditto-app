@@ -755,6 +755,11 @@ const STOP_TERMINAL_GRACE_MS = 10_000
  * Submitting without any frame for it (start, finish, error). After that the
  * composer stops claiming a turn it cannot see. */
 const SUBMIT_HANDOFF_GRACE_MS = 15_000
+
+/** How long a lone queued row, with nothing running or waiting beside it, is
+ * read as a turn the server is about to start rather than a wait. A preview
+ * showed queued -> running within a few hundred ms. */
+const ABOUT_TO_START_GRACE_MS = 2_000
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
@@ -3537,17 +3542,65 @@ export default function SendMessage(props: SendMessageProps) {
   const activeStartingQueueMessageIDs = createMemo(() =>
     queueRefIDsForAgent(startingQueueMessageRefs(), activeAgentId())
   )
+  // Every device open on a chat sees a new turn arrive `queued` and turn
+  // `running` a moment later: the server starts a turn at once when nothing
+  // else is running or waiting in its chat, and says so in a later frame.
+  // Only the device that sent it can mark it starting, so on every other
+  // device a lone queued row is read as about to start for
+  // ABOUT_TO_START_GRACE_MS. One still queued after that is a real wait.
+  const queuedRowFirstSeen = new Map<string, number>()
+  const [queuedRowGraceVersion, setQueuedRowGraceVersion] = createSignal(0)
+  let queuedRowGraceTimer: ReturnType<typeof setTimeout> | null = null
+  createEffect(activeQueueState, (state) => {
+    const now = Date.now()
+    const present = new Set<string>()
+    for (const row of state?.items ?? []) {
+      if (row.status !== "queued") continue
+      const key = queueRowID(row)
+      if (!key) continue
+      present.add(key)
+      if (!queuedRowFirstSeen.has(key)) queuedRowFirstSeen.set(key, now)
+    }
+    for (const key of queuedRowFirstSeen.keys())
+      if (!present.has(key)) queuedRowFirstSeen.delete(key)
+    if (queuedRowGraceTimer !== null) clearTimeout(queuedRowGraceTimer)
+    queuedRowGraceTimer = null
+    if (present.size === 0) return
+    queuedRowGraceTimer = setTimeout(() => {
+      queuedRowGraceTimer = null
+      setQueuedRowGraceVersion((version) => version + 1)
+    }, ABOUT_TO_START_GRACE_MS)
+  })
+  onCleanup(() => {
+    if (queuedRowGraceTimer !== null) clearTimeout(queuedRowGraceTimer)
+  })
+  const isLoneRowAboutToStart = (
+    items: readonly ChatSocketEvent[],
+    row: ChatSocketEvent
+  ) => {
+    if (isThreadWaiting(activeAgentId())) return false
+    const othersActive = items.some(
+      (item) =>
+        item !== row && (item.status === "queued" || item.status === "running")
+    )
+    if (othersActive) return false
+    const seen = queuedRowFirstSeen.get(queueRowID(row)) ?? Date.now()
+    return Date.now() - seen < ABOUT_TO_START_GRACE_MS
+  }
   const activeQueuedMessages = createMemo(() => {
+    queuedRowGraceVersion()
     const locallyRunningIDs = activeLocallyRunningQueueMessageIDs()
     const locallyCompletedIDs = activeLocallyCompletedQueueMessageIDs()
     const startingIDs = activeStartingQueueMessageIDs()
-    return (activeQueueState()?.items ?? [])
+    const items = activeQueueState()?.items ?? []
+    return items
       .filter(
         (item) =>
           item.status === "queued" &&
           !queueRowHasTrackedID(item, locallyRunningIDs) &&
           !queueRowHasTrackedID(item, locallyCompletedIDs) &&
-          !queueRowHasTrackedID(item, startingIDs)
+          !queueRowHasTrackedID(item, startingIDs) &&
+          !isLoneRowAboutToStart(items, item)
       )
       .slice()
       .sort(compareQueueRows)
