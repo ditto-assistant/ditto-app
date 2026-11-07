@@ -1,6 +1,6 @@
 import type { ComprehensivePairDetails } from "@/api/kg"
 import type { ContentV2, Memory } from "@/api/getMemories"
-import { mcpHarnessIdentity } from "@/lib/mcpHarness"
+import { mcpConnectionName, mcpHarnessIdentity } from "@/lib/mcpHarness"
 
 /**
  * Extract text content from a Memory object.
@@ -70,6 +70,10 @@ export function agentSaveSourceLabel(
   memory: { metadata?: Record<string, unknown>; source?: string },
   fallback: string
 ): string {
+  // The named connection the save came through (DITTO-2489) outranks the
+  // client the transport reported: a Grok bot on Cursor's SDK is "Grok Bot".
+  const connection = mcpConnectionName(memory.metadata)
+  if (connection) return connection
   const harness = mcpHarnessIdentity({
     mcpHarness: memory.metadata?._dittoMCPHarness,
   })
