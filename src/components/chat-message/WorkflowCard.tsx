@@ -111,9 +111,13 @@ export const WorkflowCard: Component<{
   const setEnabled = useSetAutomationEnabled()
   // Quiet: the card follows the run inline, so the hook's toast would repeat it.
   const runNow = useRunRecipeNow({ quiet: true })
-  const [runId, setRunId] = createSignal(
-    props.lastRunId || props.card.lastRunId || ""
-  )
+  const storedRunId = () => props.lastRunId || props.card.lastRunId || ""
+  const [localRun, setLocalRun] = createSignal<{ id: string; previous: string }>()
+  const runId = () => {
+    const stored = storedRunId()
+    const local = localRun()
+    return local?.previous === stored ? local.id : stored
+  }
   const [starting, setStarting] = createSignal(false)
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -236,6 +240,7 @@ export const WorkflowCard: Component<{
 
   const onRun = async () => {
     if (missingInputs()) return
+    const previous = storedRunId()
     setStarting(true)
     try {
       const inputs = runInputs()
@@ -245,7 +250,7 @@ export const WorkflowCard: Component<{
         ...(Object.keys(inputs).length > 0 ? { inputs } : {}),
         savedCardToolCallId: props.toolCallId,
       })
-      setRunId(run.id)
+      setLocalRun({ id: run.id, previous })
     } catch {
       // The hook already reported the error with its reference.
     } finally {

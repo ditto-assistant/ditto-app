@@ -461,10 +461,15 @@ export const RecipeApprovalCard: Component<{
   }
   // Quiet: the run's progress appears on this card.
   const runNow = useRunRecipeNow({ quiet: true })
-  // Seeded from the stored card, so a reload still follows the run it started.
-  const [startedRunId, setStartedRunId] = createSignal(
-    props.proposal.lastRunId ?? ""
-  )
+  // Follow the stored card as it refreshes. A local start fills the gap until
+  // the backend's stamp reaches this copy of the proposal.
+  const storedRunId = () => props.proposal.lastRunId ?? ""
+  const [localRun, setLocalRun] = createSignal<{ id: string; previous: string }>()
+  const startedRunId = () => {
+    const stored = storedRunId()
+    const local = localRun()
+    return local?.previous === stored ? local.id : stored
+  }
   const openSaved = () => {
     const saved = savedWorkflow()
     if (saved) openWorkflowTarget(saved)
@@ -474,6 +479,7 @@ export const RecipeApprovalCard: Component<{
   // above, so there is nothing to fill in elsewhere first.
   const runSaved = (recipeId = savedWorkflow()?.recipeId) => {
     if (!recipeId) return
+    const previous = storedRunId()
     runNow
       .mutate({
         id: recipeId,
@@ -482,7 +488,7 @@ export const RecipeApprovalCard: Component<{
         savedCardToolCallId: props.idempotencyKey,
       })
       .then((run) => {
-        setStartedRunId(run.id)
+        setLocalRun({ id: run.id, previous })
       })
       .catch(() => {})
   }

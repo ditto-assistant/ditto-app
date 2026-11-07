@@ -1,3 +1,4 @@
+import { createSignal, flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -128,6 +129,31 @@ describe("RecipeRunProposalCard after starting", () => {
     expect(mocks.mutate).toHaveBeenCalledWith(
       expect.objectContaining({ id: "recipe-1", toolCallId: "toolu_card_1" })
     )
+  })
+
+  it("follows a run stamped while the proposal is still mounted", async () => {
+    const [runId, setRunId] = createSignal<string>()
+    render(() => (
+      <RecipeRunProposalCard
+        proposal={{
+          ...proposal,
+          kgId: "",
+          status: runId() ? "started" : proposal.status,
+          runId: runId(),
+        }}
+      />
+    ))
+    expect(screen.getByRole("button", { name: "Run now" })).toBeInTheDocument()
+
+    setRunId("run-from-other-surface")
+    flush()
+
+    expect(screen.queryByRole("button", { name: "Run now" })).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Open run" }))
+    expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({
+      recipeId: "recipe-1",
+      runId: "run-from-other-surface",
+    })
   })
 
   it("never shows the raw error text", async () => {

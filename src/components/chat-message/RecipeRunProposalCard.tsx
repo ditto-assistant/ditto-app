@@ -71,11 +71,13 @@ export const RecipeRunProposalCard: Component<{
   // Quiet: this card confirms the start itself, with a link to the run. The
   // hook's own toast would say "Run started" a second time.
   const runNow = useRunRecipeNow({ quiet: true })
-  const [state, setState] = createSignal<
+  const [localState, setState] = createSignal<
     "pending" | "running" | "started" | "cancelled" | "error"
-  >(
-    STARTED_PROPOSAL_STATUSES.has(props.proposal.status) ? "started" : "pending"
-  )
+  >("pending")
+  const state = () =>
+    STARTED_PROPOSAL_STATUSES.has(props.proposal.status)
+      ? "started"
+      : localState()
   const [errorMsg, setErrorMsg] = createSignal("")
   // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
   const reportOutcome = useCardOutcome()
@@ -83,7 +85,8 @@ export const RecipeRunProposalCard: Component<{
   // now writes it into the stored card, so a reload keeps it; only a card
   // started before that existed comes back without one, and opens the
   // workflow's page, where that run is listed.
-  const [runId, setRunId] = createSignal(props.proposal.runId ?? "")
+  const [localRunId, setRunId] = createSignal("")
+  const runId = () => props.proposal.runId || localRunId()
   // Started by picking it in the composer: the card is the run, so it leads
   // with the run and leaves out the steps and the "started" line.
   const startedWithCard = () => !!props.proposal.runId

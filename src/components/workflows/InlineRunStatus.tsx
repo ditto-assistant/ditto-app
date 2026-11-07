@@ -34,6 +34,7 @@ import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
 import { T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 
 // Long enough to read the gist in chat; the run page has the rest.
 const PREVIEW_CHARS = 900
@@ -49,7 +50,10 @@ export const InlineRunStatus: Component<{
 }> = (props) => {
   const t = useT()
   const run = useRecipeRunDetail(() => props.runId)
-  const data = () => (run.isSuccess ? run.data : undefined)
+  const data = () => {
+    void props.runId
+    return untrackedQueryData(run)
+  }
   const status = () => data()?.status
   const active = () => !status() || ACTIVE_RUN_STATUSES.has(status()!)
   const steps = () => data()?.stepRuns ?? []

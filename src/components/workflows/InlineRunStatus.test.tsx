@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   run: undefined as Record<string, unknown> | undefined,
   runError: undefined as unknown,
+  refetchFailed: undefined as (() => boolean) | undefined,
   refetch: vi.fn(),
   history: [] as Record<string, unknown>[],
   historyFor: [] as (string | undefined)[],
@@ -26,11 +27,19 @@ vi.mock("@/hooks/useRecipes", () => ({
     },
   }),
   useRecipeRunDetail: () => ({
+    get status() {
+      if (mocks.refetchFailed?.() || mocks.runError) return "error"
+      return mocks.run ? "success" : "pending"
+    },
     get isSuccess() {
-      return !!mocks.run
+      return this.status === "success"
+    },
+    fetchStatus: "idle",
+    get dataUpdatedAt() {
+      return mocks.run ? 1 : 0
     },
     get isError() {
-      return !!mocks.runError
+      return !!mocks.refetchFailed?.() || !!mocks.runError
     },
     get error() {
       return mocks.runError
@@ -84,6 +93,7 @@ beforeEach(() => {
   mocks.refetch.mockReset()
   mocks.run = undefined
   mocks.runError = undefined
+  mocks.refetchFailed = undefined
   mocks.history = []
   mocks.historyFor = []
 })
@@ -332,6 +342,25 @@ describe("InlineRunStatus", () => {
 // DITTO-1227: a run the card can't read had no status, so it read "Running…"
 // for good with an Open run that went nowhere.
 describe("InlineRunStatus for a run that can't be opened", () => {
+  it("retains the last run status after a background fetch fails", () => {
+    const [failed, setFailed] = createSignal(false)
+    mocks.refetchFailed = failed
+    mocks.run = {
+      status: "completed",
+      outcome: "ok",
+      stepRuns: [step("The last good result.")],
+    }
+    render(() => <InlineRunStatus recipeId="recipe-1" runId="run-1" />)
+    expect(screen.getByText("The last good result.")).toBeInTheDocument()
+
+    setFailed(true)
+    flush()
+
+    expect(screen.getByText("The last good result.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Open run" })).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
   it("says the run is gone, with its reference, and offers the workflow", async () => {
     mocks.runError = new DittoHTTPError(404, "Workflow not found", {
       referenceId: "dbcg9j7rfp5mkh68b6u0",

@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -396,12 +396,13 @@ describe("RecipeApprovalCard after Apply", () => {
   // Once created the card IS the saved workflow: it leads with Open, and runs
   // in place with the run page one click away.
   it("becomes the saved workflow, leading with Open, and runs in place", async () => {
+    const [lastRunId, setLastRunId] = createSignal<string>()
     mocks.mutate.mockResolvedValue({ id: "recipe-new" })
     mocks.runNowAsync.mockResolvedValue({ id: "run-9" })
     render(
       withQuery(() => (
         <RecipeApprovalCard
-          proposal={gatedProposal()}
+          proposal={{ ...gatedProposal(), lastRunId: lastRunId() }}
           idempotencyKey="tc-next"
         />
       ))
@@ -438,6 +439,14 @@ describe("RecipeApprovalCard after Apply", () => {
     expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
       recipeId: "recipe-new",
       runId: "run-9",
+    })
+
+    setLastRunId("run-from-other-surface")
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+    expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+      recipeId: "recipe-new",
+      runId: "run-from-other-surface",
     })
   })
 })

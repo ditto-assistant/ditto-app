@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -87,7 +87,9 @@ vi.mock("@/hooks/useRecipes", () => ({
   }),
 }))
 vi.mock("@/components/workflows/InlineRunStatus", () => ({
-  InlineRunStatus: () => <p>run status</p>,
+  InlineRunStatus: (props: { runId: string }) => (
+    <p data-run-id={props.runId}>run status</p>
+  ),
 }))
 
 import { WorkflowCard, WorkflowCardSchema } from "./WorkflowCard"
@@ -207,6 +209,37 @@ describe("WorkflowCard", () => {
     renderCard({ lastRunId: "run-from-before" })
     expect(screen.getByText("run status")).toBeTruthy()
     expect(mocks.runNow).not.toHaveBeenCalled()
+  })
+
+  it("follows a refreshed run on the same card after a local start", async () => {
+    const [lastRunId, setLastRunId] = createSignal("stored-before")
+    const card = WorkflowCardSchema.parse({
+      kind: "workflow_card",
+      recipeId: "r1",
+      name: "Pending Promises",
+      state: "manual",
+    })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowCard card={card} lastRunId={lastRunId()} />
+      </QueryClientProvider>
+    ))
+    expect(screen.getByText("run status")).toHaveAttribute(
+      "data-run-id",
+      "stored-before"
+    )
+    fireEvent.click(screen.getByRole("button", { name: /Run now/ }))
+    await vi.waitFor(() =>
+      expect(screen.getByText("run status")).toHaveAttribute("data-run-id", "run1")
+    )
+
+    setLastRunId("stored-after")
+    flush()
+
+    expect(screen.getByText("run status")).toHaveAttribute(
+      "data-run-id",
+      "stored-after"
+    )
   })
 
   // A saved workflow can require an input nothing has a value for; a run
