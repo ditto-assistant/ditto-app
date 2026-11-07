@@ -105,7 +105,13 @@ describe("cascadeChart (Pele)", () => {
       })
     )
     expect(root.querySelector("path.cascade-band")).toBeNull()
-    expect(root.querySelector('[data-id="band-high"]')).not.toBeNull()
+    for (const id of ["band-low", "band-high"]) {
+      const edge = root.querySelector(`[data-id="${id}"]`)!
+      expect(edge.querySelectorAll("circle")).toHaveLength(0)
+      expect(edge.querySelector("path")!.getAttribute("stroke-dasharray")).toBe(
+        "2 3"
+      )
+    }
   })
 
   it("anchors the today label inward on the last day of the month", () => {

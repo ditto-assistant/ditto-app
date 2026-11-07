@@ -183,7 +183,7 @@ export function renderCascadeChart(input: CascadeChartInput): string {
   // Markers belong to the facts only; the projection is a line, not dots.
   // Styling is set as attributes (no component stylesheet): expected is a
   // dashed accent line, the reference a thin dashed muted rule.
-  for (const id of [ID.expected, ID.reference])
+  for (const id of [ID.expected, ID.reference, ID.low, ID.high])
     group(id)
       ?.querySelectorAll("circle")
       .forEach((c) => c.remove())
@@ -203,6 +203,10 @@ export function renderCascadeChart(input: CascadeChartInput): string {
     "stroke-dasharray": "4 4",
     "stroke-width": "2",
   })
+  // Band edges survive only when a gap prevents the fill: thin muted
+  // dashed bounds, never markers.
+  for (const id of [ID.low, ID.high])
+    stroke(id, { stroke: muted, "stroke-dasharray": "2 3", "stroke-width": "1" })
   stroke(ID.reference, {
     stroke: muted,
     "stroke-dasharray": "2 4",
