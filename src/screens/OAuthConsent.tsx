@@ -67,7 +67,8 @@ type ConsentState =
   | "linkIncomplete"
 
 import {
-  CONSENT_DURATIONS,
+  CONSENT_DURATION,
+  connectionLastsUntilRevoked,
   skipsConsent,
   urlClientHosts,
   oauthClientDisplayName,
@@ -82,7 +83,7 @@ import {
   buildConsentRequest,
 } from "@/lib/oauthConsent"
 export {
-  CONSENT_DURATIONS,
+  CONSENT_DURATION,
   skipsConsent,
   urlClientHosts,
   oauthClientDisplayName,
@@ -308,12 +309,13 @@ export default function OAuthConsent() {
     { defer: true }
   )
 
-  // Connection fields: name defaults to the client, 7 days recommended.
+  // Connection fields: name defaults to the client. A connection lasts until
+  // it is revoked (DITTO-2489); a plain sign-in keeps its 30-day grant.
   const [connection, setConnection] = createSignal<AgentConnectionValue>(
     defaultAgentConnectionValue({
-      // A sign-in renews its own tokens, so it takes the longest grant rather
-      // than asking the user to choose; a connection recommends a week.
-      duration: usesAgentConnection(searchParams.scope ?? "") ? "1w" : "1mo",
+      duration: usesAgentConnection(searchParams.scope ?? "")
+        ? CONSENT_DURATION
+        : "1mo",
       name: oauthClientDisplayName(
         searchParams.client_id ?? "",
         searchParams.redirect_uri
@@ -346,13 +348,18 @@ export default function OAuthConsent() {
     queryKey: () => ["oauth-consent-features", apiBase() ?? "", featuresVisit],
     url: () => consentAPIURL("/api/v5/features", apiBase()),
     schema: FeaturesResponseSchema,
-    enabled: () => usesAgentConnection(scope()),
+    // Partner guidance reads it too, for its lifetime copy (it offers no
+    // CRM boxes: offeredOptIns is empty for partner consent).
+    enabled: () => usesAgentConnection(scope()) || partnerConsent(),
     retry: 1,
     // Read once: a failed refetch on focus would drop isSuccess and silently
     // retract a CRM box the person already ticked.
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   })
+  // The same answer says whether a connection approved now lasts until it is
+  // disconnected (oauth_connections_until_revoked); until the backend says
+  // so, the screen promises no more than 30 days.
   const partnerProgram = () =>
     consentFeatures.isSuccess &&
     queryData(consentFeatures)?.features?.partner_program === true
@@ -399,12 +406,13 @@ export default function OAuthConsent() {
         state: state(),
         nonce: nonce() || undefined,
       },
-      // A sign-in renews its own tokens: it always takes the longest grant,
-      // whatever the connection form last held, so a scope change while
-      // mounted cannot submit a stale duration.
+      // The duration is fixed here, whatever the form last held, so a scope
+      // change while mounted cannot submit a stale one: a sign-in renews its
+      // own tokens on the 30-day grant, and a connection (or partner
+      // guidance) lasts until it is revoked (DITTO-2489).
       signInOnly() && !partnerConsent()
         ? { ...connection(), duration: "1mo" }
-        : connection(),
+        : { ...connection(), duration: CONSENT_DURATION },
       spendingEnabled(),
       dailySpendTokens(),
       creatingAgent() ? undefined : selectedAgentIds(),
@@ -1414,7 +1422,7 @@ export default function OAuthConsent() {
                           showCooldown={
                             usesAgentConnection(scope()) && !automaticRouting()
                           }
-                          durations={CONSENT_DURATIONS}
+                          hideDuration
                           namePlaceholder={appName()}
                           disabled={busy()}
                           class="[&_button]:min-h-11 [&_input]:min-h-11"
@@ -1434,19 +1442,60 @@ export default function OAuthConsent() {
                               </T>
                             }
                           >
-                            <T>
-                              You can revoke access any time from Settings →
-                              Agents.
-                            </T>
+                            {/* Partner guidance asks for no expiry too
+                                (DITTO-2489); say what the backend stores. */}
+                            <Show
+                              when={
+                                consentFeatures.isSuccess &&
+                                connectionLastsUntilRevoked(
+                                  queryData(consentFeatures)?.features
+                                )
+                              }
+                              fallback={
+                                <T>
+                                  This access lasts up to 30 days unless you
+                                  revoke it sooner; connect again after that.
+                                  Ditto uses access tokens that last an hour and
+                                  renews them meanwhile. You can revoke it any
+                                  time from Settings → Agents.
+                                </T>
+                              }
+                            >
+                              <T>
+                                This access stays until you revoke it. Ditto
+                                uses access tokens that last an hour and renews
+                                them meanwhile. You can revoke it any time from
+                                Settings → Agents.
+                              </T>
+                            </Show>
                           </Show>
                         }
                       >
-                        <T>
-                          Ditto uses short-lived access tokens and can renew
-                          them during this period. You can rename, move or
-                          revoke this connection any time from Settings →
-                          Agents.
-                        </T>
+                        <Show
+                          when={
+                            consentFeatures.isSuccess &&
+                            connectionLastsUntilRevoked(
+                              queryData(consentFeatures)?.features
+                            )
+                          }
+                          fallback={
+                            <T>
+                              This connection lasts up to 30 days unless you
+                              disconnect it sooner; reconnect it after that.
+                              Ditto uses access tokens that last an hour and
+                              renews them while it stays connected. You can
+                              rename, move or revoke it any time from Settings →
+                              Agents.
+                            </T>
+                          }
+                        >
+                          <T>
+                            This connection stays until you disconnect it. Ditto
+                            uses access tokens that last an hour and renews them
+                            while it stays connected. You can rename, move or
+                            revoke it any time from Settings → Agents.
+                          </T>
+                        </Show>
                       </Show>
                     </p>
                     <div class="flex gap-3">

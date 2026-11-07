@@ -78,6 +78,12 @@ export const FLAG_WORKFLOW_RECOMMENDATIONS = "workflow_recommendations"
 // carries into every chat (backend memory_facts). Ships off.
 export const FLAG_MEMORY_FACTS = "memory_facts"
 
+// Backend capability (DITTO-2489): a consent that asks for no expiry gets
+// none. While false (the rollout is off, or an older backend) the connection
+// lasts up to 30 days, and the consent screen says so.
+export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
+  "oauth_connections_until_revoked"
+
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

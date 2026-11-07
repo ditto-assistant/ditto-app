@@ -42,7 +42,7 @@ import {
   defaultAgentConnectionValue,
   NEW_AGENT_ID,
 } from "@/components/agents/AgentConnectionForm"
-import { buildConsentRequest, CONSENT_DURATIONS } from "@/screens/OAuthConsent"
+import { buildConsentRequest, CONSENT_DURATION } from "@/screens/OAuthConsent"
 import type { JSX } from "@solidjs/web"
 
 const agents: ChatAgent[] = [
@@ -199,19 +199,26 @@ describe("buildConsentRequest", () => {
     expect(ticked?.confirmed_scopes).toEqual(["partner:crm:read"])
   })
 
-  it("refuses an invalid value and never offers a non-expiring grant", async () => {
+  it("refuses an invalid value", async () => {
     expect(
       buildConsentRequest(
         params,
         defaultAgentConnectionValue({ agentId: NEW_AGENT_ID, newAgentName: "" })
       )
     ).toBeNull()
-    expect(CONSENT_DURATIONS).not.toContain("never")
-    expect(
-      buildConsentRequest(
-        params,
-        defaultAgentConnectionValue({ duration: "never" })
-      )
-    ).toBeNull()
+  })
+
+  it("asks for a connection that lasts until revoked, with no duration (DITTO-2489)", async () => {
+    expect(CONSENT_DURATION).toBe("never")
+    const body = buildConsentRequest(
+      params,
+      defaultAgentConnectionValue({
+        duration: CONSENT_DURATION,
+        agentId: "work",
+      })
+    )
+    expect(body?.authorization_never_expires).toBe(true)
+    // The backend refuses never_expires together with a duration.
+    expect(body).not.toHaveProperty("authorization_duration_seconds")
   })
 })
