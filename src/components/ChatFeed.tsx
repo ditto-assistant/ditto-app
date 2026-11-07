@@ -29,6 +29,7 @@ import {
   Check as CheckIcon,
   Loader2,
   X as XIcon,
+  Workflow as WorkflowIcon,
 } from "@/components/shell/AppIcons"
 import type { Memory } from "@/api/memories"
 import { notificationEventData, NotificationSchema } from "@/api/notifications"
@@ -139,6 +140,7 @@ import {
   agentWelcomeMarker,
 } from "@/lib/agentWelcomeEvent"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
+import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
   parseInferenceContext,
@@ -2570,6 +2572,12 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     if (origin !== AGENT_WELCOME_ORIGIN && !ownTurn) return null
     return agentWelcomeMarker(getMemoryText(props.message).prompt, origin)
   })
+  const workflowAuthoring = createMemo(() =>
+    workflowAuthoringMarker(
+      getMemoryText(props.message).prompt,
+      props.message.messageOrigin
+    )
+  )
   // A Discord exchange the agent's bot already answered: neither half is
   // something the viewer said, so the whole pair folds into one row. Only the
   // server-owned origin selects it (no text fallback).
@@ -2761,12 +2769,21 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
+      <Show when={workflowAuthoring()}>
+        {(marker) => (
+          <p class="app-connected-marker" data-workflow-authoring-marker>
+            <WorkflowIcon size={14} aria-hidden="true" />
+            <span>{marker()}</span>
+          </p>
+        )}
+      </Show>
       {/* User message - always from cache (stable DOM) */}
       <Show
         when={
           !appConnected() &&
           !approvalOutcome() &&
           !agentWelcome() &&
+          !workflowAuthoring() &&
           props.message.input &&
           props.message.input.length > 0
         }

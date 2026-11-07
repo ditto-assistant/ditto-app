@@ -157,7 +157,7 @@ export const ChatSocketEventSchema = z.object({
   // else is dropped, never trusted as a label. approval_outcome is the turn
   // the backend starts once a card's decision lands (DITTO-2468).
   messageOrigin: z
-    .enum(["mcp", "approval_outcome"])
+    .enum(["mcp", "approval_outcome", "workflow_authoring"])
     .optional()
     .catch(undefined),
   metadata: MetadataSchema,
