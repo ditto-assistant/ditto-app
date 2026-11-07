@@ -227,7 +227,9 @@ export async function searchHomeMemories(input: {
       ...selected.map((memory): HomeSource => {
         const detail = result.details[memory.id]
         const text = [...(memory.input ?? []), ...(memory.output ?? [])]
-          .filter((part) => part.type === "text")
+          .filter(
+            (part) => part.type === "text" || part.type === "text/markdown"
+          )
           .map((part) => part.content)
           .join("\n")
         return {

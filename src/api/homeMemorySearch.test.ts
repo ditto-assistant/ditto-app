@@ -322,3 +322,26 @@ it("passes evidence dates and the broader result budget to candidate retrieval",
   expect(url.searchParams.get("until")).toBe(window.until)
   expect(result.window).toEqual(window)
 })
+
+it("includes canonical Markdown memory content in answer evidence", async () => {
+  mocks.read.mockResolvedValue({
+    memories: [
+      {
+        id: "markdown",
+        timestamp: "2026-11-07T12:00:00Z",
+        input: [
+          {
+            type: "text/markdown",
+            content: "## Project decision\nKeep cards configurable",
+          },
+        ],
+        output: [],
+      },
+    ],
+    details: {},
+    externalMemories: [],
+  })
+  const result = await searchHomeMemories(input)
+  expect(result.sources[0].excerpt).toContain("Keep cards configurable")
+  expect(result.sources[0].title).toContain("Project decision")
+})
