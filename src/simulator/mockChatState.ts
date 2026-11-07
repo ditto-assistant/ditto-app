@@ -4,7 +4,10 @@ import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
 import {
+  getActiveSimulatorUserID,
+  setActiveSimulatorUserID,
   SIMULATOR_RECIPE_SEED_TIME,
+  SIMULATOR_SECOND_USER_ID,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
 import {
@@ -13,6 +16,9 @@ import {
   simulatorScenario,
 } from "./simulatorScenario"
 import {
+  DUAL_LARGE_ACCOUNT_AGENTS,
+  DUAL_LARGE_ACCOUNT_CHATS,
+  DUAL_LARGE_ACCOUNT_SCENARIO,
   LARGE_ACCOUNT_SCENARIO,
   largeAccountFixture,
 } from "./scenarios/largeAccount"
@@ -535,7 +541,7 @@ const makeGeneratedImageReaderMemory = (number: number) =>
     `2026-04-30T01:${String(12 + number).padStart(2, "0")}:00.000Z`
   )
 
-export const simulatorSessions: Session[] = [
+export let simulatorSessions: Session[] = [
   ...Array.from(
     { length: 12 },
     (_, index): Session => ({
@@ -1136,7 +1142,7 @@ export type SimulatorChatAgentRow = Pick<
     Pick<ChatAgent, "kgId" | "metadata" | "connections" | "lastActivityAt">
   >
 
-export const simulatorChatAgentRows: SimulatorChatAgentRow[] = [
+export let simulatorChatAgentRows: SimulatorChatAgentRow[] = [
   // Quiet agents make the second directory page real without flooding Recents
   // with synthetic chats. Their main chats have not been opened in this run.
   ...Array.from(
@@ -1297,7 +1303,7 @@ const askUserQuestionParts: ContentV2[] = [
   ),
 ]
 
-export const simulatorConversationsBySession = new Map<string, Memory[]>([
+export let simulatorConversationsBySession = new Map<string, Memory[]>([
   [
     "sim-tool-status",
     [
@@ -3083,6 +3089,101 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
   const large = largeAccountFixture()
   simulatorChatAgentRows.push(...large.agents)
   simulatorSessions.push(...large.sessions)
+}
+
+type SimulatorChatAccount = {
+  sessions: Session[]
+  agents: SimulatorChatAgentRow[]
+  conversations: Map<string, Memory[]>
+}
+const dualChatAccounts = new Map<string, SimulatorChatAccount>()
+const dualBase =
+  simulatorScenario() === DUAL_LARGE_ACCOUNT_SCENARIO
+    ? {
+        sessions: structuredClone(simulatorSessions),
+        agents: structuredClone(simulatorChatAgentRows),
+        conversations: structuredClone(simulatorConversationsBySession),
+      }
+    : undefined
+
+export function generateDualLargeAccounts(
+  options = {
+    agentCount: DUAL_LARGE_ACCOUNT_AGENTS,
+    chatCount: DUAL_LARGE_ACCOUNT_CHATS,
+    todayCount: 500,
+  }
+): void {
+  if (!dualBase) throw new Error("dual-large-accounts scenario required")
+  const now = Date.now()
+  const seed = (prefix: string) =>
+    largeAccountFixture(now, {
+      prefix,
+      ...options,
+    })
+  const first = seed("atlas")
+  const second = seed("boreal")
+  dualChatAccounts.set(SIMULATOR_USER_ID, {
+    sessions: [...structuredClone(dualBase.sessions), ...first.sessions],
+    agents: [...structuredClone(dualBase.agents), ...first.agents],
+    conversations: structuredClone(dualBase.conversations),
+  })
+  dualChatAccounts.set(SIMULATOR_SECOND_USER_ID, {
+    sessions: [...structuredClone(dualBase.sessions), ...second.sessions],
+    agents: [...structuredClone(dualBase.agents), ...second.agents],
+    conversations: structuredClone(dualBase.conversations),
+  })
+  activateSimulatorChatAccount(getActiveSimulatorUserID())
+}
+
+export function dualLargeAccountSummary() {
+  return [...dualChatAccounts].map(([uid, account]) => ({
+    uid,
+    agents: account.agents.filter((agent) =>
+      agent.id.startsWith(
+        uid === SIMULATOR_USER_ID ? "sim-atlas-agent-" : "sim-boreal-agent-"
+      )
+    ).length,
+    chats: account.sessions.filter((session) =>
+      session.id.startsWith(
+        uid === SIMULATOR_USER_ID ? "sim-atlas-chat-" : "sim-boreal-chat-"
+      )
+    ).length,
+  }))
+}
+
+/** The generated prefix in the currently active mock dataset, for QA. */
+export function activeDualLargeAccountPrefixes() {
+  return ["atlas", "boreal"].filter((prefix) =>
+    simulatorSessions.some((session) =>
+      session.id.startsWith(`sim-${prefix}-chat-`)
+    )
+  )
+}
+
+if (dualBase) generateDualLargeAccounts()
+
+export function activateSimulatorChatAccount(uid: string): void {
+  const account = dualChatAccounts.get(uid)
+  if (!account) return
+  simulatorSessions = account.sessions
+  simulatorChatAgentRows = account.agents
+  simulatorConversationsBySession = account.conversations
+}
+
+/** Run a synchronous mock handler against its captured account, even if the
+ * active UI switched before that request was answered. */
+export function withSimulatorChatAccount<T>(uid: string, run: () => T): T {
+  if (!dualChatAccounts.has(uid)) return run()
+  const previous = getActiveSimulatorUserID()
+  if (previous === uid) return run()
+  setActiveSimulatorUserID(uid)
+  activateSimulatorChatAccount(uid)
+  try {
+    return run()
+  } finally {
+    setActiveSimulatorUserID(previous)
+    activateSimulatorChatAccount(previous)
+  }
 }
 
 // ?scenario=empty: a real signup has no agents and no threads, Main included.

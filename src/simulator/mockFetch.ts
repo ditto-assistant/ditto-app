@@ -15,6 +15,7 @@ import {
   finishSimulatorRequest,
 } from "./simulatorLatency"
 import {
+  getActiveSimulatorUserID,
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
@@ -27,6 +28,7 @@ import {
   simulatorRawResponse,
   simulatorTopSubjects,
   updateSimulatorSession,
+  withSimulatorChatAccount,
 } from "./mockChatState"
 import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 import { updateSimulatorGoogleStatus } from "./mockGoogleState"
@@ -260,7 +262,7 @@ export async function fetchPresignedUpload(
 /** No-op — auth is always "ready" in simulator mode */
 export function waitForAuthReady(): Promise<any> {
   return Promise.resolve({
-    uid: SIMULATOR_USER_ID,
+    uid: getActiveSimulatorUserID(),
     email: SIMULATOR_EMAIL,
     getIdToken: async () => SIMULATOR_TOKEN,
   })
@@ -372,7 +374,10 @@ async function answerSimulatorRequest(
     if (settings)
       return simulatorRawResponse(settings.body, { status: settings.status })
   }
-  const sidebar = handleMockChatSidebar(path, options)
+  const sidebar = withSimulatorChatAccount(
+    user?.uid ?? getActiveSimulatorUserID(),
+    () => handleMockChatSidebar(path, options)
+  )
   if (sidebar) {
     return simulatorRawResponse(sidebar.body, { status: sidebar.status })
   }

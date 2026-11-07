@@ -42,6 +42,14 @@
  * chats, 60 of them from today, for measuring the agent pane on a heavy
  * account (see scenarios/largeAccount.ts). Pair it with `?simLatency=300`.
  *
+ * `?scenario=dual-large-accounts` provides two switchable synthetic accounts,
+ * each with 1,000 generated agents and 10,000 generated chats. To resize both
+ * datasets in a simulator tab, call
+ * `await window.__dittoSimulator.generateDualLargeAccounts({ agentCount: 1000,
+ * chatCount: 10000, todayCount: 500 })`. This replaces only simulator data.
+ * Use `?simTiming=1` to record in-page mock request work separately when
+ * interpreting switch measurements; production requests run on a server.
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -56,6 +64,7 @@ export type SimulatorScenario =
   | "workflows-docs-interactive"
   | "prompt-autocomplete"
   | "large-account"
+  | "dual-large-accounts"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -67,6 +76,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "workflows-docs-interactive",
   "prompt-autocomplete",
   "large-account",
+  "dual-large-accounts",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>
