@@ -372,6 +372,13 @@ async function main() {
   }
   await browser.close()
   if (OUT) writeFileSync(OUT, JSON.stringify(records, null, 2))
+  // A guard that inspected nothing must not read as green.
+  if (records.length === 0) {
+    console.error(
+      "runs=0: no runs executed; check STALE_SCENARIOS, STALE_VIEWPORTS and STALE_RUNS"
+    )
+    process.exit(1)
+  }
   const failed = records.filter((r) => !r.pass).length
   console.log(`runs=${records.length} failed=${failed}`)
   process.exit(failed ? 1 : 0)
