@@ -152,8 +152,12 @@ const ReceiptsSection: Component = () => {
     }
     return out
   })
-  const firstRow = () => page() * RECEIPTS_PAGE_SIZE + 1
-  const lastRow = () => page() * RECEIPTS_PAGE_SIZE + rows().length
+  // Ranges describe the rows on screen. While the next page loads those are
+  // still the previous response's rows, so read the offset it echoed rather
+  // than the page just requested.
+  const shownOffset = () => data()?.offset ?? page() * RECEIPTS_PAGE_SIZE
+  const firstRow = () => shownOffset() + 1
+  const lastRow = () => shownOffset() + rows().length
   // The summary is per (leg, app) for the whole window, so it gives a total
   // for the active filters. Show it only when it agrees with what was listed.
   const total = () => {
@@ -164,8 +168,12 @@ const ReceiptsSection: Component = () => {
     return count
   }
   let tableTop: HTMLDivElement | undefined
+  const atFirstPage = () => shownOffset() === 0
   const goToPage = (next: number) => {
-    setPage(Math.max(0, next))
+    // The buttons stay focusable while a page loads (aria-disabled, not
+    // disabled), so keyboard focus never falls back to the document.
+    if (loadingPage() || next < 0 || next === page()) return
+    setPage(next)
     tableTop?.scrollIntoView?.({ block: "nearest" })
   }
 
@@ -221,179 +229,192 @@ const ReceiptsSection: Component = () => {
         </div>
       </div>
 
-      <Show when={query.isSuccess && Object.keys(totals()).length > 0}>
-        <dl class="receipt-totals mt-4 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
-          <For each={Object.entries(totals())}>
-            {([legId, entry]) => (
-              <div class="rounded-md border bg-background/60 px-3 py-2">
-                <dt class="text-xs text-muted-foreground">
-                  {t(LEG_LABELS[legId] ?? legId)}
-                </dt>
-                <dd class="font-medium">
-                  {legId === "ditto"
-                    ? formatCharge(entry.tokens)
-                    : t(msg("No Ditto charge"))}
-                </dd>
-                <dd class="text-xs text-muted-foreground">
-                  {entry.calls === 1
-                    ? t(msg("1 call"))
-                    : t(msg("{{count}} calls"), {
-                        count: entry.calls.toLocaleString(),
-                      })}
-                </dd>
-              </div>
-            )}
-          </For>
-        </dl>
-      </Show>
+      <div
+        class={[
+          "receipts-results transition-opacity",
+          { "opacity-60": loadingPage() },
+        ]}
+        aria-busy={loadingPage() ? "true" : "false"}
+      >
+        <Show when={query.isSuccess && Object.keys(totals()).length > 0}>
+          <dl class="receipt-totals mt-4 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
+            <For each={Object.entries(totals())}>
+              {([legId, entry]) => (
+                <div class="rounded-md border bg-background/60 px-3 py-2">
+                  <dt class="text-xs text-muted-foreground">
+                    {t(LEG_LABELS[legId] ?? legId)}
+                  </dt>
+                  <dd class="font-medium">
+                    {legId === "ditto"
+                      ? formatCharge(entry.tokens)
+                      : t(msg("No Ditto charge"))}
+                  </dd>
+                  <dd class="text-xs text-muted-foreground">
+                    {entry.calls === 1
+                      ? t(msg("1 call"))
+                      : t(msg("{{count}} calls"), {
+                          count: entry.calls.toLocaleString(),
+                        })}
+                  </dd>
+                </div>
+              )}
+            </For>
+          </dl>
+        </Show>
 
-      <div ref={(el) => (tableTop = el)} class="scroll-mt-4" />
-      <Show when={query.isPending}>
-        <div class="mt-4 space-y-2">
-          <Skeleton class="h-8 w-full" />
-          <Skeleton class="h-8 w-full" />
-          <Skeleton class="h-8 w-full" />
-        </div>
-      </Show>
-      <Show when={query.isError}>
-        <div class="mt-4">
-          <ErrorState
-            title={t(msg("Couldn't load receipts"))}
-            message={query.error?.message ?? ""}
-            onRetry={() => void query.refetch()}
-          />
-        </div>
-      </Show>
-      <Show when={query.isSuccess && rows().length === 0}>
-        <p class="mt-4 text-sm text-muted-foreground">
-          <Show
-            when={page() === 0}
-            fallback={<T>No more receipts in this window.</T>}
-          >
-            <T>No receipts in this window.</T>
-          </Show>
-        </p>
-      </Show>
-      <Show when={query.isSuccess && rows().length > 0}>
-        <div
-          class={[
-            "receipts-table-wrap mt-4 overflow-x-auto transition-opacity",
-            { "opacity-60": loadingPage() },
-          ]}
-          aria-busy={loadingPage() ? "true" : "false"}
-        >
-          <table class="receipts-table w-full text-left text-sm">
-            <thead class="text-xs text-muted-foreground">
-              <tr>
-                <th class="py-2 pr-3 font-medium">
-                  <T>When</T>
-                </th>
-                <th class="py-2 pr-3 font-medium">
-                  <T>What</T>
-                </th>
-                <th class="py-2 pr-3 font-medium">
-                  <T>Billing</T>
-                </th>
-                <th class="py-2 text-right font-medium">
-                  <T>Cost</T>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <For each={rows()} keyed={(r) => r.id}>
-                {(r) => (
-                  <tr class="border-t">
-                    <td class="py-2 pr-3 whitespace-nowrap text-muted-foreground">
-                      {formatDateTime(r().timestamp)}
-                    </td>
-                    <td class="py-2 pr-3">
-                      <div class="break-words">
-                        {r().model || r().serviceName || r().provider || "—"}
-                      </div>
-                      <Show when={r().appID}>
-                        <div class="text-xs text-muted-foreground">
-                          <T>
-                            via{" "}
-                            <Var>
-                              {apps().find(([id]) => id === r().appID)?.[1] ??
-                                r().appID}
-                            </Var>
-                          </T>
-                          <Show when={r().billing === "sponsor"}>
-                            {" · "}
-                            <T>sponsored</T>
-                          </Show>
-                        </div>
-                      </Show>
-                    </td>
-                    <td class="py-2 pr-3 whitespace-nowrap">
-                      {t(LEG_LABELS[r().leg] ?? r().leg)}
-                    </td>
-                    <td class="py-2 text-right whitespace-nowrap tabular-nums">
-                      {r().leg === "ditto"
-                        ? formatCharge(r().dittoTokens)
-                        : t(msg("—"))}
-                    </td>
-                  </tr>
-                )}
-              </For>
-            </tbody>
-          </table>
-        </div>
-      </Show>
-      <Show when={query.isSuccess && (page() > 0 || hasNext())}>
-        <nav
-          class="receipts-pager mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"
-          aria-label={t(msg("Receipts pages"))}
-        >
-          <span class="text-muted-foreground tabular-nums" aria-live="polite">
+        <div ref={(el) => (tableTop = el)} class="scroll-mt-4" />
+        <Show when={query.isPending}>
+          <div class="mt-4 space-y-2">
+            <Skeleton class="h-8 w-full" />
+            <Skeleton class="h-8 w-full" />
+            <Skeleton class="h-8 w-full" />
+          </div>
+        </Show>
+        <Show when={query.isError}>
+          <div class="mt-4">
+            <ErrorState
+              title={t(msg("Couldn't load receipts"))}
+              message={query.error?.message ?? ""}
+              onRetry={() => void query.refetch()}
+            />
+          </div>
+        </Show>
+        <Show when={query.isSuccess && rows().length === 0}>
+          <p class="mt-4 text-sm text-muted-foreground">
             <Show
-              when={rows().length > 0}
-              fallback={
-                <T>
-                  Page <Var>{page() + 1}</Var>
-                </T>
-              }
+              when={atFirstPage()}
+              fallback={<T>No more receipts in this window.</T>}
             >
+              <T>No receipts in this window.</T>
+            </Show>
+          </p>
+        </Show>
+        <Show when={query.isSuccess && rows().length > 0}>
+          <div class="receipts-table-wrap mt-4 overflow-x-auto">
+            <table class="receipts-table w-full text-left text-sm">
+              <thead class="text-xs text-muted-foreground">
+                <tr>
+                  <th class="py-2 pr-3 font-medium">
+                    <T>When</T>
+                  </th>
+                  <th class="py-2 pr-3 font-medium">
+                    <T>What</T>
+                  </th>
+                  <th class="py-2 pr-3 font-medium">
+                    <T>Billing</T>
+                  </th>
+                  <th class="py-2 text-right font-medium">
+                    <T>Cost</T>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <For each={rows()} keyed={(r) => r.id}>
+                  {(r) => (
+                    <tr class="border-t">
+                      <td class="py-2 pr-3 whitespace-nowrap text-muted-foreground">
+                        {formatDateTime(r().timestamp)}
+                      </td>
+                      <td class="py-2 pr-3">
+                        <div class="break-words">
+                          {r().model || r().serviceName || r().provider || "—"}
+                        </div>
+                        <Show when={r().appID}>
+                          <div class="text-xs text-muted-foreground">
+                            <T>
+                              via{" "}
+                              <Var>
+                                {apps().find(([id]) => id === r().appID)?.[1] ??
+                                  r().appID}
+                              </Var>
+                            </T>
+                            <Show when={r().billing === "sponsor"}>
+                              {" · "}
+                              <T>sponsored</T>
+                            </Show>
+                          </div>
+                        </Show>
+                      </td>
+                      <td class="py-2 pr-3 whitespace-nowrap">
+                        {t(LEG_LABELS[r().leg] ?? r().leg)}
+                      </td>
+                      <td class="py-2 text-right whitespace-nowrap tabular-nums">
+                        {r().leg === "ditto"
+                          ? formatCharge(r().dittoTokens)
+                          : t(msg("—"))}
+                      </td>
+                    </tr>
+                  )}
+                </For>
+              </tbody>
+            </table>
+          </div>
+        </Show>
+        <Show when={query.isSuccess && (!atFirstPage() || hasNext())}>
+          <nav
+            class="receipts-pager mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"
+            aria-label={t(msg("Receipts pages"))}
+          >
+            <span class="text-muted-foreground tabular-nums" aria-live="polite">
               <Show
-                when={total()}
+                when={rows().length > 0}
                 fallback={
                   <T>
-                    <Var>{firstRow()}</Var>–<Var>{lastRow()}</Var>
+                    Page{" "}
+                    <Var>
+                      {Math.floor(shownOffset() / RECEIPTS_PAGE_SIZE) + 1}
+                    </Var>
                   </T>
                 }
               >
-                {(count) => (
-                  <T>
-                    <Var>{firstRow()}</Var>–<Var>{lastRow()}</Var> of{" "}
-                    <Var>{count().toLocaleString()}</Var>
-                  </T>
-                )}
+                <Show
+                  when={total()}
+                  fallback={
+                    <T>
+                      <Var>{firstRow()}</Var>–<Var>{lastRow()}</Var>
+                    </T>
+                  }
+                >
+                  {(count) => (
+                    <T>
+                      <Var>{firstRow()}</Var>–<Var>{lastRow()}</Var> of{" "}
+                      <Var>{count().toLocaleString()}</Var>
+                    </T>
+                  )}
+                </Show>
               </Show>
-            </Show>
-          </span>
-          <span class="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page() === 0 || loadingPage()}
-              onClick={() => goToPage(page() - 1)}
-            >
-              <ChevronLeft class="h-4 w-4" />
-              <T>Previous</T>
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!hasNext() || loadingPage()}
-              onClick={() => goToPage(page() + 1)}
-            >
-              <T>Next</T>
-              <ChevronRight class="h-4 w-4" />
-            </Button>
-          </span>
-        </nav>
-      </Show>
+            </span>
+            <span class="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                aria-disabled={
+                  atFirstPage() || loadingPage() ? "true" : "false"
+                }
+                class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                onClick={() => {
+                  if (!atFirstPage()) goToPage(page() - 1)
+                }}
+              >
+                <ChevronLeft class="h-4 w-4" />
+                <T>Previous</T>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-disabled={!hasNext() || loadingPage() ? "true" : "false"}
+                class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                onClick={() => {
+                  if (hasNext()) goToPage(page() + 1)
+                }}
+              >
+                <T>Next</T>
+                <ChevronRight class="h-4 w-4" />
+              </Button>
+            </span>
+          </nav>
+        </Show>
+      </div>
     </section>
   )
 }

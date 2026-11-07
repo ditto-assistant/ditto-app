@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   data: { receipts: [], summary: [] } as ReceiptsResponse | undefined,
   isSuccess: true,
   url: undefined as (() => string) | undefined,
+  isPlaceholderData: false,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -26,7 +27,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
       isSuccess: mocks.isSuccess,
       isPending: !mocks.isSuccess,
       isError: false,
-      isPlaceholderData: false,
+      isPlaceholderData: mocks.isPlaceholderData,
     }
   },
 }))
@@ -123,6 +124,7 @@ describe("ReceiptsSection pagination", () => {
 
   beforeEach(() => {
     mocks.isSuccess = true
+    mocks.isPlaceholderData = false
   })
 
   it("shows one page, a total, and asks for the next page by offset", () => {
@@ -135,7 +137,10 @@ describe("ReceiptsSection pagination", () => {
     expect(screen.getByText("1–25 of 58")).toBeInTheDocument()
     expect(mocks.url?.()).toContain(`limit=${RECEIPTS_PAGE_SIZE + 1}`)
     expect(mocks.url?.()).not.toContain("offset=")
-    expect(screen.getByRole("button", { name: /Previous/ })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /Previous/ })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
 
     fireEvent.click(screen.getByRole("button", { name: /Next/ }))
     flush()
@@ -162,7 +167,39 @@ describe("ReceiptsSection pagination", () => {
 
     expect(screen.getByText("1–25")).toBeInTheDocument()
     expect(screen.queryByText(/ of /)).toBeNull()
-    expect(screen.getByRole("button", { name: /Next/ })).toBeEnabled()
+    expect(screen.getByRole("button", { name: /Next/ })).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    )
+  })
+
+  it("labels the rows on screen, not the page being fetched", () => {
+    // After Next, the response on screen still echoes offset 0 until page
+    // two arrives, so the range must not jump ahead of the rows.
+    mocks.data = { ...page(RECEIPTS_PAGE_SIZE + 1), offset: 0 }
+    render(() => <ReceiptsSection />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }))
+    flush()
+    expect(mocks.url?.()).toContain(`offset=${RECEIPTS_PAGE_SIZE}`)
+    expect(screen.getByText("1–25 of 58")).toBeInTheDocument()
+  })
+
+  it("keeps the pager focusable but inert while a page loads", () => {
+    mocks.data = { ...page(RECEIPTS_PAGE_SIZE + 1), offset: 0 }
+    mocks.isPlaceholderData = true
+    render(() => <ReceiptsSection />)
+
+    const next = screen.getByRole("button", { name: /Next/ })
+    expect(next).not.toBeDisabled()
+    expect(next).toHaveAttribute("aria-disabled", "true")
+    expect(document.querySelector(".receipts-results")).toHaveAttribute(
+      "aria-busy",
+      "true"
+    )
+    fireEvent.click(next)
+    flush()
+    expect(mocks.url?.()).not.toContain("offset=")
   })
 
   it("hides the pager when everything fits on one page", () => {
