@@ -3261,7 +3261,10 @@ export const simulatorAgentActivityCompactions = [
   {
     id: 901,
     createdAt: at26("10"),
-    foldedPairs: 4,
+    // Each pass folds the pairs since the previous one, up to its anchor:
+    // the opening human turn and run-01 here; run-02..06 (5) and run-07..10
+    // (4) for the later passes.
+    foldedPairs: 2,
     anchorPairID: "run-01",
     compactedState: { summary: "Agent activity folded (pass 1)." },
     anchorTimestamp: at26("09"),
