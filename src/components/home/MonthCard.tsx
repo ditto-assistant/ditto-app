@@ -16,7 +16,13 @@ import {
   forecastRange,
 } from "@/components/modals/Settings/UsageForecast"
 import { type CascadeChartInput, renderCascadeChart } from "./cascadeChart"
-import { fitTone, monthLong, SPEND_CHAT_PROMPT, spendView } from "./monthModel"
+import {
+  fitTone,
+  fitVerdict,
+  monthLong,
+  SPEND_CHAT_PROMPT,
+  spendView,
+} from "./monthModel"
 
 /** Chat forecast tool flag: the click-through goes to chat only when the
  *  agent can actually answer with the same estimate (analyze_billing_usage). */
@@ -128,7 +134,8 @@ export default function MonthCard() {
               from: dayLabel(fit.included_runout_earliest, "UTC"),
             })
         : ""
-    switch (fit.verdict) {
+    // Judged on the central estimate (fitVerdict), never the upper scenario.
+    switch (fitVerdict(fit)) {
       case "fits":
         return reset
           ? t(msg("Fits your {{plan}} allowance until it resets {{reset}}."), {
@@ -177,6 +184,49 @@ export default function MonthCard() {
             "No forecast yet: there isn’t enough usage history to estimate this month."
           )
         )
+
+  type Ready = Extract<ReturnType<typeof spendView>, { kind: "ready" }>
+  const rangeLine = (s: Ready) => {
+    if (s.range)
+      return t(msg("Likely {{range}}."), {
+        range: forecastRange(s.total.q10, s.total.q90),
+      })
+    switch (s.noRange) {
+      case "short_history":
+        return t(msg("Not enough steady history for a range yet."))
+      case "variable_usage":
+        return t(
+          msg("Your usage swings a lot from week to week, so this is rough.")
+        )
+      default:
+        return ""
+    }
+  }
+  // Say what the number rests on. Recent pace is the last four weeks (fewer
+  // for a newer account); Cascade reads the whole history.
+  const footnote = (s: Ready) => {
+    if (!s.weeks) return t(msg("Recomputed daily. An estimate, not a promise."))
+    if (s.method === "cascade")
+      return t(
+        msg(
+          "Based on your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise."
+        ),
+        { weeks: s.weeks }
+      )
+    const pace = Math.min(4, s.weeks)
+    return pace === 1
+      ? t(
+          msg(
+            "Pace from your last week. Recomputed daily. An estimate, not a promise."
+          )
+        )
+      : t(
+          msg(
+            "Pace from your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise."
+          ),
+          { weeks: pace }
+        )
+  }
 
   return (
     <Show when={spend().kind !== "hidden"}>
@@ -231,36 +281,27 @@ export default function MonthCard() {
                     ? t(msg("Cascade forecast · credits"))
                     : t(msg("Recent pace · credits"))}
                 </p>
+                {/* The central estimate leads; the range is supporting text.
+                    A wide range never becomes the headline number. */}
                 <p
-                  class="mt-1 text-2xl font-semibold tracking-tight"
+                  class="mt-1 text-2xl font-semibold tracking-tight tabular-nums"
                   data-testid="home-month-spend-headline"
                 >
-                  {s().range
-                    ? t(
-                        msg(
-                          "{{month}} lands around {{likely}}, likely {{range}}."
-                        ),
-                        {
-                          month: monthLong(s().monthStart),
-                          likely: forecastDollars(s().total.q50),
-                          range: forecastRange(s().total.q10, s().total.q90),
-                        }
-                      )
-                    : s().method === "cascade"
-                      ? t(msg("{{month}} lands around {{likely}}."), {
-                          month: monthLong(s().monthStart),
-                          likely: forecastDollars(s().total.q50),
-                        })
-                      : t(
-                          msg(
-                            "At your recent pace, {{month}} lands around {{likely}}."
-                          ),
-                          {
-                            month: monthLong(s().monthStart),
-                            likely: forecastDollars(s().total.q50),
-                          }
-                        )}
+                  {t(msg("About {{likely}} in {{month}}"), {
+                    month: monthLong(s().monthStart),
+                    likely: forecastDollars(s().total.q50),
+                  })}
                 </p>
+                <Show when={rangeLine(s())}>
+                  {(line) => (
+                    <p
+                      class="mt-0.5 text-sm text-muted-foreground"
+                      data-testid="home-month-spend-range"
+                    >
+                      {line()}
+                    </p>
+                  )}
+                </Show>
                 <p class="mt-1 text-sm text-muted-foreground">
                   {t(msg("{{amount}} used so far."), {
                     amount: forecastDollars(s().recorded),
@@ -285,7 +326,7 @@ export default function MonthCard() {
                         description: s().range
                           ? t(
                               msg(
-                                "Used {{used}} so far; expected {{likely}} by month end, likely {{range}}."
+                                "Used {{used}} so far; about {{likely}} by month end, likely {{range}}."
                               ),
                               {
                                 used: forecastDollars(s().recorded),
@@ -296,30 +337,20 @@ export default function MonthCard() {
                                 ),
                               }
                             )
-                          : s().method === "cascade"
-                            ? t(
-                                msg(
-                                  "Used {{used}} so far; about {{likely}} by month end."
-                                ),
-                                {
-                                  used: forecastDollars(s().recorded),
-                                  likely: forecastDollars(s().total.q50),
-                                }
-                              )
-                            : t(
-                                msg(
-                                  "Used {{used}} so far; about {{likely}} by month end at recent pace."
-                                ),
-                                {
-                                  used: forecastDollars(s().recorded),
-                                  likely: forecastDollars(s().total.q50),
-                                }
+                          : t(
+                              msg(
+                                "Used {{used}} so far; about {{likely}} by month end."
                               ),
+                              {
+                                used: forecastDollars(s().recorded),
+                                likely: forecastDollars(s().total.q50),
+                              }
+                            ),
                         todayLabel: t(msg("today")),
                         actualLabel: forecastDollars(s().recorded),
-                        endLabel: s().range
-                          ? forecastRange(s().total.q10, s().total.q90)
-                          : forecastDollars(s().total.q50),
+                        // The end label is the central estimate only; the
+                        // band carries the range without a second number.
+                        endLabel: forecastDollars(s().total.q50),
                       }}
                     />
                   )}
@@ -327,14 +358,7 @@ export default function MonthCard() {
                 <Calibration forecast={forecast()} />
                 <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
                   <p class="text-[11px] text-muted-foreground">
-                    {s().weeks
-                      ? t(
-                          msg(
-                            "Based on your last {{weeks}} weeks. Recomputed daily; a range, not a promise."
-                          ),
-                          { weeks: s().weeks ?? 0 }
-                        )
-                      : t(msg("Recomputed daily; a range, not a promise."))}
+                    {footnote(s())}
                   </p>
                   <button
                     type="button"

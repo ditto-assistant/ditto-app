@@ -84,10 +84,13 @@ describe("Home month card", () => {
   })
   afterEach(cleanup)
 
-  it("shows one insight, the range, plan fit and a Pele chart", () => {
+  it("leads with the central estimate and keeps the range secondary", () => {
     render(() => <MonthCard />)
-    expect(screen.getByTestId("home-month-spend-headline").textContent).toMatch(
-      /around \$60, likely \$35–\$85/
+    const headline = screen.getByTestId("home-month-spend-headline").textContent
+    expect(headline).toBe("About $60 in November")
+    expect(headline).not.toMatch(/\$35|\$85/)
+    expect(screen.getByTestId("home-month-spend-range").textContent).toBe(
+      "Likely $35–$85."
     )
     expect(screen.getByTestId("home-month-fit").textContent).toMatch(
       /Could use up your included credit/
@@ -95,9 +98,68 @@ describe("Home month card", () => {
     const chart = screen.getByTestId("home-month-spend-chart")
     expect(chart.querySelector("svg.pele.cascade-chart")).not.toBeNull()
     expect(chart.querySelector("path.cascade-band")).not.toBeNull()
-    expect(screen.getByText(/Based on your last 6 weeks/)).toBeTruthy()
+    // No range label at the chart end: only the central number.
+    expect(chart.querySelector(".cascade-label-end")?.textContent).toBe("$60")
+    // Drawn text only; the accessible description still states the range.
+    const drawn = [...chart.querySelectorAll("text")].map((n) => n.textContent)
+    expect(drawn.join(" ")).not.toMatch(/\$35|\$85/)
+    // Recent pace is four weeks, even with six weeks of history.
+    expect(screen.getByText(/Pace from your last 4 weeks/)).toBeTruthy()
     // No calibration before a stored prediction exists.
     expect(screen.queryByTestId("home-month-calibration")).toBeNull()
+  })
+
+  it("warns only when the central estimate crosses the included credit", () => {
+    const f = readySpend()
+    // An older server warns because q90 crosses; q50 still fits.
+    mocks.spend = {
+      ...f,
+      plan_fit: {
+        ...f.plan_fit!,
+        verdict: "may_run_out",
+        consumption_until_reset_usd: { q10: 10, q50: 25, q90: 400 },
+      },
+    }
+    render(() => <MonthCard />)
+    const fit = screen.getByTestId("home-month-fit").textContent
+    expect(fit).toMatch(/Fits your Solo allowance/)
+    expect(fit).not.toMatch(/use up/)
+    cleanup()
+    mocks.spend = {
+      ...f,
+      plan_fit: {
+        ...f.plan_fit!,
+        verdict: "fits",
+        consumption_until_reset_usd: { q10: 10, q50: 31, q90: 40 },
+      },
+    }
+    render(() => <MonthCard />)
+    expect(screen.getByTestId("home-month-fit").textContent).toMatch(
+      /Could use up your included credit/
+    )
+  })
+
+  it("says why there is no range instead of drawing a band", () => {
+    for (const [reason, text] of [
+      ["short_history", /Not enough steady history for a range yet/],
+      ["variable_usage", /swings a lot from week to week/],
+    ] as const) {
+      mocks.spend = UsageForecastSchema.parse({
+        ...readySpend(),
+        range_available: false,
+        range_reason: reason,
+      })
+      render(() => <MonthCard />)
+      expect(screen.getByTestId("home-month-spend-headline").textContent).toBe(
+        "About $60 in November"
+      )
+      expect(screen.getByTestId("home-month-spend-range").textContent).toMatch(
+        text
+      )
+      const chart = screen.getByTestId("home-month-spend-chart")
+      expect(chart.querySelector("path.cascade-band")).toBeNull()
+      cleanup()
+    }
   })
 
   it("dates runout on the same UTC calendar as the reset", () => {
@@ -171,8 +233,8 @@ describe("Home month card", () => {
     render(() => <MonthCard />)
     expect(screen.getByText("Cascade forecast · credits")).toBeTruthy()
     const headline = screen.getByTestId("home-month-spend-headline").textContent
-    expect(headline).toMatch(/November lands around \$60\./)
-    expect(headline).not.toMatch(/recent pace/)
+    expect(headline).toBe("About $60 in November")
+    expect(screen.getByText(/Based on your last 6 weeks/)).toBeTruthy()
   })
 
   it("makes no history claim when the server omits history_days", () => {
@@ -183,6 +245,6 @@ describe("Home month card", () => {
     render(() => <MonthCard />)
     const card = screen.getByTestId("home-month-spend").textContent
     expect(card).toMatch(/Recomputed daily/)
-    expect(card).not.toMatch(/Based on your last/)
+    expect(card).not.toMatch(/Based on your last|Pace from your last/)
   })
 })

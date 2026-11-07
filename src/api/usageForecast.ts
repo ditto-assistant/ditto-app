@@ -50,6 +50,9 @@ export const UsageForecastSchema = z.object({
   status: z.string(),
   method: z.string().optional(),
   range_available: z.boolean(),
+  // Why there is no range: "short_history" (too few weeks at today's scale)
+  // or "variable_usage" (spikes dominate). Older servers omit it.
+  range_reason: z.string().optional(),
   // Home "This month" detail (all optional: older servers omit them).
   daily: z.array(DayPointSchema).optional(),
   plan_fit: PlanFitSchema.optional(),
