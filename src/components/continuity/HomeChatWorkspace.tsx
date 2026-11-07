@@ -35,6 +35,7 @@ import type { HomeDataset } from "@/lib/homeDataRequests"
 import HomeConnectedApps from "./HomeConnectedApps"
 import { HomeQueryStatus } from "./HomeQueryStatus"
 import { HomeAnswerText } from "./HomeAnswerText"
+import { HomeAnswerMarkdown } from "./HomeAnswerMarkdown"
 import { HomeDataGrid, HomeDataPanel } from "./HomeDataPanel"
 import { homeDataVisualForPanel, homeEventSourceId } from "./homeDataAdapter"
 import { useHomePanels } from "@/hooks/useHomePanels"
@@ -307,9 +308,9 @@ function Panel(props: {
         </div>
       </header>
       <Show when={props.panel.body}>
-        <p class="mb-4 whitespace-pre-wrap break-words text-sm leading-relaxed opacity-85 [overflow-wrap:anywhere]">
-          <HomeAnswerText text={props.panel.body!} />
-        </p>
+        <div class="mb-4 opacity-85">
+          <HomeAnswerMarkdown text={props.panel.body!} />
+        </div>
       </Show>
       <Show
         when={dataLayout()}

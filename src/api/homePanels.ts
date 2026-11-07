@@ -90,6 +90,7 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
     const output = await requestDocumentAssistant({
       user: input.user,
       systemPrompt,
+      model: "gpt-4.1",
       prompt,
       signal: input.signal,
     })
