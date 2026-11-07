@@ -121,6 +121,25 @@ describe("RecipeApprovalCard self-heal", () => {
     })
   })
 
+  it("uses a stable operation key for a replayed result card", async () => {
+    mocks.mutate.mockResolvedValue({ id: "recipe-1" })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={proposal}
+          idempotencyKey="second-tool-call"
+          operationKey="workflow-authoring:abc"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+    flush()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1))
+    expect(mocks.mutate.mock.calls[0][0].idempotencyKey).toBe(
+      "workflow-authoring:abc"
+    )
+  })
+
   it("self-heals after the recipe has already been created", () => {
     mocks.byKeyData = { id: "recipe-1", name: "Email summary" }
     render(

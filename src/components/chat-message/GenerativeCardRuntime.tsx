@@ -206,6 +206,11 @@ const CARD_ADAPTERS = [
       <RecipeApprovalCard
         proposal={proposal}
         idempotencyKey={context.toolCallId}
+        operationKey={
+          proposal.authoringOperationId
+            ? `workflow-authoring:${proposal.authoringOperationId}`
+            : undefined
+        }
       />
     )
   ),
@@ -261,6 +266,11 @@ const CARD_ADAPTERS = [
       <RecipeApprovalCard
         proposal={proposal}
         idempotencyKey={context.toolCallId}
+        operationKey={
+          proposal.authoringOperationId
+            ? `workflow-authoring:${proposal.authoringOperationId}`
+            : undefined
+        }
       />
     )
   ),

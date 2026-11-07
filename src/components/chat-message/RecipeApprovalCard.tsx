@@ -128,6 +128,8 @@ export const RecipeApprovalProposalSchema = z.object({
   // exists: identical spec, but Apply PATCHes the recipeId instead of creating.
   kind: z.enum(["recipe_proposal", "recipe_update_proposal"]),
   status: z.string(),
+  // Server-issued operation id makes a resumed result stable across retries.
+  authoringOperationId: z.string().uuid().optional(),
   spec: RecipeWriteSpecSchema,
   schedule: ProposalScheduleSchema.nullable().optional(),
   // Present only on an update proposal: the saved workflow being replaced.
@@ -298,6 +300,9 @@ export const RecipeApprovalCard: Component<{
   // Stable tool-call id; stamped on Apply so a repeat create is a server-side
   // no-op, and used to self-heal the card to its terminal state on reload.
   idempotencyKey?: string
+  // Multiple replayed result cards use one operation key for the save, while
+  // their own tool-call ids still identify the distinct chat records.
+  operationKey?: string
   // False when the card is not itself a chat tool result (a template opened
   // from the template picker card): there is no chat card row to record the
   // decision on. The idempotency key still makes Apply safe to repeat.
@@ -305,10 +310,9 @@ export const RecipeApprovalCard: Component<{
 }> = (props) => {
   const t = useT()
   const { user } = useAuth()
+  const saveKey = () => props.operationKey ?? props.idempotencyKey
   const progressKey = () =>
-    props.idempotencyKey && user()?.uid
-      ? `${user()!.uid}:${props.idempotencyKey}`
-      : undefined
+    saveKey() && user()?.uid ? `${user()!.uid}:${saveKey()}` : undefined
   // Quiet: the card itself turns into the live workflow card, so a toast
   // would only repeat it (and cover the chat's header).
   const mutation = useCreateRecipe({ quietSuccess: true })
@@ -377,18 +381,17 @@ export const RecipeApprovalCard: Component<{
   // manual proposal; scheduled proposals also require the matching automation.
   // A partial save keeps Apply available to finish the idempotent writes.
   const healEnabled = () =>
-    !!props.idempotencyKey &&
+    !!saveKey() &&
     !isUpdate() &&
     !seededApplied() &&
     !seededDismissed() &&
     !sessionDecision() &&
     override() === null
-  const healed = useRecipeByKey(() => props.idempotencyKey, healEnabled)
+  const healed = useRecipeByKey(saveKey, healEnabled)
   // A scheduled proposal is complete only when BOTH writes exist. A recipe
   // cache hit alone is also the expected state after a failed schedule request.
   const healedSchedule = useAutomationByKey(
-    () =>
-      props.idempotencyKey ? `${props.idempotencyKey}:schedule` : undefined,
+    () => (saveKey() ? `${saveKey()}:schedule` : undefined),
     () => healEnabled() && !!props.proposal.schedule
   )
   const savedRecipe = () => queryData(healed)
@@ -776,9 +779,7 @@ export const RecipeApprovalCard: Component<{
     name: spec().name,
     // A repeat Apply (a double click, a retry after the schedule step failed)
     // must not stack a second schedule on the same workflow.
-    ...(props.idempotencyKey
-      ? { idempotencyKey: `${props.idempotencyKey}:schedule` }
-      : {}),
+    ...(saveKey() ? { idempotencyKey: `${saveKey()}:schedule` } : {}),
     executionMode: "recipe",
     recipeId,
     goal: "",
@@ -801,7 +802,7 @@ export const RecipeApprovalCard: Component<{
     setState("applying")
     flush()
     try {
-      const key = props.idempotencyKey
+      const key = saveKey()
       const body = specToApply(edited)
       // An edit replaces a workflow that already exists, so there is nothing to
       // make idempotent by key — the PATCH is idempotent by target. A repeat
@@ -847,7 +848,7 @@ export const RecipeApprovalCard: Component<{
       // Promise.resolve: the record never rejects, and a stubbed one may not
       // even return a promise; the save above must not turn into an error.
       void Promise.resolve(
-        recordDecision(key, {
+        recordDecision(props.idempotencyKey, {
           status: "applied",
           recipeId: created.id,
           ...(automationId ? { automationId } : {}),
@@ -1005,7 +1006,7 @@ export const RecipeApprovalCard: Component<{
           // attempt did land must not make a second schedule. A card with no
           // key of its own is named by the edit it undoes.
           const undoOf =
-            props.idempotencyKey ??
+            saveKey() ??
             `${recipeId}:${props.proposal.appliedAt ?? outlineHeadingId}`
           restored.idempotencyKey = `${undoOf}:undo`
           if (row) await updateAutomation.mutate({ id: row, spec: restored })
