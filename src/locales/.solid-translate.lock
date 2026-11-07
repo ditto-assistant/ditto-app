@@ -45554,6 +45554,26 @@
       "hash": "17e49cc7dd42f3b8",
       "source": "Your signed-in account changed. Sign in again to link your account."
     },
+    "Add or remove ways to sign in": {
+      "hash": "d5c2842667288ea7",
+      "source": "Add or remove ways to sign in"
+    },
+    "Get help linking accounts when you sign in": {
+      "hash": "3771caea67dd533b",
+      "source": "Get help linking accounts when you sign in"
+    },
+    "If a sign-in provider is already connected to a Ditto account, the sign-in flow now guides you through linking it to the account you intended to use. Microsoft sign-in is now available to everyone, and recovery keeps you on track if you choose the wrong account.": {
+      "hash": "f6fd2d22a6282ffc",
+      "source": "If a sign-in provider is already connected to a Ditto account, the sign-in flow now guides you through linking it to the account you intended to use. Microsoft sign-in is now available to everyone, and recovery keeps you on track if you choose the wrong account."
+    },
+    "In Settings, review the sign-in methods connected to your account, set or change a password, and remove methods you no longer use. Ditto helps you connect another method when needed so you can keep access to your account.": {
+      "hash": "f6de596bf492cd49",
+      "source": "In Settings, review the sign-in methods connected to your account, set or change a password, and remove methods you no longer use. Ditto helps you connect another method when needed so you can keep access to your account."
+    },
+    "Manage your sign-in methods": {
+      "hash": "afb9b8acfaee946a",
+      "source": "Manage your sign-in methods"
+    },
     "No multi-step workflows yet — create one in Settings → Workflows first.": {
       "hash": "ebcb3ad71913aab0",
       "source": "No multi-step workflows yet — create one in Settings → Workflows first."
