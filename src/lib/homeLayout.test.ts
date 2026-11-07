@@ -138,3 +138,28 @@ describe("Home preview persistence", () => {
     ).toBe(false)
   })
 })
+
+it("rejects a persisted search window with reversed bounds", () => {
+  const disk = storage()
+  disk.setItem(
+    homeLayoutKey("scope"),
+    JSON.stringify({
+      version: 2,
+      hidden: [],
+      pins: [
+        {
+          ...panel,
+          memorySearch: {
+            query: "work",
+            backend: "https://api.test",
+            window: {
+              since: "2026-11-08T00:00:00Z",
+              until: "2026-11-01T00:00:00Z",
+            },
+          },
+        },
+      ],
+    })
+  )
+  expect(readHomeLayout(disk, "scope")).toEqual(emptyHomeLayout())
+})

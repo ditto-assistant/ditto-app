@@ -24,12 +24,19 @@ export function useHomePinnedMemories(options: {
         enabled: Boolean(user && recipe && recipe.backend === backendURL),
         queryFn: async ({ signal }: { signal: AbortSignal }) => {
           if (!user || !recipe || recipe.backend !== backendURL) return null
+          const now = Date.now()
+          const window = recipe.rollingWindowMs
+            ? {
+                since: new Date(now - recipe.rollingWindowMs).toISOString(),
+                until: new Date(now).toISOString(),
+              }
+            : recipe.window
           const result = await searchHomeMemories({
             user,
             graphId,
             query: recipe.query,
             additionalQueries: recipe.additionalQueries,
-            window: recipe.window,
+            window,
             media: recipe.media,
             backendURL,
             signal,

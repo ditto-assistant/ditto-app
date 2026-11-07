@@ -177,6 +177,7 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
   let retrievalStatus: "ready" | "empty" | "unavailable" | undefined
   const datasets: HomeDataset[] = []
   let memorySearch: HomeMemorySearch | undefined
+  let reusedEvidenceAfterFailure = false
   {
     // Every question gets a read plan; keyword guesses must not prevent retrieval.
     let accounts: Awaited<ReturnType<typeof getHomeCalendarAccounts>> = []
@@ -282,6 +283,7 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
     // prose is conversation context, not an independent source of personal facts.
     if (
       followup &&
+      planned.focus !== "data" &&
       input.previousPlan &&
       "memorySearch" in input.previousPlan
     ) {
@@ -318,9 +320,7 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
     if (searchQuery) {
       const searchWindow =
         planned.searchWindow ??
-        (/\b(daily|briefing|recent(?:ly)?|latest|lately|this week|today)\b/i.test(
-          input.instruction
-        )
+        (/\bbriefing\b|\bthis week\b/i.test(input.instruction)
           ? {
               since: new Date(now.getTime() - 7 * 86_400_000).toISOString(),
               until: now.toISOString(),
@@ -340,6 +340,15 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
           backendURL,
           signal: input.signal,
         })
+        if (
+          searchWindow &&
+          Math.abs(Date.parse(searchWindow.until) - now.getTime()) < 1000
+        ) {
+          const duration =
+            Date.parse(searchWindow.until) - Date.parse(searchWindow.since)
+          if (duration > 0 && duration <= 366 * 86_400_000)
+            memorySearch.rollingWindowMs = duration
+        }
         checkCurrent()
         // Historical answers must cite retrieved evidence, not infer relevance
         // from unrelated recent Home titles.
@@ -347,15 +356,20 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
         retrievalStatus = sources.length ? "ready" : "empty"
       } catch {
         checkCurrent()
-        sources = []
-        return {
-          message:
-            "Your memory search couldn't finish just now. Please try again. This doesn't mean your memories are missing.",
-          filter: null,
-          panels: [],
-          datasets: [],
-          requests: [],
+        if (!memorySearch?.sources.length) {
+          sources = []
+          return {
+            message:
+              "Your memory search couldn't finish just now. Please try again. This doesn't mean your memories are missing.",
+            filter: null,
+            panels: [],
+            datasets: [],
+            requests: [],
+          }
         }
+        sources = HomeSourcesSchema.parse(memorySearch.sources)
+        retrievalStatus = "unavailable"
+        reusedEvidenceAfterFailure = true
       }
     }
     for (const read of dataIntent ? planned.reads : []) {
@@ -458,7 +472,7 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
   })
   progress({
     phase: "composing",
-    sourceCount: sources.length + datasets.length,
+    sourceCount: (dataIntent ? 0 : sources.length) + datasets.length,
   })
   const text = await infer(HOME_PANELS_SYSTEM_PROMPT, prompt)
   try {
@@ -575,6 +589,10 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
         }))
       }
     }
+    if (reusedEvidenceAfterFailure)
+      plan.message =
+        "I couldn't refresh the search, so this answer uses evidence from the previous response. " +
+        plan.message.slice(0, 1800)
     return {
       ...plan,
       ...(memorySearch ? { memorySearch } : {}),

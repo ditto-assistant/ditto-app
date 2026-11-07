@@ -119,3 +119,41 @@ it("keeps an initial search error inside the card without suspending the shell",
   )
   expect(screen.getByRole("textbox")).toBe(input)
 })
+
+it("resolves rolling search windows again when a pin refreshes", async () => {
+  const first = Date.parse("2026-11-07T12:00:00Z")
+  const clock = vi.spyOn(Date, "now").mockReturnValue(first)
+  const duration = 7 * 86_400_000
+  mocks.read.mockResolvedValue(ready)
+  let refresh: (() => void) | undefined
+  try {
+    render(() => {
+      const data = useHomePinnedMemories({
+        user: () => ({ uid: "alice" }) as User,
+        graphId: () => "",
+        panel: () => ({
+          ...panel,
+          memorySearch: { ...panel.memorySearch!, rollingWindowMs: duration },
+        }),
+      })
+      refresh = data.refresh
+      return <output>{JSON.stringify(data.result())}</output>
+    })
+    await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(1))
+    expect(mocks.read.mock.calls[0][0].window).toEqual({
+      since: new Date(first - duration).toISOString(),
+      until: new Date(first).toISOString(),
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("memory:p1")
+    )
+    clock.mockReturnValue(first + 86_400_000)
+    refresh!()
+    await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(2))
+    expect(mocks.read.mock.calls[1][0].window.until).toBe(
+      new Date(first + 86_400_000).toISOString()
+    )
+  } finally {
+    clock.mockRestore()
+  }
+})

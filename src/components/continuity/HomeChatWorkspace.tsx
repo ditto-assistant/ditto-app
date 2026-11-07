@@ -1022,6 +1022,9 @@ export function HomeChatWorkspace(props: {
                                     .additionalQueries,
                                 window:
                                   assistant.result()!.memorySearch!.window,
+                                rollingWindowMs:
+                                  assistant.result()!.memorySearch!
+                                    .rollingWindowMs,
                                 backend: getAPIBaseURL(),
                               },
                             }

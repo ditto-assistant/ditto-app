@@ -1100,3 +1100,112 @@ it("retains original evidence for a follow-up instead of treating assistant pros
   expect(result.memorySearch).toEqual(prior.memorySearch)
   expect(mocks.search).not.toHaveBeenCalled()
 })
+
+it.each(["What's my daily routine like?", "Where do I live today?"])(
+  "does not bound timeless personal context for %s",
+  async (instruction) => {
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          version: 1,
+          focus: "sources",
+          searchQuery: instruction,
+        })
+      )
+      .mockResolvedValueOnce(JSON.stringify(generalPlan))
+    mocks.search.mockResolvedValueOnce({
+      query: instruction,
+      memories: [],
+      sources: [],
+    })
+    await requestHomePanels({ ...base(), instruction })
+    expect(mocks.search.mock.calls[0][0].window).toBeUndefined()
+  }
+)
+
+it("does not carry memory evidence into a calendar follow-up", async () => {
+  const requestPlan = JSON.parse(planning())
+  requestPlan.useConversation = true
+  mocks.infer
+    .mockResolvedValueOnce(JSON.stringify(requestPlan))
+    .mockResolvedValueOnce(JSON.stringify(dataPlan))
+  const previous: HomePanelsResult = {
+    ...generalPlan,
+    datasets: [],
+    requests: [],
+    memorySearch: {
+      query: "history",
+      sources: [
+        {
+          id: "memory:p",
+          kind: "memory",
+          title: "Old topic",
+          excerpt: "Old evidence",
+        },
+      ],
+      memories: [],
+    },
+  }
+  const result = await requestHomePanels({
+    ...base(),
+    previousPlan: previous,
+    instruction: "Now show that in my calendar",
+  })
+  expect(result.memorySearch).toBeUndefined()
+  expect(
+    result.panels.every((panel) =>
+      panel.sourceIds.every((id) => id.startsWith("dataset:"))
+    )
+  ).toBe(true)
+})
+
+it("keeps earlier evidence and discloses a failed follow-up refresh", async () => {
+  const evidence = {
+    id: "memory:p",
+    kind: "memory" as const,
+    title: "Education",
+    excerpt: "Studied at Auburn",
+  }
+  const previous: HomePanelsResult = {
+    ...generalPlan,
+    datasets: [],
+    requests: [],
+    memorySearch: { query: "history", sources: [evidence], memories: [] },
+  }
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        context: "personal",
+        useConversation: true,
+        searchQuery: "education",
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "A concise bio",
+        filter: null,
+        panels: [
+          {
+            id: "bio",
+            title: "Bio",
+            layout: "brief",
+            body: "I studied at Auburn.",
+            sourceIds: [evidence.id],
+          },
+        ],
+      })
+    )
+  mocks.search.mockRejectedValueOnce(new Error("offline"))
+  const result = await requestHomePanels({
+    ...base(),
+    previousPlan: previous,
+    instruction: "Make that a concise bio",
+  })
+  expect(result.memorySearch).toEqual(previous.memorySearch)
+  expect(result.message).toContain("couldn't refresh")
+  expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([
+    evidence,
+  ])
+})

@@ -15,6 +15,14 @@ it("renders headings, emphasis, lists, tables and fenced code as card content", 
   ).toBeInTheDocument()
   expect(screen.getAllByRole("listitem")).toHaveLength(2)
   expect(container.querySelector("strong")).toHaveTextContent("Ship")
+  expect(screen.getByRole("link", { name: "Source" })).toHaveAttribute(
+    "target",
+    "_blank"
+  )
+  expect(screen.getByRole("link", { name: "Source" })).toHaveAttribute(
+    "rel",
+    "noopener noreferrer"
+  )
   expect(screen.getByRole("table")).toHaveTextContent("QA")
   expect(container.querySelector("pre code")).toHaveTextContent("const x = 1")
   expect(screen.getByRole("link", { name: "Source" })).toHaveAttribute(

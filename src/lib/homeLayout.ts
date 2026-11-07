@@ -24,6 +24,16 @@ export const HomePinnedPanelSchema = HomePanelSchema.extend({
           since: z.string().datetime({ offset: true }),
           until: z.string().datetime({ offset: true }),
         })
+        .refine(
+          (value) => Date.parse(value.since) < Date.parse(value.until),
+          "Invalid search window"
+        )
+        .optional(),
+      rollingWindowMs: z
+        .number()
+        .int()
+        .positive()
+        .max(366 * 86_400_000)
         .optional(),
       media: z.literal("images").optional(),
       backend: z.string().url().max(300),

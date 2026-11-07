@@ -85,6 +85,7 @@ export interface HomeMemorySearch {
   query: string
   additionalQueries?: string[]
   window?: { since: string; until: string }
+  rollingWindowMs?: number
   media?: "images"
   images?: { sourceId: string; memoryId: string; url: string }[]
   sources: HomeSource[]
