@@ -11301,5 +11301,8 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "No multi-step workflows yet — create one in Settings → Workflows first.": "No multi-step workflows yet — create one in Settings → Workflows first.",
+  "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows.": "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows.",
+  "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under MCP servers & tools.": "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under MCP servers & tools."
 }

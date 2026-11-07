@@ -81,7 +81,10 @@ export default function ViewUrlSync() {
   useBeforeLeave((event) => {
     if (!canHydrate() || reflecting || event.defaultPrevented) return
     // Our own pop out of Settings: leaving was approved before it started.
-    if (pendingTraversal !== undefined) return
+    // The router reports a history traversal as its delta, so only that one
+    // step back skips the guard; any other navigation in the meantime (a link,
+    // a programmatic navigate) is still asked about unsaved changes.
+    if (pendingTraversal !== undefined && event.to === -1) return
     if (deferSurfaceLeave(() => event.retry(true))) event.preventDefault()
   })
 
@@ -230,7 +233,8 @@ export default function ViewUrlSync() {
             pendingTraversal = desired
             navigate(-1)
             // A traversal that never lands (blocked, or no entry after all)
-            // must not strand the URL: write it the ordinary way instead.
+            // must not strand the URL. Replace the Settings entry rather than
+            // push above it, so Back from here cannot reopen Settings.
             clearTimeout(traversalTimer)
             traversalTimer = setTimeout(() => {
               if (pendingTraversal !== desired) return
@@ -238,7 +242,7 @@ export default function ViewUrlSync() {
               if (location.pathname + location.search === desired) return
               reflecting = true
               try {
-                navigate(desired + hash)
+                navigate(desired + hash, { replace: true })
               } finally {
                 reflecting = false
               }

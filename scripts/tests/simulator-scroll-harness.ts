@@ -43,6 +43,7 @@ import {
   selectChatFilter,
   selectMobileSettingsSection,
 } from "./simulator-agent-chats"
+import { tmpdir } from "node:os"
 
 declare global {
   interface Window {
@@ -852,6 +853,15 @@ async function clickStudioDestination(
     return
   }
   if (label === "Chats") {
+    // Settings leaves through the top bar's one exit, "Back to Chats"
+    // (ditto-app#2962); every other page leaves through the pane.
+    const configurationExit = page
+      .locator('.shell-header [data-testid="configuration-exit"]')
+      .filter({ visible: true })
+    if (await configurationExit.count()) {
+      await configurationExit.first().click()
+      return
+    }
     await scope
       .getByRole("button", { name: "Back to agents", exact: true })
       .filter({ visible: true })
@@ -1964,6 +1974,18 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     return page.getByRole("dialog", { name: "App menu", exact: true })
   }
   const openPrimary = async (label: string) => {
+    // Every configuration page is in Settings (DITTO-2472), and while Settings
+    // is open its footer button reads "Exit settings". Already there is done.
+    if (
+      label === "Settings" &&
+      (await page
+        .locator(
+          '[data-main-surface="settings"], [data-main-surface="account"]'
+        )
+        .filter({ visible: true })
+        .count()) > 0
+    )
+      return
     const studioShell = (await page.locator(".studio-shell").count()) > 0
     if (desktop) {
       const exitSettings = page.getByRole("button", {
@@ -1996,7 +2018,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       label: "Settings",
       sectionLabel: "Settings section",
       tabs: [
-        ["agents", "Agents"],
+        ["agents", "Agent integrations"],
         ["workflows", "Workflows"],
         ["groups", "Spaces & sharing"],
         ["models", "Models"],
@@ -2081,7 +2103,9 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         })
         await page.waitForTimeout(700)
         await page.screenshot({
-          path: `/private/tmp/ditto-navigation-${tab === "agents" ? "agents" : "connections"}-${viewportId}.png`,
+          // os.tmpdir(): /private/tmp exists only on macOS, so the Linux
+          // builders failed here after every assertion had passed.
+          path: `${tmpdir()}/ditto-navigation-${tab === "agents" ? "agents" : "connections"}-${viewportId}.png`,
         })
       }
       visits.push(`${group.space}/${tab}`)
@@ -2090,7 +2114,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   // Settings holds every configuration page, the former Customize ones too,
   // and nothing offers Customize as a place of its own (DITTO-2472).
   await openPrimary("Settings")
-  if (!desktop) await selectMobileSettingsSection(page, "Account")
+  if (!desktop) await selectMobileSettingsSection(page, "Profile")
   await page
     .locator(
       '.settings-surface-scroll[data-navigation-space="settings"], .account-surface'
@@ -2099,10 +2123,28 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     .waitFor({ state: "visible", timeout: 30_000 })
   if (desktop) {
     const nav = page.locator(".studio-settings-nav")
-    for (const name of ["Agents", "Models", "Connectors"])
+    for (const name of ["Agent integrations", "Models", "Connectors"])
       if (!(await nav.getByRole("tab", { name, exact: true }).count()))
         throw new Error(`Settings is missing the former Customize page ${name}`)
-    await openPrimary("Chats")
+    // Leave Settings by its one exit and land back on the chats, not on
+    // another configuration page (DITTO-2472).
+    await page
+      .locator('.shell-header [data-testid="configuration-exit"]')
+      .filter({ visible: true })
+      .first()
+      .click()
+    await page.waitForFunction(
+      () =>
+        ![...document.querySelectorAll("[data-main-surface]")].some(
+          (node) =>
+            (node as HTMLElement).checkVisibility() &&
+            ["settings", "account"].includes(
+              node.getAttribute("data-main-surface") ?? ""
+            )
+        ),
+      undefined,
+      { timeout: 15_000 }
+    )
   }
   // Archive is a launcher item on every width (DITTO-1753).
   await openPrimary("Archive")
@@ -2151,6 +2193,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   await openPrimary("Friends")
   await page
     .locator('[data-main-surface="friends"]')
+    // Desktop renders the list and the friend-details pane, both tagged.
+    .first()
     .waitFor({ state: "visible" })
   visits.push("social")
   const removed = await removals.evaluate((probe) => {

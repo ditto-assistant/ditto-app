@@ -275,6 +275,54 @@ describe("Settings is one history entry", () => {
     expect(depth()).toBe(chatDepth)
   })
 
+  it("a pop that never lands replaces the Settings entry, so Back cannot reopen Settings", async () => {
+    const chatDepth = await openChatThenSettingsPages()
+    // The browser refuses the traversal (blocked, or the entry is gone).
+    const go = vi.spyOn(window.history, "go").mockImplementation(() => {})
+    try {
+      fireEvent.click(screen.getByText("Back from Settings"))
+      await waitFor(() => expect(mainSurface()).toBe("chat"))
+      await waitFor(
+        () => expect(window.location.pathname).toBe("/chat/demo-thread"),
+        { timeout: 4000 }
+      )
+      expect(go).toHaveBeenCalledWith(-1)
+      // Written over the Settings entry, not pushed above it.
+      expect(depth()).toBe(chatDepth + 1)
+    } finally {
+      go.mockRestore()
+    }
+    window.history.back()
+    await waitFor(() => expect(depth()).toBe(chatDepth))
+    expect(mainSurface()).toBe("chat")
+    expect(window.location.pathname).toBe("/chat/demo-thread")
+  })
+
+  it("a pending pop out of Settings does not skip the leave guard for other navigation", async () => {
+    await openChatThenSettingsPages()
+    const go = vi.spyOn(window.history, "go").mockImplementation(() => {})
+    const { registerSurfaceLeaveGuard } = await import(
+      "@/lib/surfaceLeaveGuard"
+    )
+    const asked = vi.fn(async () => true)
+    let unregister: (() => void) | undefined
+    try {
+      fireEvent.click(screen.getByText("Back from Settings"))
+      await waitFor(() => expect(mainSurface()).toBe("chat"))
+      expect(go).toHaveBeenCalledWith(-1)
+      // The pop is still pending. An unrelated navigation must still ask.
+      unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: asked,
+      })
+      fireEvent.click(screen.getByText("Other graph different thread URL"))
+      await waitFor(() => expect(asked).toHaveBeenCalled())
+    } finally {
+      unregister?.()
+      go.mockRestore()
+    }
+  })
+
   it("a direct link to Settings has nothing to pop and pushes the way out", async () => {
     mount("/settings/models")
     await waitFor(() => expect(mainSurface()).toBe("settings"))
