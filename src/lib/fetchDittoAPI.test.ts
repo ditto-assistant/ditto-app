@@ -146,6 +146,32 @@ describe("fetchDittoAPI", () => {
     expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
   })
 
+  it("does not dispatch if cancelled while waiting for the scoped principal", async () => {
+    let finishAuth!: (value: { uid: string }) => void
+    mockWaitForAuthReady.mockReturnValue(
+      new Promise((resolve) => {
+        finishAuth = resolve
+      })
+    )
+    const controller = new AbortController()
+    const request = fetchDittoAPI(
+      "/api/v3/users/old-account/chat-sidebar",
+      SimpleSchema,
+      {
+        expectedUserID: "old-account",
+        signal: controller.signal,
+      }
+    )
+    const reason = new Error("Cancelled")
+    reason.name = "AbortError"
+    controller.abort(reason)
+    expect((await request).err).toBe(reason)
+    finishAuth({ uid: "old-account" })
+    await Promise.resolve()
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
+
   // --------------------------------------------------------------------------
   // URL Resolution
   // --------------------------------------------------------------------------
