@@ -45685,6 +45685,94 @@
     "When you ask about recent activity but matching memories are older, Home now bases its date range and freshness note on the timestamps of those memories. This helps distinguish older results from your latest activity.": {
       "hash": "2771cedf6c443818",
       "source": "When you ask about recent activity but matching memories are older, Home now bases its date range and freshness note on the timestamps of those memories. This helps distinguish older results from your latest activity."
+    },
+    "A clearer onboarding flow": {
+      "source": "A clearer onboarding flow",
+      "hash": "662e6993ed93a552"
+    },
+    "Continue appears after you connect an app; until then, you can skip setup for now. On phones, the credits card takes up less space so you can see the first app sooner.": {
+      "source": "Continue appears after you connect an app; until then, you can skip setup for now. On phones, the credits card takes up less space so you can see the first app sooner.",
+      "hash": "c7ad4cb6ead72e17"
+    },
+    "Know when an onboarding step has more below": {
+      "source": "Know when an onboarding step has more below",
+      "hash": "76cff584dab32989"
+    },
+    "More below": {
+      "source": "More below",
+      "hash": "7ce098de9f3eaf54"
+    },
+    "Move through app setup with one clear choice": {
+      "source": "Move through app setup with one clear choice",
+      "hash": "546c23df142e9a64"
+    },
+    "One command connects Claude Code or Codex to Ditto, so it remembers your projects and decisions between sessions.": {
+      "source": "One command connects Claude Code or Codex to Ditto, so it remembers your projects and decisions between sessions.",
+      "hash": "a1f2521c5a049010"
+    },
+    "Read and use the coding-agent setup on your phone": {
+      "source": "Read and use the coding-agent setup on your phone",
+      "hash": "265436e24193bede"
+    },
+    "Run this on the computer you code on. You can skip it now and find it later in Settings.": {
+      "source": "Run this on the computer you code on. You can skip it now and find it later in Settings.",
+      "hash": "0a2474622bdae956"
+    },
+    "The setup command now wraps cleanly on smaller screens, with guidance to run it on the computer you code on. On phones, skipping is the primary option; the completion step also confirms your free credits.": {
+      "source": "The setup command now wraps cleanly on smaller screens, with guidance to run it on the computer you code on. On phones, skipping is the primary option; the completion step also confirms your free credits.",
+      "hash": "c2e5d6fa28681a3e"
+    },
+    "When a step continues beneath the action bar, a “More below” cue lets you know there’s more to see. The action bar now keeps the content behind it clear.": {
+      "source": "When a step continues beneath the action bar, a “More below” cue lets you know there’s more to see. The action bar now keeps the content behind it clear.",
+      "hash": "2a58ec6862202c88"
+    },
+    "You have {{amount}} in free credits.": {
+      "source": "You have {{amount}} in free credits.",
+      "hash": "f527d2f530ad68ca"
+    },
+    "You're in": {
+      "source": "You're in",
+      "hash": "0fbb72da4e9ff80e"
+    },
+    "Always allowed. Ditto is picking it up from here.": {
+      "hash": "1ac5323a6bf082ab",
+      "source": "Always allowed. Ditto is picking it up from here."
+    },
+    "Approval cards can show the operation and its details, with an option to always allow it. Clearer status messages tell you when Ditto is waiting for your decision or when a card is ready for review.": {
+      "hash": "510ab196ac3eda68",
+      "source": "Approval cards can show the operation and its details, with an option to always allow it. Clearer status messages tell you when Ditto is waiting for your decision or when a card is ready for review."
+    },
+    "Approved. Ditto is picking it up from here.": {
+      "hash": "2e170322f7e9060a",
+      "source": "Approved. Ditto is picking it up from here."
+    },
+    "Clearer approval cards": {
+      "hash": "acc95adfdd2fb057",
+      "source": "Clearer approval cards"
+    },
+    "Continue after you decide": {
+      "hash": "57ede096ca706bbc",
+      "source": "Continue after you decide"
+    },
+    "Ditto is waiting for your answer and continues once you decide.": {
+      "hash": "1f86e39a24020863",
+      "source": "Ditto is waiting for your answer and continues once you decide."
+    },
+    "Ready for you to review and send.": {
+      "hash": "fda25aaa0d55d312",
+      "source": "Ready for you to review and send."
+    },
+    "Rejected. Nothing was sent or changed.": {
+      "hash": "55eb8a9b0a494895",
+      "source": "Rejected. Nothing was sent or changed."
+    },
+    "Review what an action will do": {
+      "hash": "a33006d815f226a6",
+      "source": "Review what an action will do"
+    },
+    "When you decide on a card, the conversation receives your choice so Ditto can pick up where it left off. Decisions remain visible after you reload, and dismissing a card no longer leaves the conversation waiting.": {
+      "hash": "7e159a45eb50dbe0",
+      "source": "When you decide on a card, the conversation receives your choice so Ditto can pick up where it left off. Decisions remain visible after you reload, and dismissing a card no longer leaves the conversation waiting."
     }
   }
 }
