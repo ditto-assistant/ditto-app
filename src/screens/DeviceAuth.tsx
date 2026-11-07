@@ -387,6 +387,11 @@ export default function DeviceAuth() {
                 </T>
               </p>
             </Show>
+            <Show when={inboxRecovery() && context.isLoading}>
+              <p class="mb-6 text-sm text-muted-foreground" role="status">
+                <T>Loading inbox details…</T>
+              </p>
+            </Show>
             <Show when={inboxRecovery() && context.isError}>
               <div class="mb-6 space-y-2 text-sm" role="alert">
                 <p class="text-destructive">

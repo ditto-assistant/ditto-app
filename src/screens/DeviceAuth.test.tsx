@@ -54,6 +54,7 @@ const mocks = vi.hoisted(() => ({
     data: undefined as Record<string, unknown> | undefined,
     isSuccess: false,
     isError: false,
+    isLoading: false,
     refetch: vi.fn(),
   },
   endpoints: {
@@ -153,6 +154,7 @@ describe("DeviceAuth", () => {
     mocks.context.data = undefined
     mocks.context.isSuccess = false
     mocks.context.isError = false
+    mocks.context.isLoading = false
     mocks.endpoints.data = {
       baseUrl: "https://api.test/v1",
       endpoints: [
@@ -483,6 +485,18 @@ describe("DeviceAuth", () => {
       })
     )
     await screen.findByRole("heading", { name: "Inbox reconnected" })
+  })
+
+  it("shows that inbox recovery details are loading", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_inbox_recovery" }
+    mocks.context.isLoading = true
+    renderPage()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Loading inbox details"
+    )
+    expect(
+      screen.getByRole("button", { name: "Reconnect inbox" })
+    ).toBeDisabled()
   })
 
   it("explains when inbox recovery details cannot be loaded", () => {
