@@ -240,7 +240,7 @@ async function publishRemoteTurn(
   const id = `remote-turn-${remoteTurns}`
   const publish = (status: string) =>
     page.evaluate(
-      ({ id, status, uid }) => {
+      async ({ id, status, uid }) => {
         const frame = {
           type: "message",
           id,
@@ -256,7 +256,7 @@ async function publishRemoteTurn(
           createdAt: new Date().toISOString(),
         }
         for (const topic of [`user:${uid}`, `thread:${uid}\u0000main`])
-          void window.__dittoSimulator!.runScenarioAction("publishFrame", {
+          await window.__dittoSimulator!.runScenarioAction("publishFrame", {
             topic,
             frame,
           })

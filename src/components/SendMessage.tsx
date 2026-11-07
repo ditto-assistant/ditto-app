@@ -3583,11 +3583,19 @@ export default function SendMessage(props: SendMessageProps) {
         if (!present.has(key)) queuedRowFirstSeen.delete(key)
       if (queuedRowGraceTimer !== null) clearTimeout(queuedRowGraceTimer)
       queuedRowGraceTimer = null
-      if (present.size === 0) return
+      // Wake when the earliest row still in its grace runs out of it, so a
+      // later queue change never pushes back a reveal that is already due.
+      const nowMs = Date.now()
+      let nextReveal = Infinity
+      for (const seen of queuedRowFirstSeen.values()) {
+        const reveal = seen + ABOUT_TO_START_GRACE_MS
+        if (reveal > nowMs && reveal < nextReveal) nextReveal = reveal
+      }
+      if (nextReveal === Infinity) return
       queuedRowGraceTimer = setTimeout(() => {
         queuedRowGraceTimer = null
         setQueuedRowGraceVersion((version) => version + 1)
-      }, ABOUT_TO_START_GRACE_MS)
+      }, nextReveal - nowMs)
     }
   )
   onCleanup(() => {
@@ -3605,8 +3613,11 @@ export default function SendMessage(props: SendMessageProps) {
     if (othersActive) return false
     // A row not recorded yet is new only once this chat's queue has loaded;
     // before that it was already waiting when the queue arrived.
+    // A row with no id cannot be timed, so it is never held back.
+    const key = queueRowID(row)
+    if (!key) return false
     const seen =
-      queuedRowFirstSeen.get(queueRowID(row)) ??
+      queuedRowFirstSeen.get(key) ??
       (queuedRowSeenAgentID === activeAgentId() ? Date.now() : 0)
     return Date.now() - seen < ABOUT_TO_START_GRACE_MS
   }
