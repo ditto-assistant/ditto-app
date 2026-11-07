@@ -114,6 +114,62 @@ describe("two-stage Home planner", () => {
     expect(mocks.infer).toHaveBeenCalledTimes(3)
     expect(mocks.data).toHaveBeenCalledTimes(1)
   })
+  it.each(["calendar", "memory_stats"] as const)(
+    "keeps trusted %s data visible after two invalid presentation replies",
+    async (kind) => {
+      mocks.data.mockImplementation(async ({ request }) =>
+        kind === "calendar"
+          ? dataset(request)
+          : {
+              id: "dataset:trusted",
+              requestId: request.id,
+              request,
+              kind: "memory_stats",
+              status: "ready",
+              scope: "graph",
+              scopeKey: "scope",
+              graphId: "",
+              fetchedAt: new Date().toISOString(),
+              from: request.from,
+              to: request.to,
+              timezone: request.timezone,
+              bucket: "day",
+              measure: "recorded_memory_pairs",
+              total: 0,
+              buckets: [],
+              complete: true,
+            }
+      )
+      const invalid = JSON.stringify({
+        ...dataPlan,
+        filter: { sourceIds: ["invented-source"] },
+      })
+      mocks.infer
+        .mockResolvedValueOnce(planning(kind))
+        .mockResolvedValueOnce(invalid)
+        .mockResolvedValueOnce(invalid)
+      const result = await requestHomePanels({
+        ...base(),
+        instruction:
+          kind === "calendar"
+            ? "Show my calendar"
+            : "Show my memory activity and statistics",
+      })
+      expect(result.filter).toBeNull()
+      expect(result.panels.map((panel) => panel.layout)).toEqual(
+        kind === "calendar" ? ["calendar"] : ["line", "stats"]
+      )
+      expect(
+        result.panels.every(
+          (panel) =>
+            panel.sourceIds.length === 1 &&
+            panel.sourceIds[0] === "dataset:trusted"
+        )
+      ).toBe(true)
+      expect(mocks.data).toHaveBeenCalledTimes(1)
+      expect(mocks.infer).toHaveBeenCalledTimes(3)
+    }
+  )
   it("repairs an invalid read plan once before accessing data", async () => {
     mocks.infer
       .mockResolvedValueOnce(

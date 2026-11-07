@@ -486,12 +486,38 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
       plan = parse(text)
     } catch (error) {
       if (!(error instanceof HomePanelsValidationError)) throw error
-      plan = parse(
-        await infer(
-          `${HOME_PANELS_SYSTEM_PROMPT}\nYour previous presentation failed validation. Return only the specified JSON fields. Each panel id must match [a-zA-Z0-9][a-zA-Z0-9_-]{0,79}, for example memory-forecast. Copy sourceIds exactly from the supplied snapshot. Data panels have only id, title, layout, sourceIds; never output body, points, datasets or other values.`,
-          prompt
+      try {
+        plan = parse(
+          await infer(
+            `${HOME_PANELS_SYSTEM_PROMPT}\nYour previous presentation failed validation. Return only the specified JSON fields. Each panel id must match [a-zA-Z0-9][a-zA-Z0-9_-]{0,79}, for example memory-forecast. Copy sourceIds exactly from the supplied snapshot. Data panels have only id, title, layout, sourceIds; never output body, points, datasets or other values.`,
+            prompt
+          )
         )
-      )
+      } catch (repairError) {
+        if (!dataIntent || !(repairError instanceof HomePanelsValidationError))
+          throw repairError
+        // Presentation failure must not discard already validated account data.
+        // Build fresh references from the datasets; never rebind invented IDs.
+        plan = parse(
+          JSON.stringify({
+            message: "Here is the requested data.",
+            filter: null,
+            panels: datasets.flatMap((dataset, index) =>
+              dataset.status !== "ready"
+                ? []
+                : (dataset.kind === "calendar"
+                    ? ["calendar"]
+                    : ["line", "stats"]
+                  ).map((layout) => ({
+                    id: `data-${index}-${layout}`,
+                    title: "Data",
+                    layout,
+                    sourceIds: [dataset.id],
+                  }))
+            ),
+          })
+        )
+      }
     }
     if (answerIntent || retrievalStatus) plan.filter = null
     if (dataIntent) {
