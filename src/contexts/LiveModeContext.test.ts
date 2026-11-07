@@ -4057,6 +4057,39 @@ describe("LiveModeProvider websocket setup", () => {
       })
     )
   })
+
+  it("keeps the request through an approval and a later text-less frame", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-held",
+      status: "queued",
+      name: "Wife",
+      text: "Email Bob that I'm late",
+    })
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-held",
+      status: "awaiting_approval",
+      name: "Wife",
+      text: "Waiting for your approval.",
+    })
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-held",
+      status: "canceled",
+      name: "Wife",
+    })
+    expect(toast.info).toHaveBeenLastCalledWith(
+      "Wife’s task was canceled",
+      expect.objectContaining({
+        id: "live-task:task-held",
+        description: "Email Bob that I'm late",
+      })
+    )
+  })
 })
 
 describe("Live camera connection safety", () => {

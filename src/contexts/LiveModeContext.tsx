@@ -1373,13 +1373,19 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           // result. Keep the request until a result replaces it.
           text: incoming || (delegatedTaskText.get(id) ?? ""),
         }
-        if (status !== "queued" && status !== "running") {
-          // A settled task's frames carry their own result text; only tasks
-          // still in progress need their request remembered, and the server
-          // runs at most a few at once per call.
+        if (
+          status === "completed" ||
+          status === "failed" ||
+          status === "canceled"
+        ) {
+          // Final: nothing later needs the request. Approval and
+          // still-working states keep it, because the task can resume or be
+          // canceled afterwards with a frame that carries no text.
           delegatedTaskText.delete(id)
-        } else if (task.text) {
-          delegatedTaskText.set(id, task.text)
+        } else if ((status === "queued" || status === "running") && incoming) {
+          // Only the request is remembered, never a status line such as
+          // "Waiting for your approval."
+          delegatedTaskText.set(id, incoming)
           // Safety bound only: settled tasks leave the map, so it holds the
           // in-progress tasks and never reaches this in practice.
           if (delegatedTaskText.size > 50) {
