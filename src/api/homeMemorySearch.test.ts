@@ -36,7 +36,7 @@ it("preserves graph and principal and includes chat and externally saved evidenc
     input.user,
     input.backendURL,
     expect.stringContaining("kg=app_project_owner"),
-    input.signal,
+    expect.any(AbortSignal),
     2_000_000
   )
   expect(result.sources.map((source) => source.id)).toEqual([
@@ -68,4 +68,221 @@ it("bounds and deduplicates evidence while retaining external memories", async (
       (source) => source.excerpt.length <= 1200 && source.title.length <= 160
     )
   ).toBe(true)
+})
+
+it("retrieves actual image attachments as gallery sources without exposing URLs to the model", async () => {
+  mocks.read.mockResolvedValue({
+    memories: [
+      {
+        id: "buddy",
+        timestamp: "2024-10-26T12:00:00Z",
+        input: [
+          { type: "text", content: "My dog Buddy" },
+          {
+            type: "image",
+            content: "https://photos.test/buddy.jpg",
+            alt: "Buddy outdoors",
+          },
+          { type: "image", content: "javascript:alert(1)" },
+        ],
+        output: [],
+      },
+    ],
+    details: {},
+    externalMemories: [],
+  })
+  const result = await searchHomeMemories({ ...input, media: "images" })
+  expect(mocks.read.mock.calls[0][2]).toContain("stripImages=true")
+  expect(result.sources).toHaveLength(1)
+  expect(result.sources[0].kind).toBe("image")
+  expect(result.images).toEqual([
+    {
+      sourceId: "memory:buddy:image:1",
+      memoryId: "buddy",
+      url: "https://photos.test/buddy.jpg",
+    },
+  ])
+  expect(JSON.stringify(result.sources)).not.toContain("https://")
+})
+
+it("preserves caller cancellation with the search deadline", async () => {
+  vi.useFakeTimers()
+  try {
+    mocks.read.mockResolvedValue({
+      memories: [],
+      details: {},
+      externalMemories: [],
+    })
+    const controller = new AbortController()
+    await searchHomeMemories({ ...input, signal: controller.signal })
+    const signal = mocks.read.mock.calls[0][3] as AbortSignal
+    controller.abort()
+    expect(signal.aborted).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("reads older photo memories whose attachments are stored in prompt Markdown", async () => {
+  mocks.read.mockResolvedValue({
+    memories: [
+      {
+        id: "legacy",
+        timestamp: "2024-10-26T12:00:00Z",
+        input: [],
+        output: [],
+        prompt:
+          "![image](https://photos.test/older-dog.jpg?alt=media&token=private)\nMy dog Buddy!",
+        response: "Buddy is enjoying the outdoors.",
+      },
+    ],
+    details: {},
+    externalMemories: [],
+  })
+  const result = await searchHomeMemories({ ...input, media: "images" })
+  expect(result.sources).toHaveLength(1)
+  expect(result.images?.[0].url).toBe(
+    "https://photos.test/older-dog.jpg?alt=media&token=private"
+  )
+  expect(result.memories[0].input?.some((part) => part.type === "image")).toBe(
+    true
+  )
+  expect(result.memories[0].output?.[0].content).toBe(
+    "Buddy is enjoying the outdoors."
+  )
+  expect(JSON.stringify(result.sources)).not.toContain("token=")
+})
+
+it("preserves canonical content and rejects unsafe legacy image URLs", async () => {
+  mocks.read.mockResolvedValue({
+    memories: [
+      {
+        id: "canonical",
+        timestamp: "2026-11-05",
+        input: [{ type: "image", content: "https://photos.test/current.jpg" }],
+        prompt: "![image](https://photos.test/stale.jpg)",
+      },
+      {
+        id: "unsafe",
+        timestamp: "2024-10-26",
+        prompt: "![image](data:image/png;base64,abc) A photo",
+      },
+    ],
+    details: {},
+    externalMemories: [],
+  })
+  const result = await searchHomeMemories({ ...input, media: "images" })
+  expect(result.images?.map((image) => image.url)).toEqual([
+    "https://photos.test/current.jpg",
+  ])
+})
+
+it("loads the exact original when search has omitted an older attachment", async () => {
+  mocks.read.mockResolvedValueOnce({
+    memories: [
+      {
+        id: "older",
+        timestamp: "2024-10-26",
+        input: [{ type: "text", content: "[image] My dog Buddy" }],
+      },
+    ],
+    details: {},
+    externalMemories: [],
+  })
+  mocks.read.mockResolvedValueOnce({
+    memory: {
+      id: "older",
+      kgID: input.graphId,
+      timestamp: "2024-10-26",
+      prompt: "![image](https://photos.test/buddy-original.jpg) My dog Buddy",
+    },
+  })
+  const result = await searchHomeMemories({ ...input, media: "images" })
+  expect(mocks.read.mock.calls[1][2]).toContain(
+    "/memories/older/network?limit=1"
+  )
+  expect(result.images?.[0].url).toBe("https://photos.test/buddy-original.jpg")
+})
+
+it("rejects an original from another graph instead of showing an empty gallery", async () => {
+  mocks.read.mockResolvedValueOnce({
+    memories: [{ id: "older", timestamp: "2024-10-26" }],
+    details: {},
+    externalMemories: [],
+  })
+  mocks.read.mockResolvedValueOnce({
+    memory: {
+      id: "older",
+      kgID: "another-graph",
+      timestamp: "2024-10-26",
+      prompt: "![image](https://photos.test/wrong.jpg)",
+    },
+  })
+  await expect(
+    searchHomeMemories({ ...input, media: "images" })
+  ).rejects.toThrow("Photo originals could not be loaded")
+})
+
+it("extracts photos embedded in canonical text parts of the original memory", async () => {
+  mocks.read.mockResolvedValueOnce({
+    memories: [{ id: "buddy", timestamp: "2024-10-26" }],
+    details: {},
+  })
+  mocks.read.mockResolvedValueOnce({
+    memory: {
+      id: "buddy",
+      kgID: input.graphId,
+      timestamp: "2024-10-26",
+      input: [
+        {
+          type: "text",
+          content:
+            "![image](https://photos.test/buddy.jpg?token=private)\nIt's my dog Buddy!",
+        },
+      ],
+      prompt: "![image](https://photos.test/stale.jpg)",
+    },
+  })
+  const result = await searchHomeMemories({ ...input, media: "images" })
+  expect(result.images?.map((image) => image.url)).toEqual([
+    "https://photos.test/buddy.jpg?token=private",
+  ])
+  expect(
+    result.memories[0].input
+      ?.filter((part) => part.type === "text")
+      .map((part) => part.content)
+      .join(" ")
+  ).toContain("It's my dog Buddy!")
+  expect(JSON.stringify(result.sources)).not.toContain("token=")
+})
+
+it("keeps moderation on expanded Markdown photos and excludes image URLs from text evidence", async () => {
+  mocks.read.mockResolvedValue({
+    memories: [
+      {
+        id: "markdown",
+        timestamp: "2024-10-26",
+        input: [
+          {
+            type: "text",
+            content: "![image](https://photos.test/flagged.jpg)",
+            safety: { flagged: true },
+          },
+          {
+            type: "text/markdown",
+            content:
+              "![image](https://photos.test/allowed.jpg?token=private) My dog Buddy",
+          },
+        ],
+      },
+    ],
+    details: {},
+  })
+  const photos = await searchHomeMemories({ ...input, media: "images" })
+  expect(photos.images?.map((image) => image.url)).toEqual([
+    "https://photos.test/allowed.jpg?token=private",
+  ])
+  const memories = await searchHomeMemories(input)
+  expect(memories.sources[0].excerpt).toContain("My dog Buddy")
+  expect(JSON.stringify(memories.sources)).not.toContain("photos.test")
 })

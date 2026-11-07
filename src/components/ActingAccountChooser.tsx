@@ -7,6 +7,7 @@ import {
   accountDetail,
   type AccountIdentity,
   accountLabel,
+  endedSessionMessage,
 } from "@/components/AccountIdentity"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -15,16 +16,6 @@ import type { DittoAccountSession } from "@/lib/firebase"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
-
-/** Copy for a saved account whose session ended before it could be used. */
-function endedSessionMessage(
-  t: ReturnType<typeof useT>,
-  account: DittoAccountSession
-): string {
-  return t(msg("{{account}} was signed out on this device. Sign in again."), {
-    account: account.email ?? t(accountLabel(account)),
-  })
-}
 
 /** Returns to the current page after an added account signs in. */
 function loginRedirectFor(returnPath: string): string {

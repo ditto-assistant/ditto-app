@@ -65,6 +65,56 @@ export async function requestHomePanels(input: {
     checkCurrent()
     return output
   }
+  const photoResult = async (query: string): Promise<HomePanelsResult> => {
+    try {
+      const search = await searchHomeMemories({
+        user: input.user,
+        graphId,
+        query,
+        media: "images",
+        backendURL,
+        signal: input.signal,
+      })
+      checkCurrent()
+      return {
+        message: search.sources.length
+          ? "Here are photos from matching memories."
+          : "I found no photo attachments in the matching memories. Try another name or a shorter description.",
+        filter: null,
+        panels: search.sources.length
+          ? [
+              {
+                id: "memory-photos",
+                title: "Your photos",
+                layout: "gallery",
+                sourceIds: search.sources.map((source) => source.id),
+              },
+            ]
+          : [],
+        memorySearch: search,
+        datasets: [],
+        requests: [],
+      }
+    } catch {
+      checkCurrent()
+      return {
+        message:
+          "I couldn't load the photo search just now. Please try again; this does not mean your photos are missing.",
+        filter: null,
+        panels: [],
+        datasets: [],
+        requests: [],
+      }
+    }
+  }
+  // A simple retrieval command needs neither Calendar metadata nor model layout.
+  // Other phrasing still goes through the planner below.
+  const photoQuery = input.instruction
+    .trim()
+    .match(
+      /^(?:(?:please\s+)?(?:show(?:\s+me)?|find(?:\s+me)?|search\s+for|pull\s+up)\s+)?(?:my\s+|some\s+)?(?:photos?|pictures?|images?)\s+of\s+(.+?)[.!?]*$/i
+    )?.[1]
+  if (photoQuery && photoQuery.length <= 300) return photoResult(photoQuery)
   const followup = referencesPreviousHomeView(input.instruction)
   const previousDatasets: HomeDataset[] =
     followup && input.previousPlan && "datasets" in input.previousPlan
@@ -154,6 +204,21 @@ export async function requestHomePanels(input: {
         requests: [],
       }
     }
+    const photoIntent =
+      /\b(photos?|photographs?|pictures?|images?|pics|snapshots?)\b/i.test(
+        input.instruction
+      )
+    const photoFollowup =
+      followup &&
+      input.previousPlan &&
+      "memorySearch" in input.previousPlan &&
+      (input.previousPlan as HomePanelsResult).memorySearch?.media === "images"
+    if (
+      planned.searchMedia === "images" &&
+      planned.searchQuery &&
+      (photoIntent || photoFollowup)
+    )
+      return photoResult(planned.searchQuery)
     dataIntent = planned.focus === "data"
     if (planned.searchQuery) {
       try {

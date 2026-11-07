@@ -15,6 +15,10 @@ import {
   secretFormRequest,
   setSecretFormRequest,
 } from "@/lib/secretFormRequest"
+import {
+  clearSettingsAppRequest,
+  pendingSettingsApp,
+} from "@/lib/settingsAppRequest"
 import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
@@ -149,6 +153,25 @@ describe("SecretsTabContent", () => {
     expect(screen.getByLabelText("Value")).toHaveValue("")
     expect(screen.getByLabelText("Vault passphrase")).toHaveValue("")
     expect(secretFormRequest()).toBeUndefined()
+  })
+
+  it("goes back to the setup that asked for the form when it closes", () => {
+    clearSettingsAppRequest()
+    setSecretFormRequest({
+      userId: "vault-owner",
+      provider: "discord",
+      returnTo: { appId: "discord", section: "own-bot" },
+    })
+    render(() => <SecretsTabContent />)
+    flush()
+    expect(pendingSettingsApp()).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+    expect(pendingSettingsApp()).toEqual({
+      appId: "discord",
+      section: "own-bot",
+    })
+    clearSettingsAppRequest()
   })
 
   it("discards another account's chat form request", () => {

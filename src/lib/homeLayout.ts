@@ -15,6 +15,7 @@ export const HomePinnedPanelSchema = HomePanelSchema.extend({
   memorySearch: z
     .strictObject({
       query: z.string().trim().min(1).max(300),
+      media: z.literal("images").optional(),
       backend: z.string().url().max(300),
     })
     .optional(),

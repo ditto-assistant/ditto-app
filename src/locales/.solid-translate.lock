@@ -44949,6 +44949,270 @@
     "The iOS and Android apps use an updated native proxy with a security fix for origin handling, strengthening protection around app network requests.": {
       "hash": "e493e56a021b0741",
       "source": "The iOS and Android apps use an updated native proxy with a security fix for origin handling, strengthening protection around app network requests."
+    },
+    "Ask Home to find photos by describing them, then browse matching images from your saved memories in a gallery. Home also keeps your current answer available while follow-up results load.": {
+      "hash": "5a7b1b106eb26873",
+      "source": "Ask Home to find photos by describing them, then browse matching images from your saved memories in a gallery. Home also keeps your current answer available while follow-up results load."
+    },
+    "Find photos from Home": {
+      "hash": "55370e7fad637045",
+      "source": "Find photos from Home"
+    },
+    "Search your saved photos": {
+      "hash": "2583ee8bca1311c6",
+      "source": "Search your saved photos"
+    },
+    "Find photos saved in older memories": {
+      "hash": "bf83c7c30747a703",
+      "source": "Find photos saved in older memories"
+    },
+    "Home now displays photo attachments from older memories in photo searches, so you can find pictures saved before the newer memory format.": {
+      "hash": "b563d8ff11f583ad",
+      "source": "Home now displays photo attachments from older memories in photo searches, so you can find pictures saved before the newer memory format."
+    },
+    "More photos from your memories": {
+      "hash": "02d6b92e0fb84d4e",
+      "source": "More photos from your memories"
+    },
+    "More reliable photo searches": {
+      "hash": "8ea0151fb158b34b",
+      "source": "More reliable photo searches"
+    },
+    "Photo searches now load the original attachments from matching memories, including older memories. Regular questions about your memories still search for relevant details rather than restricting results to photos.": {
+      "hash": "30ae8d63d7cae375",
+      "source": "Photo searches now load the original attachments from matching memories, including older memories. Regular questions about your memories still search for relevant details rather than restricting results to photos."
+    },
+    "See photos from matching memories": {
+      "hash": "20ea366c503c20d2",
+      "source": "See photos from matching memories"
+    },
+    "Home photo searches now recognize photos embedded in older memory text, so those pictures can appear alongside other matching photos.": {
+      "hash": "300fe552b5b37af3",
+      "source": "Home photo searches now recognize photos embedded in older memory text, so those pictures can appear alongside other matching photos."
+    },
+    "More complete photo searches": {
+      "hash": "f05ca7c780413e70",
+      "source": "More complete photo searches"
+    },
+    "Show photos embedded in memory text": {
+      "hash": "afed4b65f13a7829",
+      "source": "Show photos embedded in memory text"
+    },
+    "After subscribing, you can choose limits for automatic credit top-ups when your balance runs low. Auto-top-up stays off until you add a payment method, set your limits, and authorize it; it remains separate from your subscription.": {
+      "hash": "a37e7e97d650ce84",
+      "source": "After subscribing, you can choose limits for automatic credit top-ups when your balance runs low. Auto-top-up stays off until you add a payment method, set your limits, and authorize it; it remains separate from your subscription."
+    },
+    "Avoid future disruptions": {
+      "hash": "87d62edfcfabec0e",
+      "source": "Avoid future disruptions"
+    },
+    "Choose auto-top-up limits": {
+      "hash": "4f75fc29040adf03",
+      "source": "Choose auto-top-up limits"
+    },
+    "Keep your work going": {
+      "hash": "c4231f3b0bc5be5b",
+      "source": "Keep your work going"
+    },
+    "Set up automatic credit top-ups after subscribing": {
+      "hash": "ed6ceb120e6944bd",
+      "source": "Set up automatic credit top-ups after subscribing"
+    },
+    "Turn on auto-top-up so Ditto adds credits when your balance runs low and your work keeps going. It stays off unless you choose your limits and authorize it. Your subscription is not changed.": {
+      "hash": "bae519633f350e2f",
+      "source": "Turn on auto-top-up so Ditto adds credits when your balance runs low and your work keeps going. It stays off unless you choose your limits and authorize it. Your subscription is not changed."
+    },
+    "Your subscription is active.": {
+      "hash": "9a17e1608a3e8f48",
+      "source": "Your subscription is active."
+    },
+    "{{bot}} is ready. Type /ditto in your server; the command can take a minute to appear the first time.": {
+      "source": "{{bot}} is ready. Type /ditto in your server; the command can take a minute to appear the first time.",
+      "hash": "1918ba7785b3e4ad"
+    },
+    "Answer as your own Discord application, with its own name and avatar. You'll need Manage Server on the server you add it to.": {
+      "source": "Answer as your own Discord application, with its own name and avatar. You'll need Manage Server on the server you add it to.",
+      "hash": "b65c76d7fda30b16"
+    },
+    "Bot": {
+      "source": "Bot",
+      "hash": "41e35ba1a1fd8b4c"
+    },
+    "Checking your setup...": {
+      "source": "Checking your setup...",
+      "hash": "cc35752ad9a12638"
+    },
+    "Connect the server to Ditto": {
+      "source": "Connect the server to Ditto",
+      "hash": "84fc93f326498140"
+    },
+    "Connected {{names}}": {
+      "source": "Connected {{names}}",
+      "hash": "7518c2f10759c8b0"
+    },
+    "Connecting your own bot needs a paid plan. Your saved bot stays in Secrets until then.": {
+      "source": "Connecting your own bot needs a paid plan. Your saved bot stays in Secrets until then.",
+      "hash": "88eeb1164e2fa26c"
+    },
+    "Couldn't build an invite link for this bot. Check the bot's configuration in the Developer Portal, then check again.": {
+      "source": "Couldn't build an invite link for this bot. Check the bot's configuration in the Developer Portal, then check again.",
+      "hash": "abd2ff40b2df11d1"
+    },
+    "Create a bot and paste its token": {
+      "source": "Create a bot and paste its token",
+      "hash": "948845712a824e74"
+    },
+    "current step": {
+      "source": "current step",
+      "hash": "3d59ee1ecd6391e5"
+    },
+    "Follow guided steps to connect your bot": {
+      "source": "Follow guided steps to connect your bot",
+      "hash": "28a2308b6e9647f1"
+    },
+    "Getting Discord bot setup steps...": {
+      "source": "Getting Discord bot setup steps...",
+      "hash": "fc506933886338b1"
+    },
+    "Got Discord bot setup steps": {
+      "source": "Got Discord bot setup steps",
+      "hash": "bf439216f11da3ff"
+    },
+    "I saved it": {
+      "source": "I saved it",
+      "hash": "ca668385a62325cc"
+    },
+    "If Discord says it can't verify the URL, check that you copied it exactly and that a server is connected above, then save again.": {
+      "source": "If Discord says it can't verify the URL, check that you copied it exactly and that a server is connected above, then save again.",
+      "hash": "7c19b628ec6655d7"
+    },
+    "In {n} servers": {
+      "source": "In {n} servers",
+      "hash": "ba3178ed55f9d6d7"
+    },
+    "In 1 server": {
+      "source": "In 1 server",
+      "hash": "f42375d6a2bc37e6"
+    },
+    "In the Developer Portal choose New Application, open its Bot page, then choose Reset Token and copy the token. Discord shows it only once.": {
+      "source": "In the Developer Portal choose New Application, open its Bot page, then choose Reset Token and copy the token. Discord shows it only once.",
+      "hash": "dd4c083e5c77c0a1"
+    },
+    "Interactions Endpoint URL saved in Discord": {
+      "source": "Interactions Endpoint URL saved in Discord",
+      "hash": "ae214c3f04f425a9"
+    },
+    "Invite the bot to a server": {
+      "source": "Invite the bot to a server",
+      "hash": "bb0fa75a5d64c35c"
+    },
+    "Invite to a server": {
+      "source": "Invite to a server",
+      "hash": "68f5df8b6ef844d3"
+    },
+    "Invite to another server": {
+      "source": "Invite to another server",
+      "hash": "44c21a95e92f2a57"
+    },
+    "More servers for this bot": {
+      "source": "More servers for this bot",
+      "hash": "49a3baf3a59628fc"
+    },
+    "On your application's General Information page, paste this into Interactions Endpoint URL and choose Save Changes.": {
+      "source": "On your application's General Information page, paste this into Interactions Endpoint URL and choose Save Changes.",
+      "hash": "01f368ea47c1cade"
+    },
+    "Open Bot page": {
+      "source": "Open Bot page",
+      "hash": "5bf225ad1759d2e9"
+    },
+    "Open Developer Portal": {
+      "source": "Open Developer Portal",
+      "hash": "79d723663b70b146"
+    },
+    "Open General Information": {
+      "source": "Open General Information",
+      "hash": "4dbe56cc9901a586"
+    },
+    "Open the invite, pick your server and choose Authorize. It already asks for the permissions Ditto needs.": {
+      "source": "Open the invite, pick your server and choose Authorize. It already asks for the permissions Ditto needs.",
+      "hash": "8b1d5cf44252d124"
+    },
+    "Other bots in the server stay connected.": {
+      "source": "Other bots in the server stay connected.",
+      "hash": "23cb624d0c064268"
+    },
+    "Paste a new token": {
+      "source": "Paste a new token",
+      "hash": "0d412a0f56597e6b"
+    },
+    "Paste bot token": {
+      "source": "Paste bot token",
+      "hash": "153d7df1d6616f52"
+    },
+    "Saved {{bot}} in Secrets": {
+      "source": "Saved {{bot}} in Secrets",
+      "hash": "16dbdf44bf2246e4"
+    },
+    "Set up Secrets first": {
+      "source": "Set up Secrets first",
+      "hash": "1b41cd6f195f8c09"
+    },
+    "Set up your Discord bot": {
+      "source": "Set up your Discord bot",
+      "hash": "58fd438ddf33a5b5"
+    },
+    "Show step 4 again": {
+      "source": "Show step 4 again",
+      "hash": "f174acad4ecd2f21"
+    },
+    "Step {{n}} of {{total}}": {
+      "source": "Step {{n}} of {{total}}",
+      "hash": "bb2f86df6da5f675"
+    },
+    "The setup for your own Discord bot now walks you through creating the bot, inviting it to a server, connecting the server, and enabling Ditto. You can open the setup directly from a chat request, and the instructions adapt to the bot you select.": {
+      "source": "The setup for your own Discord bot now walks you through creating the bot, inviting it to a server, connecting the server, and enabling Ditto. You can open the setup directly from a chat request, and the instructions adapt to the bot you select.",
+      "hash": "3abbbe0e59a10950"
+    },
+    "Turn on /ditto": {
+      "source": "Turn on /ditto",
+      "hash": "649c95be354c7e9f"
+    },
+    "Wrong bot or reset the token?": {
+      "source": "Wrong bot or reset the token?",
+      "hash": "bf7a533a0a1b18d2"
+    },
+    "your bot": {
+      "source": "your bot",
+      "hash": "5859c6fae7d235a9"
+    },
+    "Get help when bot setup runs into an error": {
+      "hash": "58847f24d35ac160",
+      "source": "Get help when bot setup runs into an error"
+    },
+    "If your own-bot setup asks you to configure Secrets first, closing the secure form now takes you back to the Discord setup. The setup also has a clearer heading and a labeled Interactions Endpoint URL.": {
+      "hash": "705df1378612d082",
+      "source": "If your own-bot setup asks you to configure Secrets first, closing the secure form now takes you back to the Discord setup. The setup also has a clearer heading and a labeled Interactions Endpoint URL."
+    },
+    "Polish your Discord bot setup": {
+      "hash": "557096a2731a5f4d",
+      "source": "Polish your Discord bot setup"
+    },
+    "Return to setup after configuring Secrets": {
+      "hash": "ae4dd23a3cc4bca2",
+      "source": "Return to setup after configuring Secrets"
+    },
+    "Set up your bot": {
+      "hash": "f65862aa50b02d2c",
+      "source": "Set up your bot"
+    },
+    "The token is stored encrypted in Secrets, so Secrets needs a passphrase first. The token form opens there once it is set up, and closing it brings you back here.": {
+      "hash": "d1464409aeed837a",
+      "source": "The token is stored encrypted in Secrets, so Secrets needs a passphrase first. The token form opens there once it is set up, and closing it brings you back here."
+    },
+    "When you can't fix an issue from the Discord setup, you can now send feedback from its error message.": {
+      "hash": "c5852bd9c45ec4c1",
+      "source": "When you can't fix an issue from the Discord setup, you can now send feedback from its error message."
     }
   }
 }

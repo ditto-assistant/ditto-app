@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   AtSign,
   Check,
+  ChevronDown,
   Copy,
   Download,
   FolderGit2,
@@ -24,6 +25,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
@@ -83,6 +85,11 @@ import {
 } from "./SettingsAppShell"
 import { useChatApps } from "./useChatApps"
 import { track } from "@/lib/analytics"
+import {
+  clearSettingsAppRequest,
+  pendingSettingsApp,
+  type SettingsAppRequest,
+} from "@/lib/settingsAppRequest"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
@@ -108,6 +115,27 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const openChatApp = createMemo(
     () => chat.apps().find((app) => app.id === openAppId()) ?? null
   )
+  // An in-chat card can ask for one app at one section (ui_action
+  // "apps.discord-bot"). Take the request once; closing the dialog drops the
+  // section so reopening the app later starts from its usual view.
+  const [openSection, setOpenSection] =
+    createSignal<SettingsAppRequest["section"]>()
+  // The app list can still be loading when the request arrives, so it is
+  // taken once the app is there; leaving the tab drops it unopened.
+  createEffect(
+    () => {
+      const request = pendingSettingsApp()
+      const found = !!request && chat.apps().some((a) => a.id === request.appId)
+      return found ? request : undefined
+    },
+    (request) => {
+      if (!request) return
+      clearSettingsAppRequest()
+      setOpenSection(request.section)
+      setOpenAppId(request.appId)
+    }
+  )
+  onCleanup(clearSettingsAppRequest)
 
   const githubStatusData = useRetainedQueryData(githubStatus)
   const githubConnected = (): boolean => !!githubStatusData()?.connected
@@ -368,6 +396,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 
       <ChatAppDialog
         app={openChatApp()}
+        section={openSection()}
         paidPlanRequired={chat.requiresPaidPlan?.()}
         billingChecking={
           chat.billingReady?.() === false && !chat.billingError?.()
@@ -376,11 +405,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onRetryBilling={() => void chat.retryBilling?.()}
         onRefresh={chat.refreshConnections}
         onOpenChange={(open) => {
-          if (!open) setOpenAppId(null)
+          if (!open) {
+            setOpenAppId(null)
+            setOpenSection(undefined)
+          }
         }}
         onConnect={async (provider, creds, signal) => {
           const step = await chat.handleConnect(provider, creds, signal)
-          if (step.kind === "done" && !signal?.aborted) setOpenAppId(null)
+          if (step.kind === "done" && !signal?.aborted) {
+            setOpenAppId(null)
+            setOpenSection(undefined)
+          }
           return step
         }}
         onDisconnect={chat.handleDisconnect}
@@ -1732,12 +1767,20 @@ const SlackMCPGuide: Component = () => {
 export const DiscordBotPanel: Component<{
   paidPlanRequired?: boolean
   billingChecking?: boolean
+  /** Open at "Use my own bot" (an in-chat setup card asked for it). */
+  ownBot?: boolean
 }> = (props) => {
   const t = useT()
   const status = useDiscordStatus()
   const { connect, disconnect, isConnecting } = useDiscordOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const [showOwnBot, setShowOwnBot] = createSignal(false)
+  const [showOwnBot, setShowOwnBot] = createSignal(!!props.ownBot)
+  createEffect(
+    () => props.ownBot,
+    (requested) => {
+      if (requested) setShowOwnBot(true)
+    }
+  )
 
   const handleConnect = () => {
     if (!props.paidPlanRequired && !props.billingChecking) connect()
@@ -1896,11 +1939,19 @@ export const DiscordBotPanel: Component<{
       </Show>
       <Button
         variant="ghost"
-        class="min-h-11"
+        class="min-h-11 gap-2"
         aria-expanded={showOwnBot() ? "true" : "false"}
         onClick={() => setShowOwnBot(!showOwnBot())}
       >
         <T>Use my own bot</T>
+        <ChevronDown
+          class={
+            showOwnBot()
+              ? "h-4 w-4 rotate-180 transition-transform"
+              : "h-4 w-4 transition-transform"
+          }
+          aria-hidden="true"
+        />
       </Button>
       <Show when={showOwnBot()}>
         <DiscordBYOBPanel

@@ -64,12 +64,17 @@ function memoryVisualSources(
     // The model receives matching text; cards show the dated human summary.
     excerpt:
       source.kind === "memory" ? source.excerpt.split("\n")[0] : source.excerpt,
+    imageURL: search?.images?.find((image) => image.sourceId === source.id)
+      ?.url,
     fullText: search?.externalMemories?.find(
       (entry) => `memory:external:${entry.id}` === source.id
     )?.content,
     open: () => {
-      const memory = search?.memories.find(
-        (entry) => `memory:${entry.id}` === source.id
+      const image = search?.images?.find(
+        (image) => image.sourceId === source.id
+      )
+      const memory = search?.memories.find((entry) =>
+        image ? entry.id === image.memoryId : `memory:${entry.id}` === source.id
       )
       if (memory) setPendingMemory(memory)
     },
@@ -119,7 +124,7 @@ function SourceIcon(props: { kind: HomeSource["kind"] }) {
   )
 }
 
-function SourceImage(props: { source: HomeVisualSource }) {
+function SourceImage(props: { source: HomeVisualSource; contain?: boolean }) {
   const [failed, setFailed] = createSignal(false)
   createEffect(
     () => props.source.imageURL,
@@ -139,7 +144,7 @@ function SourceImage(props: { source: HomeVisualSource }) {
       <img
         src={homeImageURL(props.source.imageURL ?? "")}
         alt={props.source.title}
-        class="h-full w-full object-cover"
+        class={`h-full w-full ${props.contain ? "object-contain" : "object-cover"}`}
         loading="lazy"
         referrerpolicy="no-referrer"
         onError={() => setFailed(true)}
@@ -310,7 +315,11 @@ function Panel(props: {
           <div
             class={
               props.panel.layout === "gallery"
-                ? "grid grid-cols-2 gap-3 sm:grid-cols-3"
+                ? rows().length === 1
+                  ? "grid grid-cols-1 gap-3"
+                  : rows().length === 2
+                    ? "grid grid-cols-2 gap-3"
+                    : "grid grid-cols-2 gap-3 sm:grid-cols-3"
                 : "divide-y divide-current/10"
             }
           >
@@ -357,8 +366,11 @@ function Panel(props: {
                         </span>
                       }
                     >
-                      <div class="aspect-[4/3]">
-                        <SourceImage source={row().source!} />
+                      <div class="aspect-[4/3] max-h-[28rem]">
+                        <SourceImage
+                          source={row().source!}
+                          contain={rows().length === 1}
+                        />
                       </div>
                     </Show>
                     <span
@@ -818,22 +830,9 @@ export function HomeChatWorkspace(props: {
             class={
               focused()
                 ? "flex shrink-0 items-center"
-                : "mt-3 flex items-end justify-between gap-3"
+                : "mt-3 flex items-end justify-end gap-3"
             }
           >
-            <p
-              class={
-                focused()
-                  ? "hidden"
-                  : "max-w-[35ch] text-[11px] leading-relaxed text-muted-foreground"
-              }
-            >
-              {t(
-                msg(
-                  "Ask about your calendar, explore memory trends, or collect a view. Every card keeps its sources."
-                )
-              )}
-            </p>
             <div class="flex shrink-0 items-center gap-1">
               <LiveModeButton placement="composer" class="min-h-11 min-w-11" />
               <Show
@@ -1010,6 +1009,7 @@ export function HomeChatWorkspace(props: {
                               body: undefined,
                               memorySearch: {
                                 query: assistant.result()!.memorySearch!.query,
+                                media: assistant.result()!.memorySearch!.media,
                                 backend: getAPIBaseURL(),
                               },
                             }

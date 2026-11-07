@@ -91,6 +91,28 @@ const mocks = vi.hoisted(() => ({
   openMainAgent: vi.fn(),
   openSettings: vi.fn(),
   startFeedbackReport: vi.fn(),
+  switchAccount: vi.fn(async () => {}),
+  signOut: vi.fn(async () => {}),
+  signOutAll: vi.fn(async () => {}),
+  accountSessions: [
+    {
+      id: "rowan-session",
+      uid: "sidebar-user",
+      email: "rowan@example.com",
+      displayName: "Rowan Ellis",
+      photoURL: null,
+      lastActiveAt: 2,
+    },
+    {
+      id: "work-session",
+      uid: "work-user",
+      email: "rowan@work.example",
+      displayName: null,
+      photoURL: null,
+      lastActiveAt: 1,
+      profile: { name: "Rowan at Work", handle: "rowan-work", avatarURL: null },
+    },
+  ],
   openNewChat: vi.fn(),
   mainDraftWritesMain: (() => false) as () => boolean,
   openChatDirectory: vi.fn(),
@@ -147,7 +169,18 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   returnFromSettings: mocks.returnFromSettings,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "sidebar-user" }) }),
+  useAuth: () => ({
+    user: () => ({ uid: "sidebar-user" }),
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => "rowan-session",
+    switchAccount: mocks.switchAccount,
+    addAccount: vi.fn(),
+    signOut: mocks.signOut,
+    signOutAll: mocks.signOutAll,
+  }),
+}))
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ isPending: true, isError: false, data: undefined }),
 }))
 vi.mock("@/hooks/useHasConnectedApps", () => ({
   useHasConnectedApps: () => () => mocks.connectedApps,
@@ -226,6 +259,7 @@ vi.mock("./ProfileMenu", () => ({
     name: () => "Rowan Ellis",
     detail: () => "@rowan",
     initials: () => "RE",
+    avatarURL: () => undefined,
   }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
@@ -381,6 +415,42 @@ describe("Studio sidebar: the agents pane", () => {
       mocks.connectedApps = mobile === undefined ? undefined : true
       render(() => <StudioSidebar mobile={mobile ?? false} />)
       expect(screen.queryByRole("button", { name: /^Connect apps/ })).toBeNull()
+    }
+  )
+  it.each([false, true])(
+    "lists the signed-in accounts in the account menu and switches from it on mobile=%s (DITTO-2482)",
+    async (mobile) => {
+      const onNavigate = vi.fn()
+      render(() => <StudioSidebar mobile={mobile} onNavigate={onNavigate} />)
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      const current = await screen.findByRole("menuitemradio", {
+        name: "Rowan Ellis, current account",
+      })
+      expect(current).toHaveAttribute("aria-checked", "true")
+      expect(current).toHaveTextContent("@rowan")
+      // The rest of the menu is unchanged around it.
+      for (const name of [
+        "Add another account",
+        "Account",
+        "Send feedback",
+        "Log out",
+        "Sign out of all accounts",
+      ])
+        expect(screen.getByRole("menuitem", { name })).toBeVisible()
+
+      await choose(
+        screen.getByRole("menuitemradio", {
+          name: "Switch to Rowan at Work, @rowan-work",
+        })
+      )
+      expect(mocks.switchAccount).toHaveBeenCalledExactlyOnceWith(
+        "work-session"
+      )
+      await waitFor(() => expect(onNavigate).toHaveBeenCalledOnce())
+      expect(mocks.signOut).not.toHaveBeenCalled()
+      expect(mocks.signOutAll).not.toHaveBeenCalled()
     }
   )
   it("offers Send feedback in the account menu, starting the chat-drafted report", async () => {

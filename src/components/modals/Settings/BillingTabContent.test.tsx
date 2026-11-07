@@ -99,7 +99,18 @@ vi.mock("./CreditTopUpCard", () => ({
 }))
 
 vi.mock("./AutoTopUpCard", () => ({
-  default: () => <div>Automatic credit top-ups</div>,
+  default: (props: { openRequest?: number }) => (
+    <div data-open-request={String(props.openRequest ?? 0)}>
+      Automatic credit top-ups
+    </div>
+  ),
+}))
+vi.mock("./AutoTopUpOffer", () => ({
+  default: (props: { onSetUp: () => void }) => (
+    <button type="button" onClick={() => props.onSetUp()}>
+      Offer set up
+    </button>
+  ),
 }))
 vi.mock("./ResourceUsageCard", () => ({
   default: () => <div>Resource usage</div>,
@@ -282,6 +293,37 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Automatic credit top-ups")).toBeInTheDocument()
   })
 
+  it("puts the post-subscribe offer first and routes it to the auto-top-up form", () => {
+    render(() => <BillingTabContent />)
+    flush()
+    const offer = screen.getByRole("button", { name: "Offer set up" })
+    const plans = screen.getByText("Resource plans")
+    const card = screen.getByText("Automatic credit top-ups")
+    expect(
+      offer.compareDocumentPosition(plans) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(card).toHaveAttribute("data-open-request", "0")
+    fireEvent.click(offer)
+    flush()
+    // The offer only opens the form; it never calls a billing API itself.
+    expect(card).toHaveAttribute("data-open-request", "1")
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+    expect(mocks.createPortal).not.toHaveBeenCalled()
+  })
+  it("drops 'instead' from the credits disclosure once a plan is active", () => {
+    mocks.resourceSubscription = {
+      available: true,
+      legacy: false,
+      planKey: "solo",
+      status: "active",
+      paidSeats: 1,
+      price: { amountCents: 2000, currency: "usd", interval: "month" },
+    }
+    render(() => <BillingTabContent />)
+    flush()
+    expect(screen.getByText("Buy credits")).toBeVisible()
+    expect(screen.queryByText("Buy credits instead")).toBeNull()
+  })
   it("puts plan selection before optional credit purchases and usage controls", () => {
     render(() => <BillingTabContent />)
     flush()
