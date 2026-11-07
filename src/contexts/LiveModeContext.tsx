@@ -1373,10 +1373,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           // result. Keep the request until a result replaces it.
           text: incoming || (delegatedTaskText.get(id) ?? ""),
         }
-        if (task.text) {
+        if (status !== "queued" && status !== "running") {
+          // A settled task's frames carry their own result text; only tasks
+          // still in progress need their request remembered, and the server
+          // runs at most a few at once per call.
           delegatedTaskText.delete(id)
+        } else if (task.text) {
           delegatedTaskText.set(id, task.text)
-          // Bounded: keep the most recent 50 tasks' text.
+          // Safety bound only: settled tasks leave the map, so it holds the
+          // in-progress tasks and never reaches this in practice.
           if (delegatedTaskText.size > 50) {
             const oldest = delegatedTaskText.keys().next().value
             if (oldest !== undefined) delegatedTaskText.delete(oldest)

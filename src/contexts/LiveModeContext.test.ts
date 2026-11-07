@@ -4015,6 +4015,48 @@ describe("LiveModeProvider websocket setup", () => {
       .mock.calls.map((call) => (call[1] as { id: string }).id)
     expect(new Set(ids).size).toBe(2)
   })
+
+  it("keeps a running task's request through a burst of settled tasks", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-active",
+      status: "queued",
+      name: "Wife",
+      text: "Book the dentist",
+    })
+    for (let i = 0; i < 60; i++) {
+      receiveMessage(socket, {
+        type: "delegated_task",
+        id: `task-done-${i}`,
+        status: "queued",
+        name: "Wife",
+        text: `Request ${i}`,
+      })
+      receiveMessage(socket, {
+        type: "delegated_task",
+        id: `task-done-${i}`,
+        status: "completed",
+        name: "Wife",
+        text: `Result ${i}`,
+      })
+    }
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-active",
+      status: "running",
+      name: "Wife",
+    })
+    expect(toast.loading).toHaveBeenLastCalledWith(
+      "Wife is working on it",
+      expect.objectContaining({
+        id: "live-task:task-active",
+        description: "Book the dentist",
+      })
+    )
+  })
 })
 
 describe("Live camera connection safety", () => {
