@@ -563,7 +563,7 @@
       "constraints": [],
       "category": "about",
       "kind": "concept",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "why is my workflow waiting",
         "why did my workflow pause",
@@ -601,7 +601,7 @@
       "constraints": [],
       "category": "about",
       "kind": "concept",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "what is a guide",
         "what's the difference between a guide and a workflow",
@@ -642,7 +642,7 @@
       "constraints": [],
       "category": "about",
       "kind": "concept",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "what is a workflow",
         "what can workflows do",
@@ -1018,7 +1018,7 @@
       "constraints": [],
       "category": "models",
       "kind": "action",
-      "deepLink": "/ai/models",
+      "deepLink": "/settings/models",
       "exampleQueries": [
         "switch the model",
         "use a different AI",
@@ -1215,7 +1215,7 @@
       "constraints": [],
       "category": "code",
       "kind": "action",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "save this as a workflow",
         "do this again every week",
@@ -1253,7 +1253,7 @@
       "constraints": [],
       "category": "code",
       "kind": "action",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "can I import a Claude skill",
         "import a SKILL.md",
@@ -1294,7 +1294,7 @@
       "constraints": [],
       "category": "code",
       "kind": "action",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "can a workflow ask me a question",
         "make the workflow ask me before it writes",
@@ -1335,7 +1335,7 @@
       "constraints": [],
       "category": "code",
       "kind": "action",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "how do I run a workflow from a chat",
         "start my workflow here",
@@ -1377,7 +1377,7 @@
       "constraints": [],
       "category": "code",
       "kind": "action",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "did my workflow run",
         "show my workflow results",
@@ -1417,7 +1417,7 @@
       "constraints": [],
       "category": "code",
       "kind": "action",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "workflow templates",
         "show me example workflows",
@@ -1455,7 +1455,7 @@
       "constraints": [],
       "category": "code",
       "kind": "action",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "test my workflow",
         "try a workflow without sending anything",
@@ -1492,7 +1492,7 @@
       "constraints": [],
       "category": "code",
       "kind": "agent-tool",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "every morning summarize my memories",
         "check the news for me daily",
@@ -1535,7 +1535,7 @@
       "constraints": [],
       "category": "code",
       "kind": "agent-tool",
-      "deepLink": "/connections/ditto-code",
+      "deepLink": "/settings/ditto-code",
       "exampleQueries": [
         "refactor this folder",
         "build me a web app",
@@ -1681,7 +1681,7 @@
       "constraints": [],
       "category": "code",
       "kind": "agent-tool",
-      "deepLink": "/ai/workflows",
+      "deepLink": "/settings/workflows",
       "exampleQueries": [
         "build a workflow that researches then reports",
         "gather data, summarize it, then save it",
@@ -1827,7 +1827,7 @@
       "constraints": [],
       "category": "models",
       "kind": "action",
-      "deepLink": "/ai/models",
+      "deepLink": "/settings/models",
       "exampleQueries": [
         "use my own API key",
         "bring my own key",
@@ -1872,7 +1872,7 @@
       "constraints": [],
       "category": "files",
       "kind": "screen",
-      "deepLink": "/ai/ditto-code",
+      "deepLink": "/settings/ditto-code",
       "exampleQueries": [
         "teleport my project to the cloud",
         "resume my coding session in ditto code",
@@ -2072,7 +2072,7 @@
       "constraints": [],
       "category": "integrations",
       "kind": "integration",
-      "deepLink": "/connections/apps",
+      "deepLink": "/settings/apps",
       "exampleQueries": [
         "add an event to my calendar",
         "what's on my calendar",
@@ -2108,7 +2108,7 @@
       "constraints": [],
       "category": "integrations",
       "kind": "integration",
-      "deepLink": "/connections/apps",
+      "deepLink": "/settings/apps",
       "exampleQueries": [
         "create a Google Doc",
         "summarize my doc"
@@ -2139,7 +2139,7 @@
       "constraints": [],
       "category": "integrations",
       "kind": "integration",
-      "deepLink": "/connections/apps",
+      "deepLink": "/settings/apps",
       "exampleQueries": [
         "connect my GitHub",
         "let Ditto work on my repo"
@@ -2175,7 +2175,7 @@
       "constraints": [],
       "category": "integrations",
       "kind": "integration",
-      "deepLink": "/connections/apps",
+      "deepLink": "/settings/apps",
       "exampleQueries": [
         "send an email",
         "can you email someone for me"
@@ -2209,7 +2209,7 @@
       "constraints": [],
       "category": "integrations",
       "kind": "integration",
-      "deepLink": "/connections/apps",
+      "deepLink": "/settings/apps",
       "exampleQueries": [
         "make a spreadsheet",
         "update my sheet"

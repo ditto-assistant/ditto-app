@@ -786,9 +786,7 @@ describe("AccountSurface", () => {
         "Spaces & sharing",
         "MCP servers & tools",
       ]) {
-        expect(
-          screen.getByRole("menuitemradio", { name })
-        ).toBeInTheDocument()
+        expect(screen.getByRole("menuitemradio", { name })).toBeInTheDocument()
       }
       await press(await screen.findByRole("menuitemradio", { name: label }))
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())

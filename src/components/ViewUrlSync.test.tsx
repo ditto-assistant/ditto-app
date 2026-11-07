@@ -335,7 +335,12 @@ describe("ViewUrlSync", () => {
     // DITTO-2127
     ["/settings/api-keys", "settings", "models", "/settings/models"],
     // DITTO-2124
-    ["/connections/ditto-code", "settings", "ditto-code", "/settings/ditto-code"],
+    [
+      "/connections/ditto-code",
+      "settings",
+      "ditto-code",
+      "/settings/ditto-code",
+    ],
     ["/connections/teleport", "settings", "ditto-code", "/settings/ditto-code"],
     ["/ai/teleport", "settings", "ditto-code", "/settings/ditto-code"],
   ])("redirects %s to the page's home", (path, surface, tab, canonical) => {

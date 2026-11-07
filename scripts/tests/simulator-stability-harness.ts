@@ -3035,15 +3035,22 @@ const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
-  await openMobileAppMenu(page)
-  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
   // Settings is the drawer's footer gear, and holds what used to be Customize
-  // (DITTO-2472), so every tab is one picker choice away.
-  await menu.getByRole("button", { name: "Settings", exact: true }).click()
-  await menu.waitFor({
-    state: "detached",
-    timeout: 30_000,
-  })
+  // (DITTO-2472), so every tab is one picker choice away. While Settings is
+  // open that gear reads "Exit settings", so an open Settings uses its picker.
+  const settingsOpen = await page
+    .locator('[data-main-surface="settings"], [data-main-surface="account"]')
+    .filter({ visible: true })
+    .count()
+  if (!settingsOpen) {
+    await openMobileAppMenu(page)
+    const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+    await menu.getByRole("button", { name: "Settings", exact: true }).click()
+    await menu.waitFor({
+      state: "detached",
+      timeout: 30_000,
+    })
+  }
   await selectMobileSettingsSection(page, tab.label, "Settings section")
   try {
     await page
