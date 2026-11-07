@@ -26,8 +26,8 @@ import {
 import {
   LARGE_SPACE_DITTO_SCENARIO,
   LARGE_SPACE_SUBNET_SCENARIO,
-  largeSpaceConversationPage,
   largeSpaceFixture,
+  largeSpaceHistoryPage,
 } from "./scenarios/largeSpace"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
@@ -1949,8 +1949,15 @@ export const listSimulatorConversations = (
 ) => {
   const limit = Math.max(Number(params.get("limit") ?? "5") || 5, 1)
   const cursor = Math.max(Number(params.get("cursor") ?? "0") || 0, 0)
-  const lazy = largeSpaceConversationPage(sessionId, cursor, limit)
-  if (lazy) return lazy
+  // Large-space threads generate their history per page; turns sent in this
+  // run are stored like any other thread's and sit in front of it.
+  const large = largeSpaceHistoryPage(
+    sessionId,
+    simulatorConversationsBySession.get(sessionId) ?? [],
+    cursor,
+    limit
+  )
+  if (large) return large
   const items = isNewUserScenario()
     ? (newUserConversations.get(sessionId) ?? [])
     : (simulatorConversationsBySession.get(sessionId) ?? [])

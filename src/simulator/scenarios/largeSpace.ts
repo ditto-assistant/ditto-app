@@ -20,7 +20,7 @@
  * | largest turn                  | 40,319 parts      | 2,100 parts       |
  *
  * Turns are built only when a history page asks for them
- * (`largeSpaceConversationPage`), so the mock does not spend the app's main
+ * (`largeSpaceHistoryPage`), so the mock does not spend the app's main
  * thread materializing 18,000 turns at module load, and a session's giant
  * oldest turns are only built if someone scrolls all the way back to them.
  *
@@ -405,25 +405,29 @@ function chatTurn(session: LazySession, rank: number): Memory {
 }
 
 /**
- * One history page of a large-space thread, newest first, built on demand.
- * Returns undefined for a thread that is not part of the scenario.
+ * A history page of a large-space thread, newest first: the turns sent in
+ * this run (`sent`, newest first, as the simulator stores them) in front of
+ * the generated history. Undefined for a thread that is not part of the
+ * scenario.
  */
-export function largeSpaceConversationPage(
+export function largeSpaceHistoryPage(
   sessionId: string,
+  sent: Memory[],
   cursor: number,
   limit: number
 ): { items: Memory[]; nextCursor: string } | undefined {
   const session = lazySessions.get(sessionId)
   if (!session) return undefined
-  const end = Math.min(cursor + limit, session.turns)
-  const items: Memory[] = []
-  for (let i = cursor; i < end; i++)
+  const total = sent.length + session.turns
+  const end = Math.min(cursor + limit, total)
+  const items = sent.slice(cursor, Math.min(end, sent.length))
+  const generatedFrom = Math.max(cursor - sent.length, 0)
+  const generatedTo = Math.max(end - sent.length, 0)
+  for (let i = generatedFrom; i < generatedTo; i++)
     items.push(
-      session.endpoint < 0
-        ? chatTurn(session, i + 1)
-        : routerTurn(session, i + 1)
+      session.endpoint < 0 ? chatTurn(session, i + 1) : routerTurn(session, i + 1)
     )
-  return { items, nextCursor: end < session.turns ? String(end) : "" }
+  return { items, nextCursor: end < total ? String(end) : "" }
 }
 
 /** Test-only: total turns a scenario's threads hold. */

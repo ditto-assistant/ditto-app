@@ -182,15 +182,21 @@ async function phase(
   cdp: CDPSession,
   name: string,
   run: number,
-  action: () => Promise<string | void>
+  action: () => Promise<string | void>,
+  /** The action navigates: count from the new document's time origin. */
+  fromNavigation = false
 ): Promise<Phase> {
   if (PROFILE_DIR) {
     await cdp.send("Profiler.enable")
     await cdp.send("Profiler.start")
   }
-  const start = await pageNow(page)
+  // performance.now() restarts with each document, so a phase that
+  // navigates measures from the new document's origin (0), not from a time
+  // read in the page it left.
+  let start = await pageNow(page)
   const wall = Date.now()
   const note = (await action()) || undefined
+  if (fromNavigation) start = 0
   const [typed, landed] = await typeFor(page, PHASE_MS)
   const end = await pageNow(page)
   const probe = (await page.evaluate(() => window.__lsProbe))!
@@ -254,7 +260,7 @@ async function oneRun(
         .locator(COMPOSER)
         .first()
         .waitFor({ state: "visible", timeout: 180_000 })
-    })
+    }, true)
   )
   await page.waitForFunction(
     () =>

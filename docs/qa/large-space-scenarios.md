@@ -14,7 +14,7 @@ Both sit on the `heavy-account` directory (510 agents, 662 chats, 54 Telegram
 chats), because the people who own Router-heavy spaces are the ones with the
 heaviest personal directories. Router turns carry tool parts in prod's
 distribution (p50 25, p90 45, p99 250 parts per turn). A turn is built only
-when a history page asks for it (`largeSpaceConversationPage` in
+when a history page asks for it (`largeSpaceHistoryPage` in
 `src/simulator/scenarios/largeSpace.ts`), so the mock does not spend the
 app's main thread building 18,000 turns at load. To change the shape, edit
 `LARGE_SPACE_SPECS` there; the table at the top of that file says where each
