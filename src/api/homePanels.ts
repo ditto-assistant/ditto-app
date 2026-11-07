@@ -481,18 +481,22 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
     sourceCount: (dataIntent ? 0 : sources.length) + datasets.length,
   })
   const text = await infer(HOME_PANELS_SYSTEM_PROMPT, prompt)
-  const evidenceFallback = (message: string): HomePlan => ({
-    message,
-    filter: null,
-    panels: [
-      {
-        id: "memory-evidence",
-        title: "Related memories",
-        layout: "list",
-        sourceIds: sources.slice(0, 6).map((source) => source.id),
-      },
-    ],
-  })
+  let evidenceOnlyFallback = false
+  const evidenceFallback = (message: string): HomePlan => {
+    evidenceOnlyFallback = true
+    return {
+      message,
+      filter: null,
+      panels: [
+        {
+          id: "memory-evidence",
+          title: "Related memories",
+          layout: "list",
+          sourceIds: sources.slice(0, 6).map((source) => source.id),
+        },
+      ],
+    }
+  }
   try {
     const parse = (output: string) =>
       parseHomePlan(output, dataIntent ? [] : sources, {
@@ -553,8 +557,9 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
     }
     if (
       !dataIntent &&
+      !evidenceOnlyFallback &&
       memorySearch?.sources.length &&
-      plan.panels.some((panel) => !!panel.body)
+      (plan.panels.some((panel) => !!panel.body) || !!plan.message.trim())
     ) {
       progress({ phase: "checking", sourceCount: sources.length })
       try {
@@ -705,7 +710,10 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
         const last = new Date(Math.max(...timestamps))
           .toISOString()
           .slice(0, 10)
-        plan.message = `The matching memories are from ${first === last ? first : `${first} to ${last}`}. They may not reflect your latest activity. Here are themes from those results.`
+        const recency = `The matching memories are from ${first === last ? first : `${first} to ${last}`}. They may not reflect your latest activity.`
+        plan.message = evidenceOnlyFallback
+          ? `${plan.message} ${recency}`
+          : `${recency} Here are themes from those results.`
         plan.panels = plan.panels.map((panel) => ({
           ...panel,
           title: /\b(recent|latest|current)\b/i.test(panel.title)

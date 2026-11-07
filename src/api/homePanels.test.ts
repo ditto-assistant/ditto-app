@@ -1558,3 +1558,50 @@ it("retains original memory cards after two invalid presentations without rebind
   })
   expect(mocks.infer).toHaveBeenCalledTimes(3)
 })
+
+it("checks factual summary messages even on bodyless source cards", async () => {
+  setupPersonalSummary()
+  const draft = {
+    ...uncheckedSummary,
+    message: "QA is still pending",
+    panels: [
+      { ...uncheckedSummary.panels[0], layout: "list", body: undefined },
+    ],
+  }
+  mocks.infer.mockReset()
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({ version: 1, focus: "sources", searchQuery: "QA" })
+    )
+    .mockResolvedValueOnce(JSON.stringify(draft))
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        ...draft,
+        message:
+          "The November 5 note requested QA; current status was not checked.",
+      })
+    )
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What needs follow-up?",
+  })
+  expect(mocks.infer).toHaveBeenCalledTimes(3)
+  expect(result.message).toContain("current status was not checked")
+})
+it("keeps the failed-review disclosure alongside stale-evidence dates", async () => {
+  setupPersonalSummary()
+  mocks.search.mockReset()
+  mocks.search.mockResolvedValueOnce({
+    query: "QA",
+    sources: [recordedStatus],
+    memories: [{ id: "qa", timestamp: new Date("2000-01-01") }],
+  })
+  mocks.infer.mockRejectedValueOnce(new Error("offline"))
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "Give me a daily briefing",
+  })
+  expect(result.message).toContain("couldn't finish checking")
+  expect(result.message).toContain("2000-01-01")
+  expect(result.message).not.toContain("themes")
+})
