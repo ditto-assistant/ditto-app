@@ -106,7 +106,11 @@ function mount() {
 }
 
 it("uses the captured principal and bounded follow-up context without writing sources", async () => {
-  mocks.request.mockResolvedValue(JSON.stringify(plan()))
+  const aliasedPlan = {
+    ...plan(),
+    panels: [{ ...plan().panels[0], sourceIds: ["source_1"] }],
+  }
+  mocks.request.mockResolvedValue(JSON.stringify(aliasedPlan))
   const h = mount()
   const original = source()
   await h.hook().submit("Show the launch")
@@ -116,8 +120,8 @@ it("uses the captured principal and bounded follow-up context without writing so
   const prompt = JSON.parse(input.prompt)
   expect(input.user).toBe(h.user())
   expect(input.systemPrompt).toContain("HOME_PANELS_PROTOCOL_V1")
-  expect(prompt.sources).toEqual([original])
-  expect(prompt.previousPlan).toEqual(plan())
+  expect(prompt.sources).toEqual([{ ...original, id: "source_1" }])
+  expect(prompt.previousPlan).toEqual(aliasedPlan)
   expect(
     prompt.conversation.map((message: { role: string }) => message.role)
   ).toEqual(["user", "assistant"])
