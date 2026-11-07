@@ -543,6 +543,22 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("list", { name: "Chat apps" })).toBeNull()
   })
 
+  // ditto-app#3743: below the agents, an account with dozens of agents had
+  // to scroll past all of them to find its Telegram chats.
+  it("lists chat apps under Ditto, before the agents", () => {
+    mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+    render(() => <BotSidebar />)
+    const apps = screen.getByRole("list", { name: "Chat apps" })
+    const agents = screen.getByRole("list", { name: "Agents" })
+    const ditto = screen.getByRole("button", { name: "Ditto" })
+    expect(
+      ditto.compareDocumentPosition(apps) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      apps.compareDocumentPosition(agents) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
   it("opens an app's chats at the top of the pane", () => {
     mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
     const scrolled: number[] = []
