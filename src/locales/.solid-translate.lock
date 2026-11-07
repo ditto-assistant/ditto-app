@@ -45213,6 +45213,38 @@
     "When you can't fix an issue from the Discord setup, you can now send feedback from its error message.": {
       "hash": "c5852bd9c45ec4c1",
       "source": "When you can't fix an issue from the Discord setup, you can now send feedback from its error message."
+    },
+    "{{account}}, current account": {
+      "hash": "86d0436f71302f8e",
+      "source": "{{account}}, current account"
+    },
+    "Choose an account from the sidebar": {
+      "hash": "c25e27ecf4bcf5c6",
+      "source": "Choose an account from the sidebar"
+    },
+    "Couldn't start sign-in": {
+      "hash": "3f9bac4a050951dc",
+      "source": "Couldn't start sign-in"
+    },
+    "Couldn't switch accounts": {
+      "hash": "1ed64348ecccebee",
+      "source": "Couldn't switch accounts"
+    },
+    "Switch accounts from the sidebar": {
+      "hash": "eec3e0915efbbe29",
+      "source": "Switch accounts from the sidebar"
+    },
+    "Switch to {{account}}": {
+      "hash": "694efd1bf66ebea9",
+      "source": "Switch to {{account}}"
+    },
+    "Switched to {{account}}": {
+      "hash": "245c34b95417f2e3",
+      "source": "Switched to {{account}}"
+    },
+    "The sidebar account menu now lists the accounts signed in on this device, so you can switch accounts or add another without signing out first.": {
+      "hash": "03fb4c0e871ffd63",
+      "source": "The sidebar account menu now lists the accounts signed in on this device, so you can switch accounts or add another without signing out first."
     }
   }
 }
