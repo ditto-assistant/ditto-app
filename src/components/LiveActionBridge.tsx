@@ -4,6 +4,8 @@ import { createEffect, createMemo, onSettled, untrack } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
+import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
+import { desktopLiveActive } from "@/desktop/liveLauncherState"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
@@ -113,11 +115,12 @@ export default function LiveActionBridge() {
   const navigate = useNavigate()
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
-  // Live actions only need the full roster when resolving an agent that is
-  // absent from the loaded sidebar. Keep the observer disabled until that
-  // happens; this bridge also serves desktop actions, independently of the
-  // web Live Mode's active state.
-  const chatAgents = useChatAgents({ enabled: () => false })
+  const live = useOptionalLiveMode()
+  // Warm the roster when either Live surface starts, but not on every idle
+  // account switch. Unknown-agent actions can still explicitly refresh it.
+  const chatAgents = useChatAgents({
+    enabled: () => !!live?.isActive() || desktopLiveActive(),
+  })
   const activeKgID = useActiveGraphKgID()
   const chatSocket = useChatSocket()
   const queryClient = useQueryClient()
@@ -367,8 +370,8 @@ export default function LiveActionBridge() {
     resolveAgent,
     refreshAgents: async () => {
       // What creating an agent in the app does: the sidebar reads both lists.
-      // Invalidation refreshes any other active observers. The bridge's own
-      // observer is deliberately disabled, so explicitly fetch it as well.
+      // Invalidation refreshes any active observers. The bridge's observer
+      // can be disabled while Live is idle, so explicitly fetch it as well.
       // Only the agent list gates the action; the sidebar's session lanes
       // catch up in the background.
       const uid = auth.user()?.uid

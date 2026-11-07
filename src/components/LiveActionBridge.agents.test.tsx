@@ -4,11 +4,13 @@ import { onCleanup } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { connectDesktopLiveActions } from "@/desktop/desktopLiveActions"
+import { setDesktopLiveActive } from "@/desktop/liveLauncherState"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { executeLiveAction, liveActionDriver } from "@/lib/liveClientActions"
 
 const mocks = vi.hoisted(() => ({
   setUID: (_uid: string) => {},
+  setLiveActive: (_active: boolean) => {},
   requests: [] as string[],
   openNewChat: vi.fn(),
   holdUID: "",
@@ -56,6 +58,12 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/contexts/ChatSocketContext", () => ({
   useChatSocket: () => ({ client: () => null }),
 }))
+vi.mock("@/contexts/LiveModeContext", async () => {
+  const { createSignal } = await import("solid-js")
+  const [isActive, setActive] = createSignal(false)
+  mocks.setLiveActive = setActive
+  return { useOptionalLiveMode: () => ({ isActive }) }
+})
 vi.mock("@/hooks/useConversationHistory", () => ({
   UNRESOLVED_GRAPH_SCOPE: "__unresolved_graph_scope__",
   useConversationHistory: () => ({
@@ -97,6 +105,8 @@ function ActiveRosterObserver() {
 }
 beforeEach(() => {
   mocks.setUID("account-a")
+  mocks.setLiveActive(false)
+  setDesktopLiveActive(false)
   mocks.requests.length = 0
   mocks.openNewChat.mockReset()
   mocks.holdUID = ""
@@ -110,6 +120,26 @@ afterEach(() => {
 })
 
 describe("Live action agent lookup", () => {
+  it.each(["web", "desktop"])(
+    "warms the roster when %s Live starts and rekeys when the account changes",
+    async (surface) => {
+      render(() => (
+        <QueryClientProvider client={client}>
+          <LiveActionBridge />
+        </QueryClientProvider>
+      ))
+      await waitFor(() => expect(liveActionDriver()).not.toBeNull())
+      expect(mocks.requests).toEqual([])
+      if (surface === "web") mocks.setLiveActive(true)
+      else setDesktopLiveActive(true)
+      await waitFor(() => expect(mocks.requests).toEqual(["account-a"]))
+      mocks.setUID("account-b")
+      await waitFor(() =>
+        expect(mocks.requests).toEqual(["account-a", "account-b"])
+      )
+    }
+  )
+
   it("joins the refresh started by another active roster observer", async () => {
     render(() => (
       <QueryClientProvider client={client}>
