@@ -257,8 +257,15 @@ export function ContinueHomeContent() {
   // Recent and missed are disjoint by construction on the server; dedupe
   // anyway, since a duplicate source id fails the whole Home snapshot.
   const allLinks = () => uniqueHomeLinks(queryData(homeLinks.query))
+  // Counted from the snapshot, not the feed: a link left out of the source
+  // budget cannot be cited, so it must not keep the section visible while an
+  // answer filters Home.
   const linkCount = () =>
-    allLinks().filter((link) => includes("link", link.id)).length
+    sources().filter(
+      (source) =>
+        source.kind === "link" &&
+        includes("link", source.id.slice("link:".length))
+    ).length
   const visible = (kind: HomeSection, count: number) =>
     !hiddenSections().includes(kind) && (sourceFilter() === null || count > 0)
   const auth = useAuth()
@@ -385,7 +392,11 @@ export function ContinueHomeContent() {
           },
         })),
     ]
-    return [...base, ...linkSources(HOME_SOURCE_LIMIT - base.length)]
+    // The snapshot schema refuses more than HOME_SOURCE_LIMIT sources, so the
+    // base is capped too (a busy space can exceed it on its own), and links
+    // fill only what is left.
+    const capped = base.slice(0, HOME_SOURCE_LIMIT)
+    return [...capped, ...linkSources(HOME_SOURCE_LIMIT - capped.length)]
   })
   const refresh = async () => {
     if (refreshing()) return

@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   empty: false,
   error: false,
   links: [] as unknown[],
+  manyThreads: 0,
 }))
 vi.mock("@/lib/homeChatPreview", () => ({
   get homeChatPreviewEnabled() {
@@ -101,7 +102,19 @@ vi.mock("@/hooks/useContinueHome", () => ({
     threads: () =>
       mocks.empty
         ? []
-        : [{ id: "thread-a", title: "Plan a garden", updatedAt: "2026-11-04" }],
+        : mocks.manyThreads
+          ? Array.from({ length: mocks.manyThreads }, (_, i) => ({
+              id: `thread-${i}`,
+              title: `Thread ${i}`,
+              updatedAt: "2026-11-04",
+            }))
+          : [
+              {
+                id: "thread-a",
+                title: "Plan a garden",
+                updatedAt: "2026-11-04",
+              },
+            ],
     worlds: () =>
       mocks.empty
         ? []
@@ -317,6 +330,22 @@ describe("personal home", () => {
       await fireEvent.click(screen.getByRole("button", { name: "Hide links" }))
       expect(screen.queryByRole("heading", { name: "Links" })).toBeNull()
     } finally {
+      mocks.links = []
+    }
+  })
+
+  it("never hands Home a snapshot over the source limit", () => {
+    mocks.chatEnabled = true
+    mocks.manyThreads = 90
+    mocks.links = twoLinks()
+    try {
+      render(() => <ContinueHomeContent />)
+      const ids = screen.getByTestId("source-ids").textContent!.split(",")
+      expect(ids).toHaveLength(80)
+      // The base filled the budget, so no link was offered for citation.
+      expect(ids.some((id) => id.startsWith("link:"))).toBe(false)
+    } finally {
+      mocks.manyThreads = 0
       mocks.links = []
     }
   })
