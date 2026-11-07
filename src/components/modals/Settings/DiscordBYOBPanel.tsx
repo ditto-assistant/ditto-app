@@ -404,12 +404,15 @@ export const DiscordBYOBPanel: Component<{
           </span>
         </Show>
       </div>
-      <p class="text-sm text-muted-foreground">
-        <T>
-          Answer as your own Discord application, with its own name and avatar.
-          You'll need Manage Server on the server you add it to.
-        </T>
-      </p>
+      {/* In chat the reply already says what this is; keep the card short. */}
+      <Show when={!props.inline}>
+        <p class="text-sm text-muted-foreground">
+          <T>
+            Answer as your own Discord application, with its own name and
+            avatar. You'll need Manage Server on the server you add it to.
+          </T>
+        </p>
+      </Show>
 
       <Show
         when={!loading()}
@@ -909,7 +912,7 @@ const Step: Component<{
       </div>
     </div>
     <Show when={props.state === "current"}>
-      <div class="mt-3 space-y-3 pl-9 text-sm">{props.children}</div>
+      <div class="mt-3 space-y-3 text-sm sm:pl-9">{props.children}</div>
     </Show>
   </li>
 )

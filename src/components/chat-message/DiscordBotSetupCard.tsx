@@ -23,7 +23,7 @@ const DiscordBYOBPanel = lazy(() =>
 
 export const DiscordBotSetupCard: Component = () => (
   <section
-    class="rounded-3xl border border-border/80 bg-card/70 p-4 text-card-foreground shadow-sm"
+    class="rounded-3xl border border-border/80 bg-card/70 p-3 text-card-foreground shadow-sm sm:p-4"
     data-chat-inline-card
     data-testid="discord-bot-setup-card"
     aria-label="Discord bot setup"
