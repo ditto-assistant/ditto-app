@@ -45573,6 +45573,18 @@
     "Manage your sign-in methods": {
       "hash": "afb9b8acfaee946a",
       "source": "Manage your sign-in methods"
+    },
+    "A cleaner reading experience": {
+      "hash": "69ed8bc4752fa4ab",
+      "source": "A cleaner reading experience"
+    },
+    "On desktop, copy buttons for inline code now appear when you hover over the code or focus it with the keyboard, keeping the text uncluttered while leaving the copy action easy to reach.": {
+      "hash": "1788246c73949764",
+      "source": "On desktop, copy buttons for inline code now appear when you hover over the code or focus it with the keyboard, keeping the text uncluttered while leaving the copy action easy to reach."
+    },
+    "Show inline code copy buttons when you need them": {
+      "hash": "adf92f6d4e1dad27",
+      "source": "Show inline code copy buttons when you need them"
     }
   }
 }
