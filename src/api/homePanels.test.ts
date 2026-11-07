@@ -170,63 +170,91 @@ describe("two-stage Home planner", () => {
       expect(mocks.infer).toHaveBeenCalledTimes(3)
     }
   )
-  it("adds a projection total card when a valid presentation includes only the chart", async () => {
-    mocks.data.mockImplementation(async ({ request }) => ({
-      id: "dataset:trusted",
-      requestId: request.id,
-      request,
-      kind: "memory_stats",
-      status: "ready",
-      scope: "graph",
-      scopeKey: "scope",
-      graphId: "",
-      fetchedAt: new Date().toISOString(),
-      from: request.from,
-      to: request.to,
-      timezone: request.timezone,
-      bucket: "day",
-      measure: "recorded_memory_pairs",
-      total: 3,
-      buckets: [{ key: "2026-11-06", count: 3 }],
-      complete: true,
-      projection: {
-        method: "trailing_mean_7_days",
-        basisLabel: "Sample baseline",
-        windowDays: 7,
-        horizonDays: 1,
-        points: [{ key: "2026-12-01", count: 3 }],
-      },
-    }))
-    mocks.infer
-      .mockResolvedValueOnce(planning("memory_stats"))
-      .mockResolvedValueOnce(
-        JSON.stringify({
-          message: "Projection",
-          filter: null,
-          panels: [
-            {
-              id: "data-0-stats",
-              title: "Chart",
-              layout: "line",
-              sourceIds: ["dataset:trusted"],
-            },
-          ],
-        })
+  it.each(["line", "stats", "capped"])(
+    "retains projection chart and totals for a %s presentation",
+    async (mode) => {
+      mocks.data.mockImplementation(async ({ request }) =>
+        request.kind === "calendar"
+          ? { ...dataset(request), id: "dataset:calendar" }
+          : {
+              id: "dataset:trusted",
+              requestId: request.id,
+              request,
+              kind: "memory_stats",
+              status: "ready",
+              scope: "graph",
+              scopeKey: "scope",
+              graphId: "",
+              fetchedAt: new Date().toISOString(),
+              from: request.from,
+              to: request.to,
+              timezone: request.timezone,
+              bucket: "day",
+              measure: "recorded_memory_pairs",
+              total: 3,
+              buckets: [{ key: "2026-11-06", count: 3 }],
+              complete: true,
+              projection: {
+                method: "trailing_mean_7_days",
+                basisLabel: "Sample baseline",
+                windowDays: 7,
+                horizonDays: 1,
+                points: [{ key: "2026-12-01", count: 3 }],
+              },
+            }
       )
-    const result = await requestHomePanels({
-      ...base(),
-      instruction:
-        "Project next month's memory activity with an estimated total",
-    })
-    expect(result.panels.map((panel) => panel.layout)).toEqual([
-      "line",
-      "stats",
-    ])
-    expect(new Set(result.panels.map((panel) => panel.id)).size).toBe(2)
-    expect(result.panels[1].sourceIds).toEqual(["dataset:trusted"])
-    expect(result.message).toContain("Actual counts may differ")
-    expect(mocks.data).toHaveBeenCalledTimes(1)
-  })
+      const readPlan = JSON.parse(planning("memory_stats"))
+      if (mode === "capped")
+        readPlan.reads.unshift(JSON.parse(planning()).reads[0])
+      mocks.infer
+        .mockResolvedValueOnce(JSON.stringify(readPlan))
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            message: "Projection",
+            filter: null,
+            panels:
+              mode === "capped"
+                ? Array.from({ length: 5 }, (_, index) => ({
+                    id: `calendar-${index}`,
+                    title: "Calendar",
+                    layout: "calendar",
+                    sourceIds: ["dataset:calendar"],
+                  }))
+                : [
+                    {
+                      id: "data-0-stats",
+                      title: "Chart",
+                      layout: mode,
+                      sourceIds: ["dataset:trusted"],
+                    },
+                  ],
+          })
+        )
+      const result = await requestHomePanels({
+        ...base(),
+        instruction:
+          "Project next month's memory activity with an estimated total",
+      })
+      expect(
+        result.panels
+          .filter((panel) => panel.sourceIds[0] === "dataset:trusted")
+          .map((panel) => panel.layout)
+          .sort()
+      ).toEqual(["line", "stats"])
+      expect(result.panels.length).toBeLessThanOrEqual(6)
+      expect(new Set(result.panels.map((panel) => panel.id)).size).toBe(
+        result.panels.length
+      )
+      if (mode === "capped")
+        expect(
+          result.panels.some(
+            (panel) => panel.sourceIds[0] === "dataset:calendar"
+          )
+        ).toBe(true)
+      expect(result.message).toContain("Actual counts may differ")
+      expect(mocks.data).toHaveBeenCalledTimes(mode === "capped" ? 2 : 1)
+    }
+  )
   it("repairs an invalid read plan once before accessing data", async () => {
     mocks.infer
       .mockResolvedValueOnce(

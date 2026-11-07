@@ -538,10 +538,27 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
                   : "Here is recorded-memory activity for the requested window."))
         )
         .join(" ")
+      const retainedPanelIds = new Set<string>()
       for (const [index, dataset] of datasets.entries()) {
         if (dataset.status !== "ready") continue
-        const append = (layout: "calendar" | "line" | "stats") => {
-          if (plan.panels.length >= 6) plan.panels.pop()
+        const projected =
+          dataset.kind === "memory_stats" && !!dataset.projection
+        const retain = (
+          layout: "calendar" | "line" | "stats",
+          match: (panel: HomePlan["panels"][number]) => boolean
+        ) => {
+          const existing = plan.panels.find(match)
+          if (existing) {
+            retainedPanelIds.add(existing.id)
+            return
+          }
+          // At most two datasets require three protected cards altogether.
+          // Evict an extra presentation, never a previously retained data view.
+          if (plan.panels.length >= 6)
+            plan.panels.splice(
+              plan.panels.findIndex((panel) => !retainedPanelIds.has(panel.id)),
+              1
+            )
           let id = `data-${index}-${layout}`
           while (plan.panels.some((panel) => panel.id === id)) id += "-extra"
           plan.panels.push({
@@ -550,20 +567,21 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
             layout,
             sourceIds: [dataset.id],
           })
+          retainedPanelIds.add(id)
         }
-        if (!plan.panels.some((panel) => panel.sourceIds.includes(dataset.id)))
-          append(dataset.kind === "calendar" ? "calendar" : "line")
-        // A projection's total should not depend on the model remembering a
-        // second layout. Both chart and metrics use the same recorded dataset.
-        if (
-          dataset.kind === "memory_stats" &&
-          dataset.projection &&
-          !plan.panels.some(
+        retain(
+          dataset.kind === "calendar" ? "calendar" : "line",
+          (panel) =>
+            panel.sourceIds.includes(dataset.id) &&
+            (!projected || panel.layout !== "stats")
+        )
+        // A projection always gets both a chart and its computed total.
+        if (projected)
+          retain(
+            "stats",
             (panel) =>
               panel.layout === "stats" && panel.sourceIds.includes(dataset.id)
           )
-        )
-          append("stats")
       }
       plan.panels = plan.panels.map((panel) => ({
         ...panel,
