@@ -532,8 +532,14 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return names
   })
 
-  const agentOptions = createMemo(() =>
-    buildAgentFilterOptions({
+  const agentOptions = createMemo(() => {
+    // This list is only rendered by Files. Keeping its large roster projection
+    // subscribed while another surface is open makes an account switch walk
+    // thousands of stale agent dependencies as query data becomes pending.
+    // Rebuild from the current scope when Files is opened again; the selected
+    // filter itself remains intact while it is hidden.
+    if (!directoryActive()) return []
+    return buildAgentFilterOptions({
       // Account-wide, including older agents such as Financial Advice that
       // may not appear in the currently loaded chat-sidebar pages.
       agents: completeAgentRoster(),
@@ -547,7 +553,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       sessionTitles: sessionTitles(),
       selectedId: agentFilter(),
     })
-  )
+  })
 
   const agentOptionById = createMemo(
     () => new Map(agentOptions().map((option) => [option.id, option]))
