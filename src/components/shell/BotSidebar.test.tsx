@@ -292,6 +292,102 @@ describe("BotSidebar", () => {
     expect(document.querySelector(".bot-list .bot-row")).toBe(firstRow)
   })
 
+  describe("on a heavy account (DITTO-2539)", () => {
+    // A stand-in IntersectionObserver the test drives: the pane is "near the
+    // end of its built rows" only when the test says so.
+    let observers: Array<(near: boolean) => void> = []
+    const setNear = (near: boolean) => {
+      for (const report of observers) report(near)
+      flush()
+    }
+    beforeEach(() => {
+      observers = []
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(callback: IntersectionObserverCallback) {
+            observers.push((near) =>
+              callback(
+                [{ isIntersecting: near } as IntersectionObserverEntry],
+                this as unknown as IntersectionObserver
+              )
+            )
+          }
+          observe() {}
+          disconnect() {}
+        }
+      )
+    })
+    afterEach(() => vi.unstubAllGlobals())
+    const many = Array.from({ length: 60 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const rowCount = () =>
+      document.querySelectorAll(".bot-list .bot-row__name").length
+
+    it("builds only the first screenful until the reader scrolls near the end", async () => {
+      mocks.agents = () => [
+        agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+        ...many,
+      ]
+      render(() => <BotSidebar />)
+      setNear(false)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(rowCount()).toBe(16)
+
+      setNear(true)
+      await vi.waitFor(() => expect(rowCount()).toBe(60))
+    })
+
+    it("reads the next directory page only once the reader nears the last built row", async () => {
+      mocks.agents = () => [
+        agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+        ...many,
+      ]
+      mocks.hasMore = true
+      render(() => <BotSidebar />)
+      setNear(false)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+
+      setNear(true)
+      await vi.waitFor(() => expect(rowCount()).toBe(60))
+      await vi.waitFor(() => expect(mocks.fetchNextPage).toHaveBeenCalled())
+    })
+
+    it("still reads ahead while the loaded pages cannot fill a first screen", () => {
+      mocks.agents = () => [
+        agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+        ...many.slice(0, 3),
+        agent("telegram-bridge", { kind: "connector", name: "Telegram" }),
+      ]
+      mocks.hasMore = true
+      render(() => <BotSidebar />)
+      setNear(false)
+      expect(mocks.fetchNextPage).toHaveBeenCalled()
+    })
+
+    it("keeps Ditto's row on top of the pane, outside the agent list", () => {
+      mocks.agents = () => [
+        agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+        ...many,
+      ]
+      render(() => <BotSidebar />)
+      const sticky = document.querySelector(".bot-primary__sticky")
+      const card = screen.getByRole("button", { name: "Ditto" })
+      expect(sticky?.contains(card)).toBe(true)
+      // A direct child of the full-height pane, so the sticky box spans
+      // the whole list rather than only Ditto's own recent threads.
+      expect(sticky?.parentElement?.classList.contains("bot-sidebar")).toBe(
+        true
+      )
+      const list = screen.getByRole("list", { name: "Agents" })
+      expect(
+        sticky!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    })
+  })
+
   it("keeps agent rows it already built when the directory reorders mid-load", async () => {
     const many = Array.from({ length: 40 }, (_, i) =>
       agent(`agent-${String(i).padStart(2, "0")}`)
