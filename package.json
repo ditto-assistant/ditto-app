@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.59.1",
+  "version": "3.61.1",
   "private": true,
   "type": "module",
   "main": "dist-electron/main/main.js",
@@ -53,6 +53,7 @@
     "test:simulator-code-mode": "bun scripts/tests/simulator-code-mode.ts",
     "test:friend-search-layout:ci": "bash scripts/tests/run-simulator-friend-search-layout-ci.sh",
     "test:simulator-custom-palette": "bun scripts/tests/simulator-custom-palette.ts",
+    "test:simulator-wide-csv-layout": "bun scripts/tests/simulator-wide-csv-layout.ts",
     "test:simulator-empty-account": "bun scripts/tests/simulator-empty-account.ts",
     "test:simulator-empty-account:ci": "bash scripts/tests/run-simulator-empty-account-ci.sh",
     "test:simulator-settings-exit": "bun scripts/tests/simulator-settings-exit.ts",

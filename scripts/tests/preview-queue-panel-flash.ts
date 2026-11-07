@@ -26,6 +26,10 @@ const BASE = requiredEnv("PREVIEW_URL").replace(/\/$/, "")
 const EMAIL = requiredEnv("QA_EMAIL")
 const PASSWORD = requiredEnv("QA_PASSWORD")
 const ORDINARY_SENDS = Number(process.env.ORDINARY_SENDS ?? 7)
+/** Sends fired the moment the previous reply ends (no settle time). */
+const QUICK_SENDS = Number(process.env.QUICK_SENDS ?? 3)
+/** A second signed-in page of the same account that only watches. */
+const OBSERVER = process.env.OBSERVER === "1"
 const FORM_MAX_PX = 120
 const TEXTAREA = '[data-testid="chat-composer-textarea"]'
 const SEND_SLOT = ".composer-send-slot"
@@ -51,6 +55,22 @@ async function signIn(page: Page): Promise<void> {
   await passOnboardingIfShown(page, { timeoutMs: 60_000 })
   await page.waitForTimeout(4000)
   await page.keyboard.press("Escape").catch(() => undefined)
+}
+
+// Phones land on the Home dashboard, whose composer is hidden; open Main the
+// way a person does.
+async function openMainChat(page: Page): Promise<void> {
+  const composer = page.locator(TEXTAREA).first()
+  if (await composer.isVisible().catch(() => false)) return
+  const chat = page
+    .getByRole("button", { name: /^(Chat with Ditto|Open a full chat)$/ })
+    .first()
+  const offered = await chat
+    .waitFor({ state: "visible", timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (offered) await chat.click()
+  await composer.waitFor({ state: "visible", timeout: 60_000 })
 }
 
 const installProbe = (page: Page) =>
@@ -172,6 +192,17 @@ async function main(): Promise<void> {
   })
   const page = await context.newPage()
   const frames: FrameLog[] = []
+  // The watcher has its own browser context: a second device on the account.
+  const watcher = OBSERVER
+    ? await (
+        await browser.newContext({
+          viewport: { width: 412, height: 915 },
+          deviceScaleFactor: 2.625,
+          isMobile: true,
+          hasTouch: true,
+        })
+      ).newPage()
+    : null
   page.on("websocket", (socket) => {
     socket.on("framereceived", ({ payload }) => {
       if (typeof payload !== "string") return
@@ -201,12 +232,39 @@ async function main(): Promise<void> {
   })
 
   await signIn(page)
-  await page.locator(TEXTAREA).first().waitFor({ timeout: 60_000 })
+  await openMainChat(page).catch(async (error: unknown) => {
+    if (process.env.QA_SCREENSHOT)
+      await page.screenshot({ path: process.env.QA_SCREENSHOT })
+    throw new Error(`composer never became visible at ${page.url()}`, {
+      cause: error,
+    })
+  })
   await installProbe(page)
   // A minted account may carry a durable draft from earlier QA.
   await page.locator(TEXTAREA).first().fill("")
+  if (watcher) {
+    await signIn(watcher)
+    await openMainChat(watcher)
+    await installProbe(watcher)
+  }
   const failures: string[] = []
   const ordinary = []
+  const watched: ReturnType<typeof summarize>[] = []
+  const startBoth = async () => {
+    await start(page)
+    if (watcher) await start(watcher)
+  }
+  const stopWatcher = async (label: string) => {
+    if (!watcher) return
+    const seen = await stop(watcher)
+    const summary = summarize(seen.samples, seen.resizes)
+    watched.push(summary)
+    console.log(`watcher during ${label}: ${JSON.stringify(summary)}`)
+    if (summary.panelFrames > 0)
+      failures.push(
+        `the watching page drew the panel during ${label} in ${summary.panelFrames} frame(s)`
+      )
+  }
 
   for (let index = 0; index < ORDINARY_SENDS; index += 1) {
     if (!(await waitForMode(page, "idle", 120_000))) {
@@ -218,7 +276,7 @@ async function main(): Promise<void> {
     }
     await page.waitForTimeout(500)
     const firstFrame = frames.length
-    await start(page)
+    await startBoth()
     await send(
       page,
       `Reply with the single word "ok" (${index + 1}).`,
@@ -228,6 +286,7 @@ async function main(): Promise<void> {
       failures.push(`ordinary send ${index + 1} never started a reply`)
     await page.waitForTimeout(1_500)
     const { samples, resizes } = await stop(page)
+    await stopWatcher(`ordinary send ${index + 1}`)
     const summary = {
       ...summarize(samples, resizes),
       socket: frames.slice(firstFrame).map((entry) => entry.frame),
@@ -242,6 +301,39 @@ async function main(): Promise<void> {
     if (peak > FORM_MAX_PX)
       failures.push(
         `ordinary send ${index + 1}: form reached ${peak.toFixed(1)} px`
+      )
+  }
+
+  // A send fired the moment the previous reply ends, before anything settles.
+  for (let index = 0; index < QUICK_SENDS; index += 1) {
+    if (!(await waitForMode(page, "idle", 120_000)))
+      throw new Error(`quick send ${index + 1}: composer never settled idle`)
+    const firstFrame = frames.length
+    await startBoth()
+    await send(
+      page,
+      `Reply with the single word "fast" (${index + 1}).`,
+      "Send message"
+    )
+    if (!(await waitForMode(page, "stop", 15_000)))
+      failures.push(`quick send ${index + 1} never started a reply`)
+    await page.waitForTimeout(1_500)
+    const { samples, resizes } = await stop(page)
+    await stopWatcher(`quick send ${index + 1}`)
+    const summary = {
+      ...summarize(samples, resizes),
+      socket: frames.slice(firstFrame).map((entry) => entry.frame),
+    }
+    ordinary.push(summary)
+    console.log(`quick ${index + 1}: ${JSON.stringify(summary)}`)
+    if (summary.panelFrames > 0)
+      failures.push(
+        `quick send ${index + 1} drew the panel in ${summary.panelFrames} frame(s)`
+      )
+    const peak = Math.max(summary.maxFrameHeight, summary.maxResizeHeight)
+    if (peak > FORM_MAX_PX)
+      failures.push(
+        `quick send ${index + 1}: form reached ${peak.toFixed(1)} px`
       )
   }
 
@@ -284,7 +376,7 @@ async function main(): Promise<void> {
         ).toFixed(1)
       : "n/a"
   console.log(
-    `${verdict} sends=${ordinary.length} maxOrdinaryPx=${maxOrdinaryPx} queuedPanelFrames=${queuedSummary.panelFrames}`
+    `${verdict} sends=${ordinary.length} maxOrdinaryPx=${maxOrdinaryPx} queuedPanelFrames=${queuedSummary.panelFrames} watcherPanelFrames=${watcher ? watched.reduce((n, entry) => n + entry.panelFrames, 0) : "n/a"}`
   )
   if (failures.length > 0) {
     console.log(failures.join("\n"))
