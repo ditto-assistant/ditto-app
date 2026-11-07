@@ -35,7 +35,11 @@ import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSecretsKeyring, useSecretsList } from "@/hooks/useSecrets"
 import { msg, Plural, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
-import { toUserFacingError, type UserFacingError } from "@/lib/errors"
+import {
+  sendErrorFeedback,
+  toUserFacingError,
+  type UserFacingError,
+} from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
 import { setSecretFormRequest } from "@/lib/secretFormRequest"
 import { cn } from "@/lib/utils"
@@ -122,6 +126,7 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
   const secrets = useSecretsList()
   const status = useDiscordStatus()
   const botSelectId = createUniqueId()
+  const endpointLabelId = createUniqueId()
 
   const [pasteOpen, setPasteOpen] = createSignal(false)
   const [rotate, setRotate] = createSignal<SecretMetadata | undefined>()
@@ -258,7 +263,12 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
     // Secrets needs a passphrase first; its tab finishes that, then opens
     // the same secure form set to Discord bot.
     const uid = user()?.uid
-    if (uid) setSecretFormRequest({ userId: uid, provider: "discord" })
+    if (uid)
+      setSecretFormRequest({
+        userId: uid,
+        provider: "discord",
+        returnTo: { appId: "discord", section: "own-bot" },
+      })
     setSettingsSurfaceTab("secrets")
     requestSettings("secrets")
   }
@@ -362,7 +372,7 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
           tabindex="-1"
           class="text-sm font-semibold outline-none"
         >
-          <T>Use my own bot</T>
+          <T>Set up your bot</T>
         </h4>
         <Show when={!loading()}>
           <span
@@ -506,7 +516,7 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
                   <T>
                     The token is stored encrypted in Secrets, so Secrets needs a
                     passphrase first. The token form opens there once it is set
-                    up; then come back to Connectors → Discord → Use my own bot.
+                    up, and closing it brings you back here.
                   </T>
                 </p>
               </Show>
@@ -634,14 +644,22 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
                   into Interactions Endpoint URL and choose Save Changes.
                 </T>
               </p>
-              <div class="flex items-start gap-2">
-                <p
-                  class="min-h-11 min-w-0 flex-1 select-all break-all rounded-md border border-border bg-background px-3 py-2.5 font-mono text-xs"
-                  aria-label={t(msg("Interactions Endpoint URL"))}
-                  data-testid="discord-own-bot-endpoint"
-                >
-                  {endpointURL()}
-                </p>
+              <div class="flex items-end gap-2">
+                <div class="min-w-0 flex-1 space-y-1">
+                  <p
+                    id={endpointLabelId}
+                    class="text-xs font-medium text-muted-foreground"
+                  >
+                    <T>Interactions Endpoint URL</T>
+                  </p>
+                  <p
+                    class="min-h-11 select-all break-all rounded-md border border-border bg-background px-3 py-2.5 font-mono text-xs"
+                    aria-labelledby={endpointLabelId}
+                    data-testid="discord-own-bot-endpoint"
+                  >
+                    {endpointURL()}
+                  </p>
+                </div>
                 <Button
                   variant="outline"
                   size="sm"
@@ -869,13 +887,24 @@ const ErrorNote: Component<{
         <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <span>{props.error?.message ?? props.message}</span>
       </p>
-      <Show when={props.error?.referenceId}>
-        {(ref) => (
-          <p class="text-xs text-muted-foreground">
-            {t(msg("Reference: {{ref}}"), { ref: ref() })}
-          </p>
-        )}
-      </Show>
+      <div class="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+        <Show when={props.error?.referenceId}>
+          {(ref) => <span>{t(msg("Reference: {{ref}}"), { ref: ref() })}</span>}
+        </Show>
+        <Show when={props.error?.reportable && props.error}>
+          {(failure) => (
+            <button
+              type="button"
+              class="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-foreground"
+              onClick={() =>
+                sendErrorFeedback(failure(), t, "Discord › Use my own bot")
+              }
+            >
+              <T>Send feedback</T>
+            </button>
+          )}
+        </Show>
+      </div>
       {props.action}
     </div>
   )

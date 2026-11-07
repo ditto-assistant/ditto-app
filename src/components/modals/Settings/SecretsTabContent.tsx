@@ -12,6 +12,11 @@ import {
   secretFormRequest,
   setSecretFormRequest,
 } from "@/lib/secretFormRequest"
+import {
+  requestSettingsApp,
+  type SettingsAppRequest,
+} from "@/lib/settingsAppRequest"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import type { SecretMetadata } from "@/api/secrets"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -109,6 +114,7 @@ const SecretsTabContent: Component = () => {
     allowedSurfaces: [...secret.allowedSurfaces],
   })
 
+  const [returnTo, setReturnTo] = createSignal<SettingsAppRequest>()
   createEffect(
     () => ({
       request: secretFormRequest(),
@@ -128,6 +134,7 @@ const SecretsTabContent: Component = () => {
       setEditing(undefined)
       setRotateValue(false)
       setInitialProvider(request.provider)
+      setReturnTo(request.returnTo)
       setFormOpen(true)
     }
   )
@@ -308,7 +315,17 @@ const SecretsTabContent: Component = () => {
         initialProvider={initialProvider()}
         rotateValue={rotateValue()}
         secret={editing()}
-        onClose={() => setFormOpen(false)}
+        onClose={() => {
+          setFormOpen(false)
+          // Opened from another setup (Discord's "Use my own bot"): go back.
+          const back = returnTo()
+          setReturnTo(undefined)
+          if (back) {
+            requestSettingsApp(back)
+            setSettingsSurfaceTab("apps")
+            requestSettings("apps")
+          }
+        }}
       />
 
       <Show when={renaming()} keyed>

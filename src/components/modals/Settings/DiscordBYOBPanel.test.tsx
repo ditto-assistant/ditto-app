@@ -315,6 +315,7 @@ describe("Discord own-bot setup", () => {
     expect(nav.secretForm).toHaveBeenCalledWith({
       userId: "u1",
       provider: "discord",
+      returnTo: { appId: "discord", section: "own-bot" },
     })
   })
   it("binds with the chosen bot's exact scope when there are several", async () => {
