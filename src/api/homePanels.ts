@@ -538,50 +538,54 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
                   : "Here is recorded-memory activity for the requested window."))
         )
         .join(" ")
-      const retainedPanelIds = new Set<string>()
-      for (const [index, dataset] of datasets.entries()) {
-        if (dataset.status !== "ready") continue
+      // Select every required existing view before adding missing ones, so a
+      // full plan cannot evict a stats/calendar view needed later in the pass.
+      const requiredViews = datasets.flatMap((dataset, index) => {
+        if (dataset.status !== "ready") return []
         const projected =
           dataset.kind === "memory_stats" && !!dataset.projection
-        const retain = (
-          layout: "calendar" | "line" | "stats",
-          match: (panel: HomePlan["panels"][number]) => boolean
-        ) => {
-          const existing = plan.panels.find(match)
-          if (existing) {
-            retainedPanelIds.add(existing.id)
-            return
-          }
-          // At most two datasets require three protected cards altogether.
-          // Evict an extra presentation, never a previously retained data view.
-          if (plan.panels.length >= 6)
-            plan.panels.splice(
-              plan.panels.findIndex((panel) => !retainedPanelIds.has(panel.id)),
-              1
-            )
-          let id = `data-${index}-${layout}`
-          while (plan.panels.some((panel) => panel.id === id)) id += "-extra"
-          plan.panels.push({
-            id,
-            title: "Data",
-            layout,
-            sourceIds: [dataset.id],
-          })
-          retainedPanelIds.add(id)
-        }
-        retain(
-          dataset.kind === "calendar" ? "calendar" : "line",
-          (panel) =>
-            panel.sourceIds.includes(dataset.id) &&
-            (!projected || panel.layout !== "stats")
-        )
-        // A projection always gets both a chart and its computed total.
-        if (projected)
-          retain(
-            "stats",
+        const layouts: ("calendar" | "line" | "stats")[] =
+          dataset.kind === "calendar"
+            ? ["calendar"]
+            : projected
+              ? ["line", "stats"]
+              : ["line"]
+        return layouts.map((layout) => ({
+          datasetId: dataset.id,
+          index,
+          layout,
+          existing: plan.panels.find(
             (panel) =>
-              panel.layout === "stats" && panel.sourceIds.includes(dataset.id)
+              panel.sourceIds.includes(dataset.id) &&
+              (!projected ||
+                (layout === "stats"
+                  ? panel.layout === "stats"
+                  : panel.layout !== "stats"))
+          ),
+        }))
+      })
+      const retainedPanelIds = new Set(
+        requiredViews.flatMap((view) =>
+          view.existing ? [view.existing.id] : []
+        )
+      )
+      for (const view of requiredViews) {
+        if (view.existing) continue
+        // At most two datasets require three protected cards altogether.
+        if (plan.panels.length >= 6)
+          plan.panels.splice(
+            plan.panels.findIndex((panel) => !retainedPanelIds.has(panel.id)),
+            1
           )
+        let id = `data-${view.index}-${view.layout}`
+        while (plan.panels.some((panel) => panel.id === id)) id += "-extra"
+        plan.panels.push({
+          id,
+          title: "Data",
+          layout: view.layout,
+          sourceIds: [view.datasetId],
+        })
+        retainedPanelIds.add(id)
       }
       plan.panels = plan.panels.map((panel) => ({
         ...panel,

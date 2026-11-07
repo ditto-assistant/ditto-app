@@ -170,7 +170,7 @@ describe("two-stage Home planner", () => {
       expect(mocks.infer).toHaveBeenCalledTimes(3)
     }
   )
-  it.each(["line", "stats", "capped"])(
+  it.each(["line", "stats", "capped", "capped-stats"])(
     "retains projection chart and totals for a %s presentation",
     async (mode) => {
       mocks.data.mockImplementation(async ({ request }) =>
@@ -204,7 +204,7 @@ describe("two-stage Home planner", () => {
             }
       )
       const readPlan = JSON.parse(planning("memory_stats"))
-      if (mode === "capped")
+      if (mode.startsWith("capped"))
         readPlan.reads.unshift(JSON.parse(planning()).reads[0])
       mocks.infer
         .mockResolvedValueOnce(JSON.stringify(readPlan))
@@ -212,22 +212,33 @@ describe("two-stage Home planner", () => {
           JSON.stringify({
             message: "Projection",
             filter: null,
-            panels:
-              mode === "capped"
-                ? Array.from({ length: 5 }, (_, index) => ({
+            panels: mode.startsWith("capped")
+              ? [
+                  ...(mode === "capped-stats"
+                    ? [
+                        {
+                          id: "existing-stats",
+                          title: "Existing stats",
+                          layout: "stats",
+                          sourceIds: ["dataset:trusted"],
+                        },
+                      ]
+                    : []),
+                  ...Array.from({ length: 5 }, (_, index) => ({
                     id: `calendar-${index}`,
                     title: "Calendar",
                     layout: "calendar",
                     sourceIds: ["dataset:calendar"],
-                  }))
-                : [
-                    {
-                      id: "data-0-stats",
-                      title: "Chart",
-                      layout: mode,
-                      sourceIds: ["dataset:trusted"],
-                    },
-                  ],
+                  })),
+                ]
+              : [
+                  {
+                    id: "data-0-stats",
+                    title: "Chart",
+                    layout: mode,
+                    sourceIds: ["dataset:trusted"],
+                  },
+                ],
           })
         )
       const result = await requestHomePanels({
@@ -245,14 +256,26 @@ describe("two-stage Home planner", () => {
       expect(new Set(result.panels.map((panel) => panel.id)).size).toBe(
         result.panels.length
       )
-      if (mode === "capped")
+      if (mode.startsWith("capped"))
         expect(
           result.panels.some(
             (panel) => panel.sourceIds[0] === "dataset:calendar"
           )
         ).toBe(true)
+      if (mode === "capped-stats") {
+        expect(
+          result.panels.some((panel) => panel.id === "existing-stats")
+        ).toBe(true)
+        expect(
+          result.panels.filter(
+            (panel) => panel.sourceIds[0] === "dataset:calendar"
+          )
+        ).toHaveLength(4)
+      }
       expect(result.message).toContain("Actual counts may differ")
-      expect(mocks.data).toHaveBeenCalledTimes(mode === "capped" ? 2 : 1)
+      expect(mocks.data).toHaveBeenCalledTimes(
+        mode.startsWith("capped") ? 2 : 1
+      )
     }
   )
   it("repairs an invalid read plan once before accessing data", async () => {
