@@ -151,7 +151,6 @@ try {
       hasTouch: vp.touch,
       isMobile: vp.touch && vp.width < 768,
     })
-    if (vp.touch) harness[vp.id] = await verifyTouchHarness(context)
     const page = await context.newPage()
     await page.addInitScript(
       (v) =>
@@ -164,7 +163,11 @@ try {
     let before: Geometry | null = null
     let afterGesture: Geometry | null = null
     let atEnd: Geometry | null = null
+    let landedAt = ""
     try {
+      // Inside the try: a harness that cannot discriminate is this
+      // viewport's named failure, and the report is still written.
+      if (vp.touch) harness[vp.id] = await verifyTouchHarness(context)
       const response = await page.goto(target, {
         waitUntil: "domcontentloaded",
       })
@@ -258,10 +261,18 @@ try {
     } catch (error) {
       errors.push(`harness:${String(error).slice(0, 300)}`)
     } finally {
+      landedAt = page.url()
       await context.close()
     }
     if (errors.length) failures++
-    report.push({ viewport: vp.id, errors, before, afterGesture, atEnd })
+    report.push({
+      viewport: vp.id,
+      landedAt,
+      errors,
+      before,
+      afterGesture,
+      atEnd,
+    })
     console.log(
       `${errors.length ? "FAIL" : "ok  "} ${vp.id} ${errors.join(" | ")}`
     )
