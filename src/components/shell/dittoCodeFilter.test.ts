@@ -2,7 +2,63 @@ import { describe, expect, it } from "vitest"
 import { ChatAgentSchema } from "@/api/chatAgents"
 import { DITTO_CODE_SYSTEM_KIND } from "@/lib/codeThreads"
 import type { Session } from "@/api/sessions"
-import { isDittoCodeAgent, withoutDittoCode } from "./dittoCodeFilter"
+import {
+  isDittoCodeAgent,
+  isRouterEndpointAgent,
+  routerEndpointName,
+  withoutDittoCode,
+} from "./dittoCodeFilter"
+
+// DITTO-2489: Router endpoints are known by the endpoint the directory
+// projects from their main thread, never by an "inference:" title.
+describe("Router endpoint agents", () => {
+  const parse = (values: Record<string, unknown>) =>
+    ChatAgentSchema.parse({ id: "a", ...values })
+  it("recognizes an endpoint by its projected endpoint id or legacy kind", () => {
+    expect(
+      isRouterEndpointAgent(
+        parse({ metadata: { inference: { endpointId: "ep-1", slug: "work" } } })
+      )
+    ).toBe(true)
+    expect(isRouterEndpointAgent(parse({ kind: "inference_endpoint" }))).toBe(
+      true
+    )
+  })
+  it.each([
+    { name: "inference:work" },
+    { metadata: { inference: { slug: "work" } } },
+    { metadata: { inference: { endpointId: "  " } } },
+    { metadata: { source: "inference:work" } },
+  ])("never treats a person's agent as one: %j", (values) => {
+    expect(isRouterEndpointAgent(parse(values))).toBe(false)
+  })
+  it("names an endpoint without the storage prefix", () => {
+    expect(routerEndpointName(parse({ name: "Laptop router" }))).toBe(
+      "Laptop router"
+    )
+    expect(routerEndpointName(parse({ name: "inference:work" }))).toBe("work")
+    expect(
+      routerEndpointName(
+        parse({ name: "", metadata: { inference: { slug: "ci" } } })
+      )
+    ).toBe("ci")
+  })
+  it("tells the Ditto Code endpoint from one the person made", () => {
+    const code = parse({
+      metadata: {
+        inference: {
+          endpointId: "ep-code",
+          systemKind: DITTO_CODE_SYSTEM_KIND,
+        },
+      },
+    })
+    const mine = parse({
+      metadata: { inference: { endpointId: "ep-work", systemKind: "" } },
+    })
+    expect(isDittoCodeAgent(code, new Set())).toBe(true)
+    expect(isDittoCodeAgent(mine, new Set())).toBe(false)
+  })
+})
 
 describe("Ditto Code agent identity", () => {
   it.each([

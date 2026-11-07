@@ -36,6 +36,40 @@ export function isDittoCodeAgent(
   )
 }
 
+/**
+ * A Ditto Router endpoint's agent (DITTO-2489): the built-in Ditto Code
+ * endpoint or one the person made. Its threads are coding sessions the Router
+ * recorded, so it lives under Code, never with the person's agents. Known by
+ * the endpoint the server projects from its main thread (or the legacy
+ * `inference_endpoint` kind), never by its default "inference:<slug>" title.
+ */
+export function isRouterEndpointAgent(agent: ChatAgent): boolean {
+  if (agent.kind === "inference_endpoint") return true
+  const inference = agent.metadata.inference
+  if (!inference || typeof inference !== "object") return false
+  const endpointId = (inference as { endpointId?: unknown }).endpointId
+  return typeof endpointId === "string" && endpointId.trim() !== ""
+}
+
+const ROUTER_TITLE_PREFIX = "inference:"
+
+/**
+ * A Router endpoint's display name: the name the person gave it, else its
+ * slug. The default "inference:" prefix is a storage convention, not a name.
+ */
+export function routerEndpointName(agent: ChatAgent): string {
+  const name = agent.name.trim()
+  if (name && !name.startsWith(ROUTER_TITLE_PREFIX)) return name
+  const fromTitle = name.slice(ROUTER_TITLE_PREFIX.length).trim()
+  if (fromTitle) return fromTitle
+  const inference = agent.metadata.inference
+  const slug =
+    inference && typeof inference === "object"
+      ? (inference as { slug?: unknown }).slug
+      : undefined
+  return typeof slug === "string" ? slug.trim() : ""
+}
+
 /** Sessions and agents with everything Ditto Code taken out. */
 export function withoutDittoCode(
   sessions: readonly Session[],

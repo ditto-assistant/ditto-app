@@ -10,7 +10,11 @@ import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useThreads } from "@/hooks/useThreads"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
-import { isDittoCodeAgent, isDittoCodeSession } from "./dittoCodeFilter"
+import {
+  isDittoCodeAgent,
+  isDittoCodeSession,
+  isRouterEndpointAgent,
+} from "./dittoCodeFilter"
 import type { LocalService } from "@/desktop/local-chat-model"
 
 // The agents-only pane (DITTO-1753, version A of ditto-app#3579). The pane
@@ -129,15 +133,27 @@ export function useAgentPaneDirectory() {
     () => true,
     () => ""
   )
-  const listed = createMemo(() =>
+  const active = createMemo(() =>
     directory
       .agents()
       .filter(
-        (agent) =>
-          AGENT_KINDS.has(agent.kind) &&
-          agent.status !== "archived" &&
-          !isDittoCodeAgent(agent, new Set())
+        (agent) => AGENT_KINDS.has(agent.kind) && agent.status !== "archived"
       )
+  )
+  // Router endpoints (DITTO-2489) are dev work, listed under Code with Ditto
+  // Code, never with the person's agents. The Ditto Code endpoint itself is
+  // the launcher's Ditto Code cell, so it is not repeated among them.
+  const listed = createMemo(() =>
+    active().filter(
+      (agent) =>
+        !isDittoCodeAgent(agent, new Set()) && !isRouterEndpointAgent(agent)
+    )
+  )
+  const routers = createMemo(() =>
+    active().filter(
+      (agent) =>
+        isRouterEndpointAgent(agent) && !isDittoCodeAgent(agent, new Set())
+    )
   )
   const agents = createMemo(() =>
     listed().filter((agent) => !isCodingClient(agent) && !isMCPContainer(agent))
@@ -166,7 +182,16 @@ export function useAgentPaneDirectory() {
   const unreadApps = createMemo(() =>
     apps().reduce((total, app) => total + (app.unread ?? 0), 0)
   )
-  return { directory, agents, primary, others, clients, apps, unreadApps }
+  return {
+    directory,
+    agents,
+    primary,
+    others,
+    clients,
+    routers,
+    apps,
+    unreadApps,
+  }
 }
 
 const activityAt = (session: Session): number =>

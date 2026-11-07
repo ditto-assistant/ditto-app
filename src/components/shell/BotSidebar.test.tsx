@@ -570,6 +570,43 @@ describe("BotSidebar", () => {
     expect(document.body.textContent).not.toContain("Chat apps")
   })
 
+  // DITTO-2489: Router endpoints (their inference:<slug> session threads
+  // are dev work) are listed under Code in the launcher, never as agents.
+  it("never lists a Router endpoint as an agent, and titles its drill-in by name", () => {
+    const router = agent("external:inference-0b16c0000000", {
+      name: "inference:laptop",
+      metadata: { inference: { endpointId: "ep-laptop", slug: "laptop" } },
+    })
+    mocks.agents = () => [
+      agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+      agent("ops", { name: "Ops agent" }),
+      router,
+      agent("code-ep", {
+        name: "inference:ditto-code",
+        metadata: {
+          inference: { endpointId: "ep-code", systemKind: "ditto-code" },
+        },
+      }),
+      agent("legacy-router", {
+        kind: "inference_endpoint",
+        name: "Coding agent",
+      }),
+    ]
+    render(() => <BotSidebar />)
+    const agents = screen.getByRole("list", { name: "Agents" })
+    expect(agents.textContent).toContain("Ops agent")
+    for (const name of [
+      "inference:laptop",
+      "laptop",
+      "ditto-code",
+      "Coding agent",
+    ])
+      expect(agents.textContent).not.toContain(name)
+    setSidebarDrill({ kind: "agent", agent: router })
+    flush()
+    expect(screen.getByRole("region", { name: "laptop" })).toBeVisible()
+  })
+
   // DITTO-2192: rows MCP auto-save made for itself are never listed as
   // agents, while an agent the person made stays even when it is named after
   // a client and was once stamped with its harness.

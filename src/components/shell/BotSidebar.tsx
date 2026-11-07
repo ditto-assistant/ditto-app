@@ -34,7 +34,11 @@ import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
 import { toast } from "@/lib/toast"
-import { isDittoCodeSession } from "./dittoCodeFilter"
+import {
+  isDittoCodeSession,
+  isRouterEndpointAgent,
+  routerEndpointName,
+} from "./dittoCodeFilter"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
@@ -1022,6 +1026,8 @@ function BotThreads(props: {
   const title = () => {
     const current = agent()
     if (current && isOtherAppsContainer(current)) return t(msg("Other apps"))
+    if (current && isRouterEndpointAgent(current))
+      return routerEndpointName(current) || t(msg("Router"))
     if (current) return current.name || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }
