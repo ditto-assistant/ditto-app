@@ -190,6 +190,84 @@ describe("ComposioActionApprovalCard decision durability", () => {
     expect(mocks.approve).toHaveBeenCalledTimes(1)
   })
 
+  it("lets only one copy of a card send a decision while one is in flight", async () => {
+    const client = newClient()
+    mocks.get.mockResolvedValue({ ok: row("pending") })
+    let finish: (value: {
+      ok: ComposioActionProposalResponse
+    }) => void = () => {}
+    mocks.approve.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    mount(client, () => (
+      <>
+        <ComposioActionApprovalCard proposal={envelope()} />
+        <ComposioActionApprovalCard proposal={envelope()} />
+      </>
+    ))
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /approve/i })).toHaveLength(
+        2
+      )
+    )
+    fireEvent.click(screen.getAllByRole("button", { name: /approve/i })[0])
+    flush()
+    // The other copy's buttons are disabled while the request is out, and a
+    // click on them sends nothing.
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("button", { name: /reject/i })
+          .every((button) => (button as HTMLButtonElement).disabled)
+      ).toBe(true)
+    )
+    const rejects = screen.getAllByRole("button", { name: /reject/i })
+    fireEvent.click(rejects[1])
+    flush()
+    expect(mocks.approve).toHaveBeenCalledTimes(1)
+    expect(mocks.deny).not.toHaveBeenCalled()
+
+    finish({ ok: row("approved") })
+    await waitFor(() =>
+      expect(screen.getAllByText(/approved and completed/i)).toHaveLength(2)
+    )
+    expect(approveButton()).toBeNull()
+  })
+
+  it("stops polling and says so when checks on a running approval fail", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const client = newClient()
+      client.setQueryData(
+        composioActionProposalQueryKey("u1", PROPOSAL_ID),
+        row("executing")
+      )
+      mocks.get.mockResolvedValue({ err: new Error("session expired") })
+      mount(client, () => <ComposioActionApprovalCard proposal={envelope()} />)
+      await waitFor(() =>
+        expect(
+          screen.getByText(/couldn't check whether it finished/i)
+        ).toBeTruthy()
+      )
+      const callsAtError = mocks.get.mock.calls.length
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(mocks.get.mock.calls.length).toBe(callsAtError)
+      expect(approveButton()).toBeNull()
+
+      // A manual check recovers once the server answers again.
+      mocks.get.mockResolvedValue({ ok: row("approved") })
+      fireEvent.click(screen.getByRole("button", { name: /check again/i }))
+      await waitFor(() =>
+        expect(screen.getByText(/approved and completed/i)).toBeTruthy()
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("keeps a rejection decided across a remount", async () => {
     const client = newClient()
     mocks.get.mockResolvedValue({ ok: row("pending") })

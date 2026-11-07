@@ -66,6 +66,9 @@ type CardState =
   | "failed"
   | "expired"
   | "error"
+  // Approved and running, but the status check keeps failing, so the card
+  // cannot say whether it finished. Never offers Approve again.
+  | "unconfirmed"
 
 const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
   "approved",
@@ -102,6 +105,19 @@ export const composioActionProposalQueryKey = (
   proposalId: string
 ) => ["composio-action-proposal", userId, proposalId] as const
 
+/**
+ * Decisions in flight, shared by every card instance. The same proposal can
+ * render twice (the tool result and the run_code copy of its envelope), and
+ * a component-local "approving" left the other copy's buttons live while the
+ * first request was still out, so it could send a second decision.
+ */
+const [inFlightDecisions, setInFlightDecisions] = createSignal<
+  Readonly<Record<string, "approve" | "deny">>
+>({})
+
+const inFlightKey = (userId: string, proposalId: string) =>
+  `${userId}\u0000${proposalId}`
+
 export const ComposioActionApprovalCard: Component<{
   proposal: ComposioActionProposal
 }> = (props) => {
@@ -124,8 +140,13 @@ export const ComposioActionApprovalCard: Component<{
     staleTime: 0,
     // An approval whose request was lost (remount, closed tab) settles here
     // instead of spinning until the next reload.
+    // Polling stops once a check fails (after the client's own retry): an
+    // expired session must not keep hitting the API every two seconds. The
+    // card then says it cannot confirm the outcome and offers a manual check.
     refetchInterval: (query) =>
-      query.state.data?.status === "executing" ? 2_000 : false,
+      query.state.data?.status === "executing" && query.state.status !== "error"
+        ? 2_000
+        : false,
     queryFn: async () => {
       const userId = auth.user()?.uid
       if (!userId) throw new Error("Sign in to review this action")
@@ -139,9 +160,18 @@ export const ComposioActionApprovalCard: Component<{
   }))
   const serverState = () => queryData(serverQuery)
 
+  const inFlight = () => {
+    const userId = auth.user()?.uid
+    return userId
+      ? inFlightDecisions()[inFlightKey(userId, spec().proposalId)]
+      : undefined
+  }
+
   const state = createMemo<CardState>(() => {
     const local = override()
     if (local) return local
+    const shared = inFlight()
+    if (shared) return shared === "approve" ? "approving" : "denying"
     switch (
       resolveComposioProposalStatus(
         serverState()?.status,
@@ -149,7 +179,7 @@ export const ComposioActionApprovalCard: Component<{
       )
     ) {
       case "executing":
-        return "approving"
+        return serverQuery.isRefetchError ? "unconfirmed" : "approving"
       case "approved":
         return "approved"
       case "denied":
@@ -171,10 +201,32 @@ export const ComposioActionApprovalCard: Component<{
       return
     }
     const key = composioActionProposalQueryKey(userId, spec().proposalId)
-    setOverride(decision === "approve" ? "approving" : "denying")
-    const response = await (decision === "approve"
-      ? approveComposioActionProposal(userId, spec().proposalId)
-      : denyComposioActionProposal(userId, spec().proposalId))
+    const flightKey = inFlightKey(userId, spec().proposalId)
+    // Another copy of this card already sent a decision; wait for it.
+    if (inFlightDecisions()[flightKey]) return
+    setOverride(null)
+    setInFlightDecisions((current) => ({ ...current, [flightKey]: decision }))
+    let response: Awaited<ReturnType<typeof approveComposioActionProposal>>
+    try {
+      response = await (decision === "approve"
+        ? approveComposioActionProposal(userId, spec().proposalId)
+        : denyComposioActionProposal(userId, spec().proposalId))
+      if (!response.err) {
+        // Before the in-flight marker is released, so no copy of the card
+        // can see `pending` in between.
+        await queryClient.cancelQueries({ queryKey: key })
+        queryClient.setQueryData<ComposioActionProposalResponse>(
+          key,
+          response.ok
+        )
+      }
+    } finally {
+      setInFlightDecisions((current) => {
+        const rest = { ...current }
+        delete rest[flightKey]
+        return rest
+      })
+    }
     if (response.err) {
       setOverride(null)
       const refreshed = await serverQuery.refetch()
@@ -184,15 +236,12 @@ export const ComposioActionApprovalCard: Component<{
       }
       return
     }
-    // The decision lives in the shared (and persisted) query cache, not only
-    // in this instance: the card remounts when its message re-renders with
-    // the rewritten envelope, and a copy of the same proposal can render
-    // elsewhere in the turn. Both must read the outcome, not the old pending.
-    // A read started before the decision (the card's first load, say) would
-    // otherwise land after this write and put `pending` back.
-    await queryClient.cancelQueries({ queryKey: key })
-    queryClient.setQueryData<ComposioActionProposalResponse>(key, response.ok)
-    setOverride(null)
+    // The decision was written above to the shared (and persisted) query
+    // cache, not only this instance: the card remounts when its message
+    // re-renders with the rewritten envelope, and a copy of the same proposal
+    // can render elsewhere in the turn. Both must read the outcome, not the
+    // old pending. The cancel stops a read started before the decision (the
+    // card's first load, say) from landing afterwards and restoring pending.
     if (response.ok.status === "failed") {
       setErrorMessage(
         response.ok.error ||
@@ -295,23 +344,45 @@ export const ComposioActionApprovalCard: Component<{
                 state() === "error"
               }
               fallback={
-                <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                  <Check size={14} />
-                  <Show
-                    when={state() === "approved"}
-                    fallback={
-                      state() === "denied" ? (
-                        <T>Rejected — nothing was changed</T>
-                      ) : state() === "expired" ? (
-                        <T>Expired — nothing was changed</T>
-                      ) : (
-                        <T>Action failed and was not retried</T>
-                      )
-                    }
-                  >
-                    <T>Approved and completed</T>
-                  </Show>
-                </span>
+                <Show
+                  when={state() !== "unconfirmed"}
+                  fallback={
+                    <div class="flex flex-col items-start gap-2">
+                      <p class="text-sm text-muted-foreground" role="status">
+                        {t(
+                          msg(
+                            "Approved, but Ditto couldn't check whether it finished. It will not run again."
+                          )
+                        )}
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void serverQuery.refetch()}
+                      >
+                        <T>Check again</T>
+                      </Button>
+                    </div>
+                  }
+                >
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} />
+                    <Show
+                      when={state() === "approved"}
+                      fallback={
+                        state() === "denied" ? (
+                          <T>Rejected — nothing was changed</T>
+                        ) : state() === "expired" ? (
+                          <T>Expired — nothing was changed</T>
+                        ) : (
+                          <T>Action failed and was not retried</T>
+                        )
+                      }
+                    >
+                      <T>Approved and completed</T>
+                    </Show>
+                  </span>
+                </Show>
               }
             >
               <Button
