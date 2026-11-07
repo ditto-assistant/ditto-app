@@ -16,6 +16,7 @@ import {
 } from "@/api/feedbackReports"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
+import { toUserFacingError, type UserFacingError } from "@/lib/errors"
 import {
   useCreateFeedbackReport,
   useDeleteFeedbackDraft,
@@ -136,7 +137,7 @@ export const FeedbackApprovalCard: Component<{
   const submit = useSubmitFeedbackDraft()
   const discard = useDeleteFeedbackDraft()
   const [override, setOverride] = createSignal<CardState | null>(null)
-  const [errorMsg, setErrorMsg] = createSignal("")
+  const [sendError, setSendError] = createSignal<UserFacingError | null>(null)
   const [open, setOpen] = createSignal(false)
 
   const idempotencyKey = () =>
@@ -191,6 +192,7 @@ export const FeedbackApprovalCard: Component<{
 
   const onSend = async () => {
     setOverride("sending")
+    setSendError(null)
     try {
       if (draftId()) {
         await submit.mutate({
@@ -204,8 +206,9 @@ export const FeedbackApprovalCard: Component<{
       setOpen(false)
     } catch (e) {
       setOverride("error")
-      setErrorMsg(
-        e instanceof Error ? e.message : t(msg("Failed to send feedback"))
+      // Never render the raw error text (AGENTS.md "User-facing errors").
+      setSendError(
+        toUserFacingError(e, t, { operation: t(msg("Couldn't send feedback")) })
       )
     }
   }
@@ -215,8 +218,18 @@ export const FeedbackApprovalCard: Component<{
     if (draftId()) discard.mutate({ reportId: draftId()! })
   }
 
+  // Shared by the card and the Review dialog, so a failed Send is explained
+  // wherever it was clicked (the dialog covers the card).
   const actions = () => (
     <div class="flex flex-wrap items-center gap-2" aria-live="polite">
+      <Show when={state() === "error" && sendError()}>
+        {(error) => (
+          <p class="w-full text-xs text-destructive" role="alert">
+            <span class="font-medium">{error().title}.</span>{" "}
+            {error().message}
+          </p>
+        )}
+      </Show>
       <Show
         when={
           state() === "pending" || state() === "sending" || state() === "error"
@@ -307,11 +320,6 @@ export const FeedbackApprovalCard: Component<{
               <T>Review</T>
             </button>
           </div>
-          <Show when={state() === "error"}>
-            <p class="mt-2 text-xs text-destructive" role="alert">
-              {errorMsg()}
-            </p>
-          </Show>
           <div class="mt-2">{actions()}</div>
         </div>
       </div>

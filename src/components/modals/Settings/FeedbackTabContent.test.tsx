@@ -289,4 +289,37 @@ describe("FeedbackTabContent empty state", () => {
     expect(screen.getByText(/2 open · 1 drafts · 3 closed/)).toBeInTheDocument()
     expect(screen.queryByText(/resolved/i)).toBeNull()
   })
+
+  it("keeps settled reports on screen when a background refresh fails", () => {
+    // The list polls every minute; a failed refetch must not swap the rows
+    // the user is reading for the first-load error state.
+    mocks.reports = {
+      isSuccess: false,
+      isPending: false,
+      isRefetchError: true,
+      isError: true,
+      data: [
+        {
+          id: "r1",
+          status: "in_progress",
+          title: "Still visible after a failed refresh",
+          summary: "s",
+          category: "bug",
+          createdAt: "2026-10-01T00:00:00Z",
+          attachments: [],
+        },
+      ],
+      error: new Error("network"),
+      refetch: vi.fn(),
+    }
+    render(() => <FeedbackTabContent />)
+
+    expect(
+      screen.getByText("Still visible after a failed refresh")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("group", { name: "Filter feedback" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load your feedback")).toBeNull()
+  })
 })
