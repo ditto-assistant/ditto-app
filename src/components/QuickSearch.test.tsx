@@ -283,6 +283,7 @@ vi.mock("@/components/modals/Settings/settingsNav", () => ({
   settingsNavItems: () => [
     { id: "preferences", label: "Preferences", icon: null },
     { id: "models", label: "Models", icon: null },
+    { id: "friends", label: "Friends", icon: null, aliases: ["contacts"] },
   ],
 }))
 
@@ -685,9 +686,29 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.keyDown(input, { key: "Enter" })
     flush()
 
-    expect(mockSetSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
-    expect(mockRequestSettings).toHaveBeenCalledOnce()
+    expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("preferences")
+    expect(mockSetSettingsSurfaceTab).not.toHaveBeenCalled()
     expect(mockOnClose).toHaveBeenCalledOnce()
+  })
+
+  // Friends is a page of its own. Setting the tab and then calling
+  // requestSettings() opened Friends and immediately reopened Settings when
+  // QuickSearch was used from Settings (review on #3934); one call with the
+  // tab lets requestSettings route it.
+  it("opens Friends with one navigation, never a tab write and a reopen", async () => {
+    render(() => (
+      <QuickSearch isOpen={true} onClose={mockOnClose} sections={["settings"]} />
+    ))
+    await Promise.resolve()
+
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "contacts" } })
+    flush()
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+
+    expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("friends")
+    expect(mockSetSettingsSurfaceTab).not.toHaveBeenCalled()
   })
 
   it("keeps chat search scoped while global search still offers features", async () => {
