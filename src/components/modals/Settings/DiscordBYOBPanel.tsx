@@ -144,6 +144,10 @@ export const DiscordBYOBPanel: Component<{
   // Set only when Secrets was set up here, so the token save does not ask for
   // the passphrase twice. Memory only; gone with the panel.
   const [vaultPass, setVaultPass] = createSignal("")
+  // True from submitting vault setup until Continue: the server reports the
+  // vault configured before the person has saved the recovery code, so the
+  // setup card must stay mounted until then or the only copy is lost.
+  const [settingUpVault, setSettingUpVault] = createSignal(false)
   const [appIdInput, setAppIdInput] = createSignal("")
   const appIdFieldId = createUniqueId()
   const [copied, setCopied] = createSignal<"idle" | "copied" | "failed">("idle")
@@ -543,7 +547,7 @@ export const DiscordBYOBPanel: Component<{
                 </ExternalButton>
               </div>
               <Show
-                when={vaultReady() || vaultPass()}
+                when={!settingUpVault() && (vaultReady() || vaultPass())}
                 fallback={
                   <div class="space-y-2">
                     <p class="text-xs text-muted-foreground">
@@ -565,8 +569,13 @@ export const DiscordBYOBPanel: Component<{
                     >
                       <Loading>
                         <VaultSetupCard
+                          onSetupStarted={() => setSettingUpVault(true)}
+                          onSetupFailed={() => setSettingUpVault(false)}
                           onCreatedWithPassphrase={(p) => setVaultPass(p)}
-                          onCreated={() => void keyring.refetch()}
+                          onCreated={() => {
+                            setSettingUpVault(false)
+                            void keyring.refetch()
+                          }}
                         />
                       </Loading>
                     </Errored>
@@ -576,7 +585,11 @@ export const DiscordBYOBPanel: Component<{
                 <DiscordTokenField
                   name={newBotName()}
                   passphrase={vaultPass() || undefined}
-                  onSaved={() => void guilds.refetch()}
+                  onSaved={() => {
+                    // Used once, for this save; later changes ask again.
+                    setVaultPass("")
+                    void guilds.refetch()
+                  }}
                 />
               </Show>
             </Step>

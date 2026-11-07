@@ -1,6 +1,6 @@
 import { type Component, Errored, lazy, Loading } from "solid-js"
 import { z } from "zod"
-import { T } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 
 /**
  * The Discord bring-your-own-bot setup, inline in the chat (DITTO-2381).
@@ -21,30 +21,33 @@ const DiscordBYOBPanel = lazy(() =>
   }))
 )
 
-export const DiscordBotSetupCard: Component = () => (
-  <section
-    class="rounded-3xl border border-border/80 bg-card/70 p-3 text-card-foreground shadow-sm sm:p-4"
-    data-chat-inline-card
-    data-testid="discord-bot-setup-card"
-    aria-label="Discord bot setup"
-  >
-    <Errored
-      fallback={
-        <p class="text-sm text-muted-foreground">
-          <T>Couldn't load the Discord setup. Reload to try again.</T>
-        </p>
-      }
+export const DiscordBotSetupCard: Component = () => {
+  const t = useT()
+  return (
+    <section
+      class="rounded-3xl border border-border/80 bg-card/70 p-3 text-card-foreground shadow-sm sm:p-4"
+      data-chat-inline-card
+      data-testid="discord-bot-setup-card"
+      aria-label={t(msg("Discord bot setup"))}
     >
-      <Loading
+      <Errored
         fallback={
-          <div class="space-y-2" aria-hidden="true">
-            <div class="h-4 w-40 animate-pulse rounded bg-muted" />
-            <div class="h-16 animate-pulse rounded-lg bg-muted" />
-          </div>
+          <p class="text-sm text-muted-foreground">
+            <T>Couldn't load the Discord setup. Reload to try again.</T>
+          </p>
         }
       >
-        <DiscordBYOBPanel inline />
-      </Loading>
-    </Errored>
-  </section>
-)
+        <Loading
+          fallback={
+            <div class="space-y-2" aria-hidden="true">
+              <div class="h-4 w-40 animate-pulse rounded bg-muted" />
+              <div class="h-16 animate-pulse rounded-lg bg-muted" />
+            </div>
+          }
+        >
+          <DiscordBYOBPanel inline />
+        </Loading>
+      </Errored>
+    </section>
+  )
+}

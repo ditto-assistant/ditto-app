@@ -1,15 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
+
+// Shape of a bot token, not a real one.
+const TOKEN =
+  "MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.abcdefghijklmnopqrstuvwxyz0123456789AB"
 
 const APP = "123456789012345678"
 const INVITE = `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot+applications.commands`
 
 const state = vi.hoisted(() => ({
   vault: true,
+  /** When set, the keyring answer follows this signal, like a refetch. */
+  vaultLive: undefined as undefined | (() => boolean),
   bots: [] as unknown[],
   installs: [] as unknown[],
 }))
@@ -35,8 +41,14 @@ vi.mock("@/firebaseConfig", () => ({
   getAPIBaseURL: () => "https://api.example.test",
 }))
 vi.mock("@/hooks/useSecrets", () => ({
-  useSecretsKeyring: () =>
-    ok({ configured: state.vault, unattendedAvailable: true }),
+  useSecretsKeyring: () => ({
+    ...ok(null),
+    refetch: () => Promise.resolve(),
+    get data() {
+      const configured = state.vaultLive ? state.vaultLive() : state.vault
+      return { configured, unattendedAvailable: true }
+    },
+  }),
   useSecretsList: () => ok({ secrets: state.bots }),
   usePutSecret: () => ({ mutate: put, isPending: false }),
 }))
@@ -52,7 +64,26 @@ vi.mock("@/api/discord", async (importOriginal) => ({
 // Secrets setup is its own tested component; here it is enough to see it is
 // drawn in place instead of sending the person to another page.
 vi.mock("./secrets/VaultSetupCard", () => ({
-  default: () => <div data-testid="vault-setup" />,
+  default: (p: {
+    onSetupStarted?: () => void
+    onCreatedWithPassphrase?: (pass: string) => void
+    onCreated: () => void
+  }) => (
+    <div data-testid="vault-setup">
+      <button type="button" onClick={() => p.onSetupStarted?.()}>
+        mock start setup
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          p.onCreatedWithPassphrase?.("vault-pass")
+          p.onCreated()
+        }}
+      >
+        mock continue
+      </button>
+    </div>
+  ),
 }))
 
 const bot = {
@@ -90,6 +121,7 @@ const stateOf = (n: number) =>
 beforeEach(() => {
   vi.clearAllMocks()
   state.vault = true
+  state.vaultLive = undefined
   state.bots = []
   state.installs = []
   localStorage.clear()
@@ -121,8 +153,7 @@ describe("Discord own-bot setup", () => {
   it("saves the token straight to Secrets as a Discord bot, never anywhere else", async () => {
     put.mockResolvedValue({})
     mount()
-    const token =
-      "MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.abcdefghijklmnopqrstuvwxyz0123456789AB"
+    const token = TOKEN
     fireEvent.input(screen.getByLabelText("Bot token"), {
       target: { value: token },
     })
@@ -167,6 +198,43 @@ describe("Discord own-bot setup", () => {
     mount()
     expect(await screen.findByTestId("vault-setup")).toBeInTheDocument()
     expect(screen.queryByTestId("discord-token-field")).toBeNull()
+  })
+
+  // The server reports the vault configured as soon as setup is submitted,
+  // before the person has saved the recovery code; swapping the setup card
+  // for the token field then would throw away the only copy of that code.
+  it("keeps vault setup on screen until Continue, then uses its passphrase once", async () => {
+    const [configured, setConfigured] = createSignal(false)
+    state.vault = false
+    state.vaultLive = configured
+    mount()
+    fireEvent.click(await screen.findByText("mock start setup"))
+    setConfigured(true)
+    flush()
+    expect(screen.getByTestId("vault-setup")).toBeInTheDocument()
+    expect(screen.queryByTestId("discord-token-field")).toBeNull()
+
+    fireEvent.click(screen.getByText("mock continue"))
+    flush()
+    expect(await screen.findByTestId("discord-token-field")).toBeInTheDocument()
+    // The passphrase from setup is reused, so it is not asked again...
+    expect(screen.queryByLabelText("Secrets passphrase")).toBeNull()
+    put.mockResolvedValue(undefined)
+    fireEvent.input(screen.getByLabelText(/Bot token/), {
+      target: { value: TOKEN },
+    })
+    flush()
+    fireEvent.submit(screen.getByTestId("discord-token-field"))
+    flush()
+    await vi.waitFor(() =>
+      expect(put).toHaveBeenCalledWith(
+        expect.objectContaining({ passphrase: "vault-pass" })
+      )
+    )
+    // ...but only for that save: afterwards it is gone from the panel.
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText("Secrets passphrase")).toBeInTheDocument()
+    )
   })
 
   it("invites the saved bot with its own invite link, then finds the server", async () => {
