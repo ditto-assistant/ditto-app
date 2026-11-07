@@ -279,6 +279,15 @@ export function resetSimulatorVault(): void {
 }
 
 /** Encryption and Secrets must share one vault, including recovery/rotation. */
+/** The Discord bot credential stored under scope/name, for the BYOB routes. */
+export const simulatorDiscordBot = (scope: string, name: string) =>
+  vault.entries.find(
+    (entry) =>
+      entry.provider === "discord" &&
+      entry.scope === scope &&
+      entry.name === name
+  )
+
 export const simulatorVaultConfigured = () => vault.configured
 export const simulatorVaultPassphraseMatches = (passphrase: string) =>
   vault.configured &&

@@ -177,6 +177,11 @@ const TOOL_META: Record<
     activeLabel: msg("Searching X..."),
     doneLabel: msg("Searched X"),
   },
+  discord_bot_setup: {
+    icon: Hash,
+    activeLabel: msg("Getting Discord bot setup steps..."),
+    doneLabel: msg("Got Discord bot setup steps"),
+  },
   discord_list_connections: {
     icon: Hash,
     activeLabel: msg("Checking Discord connection..."),

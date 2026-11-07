@@ -115,6 +115,8 @@ let simulatorDiscordInstalls: {
   teamName: string
   status: string
   createdAt: string
+  botIdentity?: "canonical" | "byob"
+  botApplicationId?: string
 }[] = []
 
 const simulatorSlackStatus = () => ({
