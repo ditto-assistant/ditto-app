@@ -513,13 +513,24 @@ it("distinguishes memory search failure from zero matches", async () => {
       reads: [],
     })
   )
+  mocks.infer.mockResolvedValueOnce(
+    JSON.stringify({
+      message: "I couldn't search your memories just now.",
+      filter: null,
+      panels: [],
+    })
+  )
   const result = await requestHomePanels({
     ...base(),
     instruction: "What did Peyton and I decide?",
   })
   expect(result.message).toContain("couldn't search")
   expect(result.panels).toEqual([])
-  expect(mocks.infer).toHaveBeenCalledTimes(1)
+  expect(mocks.infer).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt)).toMatchObject({
+    sources: [],
+    retrievalStatus: "unavailable",
+  })
 })
 
 it("does not answer a zero-match historical search using unrelated Home titles", async () => {
@@ -536,13 +547,24 @@ it("does not answer a zero-match historical search using unrelated Home titles",
       reads: [],
     })
   )
+  mocks.infer.mockResolvedValueOnce(
+    JSON.stringify({
+      message: "The memory search returned no matches for this question.",
+      filter: null,
+      panels: [],
+    })
+  )
   const result = await requestHomePanels({
     ...base(),
     instruction: "What did Peyton and I discuss about the redesign?",
   })
   expect(result.panels).toEqual([])
   expect(result.message).toContain("search returned no matches")
-  expect(mocks.infer).toHaveBeenCalledTimes(1)
+  expect(mocks.infer).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt)).toMatchObject({
+    sources: [],
+    retrievalStatus: "empty",
+  })
 })
 
 it("searches direct photo requests without a model or Calendar waterfall", async () => {
@@ -629,10 +651,135 @@ it("does not turn an ordinary memory question into a photo-only search", async (
     sources: [],
     memories: [],
   })
+  mocks.infer.mockResolvedValueOnce(
+    JSON.stringify({
+      message: "The memory search returned no matches for this question.",
+      filter: null,
+      panels: [],
+    })
+  )
   const result = await requestHomePanels({
     ...base(),
     instruction: "What did Peyton say about the dashboard?",
   })
   expect(mocks.search.mock.calls[0][0].media).toBeUndefined()
   expect(result.message).toContain("memory search returned no matches")
+  expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt)).toMatchObject({
+    sources: [],
+    retrievalStatus: "empty",
+  })
+})
+
+const generalPlan: import("@/lib/homePanels").HomePlan = {
+  message: "Here is a suggested agenda.",
+  filter: null,
+  panels: [
+    {
+      id: "agenda",
+      title: "20-minute team meeting",
+      layout: "brief",
+      sourceIds: [],
+      body: "5 minutes: context\n10 minutes: decisions\n5 minutes: owners and next steps",
+    },
+  ],
+}
+it.each([
+  "Help me design a 20-minute team meeting",
+  "Explain how weather predictions work",
+  "Write a poem about memory",
+  "Compare a queue and a stack",
+])(
+  "answers general questions without forcing a data read: %s",
+  async (instruction) => {
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({ version: 1, focus: "answer", reads: [] })
+      )
+      .mockResolvedValueOnce(JSON.stringify(generalPlan))
+    const result = await requestHomePanels({ ...base(), instruction })
+    expect(result.panels).toEqual(generalPlan.panels)
+    expect(mocks.data).not.toHaveBeenCalled()
+    expect(mocks.search).not.toHaveBeenCalled()
+    expect(mocks.accounts).not.toHaveBeenCalled()
+    expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([])
+  }
+)
+it("can still help when a personal-context search has no matches", async () => {
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        reads: [],
+        searchQuery: "team facilitation preferences",
+      })
+    )
+    .mockResolvedValueOnce(JSON.stringify(generalPlan))
+  mocks.search.mockResolvedValueOnce({
+    query: "team facilitation preferences",
+    memories: [],
+    sources: [],
+  })
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "Use my facilitation preferences to suggest a meeting agenda",
+  })
+  expect(result.panels).toEqual(generalPlan.panels)
+  expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).retrievalStatus).toBe(
+    "empty"
+  )
+})
+it("retains the previous answer's card text for a semantic follow-up", async () => {
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "answer",
+        reads: [],
+        useConversation: true,
+      })
+    )
+    .mockResolvedValueOnce(JSON.stringify(generalPlan))
+  await requestHomePanels({
+    ...base(),
+    instruction: "Shorter, with a more casual tone",
+    previousPlan: generalPlan,
+    messages: [
+      { id: "u", role: "user", content: "Design a meeting" },
+      { id: "a", role: "assistant", content: generalPlan.message },
+    ],
+  })
+  expect(
+    JSON.parse(mocks.infer.mock.calls[1][0].prompt).conversation.at(-1).content
+  ).toContain("10 minutes: decisions")
+})
+
+it("resolves multiple calendar accounts after selecting a real Calendar read", async () => {
+  mocks.accounts.mockResolvedValueOnce([
+    { id: "work", email: "work@example.test", selected: false, primary: false },
+    {
+      id: "personal",
+      email: "personal@example.test",
+      selected: true,
+      primary: true,
+    },
+  ])
+  const selected = JSON.parse(planning())
+  selected.reads[0].accountId = "work"
+  mocks.infer
+    .mockResolvedValueOnce(planning())
+    .mockResolvedValueOnce(JSON.stringify(selected))
+    .mockResolvedValueOnce(JSON.stringify(dataPlan))
+  await requestHomePanels({
+    ...base(),
+    instruction: "Show appointments on work@example.test",
+  })
+  expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).accounts).toHaveLength(
+    2
+  )
+  expect(mocks.data).toHaveBeenCalledWith(
+    expect.objectContaining({
+      request: expect.objectContaining({ accountId: "work" }),
+    })
+  )
 })

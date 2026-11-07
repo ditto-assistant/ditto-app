@@ -305,7 +305,7 @@ function Panel(props: {
         </div>
       </header>
       <Show when={props.panel.body}>
-        <p class="mb-4 whitespace-pre-wrap text-sm leading-relaxed opacity-85">
+        <p class="mb-4 whitespace-pre-wrap break-words text-sm leading-relaxed opacity-85 [overflow-wrap:anywhere]">
           {props.panel.body}
         </p>
       </Show>
@@ -806,7 +806,7 @@ export function HomeChatWorkspace(props: {
             id="home-chat-input"
             value={draft()}
             onInput={(event) => setDraft(event.currentTarget.value)}
-            placeholder={t(msg("Ask about your world. Shape what you see."))}
+            placeholder={t(msg("Ask anything. Shape what you see."))}
             rows={focused() ? 1 : 2}
             maxlength={4000}
             class="block min-w-0 w-full flex-1 resize-none bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-primary/50 rounded-lg"
@@ -927,7 +927,7 @@ export function HomeChatWorkspace(props: {
           aria-live="polite"
         >
           <div class="mb-4 flex items-start justify-between gap-3">
-            <div>
+            <div class="min-w-0 flex-1">
               <p
                 class={
                   focused() ? "hidden" : "mb-2 text-xs text-muted-foreground"
@@ -940,7 +940,7 @@ export function HomeChatWorkspace(props: {
                     .at(-1)?.content
                 }
               </p>
-              <p class="max-w-[70ch] whitespace-pre-wrap text-sm leading-relaxed">
+              <p class="max-w-[70ch] whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]">
                 {assistant.result()!.message}
               </p>
               <Show when={assistant.result()?.memorySearch}>
