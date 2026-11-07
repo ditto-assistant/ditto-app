@@ -122,7 +122,15 @@ describe("capability destination mapping", () => {
     ["/settings/consoles", "consoles", "settings"],
     ["/connections/apps", "apps", "connections"],
     ["/connections/mcp", "mcp", "connections"],
-    ["/connections/storage", "storage", "connections"],
+    // Moved to Settings > Data & Privacy (DITTO-2126); old links still land.
+    ["/connections/storage", "storage", "settings"],
+    ["/settings/storage", "storage", "settings"],
+    ["/connections/secrets", "secrets", "settings"],
+    // Named under the other half of Customize: opens where it lives.
+    ["/connections/models", "models", "ai"],
+    // Ditto Code joined the Ditto group, with Teleport inside it (DITTO-2124).
+    ["/connections/ditto-code", "ditto-code", "ai"],
+    ["/connections/teleport", "ditto-code", "ai"],
   ])(
     "resolves %s to its supported tab and owning space",
     async (path, tab, space) => {
@@ -140,8 +148,7 @@ describe("capability destination mapping", () => {
   it.each([
     undefined,
     "/ai/unknown",
-    "/ai/usage",
-    "/connections/models",
+    "/connections/unknown",
     "/settings/unknown",
     "https://example.com/ai/models",
     "/files",

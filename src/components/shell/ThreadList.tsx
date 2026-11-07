@@ -19,6 +19,7 @@ import { isDittoCodeSession, withoutDittoCode } from "./dittoCodeFilter"
 import { TelegramAvatar } from "./TelegramAvatar"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
+import { useThinkingLabel } from "@/hooks/useThinkingAgentName"
 import { ThreadTitle } from "@/components/shell/ThreadTitle"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import {
@@ -79,8 +80,9 @@ export default function ThreadList(props: {
   } = useThreads()
   const surfaces = useSurfaceCoordinator()
   // Which chats have a reply in flight right now (local send or background
-  // stream) — the row says "Streaming" and its mark breathes.
+  // stream) — the row says "<agent> is thinking…" and its mark breathes.
   const { isThreadStreaming } = useThreadStreaming()
+  const thinkingLabel = useThinkingLabel()
   const streamingCount = (items: Session[]): number =>
     items.filter((session) => isThreadStreaming(session.id)).length
   const mainStreaming = (): boolean => isThreadStreaming("main")
@@ -415,6 +417,7 @@ export default function ThreadList(props: {
                     <ThreadSubtitle
                       unread={isThreadUnread(session)}
                       streaming={isThreadStreaming(session.id)}
+                      streamingLabel={thinkingLabel(session.id)}
                       text={formatSearchResultSubtitle(session, t)}
                     />
                   </span>
@@ -501,6 +504,7 @@ export default function ThreadList(props: {
                     <ThreadSubtitle
                       unread
                       streaming={isThreadStreaming(session.id)}
+                      streamingLabel={thinkingLabel(session.id)}
                       text={formatSearchResultSubtitle(session, t)}
                     />
                   </span>
@@ -663,6 +667,7 @@ export default function ThreadList(props: {
                                   <ThreadSubtitle
                                     unread={isThreadUnread(session)}
                                     streaming={isThreadStreaming(session.id)}
+                                    streamingLabel={thinkingLabel(session.id)}
                                     text={formatThreadUpdatedAt(
                                       session.updatedAt,
                                       t
@@ -769,6 +774,7 @@ export default function ThreadList(props: {
                         <ThreadSubtitle
                           unread={isThreadUnread(session)}
                           streaming={isThreadStreaming(session.id)}
+                          streamingLabel={thinkingLabel(session.id)}
                           text={formatSourceSubtitle(session.updatedAt, t)}
                         />
                       </span>
@@ -801,6 +807,7 @@ export default function ThreadList(props: {
             <ThreadSubtitle
               unread={!!mainSession() && isThreadUnread(mainSession()!)}
               streaming={mainStreaming()}
+              streamingLabel={thinkingLabel("main")}
               text={t(msg("All conversations"))}
             />
           </span>
@@ -855,6 +862,7 @@ export default function ThreadList(props: {
                   <ThreadSubtitle
                     unread={isThreadUnread(session)}
                     streaming={isThreadStreaming(session.id)}
+                    streamingLabel={thinkingLabel(session.id)}
                     text={formatThreadUpdatedAt(session.updatedAt, t)}
                   />
                 </span>
@@ -897,13 +905,15 @@ export default function ThreadList(props: {
 }
 
 /**
- * "Streaming · …" wins over "Unread · …": a chat you are waiting on is news
+ * "Ditto is thinking… · …" wins over "Unread · …": a chat you are waiting on is news
  * before it is a backlog, and both prefixes at once would ellipse the date away
  * inside a narrow sidebar.
  */
 function ThreadSubtitle(props: {
   unread: boolean
   streaming?: boolean
+  /** "<agent> is thinking…" while `streaming` (DITTO-1996). */
+  streamingLabel: string
   text: string
 }): JSX.Element {
   const t = useT()
@@ -916,7 +926,7 @@ function ThreadSubtitle(props: {
     >
       <Show when={props.streaming}>
         <span class="streaming-dot" aria-hidden="true" />
-        <span>{t(msg("Streaming"))} · </span>
+        <span>{props.streamingLabel} · </span>
       </Show>
       <Show when={props.unread && !props.streaming}>
         <span class="unread-dot" aria-hidden="true" />

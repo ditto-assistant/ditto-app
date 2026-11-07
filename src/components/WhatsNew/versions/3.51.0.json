@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Home",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start from your personal Home",
+          "description": "Home is now your default starting point, helping you pick up where you left off with your personal context. The simpler header also gives you a clear way to start a chat."
+        }
+      ]
+    }
+  ]
+}

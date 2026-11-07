@@ -7,7 +7,7 @@ import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { track } from "@/lib/analytics"
 
 function graphFileTitle(graph: AccessibleKnowledgeGraph): string {
-  if (graph.isMain) return "Main Memory"
+  if (graph.isMain) return "Personal Space"
   return graph.name?.trim() || graph.alias.replace(/^@/, "")
 }
 
@@ -51,9 +51,10 @@ const MemoryGraphFiles: Component<{
       const total = props.activeSubjectCount()
       return `${total} ${total === 1 ? "subject" : "subjects"}`
     }
-    if (graph.companyID) return graph.companyName || "Company graph"
-    if (!graph.canWrite) return "Shared graph"
-    return "Memory"
+    if (graph.companyID) return graph.companyName || "Company Space"
+    if (graph.isMain) return "Your own agents, chats, and memories"
+    if (!graph.canWrite) return "Shared Space"
+    return "Your Space"
   }
 
   const openGraph = (graph: AccessibleKnowledgeGraph): void => {
@@ -122,8 +123,8 @@ const MemoryGraphFiles: Component<{
                   type="button"
                   class="memory-file-share"
                   onClick={() => shareGraph(graph)}
-                  aria-label={`Share ${graphFileTitle(graph)}`}
-                  title={`Share ${graphFileTitle(graph)}`}
+                  aria-label={`Spaces & sharing: ${graphFileTitle(graph)}`}
+                  title={`Spaces & sharing: ${graphFileTitle(graph)}`}
                 >
                   <FolderShareIcon />
                 </button>

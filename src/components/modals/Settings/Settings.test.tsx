@@ -140,6 +140,10 @@ vi.mock("@/components/shell/AgentsSurface", () => ({
   default: () => <div>Agents settings content</div>,
 }))
 
+// Customize opens on Instructions (DITTO-2122); its editor has its own tests.
+vi.mock("@/components/modals/Settings/InstructionExtensionsSection", () => ({
+  default: () => <div>Instructions settings content</div>,
+}))
 vi.mock("@/components/modals/Settings/AboutTabContent", () => ({
   default: () => <div>About settings content</div>,
 }))
@@ -242,8 +246,10 @@ vi.mock("@/components/model-preferences/ModelPreferencesModal", () => ({
 }))
 
 vi.mock("@/components/ui/buttons/ModalButton", () => ({
-  ModalButton: (props: { children: JSX.Element }) => (
-    <button>{props.children}</button>
+  ModalButton: (props: { children: JSX.Element; onClick?: () => void }) => (
+    <button type="button" onClick={() => props.onClick?.()}>
+      {props.children}
+    </button>
   ),
 }))
 
@@ -385,7 +391,7 @@ describe("SettingsSurfaceContent", () => {
       </Loading>
     ))
     const main = container.querySelector("#main-content")!
-    const selector = screen.getByRole("button", { name: "Connections section" })
+    const selector = screen.getByRole("button", { name: "Customize section" })
     selector.focus()
     await press(selector)
     await press(
@@ -403,7 +409,7 @@ describe("SettingsSurfaceContent", () => {
       expect(screen.getByText(/Apps settings content/)).toBeVisible()
     )
     expect(container.querySelector("#main-content")).toBe(main)
-    expect(screen.getByRole("button", { name: "Connections section" })).toBe(
+    expect(screen.getByRole("button", { name: "Customize section" })).toBe(
       selector
     )
     expect(selector).toHaveFocus()
@@ -553,6 +559,19 @@ describe("SettingsSurfaceContent", () => {
 
     expect(screen.getByText("Groups settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
+  })
+
+  // DITTO-2129: Privacy names the tab it opens the same way the nav does.
+  it("links Privacy to Spaces & sharing under the nav's name", async () => {
+    mocks.settingsTab = "danger"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.getByText("Spaces & sharing")).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Manage sharing" })
+    )
+
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("groups")
   })
 
   // The user-facing Apps tab must render Apps content (not silently fall through
@@ -772,7 +791,7 @@ describe("Studio settings navigation", () => {
     expect(navigation).toHaveAttribute("aria-orientation", "vertical")
     for (const label of [
       "Agent integrations",
-      "Memory settings",
+      "Spaces & sharing",
       "Workflows",
       "Models",
       "Connectors",
@@ -795,10 +814,10 @@ describe("Studio settings navigation", () => {
       "studio-settings-tab-models"
     )
     await fireEvent.keyDown(navigation, { key: "Home" })
-    expect(activeTab()).toBe("agents")
+    expect(activeTab()).toBe("instructions")
     await waitFor(() =>
       expect(
-        within(navigation).getByRole("tab", { name: "Agent integrations" })
+        within(navigation).getByRole("tab", { name: "Instructions & style" })
       ).toHaveFocus()
     )
   })
@@ -842,6 +861,45 @@ describe("Studio settings navigation", () => {
     expect(
       within(navigation).queryByRole("tab", { name: "Connectors" })
     ).toBeNull()
+  })
+
+  // DITTO-2126: where your data and credentials live is Settings, not
+  // Customize. Each moved page is reachable from its new home and gone from
+  // the old one.
+  it("lists Secrets and Private storage under Settings › Data & Privacy", () => {
+    const { container } = render(() => (
+      <StudioSettingsNav
+        space="settings"
+        activeTab="general"
+        items={visibleNavigationSpaceItems("settings", () => true)}
+        onSelect={vi.fn()}
+      />
+    ))
+    const group = [
+      ...container.querySelectorAll(".studio-settings-nav-group"),
+    ].find(
+      (node) =>
+        node.querySelector(".studio-settings-nav-label")?.textContent ===
+        "Data & Privacy"
+    ) as HTMLElement
+    expect(group).toBeTruthy()
+    expect(
+      within(group)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent)
+    ).toEqual([
+      "Import",
+      "Export & backup",
+      "Secrets",
+      "Private storage",
+      "Privacy & account",
+    ])
+    const customize = [
+      ...visibleNavigationSpaceItems("ai", () => true),
+      ...visibleNavigationSpaceItems("connections", () => true),
+    ].map((item) => item.id)
+    expect(customize).not.toContain("secrets")
+    expect(customize).not.toContain("storage")
   })
 
   it("moves through the grouped Settings rail in visible order", async () => {

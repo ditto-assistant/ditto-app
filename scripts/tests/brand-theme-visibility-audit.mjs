@@ -673,7 +673,9 @@ async function auditTheme(viewport, theme) {
     await snapshot(page, viewport.id, theme, "notifications-hover")
     await closeOverlays(page)
     if (process.env.BRAND_AUDIT_STATES?.split(",").includes("memory-drawer")) {
-      await page.getByRole("button", { name: /^Memory: Main memory/ }).click()
+      await page
+        .getByRole("button", { name: /^Memory: Personal Space/ })
+        .click()
       await page.locator(".header-memory-drawer").waitFor({ state: "visible" })
       await snapshot(page, viewport.id, theme, "memory-drawer")
       await closeOverlays(page)

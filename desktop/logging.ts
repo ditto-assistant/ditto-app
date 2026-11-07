@@ -7,6 +7,8 @@ const SECRET_HEADER_PATTERN =
 function redactURL(value: string): string {
   try {
     const url = new URL(value)
+    url.username = ""
+    url.password = ""
     if (url.search) url.search = "?[redacted]"
     if (url.hash) url.hash = "#[redacted]"
     return url.toString()

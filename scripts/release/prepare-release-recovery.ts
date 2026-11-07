@@ -10,6 +10,11 @@ import {
 } from "./auto-merge-release-notes.mjs"
 import type { ReleaseNotesPlan } from "./plan-release-notes"
 import type { RecoveryCache } from "./reuse-release-translations"
+import {
+  discoverSupersedeSource,
+  isStale,
+  prVersion,
+} from "./supersede-release-notes"
 
 export interface Recovery {
   number: number
@@ -21,6 +26,15 @@ export function readRecoverySnapshot(number: number) {
   if (!("notes" in snapshot))
     throw new Error("Recovery PR is no longer eligible")
   return { ...snapshot, notes: snapshot.notes as Record<string, unknown> }
+}
+/** Live re-read of a discovered candidate; API failures stay fatal. */
+export function candidateChanged(
+  number: number,
+  head: string,
+  request = api
+): boolean {
+  const live = request(`repos/ditto-assistant/ditto-app/pulls/${number}`)
+  return !eligible(live) || live.head.sha !== head
 }
 export function validateRecovery(
   snapshot: ReturnType<typeof loadSnapshot>,
@@ -47,24 +61,57 @@ if (import.meta.main) {
   const original = preservedPlan
     ? JSON.parse(readFileSync(preservedPlan, "utf8"))
     : null
-  const number =
-    original?.recovery?.number ?? Number(process.env.REGENERATE_PR || 0)
-  const head = original?.recovery?.head ?? process.env.REGENERATE_HEAD ?? ""
-  if (!number && !head) {
-    console.log("recovery=false\nrecovery_pr=0")
-  } else {
+  const regenerate = process.env.REGENERATE_PR ?? ""
+  // A malformed dispatch is rejected, never silently replaced by discovery.
+  if (!original?.recovery && regenerate && !/^\d+$/.test(regenerate))
+    throw new Error("Invalid REGENERATE_PR")
+  let number = original?.recovery?.number ?? Number(regenerate || 0)
+  let head = original?.recovery?.head ?? process.env.REGENERATE_HEAD ?? ""
+  let discovered = false
+  // Draft time only: an open generated PR older than a newly planned release
+  // is superseded through the newest tag instead of starving it. The publish
+  // job keeps the draft-time identity from the preserved plan, never rediscovers.
+  if (!preservedPlan && !number && !head) {
+    const stale = discoverSupersedeSource(plan)
+    if (stale) {
+      console.error(
+        `Superseding #${stale.number} (${stale.head.ref}) through v${plan.version}`
+      )
+      number = stale.number
+      head = stale.head.sha
+      discovered = true
+    }
+  }
+  let snapshot: ReturnType<typeof readRecoverySnapshot> | undefined
+  let recovery: Recovery | undefined
+  if (number || head) {
     if (
       !Number.isSafeInteger(number) ||
       number < 1 ||
       !/^[a-f0-9]{40}$/.test(head)
     )
       throw new Error("Invalid recovery identity")
-    const snapshot = readRecoverySnapshot(number)
-    const recovery = validateRecovery(snapshot, { number, head })
+    try {
+      snapshot = readRecoverySnapshot(number)
+      recovery = validateRecovery(snapshot, { number, head })
+    } catch (error) {
+      // A discovered candidate that merged, closed or moved since discovery
+      // falls back to normal generation (whose gate sees its new state).
+      // Everything else, including any explicit dispatch, stays fatal.
+      if (!discovered || !candidateChanged(number, head)) throw error
+      console.error(`#${number} changed after discovery; not superseding it`)
+    }
+  }
+  if (!snapshot || !recovery) {
+    console.log("recovery=false\nrecovery_pr=0")
+  } else {
+    const version = prVersion(snapshot.pr)
     if (
       !preservedPlan &&
       snapshot.pr.mergeable === true &&
-      !scopeProblem(snapshot)
+      !scopeProblem(snapshot) &&
+      // A clean PR is only obsolete to regenerate while it is current.
+      !(version && isStale(version, plan))
     ) {
       console.log("recovery=false\nrecovery_pr=0\nobsolete=true")
     } else {

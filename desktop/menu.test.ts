@@ -121,6 +121,29 @@ describe("buildDesktopMenuTemplate", () => {
     expect(commands).toEqual(["settings"])
   })
 
+  it("exposes the update command only when the updater is available", () => {
+    const onCheckUpdates = vi.fn()
+    const template = buildDesktopMenuTemplate({
+      appName: "Ditto",
+      isMac: true,
+      isPackaged: true,
+      onCommand: vi.fn(),
+      onOpenDocs: vi.fn(),
+      onCheckUpdates,
+    })
+    child(template, "Ditto", "Check for Updates…").click?.(
+      undefined as never,
+      undefined,
+      undefined as never
+    )
+    expect(onCheckUpdates).toHaveBeenCalledOnce()
+    expect(
+      submenu(topLevel(buildMenu({ isMac: true }).template, "Ditto")).some(
+        (item) => item.label === "Check for Updates…"
+      )
+    ).toBe(false)
+  })
+
   it("keeps expected edit, window, and help menu affordances", () => {
     const { onOpenDocs, template } = buildMenu()
 

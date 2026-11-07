@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Close sign-in windows when connection setup fails",
+          "description": "If an app connection can't start, Ditto now closes its sign-in window instead of leaving a blank window open."
+        }
+      ]
+    }
+  ]
+}

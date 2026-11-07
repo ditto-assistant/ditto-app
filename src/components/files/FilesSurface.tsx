@@ -212,7 +212,7 @@ function SelectedFilesTray(props: {
   const activeGraphTitle = (): string => {
     const graph = workspaces.activeWorkspace()
     if (!graph) return t(msg("Memory"))
-    if (graph.isMain) return t(msg("Main Memory"))
+    if (graph.isMain) return t(msg("Personal Space"))
     return workspaceLabel(graph)
   }
   const heading = (): string =>

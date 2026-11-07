@@ -18,6 +18,7 @@ import {
   modelNameReader,
   useOptionalQueryClient,
 } from "@/lib/autoDecision"
+import { useThinkingAgentName } from "./thinkingAgentContext"
 
 interface ReplyStartLineProps {
   /**
@@ -146,6 +147,7 @@ function AutoChoice(props: { decision: AutoDecision; reducedMotion: boolean }) {
  */
 export default function ReplyStartLine(props: ReplyStartLineProps) {
   const t = useT()
+  const thinkingAgentName = useThinkingAgentName()
   const reducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
@@ -209,8 +211,8 @@ export default function ReplyStartLine(props: ReplyStartLineProps) {
         <div class="chat-reply-start-row">
           <TypingDots />
           <Show when={!props.decision}>
-            <span class="sr-only" role="status">
-              {t(msg("Ditto is typing..."))}
+            <span class="chat-reply-start-label" role="status">
+              {t(msg("{{name}} is thinking…"), { name: thinkingAgentName() })}
             </span>
           </Show>
           <Show when={props.decision} keyed>

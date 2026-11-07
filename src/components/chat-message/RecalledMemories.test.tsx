@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
 import RecalledMemories, { recalledMemories } from "./RecalledMemories"
@@ -40,6 +41,37 @@ describe("RecalledMemories", () => {
     fireEvent.click(screen.getAllByTestId("recalled-memory-pill")[1])
     expect(viewMemory).toHaveBeenCalledWith("memory-2")
     expect(screen.queryByTestId("recalled-memories-more")).toBeNull()
+  })
+
+  it("keeps its pills while the reply streams in", () => {
+    const [parts, setParts] = createSignal<ContentV2[]>([seed(3)])
+    render(() => <RecalledMemories parts={parts()} starting />)
+    const root = screen.getByTestId("recalled-memories")
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    const more = screen.getByTestId("recalled-memories-more")
+
+    // Each streamed chunk hands over a new parts array.
+    setParts([seed(3), { type: "text", content: "Filed" }])
+    flush()
+    setParts([seed(3), { type: "text", content: "Filed DITTO-2216" }])
+    flush()
+    // The finished reply re-serializes the same recall with its retrieval.
+    const saved = JSON.parse(seed(3).content!) as Record<string, unknown>
+    setParts([
+      {
+        type: "seed_memories",
+        content: JSON.stringify({ retrieval: { hybrid: true }, ...saved }),
+      },
+      { type: "text", content: "Filed DITTO-2216." },
+    ])
+    flush()
+
+    expect(screen.getByTestId("recalled-memories")).toBe(root)
+    const after = screen.getAllByTestId("recalled-memory-pill")
+    expect(after).toHaveLength(2)
+    expect(after[0]).toBe(pills[0])
+    expect(after[1]).toBe(pills[1])
+    expect(screen.getByTestId("recalled-memories-more")).toBe(more)
   })
 
   it("stays one quiet line on the finished reply", () => {

@@ -268,6 +268,18 @@ describe("MemoriesSurface V2 navigation", () => {
     ).not.toBeInTheDocument()
   })
 
+  // DITTO-2129: the link names the tab it opens.
+  it("links the memory view to Spaces & sharing by that name", async () => {
+    setMemoriesTab("map")
+    render(() => <MemoriesSurface />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Spaces & sharing" })
+    )
+
+    expect(mocks.openSettings).toHaveBeenCalledWith("groups")
+  })
+
   it("returns from Graph to Memories instead of Files", async () => {
     setMemoriesTab("map")
     render(() => <MemoriesSurface />)

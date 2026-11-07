@@ -14,7 +14,11 @@ import {
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: (url: () => string) => mocks.fetch(url()),
+  fetchDittoAPIOrThrow: (
+    url: () => string,
+    _schema: unknown,
+    options: unknown
+  ) => mocks.fetch(url(), options),
 }))
 
 type AgentSeed =
@@ -97,6 +101,7 @@ describe("refreshAgentDirectoryHeads", () => {
     await refreshAgentDirectoryHeads(client)
     expect(mocks.fetch).toHaveBeenCalledTimes(1)
     expect(mocks.fetch.mock.calls[0][0]).toContain("view=agents")
+    expect(mocks.fetch.mock.calls[0][1]).toEqual({ expectedUserID: "user" })
     expect(mocks.fetch.mock.calls[0][0]).toContain("agentLimit=50")
     expect(mocks.fetch.mock.calls[0][0]).not.toContain("agentCursor")
     expect(ids(client.getQueryData(directoryKey))).toEqual([

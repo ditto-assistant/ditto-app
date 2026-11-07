@@ -3,6 +3,7 @@
  * Bypasses Firebase auth entirely — no TDZ issues.
  */
 
+import { applySimulatorUploadFault } from "./simulatorUploadFaults"
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import {
   handleMockAgentSettings,
@@ -114,6 +115,8 @@ let simulatorDiscordInstalls: {
   teamName: string
   status: string
   createdAt: string
+  botIdentity?: "canonical" | "byob"
+  botApplicationId?: string
 }[] = []
 
 const simulatorSlackStatus = () => ({
@@ -303,7 +306,13 @@ export async function fetchWithDittoHeadersForUser(
     parsed.pathname + parsed.search,
     options.method ?? "GET"
   )
-  const response = await answerSimulatorRequest(user, urlOrFn, options)
+  const response =
+    (await applySimulatorUploadFault(
+      parsed.pathname,
+      options.method ?? "GET",
+      options.body,
+      options.signal
+    )) ?? (await answerSimulatorRequest(user, urlOrFn, options))
   await finishSimulatorRequest(record)
   return response
 }

@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -23,11 +24,46 @@ class PreviewTransport(unittest.TestCase):
     def test_tailnet_failure_never_falls_back_to_public_ssh(self):
         with mock.patch('sys.argv', ['transport', '--output', '/tmp/unused-transport']), \
              mock.patch.object(transport.socket, 'create_connection', side_effect=OSError('tailnet unavailable')) as connect, \
+             mock.patch.object(transport.time, 'sleep') as sleep, \
+             mock.patch.object(transport, 'diagnose') as diagnose, \
              mock.patch.object(transport, 'install') as install:
             with self.assertRaisesRegex(RuntimeError, 'Tailscale'):
                 transport.main()
-            connect.assert_called_once_with((transport.TAILNET_HOST, 22), timeout=3)
+            self.assertEqual(connect.call_count, transport.ATTEMPTS)
+            self.assertTrue(all(call == mock.call((transport.TAILNET_HOST, 22), timeout=3)
+                                for call in connect.call_args_list))
+            self.assertEqual(sleep.call_count, transport.ATTEMPTS - 1)
+            diagnose.assert_called_once_with()
             install.assert_not_called()
+
+    def test_transient_failure_recovers_without_diagnostics(self):
+        connection = mock.MagicMock()
+        with mock.patch.object(transport.socket, 'create_connection',
+                               side_effect=[TimeoutError('private detail'), connection]) as connect, \
+             mock.patch.object(transport.time, 'sleep') as sleep, \
+             mock.patch.object(transport, 'diagnose') as diagnose, \
+             mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+            transport.wait_for_tailnet()
+        self.assertEqual(connect.call_count, 2)
+        sleep.assert_called_once_with(transport.RETRY_DELAY)
+        diagnose.assert_not_called()
+        self.assertNotIn('private detail', stderr.getvalue())
+
+    def test_diagnostics_only_emit_allowed_fields_and_survive_missing_commands(self):
+        route = mock.Mock(stdout=json.dumps([{'dev': 'tailscale0', 'secret': 'do-not-print'}]))
+        status = mock.Mock(stdout=json.dumps({'BackendState': 'Running', 'secret': 'do-not-print',
+                                             'Peer': {'x': {'TailscaleIPs': [transport.TAILNET_HOST],
+                                                            'Online': True, 'Active': False}}}))
+        with mock.patch.object(transport.subprocess, 'run', side_effect=[route, status]), \
+             mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+            transport.diagnose()
+        self.assertIn('tailscale0', stderr.getvalue())
+        self.assertIn('peer_online', stderr.getvalue())
+        self.assertNotIn('do-not-print', stderr.getvalue())
+        with mock.patch.object(transport.subprocess, 'run', side_effect=FileNotFoundError), \
+             mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+            transport.diagnose()
+        self.assertEqual(stderr.getvalue().count('unavailable'), 2)
 
     def test_current_and_legacy_requests_use_new_host_and_trusted_pin(self):
         with tempfile.TemporaryDirectory() as scratch:

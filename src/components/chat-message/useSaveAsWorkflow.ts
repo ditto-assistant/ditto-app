@@ -20,6 +20,7 @@ import { mainSurface } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { queryClient } from "@/lib/queryClient"
+import { getErrorCode } from "@/types/errors"
 import { type ChatWorkflowEntry, trackWorkflow } from "@/lib/workflowEvents"
 import type { SaveAsWorkflowSource } from "@/lib/workflowSuggestions"
 
@@ -56,6 +57,13 @@ export function pendingDraftFromSynthesis(
 
 /** How long the "draft is ready" toast stays: long enough to notice later. */
 const READY_TOAST_MS = 12_000
+/**
+ * How long to wait before asking again for a draft the backend says is still
+ * being built. It answers before Cloudflare gives up on the request and keeps
+ * building; the same request asked again picks that build up (FB-60).
+ */
+export const STILL_BUILDING_RETRY_MS = 15_000
+const STILL_BUILDING = "workflow_still_building"
 export { DRAFT_TIMEOUT_MS }
 
 // Where the person is, for "did they move on while it drafted". A new chat
@@ -193,35 +201,59 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
         once: true,
       })
     )
+    // The last "still being built" answer, whose ref finds that build.
+    let stillBuilding: unknown
     const gaveUp = () => {
       trackWorkflow({
         action: "draft_failed",
         entry,
         reason: attempt.stopped ?? "cancelled",
       })
-      if (attempt.stopped === "timeout")
+      if (attempt.stopped === "timeout" && stillBuilding)
+        notifyError(stillBuilding, t, {
+          operation: t(msg("Drafting took too long")),
+          where: where(),
+        })
+      else if (attempt.stopped === "timeout")
         toast.error(t(msg("Drafting took too long")), {
-          description: t(
-            msg("It was stopped after a minute. Nothing was saved. Try again.")
-          ),
+          description: t(msg("Couldn't draft a workflow — try again.")),
         })
       return false
     }
+    const request =
+      "wholeChat" in source
+        ? { sessionId: source.sessionId, wholeChat: true, entry }
+        : {
+            sessionId: source.sessionId,
+            anchorPairId: source.pairId,
+            entry,
+          }
     try {
-      const res = await Promise.race([
-        synthesizeRecipeFromThread(
-          uid,
-          "wholeChat" in source
-            ? { sessionId: source.sessionId, wholeChat: true, entry }
-            : {
-                sessionId: source.sessionId,
-                anchorPairId: source.pairId,
-                entry,
-              },
-          attempt.abort.signal
-        ),
+      let res = await Promise.race([
+        synthesizeRecipeFromThread(uid, request, attempt.abort.signal),
         stopped,
       ])
+      // A long draft is answered as still being built: ask again until it is
+      // done, cancelled or DRAFT_TIMEOUT_MS runs out.
+      while (
+        res !== "stopped" &&
+        !attempt.stopped &&
+        res.err &&
+        getErrorCode(res.err) === STILL_BUILDING
+      ) {
+        stillBuilding = res.err
+        const waited = await Promise.race([
+          new Promise<"waited">((resolve) =>
+            setTimeout(() => resolve("waited"), STILL_BUILDING_RETRY_MS)
+          ),
+          stopped,
+        ])
+        if (waited === "stopped") break
+        res = await Promise.race([
+          synthesizeRecipeFromThread(uid, request, attempt.abort.signal),
+          stopped,
+        ])
+      }
       if (res === "stopped" || attempt.stopped) return gaveUp()
       // Signed out or switched accounts while drafting: the draft is not theirs.
       if (user()?.uid !== uid) return false

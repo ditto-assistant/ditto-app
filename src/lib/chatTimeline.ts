@@ -10,6 +10,7 @@ import {
   conversationStartOf,
 } from "@/lib/conversationStart"
 import { localDayKey } from "@/lib/chatTimeDistance"
+import type { FoldedThreadMarker } from "@/lib/foldedThreads"
 import type { Memory } from "@/types/memory"
 
 export type ChatTimelineEntry =
@@ -37,6 +38,13 @@ export type ChatTimelineEntry =
       pairId: string
     }
   | {
+      /** `folded-thread:<threadId>`: one of the agent's other chats. */
+      key: string
+      kind: "folded-thread"
+      thread: FoldedThreadMarker
+      at: Date
+    }
+  | {
       /** `day:2026-09-30`: stable while older rows of that day page in above. */
       key: string
       kind: "day"
@@ -57,6 +65,13 @@ export interface ChatTimelineOptions {
    * one day gets any: a chat held in a single sitting has nothing to separate.
    */
   dayDividers?: boolean
+  /**
+   * The agent's other chats, drawn as pills at the time each began
+   * (DITTO-2110). A pill older than the loaded window waits until older
+   * messages load, so it never appears out of order above them; one newer
+   * than every loaded row closes the timeline.
+   */
+  foldedThreads?: readonly FoldedThreadMarker[]
 }
 
 const FAILED_MESSAGE_TOAST_MAX_AGE_MS = 2 * 60 * 1000
@@ -70,13 +85,28 @@ const timestampOrInfinity = (value: Date | string | undefined) => {
 const failedMessageTimestamp = (message: ChatSocketEvent) =>
   timestampOrInfinity(message.createdAt)
 
-const failedMessageKey = (message: ChatSocketEvent, index: number) =>
-  `failed:${
-    message.messageID ||
-    message.id ||
+/**
+ * The feed key of a turn's row. A turn is ONE row from send to finish: its
+ * pending, streaming, finished and failed phases all render under the key of
+ * the id it was first drawn with (see messageRenderKeys), so a phase change
+ * updates that row instead of removing it and adding another.
+ */
+export const turnRowKey = (id: string) => `memory:${messageRenderKey(id)}`
+
+/** A client-side id for a turn not yet saved as a pair. */
+const isSyntheticTurnID = (id: string) =>
+  id.startsWith("pending-") || id.startsWith("remote-")
+
+const failedMessageKey = (message: ChatSocketEvent, index: number) => {
+  // A failed command turn streamed as `remote-<turnID>`; its durable failure
+  // is the same turn, so it takes over that row rather than replacing it.
+  const turnID = message.messageID || message.id
+  if (turnID) return turnRowKey(`remote-${turnID}`)
+  return `failed:${
     message.clientMessageID ||
     `${message.sequence}:${message.createdAt || message.updatedAt}:${index}`
   }`
+}
 
 /**
  * Merge completed conversation pairs, durable failures and compaction markers
@@ -99,20 +129,24 @@ export function buildChatTimeline(
   // A failed command turn has two representations: the live `remote-<turnID>`
   // row that streamed (and ended with the error text), and the durable failed
   // queue row with Retry. Show the actionable one only, or the prompt appears
-  // twice and the visible error row offers no way to recover.
-  const failedLiveRowIDs = new Set(
+  // twice and the visible error row offers no way to recover. Match by row
+  // key, not raw id: once the live row is renamed to a saved pair id it still
+  // renders under its `remote-<turnID>` key.
+  const failedLiveRowKeys = new Set(
     failedMessages.flatMap((message) => {
       const turnID = message.messageID || message.id
-      return turnID ? [`remote-${turnID}`] : []
+      return turnID ? [turnRowKey(`remote-${turnID}`)] : []
     })
   )
-  const visibleMessages = failedLiveRowIDs.size
-    ? messages.filter((message) => !failedLiveRowIDs.has(message.id))
+  const visibleMessages = failedLiveRowKeys.size
+    ? messages.filter(
+        (message) => !failedLiveRowKeys.has(turnRowKey(message.id))
+      )
     : messages
   const entries = [
     ...visibleMessages.map((message, index) => ({
       entry: {
-        key: `memory:${messageRenderKey(message.id)}`,
+        key: turnRowKey(message.id),
         kind: "memory" as const,
         message,
       },
@@ -142,14 +176,34 @@ export function buildChatTimeline(
     })),
   ]
 
-  const timeline = entries
-    .sort(
-      (a, b) =>
-        a.timestamp - b.timestamp ||
-        a.kindOrder - b.kindOrder ||
-        a.stableOrder - b.stableOrder
+  // One row per key. Two representations of one turn (a synthetic
+  // `pending-*`/`remote-*` row and its saved pair that the cache has not
+  // dropped yet) must not both claim a row: a repeated key would make the
+  // feed's <For> place one row in two slots. The row keeps the first slot in
+  // render order and shows the saved pair's data when both are present.
+  const slotByKey = new Map<string, number>()
+  const timeline: ChatTimelineEntry[] = []
+  for (const { entry } of entries.sort(
+    (a, b) =>
+      a.timestamp - b.timestamp ||
+      a.kindOrder - b.kindOrder ||
+      a.stableOrder - b.stableOrder
+  )) {
+    const slot = slotByKey.get(entry.key)
+    if (slot === undefined) {
+      slotByKey.set(entry.key, timeline.length)
+      timeline.push(entry)
+      continue
+    }
+    const kept = timeline[slot]!
+    if (
+      kept.kind === "memory" &&
+      entry.kind === "memory" &&
+      isSyntheticTurnID(kept.message.id) &&
+      !isSyntheticTurnID(entry.message.id)
     )
-    .map(({ entry }) => entry)
+      timeline[slot] = { ...kept, message: entry.message }
+  }
 
   // The history endpoint returns all passes, independently of message paging.
   // Keep one leading boundary, not a pile of markers for unloaded messages.
@@ -162,7 +216,14 @@ export function buildChatTimeline(
     timeline.slice(Math.max(0, boundary)),
     options.hasEarlierMessages === true
   )
-  return options.dayDividers ? withDayDividers(withStarts) : withStarts
+  const withFolded = options.foldedThreads?.length
+    ? withFoldedThreads(
+        withStarts,
+        options.foldedThreads,
+        options.hasEarlierMessages === true
+      )
+    : withStarts
+  return options.dayDividers ? withDayDividers(withFolded) : withFolded
 }
 
 const rowTimestamp = (entry: ChatTimelineEntry) =>
@@ -170,7 +231,61 @@ const rowTimestamp = (entry: ChatTimelineEntry) =>
     ? timestampOrInfinity(entry.message.timestamp)
     : entry.kind === "failed"
       ? failedMessageTimestamp(entry.message)
-      : Number.NaN
+      : entry.kind === "folded-thread"
+        ? entry.at.getTime()
+        : Number.NaN
+
+/**
+ * Place each pill directly above the first row that came after it. Rows that
+ * carry no time of their own (compaction markers) and conversation dividers
+ * keep their place relative to the row they belong to.
+ */
+function withFoldedThreads(
+  timeline: ChatTimelineEntry[],
+  folded: readonly FoldedThreadMarker[],
+  hasEarlierMessages: boolean
+): ChatTimelineEntry[] {
+  const rowTimes = timeline
+    .map(rowTimestamp)
+    .filter((at) => Number.isFinite(at))
+  const windowStart =
+    hasEarlierMessages && rowTimes.length > 0
+      ? Math.min(...rowTimes)
+      : Number.NEGATIVE_INFINITY
+  const pending = folded
+    .filter((thread) => thread.at.getTime() >= windowStart)
+    .map(
+      (thread): ChatTimelineEntry => ({
+        key: `folded-thread:${thread.threadId}`,
+        kind: "folded-thread",
+        thread,
+        at: thread.at,
+      })
+    )
+  if (pending.length === 0) return timeline
+  const result: ChatTimelineEntry[] = []
+  let next = 0
+  for (const entry of timeline) {
+    // A divider sits above its pair; a pill older than that pair goes above
+    // the divider, so compare against the pair the divider introduces.
+    const at =
+      entry.kind === "conversation-start"
+        ? entry.at.getTime()
+        : rowTimestamp(entry)
+    if (Number.isFinite(at)) {
+      while (next < pending.length && rowTimestamp(pending[next]) <= at) {
+        result.push(pending[next])
+        next += 1
+      }
+    }
+    result.push(entry)
+  }
+  while (next < pending.length) {
+    result.push(pending[next])
+    next += 1
+  }
+  return result
+}
 
 /**
  * Insert a divider above the first row of each calendar day (the reader's

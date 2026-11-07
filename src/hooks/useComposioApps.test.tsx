@@ -181,6 +181,30 @@ describe("useComposioApps", () => {
     }
   )
 
+  it("retains the initiating chat when verifying a reconnect", async () => {
+    mocks.reconnectComposioConnection.mockResolvedValue({
+      ok: {
+        redirectUrl: "https://connect.composio.dev/link",
+        connectedAccountId: "ca-reconnect-origin",
+      },
+    })
+    const connect = renderWithClient(() => useConnectComposioApp())
+    const replyTarget = { threadId: "romanee", kgID: "" }
+    await connect().mutate({
+      slug: "outlook",
+      connectionId: "ca-reconnect-origin",
+      verifyReconnect: true,
+      replyTarget,
+    })
+    expect(mocks.trackCompletion).toHaveBeenCalledWith(
+      "outlook",
+      "ca-reconnect-origin",
+      undefined,
+      true,
+      replyTarget
+    )
+  })
+
   it("connects and invalidates every catalog that exposes app tools", async () => {
     const response = {
       redirectUrl: "https://app.composio.dev/link/lt_123",

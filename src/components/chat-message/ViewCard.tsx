@@ -1,12 +1,27 @@
-import { type Component, createMemo } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  Show,
+} from "solid-js"
 import { A2UISurface, createSurface, DITTO_CATALOG_ID } from "@/a2ui"
 import {
   VIEW_FILL_COMPOSER,
   VIEW_SURFACE_CLASS,
+  viewFollowUps,
   viewToA2UI,
 } from "@/a2ui/bridge/viewBridge"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { ResponseActionIcon } from "@/components/shell/ResponseActions"
+import { Button } from "@/components/ui/button"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { registerVisibleFollowUps } from "@/lib/suggestionText"
+import { toast } from "@/lib/toast"
+import { viewToMarkdownTable } from "./viewMarkdown"
 import type { ViewValue } from "./viewProtocol"
 
 /**
@@ -19,6 +34,32 @@ import type { ViewValue } from "./viewProtocol"
  */
 export const ViewCard: Component<{ view: ViewValue }> = (props) => {
   const compose = useComposeContext()
+  const t = useT()
+  const markdown = createMemo(() => viewToMarkdownTable(props.view))
+  const [copied, setCopied] = createSignal(false)
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined
+
+  // copyTextToClipboard falls back to the native plugin or execCommand where
+  // navigator.clipboard is missing (mobile WebViews, #1552).
+  const copyMarkdown = async () => {
+    const text = markdown()
+    if (!text) return
+    triggerHaptic(HapticPattern.Light)
+    track("view_copy_markdown", { context: props.view.type })
+    if (!(await copyTextToClipboard(text))) {
+      toast.error(t(msg("Failed to copy to clipboard")))
+      return
+    }
+    setCopied(true)
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => setCopied(false), 2000)
+  }
+  // While this card's follow-up buttons are on screen the composer does not
+  // offer the same text as its own follow-up ghost (#3759).
+  createEffect(
+    () => viewFollowUps(props.view),
+    (next) => registerVisibleFollowUps(next)
+  )
 
   const surface = createMemo(() => {
     const { components, data } = viewToA2UI(props.view)
@@ -58,6 +99,30 @@ export const ViewCard: Component<{ view: ViewValue }> = (props) => {
         inShell
         class={VIEW_SURFACE_CLASS}
       />
+      <Show when={markdown()}>
+        <div class="flex justify-end">
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="view-copy-markdown"
+            class="h-11 gap-1.5 text-foreground/70 hover:bg-background/20 md:h-8"
+            onClick={() => void copyMarkdown()}
+            aria-label={
+              copied() ? t(msg("Copied!")) : t(msg("Copy table as Markdown"))
+            }
+          >
+            <ResponseActionIcon
+              name={copied() ? "check" : "copy"}
+              class="h-4 w-4"
+            />
+            <span>
+              <Show when={copied()} fallback={<T>Copy as Markdown</T>}>
+                <T>Copied!</T>
+              </Show>
+            </span>
+          </Button>
+        </div>
+      </Show>
     </div>
   )
 }

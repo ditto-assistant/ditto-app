@@ -444,8 +444,8 @@ export default function StudioImageWorkbench() {
       </div>
       <Show when={!inMain()}>
         <p role="status" class="studio-entry-access">
-          Image creation is available in Main Memory only while graph-scoped
-          image storage is being completed.
+          Image creation is available in your personal Space only while
+          graph-scoped image storage is being completed.
         </p>
       </Show>
       <Show

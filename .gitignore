@@ -10,6 +10,7 @@
 
 # production
 /build
+/apps/auth/dist/
 
 # misc
 .DS_Store
@@ -29,6 +30,7 @@ yarn-error.log*
 
 # Environment variables (keep .env.example for reference)
 .env
+.env.auth
 .env.development.local
 .env.production.local
 

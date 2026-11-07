@@ -47,7 +47,7 @@ Local capabilities (DITTO-1606 activation):
   libgm and no permissive protocol library exists (owner decision 2026-10-29).
   Packaging refuses a stale `ditto-google-messages-bridge` binary.
 - Memory engine: ditto-assistant/ditto-harness (MIT, Omni Aura LLC) Node
-  binding at b2c647b6e061ba415c9846fd2fafa5cb34cf3d98, built only by
+  binding at 8785d38b4aa64f7167860132204ec60c9cfece1b (turso 0.8.3), built only by
   `desktop:build:memory-harness`. Optional at runtime.
 - Grok: the official xAI Grok Build CLI is bundled only when
   `@xai-official/grok` or `DITTO_GROK_BINARY` is present. ditto-app does not

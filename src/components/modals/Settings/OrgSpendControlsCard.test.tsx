@@ -3,7 +3,10 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { OrgSpendControls } from "@/api/orgSpendControls"
+import {
+  type OrgSpendControls,
+  OrgSpendControlsSchema,
+} from "@/api/orgSpendControls"
 import { notifyError } from "@/lib/errors"
 import OrgSpendControlsCard from "./OrgSpendControlsCard"
 
@@ -102,6 +105,95 @@ describe("owner-funded org spend controls", () => {
       ],
     }
   })
+  it("keeps a legacy org's credits visible while offering the Pro switch", () => {
+    mocks.snapshot = {
+      ...mocks.snapshot!,
+      ownerFunded: false,
+      orgCreditUnits: 53_070_000_000,
+      fundingBlockedReason: "",
+    }
+    card()
+    expect(screen.getByText(/Org credits to keep:/).textContent).toContain(
+      "$53.07"
+    )
+    const consent = screen.getByRole("checkbox", {
+      name: /I authorize this org/,
+    })
+    fireEvent.click(consent)
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Use my Pro plan for this org" })
+    ).toBeEnabled()
+    expect(screen.getByText(/Org auto-refills will/).textContent).toContain(
+      "my personal refill settings will not change"
+    )
+  })
+
+  it("shows an omitted org balance as unknown in both funding states", () => {
+    mocks.snapshot = { ...mocks.snapshot!, ownerFunded: false }
+    const unfunded = card()
+    expect(screen.getByText(/Org credits to keep:/)).toHaveTextContent("—")
+    unfunded.unmount()
+    mocks.snapshot = { ...mocks.snapshot!, ownerFunded: true }
+    card()
+    expect(screen.getByText(/Org credit balance:/)).toHaveTextContent("—")
+  })
+
+  it("still displays a confirmed zero org balance", () => {
+    mocks.snapshot = { ...mocks.snapshot!, orgCreditUnits: 0 }
+    card()
+    expect(screen.getByText(/Org credit balance:/)).toHaveTextContent("$0.00")
+  })
+
+  it("preserves unknown blockers and disables switching", () => {
+    mocks.snapshot = OrgSpendControlsSchema.parse({
+      ...mocks.snapshot!,
+      ownerFunded: false,
+      fundingBlockedReason: "future_hold",
+    })
+    card()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This org's funding needs attention. Contact support."
+    )
+    expect(
+      screen.getByRole("checkbox", { name: /I authorize this org/ })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Use my Pro plan for this org" })
+    ).toBeDisabled()
+  })
+
+  it("explains live commitments before a blocked funding request", () => {
+    mocks.snapshot = {
+      ...mocks.snapshot!,
+      ownerFunded: false,
+      orgCreditUnits: 53_070_000_000,
+      fundingBlockedReason: "pending_refill",
+    }
+    card()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "An org refill is still processing"
+    )
+    expect(
+      screen.getByRole("checkbox", { name: /I authorize this org/ })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Use my Pro plan for this org" })
+    ).toBeDisabled()
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
+
+  it("explains a payment hold after funding is active", () => {
+    mocks.snapshot = {
+      ...mocks.snapshot!,
+      fundingBlockedReason: "payment_hold",
+    }
+    card()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Contact support to resolve the org's outstanding payment before continuing org work."
+    )
+  })
+
   it("keeps a reset member display aligned with the edited default", async () => {
     card()
     fireEvent.click(
@@ -373,7 +465,7 @@ describe("owner-funded org spend controls", () => {
     card()
     const consent = screen.getByLabelText(/I authorize this org/)
     const fund = screen.getByRole("button", {
-      name: "Fund org from my shared credits",
+      name: "Use my Pro plan for this org",
     })
     fireEvent.click(consent)
     flush()
@@ -697,7 +789,7 @@ describe("owner-funded org spend controls", () => {
     mocks.snapshot = { ...mocks.snapshot!, ownerFunded: false, members: [] }
     card()
     const fund = screen.getByRole("button", {
-      name: "Fund org from my shared credits",
+      name: "Use my Pro plan for this org",
     })
     expect(fund.hasAttribute("disabled")).toBe(true)
     fireEvent.click(screen.getByLabelText(/I authorize this org/))
@@ -726,7 +818,7 @@ describe("owner-funded org spend controls", () => {
       flush()
       fireEvent.click(
         screen.getByRole("button", {
-          name: "Fund org from my shared credits",
+          name: "Use my Pro plan for this org",
         })
       )
       flush()
@@ -740,7 +832,7 @@ describe("owner-funded org spend controls", () => {
       expect(consent).not.toBeChecked()
       expect(
         screen.getByRole("button", {
-          name: "Fund org from my shared credits",
+          name: "Use my Pro plan for this org",
         })
       ).toBeDisabled()
     }
@@ -759,7 +851,7 @@ describe("owner-funded org spend controls", () => {
       fireEvent.click(consent)
       flush()
       fireEvent.click(
-        screen.getByRole("button", { name: "Fund org from my shared credits" })
+        screen.getByRole("button", { name: "Use my Pro plan for this org" })
       )
       flush()
       await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
@@ -793,7 +885,7 @@ describe("owner-funded org spend controls", () => {
     flush()
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Fund org from my shared credits",
+        name: "Use my Pro plan for this org",
       })
     )
     flush()

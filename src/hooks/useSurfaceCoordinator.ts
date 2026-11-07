@@ -57,7 +57,6 @@ export type PrimarySurfaceDestination =
   | "studio"
   | "temporary"
   | "ai"
-  | "connections"
 type OpenTemporaryChatsOptions = {
   /** Put the caret in the composer once the surface is up. */
   focus?: boolean
@@ -355,17 +354,13 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "ai":
         openAI()
         break
-      case "connections":
-        openConnections()
-        break
     }
   }
 
   const applyView = (view: ParsedView): void => {
     switch (view.surface) {
       case "new-chat":
-        // Navigating home returns to the directory. ViewUrlSync handles the
-        // one-time ordinary app launch separately through openNewChat().
+        // Home does not create a draft. Chat actions select a pending agent.
         openChatDirectory()
         break
       case "chat":

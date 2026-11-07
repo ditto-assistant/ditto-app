@@ -124,6 +124,18 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
   // URL type - show link + collapsible content
   const UrlCard = () => {
     const hasContent = props.result.content || props.result.description
+    // Tool output (MCP servers, read_links echoes) picks this URL, so only an
+    // absolute http(s) URL becomes a link; anything else stays plain text.
+    const href = () => {
+      try {
+        const url = new URL(props.result.url ?? "")
+        return url.protocol === "http:" || url.protocol === "https:"
+          ? url.href
+          : ""
+      } catch {
+        return ""
+      }
+    }
 
     return (
       <div
@@ -131,15 +143,24 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
         data-chat-inline-card
       >
         <div class="flex items-start justify-between gap-2 mb-1">
-          <a
-            href={props.result.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-xs text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 flex-1 break-all"
+          <Show
+            when={href()}
+            fallback={
+              <span class="text-xs text-foreground flex-1 break-all">
+                {props.result.title || props.result.url}
+              </span>
+            }
           >
-            {props.result.title || props.result.url}
-            <ExternalLink size={10} class="flex-shrink-0" />
-          </a>
+            <a
+              href={href()}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-xs text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 flex-1 break-all"
+            >
+              {props.result.title || props.result.url}
+              <ExternalLink size={10} class="flex-shrink-0" />
+            </a>
+          </Show>
           <Show when={hasContent}>
             <button
               onClick={() => setIsExpanded(!isExpanded())}

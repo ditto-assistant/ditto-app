@@ -73,8 +73,9 @@ import {
 } from "./RecipeForm"
 import catalog from "@/simulator/fixtures/workflowTemplates.json"
 import { WorkflowTemplatesResponseSchema } from "@/api/workflowTemplates"
-import type { RecipeWriteSpec } from "@/api/recipes"
+import type { Recipe, RecipeWriteSpec } from "@/api/recipes"
 import type { JSX } from "@solidjs/web"
+import { recipeToWriteSpec } from "@/components/workflows/workflowEditSeed"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -424,6 +425,54 @@ describe("RecipeForm keeps suggested next steps through the graph editor", () =>
     // The goal goes back as written: the answer format is the server's.
     expect(steps[0].goal).toBe("Compare what each service charges.")
     expect(steps[0].outputSchema).toBeUndefined()
+  })
+
+  it("preserves persisted step identity and execution limits on save", () => {
+    const limits = {
+      timeoutSeconds: 437,
+      maxToolCalls: 19,
+      maxTurns: 6,
+      budgetMillicents: 12345,
+    }
+    const steps = mount({
+      name: "Existing graph",
+      steps: [
+        {
+          id: "persisted-step",
+          key: "persisted-step",
+          name: "First",
+          kind: "agentic",
+          goal: "Work",
+          ...limits,
+        },
+        { key: "new-step", name: "Second", kind: "agentic", goal: "Continue" },
+      ],
+      edges: [{ from: "persisted-step", to: "new-step", kind: "seq" }],
+    }).spec().steps
+    expect(steps[0]).toMatchObject({ id: "persisted-step", ...limits })
+    expect(steps[1].id).toBeUndefined()
+  })
+
+  it("includes a loaded graph step's limits in its editor seed", () => {
+    const limits = {
+      timeoutSeconds: 437,
+      maxToolCalls: 19,
+      maxTurns: 6,
+      budgetMillicents: 12345,
+    }
+    const recipe = {
+      name: "Existing graph",
+      description: "",
+      steps: [
+        { id: "persisted-step", name: "First", kind: "agentic", ...limits },
+      ],
+      edges: [],
+      inputSchema: [],
+    } as unknown as Recipe
+    expect(recipeToWriteSpec(recipe).steps[0]).toMatchObject({
+      id: "persisted-step",
+      ...limits,
+    })
   })
 
   it("keeps it when a repaired spec is loaded in place", () => {

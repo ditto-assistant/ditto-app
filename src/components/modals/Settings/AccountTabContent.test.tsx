@@ -545,6 +545,39 @@ describe("AccountTabContent", () => {
     expect(screen.queryByTestId("settings-handle-error")).toBeNull()
   })
 
+  it("validates the handle inline as you type and never saves a malformed one (DITTO-1766)", async () => {
+    const { toast } = await import("@/lib/toast")
+    vi.mocked(toast.error).mockClear()
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByLabelText("Ditto handle") as HTMLInputElement
+    expect(field).toHaveAttribute("maxlength", "20")
+
+    for (const [value, reason] of [
+      ["a b", "Use only letters, numbers, or underscores."],
+      ["ab", "Use at least 3 characters."],
+      ["hi!@#", "Use only letters, numbers, or underscores."],
+    ] as const) {
+      await fireEvent.input(field, { target: { value } })
+      // Shown next to the field while typing, before any Save.
+      expect(screen.getByTestId("settings-handle-error")).toHaveTextContent(
+        reason
+      )
+      expect(field).toHaveAttribute("aria-invalid", "true")
+    }
+
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    expect(mocks.setDittoHandle).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(field)
+
+    // A typed @ is dropped, so a 20-character handle fits and is accepted.
+    await fireEvent.input(field, { target: { value: `@${"b".repeat(20)}` } })
+    expect(field.value).toBe("b".repeat(20))
+    expect(screen.queryByTestId("settings-handle-error")).toBeNull()
+    expect(field).not.toHaveAttribute("aria-invalid", "true")
+  })
+
   it("clears an earlier refusal when the same handle is saved again and fails for another reason", async () => {
     mocks.setDittoHandle
       .mockRejectedValueOnce(

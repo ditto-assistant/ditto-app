@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Feedback",
+      "features": [
+        {
+          "type": "new",
+          "title": "Send feedback from the account menu",
+          "description": "Start a feedback report from the account menu on desktop or mobile. Ditto drafts it in chat for you to review before you send it to the team."
+        }
+      ]
+    }
+  ]
+}

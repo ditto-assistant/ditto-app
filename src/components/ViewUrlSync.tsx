@@ -15,7 +15,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import {
   buildViewPath,
-  isDefaultChatLaunch,
+  isDefaultHomeLaunch,
   parsePathToView,
 } from "@/lib/viewRoutes"
 import {
@@ -103,17 +103,16 @@ export default function ViewUrlSync() {
         // of this component; its identity is deliberately absent from the URL.
         if (
           firstHydration &&
-          isDefaultChatLaunch(location) &&
+          isDefaultHomeLaunch(location) &&
           (pendingAgentThread() || cardSurfaceView() === "cards")
         ) {
           setHydrated(true)
           return
         }
-        if (initialLaunch && isDefaultChatLaunch(location)) {
-          // This is the same local-only pending flow as the New chat action.
-          // The missing ?graph= means Main Memory; no graph switch, query, or
-          // server thread creation is needed, and the saved draft stays intact.
-          surfaces.openNewChat()
+        if (initialLaunch && isDefaultHomeLaunch(location)) {
+          // Home resumes the current workspace without creating a draft or
+          // server thread. Existing pending targets are preserved above.
+          surfaces.openChatDirectory()
           setHydrated(true)
           return
         }

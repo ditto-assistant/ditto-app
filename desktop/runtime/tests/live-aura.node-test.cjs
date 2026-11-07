@@ -247,15 +247,7 @@ function loadAuraWindow() {
   const display = { id: 1, workArea: { x: 0, y: 0, width: 1440, height: 900 } };
   const electron = {
     BrowserWindow: FakeBrowserWindow,
-    ipcMain: {
-      listeners: new Map(),
-      on(channel, listener) {
-        this.listeners.set(channel, listener);
-      },
-      removeListener(channel, listener) {
-        if (this.listeners.get(channel) === listener) this.listeners.delete(channel);
-      },
-    },
+    ipcMain: new (require("node:events").EventEmitter)(),
     session: {
       fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {} }),
     },
@@ -307,7 +299,23 @@ test("an aura that crashes, reloads or closes on its own stops Live; a stop does
   // The client's own stop report ends the wait early.
   await aura.open();
   aura.dispose();
-  ipcMain.listeners.get("ditto-live:stop")({ sender: windows[2].webContents });
+  ipcMain.emit("ditto-live:stop", { sender: windows[2].webContents });
   assert.equal(windows[2].destroyed, true);
   assert.deepEqual(gone, []);
+});
+
+test("the initial aura stop request does not count as shutdown acknowledgement", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { createAuraWindow, windows, ipcMain } = loadAuraWindow();
+  const aura = createAuraWindow({ getSetting: () => null, setSetting() {}, onGone() {} });
+  await aura.open();
+  // The bridge handles the user's IPC synchronously and registers the window's
+  // acknowledgement listener while that first event is being dispatched.
+  ipcMain.on("ditto-live:stop", () => aura.close());
+  const event = { sender: windows[0].webContents };
+  ipcMain.emit("ditto-live:stop", event, "aura-button");
+  assert.equal(windows[0].hidden, true);
+  assert.equal(windows[0].destroyed, false);
+  ipcMain.emit("ditto-live:stop", event, "command");
+  assert.equal(windows[0].destroyed, true);
 });

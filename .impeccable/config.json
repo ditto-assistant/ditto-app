@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/components/shell/ConnectorChat.css"
+        ],
+        "createdAt": "2026-11-04T20:28:03.853Z",
+        "reason": "Agent: existing 2px rules distinguish quoted replies and reply or edit compose context; they are semantic, not card decoration."
+      }
+    ]
+  }
+}

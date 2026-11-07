@@ -23,9 +23,15 @@ import {
 } from "solid-js"
 import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
+import TeleportTabContent from "@/components/modals/Settings/TeleportTabContent"
+import {
+  DITTO_CODE_INSTRUCTION_SCOPE,
+  finishTeleportReveal,
+  openInstructionScope,
+  teleportRevealPending,
+} from "@/lib/settingsDeepLinks"
 import {
   SettingsGroup,
   SettingsPage,
@@ -65,7 +71,6 @@ const DesktopDevicesPanel = lazy(
 // The visible model id for the backend Ditto Code fallback
 // (agentjobs.AgentModel), used when the user has not selected one.
 const DEFAULT_DITTO_CODE_MODEL = "openai/gpt-6-sol"
-const MAX_CUSTOM_INSTRUCTIONS = 4000
 const DIRECT_CODE_CATALOGS = new Set([
   "gm",
   "openai",
@@ -267,7 +272,6 @@ const DittoCodeTabContent: Component = () => {
       if (!uid || uid !== retainedUID || denied) {
         setRetainedKeys(undefined)
         setMultiHarness(false)
-        setDraftInstructions(null)
         setSearch("")
       }
       retainedUID = uid
@@ -396,16 +400,16 @@ const DittoCodeTabContent: Component = () => {
     }`
   })
 
-  // Local draft for the instructions textarea so typing doesn't fire a save on
-  // every keystroke; committed on Save.
-  const [draftInstructions, setDraftInstructions] = createSignal<string | null>(
-    null
-  )
-  const instructionsValue = () =>
-    draftInstructions() ?? dittoCode.customInstructions
-  const instructionsDirty = () =>
-    draftInstructions() !== null &&
-    draftInstructions() !== dittoCode.customInstructions
+  // Storage's Teleport mirror and old /connections/teleport links land here.
+  let teleportSection: HTMLElement | undefined
+  createEffect(teleportRevealPending, (pending) => {
+    if (!pending) return
+    requestAnimationFrame(() => {
+      if (!teleportRevealPending() || !teleportSection?.isConnected) return
+      teleportSection.scrollIntoView({ block: "start" })
+      finishTeleportReveal()
+    })
+  })
 
   return (
     <SettingsPage>
@@ -430,7 +434,7 @@ const DittoCodeTabContent: Component = () => {
               title={t(msg("Default harness"))}
               description={t(
                 msg(
-                  "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in API Keys). You can still change the harness on each task's approval card."
+                  "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your provider keys). You can still change the harness on each task's approval card."
                 )
               )}
               icon={Terminal}
@@ -508,10 +512,7 @@ const DittoCodeTabContent: Component = () => {
                               variant="outline"
                               size="sm"
                               class="h-7"
-                              onClick={() => {
-                                setSettingsSurfaceTab("usage")
-                                requestSettings()
-                              }}
+                              onClick={openProviderKeys}
                             >
                               <KeyRound class="mr-1.5 h-3.5 w-3.5" />
                               <T>Configure</T>
@@ -632,67 +633,48 @@ const DittoCodeTabContent: Component = () => {
             </div>
           </SettingsSection>
 
+          {/* Ditto Code's instructions are a scope of Instructions & style,
+              so there is one place to write instructions (DITTO-2124). The
+              saved value is the same preference, so nothing moves. */}
           <SettingsSection
             title={t(msg("Custom instructions"))}
             description={t(
               msg(
-                "Appended to the Ditto Code agent's system prompt for every execution. Use it to set conventions, preferred tools, or guardrails."
+                "Ditto Code's instructions are edited with your other instructions, in Instructions & style."
               )
             )}
             icon={Terminal}
           >
-            <div class="flex flex-col gap-2">
-              <Textarea
-                value={instructionsValue()}
-                onInput={(e) => setDraftInstructions(e.currentTarget.value)}
-                maxlength={MAX_CUSTOM_INSTRUCTIONS}
-                rows={6}
-                aria-label={t(msg("Custom instructions"))}
-                placeholder={t(
-                  msg(
-                    "e.g. Always write tests. Prefer pnpm over npm. Keep commits small and descriptive."
-                  )
-                )}
-              />
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-muted-foreground">
-                  {instructionsValue().length}/{MAX_CUSTOM_INSTRUCTIONS}
-                </span>
-                <div class="flex gap-2">
-                  <Show when={instructionsDirty()}>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setDraftInstructions(null)}
-                    >
-                      <T>Cancel</T>
-                    </Button>
-                  </Show>
-                  <Button
-                    size="sm"
-                    disabled={!instructionsDirty() || dittoCode.isPending}
-                    onClick={() => {
-                      dittoCode.save({
-                        customInstructions: instructionsValue(),
-                      })
-                      setDraftInstructions(null)
-                    }}
-                  >
-                    <Show
-                      when={!dittoCode.isPending}
-                      fallback={
-                        <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                      }
-                    >
-                      <Check class="mr-1.5 h-3.5 w-3.5" />
-                    </Show>
-                    <T>Save</T>
-                  </Button>
-                </div>
-              </div>
+            <div class="flex flex-wrap items-center gap-3">
+              <Show when={dittoCode.customInstructions}>
+                <p class="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+                  {dittoCode.customInstructions}
+                </p>
+              </Show>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  openInstructionScope(DITTO_CODE_INSTRUCTION_SCOPE)
+                }
+              >
+                <T>Edit in Instructions & style</T>
+              </Button>
             </div>
           </SettingsSection>
         </DittoCodeSettingsGroup>
+        {/* Teleport only matters to people using Ditto Code (DITTO-2124). */}
+        <section
+          id="teleport"
+          ref={(element) => {
+            teleportSection = element
+          }}
+          class="ditto-code-teleport space-y-3"
+          aria-label={t(msg("Teleport"))}
+        >
+          {/* Teleport renders its own heading. */}
+          <TeleportTabContent embedded />
+        </section>
       </div>
     </SettingsPage>
   )

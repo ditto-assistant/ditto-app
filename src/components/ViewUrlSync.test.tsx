@@ -1,7 +1,11 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  setMainSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import {
   clearPendingAgentThread,
   pendingAgentThread,
@@ -139,26 +143,25 @@ describe("ViewUrlSync", () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
-  it.each(["/"])("opens %s as a local Main draft on launch", (path) => {
-    setPathname(path)
-    flush()
-    setSearch("")
-    flush()
-    render(() => <ViewUrlSync />)
-    // Opened as Main: a child thread, unless Main is still unused.
-    flush()
-    expect(pendingAgentThread()).toEqual({
-      agentId: "main",
-      agentName: "Main Ditto",
-      main: true,
-    })
-    flush()
-    expect(threadId()).toBeNull()
-    flush()
-    expect(mainSurface()).toBe("new-chat")
-    flush()
-    expect(pathname()).toBe("/")
-  })
+  it.each(["/"])(
+    "opens %s as Home without creating a draft on launch",
+    (path) => {
+      setPathname(path)
+      flush()
+      setSearch("")
+      flush()
+      render(() => <ViewUrlSync />)
+      // Home has no pending agent target and does not create a server thread.
+      flush()
+      expect(pendingAgentThread()).toBeNull()
+      flush()
+      expect(threadId()).toBeNull()
+      flush()
+      expect(mainSurface()).toBe("new-chat")
+      flush()
+      expect(pathname()).toBe("/")
+    }
+  )
 
   it.each(["", "?graph=team-space", "?graph=main", "?graph="])(
     "keeps explicit /chat%s on its existing Main (DITTO-1771)",
@@ -199,9 +202,12 @@ describe("ViewUrlSync", () => {
     setSignedIn(true)
     flush()
     expect(pendingAgentThread()).toBeNull()
+    expect(window.__dittoInitialViewHydrated).not.toBe(true)
     setEmailVerified(true)
     flush()
-    expect(pendingAgentThread()?.agentId).toBe("main")
+    expect(pendingAgentThread()).toBeNull()
+    expect(mainSurface()).toBe("new-chat")
+    expect(window.__dittoInitialViewHydrated).toBe(true)
   })
 
   it("does not turn later directory navigation into another launch, including remounts", () => {
@@ -255,7 +261,8 @@ describe("ViewUrlSync", () => {
     flush()
     render(() => <ViewUrlSync />)
     flush()
-    expect(pendingAgentThread()?.agentId).toBe("main")
+    expect(pendingAgentThread()).toBeNull()
+    expect(mainSurface()).toBe("new-chat")
     flush()
     expect(navigate).not.toHaveBeenCalled()
     setMainSurface("files")
@@ -301,6 +308,36 @@ describe("ViewUrlSync", () => {
     expect(threadId()).toBe(id)
     flush()
     expect(pendingAgentThread()).toBeNull()
+  })
+
+  // Customize and Settings pages moved between groups (DITTO-2121). Every old
+  // link opens the page where it lives now and replaces the URL with its home,
+  // so bookmarks keep working and Back does not bounce through the old path.
+  it.each([
+    ["/ai", "ai", "instructions", "/ai/instructions"],
+    ["/ai/apps", "connections", "apps", "/connections/apps"],
+    ["/connections/models", "ai", "models", "/ai/models"],
+    ["/connections/instructions", "ai", "instructions", "/ai/instructions"],
+    // DITTO-2126
+    ["/connections/secrets", "settings", "secrets", "/settings/secrets"],
+    ["/connections/storage", "settings", "storage", "/settings/storage"],
+    ["/connections/hippius", "settings", "storage", "/settings/storage"],
+    // DITTO-2127
+    ["/settings/api-keys", "ai", "models", "/ai/models"],
+    // DITTO-2124
+    ["/connections/ditto-code", "ai", "ditto-code", "/ai/ditto-code"],
+    ["/connections/teleport", "ai", "ditto-code", "/ai/ditto-code"],
+  ])("redirects %s to the page's home", (path, surface, tab, canonical) => {
+    setPathname(path!)
+    flush()
+    setSearch("")
+    flush()
+    render(() => <ViewUrlSync />)
+    flush()
+    expect(mainSurface()).toBe(surface)
+    expect(settingsSurfaceTab()).toBe(tab)
+    expect(navigate).toHaveBeenCalledWith(canonical, { replace: true })
+    expect(pathname()).toBe(canonical)
   })
 
   it("preserves the chosen agent when reflecting a new-chat URL", async () => {

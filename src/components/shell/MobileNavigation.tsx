@@ -116,8 +116,6 @@ export function destinationIcon(destination: PrimaryDestination): IconName {
       return "image"
     case "ai":
       return "customize"
-    case "connections":
-      return "connections-settings"
     case "friends":
       return "people"
     case "temporary":
@@ -140,8 +138,6 @@ function destinationDescription(destination: PrimaryDestination): string {
       return msg("Start documents and continue in Library")
     case "ai":
       return msg("Agents, workflows, models, apps, and tools")
-    case "connections":
-      return msg("Connected services and tools")
     case "temporary":
       return msg("Chats that are never saved to memory")
   }

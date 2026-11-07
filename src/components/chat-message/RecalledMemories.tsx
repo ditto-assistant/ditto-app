@@ -35,10 +35,18 @@ interface RecalledMemoriesData {
 export function recalledMemories(
   parts: ContentV2[] | undefined
 ): RecalledMemoriesData | undefined {
-  const part = parts?.find((p) => p.type === "seed_memories")
-  if (!part?.content) return undefined
+  return parseRecalledMemories(seedMemoriesContent(parts))
+}
+
+const seedMemoriesContent = (parts: ContentV2[] | undefined) =>
+  parts?.find((p) => p.type === "seed_memories")?.content
+
+function parseRecalledMemories(
+  content: string | undefined
+): RecalledMemoriesData | undefined {
+  if (!content) return undefined
   try {
-    const parsed = JSON.parse(part.content) as Partial<RecalledMemoriesData>
+    const parsed = JSON.parse(content) as Partial<RecalledMemoriesData>
     if (!Array.isArray(parsed?.memories) || parsed.memories.length === 0) {
       return undefined
     }
@@ -52,6 +60,8 @@ export function recalledMemories(
     return undefined
   }
 }
+
+const byPairID = (memory: SeedMemory) => memory.pairID
 
 const memoryTitle = (memory: SeedMemory) =>
   buildMemoryResultPreview({ preview: memory.preview }).title
@@ -69,7 +79,11 @@ export default function RecalledMemories(props: {
   starting: boolean
 }) {
   const t = useT()
-  const data = createMemo(() => recalledMemories(props.parts))
+  // A streaming reply hands over a new parts array on every chunk. Parse only
+  // when the recall itself changes, and key rows by pair ID, so the pills keep
+  // their DOM while the answer streams in underneath them.
+  const content = createMemo(() => seedMemoriesContent(props.parts))
+  const data = createMemo(() => parseRecalledMemories(content()))
   const [open, setOpen] = createSignal(false)
   const [showRetrieval, setShowRetrieval] = createSignal(false)
 
@@ -109,15 +123,15 @@ export default function RecalledMemories(props: {
                 </Show>
               </PopoverTrigger>
               <Show when={props.starting}>
-                <For each={memories().slice(0, INLINE_PILLS)}>
+                <For each={memories().slice(0, INLINE_PILLS)} keyed={byPairID}>
                   {(memory) => (
                     <button
                       type="button"
                       class="chat-recalled-memories-pill"
                       data-testid="recalled-memory-pill"
-                      onClick={() => openMemory(memory)}
+                      onClick={() => openMemory(memory())}
                     >
-                      {memoryTitle(memory)}
+                      {memoryTitle(memory())}
                     </button>
                   )}
                 </For>
@@ -140,18 +154,18 @@ export default function RecalledMemories(props: {
                 data-testid="recalled-memories-list"
               >
                 <ul class="max-h-80 overflow-y-auto">
-                  <For each={memories()}>
+                  <For each={memories()} keyed={byPairID}>
                     {(memory) => (
                       <li>
                         <button
                           type="button"
                           class="flex w-full min-w-0 flex-col items-start gap-0.5 rounded-md px-2.5 py-2 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-                          onClick={() => openMemory(memory)}
+                          onClick={() => openMemory(memory())}
                         >
                           <span class="w-full truncate text-sm text-foreground">
-                            {memoryTitle(memory)}
+                            {memoryTitle(memory())}
                           </span>
-                          <Show when={formatMemoryDate(memory.timestamp)}>
+                          <Show when={formatMemoryDate(memory().timestamp)}>
                             {(date) => (
                               <span class="text-xs text-muted-foreground">
                                 {date()}

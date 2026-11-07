@@ -1,5 +1,6 @@
 import { ariaHideOutside } from "@/lib/ariaHideOutside"
 import { isInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { CHAT_SCROLL_SELECTOR } from "@/lib/chat/scrollController"
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -70,6 +71,9 @@ function captureScrollPositions(root: HTMLElement) {
     "[class*='scroll'], [class*='overflow']"
   )
   for (const el of scrollables) {
+    // The chat feed has one scroll writer (scrollController.ts) and keeps its
+    // own position under a modal; restoring it here would be a second writer.
+    if (el.matches(CHAT_SCROLL_SELECTOR)) continue
     if (el.scrollTop > 0) {
       scrollSnapshot.push({ element: el, scrollTop: el.scrollTop })
     }

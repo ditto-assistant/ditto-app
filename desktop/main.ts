@@ -16,10 +16,11 @@ import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import {
-  type GoogleSignInHandle,
+  type BrowserSignInHandle,
+  isBrowserSignInProvider,
   PAIRING_CODE_PATTERN,
-  startGoogleSignIn,
-} from "./googleSignIn"
+  startBrowserSignIn,
+} from "./browserSignIn"
 import {
   appendFileSync,
   existsSync,
@@ -32,6 +33,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import nativeColors from "../public/assets/brand-kit/themes-hex.json"
 import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
+import { installDesktopUpdater } from "./update"
 import {
   buildDesktopContextMenuTemplate,
   buildDesktopMenuTemplate,
@@ -59,6 +61,7 @@ const desktopMainDir = dirname(fileURLToPath(import.meta.url))
 
 declare const __DITTO_DESKTOP_URL__: string | undefined
 declare const __DITTO_DESKTOP_RELEASE_CHANNEL__: string | undefined
+declare const __DITTO_DESKTOP_SIGNED_RELEASE__: boolean | undefined
 
 installUserDataDirOverride()
 
@@ -624,12 +627,13 @@ function sendDesktopCommand(command: DesktopCommand): void {
   focusedWindow.webContents.send("desktop:command", command)
 }
 
-function createAppMenu(): void {
+function createAppMenu(onCheckUpdates?: () => void): void {
   const template = buildDesktopMenuTemplate({
     appName: app.name,
     isMac: process.platform === "darwin",
     isPackaged: app.isPackaged,
     onCommand: sendDesktopCommand,
+    onCheckUpdates,
     onOpenDocs: () => {
       openExternalAllowlisted("https://heyditto.ai/docs").catch((error) => {
         logDesktopError("Failed to open docs", error)
@@ -664,6 +668,9 @@ function createMainWindow(): BrowserWindow {
     }),
   })
   desktopAppWebContents.add(mainWindow.webContents)
+
+  // Keep the native window title independent of the web page's title.
+  mainWindow.on("page-title-updated", (event) => event.preventDefault())
 
   installWindowStatePersistence(mainWindow)
 
@@ -712,35 +719,37 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
   }
 })
 
-let pendingGoogleSignIn: GoogleSignInHandle | null = null
+let pendingBrowserSignIn: BrowserSignInHandle | null = null
 
-// Google sign-in happens in the default browser so it reuses the person's
-// existing Google session; see googleSignIn.ts.
-ipcMain.handle("desktop:google-sign-in", async (event, options: unknown) => {
+// Social sign-in happens in the default browser so it reuses the person's
+// existing provider session; see browserSignIn.ts.
+ipcMain.handle("desktop:browser-sign-in", async (event, options: unknown) => {
   if (!trustedSender(event)) return { ok: false, code: "failed" }
   const request =
     typeof options === "object" && options !== null
-      ? (options as { pairingCode?: unknown })
+      ? (options as { provider?: unknown; pairingCode?: unknown })
       : {}
-  const pairingCode = request.pairingCode
+  const { provider, pairingCode } = request
   if (
+    !isBrowserSignInProvider(provider) ||
     typeof pairingCode !== "string" ||
     !PAIRING_CODE_PATTERN.test(pairingCode)
   ) {
     return { ok: false, code: "failed" }
   }
 
-  pendingGoogleSignIn?.cancel()
-  const handle = startGoogleSignIn({
+  pendingBrowserSignIn?.cancel()
+  const handle = startBrowserSignIn({
     appOrigin: desktopAppURL.origin,
+    provider,
     pairingCode,
     openExternal: async (url) => {
       if (!recordExternalOpenForSmoke(url)) await shell.openExternal(url)
     },
   })
-  pendingGoogleSignIn = handle
+  pendingBrowserSignIn = handle
   const result = await handle.result
-  if (pendingGoogleSignIn === handle) pendingGoogleSignIn = null
+  if (pendingBrowserSignIn === handle) pendingBrowserSignIn = null
 
   if (result.ok) {
     const window = BrowserWindow.fromWebContents(event.sender)
@@ -750,14 +759,14 @@ ipcMain.handle("desktop:google-sign-in", async (event, options: unknown) => {
     }
     app.focus({ steal: true })
   } else if (result.code === "failed") {
-    logDesktopError("Google sign-in in the default browser failed")
+    logDesktopError(`${provider} sign-in in the default browser failed`)
   }
   return result
 })
 
-ipcMain.handle("desktop:google-sign-in-cancel", (event) => {
+ipcMain.handle("desktop:browser-sign-in-cancel", (event) => {
   if (!trustedSender(event)) return { ok: false }
-  pendingGoogleSignIn?.cancel()
+  pendingBrowserSignIn?.cancel()
   return { ok: true }
 })
 
@@ -784,7 +793,19 @@ app.whenReady().then(async () => {
   // Before any window can start a local runtime that opens these databases.
   await legacyImport.runPending()
   installSessionGuards()
-  createAppMenu()
+  const updater = installDesktopUpdater({
+    nativeRequire,
+    releaseChannel:
+      typeof __DITTO_DESKTOP_RELEASE_CHANNEL__ === "string"
+        ? __DITTO_DESKTOP_RELEASE_CHANNEL__
+        : "",
+    signedBuild:
+      typeof __DITTO_DESKTOP_SIGNED_RELEASE__ === "boolean" &&
+      __DITTO_DESKTOP_SIGNED_RELEASE__,
+    appOrigin: desktopAppURL.origin,
+    logError: logDesktopError,
+  })
+  createAppMenu(updater?.check)
   createMainWindow()
 
   app.on("activate", () => {

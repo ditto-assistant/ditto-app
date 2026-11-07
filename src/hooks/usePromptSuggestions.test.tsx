@@ -3,6 +3,7 @@ import type { User } from "firebase/auth"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { streamPromptSuggestion } from "@/api/promptSuggestions"
+import { registerVisibleFollowUps } from "@/lib/suggestionText"
 import { usePromptSuggestions } from "./usePromptSuggestions"
 
 vi.mock("@/api/promptSuggestions", () => ({ streamPromptSuggestion: vi.fn() }))
@@ -355,5 +356,76 @@ describe("streamed prompt suggestion ownership", () => {
     h.setNewThread(false)
     flush()
     expect(h.calls[0].signal.aborted).toBe(true)
+  })
+})
+
+// ditto-assistant/ditto-app#3759 [FB-83]: a sentence the person had just sent
+// came back as a composer suggestion, and a follow-up showed twice.
+describe("repeated and duplicate suggestions (#3759)", () => {
+  it("drops a follow-up that repeats the message just sent", async () => {
+    const h = setup()
+    h.hook.markSent("thread-a", "kg-a", "Summarize the meeting notes.")
+    await vi.advanceTimersByTimeAsync(150)
+    expect(h.request).toHaveBeenCalledOnce()
+    h.calls[0].delta("summarize  the meeting notes")
+    h.calls[0].finish(true)
+    await Promise.resolve()
+    flush()
+    expect(h.hook.suggestion()).toBeNull()
+    expect(h.hook.accept()).toBeNull()
+  })
+
+  it("drops an autocomplete whose finished draft is the message just sent", async () => {
+    const h = setup()
+    h.hook.markSent("thread-a", "kg-a", "Make a checklist for the launch")
+    h.type("Make a")
+    await vi.advanceTimersByTimeAsync(450)
+    h.calls.at(-1)!.delta(" checklist for the launch.")
+    h.calls.at(-1)!.finish(true)
+    await Promise.resolve()
+    flush()
+    expect(h.hook.suggestion()).toBeNull()
+  })
+
+  it("still offers a different follow-up after a send", async () => {
+    const h = setup()
+    h.hook.markSent("thread-a", "kg-a", "Summarize the meeting notes.")
+    await vi.advanceTimersByTimeAsync(150)
+    h.calls[0].delta("Turn that into action items")
+    h.calls[0].finish(true)
+    await Promise.resolve()
+    flush()
+    expect(h.hook.suggestion()?.complete).toBe(true)
+    expect(h.hook.accept()).toBe("Turn that into action items")
+  })
+
+  it("scopes the sent-message check to its own chat", async () => {
+    const h = setup()
+    h.hook.markSent("thread-b", "kg-a", "Summarize the meeting notes.")
+    h.hook.markSent("thread-a", "kg-a", "Something else")
+    await vi.advanceTimersByTimeAsync(150)
+    h.calls.at(-1)!.delta("Summarize the meeting notes")
+    h.calls.at(-1)!.finish(true)
+    await Promise.resolve()
+    flush()
+    expect(h.hook.suggestion()?.text).toBe("Summarize the meeting notes")
+  })
+
+  it("hides a follow-up a card in the feed already offers as a button", async () => {
+    const h = setup()
+    h.hook.markSent("thread-a", "kg-a", "Plan the week")
+    await vi.advanceTimersByTimeAsync(150)
+    h.calls[0].delta("Compare their tradeoffs")
+    h.calls[0].finish(true)
+    await Promise.resolve()
+    flush()
+    expect(h.hook.suggestion()?.text).toBe("Compare their tradeoffs")
+    const unregister = registerVisibleFollowUps(["compare their tradeoffs."])
+    flush()
+    expect(h.hook.suggestion()).toBeNull()
+    expect(h.hook.accept()).toBeNull()
+    unregister()
+    flush()
+    expect(h.hook.suggestion()?.text).toBe("Compare their tradeoffs")
   })
 })

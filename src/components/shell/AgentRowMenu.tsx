@@ -38,6 +38,11 @@ export default function AgentRowMenu(props: {
   agentName: string
   mainThreadId?: string
   onNavigate?: () => void
+  /**
+   * Offer "New Thread". Off once threads are folded into the main chat
+   * (`fold_threads`, DITTO-2110): an agent then has one chat.
+   */
+  newThread?: boolean
   /** Offer "All chats": the agent's history in the pane. */
   onShowHistory?: () => void
   /** Offer "Archive agent" (never for Ditto, the main agent). */
@@ -161,18 +166,20 @@ export default function AgentRowMenu(props: {
         <BrandIcon name="more" />
       </DropdownMenuTrigger>
       <DropdownMenuContent class="floating-menu portal-scope">
-        <DropdownMenuItem
-          onSelect={() => {
-            actions().surfaces.openNewChat({
-              agentId: props.agentId,
-              agentName: props.agentName,
-            })
-            props.onNavigate?.()
-          }}
-        >
-          <BrandIcon name="chat-plus" aria-hidden="true" />
-          <T>New Thread</T>
-        </DropdownMenuItem>
+        <Show when={props.newThread !== false}>
+          <DropdownMenuItem
+            onSelect={() => {
+              actions().surfaces.openNewChat({
+                agentId: props.agentId,
+                agentName: props.agentName,
+              })
+              props.onNavigate?.()
+            }}
+          >
+            <BrandIcon name="chat-plus" aria-hidden="true" />
+            <T>New Thread</T>
+          </DropdownMenuItem>
+        </Show>
         <Show when={props.onShowHistory}>
           {(show) => (
             <DropdownMenuItem onSelect={() => show()()}>

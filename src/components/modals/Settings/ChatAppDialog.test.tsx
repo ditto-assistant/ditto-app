@@ -784,7 +784,7 @@ describe("ChatAppDialog chat app bonus offer (DITTO-1070)", () => {
   it("offers the bonus before the first connection", () => {
     renderDialog(() => unconnected(1_000_000_000))
     expect(screen.getByTestId("chat-app-connection-bonus").textContent).toBe(
-      "Earn 1B free credits when you connect Telegram for the first time."
+      "Earn $1.00 free credits when you connect Telegram for the first time."
     )
   })
 

@@ -1,10 +1,11 @@
 /// <reference lib="dom" />
 import { createStore, flush } from "solid-js"
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import UsageTabContent from "./UsageTabContent"
 
 const mocks = vi.hoisted(() => ({
+  openProviderKeys: vi.fn(),
   userQuery: {
     data: { balance: 2_500_000_000 } as { balance?: number } | undefined,
     dataUpdatedAt: 1,
@@ -45,6 +46,10 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "main",
 }))
 
+vi.mock("@/lib/providerKeys", () => ({
+  openProviderKeys: mocks.openProviderKeys,
+}))
+
 vi.mock("@/components/modals/Settings/ReceiptsSection", () => ({
   default: () => <div>Receipts content</div>,
 }))
@@ -62,7 +67,6 @@ describe("UsageTabContent", () => {
   it("shows usage controls and billing content", () => {
     render(() => <UsageTabContent />)
 
-    expect(screen.getByText("API keys content")).toBeInTheDocument()
     expect(screen.getByText("Billing checkout content")).toBeInTheDocument()
     expect(screen.getByText("$2.50")).toBeInTheDocument()
     expect(screen.getByText("Balance")).toBeInTheDocument()
@@ -70,17 +74,20 @@ describe("UsageTabContent", () => {
       "data-show-balance",
       "false"
     )
-    const disclosure = screen.getByText("Your provider keys").closest("details")
-    expect(disclosure).not.toHaveAttribute("open")
-    expect(disclosure).toContainElement(screen.getByText("API keys content"))
-    expect(
-      screen
-        .getByText("Billing checkout content")
-        .compareDocumentPosition(disclosure!) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-    expect(
-      screen.getByText(/own key is free in Ditto: no credits\s+and no markup/i)
-    ).toBeInTheDocument()
+  })
+
+  // DITTO-2127: provider keys live on Models. Plans & usage keeps a one-line
+  // pointer, not a second key editor.
+  it("points to Models for provider keys instead of embedding them", () => {
+    render(() => <UsageTabContent />)
+
+    expect(screen.queryByText("API keys content")).toBeNull()
+    expect(screen.queryByText("Your provider keys")).toBeNull()
+    expect(screen.getByText("Using your own keys?")).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Manage them in Models" })
+    )
+    expect(mocks.openProviderKeys).toHaveBeenCalledOnce()
   })
 
   it("updates the balance when settled query data reconciles in place", () => {

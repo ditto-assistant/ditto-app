@@ -333,8 +333,8 @@ export default function AppConsent() {
                                 <span class="mt-1 flex items-center gap-1 text-xs font-medium text-amber-600">
                                   <AlertTriangle class="h-3 w-3 shrink-0" />
                                   <T>
-                                    This grants access to your private main
-                                    memory.
+                                    This grants access to your personal Space,
+                                    which is private to you.
                                   </T>
                                 </span>
                               </Show>

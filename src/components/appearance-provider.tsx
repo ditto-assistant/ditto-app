@@ -35,6 +35,13 @@ interface AppearanceContextValue {
   appearance: () => Appearance
   /** Merge a partial appearance: applies instantly, persists, syncs (debounced). */
   setAppearance: (partial: AppearancePatch) => void
+  /**
+   * Set one custom-palette token, merged over the latest palette. Use this for
+   * per-token edits instead of spreading `appearance().customPalette` into a
+   * patch: that read can trail writes not yet flushed, so a second edit would
+   * drop the first (ditto-app#3001).
+   */
+  setCustomPaletteColor: (key: string, value: string) => void
   /** Restore the default appearance. */
   resetAppearance: () => void
   /** Concrete light/dark scheme the active theme renders against. */
@@ -268,9 +275,18 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
     scheduleSync(next, localRevision)
   }
 
+  const setCustomPaletteColor = (key: string, value: string) =>
+    setAppearance({
+      customPalette: {
+        ...(currentAppearance.customPalette ?? {}),
+        [key]: value,
+      },
+    })
+
   const value: AppearanceContextValue = {
     appearance,
     setAppearance,
+    setCustomPaletteColor,
     resetAppearance: () => setAppearance(DEFAULT_APPEARANCE),
     effectiveTheme: () => resolveBase(appearance().theme, !!prefersDark()),
   }

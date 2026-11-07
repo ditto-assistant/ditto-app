@@ -1,3 +1,4 @@
+import { peerMessageFixture } from "@/simulator/peerMessageFixture"
 import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
@@ -16,6 +17,7 @@ import {
   resolveVisibleMessagePages,
   useConversationHistory,
 } from "./useConversationHistory"
+import { messageRenderKey } from "@/lib/messageRenderKeys"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
 import {
   autoOpenBrowser,
@@ -79,18 +81,6 @@ vi.mock("./useThreads", () => ({
   }),
 }))
 
-const chatScrollMocks = vi.hoisted(() => ({
-  capture: vi.fn(() => null as unknown),
-  restore: vi.fn(),
-}))
-
-// chat-scroll pokes the DOM for anchor capture/restore — no-op it in jsdom.
-vi.mock("@/lib/chat-scroll", () => ({
-  captureChatScrollState: chatScrollMocks.capture,
-  restoreChatScrollState: vi.fn(),
-  restoreReaderScrollAfterLayout: chatScrollMocks.restore,
-}))
-
 const memoryEventMock = vi.hoisted(() => ({
   handler: undefined as
     | ((event: CustomEvent<MemoryUpdatedEventDetail>) => void)
@@ -146,9 +136,6 @@ beforeEach(() => {
   threadMocks.touchSession.mockClear()
   fetchMock.mockReset()
   fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
-  chatScrollMocks.capture.mockReset()
-  chatScrollMocks.capture.mockReturnValue(null)
-  chatScrollMocks.restore.mockReset()
   queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -2049,6 +2036,132 @@ describe("native connector private history", () => {
 })
 
 describe("cached conversation startup", () => {
+  it("skips empty cached pages and reports when no older page remains", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    const pages = [
+      { items: [pair("newest")], nextCursor: "1" },
+      ...Array.from({ length: 12 }, (_, i) => ({
+        items: [],
+        nextCursor: String(i + 2),
+      })),
+      { items: [pair("older")], nextCursor: "" },
+    ]
+    queryClient.setQueryData(["conversations", "user-1", "", "main"], {
+      pages,
+      pageParams: pages.map((_, i) => String(i)),
+    })
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const cursor = new URL(url(), "https://example.test").searchParams.get(
+        "cursor"
+      )
+      return pages[cursor ? Number(cursor) : 0]
+    })
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().hasUnrevealedPages()).toBe(true))
+    await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["newest", "older"])
+    )
+    expect(await ctx().fetchNextPageIfIdle()).toBe(false)
+  })
+
+  it.each([false, true])(
+    "preserves manual and automatic page failure contracts (automatic=%s)",
+    async (automatic) => {
+      fetchMock.mockImplementation(async (url: () => string) => {
+        if (new URL(url(), "https://example.test").searchParams.get("cursor"))
+          throw new Error("older page unavailable")
+        return {
+          items: [
+            {
+              id: "newest",
+              input: [],
+              output: [],
+              timestamp: new Date(),
+              score: 0,
+              vector_distance: 0,
+              depth: 0,
+            },
+          ],
+          nextCursor: "older-cursor",
+        }
+      })
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().hasNextPage()).toBe(true))
+      if (automatic)
+        await expect(ctx().fetchNextPageIfIdle()).rejects.toThrow(
+          "older page unavailable"
+        )
+      else await expect(ctx().fetchNextPage()).resolves.toBeUndefined()
+    }
+  )
+
+  it("does not start automatic older paging while a refresh is in flight", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    let blockRefresh = false
+    let releaseRefresh!: () => void
+    const held = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
+    const cursors: (string | null)[] = []
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const cursor = new URL(url(), "https://example.test").searchParams.get(
+        "cursor"
+      )
+      cursors.push(cursor)
+      if (!cursor && blockRefresh) await held
+      return cursor
+        ? { items: [pair("older")], nextCursor: "" }
+        : { items: [pair("newest")], nextCursor: "older-cursor" }
+    })
+    const ctx = renderProvider()
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["newest"])
+    )
+    blockRefresh = true
+    const beforeRefresh = cursors.length
+    const refresh = ctx().refetch()
+    await waitFor(() => expect(cursors.length).toBeGreaterThan(beforeRefresh))
+    expect(await ctx().fetchNextPageIfIdle()).toBe(false)
+    expect(cursors).not.toContain("older-cursor")
+    blockRefresh = false
+    releaseRefresh()
+    await refresh
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["newest", "older"])
+    )
+  })
+
   it.each([0, 1, 13])(
     "keeps the loaded message range across a refresh with %s new head pairs",
     async (arrivals) => {
@@ -2458,6 +2571,119 @@ describe("cached conversation startup", () => {
   })
 })
 
+// ditto-app#2636: opening or rehydrating a chat must never show another chat's
+// messages, even for a frame, while its own first page is still in flight.
+describe("thread rehydration never shows another thread's messages", () => {
+  const pair = (id: string) => ({
+    id,
+    input: [{ type: "text", content: `request ${id}` }],
+    output: [{ type: "text", content: `reply ${id}` }],
+    timestamp: new Date(1_800_000_000_000),
+    score: 0,
+    vector_distance: 0,
+    depth: 0,
+  })
+  const page = (ids: string[]) => ({ items: ids.map(pair), nextCursor: "" })
+  const feedKey = (session: string) => ["conversations", "user-1", "", session]
+
+  /** Serve the older thread at once; hold the new thread's first page. */
+  const holdNewThread = () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const session =
+        new URL(url(), "https://example.test").searchParams.get("session_id") ??
+        "main"
+      if (session === "new-thread") {
+        await held
+        return page(["new-1"])
+      }
+      return page(session === "main" ? ["main-1", "main-2"] : ["old-1"])
+    })
+    return () => release()
+  }
+
+  /** Record every committed value of messages() over a few macrotask turns. */
+  const sample = async (ctx: () => ConversationContext, seen: string[]) => {
+    for (let turn = 0; turn < 8; turn++) {
+      flush()
+      seen.push(
+        ...ctx()
+          .messages()
+          .map((m) => m.id)
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+  }
+
+  it.each([
+    ["an older thread", "old-thread", ["old-1"]],
+    ["Main", null, ["main-1", "main-2"]],
+  ])(
+    "switching from %s to an uncached thread shows none of its rows",
+    async (_label, from, fromIds) => {
+      const release = holdNewThread()
+      const [thread, setThread] = createSignal<string | null>(from)
+      activeThreadIdAccessor = thread
+      const ctx = renderProvider()
+      await waitFor(() =>
+        expect(
+          ctx()
+            .messages()
+            .map((m) => m.id)
+        ).toEqual(fromIds)
+      )
+      // Solid 2 commits the write on flush; sample() flushes before each read.
+      setThread("new-thread")
+      const seen: string[] = []
+      await sample(ctx, seen)
+      expect(seen).toEqual([])
+      release()
+      await waitFor(() =>
+        expect(
+          ctx()
+            .messages()
+            .map((m) => m.id)
+        ).toEqual(["new-1"])
+      )
+    }
+  )
+
+  it("a cold start on a new thread ignores a restored cache of other threads", async () => {
+    // What a relaunch rehydrates from IndexedDB: the threads seen last time,
+    // but not the one the user just created.
+    queryClient.setQueryData(
+      feedKey("old-thread"),
+      { pages: [page(["old-1"])], pageParams: [""] },
+      { updatedAt: Date.now() }
+    )
+    queryClient.setQueryData(
+      feedKey("main"),
+      { pages: [page(["main-1", "main-2"])], pageParams: [""] },
+      { updatedAt: Date.now() }
+    )
+    const release = holdNewThread()
+    // The launch route restores the new thread right after the first paint.
+    const [thread, setThread] = createSignal<string | null>(null)
+    activeThreadIdAccessor = thread
+    const ctx = renderProvider()
+    const seen: string[] = []
+    flush()
+    setThread("new-thread")
+    await sample(ctx, seen)
+    expect(seen.filter((id) => id === "old-1")).toEqual([])
+    expect(seen.filter((id) => id.startsWith("main-"))).toEqual([])
+    release()
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["new-1"])
+    )
+  })
+})
+
 describe("personal Main emptiness", () => {
   const memory = {
     id: "pair-1",
@@ -2822,6 +3048,51 @@ describe("remote stream ingestion", () => {
     flush()
   })
 
+  it("draws a command send at send and renames that row on its acknowledgement", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "Draw me now" }]
+
+    const sendingId = get().addSendingCommandMessage(input, "main", "cmid-1")
+    expect(sendingId).toBe("sending-cmid-1")
+    await waitFor(() => {
+      expect(get().messages()[0]).toMatchObject({ id: sendingId, input })
+    })
+
+    const pendingId = get().addCommandMessage(
+      input,
+      "main",
+      "turn-cmid-1",
+      {},
+      "cmid-1"
+    )
+    flush()
+    expect(pendingId).toBe("remote-turn-cmid-1")
+    const ids = get()
+      .messages()
+      .map((message) => message.id)
+    expect(ids.filter((id) => id === pendingId)).toHaveLength(1)
+    expect(ids).not.toContain(sendingId)
+    // The renamed row keeps the key it was first drawn with.
+    expect(messageRenderKey(pendingId)).toBe(sendingId)
+    expect(get().messages()[0]).toMatchObject({ id: pendingId, input })
+  })
+
+  it("removes a sending row whose send never reached the server", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "Never acked" }]
+    get().addSendingCommandMessage(input, "main", "cmid-2")
+    await waitFor(() => {
+      expect(get().messages()[0]?.id).toBe("sending-cmid-2")
+    })
+    get().discardSendingCommandMessage("main", "", "cmid-2")
+    flush()
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === "sending-cmid-2")
+    ).toBe(false)
+  })
+
   it("keeps a confirmed command row across a provider remount", async () => {
     const getBeforeRemount = renderProvider()
     const input = [{ type: "text" as const, content: "Survive remount" }]
@@ -2893,10 +3164,47 @@ describe("remote stream ingestion", () => {
     })
   })
 
+  it("keeps another device's errored stream as its row until the failed turn takes it over", async () => {
+    const get = renderProvider()
+    const turn = { turnID: "turn-remote-error" }
+    get().startRemoteStream("main", "Their question", "", turn)
+    flush()
+    get().appendRemoteStream("main", "Partial reply", "", turn)
+    flush()
+    const rowId = "remote-turn-remote-error"
+    expect(get().messages()[0]?.id).toBe(rowId)
+
+    get().finishRemoteStream("main", "", "", turn, "The reply failed.")
+    flush()
+
+    // No frame without the row: it is still there, with what streamed and
+    // the failure copy, once the slot has gone.
+    expect(get().streamingAssistant()).toBeNull()
+    expect(
+      get()
+        .messages()
+        .filter((message) => message.id === rowId)
+    ).toEqual([
+      expect.objectContaining({
+        id: rowId,
+        output: [
+          { type: "text", content: "Partial reply" },
+          { type: "text", content: "The reply failed." },
+        ],
+      }),
+    ])
+    // Dismissing the failed turn forgets it.
+    get().discardCommandMessage("main", "", "turn-remote-error")
+    flush()
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === rowId)
+    ).toBe(false)
+  })
+
   it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
     const get = renderProvider()
-    const scrollSnapshot = { anchor: { messageId: "pair-visible" } }
-    chatScrollMocks.capture.mockReturnValue(scrollSnapshot)
 
     // start → a slot exists and renders through streamingAssistant()
     get().startRemoteStream("main", "Queued question")
@@ -2993,10 +3301,6 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()).toBeNull()
     expect(get().isSessionStreaming("main")).toBe(false)
     expect(get().isAnySessionStreaming()).toBe(false)
-    expect(chatScrollMocks.capture).toHaveBeenCalledOnce()
-    expect(chatScrollMocks.restore).toHaveBeenCalledWith(scrollSnapshot, {
-      frames: 2,
-    })
     expect(
       get()
         .messages()
@@ -3206,6 +3510,26 @@ describe("remote stream ingestion", () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
+  it("retains peer context through remote stream updates and pending history", () => {
+    const provider = renderProvider()
+    provider().startRemoteStream("main", "Only the peer body", "", {
+      streamID: "peer-stream",
+      messageOrigin: "mcp",
+      messageContext: peerMessageFixture,
+    })
+    flush()
+    expect(provider().streamingAssistant()?.messageContext).toEqual(
+      peerMessageFixture
+    )
+    provider().startRemoteStream("main", "Only the peer body", "", {
+      streamID: "peer-stream",
+    })
+    flush()
+    expect(provider().streamingAssistant()?.messageContext).toEqual(
+      peerMessageFixture
+    )
+  })
+
   it("does not reuse anonymous row IDs after a provider remount", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
     try {
@@ -3317,6 +3641,99 @@ describe("remote stream ingestion", () => {
         .messages()
         .find((message) => message.id === pendingId)?.sourceContext
     ).toBe(sourceContext)
+  })
+
+  // ditto-app#2109: a queued turn's stream.start carries only the prompt text.
+  // The user bubble must keep the image it was sent with while the reply
+  // streams, and must not lose it when a later turn retires this stream.
+  it("keeps a queued turn's image attachments while its reply streams", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const input = [
+      { type: "text" as const, content: "What is in this photo?" },
+      {
+        type: "image" as const,
+        content: "https://example.com/queued-photo.png",
+      },
+    ]
+    const pendingId = get().addCommandMessage(input, "main", "turn-queued-img")
+    flush()
+    const bubble = () =>
+      get()
+        .messages()
+        .filter((message) => message.id === pendingId)
+    const images = () =>
+      bubble().flatMap((message) =>
+        (message.input ?? []).filter((part) => part.type === "image")
+      )
+    expect(images()).toHaveLength(1)
+
+    get().startRemoteStream("main", "What is in this photo?", "", {
+      turnID: "turn-queued-img",
+    })
+    flush()
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+    expect(bubble()).toHaveLength(1)
+    expect(images()).toEqual([input[1]])
+
+    get().appendRemoteStream("main", "A dog on a beach")
+    flush()
+    expect(bubble()).toHaveLength(1)
+    expect(images()).toEqual([input[1]])
+
+    // The next queued turn starts before this one's durable pair lands: the
+    // retired snapshot of this turn must still carry its image.
+    get().startRemoteStream("main", "Next question", "", {
+      turnID: "turn-after-img",
+    })
+    flush()
+    expect(bubble()).toHaveLength(1)
+    expect(images()).toEqual([input[1]])
+    get().clearRemoteStream("main")
+    flush()
+  })
+
+  it("keeps the queued command's image on the Router turn that answers it", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "Fix the layout in this screenshot"
+    const image = {
+      type: "image" as const,
+      content: "https://example.com/router-screenshot.png",
+    }
+    get().addCommandMessage(
+      [{ type: "text", content: typed }, image],
+      "main",
+      "queue-turn-img"
+    )
+    get().startRemoteStream("main", typed, "", { turnID: "queue-turn-img" })
+    flush()
+    const identity = {
+      streamID: "router-stream-img",
+      turnID: "router-stream-img",
+      sourceContext: routerSourceContext,
+    }
+    get().startRemoteStream(
+      "main",
+      `You are working in the task's repository.\n\nTASK\n${typed}\n`,
+      "",
+      identity
+    )
+    flush()
+    get().appendRemoteStream("main", "Looking at it", "", identity)
+    flush()
+
+    const rows = get()
+      .messages()
+      .filter((message) =>
+        (message.input ?? []).some((part) => part.content.includes(typed))
+      )
+    expect(rows.map((message) => message.id)).toEqual([
+      "remote-router-stream-img",
+    ])
+    expect(rows[0].input).toContainEqual(image)
+    get().clearRemoteStream("main")
+    flush()
   })
 
   it("marks only a slot this device's command send started as a local send", () => {
@@ -4546,6 +4963,36 @@ describe("Ditto Router turns", () => {
         "router-pair-1",
       ])
     )
+  })
+
+  it("draws the Router turn answering a queued command while another send awaits its acknowledgement", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "Rename the helper"
+    get().addCommandMessage(
+      [{ type: "text", content: typed }],
+      "main",
+      "queue-turn-2"
+    )
+    get().startRemoteStream("main", typed, "", { turnID: "queue-turn-2" })
+    flush()
+    // A second send from this device, not yet acknowledged by the server.
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "And add a test" }],
+      "main",
+      "cmid-4"
+    )
+    flush()
+
+    const identity = routerIdentity("router-stream-2")
+    get().startRemoteStream("main", harnessPrompt(typed), "", identity)
+    flush()
+
+    const ids = get()
+      .messages()
+      .map((message) => message.id)
+    expect(ids).toContain("remote-router-stream-2")
+    expect(ids).toContain("sending-cmid-4")
   })
 
   it("lets the answered queue row's completion finalize the Router turn", async () => {
@@ -6416,5 +6863,104 @@ describe("overlapping producers of one persisted remote pair", () => {
           row.output?.some((part) => part.content === "Selected graph answer")
         )
     ).toBe(false)
+  })
+})
+
+// FB-79 (ditto-app#3756): the feed jumped and remounted rows while two turns
+// streamed into one thread at once.
+describe("concurrent turns in one thread", () => {
+  const otherDevice = { streamID: "other-stream", turnID: "other-turn" }
+  const ids = (get: () => ConversationContext) =>
+    get()
+      .messages()
+      .map((message) => message.id)
+  const textOf = (get: () => ConversationContext, id: string) =>
+    get()
+      .messages()
+      .find((message) => message.id === id)
+      ?.output?.map((part) => part.content)
+      .join("")
+
+  it("keeps another device's live reply drawn while this device's send awaits its acknowledgement", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "Asked on the phone", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "Phone reply so far", "", otherDevice)
+    flush()
+    expect(ids(get)).toContain("remote-other-turn")
+
+    // This device sends while that reply is still streaming.
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Asked here" }],
+      "main",
+      "cmid-fb79"
+    )
+    flush()
+
+    // The phone's reply was open before the send was drawn, so it cannot be
+    // the send's own reply: it stays on screen.
+    expect(ids(get)).toContain("sending-cmid-fb79")
+    expect(ids(get)).toContain("remote-other-turn")
+  })
+
+  it("still holds back a stream that starts after this device's send was drawn", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "Asked here" }],
+      "main",
+      "cmid-fb79-held"
+    )
+    flush()
+    get().startRemoteStream("main", "Asked here", "", {
+      streamID: "own-stream",
+      turnID: "own-turn",
+    })
+    flush()
+    expect(ids(get)).toContain("sending-cmid-fb79-held")
+    expect(ids(get)).not.toContain("remote-own-turn")
+  })
+
+  it("keeps drawing a turn's text after a concurrent turn takes the live slot", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const newer = { streamID: "newer-stream", turnID: "newer-turn" }
+    get().startRemoteStream("main", "First", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "First part. ", "", otherDevice)
+    flush()
+    get().startRemoteStream("main", "Second", "", newer)
+    flush()
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-newer-turn"
+    )
+
+    get().appendRemoteStream("main", "Second part.", "", otherDevice)
+    get().appendRemoteStream("main", "Newer text", "", newer)
+    flush()
+
+    expect(textOf(get, "remote-other-turn")).toBe("First part. Second part.")
+    expect(get().streamingAssistant()?.output).toEqual([
+      { type: "text", content: "Newer text" },
+    ])
+    // Its saved pair then carries the whole text it streamed.
+    get().finishRemoteStream("main", "other-pair", "", otherDevice)
+    flush()
+    expect(textOf(get, "other-pair")).toBe("First part. Second part.")
+  })
+
+  it("ignores text for a stream it never saw", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "Live", "", otherDevice)
+    flush()
+    get().appendRemoteStream("main", "stray", "", {
+      streamID: "unknown-stream",
+      turnID: "unknown-turn",
+    })
+    flush()
+    expect(ids(get)).not.toContain("remote-unknown-turn")
+    expect(get().streamingAssistant()?.output ?? []).toEqual([])
   })
 })

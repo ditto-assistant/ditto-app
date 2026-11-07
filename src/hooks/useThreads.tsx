@@ -47,6 +47,8 @@ import {
 } from "@/api/sessions"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { notifyError } from "@/lib/errors"
+import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -56,7 +58,7 @@ import {
 } from "@/hooks/useChatAgentDirectory"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { sessionAgentId } from "@/components/threads/agentFolders"
-import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
+import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import type { JSX } from "@solidjs/web"
@@ -230,6 +232,7 @@ export function ThreadProvider(props: {
   let settledLaneScope = ""
   const settledLanes = new Map<string, unknown>()
   const queryClient = useQueryClient()
+  const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
   const activeKgID = useActiveGraphKgID()
   const readRequestsInFlight = new Set<string>()
@@ -264,157 +267,186 @@ export function ThreadProvider(props: {
       chatSocketCapabilities().includes(CONNECTOR_MESSAGE_EVENTS_CAPABILITY)
     )
 
-  const recentQuery = useInfiniteQuery<ChatSidebarList, Error>(() => ({
-    queryKey: recentSessionsKey(activeKgID() ?? "", user()?.uid ?? ""),
-    queryFn: async ({ pageParam = "" }) => {
-      const uid = user()?.uid
-      if (!uid) throw new Error("Not authenticated")
-      const kgID = activeKgID()
-      if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-      return fetchDittoAPIOrThrow(
-        () =>
-          chatSidebarListUrl(uid, {
-            kgID,
-            limit: RECENT_PAGE_SIZE,
-            pinnedLimit: IGNORED_LANE_SIZE,
-            cursor: pageParam as string,
-          }),
-        ChatSidebarListSchema
-      )
-    },
-    initialPageParam: "",
-    getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
-    enabled:
-      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
-    // A compatible socket delivers both message-row and durable-thread-shell
-    // events. Until that capability is negotiated, retain a slow sweep of the
-    // bounded recent, unread and counts metadata so a frontend-first rollout or
-    // a degraded socket still reveals brand-new connector conversations without
-    // a manual reload. The sweep never touches message bodies or read tokens
-    // of the selected item.
-    refetchInterval: connectorRecoveryInterval(),
-    staleTime: 5 * 60 * 1000, // 5 min — show cached threads while refetching
-    gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
-  }))
+  const recentQuery = useInfiniteQuery<ChatSidebarList, Error>(() => {
+    // One principal for the key, the URL and the token, read in the
+    // same reactive snapshot (as useDittoQuery does). Reading `user()`
+    // again inside queryFn, and letting the token resolve later still,
+    // sent a path naming one account with the other's token when an
+    // account switch landed mid-request (DITTO-2482).
+    const principal = user()
+    return {
+      queryKey: recentSessionsKey(activeKgID() ?? "", principal?.uid ?? ""),
+      queryFn: async ({ pageParam = "" }) => {
+        const uid = principal?.uid
+        if (!uid) throw new Error("Not authenticated")
+        const kgID = activeKgID()
+        if (kgID === undefined)
+          throw new Error("Workspace scope is not resolved")
+        return fetchDittoAPIOrThrow(
+          () =>
+            chatSidebarListUrl(uid, {
+              kgID,
+              limit: RECENT_PAGE_SIZE,
+              pinnedLimit: IGNORED_LANE_SIZE,
+              cursor: pageParam as string,
+            }),
+          ChatSidebarListSchema,
+          { user: principal ?? undefined }
+        )
+      },
+      initialPageParam: "",
+      getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
+      enabled:
+        !props.directoryOnly && !!principal?.uid && activeKgID() !== undefined,
+      // A compatible socket delivers both message-row and durable-thread-shell
+      // events. Until that capability is negotiated, retain a slow sweep of the
+      // bounded recent, unread and counts metadata so a frontend-first rollout or
+      // a degraded socket still reveals brand-new connector conversations without
+      // a manual reload. The sweep never touches message bodies or read tokens
+      // of the selected item.
+      refetchInterval: connectorRecoveryInterval(),
+      staleTime: 5 * 60 * 1000, // 5 min — show cached threads while refetching
+      gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
+    }
+  })
 
-  const pinnedQuery = useInfiniteQuery<ChatSidebarList, Error>(() => ({
-    queryKey: pinnedSessionsKey(activeKgID() ?? "", user()?.uid ?? ""),
-    queryFn: async ({ pageParam = "" }) => {
-      const uid = user()?.uid
-      if (!uid) throw new Error("Not authenticated")
-      const kgID = activeKgID()
-      if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-      return fetchDittoAPIOrThrow(
-        () =>
-          chatSidebarListUrl(uid, {
-            kgID,
-            limit: IGNORED_LANE_SIZE,
-            pinnedLimit: PINNED_PAGE_SIZE,
-            pinnedCursor: pageParam as string,
-          }),
-        ChatSidebarListSchema
-      )
-    },
-    initialPageParam: "",
-    getNextPageParam: (lastPage) => lastPage.pinned.nextCursor || undefined,
-    enabled:
-      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
-    staleTime: 5 * 60 * 1000,
-    gcTime: 30 * 60 * 1000,
-  }))
+  const pinnedQuery = useInfiniteQuery<ChatSidebarList, Error>(() => {
+    const principal = user()
+    return {
+      queryKey: pinnedSessionsKey(activeKgID() ?? "", principal?.uid ?? ""),
+      queryFn: async ({ pageParam = "" }) => {
+        const uid = principal?.uid
+        if (!uid) throw new Error("Not authenticated")
+        const kgID = activeKgID()
+        if (kgID === undefined)
+          throw new Error("Workspace scope is not resolved")
+        return fetchDittoAPIOrThrow(
+          () =>
+            chatSidebarListUrl(uid, {
+              kgID,
+              limit: IGNORED_LANE_SIZE,
+              pinnedLimit: PINNED_PAGE_SIZE,
+              pinnedCursor: pageParam as string,
+            }),
+          ChatSidebarListSchema,
+          { user: principal ?? undefined }
+        )
+      },
+      initialPageParam: "",
+      getNextPageParam: (lastPage) => lastPage.pinned.nextCursor || undefined,
+      enabled:
+        !props.directoryOnly && !!principal?.uid && activeKgID() !== undefined,
+      staleTime: 5 * 60 * 1000,
+      gcTime: 30 * 60 * 1000,
+    }
+  })
 
-  const unreadQuery = useInfiniteQuery<ChatSidebarUnread, Error>(() => ({
-    queryKey: unreadSessionsKey(activeKgID() ?? "", user()?.uid ?? ""),
-    queryFn: async ({ pageParam = "" }) => {
-      const uid = user()?.uid
-      if (!uid) throw new Error("Not authenticated")
-      const kgID = activeKgID()
-      if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-      return fetchDittoAPIOrThrow(
-        () =>
-          chatSidebarUnreadUrl(uid, {
-            kgID,
-            limit: UNREAD_PAGE_SIZE,
-            cursor: pageParam as string,
-          }),
-        ChatSidebarUnreadSchema
-      )
-    },
-    initialPageParam: "",
-    getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
-    enabled:
-      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
-    refetchInterval: connectorRecoveryInterval(),
-    staleTime: 60 * 1000,
-    gcTime: 30 * 60 * 1000,
-  }))
+  const unreadQuery = useInfiniteQuery<ChatSidebarUnread, Error>(() => {
+    const principal = user()
+    return {
+      queryKey: unreadSessionsKey(activeKgID() ?? "", principal?.uid ?? ""),
+      queryFn: async ({ pageParam = "" }) => {
+        const uid = principal?.uid
+        if (!uid) throw new Error("Not authenticated")
+        const kgID = activeKgID()
+        if (kgID === undefined)
+          throw new Error("Workspace scope is not resolved")
+        return fetchDittoAPIOrThrow(
+          () =>
+            chatSidebarUnreadUrl(uid, {
+              kgID,
+              limit: UNREAD_PAGE_SIZE,
+              cursor: pageParam as string,
+            }),
+          ChatSidebarUnreadSchema,
+          { user: principal ?? undefined }
+        )
+      },
+      initialPageParam: "",
+      getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
+      enabled:
+        !props.directoryOnly && !!principal?.uid && activeKgID() !== undefined,
+      refetchInterval: connectorRecoveryInterval(),
+      staleTime: 60 * 1000,
+      gcTime: 30 * 60 * 1000,
+    }
+  })
 
-  const countsQuery = useQuery(() => ({
-    queryKey: countsKey(activeKgID() ?? "", user()?.uid ?? ""),
-    queryFn: async () => {
-      const uid = user()?.uid
-      if (!uid) throw new Error("Not authenticated")
-      const kgID = activeKgID()
-      if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-      return fetchDittoAPIOrThrow(
-        () => chatSidebarCountsUrl(uid, kgID),
-        ChatSidebarCountsSchema
-      )
-    },
-    enabled:
-      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
-    refetchInterval: connectorRecoveryInterval(),
-    staleTime: 60 * 1000,
-    gcTime: 30 * 60 * 1000,
-    retry: false,
-  }))
+  const countsQuery = useQuery(() => {
+    const principal = user()
+    return {
+      queryKey: countsKey(activeKgID() ?? "", principal?.uid ?? ""),
+      queryFn: async () => {
+        const uid = principal?.uid
+        if (!uid) throw new Error("Not authenticated")
+        const kgID = activeKgID()
+        if (kgID === undefined)
+          throw new Error("Workspace scope is not resolved")
+        return fetchDittoAPIOrThrow(
+          () => chatSidebarCountsUrl(uid, kgID),
+          ChatSidebarCountsSchema,
+          { user: principal ?? undefined }
+        )
+      },
+      enabled:
+        !props.directoryOnly && !!principal?.uid && activeKgID() !== undefined,
+      refetchInterval: connectorRecoveryInterval(),
+      staleTime: 60 * 1000,
+      gcTime: 30 * 60 * 1000,
+      retry: false,
+    }
+  })
 
-  const selectedQuery = useQuery(() => ({
-    queryKey: selectedSessionKey(
-      activeKgID() ?? "",
-      user()?.uid ?? "",
-      selectedSessionId()
-    ),
-    queryFn: async ({ signal }) => {
-      const uid = user()?.uid
-      const selected = selectedSessionId()
-      if (!uid || !selected) throw new Error("No selected thread")
-      const kgID = activeKgID()
-      if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-      const observedTitleRevision = titleRevision(selected)
-      const observedToken = cachedSessionById(selected)?.readToken
-      const result = await fetchDittoAPIOrThrow(
-        () => chatSidebarItemUrl(uid, selected, kgID),
-        ChatSidebarSelectedItemSchema,
-        { signal }
-      )
-      // A cancelled fetch's result is discarded by the query; do no more work.
-      if (signal.aborted || user()?.uid !== uid || activeKgID() !== kgID)
-        return result
-      const current = cachedSessionById(selected)
-      if (current && current.readToken !== observedToken)
-        return { ...result, item: current }
-      const item = withLocalRead(uid, kgID, {
-        ...result.item,
-        ...(current && titleRevision(selected) !== observedTitleRevision
-          ? { title: current.title }
-          : {}),
-      })
-      if (current && item.title !== current.title)
-        advanceTitleRevision(selected)
-      return { ...result, item }
-    },
-    // Without global lanes, keep ONE selected metadata item live. Registered
-    // creation/search snapshots cannot refresh server-generated titles on
-    // invalidation. Its own cached item must never switch this query off.
-    enabled:
-      !!user()?.uid &&
-      activeKgID() !== undefined &&
-      (props.directoryOnly || !loadedSessionById(selectedSessionId())),
-    staleTime: 5 * 60 * 1000,
-    gcTime: 30 * 60 * 1000,
-    retry: false,
-  }))
+  const selectedQuery = useQuery(() => {
+    const principal = user()
+    return {
+      queryKey: selectedSessionKey(
+        activeKgID() ?? "",
+        principal?.uid ?? "",
+        selectedSessionId()
+      ),
+      queryFn: async ({ signal }) => {
+        const uid = principal?.uid
+        const selected = selectedSessionId()
+        if (!uid || !selected) throw new Error("No selected thread")
+        const kgID = activeKgID()
+        if (kgID === undefined)
+          throw new Error("Workspace scope is not resolved")
+        const observedTitleRevision = titleRevision(selected)
+        const observedToken = cachedSessionById(selected)?.readToken
+        const result = await fetchDittoAPIOrThrow(
+          () => chatSidebarItemUrl(uid, selected, kgID),
+          ChatSidebarSelectedItemSchema,
+          { signal, user: principal ?? undefined }
+        )
+        // A cancelled fetch's result is discarded by the query; do no more work.
+        if (signal.aborted || user()?.uid !== uid || activeKgID() !== kgID)
+          return result
+        const current = cachedSessionById(selected)
+        if (current && current.readToken !== observedToken)
+          return { ...result, item: current }
+        const item = withLocalRead(uid, kgID, {
+          ...result.item,
+          ...(current && titleRevision(selected) !== observedTitleRevision
+            ? { title: current.title }
+            : {}),
+        })
+        if (current && item.title !== current.title)
+          advanceTitleRevision(selected)
+        return { ...result, item }
+      },
+      // Without global lanes, keep ONE selected metadata item live. Registered
+      // creation/search snapshots cannot refresh server-generated titles on
+      // invalidation. Its own cached item must never switch this query off.
+      enabled:
+        !!principal?.uid &&
+        activeKgID() !== undefined &&
+        (props.directoryOnly || !loadedSessionById(selectedSessionId())),
+      staleTime: 5 * 60 * 1000,
+      gcTime: 30 * 60 * 1000,
+      retry: false,
+    }
+  })
 
   const setActiveThreadId = (
     id: string | null,
@@ -445,6 +477,32 @@ export function ThreadProvider(props: {
       })
     }
   }
+
+  // The selected item lookup is the one request that asks the server whether
+  // an unloaded selection exists in this workspace. A 404/403 there (a link to
+  // a deleted chat, an id from another space or account) means every surface
+  // reading the active thread would keep asking for it, and a send would go
+  // to it. Fall back to Main and say why, with the reference (DITTO-2150).
+  createEffect(
+    () => {
+      const id = activeThreadId()
+      if (!id || selectedQuery.status !== "error") return undefined
+      const error = selectedQuery.error
+      return hasErrorStatus(error, 404) || hasErrorStatus(error, 403)
+        ? { id, error }
+        : undefined
+    },
+    (unreadable) => {
+      if (!unreadable || activeThreadId() !== unreadable.id) return
+      if (loadedSessionById(unreadable.id)) return
+      setActiveThreadId(null)
+      notifyError(unreadable.error, t, {
+        operation: t(msg("Couldn't open that chat")),
+        where: "Chat",
+        id: `chat-unreadable-${unreadable.id}`,
+      })
+    }
+  )
 
   onCleanup(
     registerGraphScopedStateReset(() => {
@@ -955,7 +1013,8 @@ export function ThreadProvider(props: {
           if (!inScope() || !observed) return
           const fresh = await fetchDittoAPIOrThrow(
             () => chatSidebarItemUrl(uid, sessionId, kgID),
-            ChatSidebarSelectedItemSchema
+            ChatSidebarSelectedItemSchema,
+            { expectedUserID: uid }
           )
           if (!inScope()) return
           const current = cachedSessionById(sessionId)
@@ -1320,7 +1379,8 @@ export function useThreadSearch(
             pinnedCursor: cursors.pinnedDone ? undefined : cursors.pinnedCursor,
             agentCursor: cursors.agentsDone ? undefined : cursors.agentCursor,
           }),
-        ChatSidebarListSchema
+        ChatSidebarListSchema,
+        { expectedUserID: uid }
       )
     },
     initialPageParam: {} as SidebarSearchPageParam,

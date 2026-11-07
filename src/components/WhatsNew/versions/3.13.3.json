@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Spaces",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Switch spaces while access refreshes",
+          "description": "Changing spaces now completes reliably even when the app is refreshing your access list in the background."
+        }
+      ]
+    }
+  ]
+}

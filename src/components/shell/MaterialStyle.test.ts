@@ -134,28 +134,6 @@ describe("V2 material style contract", () => {
     )
   })
 
-  it("grows Load older messages from the matching header shelf", () => {
-    expect(styles).toMatch(
-      /\.shell-header \{[\s\S]*?grid-template-rows: minmax\(var\(--app-target-min\), 1fr\) 0px;[\s\S]*?row-gap: 0;/
-    )
-    expect(styles).toMatch(
-      /\.shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: minmax\(var\(--app-target-min\), 1fr\) 60px;/
-    )
-    expect(styles).toMatch(
-      /\.header-history-deck \{[\s\S]*?grid-column: 1 \/ -1;[\s\S]*?grid-row: 2;/
-    )
-    expect(styles).toMatch(
-      /\.shell-header\[data-history-layout="history"\] \.header-history-deck \{[\s\S]*?height: 60px;/
-    )
-    expect(styles).toMatch(/\.header-history-panel \{[\s\S]*?padding: 8px;/)
-    expect(styles).toMatch(
-      /\.header-history-panel\[data-active="true"\] \{[\s\S]*?visibility: visible;[\s\S]*?transform: translate3d\(0, 0, 0\) scale\(1\);/
-    )
-    expect(styles).toMatch(
-      /@media \(min-width: 1024px\) \{[\s\S]*?\.shell-header \{[\s\S]*?grid-template-rows: 52px 0;[\s\S]*?\.shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: 52px 60px;/
-    )
-  })
-
   it("attaches memory options to the full header card on mobile and desktop", () => {
     expect(styles).toMatch(
       /\.shell-header:is\(\s*\[data-header-drawer-layout="memory"\],\s*\[data-header-drawer-layout="notifications"\]\s*\) \{[\s\S]*?overflow: visible;[\s\S]*?border-radius: 0;[\s\S]*?background: var\(--app-surface\);/
@@ -302,6 +280,12 @@ describe("V2 material style contract", () => {
     expect(exceptionEnd).toBeGreaterThan(exceptionStart)
     expect(exception).toContain("@media (max-width: 1023px)")
     expect(styles).toContain("--app-composer-control: 48px;")
+    // The light theme's `html:not(.dark) .product-shell .composer-form-body`
+    // reset sets padding: 0 !important; the mobile card's inset must outweigh
+    // it or Add and Send sit on the card's border.
+    expect(exception).toMatch(
+      /html:is\(\.dark, :not\(\.dark\)\)\s+\.product-shell\.product-shell\s+\.mobile-command-region\s+\.composer-form-body \{[^}]*?border-radius: calc\(var\(--app-composer-control\) \/ 2 \+ 6px\);[^}]*?padding: 4px 6px 6px !important;/
+    )
     expect(exception).toMatch(
       /\.composer-plus-slot button,[\s\S]*?\.composer-send-slot:not\(\[data-composer-mode="stop"\]\)\s+button:not\(\.composer-stop-button\)[\s\S]*?background: var\(--app-raised\) !important;/
     )

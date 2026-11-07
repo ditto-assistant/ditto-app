@@ -1,6 +1,8 @@
 import { createSignal, flush, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
+import { useThreads } from "@/hooks/useThreads"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import {
   assertNoPendingComposioConnection,
@@ -25,6 +27,8 @@ export function ChatComposioConnectButton(props: {
 }) {
   const t = useT()
   const { user } = useAuth()
+  const { activeThreadId } = useThreads()
+  const graph = useActiveGraphState()
   const [started, setStarted] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   // Historical cards must not each start completion polling just by rendering.
@@ -62,6 +66,17 @@ export function ChatComposioConnectButton(props: {
       toast.error(t(msg("Sign in to connect {{name}}."), { name: props.name }))
       return
     }
+    // Capture before the first await: navigation while OAuth is open must not
+    // retarget the eventual reply. Unresolved/read-only graphs cannot receive it.
+    const destination = graph()
+    if (!destination.ready || !destination.canWrite) {
+      toast.error(t(msg("Open a writable chat to connect this app.")))
+      return
+    }
+    const replyTarget = {
+      threadId: activeThreadId() ?? "main",
+      kgID: destination.kgID,
+    }
     try {
       assertNoPendingComposioConnection(uid, props.slug)
     } catch {
@@ -88,6 +103,7 @@ export function ChatComposioConnectButton(props: {
       // their observer unmounts, which could otherwise strand a blank window.
       const { redirectUrl, connectedAccountId } = await connect.mutate({
         slug: props.slug,
+        replyTarget,
         ...(reconnect()
           ? { connectionId: props.reconnectId, verifyReconnect: true }
           : {}),

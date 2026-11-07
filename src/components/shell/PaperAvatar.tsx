@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch } from "solid-js"
+import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
 
 // Paper family agent identities (design: DITTO-1491, mockup PR #3482). Every
 // bot is a sheet of paper with a face: one of seven silhouettes, one of five
@@ -247,11 +247,158 @@ function Accessories(props: { look: PaperLook }) {
   )
 }
 
-/** A Paper family face for one bot, drawn as a single inline SVG. */
+/** The mockup's paper hand (#3482 `Hand`), drawn in the avatar's tint. */
+function Hand(props: { x: number; y: number; size: number }) {
+  return (
+    <svg
+      x={props.x}
+      y={props.y}
+      width={props.size}
+      height={(props.size * 52) / 48}
+      viewBox="0 0 48 48"
+      overflow="visible"
+    >
+      <g
+        transform="rotate(180 24 24)"
+        fill="var(--pa-fold)"
+        stroke="var(--pa-ink)"
+        stroke-width="1.8"
+      >
+        <path d="M14 28V15a3.5 3.5 0 0 1 7 0V8a3.5 3.5 0 0 1 7 0v7a3.5 3.5 0 0 1 7 0v5a3.5 3.5 0 0 1 7 0v12c0 8-6 13-14 13h-4c-5 0-8-2-12-7l-6-7c-4-5 1-10 5-6Z" />
+        <path d="M21 28v5m7-8v7m7-5v5" fill="none" opacity=".4" />
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * Whether `element` is on screen, so looping motion can pause when it is
+ * not. Stays true where IntersectionObserver is unavailable.
+ */
+export function createOnScreen(element: () => Element | undefined) {
+  const [visible, setVisible] = createSignal(true)
+  createEffect(element, (target) => {
+    if (!target || typeof IntersectionObserver === "undefined") return
+    const observer = new IntersectionObserver(
+      ([entry]) => setVisible(!!entry?.isIntersecting),
+      { threshold: 0.1 }
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  })
+  return visible
+}
+
+/**
+ * The side of a mark centred in a `box`-pixel avatar at about `ratio` of its
+ * size, chosen so the gap on each side is a whole pixel. An odd gap puts every
+ * edge of the mark on a half pixel, which the browser antialiases into a soft
+ * outline at 1x and 3x (DITTO-1901).
+ */
+export function centeredMarkSize(box: number, ratio: number): number {
+  return box - 2 * Math.round((box - box * ratio) / 2)
+}
+
+/**
+ * The working state: mockup #3482's "Compact action" computer scene. The face
+ * shrinks to make room, rocks toward a keyboard and two hands type. Motion
+ * pauses while the row is off screen and stops for reduced motion.
+ *
+ * The rocking runs on a group inside the face's SVG (`data-sway`), never on an
+ * HTML box: a transformed, animated HTML box is handed to the compositor as a
+ * bitmap and resampled every frame, which is what made working faces look
+ * blurry on retina screens. A group inside an SVG is repainted as vector art.
+ */
+function WorkingPaper(props: { look: PaperLook; size: number }) {
+  const [root, setRoot] = createSignal<HTMLSpanElement>()
+  const visible = createOnScreen(root)
+  const face = () => centeredMarkSize(props.size, 0.78)
+  return (
+    <span
+      ref={setRoot}
+      class="paper-avatar paper-avatar--working"
+      data-tint={PAPER_TINTS[props.look.tint]}
+      data-body={props.look.body}
+      data-motion={visible() ? "running" : "paused"}
+      style={{
+        width: `${props.size}px`,
+        height: `${props.size}px`,
+        "font-size": `${props.size}px`,
+      }}
+      aria-hidden="true"
+    >
+      <span
+        class="paper-avatar__body"
+        style={{
+          left: `${(props.size - face()) / 2}px`,
+          width: `${face()}px`,
+          height: `${face()}px`,
+        }}
+      >
+        <PaperSvg look={props.look} size={face()} sway />
+      </span>
+      <svg
+        class="paper-avatar__tools"
+        viewBox="0 0 24 24"
+        fill="var(--pa-fold)"
+        stroke="var(--pa-ink)"
+        stroke-width=".85"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="m4 18 15 0 3 5H2Z" fill="var(--pa-fill)" />
+        <path d="M6 20h2m3 0h2m3 0h2M7 22h9" />
+        <g class="paper-avatar__tap">
+          <Hand x={4} y={14} size={6} />
+        </g>
+        <g class="paper-avatar__tap paper-avatar__tap--other">
+          <Hand x={14} y={14} size={6} />
+        </g>
+      </svg>
+    </span>
+  )
+}
+
+function PaperSvg(props: {
+  look: PaperLook
+  size: number
+  class?: string
+  /** Draw the face inside the group the working motion moves. */
+  sway?: boolean
+}) {
+  return (
+    <svg
+      class={props.class}
+      data-tint={props.class ? PAPER_TINTS[props.look.tint] : undefined}
+      data-body={props.class ? props.look.body : undefined}
+      viewBox="-4 -4 108 108"
+      width={props.size}
+      height={props.size}
+      fill="var(--pa-fill)"
+      stroke="var(--pa-ink)"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <g data-sway={props.sway ? "" : undefined}>
+        <Body body={props.look.body} />
+        <Face look={props.look} />
+        <Accessories look={props.look} />
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * A Paper family face for one bot, drawn as a single inline SVG. `working`
+ * swaps in the animated working state; an idle face is static.
+ */
 export default function PaperAvatar(props: {
   id: string
   size: number
   look?: Partial<PaperLook>
+  working?: boolean
 }) {
   const look = (): PaperLook => {
     const base = paperLookFor(props.id)
@@ -265,23 +412,13 @@ export default function PaperAvatar(props: {
     }
   }
   return (
-    <svg
-      class="paper-avatar"
-      data-tint={PAPER_TINTS[look().tint]}
-      data-body={look().body}
-      viewBox="-4 -4 108 108"
-      width={props.size}
-      height={props.size}
-      fill="var(--pa-fill)"
-      stroke="var(--pa-ink)"
-      stroke-width="2.2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
+    <Show
+      when={props.working}
+      fallback={
+        <PaperSvg class="paper-avatar" look={look()} size={props.size} />
+      }
     >
-      <Body body={look().body} />
-      <Face look={look()} />
-      <Accessories look={look()} />
-    </svg>
+      <WorkingPaper look={look()} size={props.size} />
+    </Show>
   )
 }

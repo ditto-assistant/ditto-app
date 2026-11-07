@@ -8,18 +8,19 @@ diff --git a/node_modules/@tanstack/solid-query/.bun-tag-815c5d090499a653 b/.bun
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/build/dev.cjs b/build/dev.cjs
-index 8184d4c1111f627232f808b26fc10d1172671ce2..eab526a50c957726a791f5347eec1ad04ebb5999 100644
+index 8184d4c1111f627232f808b26fc10d1172671ce2..45083bfa43dfdcb206b027ec0d88d542678e36be 100644
 --- a/build/dev.cjs
 +++ b/build/dev.cjs
-@@ -146,8 +146,15 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -146,8 +146,16 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const [primed, setPrimed] = solidJs.createSignal(!hydratedMount, {
      ownedWrite: true
    });
 +  const committedHash = (untrack2) => {
 +    try {
 +      return untrack2(defaultedOptions).queryHash;
-+    } catch {
-+      return void 0;
++    } catch (error) {
++      if (error instanceof solidJs.NotReadyError) return void 0;
++      throw error;
 +    }
 +  };
    const onCacheEvent = (event) => {
@@ -28,7 +29,7 @@ index 8184d4c1111f627232f808b26fc10d1172671ce2..eab526a50c957726a791f5347eec1ad0
        setVersion((v) => v + 1);
      }
    };
-@@ -317,8 +324,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -317,8 +325,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
        if (!isServer2) observer.setOptions(opts);
        return chainOnce(q.fetch(opts), select, wrap);
      }
@@ -38,7 +39,7 @@ index 8184d4c1111f627232f808b26fc10d1172671ce2..eab526a50c957726a791f5347eec1ad0
    };
    const dataStore = solidJs.createProjection(
      (draft) => computeData(draft.value),
-@@ -359,7 +365,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -359,7 +366,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const hasPlaceholder = () => meta.status === "pending" && solidJs.untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
    const status = () => hasPlaceholder() ? "success" : meta.status;
    const isPending = () => status() === "pending";
@@ -48,18 +49,27 @@ index 8184d4c1111f627232f808b26fc10d1172671ce2..eab526a50c957726a791f5347eec1ad0
    const isStale = () => {
      const opts = defaultedOptions();
 diff --git a/build/dev.js b/build/dev.js
-index 2ce38f1c5174c81466be1d2bd820e216cab55696..141fe33a73308039125d13b659d7af8c4bcd47f5 100644
+index 2ce38f1c5174c81466be1d2bd820e216cab55696..fe2f174b9fc3eb4aa66f8c810dac5a5c3e0f44cd 100644
 --- a/build/dev.js
 +++ b/build/dev.js
-@@ -145,8 +145,15 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -1,6 +1,6 @@
+ import { noop, QueryClient as QueryClient$1, hydrate, dehydrate, shouldThrowError, InfiniteQueryObserver, QueryObserver, replaceEqualDeep } from '@tanstack/query-core';
+ export * from '@tanstack/query-core';
+-import { createContext, useContext, onCleanup, createMemo, createOptimistic, createSignal, action, createRenderEffect, untrack, repeat, $TRACK, isHydratable, isHydrating, createEffect, createProjection, runWithOwner, isPending, resolve } from 'solid-js';
++import { createContext, useContext, onCleanup, createMemo, createOptimistic, createSignal, action, createRenderEffect, untrack, repeat, $TRACK, isHydratable, isHydrating, createEffect, createProjection, runWithOwner, isPending, resolve , NotReadyError } from 'solid-js';
+ import { createComponent, getHydrationWriter, REVALIDATE_HEADER, takeHydrationValue } from '@solidjs/web';
+ import { subscribeFlightData } from '@solidjs/web/server-functions';
+ 
+@@ -145,8 +145,16 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const [primed, setPrimed] = createSignal(!hydratedMount, {
      ownedWrite: true
    });
 +  const committedHash = (untrack2) => {
 +    try {
 +      return untrack2(defaultedOptions).queryHash;
-+    } catch {
-+      return void 0;
++    } catch (error) {
++      if (error instanceof NotReadyError) return void 0;
++      throw error;
 +    }
 +  };
    const onCacheEvent = (event) => {
@@ -68,7 +78,7 @@ index 2ce38f1c5174c81466be1d2bd820e216cab55696..141fe33a73308039125d13b659d7af8c
        setVersion((v) => v + 1);
      }
    };
-@@ -316,8 +323,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -316,8 +324,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
        if (!isServer2) observer.setOptions(opts);
        return chainOnce(q.fetch(opts), select, wrap);
      }
@@ -78,7 +88,7 @@ index 2ce38f1c5174c81466be1d2bd820e216cab55696..141fe33a73308039125d13b659d7af8c
    };
    const dataStore = createProjection(
      (draft) => computeData(draft.value),
-@@ -358,7 +364,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -358,7 +365,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const hasPlaceholder = () => meta.status === "pending" && untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
    const status = () => hasPlaceholder() ? "success" : meta.status;
    const isPending$1 = () => status() === "pending";
@@ -88,18 +98,19 @@ index 2ce38f1c5174c81466be1d2bd820e216cab55696..141fe33a73308039125d13b659d7af8c
    const isStale = () => {
      const opts = defaultedOptions();
 diff --git a/build/index.cjs b/build/index.cjs
-index 8184d4c1111f627232f808b26fc10d1172671ce2..eab526a50c957726a791f5347eec1ad04ebb5999 100644
+index 8184d4c1111f627232f808b26fc10d1172671ce2..45083bfa43dfdcb206b027ec0d88d542678e36be 100644
 --- a/build/index.cjs
 +++ b/build/index.cjs
-@@ -146,8 +146,15 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -146,8 +146,16 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const [primed, setPrimed] = solidJs.createSignal(!hydratedMount, {
      ownedWrite: true
    });
 +  const committedHash = (untrack2) => {
 +    try {
 +      return untrack2(defaultedOptions).queryHash;
-+    } catch {
-+      return void 0;
++    } catch (error) {
++      if (error instanceof solidJs.NotReadyError) return void 0;
++      throw error;
 +    }
 +  };
    const onCacheEvent = (event) => {
@@ -108,7 +119,7 @@ index 8184d4c1111f627232f808b26fc10d1172671ce2..eab526a50c957726a791f5347eec1ad0
        setVersion((v) => v + 1);
      }
    };
-@@ -317,8 +324,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -317,8 +325,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
        if (!isServer2) observer.setOptions(opts);
        return chainOnce(q.fetch(opts), select, wrap);
      }
@@ -118,7 +129,7 @@ index 8184d4c1111f627232f808b26fc10d1172671ce2..eab526a50c957726a791f5347eec1ad0
    };
    const dataStore = solidJs.createProjection(
      (draft) => computeData(draft.value),
-@@ -359,7 +365,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -359,7 +366,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const hasPlaceholder = () => meta.status === "pending" && solidJs.untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
    const status = () => hasPlaceholder() ? "success" : meta.status;
    const isPending = () => status() === "pending";
@@ -128,18 +139,27 @@ index 8184d4c1111f627232f808b26fc10d1172671ce2..eab526a50c957726a791f5347eec1ad0
    const isStale = () => {
      const opts = defaultedOptions();
 diff --git a/build/index.js b/build/index.js
-index 2ce38f1c5174c81466be1d2bd820e216cab55696..141fe33a73308039125d13b659d7af8c4bcd47f5 100644
+index 2ce38f1c5174c81466be1d2bd820e216cab55696..fe2f174b9fc3eb4aa66f8c810dac5a5c3e0f44cd 100644
 --- a/build/index.js
 +++ b/build/index.js
-@@ -145,8 +145,15 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -1,6 +1,6 @@
+ import { noop, QueryClient as QueryClient$1, hydrate, dehydrate, shouldThrowError, InfiniteQueryObserver, QueryObserver, replaceEqualDeep } from '@tanstack/query-core';
+ export * from '@tanstack/query-core';
+-import { createContext, useContext, onCleanup, createMemo, createOptimistic, createSignal, action, createRenderEffect, untrack, repeat, $TRACK, isHydratable, isHydrating, createEffect, createProjection, runWithOwner, isPending, resolve } from 'solid-js';
++import { createContext, useContext, onCleanup, createMemo, createOptimistic, createSignal, action, createRenderEffect, untrack, repeat, $TRACK, isHydratable, isHydrating, createEffect, createProjection, runWithOwner, isPending, resolve , NotReadyError } from 'solid-js';
+ import { createComponent, getHydrationWriter, REVALIDATE_HEADER, takeHydrationValue } from '@solidjs/web';
+ import { subscribeFlightData } from '@solidjs/web/server-functions';
+ 
+@@ -145,8 +145,16 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const [primed, setPrimed] = createSignal(!hydratedMount, {
      ownedWrite: true
    });
 +  const committedHash = (untrack2) => {
 +    try {
 +      return untrack2(defaultedOptions).queryHash;
-+    } catch {
-+      return void 0;
++    } catch (error) {
++      if (error instanceof NotReadyError) return void 0;
++      throw error;
 +    }
 +  };
    const onCacheEvent = (event) => {
@@ -148,7 +168,7 @@ index 2ce38f1c5174c81466be1d2bd820e216cab55696..141fe33a73308039125d13b659d7af8c
        setVersion((v) => v + 1);
      }
    };
-@@ -316,8 +323,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -316,8 +324,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
        if (!isServer2) observer.setOptions(opts);
        return chainOnce(q.fetch(opts), select, wrap);
      }
@@ -158,7 +178,7 @@ index 2ce38f1c5174c81466be1d2bd820e216cab55696..141fe33a73308039125d13b659d7af8c
    };
    const dataStore = createProjection(
      (draft) => computeData(draft.value),
-@@ -358,7 +364,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -358,7 +365,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const hasPlaceholder = () => meta.status === "pending" && untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
    const status = () => hasPlaceholder() ? "success" : meta.status;
    const isPending$1 = () => status() === "pending";
@@ -168,10 +188,20 @@ index 2ce38f1c5174c81466be1d2bd820e216cab55696..141fe33a73308039125d13b659d7af8c
    const isStale = () => {
      const opts = defaultedOptions();
 diff --git a/src/useBaseQuery.ts b/src/useBaseQuery.ts
-index c6b213a11a6a2268a8a94b62c30868af2d9d7f55..1cff26a334d2716011a3d1af643e627256b99a2f 100644
+index c6b213a11a6a2268a8a94b62c30868af2d9d7f55..27f117ad634819370594a8bc08df5340106a42ea 100644
 --- a/src/useBaseQuery.ts
 +++ b/src/useBaseQuery.ts
-@@ -197,12 +197,23 @@ export function useBaseQueryLayer<
+@@ -9,8 +9,7 @@ import {
+   onCleanup,
+   resolve,
+   runWithOwner,
+-  untrack,
+-} from 'solid-js'
++  untrack, NotReadyError } from 'solid-js'
+ import { takeHydrationValue } from '@solidjs/web'
+ import { HYDRATION_KEY_PREFIX, useQueryClient } from './QueryClientProvider'
+ import { useIsRestoring } from './isRestoring'
+@@ -197,12 +196,26 @@ export function useBaseQueryLayer<
    const [primed, setPrimed] = createSignal(!hydratedMount, {
      ownedWrite: true,
    })
@@ -182,8 +212,11 @@ index c6b213a11a6a2268a8a94b62c30868af2d9d7f55..1cff26a334d2716011a3d1af643e6272
 +  const committedHash = () => {
 +    try {
 +      return untrack(defaultedOptions).queryHash
-+    } catch {
-+      return undefined
++    } catch (error) {
++      // Only the pending read is expected here. Anything else is a real
++      // options error and must surface, not drop the event (DITTO-1788).
++      if (error instanceof NotReadyError) return undefined
++      throw error
 +    }
 +  }
    const onCacheEvent = (event: { query: { queryHash: string } }) => {
@@ -197,7 +230,7 @@ index c6b213a11a6a2268a8a94b62c30868af2d9d7f55..1cff26a334d2716011a3d1af643e6272
      ) {
        setVersion((v) => v + 1)
      }
-@@ -575,9 +586,14 @@ export function useBaseQueryLayer<
+@@ -575,9 +588,14 @@ export function useBaseQueryLayer<
       * tying its read to this node while disabled, and it is the state the
       * client hydrates to. Committed rather than passed through `wrap`:
       * `select` must not be invoked on absent data.
@@ -214,7 +247,7 @@ index c6b213a11a6a2268a8a94b62c30868af2d9d7f55..1cff26a334d2716011a3d1af643e6272
    }
  
    /**
-@@ -693,7 +709,10 @@ export function useBaseQueryLayer<
+@@ -693,7 +711,10 @@ export function useBaseQueryLayer<
     * would see an uninitialized node) and untracked/imperative reads.
     */
    const isFetching = () =>

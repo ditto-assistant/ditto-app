@@ -14,17 +14,41 @@ export type DittoDesktopAuthSessionClearResult =
   | { ok: true }
   | { error: string; ok: false }
 
+export type DittoDesktopBrowserSignInProvider =
+  | "google"
+  | "apple"
+  | "github"
+  | "twitter"
+  | "microsoft"
+
+export type DittoDesktopBrowserSignInResult =
+  /** `credential` is `OAuthCredential.toJSON()` output. */
+  | { ok: true; credential: string }
+  | { ok: false; code: "cancelled" | "timeout" | "failed" }
+
+/** Desktop 3.5.3 shipped a Google-only bridge with this shape. */
 export type DittoDesktopGoogleSignInResult =
   | { ok: true; idToken?: string; accessToken?: string }
   | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
 export interface DittoDesktopAuthAPI {
-  /** Signs in with Google in the default browser and returns its credential. */
-  googleSignIn(options: {
+  /**
+   * Providers this shell's browser sign-in accepts. Shells before Microsoft
+   * sign-in (DITTO-2113) do not publish it.
+   */
+  browserSignInProviders?: readonly string[]
+  /** Signs in with a social provider in the default browser. */
+  browserSignIn?(options: {
+    provider: DittoDesktopBrowserSignInProvider
     /** Six digits shown in the app and on the browser page for the person to match. */
     pairingCode: string
+  }): Promise<DittoDesktopBrowserSignInResult>
+  cancelBrowserSignIn?(): Promise<{ ok: boolean }>
+  /** Google-only bridge in desktop 3.5.3. */
+  googleSignIn?(options: {
+    pairingCode: string
   }): Promise<DittoDesktopGoogleSignInResult>
-  cancelGoogleSignIn(): Promise<{ ok: boolean }>
+  cancelGoogleSignIn?(): Promise<{ ok: boolean }>
 }
 
 export interface DittoDesktopAPI {

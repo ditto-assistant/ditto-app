@@ -1,3 +1,4 @@
+import { MessageContextSchema } from "@/types/messageContext"
 /**
  * Realtime chat socket client for the v5 agent-chat WebSocket protocol.
  *
@@ -146,7 +147,14 @@ export const ChatSocketEventSchema = z.object({
   agentTitle: z.string().optional().default(""),
   role: z.string().optional().default(""),
   content: z.string().optional().default(""),
-  messageOrigin: z.literal("mcp").optional().catch(undefined),
+  messageContext: MessageContextSchema.optional().catch(undefined),
+  // Server-owned delivery origins the live feed draws differently. Anything
+  // else is dropped, never trusted as a label. approval_outcome is the turn
+  // the backend starts once a card's decision lands (DITTO-2468).
+  messageOrigin: z
+    .enum(["mcp", "approval_outcome"])
+    .optional()
+    .catch(undefined),
   metadata: MetadataSchema,
   data: z.unknown().optional(),
   error: z.string().optional().default(""),

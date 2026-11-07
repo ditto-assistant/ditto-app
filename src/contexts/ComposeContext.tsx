@@ -11,7 +11,9 @@ import {
 import { createStore } from "solid-js"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
+  consumeAppendComposerPrefill,
   consumeComposerPrefill,
   discardBlockedComposerPrefill,
 } from "@/lib/pendingComposerPrefill"
@@ -89,14 +91,29 @@ interface ComposeContextType {
   departingPrompt: Accessor<string | null>
   setDepartingPrompt: (prompt: string | null) => void
   /**
-   * Per-thread ("agent") waiting state. Keyed by thread/agent id ("main" for
-   * the default thread). Foundation for background-stream awareness where
-   * several agents can be waiting/streaming at once while the user views a
-   * different thread. `isThreadWaiting(id)` is reactive.
+   * Per-thread ("agent") waiting state, keyed by graph AND thread id. Thread
+   * ids repeat across graphs (every Ditto has a "main" thread), so a key of the
+   * thread id alone let one Ditto's stream light up another Ditto's Streaming
+   * pill and Stop button (ditto-app#2243). `graphID` is the thread's kg_id
+   * ("" = the user's main memory) and defaults to the ACTIVE graph, matching
+   * useConversationHistory's streaming store. All readers are reactive.
    */
-  setThreadWaiting: (id: string, waiting: boolean) => void
-  isThreadWaiting: (id: string) => boolean
-  isAnyThreadWaiting: () => boolean
+  /** `agentId` is the thread's chat agent when the server named it. */
+  setThreadWaiting: (
+    id: string,
+    waiting: boolean,
+    agentId?: string,
+    graphID?: string
+  ) => void
+  isThreadWaiting: (id: string, graphID?: string) => boolean
+  /** The chat agent a waiting thread belongs to, when the server named it. */
+  threadAgentId: (id: string, graphID?: string) => string | undefined
+  /** True when any thread of the graph (default: the active one) waits. */
+  isAnyThreadWaiting: (graphID?: string) => boolean
+  /** True when a thread of ANY graph waits (for graph-blind legacy state). */
+  isAnyThreadWaitingInAnyGraph: () => boolean
+  /** Every thread id of the graph (default: the active one) waiting on a reply. */
+  waitingThreadIds: (graphID?: string) => string[]
   registerSubmitCallback: (callback: SubmitCallback) => CallbackDisposer
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
@@ -112,6 +129,9 @@ interface ComposeContextType {
 
 const ComposeContext = createContext<ComposeContextType | null>(null)
 
+/** Mirrors useConversationHistory's sentinel for a graph still resolving. */
+const UNRESOLVED_GRAPH_SCOPE = "__unresolved_graph_scope__"
+
 export function ComposeProvider(props: { children: JSX.Element }) {
   // Don't destructure promptData - access via object to maintain getter reactivity
   const promptStorage = usePromptStorage()
@@ -125,13 +145,50 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [waitingByAgentId, setWaitingByAgentId] = createStore<
     Record<string, boolean>
   >({})
-  const setThreadWaiting = (id: string, waiting: boolean) => {
-    setWaitingByAgentId((state) => {
-      state[id] = waiting
-    })
+  const [agentByThread, setAgentByThread] = createStore<Record<string, string>>(
+    {}
+  )
+  const activeGraph = useActiveGraphState()
+  // Same key shape and unresolved sentinel as useConversationHistory's
+  // streaming store, so a thread's waiting flag and its live stream agree on
+  // which graph they belong to.
+  const activeGraphID = () => {
+    const state = activeGraph()
+    return state.ready ? state.kgID : UNRESOLVED_GRAPH_SCOPE
   }
-  const isThreadWaiting = (id: string) => waitingByAgentId[id] === true
-  const isAnyThreadWaiting = () =>
+  const threadKey = (id: string, graphID = activeGraphID()) =>
+    `${graphID}\x00${id}`
+  const setThreadWaiting = (
+    id: string,
+    waiting: boolean,
+    agentId?: string,
+    graphID?: string
+  ) => {
+    const key = threadKey(id, graphID)
+    // A flag set before the graph resolves could never be cleared under its
+    // resolved key; only an explicit graph may mark a thread busy then.
+    if (waiting && graphID === undefined && !activeGraph().ready) return
+    setWaitingByAgentId((state) => {
+      state[key] = waiting
+    })
+    if (agentId && agentByThread[key] !== agentId)
+      setAgentByThread((state) => {
+        state[key] = agentId
+      })
+  }
+  const threadAgentId = (id: string, graphID?: string) =>
+    agentByThread[threadKey(id, graphID)]
+  const isThreadWaiting = (id: string, graphID?: string) =>
+    waitingByAgentId[threadKey(id, graphID)] === true
+  const waitingThreadIds = (graphID = activeGraphID()) => {
+    const prefix = `${graphID}\x00`
+    return Object.keys(waitingByAgentId)
+      .filter((key) => key.startsWith(prefix) && waitingByAgentId[key] === true)
+      .map((key) => key.slice(prefix.length))
+  }
+  const isAnyThreadWaiting = (graphID?: string) =>
+    waitingThreadIds(graphID).length > 0
+  const isAnyThreadWaitingInAnyGraph = () =>
     Object.values(waitingByAgentId).some((waiting) => waiting === true)
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
@@ -189,6 +246,11 @@ export function ComposeProvider(props: { children: JSX.Element }) {
             state[id] = false
           })
         }
+        // The next account's threads can reuse ids ("main"); never attribute
+        // them to this account's agents.
+        setAgentByThread((state) => {
+          for (const id of Object.keys(state)) delete state[id]
+        })
         setIsOpen(false)
         lastAppliedHydration = null
       }
@@ -239,7 +301,26 @@ export function ComposeProvider(props: { children: JSX.Element }) {
             promptStorage.agentId()
           )
         }
+        // A forwarded message is taken on this visit or not at all: text the
+        // person is typing or editing wins, and an unused forward must never
+        // surface later as a starter in some other draft.
+        const forwarded = initialHydration
+          ? consumeAppendComposerPrefill(
+              user()?.uid ?? "",
+              promptStorage.agentId()
+            )
+          : ""
         if (typed || editing) return
+        // It joins a draft already waiting here rather than being held back.
+        if (forwarded) {
+          const existing = resolved.prompt || message
+          const next = existing
+            ? `${existing.trimEnd()}\n\n${forwarded}`
+            : forwarded
+          setLocalMessage(next)
+          promptStorage.savePrompt(next)
+          return
+        }
         const starter =
           initialHydration && !resolved.prompt && !message
             ? consumeComposerPrefill(user()?.uid ?? "", promptStorage.agentId())
@@ -444,7 +525,10 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         setDepartingPrompt,
         setThreadWaiting,
         isThreadWaiting,
+        threadAgentId,
         isAnyThreadWaiting,
+        isAnyThreadWaitingInAnyGraph,
+        waitingThreadIds,
         registerSubmitCallback,
         registerBeforeSubmitCallback,
         beforeSubmit: () => beforeSubmitCallback?.(),

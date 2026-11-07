@@ -1,5 +1,5 @@
 import { createSignal, merge, omit, onCleanup, onSettled } from "solid-js"
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/cn"
 import "./brand.css"
 import type { JSX } from "@solidjs/web"
 

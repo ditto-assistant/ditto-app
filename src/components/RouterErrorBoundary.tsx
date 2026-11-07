@@ -17,6 +17,24 @@ import type { JSX } from "@solidjs/web"
 
 interface RouterErrorBoundaryProps {
   children: JSX.Element
+  /**
+   * Called once the routes inside this boundary have rendered and settled
+   * WITHOUT reaching it. Never called for a render this boundary caught, so it
+   * is the app's evidence that the running build works (DITTO-1788).
+   */
+  onRendered?: () => void
+}
+
+// Lives INSIDE the boundary: a child that throws while rendering or settling
+// replaces this subtree with the fallback, which disposes it before its
+// onSettled can run. A sibling outside the boundary would report success for
+// a crash.
+function RenderedSignal(props: {
+  onRendered?: () => void
+  children: JSX.Element
+}) {
+  onSettled(() => props.onRendered?.())
+  return props.children
 }
 
 // Guards the auto-update reload against a loop: if a fresh load STILL throws a
@@ -282,7 +300,11 @@ export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
   }
 
   return (
-    <Errored fallback={(error) => fallback(error())}>{props.children}</Errored>
+    <Errored fallback={(error) => fallback(error())}>
+      <RenderedSignal onRendered={props.onRendered}>
+        {props.children}
+      </RenderedSignal>
+    </Errored>
   )
 }
 

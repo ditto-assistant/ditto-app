@@ -4,10 +4,8 @@ name: Desktop Release
 # package snapshot the local smokes use, signs and notarizes it, and uploads it
 # as a DRAFT release to the public ditto-assistant/ditto-desktop-releases repo
 # (ditto-app is private, so its own release assets are not anonymously
-# downloadable). A person publishes the draft; nothing here makes it public.
-#
-# Manual only (DITTO-843 CI cost pause): a macOS runner is spent only when
-# someone dispatches this workflow.
+# downloadable). Stable builds may dispatch the independent verifier and
+# publisher when desktop release automation is enabled on main.
 #
 # Required secrets (owner setup, see docs/desktop-release.md):
 #   - MAC_CSC_LINK / MAC_CSC_KEY_PASSWORD: Developer ID Application certificate
@@ -34,6 +32,13 @@ on:
         description: "Mark the draft release as a prerelease"
         type: boolean
         default: true
+      release_version:
+        description: "Published semantic version (required for a stable release)"
+        required: false
+      signed_update_qa:
+        description: "Run isolated signed upgrade QA instead of creating a release"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,8 +49,13 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ !inputs.signed_update_qa }}
     runs-on: macos-15
     timeout-minutes: 75
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      source: ${{ steps.version.outputs.source }}
+      zip_sha256: ${{ steps.checksum.outputs.zip_sha256 }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -70,14 +80,77 @@ jobs:
 
       - name: Resolve version
         id: version
+        env:
+          VERSION_INPUT: ${{ inputs.release_version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version="$(node -p 'require("./package.json").version')"
+          set -euo pipefail
+          version="${VERSION_INPUT:-$(node -p 'require("./package.json").version')}"
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected a stable X.Y.Z version."
+            exit 1
+          fi
+          if [ "$PRERELEASE" = false ]; then
+            if [ -z "$VERSION_INPUT" ]; then
+              echo "::error::Stable releases require the published semantic version."
+              exit 1
+            fi
+            release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version")"
+            if ! jq -e '.draft == false and .prerelease == false' <<< "$release" > /dev/null; then
+              echo "::error::The matching semantic release must be public and stable."
+              exit 1
+            fi
+            tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$version" --jq .sha)"
+            if [ "$tag_sha" != "$(git rev-parse HEAD)" ]; then
+              echo "::error::The semantic tag does not identify the checked-out source."
+              exit 1
+            fi
+          fi
+          # The repo package.json follows tags asynchronously. Package the
+          # exact semantic version, without committing or retagging source.
+          VERSION="$version" node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync("package.json","utf8"));p.version=process.env.VERSION;fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
           sha="$(git rev-parse --short=9 HEAD)"
           {
             echo "version=$version"
             echo "source=$(git rev-parse HEAD)"
             echo "tag=desktop-v$version-$sha"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Refuse unsigned stable releases
+        if: ${{ !inputs.signed && !inputs.prerelease }}
+        run: |
+          echo "::error::Unsigned builds must remain prereleases and must never be distributed as updates."
+          exit 1
+
+      - name: Check stable release version
+        if: ${{ inputs.signed && !inputs.prerelease }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.DESKTOP_RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?DESKTOP_RELEASES_TOKEN is required}"
+          # Pass the credential over stdin, not as a process argument.
+          github_get() {
+            printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | curl --config - --silent --show-error --location --output "$2" --write-out '%{http_code}' --max-time 30 "$1"
+          }
+          latest="$RUNNER_TEMP/latest-desktop-release.json"
+          status="$(github_get https://api.github.com/repos/ditto-assistant/ditto-desktop-releases/releases/latest "$latest")"
+          if [ "$status" = 200 ]; then
+            node scripts/desktop-update-version-check.mjs "$VERSION" "$latest"
+          elif [ "$status" = 404 ]; then
+            repository="$RUNNER_TEMP/desktop-release-repository.json"
+            repo_status="$(github_get https://api.github.com/repos/ditto-assistant/ditto-desktop-releases "$repository")"
+            if [ "$repo_status" != 200 ] || ! jq -e '.private == false' "$repository" > /dev/null; then
+              echo "::error::Cannot confirm the public release host."
+              exit 1
+            fi
+            node scripts/desktop-update-version-check.mjs "$VERSION"
+          else
+            echo "::error::Cannot verify the published release version (HTTP $status)."
+            exit 1
+          fi
 
       - name: Prepare notarization key
         if: ${{ inputs.signed }}
@@ -106,19 +179,54 @@ jobs:
       - name: Verify artifacts
         env:
           SIGNED: ${{ inputs.signed }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           cd release/desktop
           dmg="$(ls Ditto-*-mac-arm64.dmg)"
           hdiutil verify "$dmg"
           app="mac-arm64/Ditto.app"
+          ats="$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsArbitraryLoads' "$app/Contents/Info.plist")"
+          [ "$ats" = false ] || { echo "::error::Desktop app allows arbitrary network loads"; exit 1; }
+          local_network="$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsLocalNetworking' "$app/Contents/Info.plist")"
+          [ "$local_network" = true ] || { echo "::error::Desktop update proxy lacks local networking"; exit 1; }
+          for host in localhost 127.0.0.1; do
+            local_http="$(/usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity:NSExceptionDomains:$host:NSTemporaryExceptionAllowsInsecureHTTPLoads" "$app/Contents/Info.plist")"
+            [ "$local_http" = true ] || { echo "::error::Desktop update proxy lacks loopback exception for $host"; exit 1; }
+          done
           if [ "$SIGNED" = "true" ]; then
             codesign --verify --deep --strict --verbose=2 "$app"
             spctl --assess --type execute --verbose=2 "$app"
             xcrun stapler validate "$app"
+            # Verify the exact archive shipped to Squirrel, not only the
+            # neighboring unpacked app that electron-builder produced.
+            zip="Ditto-$VERSION-mac-arm64.zip"
+            extracted="$RUNNER_TEMP/desktop-update-zip"
+            mkdir -p "$extracted"
+            ditto -x -k "$zip" "$extracted"
+            zipped_app="$extracted/Ditto.app"
+            [ -d "$zipped_app" ]
+            bundled_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$zipped_app/Contents/Info.plist")"
+            [ "$bundled_version" = "$VERSION" ] || { echo "::error::ZIP bundle version does not match the release version"; exit 1; }
+            codesign --verify --deep --strict --verbose=2 "$zipped_app"
+            spctl --assess --type execute --verbose=2 "$zipped_app"
+            xcrun stapler validate "$zipped_app"
           fi
           shasum -a 256 Ditto-*-mac-arm64.dmg Ditto-*-mac-arm64.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      - name: Generate stable update metadata
+        if: ${{ inputs.signed && !inputs.prerelease }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/desktop-update-metadata.mjs "$VERSION" "release/desktop/Ditto-$VERSION-mac-arm64.zip" release/desktop/latest-mac.yml
+
+      - name: Record the update ZIP digest
+        id: checksum
+        if: ${{ inputs.signed && !inputs.prerelease }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: echo "zip_sha256=$(shasum -a 256 "release/desktop/Ditto-$VERSION-mac-arm64.zip" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - name: Packaged default-deny smoke
         run: |
@@ -133,6 +241,7 @@ jobs:
             release/desktop/Ditto-*-mac-arm64.dmg
             release/desktop/Ditto-*-mac-arm64.zip
             release/desktop/SHA256SUMS.txt
+            release/desktop/latest-mac.yml
           retention-days: 14
 
       - name: Create draft release on the download host
@@ -147,8 +256,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::DESKTOP_RELEASES_TOKEN is not configured; artifacts are only on this run."
-            exit 0
+            echo "::error::DESKTOP_RELEASES_TOKEN is not configured; no draft release was created."
+            exit 1
           fi
           notes="$RUNNER_TEMP/notes.md"
           {
@@ -163,8 +272,70 @@ jobs:
           # The tag is created on the host repo's main when the draft is published.
           flags=(--draft --target main --title "Ditto $VERSION" --notes-file "$notes")
           [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+          assets=(release/desktop/Ditto-*-mac-arm64.dmg release/desktop/Ditto-*-mac-arm64.zip release/desktop/SHA256SUMS.txt)
+          if [ "$SIGNED" = "true" ] && [ "$PRERELEASE" = "false" ]; then
+            assets+=(release/desktop/latest-mac.yml)
+          fi
           gh release create "$TAG" -R ditto-assistant/ditto-desktop-releases "${flags[@]}" \
-            release/desktop/Ditto-*-mac-arm64.dmg \
-            release/desktop/Ditto-*-mac-arm64.zip \
-            release/desktop/SHA256SUMS.txt
+            "${assets[@]}"
           echo "Draft release $TAG created on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+
+  dispatch_publisher:
+    needs: build
+    if: ${{ github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch independent release verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          SOURCE: ${{ needs.build.outputs.source }}
+          ZIP_SHA256: ${{ needs.build.outputs.zip_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{9}$ ]]
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ && "$ZIP_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          gh workflow run desktop-publish.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f tag="$TAG" -f source="$SOURCE" -f zip_sha256="$ZIP_SHA256" -f team_id=HS4W876DT9
+
+  signed-update-qa:
+    if: ${{ inputs.signed_update_qa }}
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.4
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: "1.26.x"
+          cache: false
+      - run: bun install --frozen-lockfile
+      - name: Prepare notarization key
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          test -n "$APPLE_API_KEY_P8"
+          key="$RUNNER_TEMP/notary.p8"
+          printf '%s' "$APPLE_API_KEY_P8" > "$key"
+          chmod 600 "$key"
+          echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
+      - name: Build signed isolated versions and test upgrade
+        env:
+          DITTO_DESKTOP_REQUIRE_SIGNING: "true"
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "true"
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: bash scripts/tests/desktop-signed-update-qa.sh

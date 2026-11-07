@@ -13,11 +13,6 @@ import {
   resetLiveCompactionForTests,
 } from "./useThreadCompaction"
 
-vi.mock("@/lib/chat-scroll", () => ({
-  captureChatScrollState: vi.fn(() => null),
-  restoreReaderScrollAfterLayout: vi.fn(),
-}))
-
 function frame(partial: Record<string, unknown>) {
   return ChatSocketEventSchema.parse({
     type: "compaction.status",

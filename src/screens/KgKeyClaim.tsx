@@ -175,7 +175,7 @@ export default function KgKeyClaim() {
                   </span>{" "}
                   <T>
                     It's scoped to this workspace only and can never touch your
-                    main memory.
+                    personal Space.
                   </T>
                 </p>
                 <div class="flex items-center gap-2">

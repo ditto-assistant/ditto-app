@@ -1,8 +1,15 @@
 /// <reference lib="dom" />
-import { render, screen, within } from "@solidjs/testing-library"
-
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Recipe } from "@/api/recipes"
+import type { Automation } from "@/api/automations"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
 // A guide's page reads as a guide because the workflow IS one (runsInChat),
@@ -13,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   detailFailed: false,
   runs: [] as unknown[],
   runsState: "success" as "success" | "pending" | "error",
+  editorProps: undefined as unknown,
 }))
 
 vi.mock("@/i18n", () => ({
@@ -61,7 +69,12 @@ vi.mock("@/components/workflows/startGuide", () => ({
 vi.mock("@/components/MarkdownRenderer", () => ({
   default: (props: { children: string }) => <div>{props.children}</div>,
 }))
-vi.mock("./RecipeForm", () => ({ RecipeForm: () => null }))
+vi.mock("@/components/workflows/WorkflowEditor", () => ({
+  WorkflowEditor: (props: unknown) => {
+    mocks.editorProps = props
+    return <div data-testid="workflow-editor" />
+  },
+}))
 vi.mock("./RecipeIssues", () => ({ RecipeIssues: () => null }))
 vi.mock("./RecipeCanvas", () => ({
   RecipeCanvas: () => null,
@@ -109,11 +122,17 @@ const run = {
   ...at,
 }
 
-const show = (recipe = row()) =>
+const show = (
+  recipe = row(),
+  schedules: Automation[] | undefined = [],
+  onRefreshSchedules?: () => Promise<Automation[] | undefined>
+) =>
   render(() => (
     <ConfirmationDialogProvider>
       <RecipeDetail
         recipe={recipe}
+        schedules={schedules}
+        onRefreshSchedules={onRefreshSchedules}
         onBack={() => {}}
         onSelectRun={() => {}}
         onDeleted={() => {}}
@@ -129,6 +148,7 @@ describe("a guide's page", () => {
     mocks.detailFailed = false
     mocks.runs = []
     mocks.runsState = "success"
+    mocks.editorProps = undefined
   })
 
   it("reads as a guide while only the list row is loaded", () => {
@@ -199,5 +219,218 @@ describe("a guide's page", () => {
     expect(screen.queryByTestId("guide-instructions")).toBeNull()
     expect(section("Steps").classList.contains("hidden")).toBe(false)
     expect(section("Run history").classList.contains("hidden")).toBe(false)
+  })
+
+  it("opens the prompt-capable editor with the full saved workflow", () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    show(row({ runsInChat: false }))
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    flush()
+    expect(screen.getByTestId("workflow-editor")).toBeTruthy()
+    expect(mocks.editorProps).toMatchObject({
+      existing: { recipeId: "r1" },
+      seedSteps: [{ backendId: "s1", goal: "Read my email" }],
+      seedSchedule: { runMode: "manual" },
+    })
+  })
+
+  it("keeps the linked schedule and its settings when editing a recipe", () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const schedule = {
+      id: "a1",
+      name: "Reminders",
+      recipeId: "r1",
+      executionMode: "recipe",
+      triggerType: "cron",
+      cronExpr: "0 9 * * *",
+      timezone: "America/New_York",
+      maxRuns: 10,
+      timeoutSeconds: 600,
+    } as Automation
+    show(row({ runsInChat: false }), [schedule])
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    flush()
+    expect(mocks.editorProps).toMatchObject({
+      existing: {
+        recipeId: "r1",
+        automationId: "a1",
+        keepAutomation: { maxRuns: 10, timeoutSeconds: 600 },
+      },
+      seedSchedule: {
+        runMode: "cron",
+        cronExpr: "0 9 * * *",
+        timezone: "America/New_York",
+      },
+    })
+  })
+
+  it("seeds the edit from a fresh read when the cached list is empty", async () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const schedule = {
+      id: "a1",
+      name: "Reminders",
+      recipeId: "r1",
+      executionMode: "recipe",
+      triggerType: "cron",
+      cronExpr: "0 9 * * *",
+      timezone: "UTC",
+    } as Automation
+    const refresh = vi.fn(async () => [schedule])
+    show(row({ runsInChat: false }), [], refresh)
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await waitFor(() =>
+      expect(mocks.editorProps).toMatchObject({
+        existing: { automationId: "a1" },
+      })
+    )
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not open the editor when the schedules cannot be read fresh", async () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    show(row({ runsInChat: false }), [], async () => undefined)
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.editorProps).toBeUndefined()
+  })
+
+  it("does not open the editor for a workflow selected during the read", async () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    let finish: (fresh: Automation[] | undefined) => void = () => {}
+    const refresh = vi.fn(
+      () =>
+        new Promise<Automation[] | undefined>((resolve) => {
+          finish = resolve
+        })
+    )
+    const [recipe, setRecipe] = createSignal<Recipe>(row({ runsInChat: false }))
+    render(() => (
+      <ConfirmationDialogProvider>
+        <RecipeDetail
+          recipe={recipe()}
+          schedules={[]}
+          onRefreshSchedules={refresh}
+          onBack={() => {}}
+          onSelectRun={() => {}}
+          onDeleted={() => {}}
+        />
+      </ConfirmationDialogProvider>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    setRecipe(row({ id: "r2", runsInChat: false }))
+    flush()
+    finish([])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.editorProps).toBeUndefined()
+  })
+
+  it("lets a fresh read clear a stale count of several schedules", async () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const schedule = {
+      id: "a1",
+      name: "Reminders",
+      recipeId: "r1",
+      executionMode: "recipe",
+      triggerType: "cron",
+      cronExpr: "0 9 * * *",
+      timezone: "UTC",
+    } as Automation
+    const refresh = vi.fn(async () => [schedule])
+    show(
+      row({ runsInChat: false }),
+      [{ id: "a1" }, { id: "a2" }] as Automation[],
+      refresh
+    )
+    const edit = screen.getByRole("button", {
+      name: "Edit",
+    }) as HTMLButtonElement
+    expect(edit.disabled).toBe(false)
+    fireEvent.click(edit)
+    await waitFor(() =>
+      expect(mocks.editorProps).toMatchObject({
+        existing: { automationId: "a1" },
+      })
+    )
+  })
+
+  it("starts one Edit read when Edit is clicked twice", () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const refresh = vi.fn(() => new Promise<Automation[] | undefined>(() => {}))
+    show(row({ runsInChat: false }), [], refresh)
+    const edit = screen.getByRole("button", { name: "Edit" })
+    fireEvent.click(edit)
+    fireEvent.click(edit)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("says so once a fresh read still finds several schedules", async () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const refresh = vi.fn(
+      async () => [{ id: "a1" }, { id: "a2" }] as Automation[]
+    )
+    show(
+      row({ runsInChat: false }),
+      [{ id: "a1" }, { id: "a2" }] as Automation[],
+      refresh
+    )
+    expect(screen.queryByText(/multiple schedules/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await waitFor(() =>
+      expect(screen.getByText(/multiple schedules/)).toBeTruthy()
+    )
+    expect(mocks.editorProps).toBeUndefined()
+  })
+
+  it("says so when a fresh read finds several schedules the cache missed", async () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const refresh = vi.fn(
+      async () => [{ id: "a1" }, { id: "a2" }] as Automation[]
+    )
+    show(row({ runsInChat: false }), [], refresh)
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await waitFor(() =>
+      expect(screen.getByText(/multiple schedules/)).toBeTruthy()
+    )
+    expect(mocks.editorProps).toBeUndefined()
+  })
+
+  it("does not carry a several-schedules answer over to another workflow", async () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const refresh = vi.fn(
+      async () => [{ id: "a1" }, { id: "a2" }] as Automation[]
+    )
+    const [recipe, setRecipe] = createSignal<Recipe>(row({ runsInChat: false }))
+    render(() => (
+      <ConfirmationDialogProvider>
+        <RecipeDetail
+          recipe={recipe()}
+          schedules={[{ id: "a1" }, { id: "a2" }] as Automation[]}
+          onRefreshSchedules={refresh}
+          onBack={() => {}}
+          onSelectRun={() => {}}
+          onDeleted={() => {}}
+        />
+      </ConfirmationDialogProvider>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await waitFor(() =>
+      expect(screen.getByText(/multiple schedules/)).toBeTruthy()
+    )
+    setRecipe(row({ id: "r2", runsInChat: false }))
+    flush()
+    expect(screen.queryByText(/multiple schedules/)).toBeNull()
+  })
+
+  it("does not guess which schedule to change when more than one exists", () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    show(row({ runsInChat: false }), [
+      { id: "a1" },
+      { id: "a2" },
+    ] as Automation[])
+    expect(
+      (screen.getByRole("button", { name: "Edit" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+    expect(screen.getByText(/multiple schedules/)).toBeTruthy()
   })
 })

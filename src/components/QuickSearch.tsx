@@ -7,6 +7,7 @@ import {
   Pin,
   Search,
   Sparkles,
+  Workflow,
   X,
 } from "@/components/shell/AppIcons"
 import {
@@ -57,18 +58,28 @@ import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { memorySearchDisplay } from "@/lib/memory-display"
+import { useAutomationsList } from "@/hooks/useAutomations"
+import { useRecipesList } from "@/hooks/useRecipes"
+import { buildWorkflowRows } from "@/components/workflows/workflowRow"
+import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
+import {
+  searchWorkflowRows,
+  type WorkflowSearchResult,
+} from "@/components/workflows/workflowSearch"
 
 // The kinds of result this palette can show. One component, configured by
 // props — the global ⌘K search shows all of them; the agent/thread picker
 // (the new-chat center tap) passes sections={["agents", "settings"]}.
 export type QuickSearchSection =
   | "agents"
+  | "workflows"
   | "settings"
   | "subjects"
   | "memories"
   | "files"
 const ALL_SECTIONS: QuickSearchSection[] = [
   "agents",
+  "workflows",
   "settings",
   "subjects",
   "memories",
@@ -120,6 +131,11 @@ type QuickSearchNavigationResult =
       key: string
       type: "thread"
       thread: QuickSearchThreadResult
+    }
+  | {
+      key: string
+      type: "workflow"
+      workflow: WorkflowSearchResult
     }
   | {
       key: string
@@ -359,6 +375,47 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   // Show every agent — the results container scrolls (max-h-[60vh]).
   const visibleThreadResults = createMemo(() => threadResults())
 
+  // Workflows by name (DITTO-1984), from the two lists the Workflows page
+  // merges. Both load only once a term is typed; the names are matched here.
+  const workflowsEnabled = () =>
+    props.isOpen && hasSection("workflows") && !!inputValue().trim()
+  const automationsList = useAutomationsList({ enabled: workflowsEnabled })
+  const recipesList = useRecipesList({ enabled: workflowsEnabled })
+  const workflowResults = displayed(() => {
+    if (!presentedOpen() || !hasSection("workflows")) return []
+    const term = inputValue().trim()
+    if (!term) return []
+    return searchWorkflowRows(
+      buildWorkflowRows(
+        queryData(automationsList)?.automations ?? [],
+        queryData(recipesList)?.recipes ?? []
+      ),
+      term
+    )
+  })
+  const visibleWorkflowResults = createMemo(() => workflowResults().slice(0, 5))
+  // Until both lists answer, "no matches" would be a claim nobody checked
+  // (DITTO-2199): show a status row instead, and a retry row if one failed.
+  const workflowLists = [automationsList, recipesList]
+  const workflowsLoading = displayed(
+    () =>
+      presentedOpen() &&
+      workflowsEnabled() &&
+      workflowLists.some((list) => list.isPending)
+  )
+  const failedWorkflowLists = () =>
+    workflowLists.filter((list) => list.isError && !list.isRefetchError)
+  const workflowsFailed = displayed(
+    () =>
+      presentedOpen() &&
+      workflowsEnabled() &&
+      !workflowsLoading() &&
+      failedWorkflowLists().length > 0
+  )
+  const retryWorkflows = () => {
+    for (const list of failedWorkflowLists()) void list.refetch()
+  }
+
   const settingsResults = displayed(() => {
     if (!hasSection("settings")) return []
     const term = inputValue().trim().toLowerCase()
@@ -427,6 +484,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       key: getThreadResultKey(thread),
       type: "thread" as const,
       thread,
+    })),
+    ...visibleWorkflowResults().map((workflow) => ({
+      key: workflow.key,
+      type: "workflow" as const,
+      workflow,
     })),
     ...visibleSettingsResults().map((setting) => ({
       key: getSettingsResultKey(setting),
@@ -672,6 +734,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     focusMainInput()
   }
 
+  const handleWorkflowClick = (workflow: WorkflowSearchResult) => {
+    track("quick_search", { action: "workflow_click" })
+    props.onClose()
+    openWorkflowTarget(workflow.target)
+  }
+
   const handleSettingsClick = (setting: SettingsNavItem) => {
     track("quick_search", { action: "settings_click", context: setting.id })
     props.onClose()
@@ -738,6 +806,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     if (selectedResult.type === "thread") {
       handleThreadClick(selectedResult.thread)
+      return
+    }
+
+    if (selectedResult.type === "workflow") {
+      handleWorkflowClick(selectedResult.workflow)
       return
     }
 
@@ -839,7 +912,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               </p>
               <h1 class="mt-1 text-3xl font-semibold tracking-tight">Search</h1>
               <p class="mt-2 text-sm text-muted-foreground">
-                Search real chats, settings, features, subjects, and memories.
+                Search real chats, workflows, settings, features, subjects, and
+                memories.
               </p>
             </header>
           </Show>
@@ -904,7 +978,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 {props.placeholder ??
                   t(
                     msg(
-                      "Find Dittos, chats, files, settings, and features. Choose Search memories to look inside saved conversations."
+                      "Find Dittos, chats, workflows, files, settings, and features. Choose Search memories to look inside saved conversations."
                     )
                   )}
               </div>
@@ -942,6 +1016,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 !unifiedSearch.isSearching &&
                 !filesLoading() &&
                 !(filesEnabled() && fileSearch.isError) &&
+                !workflowsLoading() &&
+                !workflowsFailed() &&
                 !hasResults()
               }
             >
@@ -958,7 +1034,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 >
                   {t(
                     msg(
-                      "No chats, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
+                      "No chats, workflows, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
                     )
                   )}
                 </Show>
@@ -1105,6 +1181,83 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                   </Show>
                 </div>
               </div>
+            </Show>
+
+            {/* Workflows */}
+            <Show when={workflowsLoading()}>
+              <p class="px-4 py-3 text-xs text-muted-foreground" role="status">
+                <T>Searching workflows…</T>
+              </p>
+            </Show>
+            <Show when={workflowsFailed()}>
+              <div class="px-4 py-3 text-xs text-muted-foreground">
+                <T>Couldn't search workflows.</T>{" "}
+                <button
+                  type="button"
+                  class="underline min-h-11"
+                  onClick={retryWorkflows}
+                >
+                  <T>Retry workflows</T>
+                </button>
+              </div>
+            </Show>
+            <Show when={visibleWorkflowResults().length > 0}>
+              <section class="px-3 pt-3 pb-1" aria-label={t(msg("Workflows"))}>
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.blue.header)}>
+                  <T>
+                    Workflows (<Var>{workflowResults().length}</Var>)
+                  </T>
+                </div>
+                <div class="space-y-0.5">
+                  <For each={visibleWorkflowResults()}>
+                    {(workflow) => {
+                      const selected = () => isSelectedResult(workflow.key)
+                      return (
+                        <button
+                          type="button"
+                          id={workflow.key}
+                          data-quick-search-result="true"
+                          data-selected={selected() ? "true" : undefined}
+                          onClick={() => handleWorkflowClick(workflow)}
+                          onMouseEnter={() => selectResultByKey(workflow.key)}
+                          class={cn(
+                            ROW_BASE,
+                            selected()
+                              ? ACCENTS.blue.rowSelected
+                              : ACCENTS.blue.rowHover
+                          )}
+                        >
+                          <span
+                            class={cn(CHIP_BASE, ACCENTS.blue.chip)}
+                            aria-hidden="true"
+                          >
+                            <Workflow />
+                          </span>
+                          <div class="flex-1 min-w-0">
+                            <div
+                              class={cn(
+                                "text-sm truncate",
+                                selected()
+                                  ? ACCENTS.blue.titleSelected
+                                  : "text-foreground"
+                              )}
+                            >
+                              {workflow.name}
+                            </div>
+                            <div class="quick-search-result-detail text-[10px] text-muted-foreground mt-0.5">
+                              {workflow.draft ? (
+                                <T>Workflow draft</T>
+                              ) : (
+                                <T>Workflow</T>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+              </section>
             </Show>
 
             {/* Settings */}

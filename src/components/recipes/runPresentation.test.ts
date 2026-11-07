@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type {
   Recipe,
   RecipeProposedAction,
+  RecipeRun,
   RecipeRunEvent,
   RecipeStepRun,
 } from "@/api/recipes"
@@ -24,6 +25,7 @@ import {
   runProgress,
   selectFinalOutput,
   selectResultStep,
+  sortRuns,
   stepToolNames,
   stoppedAtLine,
   toolLabel,
@@ -848,5 +850,42 @@ describe("a failed run", () => {
       ).toBeUndefined()
       expect(reconnectTarget({ code: "", detail: "" })).toBeUndefined()
     })
+  })
+})
+
+describe("sortRuns", () => {
+  const r = (
+    id: string,
+    status: RecipeRun["status"],
+    at: string,
+    started?: string | null
+  ) =>
+    ({ id, status, createdAt: at, startedAt: started }) as Pick<
+      RecipeRun,
+      "id" | "status" | "startedAt" | "createdAt"
+    >
+  const runs = [
+    r("a", "completed", "2026-10-01T00:00:00Z"),
+    r("b", "failed", "2026-10-03T00:00:00Z"),
+    // Queued first but started last: when it started is when it ran.
+    r("c", "running", "2026-09-30T00:00:00Z", "2026-10-04T00:00:00Z"),
+    r("d", "awaiting_input", "2026-10-02T00:00:00Z"),
+  ]
+  const ids = (xs: { id: string }[]) => xs.map((x) => x.id)
+
+  it("orders newest first by start time", () => {
+    expect(ids(sortRuns(runs, "newest"))).toEqual(["c", "b", "d", "a"])
+  })
+  it("orders oldest first", () => {
+    expect(ids(sortRuns(runs, "oldest"))).toEqual(["a", "d", "b", "c"])
+  })
+  it("orders by status, then newest first", () => {
+    const more = [...runs, r("e", "failed", "2026-10-05T00:00:00Z")]
+    expect(ids(sortRuns(more, "status"))).toEqual(["d", "e", "b", "c", "a"])
+  })
+  it("leaves the list it was given alone", () => {
+    const copy = [...runs]
+    sortRuns(runs, "newest")
+    expect(runs).toEqual(copy)
   })
 })

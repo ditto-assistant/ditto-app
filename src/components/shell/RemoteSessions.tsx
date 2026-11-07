@@ -104,7 +104,12 @@ export default function RemoteSessions(props: {
       data.scope.accountVersion !== accountVersion
     )
       return []
-    return data.sessions.filter((row) => row.kgID === kgID)
+    return (
+      data.sessions
+        .filter((row) => row.kgID === kgID)
+        // Keep activity order within each group.
+        .sort((left, right) => Number(right.online) - Number(left.online))
+    )
   })
   const groups = createMemo(() =>
     [

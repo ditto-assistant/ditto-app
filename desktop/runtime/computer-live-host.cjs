@@ -101,7 +101,8 @@ function createComputerLiveHost({
   let closed = false
   let shortcut = false
   let liveBridge = null
-  const computer = modules.computer ?? new ComputerService()
+  const computer =
+    modules.computer ?? new ComputerService({ dataDir: userDataDir })
   computer.onChange = (status) => {
     if (!status.enabled) void live?.stop("computer-disabled")
     emit({ type: "computer-enabled", enabled: status.enabled === true })

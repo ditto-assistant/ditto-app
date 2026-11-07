@@ -8,7 +8,7 @@ import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { DEFAULT_MANUAL_REASONING } from "@/constants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
 import {
   useModelCuration,
   useStarModel,
@@ -150,10 +150,7 @@ export const ModelList = (props: ModelListProps) => {
     return undefined
   })
 
-  const redirectToAPIKeysTab = () => {
-    setSettingsSurfaceTab("usage")
-    requestSettings()
-  }
+  const redirectToAPIKeysTab = () => openProviderKeys()
   const accessTier = () => effectivePlanTier(user())
   const isLLMModelAccessible = (model: LLMModel) => {
     if (isOpenRouterRoutedModel(model)) {

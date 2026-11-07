@@ -43,6 +43,22 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it.each([null, {}, { threadId: "romanee" }, { threadId: "", kgID: "" }])(
+  "rejects a corrupt persisted destination without redirecting to Main: %j",
+  async (replyTarget) => {
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        { slug: "notion", id: "ca-corrupt", started: Date.now(), replyTarget },
+      ])
+    )
+    mount()
+    window.dispatchEvent(new Event("focus"))
+    await Promise.resolve()
+    expect(mocks.complete).not.toHaveBeenCalled()
+  }
+)
+
 it("reserves requests across isolated tab modules until pending state is written", async () => {
   const held = new Set<string>()
   vi.stubGlobal("navigator", {
@@ -145,6 +161,35 @@ function mount() {
   ))
   return track
 }
+it("retains the originating chat through callback remount and retries", async () => {
+  mocks.complete.mockResolvedValue({
+    ok: { status: "pending", connectedAccountId: "ca-origin", reused: false },
+  })
+  const track = mount()
+  const target = { threadId: "romanee-thread", kgID: "app_team_owner" }
+  track("googledocs", "ca-origin", "Google Docs", false, target)
+  target.threadId = "different-chat"
+  await waitFor(() =>
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "googledocs",
+      "ca-origin",
+      { threadId: "romanee-thread", kgID: "app_team_owner" }
+    )
+  )
+  cleanup()
+  mocks.complete.mockClear()
+  mount()
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() =>
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "googledocs",
+      "ca-origin",
+      { threadId: "romanee-thread", kgID: "app_team_owner" }
+    )
+  )
+})
 it("does not poll for untouched chat cards, then verifies once enabled", async () => {
   localStorage.setItem(
     key,
@@ -341,7 +386,17 @@ it.each(["outlook", "confluence"])(
     const started = Date.now()
     localStorage.setItem(
       key,
-      JSON.stringify([{ slug, id: "ca-reconnect", started, reconnect: true }])
+      JSON.stringify([
+        {
+          slug,
+          id: "ca-reconnect",
+          started,
+          reconnect: true,
+          ...(slug === "confluence"
+            ? { replyTarget: { threadId: "originating-chat", kgID: "" } }
+            : {}),
+        },
+      ])
     )
     mocks.complete.mockResolvedValue({
       ok: {

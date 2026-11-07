@@ -127,6 +127,44 @@ function MemoryMentionChip(props: { shareId: string }) {
   )
 }
 
+/** A mention's 12px icon: the picked item's own image, else its kind's glyph. */
+export function ContextMentionIcon(props: {
+  kind: ContextMentionKind
+  id: string
+  iconUrl?: string
+}) {
+  return (
+    <Show
+      when={props.iconUrl}
+      fallback={
+        <span
+          class="h-3 w-3 [&>svg]:h-full [&>svg]:w-full"
+          innerHTML={
+            resolveContextMentionDisplay(props.kind, props.id).iconMarkup
+          }
+        />
+      }
+    >
+      {(url) => (
+        <Show
+          when={props.kind === "github_repo"}
+          fallback={
+            <AppIcon url={url()} alt="" class="h-3 w-3 rounded-[3px]" />
+          }
+        >
+          <span class="relative h-3 w-3">
+            <AppIcon url={url()} alt="" class="h-3 w-3 rounded-[3px]" />
+            <SiGithub
+              class="absolute -bottom-px -right-px h-1.5 w-1.5 rounded-full bg-background"
+              aria-hidden="true"
+            />
+          </span>
+        </Show>
+      )}
+    </Show>
+  )
+}
+
 export function ContextMentionBadge(props: {
   kind: ContextMentionKind
   id: string
@@ -135,36 +173,16 @@ export function ContextMentionBadge(props: {
 }) {
   const display = () =>
     resolveContextMentionDisplay(props.kind, props.id, props.label)
-  const icon = () => {
-    if (props.iconUrl && props.kind === "github_repo") {
-      return (
-        <span class="relative h-3 w-3">
-          <AppIcon url={props.iconUrl} alt="" class="h-3 w-3 rounded-[3px]" />
-          <SiGithub
-            class="absolute -bottom-px -right-px h-1.5 w-1.5 rounded-full bg-background"
-            aria-hidden="true"
-          />
-        </span>
-      )
-    }
-    if (props.iconUrl) {
-      return (
-        <AppIcon url={props.iconUrl} alt="" class="h-3 w-3 rounded-[3px]" />
-      )
-    }
-    return (
-      <span
-        class="h-3 w-3 [&>svg]:h-full [&>svg]:w-full"
-        innerHTML={display().iconMarkup}
-      />
-    )
-  }
   const contents = () => (
     <>
       <span class="relative inline-block" aria-hidden="true">
         <span class="invisible">@</span>
         <span class="absolute inset-0 flex items-center justify-center">
-          {icon()}
+          <ContextMentionIcon
+            kind={props.kind}
+            id={props.id}
+            iconUrl={props.iconUrl}
+          />
         </span>
       </span>
       <span>{display().label}</span>

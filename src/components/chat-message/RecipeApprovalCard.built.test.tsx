@@ -57,7 +57,6 @@ vi.mock("@/hooks/useAutomations", () => ({
   }),
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
-vi.mock("@/lib/chat-scroll", () => ({ holdChatElementInPlace: vi.fn() }))
 vi.mock("@/components/workflows/workflowNavigation", () => ({
   openWorkflowTarget: vi.fn(),
 }))

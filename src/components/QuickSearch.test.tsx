@@ -23,6 +23,75 @@ const fileMocks = vi.hoisted(() => ({
   enabled: undefined as (() => boolean) | undefined,
   viewArtifact: vi.fn(),
 }))
+const workflowMocks = await vi.hoisted(async () => {
+  const { createSignal } = await import("solid-js")
+  type ListStatus = "pending" | "error" | "success"
+  // Status is a signal so a test can move a list from pending to loaded
+  // under the open search (DITTO-2199).
+  const [automationsStatus, setAutomationsStatus] =
+    createSignal<ListStatus>("success")
+  const [recipesStatus, setRecipesStatus] = createSignal<ListStatus>("success")
+  // Getters, not a spread: the component must read status reactively.
+  const list = <T,>(
+    status: () => ListStatus,
+    data: () => T,
+    refetch: () => unknown
+  ) => ({
+    get isPending() {
+      return status() === "pending"
+    },
+    get isSuccess() {
+      return status() === "success"
+    },
+    get isError() {
+      return status() === "error"
+    },
+    isRefetchError: false,
+    get data() {
+      if (status() !== "success") throw new Error("Unloaded workflow list read")
+      return data()
+    },
+    refetch,
+  })
+  return {
+    automations: [] as Array<Record<string, unknown>>,
+    recipes: [] as Array<Record<string, unknown>>,
+    automationsEnabled: undefined as (() => boolean) | undefined,
+    recipesEnabled: undefined as (() => boolean) | undefined,
+    openWorkflowTarget: vi.fn(),
+    automationsStatus,
+    setAutomationsStatus,
+    recipesStatus,
+    setRecipesStatus,
+    refetchAutomations: vi.fn(),
+    refetchRecipes: vi.fn(),
+    list,
+  }
+})
+vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: (opts: { enabled?: () => boolean } = {}) => {
+    workflowMocks.automationsEnabled = opts.enabled
+    return workflowMocks.list(
+      workflowMocks.automationsStatus,
+      () => ({ automations: workflowMocks.automations }),
+      workflowMocks.refetchAutomations
+    )
+  },
+}))
+vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: (opts: { enabled?: () => boolean } = {}) => {
+    workflowMocks.recipesEnabled = opts.enabled
+    return workflowMocks.list(
+      workflowMocks.recipesStatus,
+      () => ({ recipes: workflowMocks.recipes }),
+      workflowMocks.refetchRecipes
+    )
+  },
+}))
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: (...args: unknown[]) =>
+    workflowMocks.openWorkflowTarget(...args),
+}))
 const motionPolicy = vi.hoisted(() => ({ spatial: true }))
 vi.mock("@/lib/interfaceMotion", () => ({
   interfaceSpatialMotionAllowed: () => motionPolicy.spatial,
@@ -112,6 +181,7 @@ vi.mock("lucide-solid", () => {
     Pin: Icon,
     Search: Icon,
     Sparkles: Icon,
+    Workflow: Icon,
     X: Icon,
     XIcon: Icon,
   }
@@ -328,6 +398,11 @@ describe("QuickSearch keyboard navigation", () => {
     fileMocks.pending = false
     fileMocks.reads = 0
     fileMocks.viewArtifact.mockReset()
+    workflowMocks.openWorkflowTarget.mockReset()
+    workflowMocks.setAutomationsStatus("success")
+    workflowMocks.setRecipesStatus("success")
+    workflowMocks.refetchAutomations.mockReset()
+    workflowMocks.refetchRecipes.mockReset()
     mockOnClose.mockReset()
     mockSetActiveThreadId.mockReset()
     mockRegisterThreadMetadata.mockReset()
@@ -442,6 +517,161 @@ describe("QuickSearch keyboard navigation", () => {
       expect(screen.queryByText("Hidden Search Card")).toBeNull()
     } finally {
       mockSessions.pop()
+    }
+  })
+
+  it("finds workflows by name and opens the selected one", async () => {
+    workflowMocks.automations = [
+      {
+        id: "auto-1",
+        name: "Weekly invoice digest",
+        status: "active",
+        executionMode: "agentic",
+        recipeId: "",
+        updatedAt: "2026-10-01T00:00:00Z",
+      },
+    ]
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Invoice triage",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+      {
+        id: "recipe-2",
+        name: "Lead sync",
+        status: "active",
+        updatedAt: "2026-11-01T00:00:00Z",
+      },
+    ]
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+      // Nothing is fetched until a term is typed.
+      expect(workflowMocks.automationsEnabled?.()).toBe(false)
+      expect(workflowMocks.recipesEnabled?.()).toBe(false)
+
+      fireEvent.input(searchInput(), { target: { value: "invoice" } })
+      flush()
+      expect(workflowMocks.automationsEnabled?.()).toBe(true)
+      expect(workflowMocks.recipesEnabled?.()).toBe(true)
+      const section = screen.getByRole("region", { name: "Workflows" })
+      expect(section).toHaveTextContent("Workflows (2)")
+      expect(section).toHaveTextContent("Invoice triage")
+      expect(section).toHaveTextContent("Weekly invoice digest")
+      expect(section).not.toHaveTextContent("Lead sync")
+
+      // Enter opens the top result: the name that starts with the term.
+      fireEvent.keyDown(searchInput(), { key: "Enter" })
+      flush()
+      expect(workflowMocks.openWorkflowTarget).toHaveBeenCalledWith({
+        recipeId: "recipe-1",
+      })
+      expect(mockOnClose).toHaveBeenCalledOnce()
+      expect(mockTrack).toHaveBeenCalledWith("quick_search", {
+        action: "workflow_click",
+      })
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Weekly invoice digest/ })
+      )
+      flush()
+      expect(workflowMocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+        automationId: "auto-1",
+      })
+    } finally {
+      workflowMocks.automations = []
+      workflowMocks.recipes = []
+    }
+  })
+
+  it("says workflows are still loading instead of no results (DITTO-2199)", async () => {
+    workflowMocks.setAutomationsStatus("pending")
+    workflowMocks.setRecipesStatus("pending")
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Invoice triage",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+    ]
+    vi.useFakeTimers()
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+      fireEvent.input(searchInput(), { target: { value: "invoice" } })
+      flush()
+      // Past the file-search debounce, so only the workflow lists can hold
+      // back the empty state.
+      vi.advanceTimersByTime(350)
+      flush()
+      expect(screen.getByText("Searching workflows…")).toBeVisible()
+      expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+
+      // One list answering is not enough: the match may be in the other.
+      workflowMocks.setAutomationsStatus("success")
+      flush()
+      expect(screen.getByText("Searching workflows…")).toBeVisible()
+      expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+
+      workflowMocks.setRecipesStatus("success")
+      flush()
+      expect(screen.queryByText("Searching workflows…")).toBeNull()
+      expect(
+        screen.getByRole("region", { name: "Workflows" })
+      ).toHaveTextContent("Invoice triage")
+
+      // With both lists loaded, a term nothing matches is an honest "none".
+      fireEvent.input(searchInput(), { target: { value: "zzqx" } })
+      flush()
+      vi.advanceTimersByTime(350)
+      flush()
+      expect(screen.queryByText("Searching workflows…")).toBeNull()
+      expect(screen.getByTestId("quick-search-empty")).toBeVisible()
+    } finally {
+      workflowMocks.recipes = []
+    }
+  })
+
+  it("offers a retry when a workflow list fails to load (DITTO-2199)", async () => {
+    vi.useFakeTimers()
+    workflowMocks.setRecipesStatus("error")
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    await Promise.resolve()
+    fireEvent.input(searchInput(), { target: { value: "invoice" } })
+    flush()
+    vi.advanceTimersByTime(350)
+    flush()
+    expect(screen.getByText("Couldn't search workflows.")).toBeVisible()
+    expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry workflows" }))
+    expect(workflowMocks.refetchRecipes).toHaveBeenCalledOnce()
+    expect(workflowMocks.refetchAutomations).not.toHaveBeenCalled()
+  })
+
+  it("leaves workflows out of chat-scoped search", async () => {
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Ditto digest",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+    ]
+    try {
+      render(() => (
+        <QuickSearch isOpen onClose={mockOnClose} sections={["agents"]} />
+      ))
+      await Promise.resolve()
+      fireEvent.input(searchInput(), { target: { value: "ditto" } })
+      flush()
+      expect(workflowMocks.recipesEnabled?.()).toBe(false)
+      expect(screen.queryByRole("region", { name: "Workflows" })).toBeNull()
+    } finally {
+      workflowMocks.recipes = []
     }
   })
 

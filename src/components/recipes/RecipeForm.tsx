@@ -183,6 +183,11 @@ const nodeKey = () => `n${Date.now().toString(36)}_${keyCounter++}`
 
 interface StepForm {
   key: string
+  id?: string
+  timeoutSeconds?: number
+  maxToolCalls?: number
+  maxTurns?: number
+  budgetMillicents?: number
   name: string
   kind: NodeKind
   goal: string
@@ -272,6 +277,11 @@ function specToForm(spec: RecipeWriteSpec): FormState {
     keyOf.set(i, key)
     return {
       key,
+      id: s.id,
+      timeoutSeconds: s.timeoutSeconds,
+      maxToolCalls: s.maxToolCalls,
+      maxTurns: s.maxTurns,
+      budgetMillicents: s.budgetMillicents,
       name: s.name || `Step ${i + 1}`,
       kind: s.kind ?? "agentic",
       goal: s.goal ?? "",
@@ -366,6 +376,11 @@ function recipeToForm(r: Recipe): FormState {
     description: r.description,
     steps: r.steps.map((s, i) => ({
       key: s.id,
+      id: s.id,
+      timeoutSeconds: s.timeoutSeconds,
+      maxToolCalls: s.maxToolCalls,
+      maxTurns: s.maxTurns,
+      budgetMillicents: s.budgetMillicents,
       name: s.name || `Step ${i + 1}`,
       kind: s.kind,
       goal: s.goal,
@@ -459,6 +474,11 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
   const spec: RecipeStepSpec = {
     name: s.name.trim(),
     key: s.key,
+    id: s.id,
+    timeoutSeconds: s.timeoutSeconds,
+    maxToolCalls: s.maxToolCalls,
+    maxTurns: s.maxTurns,
+    budgetMillicents: s.budgetMillicents,
     kind: s.kind,
     goal: s.kind === "agentic" ? s.goal : "",
     script: s.kind === "script" ? s.script : "",

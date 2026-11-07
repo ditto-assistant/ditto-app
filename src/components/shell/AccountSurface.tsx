@@ -20,6 +20,11 @@ import {
 } from "@/hooks/useAgentAccounts"
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
+import { useGoogleWorkspaceBundle } from "@/components/apps/GoogleWorkspaceBundle"
+import {
+  describeGoogleWorkspace,
+  isGoogleWorkspaceConnected,
+} from "@/components/apps/googleWorkspace"
 import { AccountProfileEditor } from "@/components/modals/Settings/AccountTabContent"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import { MobileSettingsSectionOwnerContext } from "@/components/modals/Settings/MobileSettingsSections"
@@ -51,6 +56,7 @@ import { planTierDisplayName } from "@/lib/planTierNames"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
 import type { JSX } from "@solidjs/web"
@@ -283,7 +289,7 @@ function ConnectedServiceMark(props: { service: ConnectedService }) {
         when={props.service.id === "slack"}
         fallback={
           <Show
-            when={props.service.id === "google"}
+            when={props.service.id.startsWith("google")}
             fallback={<BrandIcon name="folder" />}
           >
             <SiGoogleColor class="profile-service-brand-logo" />
@@ -357,12 +363,17 @@ function AccountLanding(props: {
     addAccount,
     switchAccount,
     signOut,
+    signOutAll,
   } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const profile = useUser()
   const resourceBilling = useResourceBilling()
   const storage = useHippiusStorage()
   const google = useGoogleStatus()
+  // Same bundle the Manage (Connectors) view reads, so the profile lists every
+  // Google service linked there — Composio-backed Gmail, Calendar, Drive, ...
+  // — not only the legacy Google Workspace connection (#3200).
+  const googleWorkspace = useGoogleWorkspaceBundle()
   const slack = useSlackStatus()
   const agentAccounts = useAgentAccountsList()
   const files = useFilesDirectory()
@@ -499,7 +510,7 @@ function AccountLanding(props: {
       const installs = slackData.installs ?? []
       services.push({
         id: "slack",
-        // Slack and Google are brand names and stay untranslated.
+        // Slack is a brand name and stays untranslated.
         label: "Slack",
         detail:
           installs.length === 1
@@ -508,11 +519,24 @@ function AccountLanding(props: {
       })
     }
 
+    if (
+      !googleWorkspace.isPending() &&
+      !googleWorkspace.isError() &&
+      isGoogleWorkspaceConnected(googleWorkspace.summary())
+    ) {
+      services.push({
+        id: "google-workspace",
+        label: t(msg("Google Workspace")),
+        detail: describeGoogleWorkspace(googleWorkspace.summary(), t),
+      })
+    }
+
     if (!(google.isPending || google.isLoading) && googleData?.isConnected) {
       const accountCount = googleData.accounts.length
       services.push({
         id: "google",
-        label: "Google",
+        // Named as in Manage, where this connection is the legacy row.
+        label: t(msg("Google Workspace (legacy)")),
         detail:
           accountCount === 1
             ? t(msg("1 account"))
@@ -556,27 +580,9 @@ function AccountLanding(props: {
       )
       .slice(0, 4)
   })
-  const returnLabel = createMemo(() => {
-    switch (settingsReturnSurface()) {
-      case "ai":
-        return t(msg("Agents & AI"))
-      case "connections":
-        return t(msg("Connections"))
-      case "archived":
-        return t(msg("Archived chats"))
-      case "friends":
-        return t(msg("Friends"))
-      case "files":
-      case "memories":
-        return t(msg("Files"))
-      case "temporary":
-        return t(msg("Temporary chat"))
-      case "agent-tasks":
-        return t(msg("Tasks"))
-      default:
-        return t(msg("Chats"))
-    }
-  })
+  const returnLabel = createMemo(() =>
+    t(settingsReturnLabel(settingsReturnSurface()))
+  )
   const activeAccount = createMemo<AccountIdentity | undefined>(() => {
     const savedAccount = accountSessions().find(
       (account) => account.id === activeAccountID()
@@ -770,9 +776,14 @@ function AccountLanding(props: {
                     aria-controls="account-switcher"
                     onClick={toggleAccountSwitcher}
                   >
+                    {/* An address is only worth showing when it tells saved
+                        accounts apart; otherwise it just puts the user's
+                        email on screen (DITTO-1795). */}
                     <span>
-                      {account().email ||
-                        accountLabel(account(), accountFallback())}
+                      {accountSessions().length > 1
+                        ? account().email ||
+                          accountLabel(account(), accountFallback())
+                        : t(msg("Switch account"))}
                     </span>
                     <BrandIcon
                       name="down"
@@ -1085,8 +1096,15 @@ function AccountLanding(props: {
             <BrandIcon name="forward" />
           </button>
           <AccountLanguageRow />
-          <button type="button" onClick={() => void signOut()}>
+          <button type="button" onClick={() => void signOut().catch(() => {})}>
             <span>{t(msg("Log out"))}</span>
+            <BrandIcon name="forward" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void signOutAll().catch(() => {})}
+          >
+            <span>{t(msg("Sign out of all accounts"))}</span>
             <BrandIcon name="forward" />
           </button>
         </div>

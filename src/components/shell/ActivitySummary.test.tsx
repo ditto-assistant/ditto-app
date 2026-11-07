@@ -2,18 +2,8 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import ActivitySummary from "./ActivitySummary"
 
-const scrollMocks = vi.hoisted(() => ({
-  capture: vi.fn(() => ({ scrollTop: 120 })),
-  restore: vi.fn(),
-}))
-
-vi.mock("@/lib/chat-scroll", () => ({
-  captureChatScrollState: scrollMocks.capture,
-  restoreReaderScrollAfterLayout: scrollMocks.restore,
-}))
-
 describe("ActivitySummary", () => {
-  it("uses one full-row disclosure target and restores the reader anchor", () => {
+  it("uses one full-row disclosure target", () => {
     const onOpenChange = vi.fn()
     render(() => (
       <ActivitySummary
@@ -33,11 +23,6 @@ describe("ActivitySummary", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false")
 
     fireEvent.click(trigger)
-    expect(scrollMocks.capture).toHaveBeenCalledOnce()
     expect(onOpenChange).toHaveBeenCalledWith(true)
-    expect(scrollMocks.restore).toHaveBeenCalledWith(
-      { scrollTop: 120 },
-      { frames: 2 }
-    )
   })
 })

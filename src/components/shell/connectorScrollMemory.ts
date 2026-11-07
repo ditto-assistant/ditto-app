@@ -88,6 +88,34 @@ export function captureConnectorScrollAnchor(
   return null
 }
 
+/** Capture provider and private-row fallback anchors in one geometry pass. */
+export function captureConnectorPagingAnchor(
+  scroller: HTMLElement,
+  bottomThresholdPx: number
+): {
+  row: ConnectorScrollAnchor | null
+  fallback: { node: HTMLElement; top: number } | null
+} {
+  const viewportTop = scroller.getBoundingClientRect().top
+  const atBottom =
+    scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <=
+    bottomThresholdPx
+  let row: ConnectorScrollAnchor | null = null
+  let fallback: { node: HTMLElement; top: number } | null = null
+  for (const node of scroller.querySelectorAll<HTMLElement>(
+    '[data-message-id], [data-testid="connector-private-pair"]'
+  )) {
+    const rect = node.getBoundingClientRect()
+    if (rect.bottom <= viewportTop + 1) continue
+    if (!fallback && rect.height > 0) fallback = { node, top: rect.top }
+    const messageId = node.getAttribute("data-message-id")
+    if (!row && !atBottom && messageId)
+      row = { messageId, offset: Math.round(viewportTop - rect.top) }
+    if (fallback && (row || atBottom)) break
+  }
+  return { row, fallback }
+}
+
 /** How far off the target the restore may land and still count as done. */
 const RESTORE_TOLERANCE_PX = 4
 

@@ -27,7 +27,7 @@
     />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content"
     />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -617,9 +617,31 @@
               "--accent",
               "--border",
             ]
+            // Mirror normalizePaletteColor in src/lib/appearance.ts: a value
+            // that is not a colour must not reach the root, or every surface
+            // painted from it turns transparent (ditto-app#3001).
+            var paletteColor = function (value) {
+              if (typeof value !== "string") return null
+              var v = value.trim()
+              var hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v)
+              if (hex) {
+                var h = hex[1].toLowerCase()
+                if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2]
+                return "#" + h
+              }
+              if (
+                !/^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([-+0-9a-z.%\s,/]*\)$/i.test(
+                  v
+                )
+              )
+                return null
+              return !window.CSS || !CSS.supports || CSS.supports("color", v)
+                ? v
+                : null
+            }
             for (var k of paletteKeys) {
-              var value = a.customPalette[k]
-              if (typeof value === "string" && value.length) {
+              var value = paletteColor(a.customPalette[k])
+              if (value) {
                 root.style.setProperty(k, value)
                 root.style.setProperty(
                   "--appearance-custom-" + k.slice(2),
@@ -627,8 +649,8 @@
                 )
               }
             }
-            if (a.customPalette["--background"])
-              metaColor = a.customPalette["--background"]
+            var paletteMeta = paletteColor(a.customPalette["--background"])
+            if (paletteMeta) metaColor = paletteMeta
           }
           root.style.colorScheme = base
           // Android bakes the manifest colors into the installed app's

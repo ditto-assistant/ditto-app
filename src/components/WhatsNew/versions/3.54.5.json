@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mobile security",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stronger protection for native app requests",
+          "description": "The iOS and Android apps use an updated native proxy with a security fix for origin handling, strengthening protection around app network requests."
+        }
+      ]
+    }
+  ]
+}

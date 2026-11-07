@@ -10,6 +10,11 @@ import {
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
+import {
+  onSimulatorAuthChange,
+  simulatorSignedIn,
+  simulatorSignOut,
+} from "./simulatorAuthSession"
 
 const fakeUser = {
   uid: SIMULATOR_USER_ID,
@@ -37,25 +42,33 @@ const fakeUser = {
   toJSON: () => ({ uid: SIMULATOR_USER_ID, email: SIMULATOR_EMAIL }),
 }
 
+const currentFakeUser = () => (simulatorSignedIn() ? fakeUser : null)
+
+// Report the current user after a short delay, then every later sign-in
+// (`?simSignedOut=1`, see simulatorAuthSession.ts).
+const subscribeFakeUser = (callback: (user: any) => void) => {
+  // Use a small delay to ensure all bundled modules have initialized
+  // (setTimeout(0) can fire before TDZ-sensitive imports are ready)
+  const timer = setTimeout(() => callback(currentFakeUser()), 50)
+  const unsubscribe = onSimulatorAuthChange(() => callback(currentFakeUser()))
+  return () => {
+    clearTimeout(timer)
+    unsubscribe()
+  }
+}
+
 export const auth = {
-  currentUser: fakeUser,
-  onAuthStateChanged: (callback: (user: any) => void) => {
-    // Use a small delay to ensure all bundled modules have initialized
-    // (setTimeout(0) can fire before TDZ-sensitive imports are ready)
-    setTimeout(() => callback(fakeUser), 50)
-    // Return unsubscribe function
-    return () => {}
+  get currentUser() {
+    return currentFakeUser()
   },
-  signOut: async () => {},
+  onAuthStateChanged: subscribeFakeUser,
+  signOut: async () => simulatorSignOut(),
   languageCode: "en",
   tenantId: null,
   settings: { appVerificationDisabledForTesting: true },
   name: "[DEFAULT]",
   config: {},
-  onIdTokenChanged: (callback: (user: any) => void) => {
-    setTimeout(() => callback(fakeUser), 50)
-    return () => {}
-  },
+  onIdTokenChanged: subscribeFakeUser,
   authStateReady: () => Promise.resolve(),
   beforeAuthStateChanged: () => () => {},
   useDeviceLanguage: () => {},
@@ -86,4 +99,15 @@ export async function listSignedInUsers(): Promise<
   Array<{ accountID: string; user: unknown }>
 > {
   return []
+}
+
+// Mirrors lib/firebase: the single fake account has no other account's
+// profile to remember for the switcher.
+export function rememberAccountProfile(_uid: string, _profile: unknown): void {}
+
+// Mirrors lib/firebase: the single fake account is the only one that restores.
+export async function restoreAccountSessionUser(
+  accountID: string
+): Promise<unknown> {
+  return accountID === "default" ? currentFakeUser() : null
 }

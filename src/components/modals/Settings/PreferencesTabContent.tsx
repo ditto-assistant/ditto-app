@@ -41,6 +41,7 @@ import {
   FONT_SIZE_SCALE_VALUE,
   type FontSize,
   fontSizePresetFor,
+  paletteHexValue,
   type Radius,
   resolveBase,
   TEXT_SCALE_MAX,
@@ -384,7 +385,9 @@ function CustomPaletteEditor(props: {
               <input
                 type="color"
                 aria-label={t(field.label)}
-                value={props.palette?.[field.key] ?? field.fallback}
+                value={
+                  paletteHexValue(props.palette?.[field.key]) ?? field.fallback
+                }
                 onInput={(event) =>
                   props.onChange(field.key, event.currentTarget.value)
                 }
@@ -839,14 +842,10 @@ const PreferencesTabContent: Component<{
                 <Show when={current().theme === "custom"}>
                   <CustomPaletteEditor
                     palette={current().customPalette}
-                    onChange={(key, value) =>
-                      setAppearance({
-                        customPalette: {
-                          ...(current().customPalette ?? {}),
-                          [key]: value,
-                        },
-                      })
-                    }
+                    onChange={(key, value) => {
+                      appearance.setCustomPaletteColor(key, value)
+                      announce(t(msg("Personalization updated")))
+                    }}
                   />
                 </Show>
               </div>

@@ -26,6 +26,35 @@ export interface DittoAccountSession {
   displayName: string | null
   photoURL: string | null
   lastActiveAt: number
+  /**
+   * The Ditto profile's handle, display name and avatar, recorded while this
+   * account was active (DITTO-2482). Firebase's own fields often lack them —
+   * email/password accounts have no displayName or photo — and an inactive
+   * account's profile cannot be fetched without switching to it, so the
+   * account switcher reads them from here.
+   */
+  profile?: DittoAccountProfile
+}
+
+export interface DittoAccountProfile {
+  name: string | null
+  handle: string | null
+  avatarURL: string | null
+}
+
+function readAccountProfile(value: unknown): DittoAccountProfile | undefined {
+  if (!value || typeof value !== "object") return undefined
+  const candidate = value as Partial<Record<keyof DittoAccountProfile, unknown>>
+  const text = (field: unknown) =>
+    typeof field === "string" && field.trim() ? field : null
+  const profile = {
+    name: text(candidate.name),
+    handle: text(candidate.handle),
+    avatarURL: text(candidate.avatarURL),
+  }
+  return profile.name || profile.handle || profile.avatarURL
+    ? profile
+    : undefined
 }
 
 type ActiveAuthListener = (nextAuth: Auth) => void
@@ -83,6 +112,7 @@ function readAccountSessions(): DittoAccountSession[] {
         displayName: account.displayName ?? null,
         photoURL: account.photoURL ?? null,
         lastActiveAt: account.lastActiveAt,
+        profile: readAccountProfile(account.profile),
       }))
   } catch {
     return []
@@ -224,14 +254,40 @@ export function beginAddAccountSession() {
   return setActiveAccountSession(createAccountID())
 }
 
-function selectFallbackAccountID() {
-  const remainingAccounts = dedupeAccountSessions(accountSessions)
-  const signedInAccount = remainingAccounts.find((account) => {
-    const targetAuth = getOrCreateAuthForAccount(account.id)
-    return !!targetAuth.currentUser
-  })
+/** The profile already recorded for a uid, carried across re-registration. */
+function rememberedProfile(uid: string): DittoAccountProfile | undefined {
+  return accountSessions.find(
+    (account) => account.uid === uid && account.profile
+  )?.profile
+}
 
-  return signedInAccount?.id ?? remainingAccounts[0]?.id ?? DEFAULT_ACCOUNT_ID
+/**
+ * Records the Ditto profile identity of a signed-in account so the account
+ * switcher can show it while another account is active. Only the account the
+ * caller fetched the profile for is touched, matched by uid; a uid the
+ * registry does not hold is ignored rather than added.
+ */
+export function rememberAccountProfile(
+  uid: string,
+  profile: DittoAccountProfile
+) {
+  const next = readAccountProfile(profile)
+  let changed = false
+  accountSessions = accountSessions.map((account) => {
+    if (account.uid !== uid) return account
+    const current = account.profile
+    if (
+      current?.name === next?.name &&
+      current?.handle === next?.handle &&
+      current?.avatarURL === next?.avatarURL
+    )
+      return account
+    changed = true
+    return { ...account, profile: next }
+  })
+  if (!changed) return
+  persistAccountSessions()
+  notifyAccountSessionsChanged()
 }
 
 export function syncActiveAccountSession(
@@ -245,6 +301,7 @@ export function syncActiveAccountSession(
     displayName: user.displayName ?? null,
     photoURL: user.photoURL ?? null,
     lastActiveAt: Date.now(),
+    profile: rememberedProfile(user.uid),
   }
 
   accountSessions = [
@@ -273,6 +330,7 @@ export function registerAccountSession(user: User, accountID: string) {
     displayName: user.displayName ?? null,
     photoURL: user.photoURL ?? null,
     lastActiveAt: 0,
+    profile: rememberedProfile(user.uid),
   }
   accountSessions = [
     ...accountSessions.filter(
@@ -394,7 +452,9 @@ export async function removeAccountSession(accountID: string) {
   persistAccountSessions()
 
   if (accountIDsToRemove.has(activeAccountID)) {
-    const nextAccountID = selectFallbackAccountID()
+    // A removed principal must never be replaced by another signed-in one.
+    // A fresh slot also survives reload without restoring the default account.
+    const nextAccountID = createAccountID()
     activeAccountID = nextAccountID
     safeLocalStorageSet(ACTIVE_ACCOUNT_STORAGE_KEY, nextAccountID)
     auth = getOrCreateAuthForAccount(nextAccountID)
@@ -402,6 +462,38 @@ export async function removeAccountSession(accountID: string) {
   }
 
   notifyAccountSessionsChanged()
+}
+
+export async function removeAllAccountSessions() {
+  // Include the active slot even if it has not yet reached the registry.
+  const ids = new Set([
+    ...accountSessions.map((account) => account.id),
+    activeAccountID,
+  ])
+  // Attempt every slot: one failed sign-out must not leave later accounts
+  // signed in, and the ones that did end must leave the registry.
+  const signedOutIDs = new Set<string>()
+  let failure: { error: unknown } | undefined
+  for (const id of ids) {
+    try {
+      await getOrCreateAuthForAccount(id).signOut()
+      signedOutIDs.add(id)
+    } catch (error) {
+      failure ??= { error }
+    }
+  }
+  accountSessions = accountSessions.filter(
+    (account) => !signedOutIDs.has(account.id)
+  )
+  persistAccountSessions()
+  if (signedOutIDs.has(activeAccountID)) {
+    activeAccountID = createAccountID()
+    safeLocalStorageSet(ACTIVE_ACCOUNT_STORAGE_KEY, activeAccountID)
+    auth = getOrCreateAuthForAccount(activeAccountID)
+    notifyActiveAuthChanged()
+  }
+  notifyAccountSessionsChanged()
+  if (failure) throw failure.error
 }
 
 export function clearAccountSessionRegistry() {

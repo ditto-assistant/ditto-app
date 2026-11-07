@@ -9,6 +9,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
 import { msg, useT } from "@/i18n"
+import { userAvatarSrc } from "@/lib/userAvatar"
 
 interface ProfileMenuProps {
   class?: string
@@ -44,7 +45,10 @@ export function useProfileIdentity() {
 
   const name = createMemo(() => {
     if (profile.isPending || profile.isLoading) {
-      return user()?.displayName || user()?.email || "Your account"
+      return identityDisplayName(
+        { displayName: user()?.displayName, email: user()?.email },
+        "Your account"
+      )
     }
 
     return identityDisplayName(
@@ -59,15 +63,22 @@ export function useProfileIdentity() {
     )
   })
 
+  // The secondary line is the handle or nothing. It used to fall back to the
+  // account email, which put every new (handle-less) user's address on
+  // screen in the sidebar (DITTO-1795).
   const detail = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return user()?.email || ""
+    if (profile.isPending || profile.isLoading) return ""
     const handle = queryData(profile)?.handle || queryData(profile)?.username
-    return handle
-      ? `@${handle.replace(/^@+/, "")}`
-      : queryData(profile)?.email || user()?.email || ""
+    return handle ? `@${handle.replace(/^@+/, "")}` : ""
   })
 
   const initials = createMemo(() => identityInitials(name(), "D"))
 
-  return { detail, initials, name }
+  // The uploaded Ditto avatar, else the sign-in provider's photo; undefined
+  // leaves callers on the initials.
+  const avatarURL = createMemo(() =>
+    userAvatarSrc(queryData(profile)?.avatarURL, user()?.photoURL)
+  )
+
+  return { avatarURL, detail, initials, name }
 }

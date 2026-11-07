@@ -100,6 +100,11 @@ export function isCodeThreadMetadata(
 
 // The code thread on screen, or null. ChatFeed owns the chat surface and sets
 // this; the shell reads it to put the rail on Code.
-const [active, setActive] = createSignal<string | null>(null)
+// ChatFeed synchronously projects the active task into the shell from a
+// render effect. That cross-component write is intentional, including when
+// the feed mounts after navigating away from a not-found page.
+const [active, setActive] = createSignal<string | null>(null, {
+  ownedWrite: true,
+})
 export const activeCodeThreadId = active
 export const setActiveCodeThreadId = setActive

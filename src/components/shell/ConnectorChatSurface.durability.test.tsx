@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   sends: [] as any[],
   edits: [] as any[],
   messages: [] as any[],
+  messagesSource: null as null | (() => any[]),
   pending: false,
   toast: [] as any[],
   server: new Map<string, any>(),
@@ -82,7 +83,8 @@ vi.mock("@/lib/haptics", () => ({ triggerGestureHaptic: () => {} }))
 vi.mock("@/lib/toast", () => ({
   toast: { error: (x: any) => h.toast.push(x), success: () => {} },
 }))
-vi.mock("@/lib/errors", () => ({
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
   notifyError: (...x: any[]) => h.toast.push(x),
 }))
 vi.mock("@/i18n", () => ({
@@ -133,7 +135,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorMessages: (sid: any, opts: any) => {
     h.opts = opts
     return {
-      messages: () => h.messages,
+      messages: () => h.messagesSource?.() ?? h.messages,
       isSending: () => h.pending,
       isPending: () => false,
       isError: () => false,
@@ -322,6 +324,7 @@ beforeEach(() => {
   h.sends = []
   h.edits = []
   h.messages = [ownMessage()]
+  h.messagesSource = null
   h.pending = false
   h.toast = []
   h.server.clear()
@@ -352,6 +355,189 @@ afterEach(() => {
 })
 
 describe("GroupMe receipts with the real draft hook", () => {
+  it("keeps a newer missing attachment ref when an older receipt arrives after remount", async () => {
+    const [messages, setMessages] = createSignal([ownMessage()])
+    h.messagesSource = messages
+    let view = mount()
+    await tick()
+    type("Original upload caption")
+    fireEvent.paste(field(), {
+      clipboardData: {
+        files: [
+          new File(["old bytes"], "original.txt", { type: "text/plain" }),
+        ],
+      },
+    })
+    await tick()
+    submit()
+    await waitFor(() => expect(h.sends).toHaveLength(1))
+    const op = h.sends[0]
+    h.opts.onSendError(
+      op.text,
+      op.sessionID,
+      op.actionId,
+      op.files,
+      new Error("Unconfirmed upload")
+    )
+    flush()
+    fireEvent.click(
+      document.querySelector('button[aria-label="Remove original.txt"]')!
+    )
+    fireEvent.paste(field(), {
+      clipboardData: {
+        files: [new File(["new bytes"], "newer.txt", { type: "text/plain" })],
+      },
+    })
+    await tick()
+    view.unmount()
+    view = mount(client)
+    await tick()
+    expect(
+      document.querySelector('[data-testid="composer-restored-attachments"]')
+    ).toHaveTextContent("newer.txt")
+    setMessages([
+      ...messages(),
+      {
+        ...ownMessage(),
+        id: "old-upload-receipt",
+        messageId: "old-upload-provider",
+        clientActionId: op.actionId,
+        text: op.text,
+      },
+    ])
+    flush()
+    await tick()
+    expect(field().value).toBe(op.text)
+    expect(
+      document.querySelector('[data-testid="composer-restored-attachments"]')
+    ).toHaveTextContent("newer.txt")
+    expect(
+      readLocalDraft(scope)?.meta?.attachments?.map((ref) => ref.name)
+    ).toEqual(["newer.txt"])
+    expect(readLocalDraft(scope)?.meta?.connectorSend).toBeUndefined()
+    expect(readLocalDraft(scope)?.meta?.connectorRetry).toBeUndefined()
+    expect(h.sends).toHaveLength(1)
+  })
+
+  it.each([false, true])(
+    "settles a remounted text receipt with the real draft hook, newer=%s",
+    async (newer) => {
+      const [messages, setMessages] = createSignal([ownMessage()])
+      h.messagesSource = messages
+      let view = mount()
+      await tick()
+      type("Restored real-hook text")
+      submit()
+      const op = h.sends[0]
+      h.opts.onSendError(
+        op.text,
+        op.sessionID,
+        op.actionId,
+        op.files,
+        new Error("Unconfirmed text")
+      )
+      flush()
+      view.unmount()
+      view = mount(client)
+      await tick()
+      if (newer) type("Preserve newer real-hook text")
+      setMessages([
+        ...messages(),
+        {
+          ...ownMessage(),
+          id: "restored-text-receipt",
+          messageId: "restored-text-provider",
+          clientActionId: op.actionId,
+          text: op.text,
+        },
+      ])
+      flush()
+      await tick()
+      expect(field().value).toBe(newer ? "Preserve newer real-hook text" : "")
+      expect(
+        document.querySelector('[data-testid="connector-send-recovery"]')
+      ).toBeNull()
+      expect(readLocalDraft(scope)?.meta?.connectorSend).toBeUndefined()
+      expect(readLocalDraft(scope)?.meta?.connectorRetry).toBeUndefined()
+      expect(h.sends).toHaveLength(1)
+    }
+  )
+
+  it.each([false, true])(
+    "retires restored upload receipts without rehydrating consumed notes, matching=%s",
+    async (matching) => {
+      const [messages, setMessages] = createSignal([ownMessage()])
+      h.messagesSource = messages
+      let view = mount()
+      await tick()
+      type("Restored real-hook upload")
+      fireEvent.paste(field(), {
+        clipboardData: {
+          files: [
+            new File(["original bytes"], "original.txt", {
+              type: "text/plain",
+            }),
+          ],
+        },
+      })
+      await tick()
+      submit()
+      await waitFor(() => expect(h.sends).toHaveLength(1))
+      const op = h.sends[0]
+      h.opts.onSendError(
+        op.text,
+        op.sessionID,
+        op.actionId,
+        op.files,
+        new Error("Unconfirmed upload")
+      )
+      flush()
+      view.unmount()
+      view = mount(client)
+      await tick()
+      expect(
+        document.querySelector('[data-testid="composer-restored-attachments"]')
+      ).not.toBeNull()
+      const staged = new File(
+        [matching ? "original bytes" : "newer bytes"],
+        matching ? "original.txt" : "newer.txt",
+        { type: "text/plain" }
+      )
+      fireEvent.paste(field(), { clipboardData: { files: [staged] } })
+      await tick()
+      setMessages([
+        ...messages(),
+        {
+          ...ownMessage(),
+          id: "restored-upload-receipt",
+          messageId: "restored-upload-provider",
+          clientActionId: op.actionId,
+          text: op.text,
+        },
+      ])
+      flush()
+      await tick()
+      expect(field().value).toBe(op.text)
+      expect(
+        document.querySelector('[data-testid="composer-attachments"]')
+      ).toHaveTextContent(staged.name)
+      expect(
+        document.querySelector('[data-testid="composer-restored-attachments"]')
+      ).toBeNull()
+      const saved = readLocalDraft(scope)!
+      expect(saved.meta?.connectorSend).toBeUndefined()
+      expect(saved.meta?.connectorRetry).toBeUndefined()
+      expect(saved.meta?.attachments?.map((ref) => ref.name)).toEqual([
+        staged.name,
+      ])
+      expect(h.sends).toHaveLength(1)
+      submit()
+      await waitFor(() => expect(h.sends).toHaveLength(2))
+      expect(h.sends[1].actionId).not.toBe(op.actionId)
+      expect(h.sends[1].files).toEqual([staged])
+    }
+  )
+
   it.each(["none", "same", "different"])(
     "settles a confirmed receipt during storage refusal with newer=%s",
     async (newer) => {

@@ -33,7 +33,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
 import { Textarea } from "@/components/ui/textarea"
-import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, T, useT } from "@/i18n"
 import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
@@ -120,7 +120,7 @@ export const ConnectionBonusOffer: Component<{ app: ChatApp }> = (props) => {
             msg(
               "Earn {{amount}} free credits when you connect {{name}} for the first time."
             ),
-            { amount: formatTokens(amount()), name: props.app.name }
+            { amount: formatDollarBalance(amount()), name: props.app.name }
           )}
         </span>
       </p>
@@ -164,6 +164,8 @@ export function devicePairingNeedsRestart(error?: Error): boolean {
 
 export const ChatAppDialog: Component<{
   app: ChatApp | null
+  /** Open at one section of the app's bot panel ("own-bot" for Discord). */
+  section?: "own-bot"
   paidPlanRequired?: boolean
   billingChecking?: boolean
   billingError?: boolean
@@ -336,6 +338,7 @@ export const ChatAppDialog: Component<{
                     </Match>
                     <Match when={app().bot === "discord"}>
                       <DiscordBotPanel
+                        ownBot={props.section === "own-bot"}
                         paidPlanRequired={props.paidPlanRequired}
                         billingChecking={
                           props.billingChecking || props.billingError

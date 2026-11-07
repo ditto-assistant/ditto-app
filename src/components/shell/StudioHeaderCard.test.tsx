@@ -9,7 +9,7 @@ vi.mock("@/lib/interfaceMotion", () => ({
   useInterfaceMotionPolicy: () => {},
 }))
 
-type DrawerName = "memory" | "notifications" | "history" | "search" | "context"
+type DrawerName = "memory" | "notifications" | "search" | "context"
 type Frame = Record<string, string | number | undefined>
 
 class TestAnimation {
@@ -157,11 +157,7 @@ async function finishAnimations(): Promise<void> {
 
 function fixture() {
   const view = render(() => (
-    <header
-      class="shell-header"
-      data-header-drawer-layout="idle"
-      data-history-layout="idle"
-    >
+    <header class="shell-header" data-header-drawer-layout="idle">
       <StudioHeaderCard />
       <div
         class="header-memory-drawer"
@@ -190,11 +186,6 @@ function fixture() {
       >
         <button>Close chat details</button>
       </div>
-      <div class="header-history-deck" data-height="54">
-        <div class="header-history-panel" data-active="false">
-          <button>Load older messages</button>
-        </div>
-      </div>
       <div class="quick-search is-header">
         <div class="quick-search-results" data-height="180">
           <button>Search result</button>
@@ -208,12 +199,10 @@ function fixture() {
     memory: header.querySelector(".header-memory-drawer")!,
     context: header.querySelector(".header-context-drawer")!,
     notifications: header.querySelector(".header-notifications-drawer")!,
-    history: header.querySelector(".header-history-deck")!,
     search: header.querySelector(".quick-search-results")!,
   }
   const activate = async (name: DrawerName | null) => {
     header.dataset.headerDrawerLayout = name ?? "idle"
-    header.dataset.historyLayout = name === "history" ? "history" : "idle"
     header.classList.toggle("is-search-open", name === "search")
     drawers.search.classList.toggle("has-content", name === "search")
     for (const item of ["memory", "notifications", "context"] as const) {
@@ -221,12 +210,17 @@ function fixture() {
       drawers[item].inert = item !== name
       drawers[item].setAttribute("aria-hidden", String(item !== name))
     }
-    drawers.history.querySelector<HTMLElement>(
-      ".header-history-panel"
-    )!.dataset.active = String(name === "history")
     await flush()
   }
   return { ...view, header, backing, drawers, activate }
+}
+
+/** The header margin a drawer reserves below it. */
+function clearanceFor(
+  name: DrawerName,
+  view: ReturnType<typeof fixture>
+): number {
+  return Number(view.drawers[name].dataset.height)
 }
 
 beforeEach(() => {
@@ -320,13 +314,7 @@ describe("shared header card motion lifecycle", () => {
     expect(animations.every((animation) => animation.duration >= 0)).toBe(true)
   })
 
-  it.each<DrawerName>([
-    "memory",
-    "notifications",
-    "history",
-    "search",
-    "context",
-  ])(
+  it.each<DrawerName>(["memory", "notifications", "search", "context"])(
     "reveals %s inside the shared backing without scaling its content",
     async (name) => {
       const view = fixture()
@@ -354,12 +342,12 @@ describe("shared header card motion lifecycle", () => {
         80 + Number(view.drawers[name].dataset.height)
       )
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
-        Number(view.drawers[name].dataset.height)
+        clearanceFor(name, view)
       )
     }
   )
 
-  it.each(["memory", "context", "history"] as const)(
+  it.each(["memory", "context"] as const)(
     "retains the %s shared edge until exit finishes while the parent makes contents inert",
     async (name) => {
       const view = fixture()
@@ -368,12 +356,10 @@ describe("shared header card motion lifecycle", () => {
       await finishAnimations()
       await view.activate(null)
       expect(view.header.dataset.studioCardVisible).toBe("true")
-      if (name !== "history") {
-        expect(view.drawers[name].inert).toBe(true)
-        expect(view.drawers[name]).toHaveAttribute("aria-hidden", "true")
-      }
+      expect(view.drawers[name].inert).toBe(true)
+      expect(view.drawers[name]).toHaveAttribute("aria-hidden", "true")
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
-        Number(view.drawers[name].dataset.height)
+        clearanceFor(name, view)
       )
       for (const animation of animations.filter(
         (item) => item.playState === "running"
@@ -381,7 +367,7 @@ describe("shared header card motion lifecycle", () => {
         animation.currentTime = animation.duration / 2
       }
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
-        Number(view.drawers[name].dataset.height) / 2
+        clearanceFor(name, view) / 2
       )
       await finishAnimations()
       expect(view.header.dataset.studioCardVisible).toBe("false")
@@ -389,7 +375,7 @@ describe("shared header card motion lifecycle", () => {
     }
   )
 
-  it.each(["memory", "context", "history"] as const)(
+  it.each(["memory", "context"] as const)(
     "reverses an unfinished %s exit from its visible edge",
     async (name) => {
       const view = fixture()
@@ -453,8 +439,6 @@ describe("shared header card motion lifecycle", () => {
   it.each([
     ["interfaceMotion", "memory"],
     ["interfaceInput", "memory"],
-    ["interfaceMotion", "history"],
-    ["interfaceInput", "history"],
   ] as const)(
     "settles every moving layer when %s requests immediate motion for %s",
     async (preference, name) => {
@@ -473,7 +457,7 @@ describe("shared header card motion lifecycle", () => {
       ).toHaveLength(0)
       expect(view.header.dataset.studioCardVisible).toBe("true")
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
-        Number(view.drawers[name].dataset.height)
+        clearanceFor(name, view)
       )
       await view.activate(null)
       expect(view.header.dataset.studioCardVisible).toBe("false")
@@ -484,7 +468,7 @@ describe("shared header card motion lifecycle", () => {
   it("cancels animation work and disconnects resize observers when unmounted", async () => {
     const view = fixture()
     await flush()
-    await view.activate("history")
+    await view.activate("memory")
     const active = animations.filter(
       (animation) => animation.playState === "running"
     )

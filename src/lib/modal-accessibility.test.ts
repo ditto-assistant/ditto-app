@@ -356,7 +356,7 @@ describe("modal-accessibility", () => {
     appRoot.id = "root"
     const scrollState = { scrollTop: 320 }
     const scrollable = document.createElement("div")
-    scrollable.className = "messages-scroll-view overflow-y-auto"
+    scrollable.className = "settings-surface-scroll overflow-y-auto"
     Object.defineProperty(scrollable, "scrollTop", {
       get: () => scrollState.scrollTop,
       set: (value: number) => {
@@ -380,5 +380,40 @@ describe("modal-accessibility", () => {
     vi.runOnlyPendingTimers()
 
     expect(scrollState.scrollTop).toBe(320)
+  })
+
+  it("leaves the chat feed to its own scroll controller", () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    const scrollState = { scrollTop: 320 }
+    const scrollable = document.createElement("div")
+    scrollable.className = "messages-scroll-view overflow-y-auto"
+    Object.defineProperty(scrollable, "scrollTop", {
+      get: () => scrollState.scrollTop,
+      set: (value: number) => {
+        scrollState.scrollTop = value
+      },
+      configurable: true,
+    })
+    appRoot.appendChild(scrollable)
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+
+    const releaseBackgroundLock = lockAppRootForModal()
+    releaseBackgroundLock()
+
+    scrollState.scrollTop = 0
+    vi.runOnlyPendingTimers()
+
+    // DITTO-2108: scrollController.ts is the feed's only scroll writer.
+    expect(scrollState.scrollTop).toBe(0)
   })
 })

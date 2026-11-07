@@ -1494,7 +1494,11 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
             label={t(msg("Toggle API key management"))}
             title={<T>Manage API Keys</T>}
             description={
-              <T>View and revoke keys, or create a custom-named one.</T>
+              <T>
+                View and revoke your personal keys, or create a custom-named
+                one. Organization and endpoint keys are in the Developer
+                console.
+              </T>
             }
             icon={<Key class="h-4 w-4" />}
             action={

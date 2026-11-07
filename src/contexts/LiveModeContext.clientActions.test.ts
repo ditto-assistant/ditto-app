@@ -278,7 +278,7 @@ describe("LiveModeProvider client actions", () => {
           type: "client_action_result",
           id: "a-1",
           ok: true,
-          summary: "Opened Memory settings.",
+          summary: "Opened Spaces & sharing.",
           error: null,
           reply: null,
         },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   buildViewPath,
-  isDefaultChatLaunch,
+  isDefaultHomeLaunch,
   isKnownViewPath,
   parsePathToView,
 } from "./viewRoutes"
@@ -10,7 +10,7 @@ describe("ordinary chat launch", () => {
   it.each(["/", "/?shell=v2", "/?snapshotTheme=light"])(
     "accepts %s",
     (path) => {
-      expect(isDefaultChatLaunch(new URL(path, "https://app.test"))).toBe(true)
+      expect(isDefaultHomeLaunch(new URL(path, "https://app.test"))).toBe(true)
     }
   )
   it.each([
@@ -40,7 +40,7 @@ describe("ordinary chat launch", () => {
     "/#notification",
     "/?tokenSuccess=true",
   ])("preserves intentional destination %s", (path) => {
-    expect(isDefaultChatLaunch(new URL(path, "https://app.test"))).toBe(false)
+    expect(isDefaultHomeLaunch(new URL(path, "https://app.test"))).toBe(false)
   })
 })
 
@@ -154,18 +154,30 @@ describe("settings view routes", () => {
 
 describe("configuration navigation spaces", () => {
   it.each([
-    ["/ai", "ai", "agents"],
-    ["/ai/", "ai", "agents"],
+    // Customize opens on the first tab of its Ditto group (DITTO-2122).
+    ["/ai", "ai", "instructions"],
+    ["/ai/", "ai", "instructions"],
+    ["/ai/agents", "ai", "agents"],
     ["/ai/models", "ai", "models"],
     ["/ai/router", "settings", "consoles"],
     ["/ai/endpoints", "settings", "consoles"],
-    ["/ai/unknown", "ai", "agents"],
-    ["/ai/apps", "ai", "agents"],
+    ["/ai/unknown", "ai", "instructions"],
+    // A tab named under the wrong half of Customize opens where it lives.
+    ["/ai/apps", "connections", "apps"],
     ["/connections", "connections", "apps"],
     ["/connections/mcp", "connections", "mcp"],
-    ["/connections/storage", "connections", "storage"],
+    // Secrets and Private storage moved to Settings (DITTO-2126).
+    ["/connections/storage", "settings", "storage"],
+    ["/connections/secrets", "settings", "secrets"],
+    ["/settings/private-storage", "settings", "storage"],
+    // Provider keys moved from Plans & usage to Models (DITTO-2127).
+    ["/settings/api-keys", "ai", "models"],
+    ["/settings/billing", "settings", "usage"],
+    // Ditto Code joined the Ditto group, Teleport inside it (DITTO-2124).
+    ["/connections/ditto-code", "ai", "ditto-code"],
+    ["/connections/teleport", "ai", "ditto-code"],
     ["/connections/unknown", "connections", "apps"],
-    ["/connections/models", "connections", "apps"],
+    ["/connections/models", "ai", "models"],
     ["/settings/models", "ai", "models"],
     ["/settings/apps", "connections", "apps"],
     ["/settings/preferences", "settings", "preferences"],
@@ -185,12 +197,13 @@ describe("configuration navigation spaces", () => {
     ["ai", "agents", "/ai/agents"],
     ["ai", "models", "/ai/models"],
     ["settings", "consoles", "/settings/consoles"],
-    ["ai", "apps", "/ai/agents"],
+    ["ai", "apps", "/connections/apps"],
     ["connections", "apps", "/connections/apps"],
     ["connections", "mcp", "/connections/mcp"],
-    ["connections", "models", "/connections/apps"],
+    ["connections", "models", "/ai/models"],
     ["settings", "models", "/ai/models"],
-    ["settings", "storage", "/connections/storage"],
+    ["settings", "storage", "/settings/storage"],
+    ["connections", "secrets", "/settings/secrets"],
     ["settings", "preferences", "/settings/preferences"],
   ] as const)("round trips %s with tab %s", (surface, settingsTab, path) => {
     expect(

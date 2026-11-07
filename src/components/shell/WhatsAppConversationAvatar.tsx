@@ -1,7 +1,7 @@
 import { UserRound, UsersRound } from "lucide-solid"
 import { createEffect, createSignal, Show } from "solid-js"
 
-import { fetchConnectorAvatar } from "@/api/connectors"
+import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 
 /** The WhatsApp peer's photo, with a people-shaped fallback for missing photos. */
 export function WhatsAppConversationAvatar(props: {
@@ -9,7 +9,6 @@ export function WhatsAppConversationAvatar(props: {
   threadKind: string | undefined
   enabled: boolean
 }) {
-  const [avatarUrl, setAvatarUrl] = createSignal<string | null>(null)
   const [anchor, setAnchor] = createSignal<HTMLSpanElement>()
   const [visible, setVisible] = createSignal(false)
 
@@ -38,47 +37,23 @@ export function WhatsAppConversationAvatar(props: {
     }
   )
 
-  createEffect(
-    () => ({
-      threadId: props.threadId,
-      enabled: props.enabled,
-      visible: visible(),
-    }),
-    ({ threadId, enabled, visible }) => {
+  // Every row for the same peer shares one authenticated fetch, and a peer the
+  // backend says has no photo is not asked for again this session.
+  const avatarUrl = useConnectorAvatar(
+    () => {
+      const threadId = props.threadId
       if (
-        !enabled ||
-        !visible ||
+        !props.enabled ||
+        !visible() ||
         !threadId ||
         !/^[^/]+@(s\.whatsapp\.net|lid|g\.us)$/.test(threadId)
-      ) {
-        setAvatarUrl(null)
-        return
-      }
-
-      setAvatarUrl(null)
-      const abort = new AbortController()
-      let cancelled = false
-      let current: string | null = null
-      void fetchConnectorAvatar(
-        (uid) =>
-          `/api/v5/users/${uid}/connectors/whatsapp/avatars/${encodeURIComponent(threadId)}`,
-        abort.signal
       )
-        .then((result) => {
-          if (result.err) return
-          current = URL.createObjectURL(result.ok)
-          if (cancelled) URL.revokeObjectURL(current)
-          else setAvatarUrl(current)
-        })
-        .catch(() => {
-          // A cancelled row or unavailable photo keeps the DM/group fallback.
-        })
-      return () => {
-        cancelled = true
-        abort.abort()
-        if (current) URL.revokeObjectURL(current)
-      }
-    }
+        return undefined
+      return (uid: string) =>
+        `/api/v5/users/${uid}/connectors/whatsapp/avatars/${encodeURIComponent(threadId)}`
+      // The backend caches a WhatsApp photo, present or absent, for an hour.
+    },
+    { revalidateMs: 60 * 60_000 }
   )
 
   return (

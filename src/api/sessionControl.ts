@@ -62,12 +62,16 @@ export const SessionControlSchema = z.object({
     executionRef: z.string().optional(),
   }),
   host: SessionHostSchema.optional(),
+  /** Readiness of this session; host.online describes the shared device. */
+  online: z.boolean().optional(),
   harness: z.string().optional(),
   mode: z.enum(["tui", "headless"]).optional(),
+  status: z.string().optional(),
   lastTurn: z
     .object({
       turnId: z.string(),
       status: SessionTurnStatusSchema.catch("unknown"),
+      queued: z.boolean().optional(),
       startedAt: z.string().optional(),
       reason: z.string().optional(),
       response: z.string().optional(),
@@ -120,6 +124,8 @@ export const SubmitTurnResponseSchema = z.object({
     "running",
     "finished",
   ]),
+  /** True only when the server accepted work into its reconnect queue. */
+  queued: z.boolean().optional(),
 })
 export type SubmitTurnResponse = z.infer<typeof SubmitTurnResponseSchema>
 

@@ -360,8 +360,8 @@
     "destination": "desktop/runtime/tests/live-aura.node-test.cjs",
     "sha256": "3bdb0814f603dc3ed22225663e5b7d9ae7bebb40127cdf7ea12485af8cde15b9",
     "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
-    "destinationSha256": "a9227f5e4bac0c9fec8f73d795bafe2d6f8de685b3b06d7f5c7146279bbca9a5",
-    "adaptation": "Renderer token test moved to src/desktop/desktopComputerLive.test.ts (vitest)."
+    "destinationSha256": "500508513d12d3ec53e6273cf20567cf43c0a9f9349e234c1b4a67557bea9342",
+    "adaptation": "Renderer token test moved to src/desktop/desktopComputerLive.test.ts (vitest). Use EventEmitter semantics and cover stop request versus acknowledgement."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

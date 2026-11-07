@@ -16,6 +16,7 @@ async function fixture(
   let server;
   const terminated = [];
   const service = new ComputerService({
+    install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
     terminate: (pid) => {
       terminated.push(pid);
       for (const socket of connections) socket.destroy();
@@ -100,6 +101,8 @@ test("setup runs independently with private authentication and cannot enable mis
   await assert.rejects(f.service.createSession(), /Enable Computer Use/);
   assert.equal(f.config(), undefined);
   await f.service.prepare();
+  assert.equal(f.config().app, "/fixture/user-data/computer-use/digest/Ditto Computer Use.app");
+  assert.equal(f.service.paths.app, f.config().app);
   assert.equal(f.config().environment.CMUX_CUA_EXTERNAL_PERMISSION_FLOW, "1");
   assert.notEqual(
     f.config().environment.CMUX_CUA_SOCKET_HOST_AUTH_TOKEN,

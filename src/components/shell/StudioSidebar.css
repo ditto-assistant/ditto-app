@@ -158,7 +158,7 @@
   }
 }
 
-/* Bottom of the pane (DITTO-1753): Connect apps, then the account row. */
+/* Account row at the bottom of the pane. */
 .studio-panel-foot {
   flex: none;
   padding: 8px 0 4px;

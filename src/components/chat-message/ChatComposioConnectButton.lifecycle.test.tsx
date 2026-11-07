@@ -19,6 +19,12 @@ vi.mock("@/api/composio", async (importOriginal) => ({
   connectComposioApp: mocks.connect,
   completeComposioConnection: mocks.complete,
 }))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "chat-lifecycle-user" }) }),
 }))

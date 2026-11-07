@@ -1,6 +1,10 @@
 import { AtSign, Check } from "lucide-solid"
 import { createMemo, createSignal, Show } from "solid-js"
-import { validateDittoHandle } from "@/api/handle"
+import {
+  HANDLE_MAX_LENGTH,
+  handleFromInput,
+  validateDittoHandle,
+} from "@/api/handle"
 import StepFrame from "@/components/onboarding/StepFrame"
 import { suggestHandle } from "@/components/onboarding/onboardingModel"
 import { useAuth } from "@/hooks/useAuth"
@@ -31,7 +35,7 @@ export default function HandleStep(props: {
 
   const trimmed = () => draft().trim().replace(/^@/, "")
   const validation = createMemo(() =>
-    trimmed() ? validateDittoHandle(trimmed()) : ""
+    trimmed() ? validateDittoHandle(trimmed(), t) : ""
   )
   const busy = () => availability.isPending || setHandle.isPending
   const unchanged = () =>
@@ -44,7 +48,7 @@ export default function HandleStep(props: {
       return
     }
     const handle = trimmed()
-    const problem = validateDittoHandle(handle)
+    const problem = validateDittoHandle(handle, t)
     if (problem) {
       setError(problem)
       return
@@ -109,7 +113,11 @@ export default function HandleStep(props: {
             id="onboarding-handle"
             value={draft()}
             onInput={(event) => {
-              setDraft(event.currentTarget.value)
+              // Drop a typed "@" here so it never counts against the cap.
+              const value = handleFromInput(event.currentTarget.value)
+              if (value !== event.currentTarget.value)
+                event.currentTarget.value = value
+              setDraft(value)
               setError("")
             }}
             // A handle is not a login: keep password managers from treating
@@ -121,7 +129,7 @@ export default function HandleStep(props: {
             autocapitalize="none"
             spellcheck={false}
             inputmode="text"
-            maxlength={21}
+            maxlength={HANDLE_MAX_LENGTH}
             placeholder={t(msg("yourname"))}
             aria-invalid={error() || validation() ? "true" : "false"}
             aria-describedby="onboarding-handle-hint"

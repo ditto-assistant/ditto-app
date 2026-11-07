@@ -95,11 +95,12 @@ import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
+import { revealElement } from "@/lib/chat/scrollController"
 import { queryClient } from "@/lib/queryClient"
 import { queryData } from "@/lib/queryData"
-import { holdChatElementInPlace } from "@/lib/chat-scroll"
 import { msg, Plural, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { useCardOutcome } from "./cardOutcome"
 
 export { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
 
@@ -343,6 +344,13 @@ export const RecipeApprovalCard: Component<{
     props.recordToChat === false
       ? Promise.resolve(undefined as never)
       : recordChatDecision(...args)
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  // Only a card that is itself a chat tool result reports (not template-list
+  // children), after its own decision record has settled.
+  const cardOutcome = useCardOutcome()
+  const reportOutcome: typeof cardOutcome = (...args) => {
+    if (props.recordToChat !== false) cardOutcome(...args)
+  }
   // Optimistic override for the in-flight click / dismiss; null = derive from
   // seed + self-heal query.
   const [override, setOverride] = createSignal<
@@ -584,7 +592,8 @@ export const RecipeApprovalCard: Component<{
     const target = el.querySelector<HTMLElement>(
       "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex='-1'])"
     )
-    el.scrollIntoView?.({ block: "center", behavior: "smooth" })
+    // Cards render inside the feed: its controller is the only scroll writer.
+    revealElement(el, { block: "center", smooth: true })
     target?.focus({ preventScroll: true })
   }
   const setupNeeds = createMemo<SetupNeed[]>(() => {
@@ -779,13 +788,11 @@ export const RecipeApprovalCard: Component<{
   // it is written into the chat history. `edited` is the spec from the card's
   // Edit form, which applies through this same path. Resolves false on failure
   // so the edit form can stay open.
-  let cardRoot: HTMLDivElement | undefined
   const onApply = async (edited?: RecipeWriteSpec): Promise<boolean> => {
     if (state() === "applying") return false
     if (state() === "applied") return true
     // The card changes shape twice (Creating…, then the live workflow card)
-    // and the chat refetches: keep it where the person clicked it.
-    if (cardRoot) holdChatElementInPlace(cardRoot, 2_500, { keepRoom: true })
+    // and the chat refetches; the feed's scroll anchoring keeps it in place.
     setState("applying")
     flush()
     try {
@@ -831,11 +838,16 @@ export const RecipeApprovalCard: Component<{
       }
       setLocalSaved(saved)
       setState("applied", saved)
-      void recordDecision(key, {
-        status: "applied",
-        recipeId: created.id,
-        ...(automationId ? { automationId } : {}),
-      })
+      const title = spec().name
+      // Promise.resolve: the record never rejects, and a stubbed one may not
+      // even return a promise; the save above must not turn into an error.
+      void Promise.resolve(
+        recordDecision(key, {
+          status: "applied",
+          recipeId: created.id,
+          ...(automationId ? { automationId } : {}),
+        })
+      ).then(() => reportOutcome("applied", title))
       return true
     } catch (e) {
       setState("error")
@@ -853,7 +865,10 @@ export const RecipeApprovalCard: Component<{
   const onDismiss = () => {
     if (state() === "applying" || state() === "applied") return
     setState("cancelled")
-    void recordDecision(props.idempotencyKey, { status: "dismissed" })
+    const title = spec().name
+    void Promise.resolve(
+      recordDecision(props.idempotencyKey, { status: "dismissed" })
+    ).then(() => reportOutcome("dismissed", title))
   }
 
   // cronSummary prefers formatCron, because cards already in chat history carry
@@ -1555,7 +1570,7 @@ export const RecipeApprovalCard: Component<{
   )
 
   return (
-    <div ref={(el) => (cardRoot = el)} data-recipe-proposal-card>
+    <div data-recipe-proposal-card>
       <Show when={appliedCard()} fallback={proposalView}>
         {(card) => (
           <WorkflowCard

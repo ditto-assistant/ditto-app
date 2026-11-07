@@ -160,7 +160,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
     giveElementsLayout()
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
-      name: /Space: Main Memory/i,
+      name: /Space: Personal Space/i,
     })
     trigger.focus()
     fireEvent.click(trigger)
@@ -179,7 +179,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
     giveElementsLayout()
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
-      name: /Space: Main Memory/i,
+      name: /Space: Personal Space/i,
     })
     fireEvent.click(trigger)
     flush()
@@ -196,7 +196,9 @@ describe("GraphSwitcher backdrop dismissal", () => {
 
   it("renders nested company Spaces with parent-first indentation and context", () => {
     render(() => <GraphSwitcher />)
-    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
+    fireEvent.click(
+      screen.getByRole("button", { name: /Space: Personal Space/i })
+    )
     flush()
 
     const companyHeading = screen.getByText("Omni Aura")
@@ -217,7 +219,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
   })
 
   it.each([false, true])(
-    "keeps a custom Main Space name distinct from Main Memory (company main=%s)",
+    "keeps a custom Main Space name distinct from Personal Space (company main=%s)",
     (isCompanyMain) => {
       const main = {
         alias: "main",
@@ -253,14 +255,16 @@ describe("GraphSwitcher backdrop dismissal", () => {
       })
       render(() => <GraphSwitcher />)
       fireEvent.click(
-        screen.getByRole("button", { name: /Space: Main Memory/i })
+        screen.getByRole("button", { name: /Space: Personal Space/i })
       )
       flush()
 
       const dialog = within(
         screen.getByRole("dialog", { name: "Switch Space" })
       )
-      expect(dialog.getByRole("button", { name: /^Main Memory/ })).toBeVisible()
+      expect(
+        dialog.getByRole("button", { name: /^Personal Space/ })
+      ).toBeVisible()
       expect(dialog.getByRole("button", { name: "Main Space" })).toBeVisible()
     }
   )
@@ -292,7 +296,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
       ))
 
       const trigger = screen.getByRole("button", {
-        name: /Space: Main Memory/i,
+        name: /Space: Personal Space/i,
       })
       fireEvent.click(trigger)
       flush()
@@ -318,7 +322,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
       expect(document.activeElement).toBe(root)
 
       const trigger = screen.getByRole("button", {
-        name: /Space: Main Memory/i,
+        name: /Space: Personal Space/i,
       })
       fireEvent.click(trigger)
       flush()
@@ -343,7 +347,9 @@ describe("GraphSwitcher backdrop dismissal", () => {
         <GraphSwitcher />
       </>
     ))
-    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
+    fireEvent.click(
+      screen.getByRole("button", { name: /Space: Personal Space/i })
+    )
     flush()
     // The shared Dialog owns the backdrop.
     const backdrop = document.querySelector<HTMLElement>(
@@ -407,7 +413,9 @@ describe("GraphSwitcher backdrop dismissal", () => {
     authUserAccessor = authUser
 
     render(() => <GraphSwitcher />)
-    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
+    fireEvent.click(
+      screen.getByRole("button", { name: /Space: Personal Space/i })
+    )
     flush()
 
     const dialog = screen.getByRole("dialog", { name: "Switch Space" })
@@ -471,7 +479,9 @@ describe("GraphSwitcher backdrop dismissal", () => {
     // A signed-in identity change must fail closed before the next list arrives.
     setAuthUser({ uid: "user-b" })
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Main Memory" })).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Personal Space" })
+      ).toBeNull()
     )
   })
 })
@@ -486,7 +496,9 @@ it.each([false, true])(
     vi.mocked(setActiveGraphAlias).mockClear()
     vi.mocked(toast.success).mockClear()
     render(() => <GraphSwitcher />)
-    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
+    fireEvent.click(
+      screen.getByRole("button", { name: /Space: Personal Space/i })
+    )
     flush()
     let resolve!: (value: boolean) => void
     const pending = new Promise<boolean>((done) => {

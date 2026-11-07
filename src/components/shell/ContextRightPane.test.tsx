@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   contact: (() => undefined) as () => ChatContact | undefined,
   previewTarget: (() => null) as () => PreviewTarget,
   setPreviewTarget: (() => {}) as (value: PreviewTarget) => void,
+  activeThreadId: null as string | null,
 }))
 
 vi.mock("@/components/files/FilesDirectory", () => ({
@@ -42,6 +43,14 @@ vi.mock("@/components/files/FilePreview", () => ({
       <input aria-label="Unsaved file draft" />
       <button onClick={props.onBack}>Close file preview</button>
     </section>
+  ),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => mocks.activeThreadId }),
+}))
+vi.mock("./ChatSearchMedia", () => ({
+  default: (props: { threadId: string }) => (
+    <section aria-label="Search this chat" data-thread={props.threadId} />
   ),
 }))
 vi.mock("./ConversationContext", () => ({
@@ -154,6 +163,10 @@ describe("ContextRightPane", () => {
       screen.getByText("Memories used 1", { selector: "summary" })
     ).toBeVisible()
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument()
+    // Search and media for the open chat lead the overview (DITTO-1996).
+    expect(
+      within(pane).getByRole("region", { name: "Search this chat" })
+    ).toHaveAttribute("data-thread", "main")
     expect(screen.queryByText("Tasks")).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: /^About |Back to chat details/ })

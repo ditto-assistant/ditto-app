@@ -19,7 +19,7 @@ export type WorkspaceScope = "personal" | "shared"
 export function workspaceLabel(graph: AccessibleKnowledgeGraph): string {
   // Same vocabulary as the prod switcher, so the two shells name the same graph
   // the same way.
-  if (graph.isMain) return "Main Memory"
+  if (graph.isMain) return "Personal Space"
   return graph.name?.trim() || graph.alias
 }
 

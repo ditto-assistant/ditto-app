@@ -82,8 +82,8 @@ describe("JobApprovalCard harness setup", () => {
         screen.getByRole("button", { name: `Configure ${label}` })
       )
       flush()
-      expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
-      expect(mocks.requestSettings).toHaveBeenCalledOnce()
+      // Execution keys are provider keys, which live on Models (DITTO-2127).
+      expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("models")
       expect(harnessSetupRequest()).toMatchObject({
         userId: "u1",
         kgID: "graph-1",

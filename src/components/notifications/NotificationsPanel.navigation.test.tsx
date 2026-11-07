@@ -7,12 +7,14 @@ import {
   upsertNotification,
 } from "@/components/notifications/notificationList"
 import { NotificationList } from "./NotificationsPanel"
+import { clearMCPReconnect, pendingReconnect } from "@/lib/mcpReconnect"
 
 const mocks = vi.hoisted(() => ({
   requestAgentTask: vi.fn(),
   requestAgentTasks: vi.fn(),
   requestFileSuggestionReview: vi.fn(),
   requestThread: vi.fn(),
+  requestConnections: vi.fn(),
   selectWorkspace: vi.fn(),
   activeWorkspace: vi.fn(),
   workspaces: vi.fn(),
@@ -28,6 +30,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestAgentTasks: mocks.requestAgentTasks,
   requestFileSuggestionReview: mocks.requestFileSuggestionReview,
   requestThread: mocks.requestThread,
+  requestConnections: mocks.requestConnections,
 }))
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
@@ -60,11 +63,40 @@ const sharedWorkspace = {
 
 describe("V2 notification navigation", () => {
   afterEach(() => {
+    clearMCPReconnect()
+    vi.unstubAllGlobals()
     resetNotificationsForTest()
     flush()
     mocks.workspacePending = false
     mocks.workspaceError = null
     vi.clearAllMocks()
+  })
+
+  it("opens the reconnect popup in the notification click and selects MCP settings", () => {
+    const popup = { close: vi.fn() }
+    const open = vi.fn(() => popup)
+    vi.stubGlobal("open", open)
+    upsertNotification({
+      id: "srv:mcp-expired",
+      kind: "mcp",
+      title: "Reconnect SN118 Backroom",
+      body: "Sign in again to restore its tools.",
+      timestamp: Date.now(),
+      href: "/connections/mcp?reconnect=srv-1",
+    })
+    render(() => <NotificationList />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Reconnect SN118/ }))
+
+    expect(open).toHaveBeenCalledWith(
+      "about:blank",
+      "_blank",
+      "width=600,height=720"
+    )
+    expect(mocks.requestConnections).toHaveBeenCalledWith("mcp")
+    flush()
+    expect(pendingReconnect()?.serverId).toBe("srv-1")
+    expect(pendingReconnect()?.popup).toBe(popup)
   })
 
   it("opens the exact task in-app instead of relying on browser history", async () => {

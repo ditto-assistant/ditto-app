@@ -98,6 +98,12 @@ describe("currentForChange", () => {
       id: "step-a",
       model: "anthropic/claude-sonnet-5.5",
       autoApproveTools: ["send_email"],
+      limits: {
+        timeoutSeconds: undefined,
+        maxToolCalls: undefined,
+        maxTurns: undefined,
+        budgetMillicents: undefined,
+      },
     })
   })
 

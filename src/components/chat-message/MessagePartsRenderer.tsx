@@ -76,8 +76,14 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { removeDuplicateArtifactLinks } from "@/lib/removeDuplicateArtifactLinks"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { sendErrorFeedback } from "@/lib/errors/notifyError"
 import MarkdownRenderer from "../MarkdownRenderer"
-import { isViewToolName, ViewSchema } from "./viewProtocol"
+import {
+  isViewToolName,
+  needsViewFallback,
+  viewOutcome,
+  ViewSchema,
+} from "./viewProtocol"
 import { CodeModeScript, createCodeModePreparation } from "./CodeModeScript"
 import Spinner from "@/components/ui/Spinner"
 import {
@@ -123,6 +129,7 @@ import {
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
+import { CardOutcomeProvider } from "./cardOutcome"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
@@ -137,15 +144,14 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { parseTurnCompaction } from "@/api/turnCompaction"
 import { TurnCompactionPart } from "./TurnCompactionPart"
+import ConnectorTranscript from "./ConnectorTranscript"
+import { parseConnectorToolMessages } from "@/lib/connectorToolMessages"
+import { useThinkingAgentName } from "./thinkingAgentContext"
 import {
   SaveAsWorkflowButton,
   type SaveAsWorkflowSource,
 } from "./SaveAsWorkflowButton"
-import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
-import {
-  captureChatScrollState,
-  restoreReaderScrollAfterLayout,
-} from "@/lib/chat-scroll"
+import { getInteractiveToolResultRecord } from "@/lib/interactiveToolResults"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -171,6 +177,31 @@ const TOOL_META: Record<
     icon: AtSign,
     activeLabel: msg("Searching X..."),
     doneLabel: msg("Searched X"),
+  },
+  discord_bot_setup: {
+    icon: Hash,
+    activeLabel: msg("Getting Discord bot setup steps..."),
+    doneLabel: msg("Got Discord bot setup steps"),
+  },
+  discord_list_connections: {
+    icon: Hash,
+    activeLabel: msg("Checking Discord connection..."),
+    doneLabel: msg("Checked Discord connection"),
+  },
+  discord_list_channels: {
+    icon: Hash,
+    activeLabel: msg("Listing Discord channels..."),
+    doneLabel: msg("Listed Discord channels"),
+  },
+  discord_read_messages: {
+    icon: Hash,
+    activeLabel: msg("Reading Discord messages..."),
+    doneLabel: msg("Read Discord messages"),
+  },
+  discord_search_messages: {
+    icon: Hash,
+    activeLabel: msg("Searching Discord messages..."),
+    doneLabel: msg("Searched Discord messages"),
   },
   search_instagram: {
     icon: Camera,
@@ -665,36 +696,6 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_result",
 ])
 
-const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
-  "artifact_delete_proposal",
-  "automation_proposal",
-  "browser_action_proposal",
-  "composio_action_proposal",
-  "feedback_followup_proposal",
-  "feedback_proposal",
-  "job_approval_proposal",
-  "recipe_proposal",
-  "recipe_run_proposal",
-  "recipe_update_proposal",
-  "settings_proposal",
-  "ui_action",
-  "tool_approval_proposal",
-  "workflow_action_proposal",
-  "workflow_approval_proposal",
-  "workflow_card",
-  "workflow_guide",
-  "workflow_template_list",
-])
-
-const getInteractiveToolResultRecord = (
-  value: unknown
-): Record<string, unknown> | null => {
-  return findStructuredOutputRecord(value, (record) => {
-    const kind = record.kind
-    return typeof kind === "string" && INTERACTIVE_TOOL_RESULT_KINDS.has(kind)
-  })
-}
-
 const isOtherGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
   return (
@@ -736,6 +737,9 @@ const AndroidExplicitContentPlaceholder: Component = () => (
 
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const t = useT()
+  const thinkingAgentName = useThinkingAgentName()
+  const thinkingLabel = () =>
+    t(msg("{{name}} is thinking…"), { name: thinkingAgentName() })
   // Map tool call IDs to their tool names (for looking up names in tool_result rendering)
   const toolCallNames = createMemo(() => {
     const map = new Map<string, string>()
@@ -928,6 +932,33 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     return removeDuplicateArtifactLinks(content, artifactIds)
   }
 
+  // DITTO-1229: what this reply's show_* calls came to. A refused view's row
+  // must not claim the card was laid out, and a finished reply that ends on
+  // one with no card and no prose gets a readable fallback with its reference.
+  const viewResult = createMemo(() => viewOutcome(props.parts))
+  const viewFallback = createMemo(() => {
+    const outcome = viewResult()
+    return needsViewFallback(props.parts, outcome, !!props.isMessageStreaming)
+      ? { ref: outcome.ref }
+      : undefined
+  })
+  const sendViewFeedback = (ref: string | undefined) => {
+    const title = t(msg("Ditto couldn't show this answer as a card"))
+    sendErrorFeedback(
+      {
+        title,
+        message: title,
+        retryable: true,
+        reportable: true,
+        code: "view_refused",
+        referenceId: ref,
+        technical: "",
+      },
+      t,
+      "Chat reply"
+    )
+  }
+
   const displayItems = createMemo<DisplayItem[]>((previous) => {
     // Appending a token/detail must not remount an already visible approval
     // card and steal focus from its fields. Reuse unchanged display records.
@@ -983,6 +1014,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         shownViewCallIDs.has(part.toolCallResponse?.id ?? "")
     )
 
+    // Keyed by kind and place among parts of that kind, not by raw index: a
+    // saved reply can carry its recalled memories or usage differently from
+    // the stream that drew it (the conversation API returns seed memories as
+    // a field, not a part), and an index key rebuilt every part after the
+    // difference, including the whole rendered answer, as the reply finished.
+    const partKeys: string[] = []
+    const kindCounts: Record<string, number> = {}
+    nonImageParts().forEach((part, index) => {
+      const ordinal = kindCounts[part.type] ?? 0
+      kindCounts[part.type] = ordinal + 1
+      partKeys[index] = `${props.keyPrefix}-${part.type}-${ordinal}`
+    })
+
     nonImageParts().forEach((part, index) => {
       // A disabled experimental result must not leak raw generated JSON into
       // the generic tool log when an old conversation is reopened.
@@ -1019,7 +1063,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         flushActivity()
         items.push({
           type: "part",
-          key: `${props.keyPrefix}-part-${index}`,
+          key: partKeys[index]!,
           part,
           index,
         })
@@ -1033,7 +1077,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       flushActivity()
       items.push({
         type: "part",
-        key: `${props.keyPrefix}-part-${index}`,
+        key: partKeys[index]!,
         part,
         index,
       })
@@ -1086,15 +1130,28 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const isCodeExecution =
           (part.type === "tool_call" && part.toolCall?.name === "run_code") ||
           (part.type === "tool_result" && toolName === "run_code")
+        // A refused view is not the reply: its row would show the model's
+        // repair instruction as if it were the answer. It stays in Details,
+        // and the reply's fallback (viewFallback) speaks for it.
+        const refusedViewCallId =
+          part.type === "tool_call"
+            ? part.toolCall?.id
+            : part.type === "tool_result"
+              ? part.toolCallResponse?.id
+              : undefined
+        const isRefusedView =
+          !!refusedViewCallId &&
+          viewResult().refusedCallIds.has(refusedViewCallId)
         const isOnlyToolOutput =
           !props.isMessageStreaming &&
           !hasAnswer &&
           !isCodeExecution &&
+          !isRefusedView &&
           (part.type === "tool_call" || part.type === "tool_result")
         if (isQuestion || isAction || isDeliverable || isOnlyToolOutput) {
           primary.push({
             type: "part",
-            key: `${props.keyPrefix}-part-${detail.index}`,
+            key: partKeys[detail.index]!,
             part,
             index: detail.index,
           })
@@ -1127,12 +1184,38 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       )
         ? answerCandidates.at(-1)
         : undefined
+    // Prose that leads straight into a card the person acts on ("I've
+    // prepared the draft — it's ready for you to send", "Let me check your
+    // calendar") introduces that card rather than narrating steps. It stays
+    // above the card whether or not the turn is still streaming, so the
+    // finished message does not pop text in above a card that was already on
+    // screen (DITTO-2468: final text must not jump relative to the cards).
+    const cardIndices = primary.flatMap((item) =>
+      item.type === "part" &&
+      item.part.type === "tool_result" &&
+      !!getInteractiveToolResultRecord(item.part.toolCallResponse?.output)
+        ? [item.index]
+        : []
+    )
+    const introducesCard = (item: (typeof textParts)[number]) =>
+      item.type === "part" &&
+      cardIndices.some(
+        (cardIndex) =>
+          cardIndex > item.index &&
+          !answerCandidates.some(
+            (other) =>
+              other.type === "part" &&
+              other.index > item.index &&
+              other.index < cardIndex
+          )
+      )
     const narration = new Set(
       textParts.filter(
         (item) =>
           item !== keptAnswer &&
           item.type === "part" &&
-          item.index < lastDetailAt
+          item.index < lastDetailAt &&
+          !introducesCard(item)
       )
     )
     if (narration.size > 0) {
@@ -1208,12 +1291,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   // Use direct state setter instead of toggle to work correctly with Kobalte's onOpenChange
   const setOpenState = (key: string, isOpen: boolean) => {
-    const snapshot = props.compactAssistant ? captureChatScrollState() : null
     setCollapsedStates((prev) => ({
       ...prev,
       [key]: isOpen,
     }))
-    if (snapshot) restoreReaderScrollAfterLayout(snapshot, { frames: 2 })
   }
 
   const isToolCallDone = (part: ContentV2) =>
@@ -1284,6 +1365,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // Orphan results (call missing from this message) keep their own card.
     if (!originToolName) return false
     if (isGenerativeToolResult(part)) return false
+    // Approval cards outside the generative registry (tool approval,
+    // browser action, feedback follow-up) are answered here: absorbed, they
+    // rendered as a JSON "Result" under the call and could not be approved.
+    if (getInteractiveToolResultRecord(part.toolCallResponse?.output))
+      return false
     const { parsedOutput, isStringFallback } = parseToolResultOutput(part)
     if (getToolResultError(parsedOutput, t, originToolName)) return true
     if (originToolName === "artifacts" && !isStringFallback) return false
@@ -1334,6 +1420,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     if (!part.toolCall) return ""
     const { name, args } = part.toolCall
     const meta = getToolMeta(name)
+    if (
+      isViewToolName(name) &&
+      !isToolCallStreaming(part) &&
+      viewResult().refusedCallIds.has(part.toolCall.id ?? "")
+    ) {
+      return t(msg("Couldn't show this as a card"))
+    }
     const artifactOperation =
       name === "artifacts"
         ? getArtifactOperation(getToolCallArgsText(part), args)
@@ -1453,6 +1546,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     )
   }
 
+  const textPartSource = (part: ContentV2) =>
+    props.isMessageStreaming
+      ? part.content
+      : removeInlineGeneratedImageArtifactLinks(part.content)
+
   const renderPart = (
     part: ContentV2,
     index: number,
@@ -1481,9 +1579,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "text":
         return (
           <MarkdownRenderer math streaming={props.isMessageStreaming}>
-            {props.isMessageStreaming
-              ? part.content
-              : removeInlineGeneratedImageArtifactLinks(part.content)}
+            {textPartSource(part)}
           </MarkdownRenderer>
         )
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
@@ -1570,25 +1666,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             name
           )
         }
-        const absorbedResultText = () => {
+        // Backend MCP successes arrive wrapped as {"result": ...}; read the
+        // payload, not the envelope.
+        const absorbedPayload = (): { isString: boolean; value: unknown } => {
           const result = absorbedResult()
-          if (!result || resultError()) return ""
+          if (!result || resultError()) return { isString: true, value: "" }
           const { parsedOutput, isStringFallback } =
             parseToolResultOutput(result)
-          if (isStringFallback) {
-            return typeof parsedOutput === "string" ? parsedOutput.trim() : ""
-          }
-          // Backend MCP successes arrive wrapped as {"result": ...}; show the
-          // payload, not the envelope.
+          if (isStringFallback) return { isString: true, value: parsedOutput }
           const record = parseStructuredRecord(parsedOutput)
-          const inner =
+          const value =
             record && "result" in record && Object.keys(record).length === 1
               ? record.result
               : parsedOutput
-          if (inner == null || inner === "") return ""
-          return typeof inner === "string"
-            ? inner.trim()
-            : JSON.stringify(inner, null, 2)
+          return { isString: false, value }
+        }
+        // A connected-chat read result is a conversation: show it as the
+        // same transcript bubbles a synced chat uses, in place of its JSON.
+        const absorbedConversation = createMemo(() => {
+          const payload = absorbedPayload()
+          return payload.isString
+            ? null
+            : parseConnectorToolMessages(name, payload.value)
+        })
+        const absorbedResultText = () => {
+          const { isString, value } = absorbedPayload()
+          if (isString) return typeof value === "string" ? value.trim() : ""
+          if (value == null || value === "") return ""
+          return typeof value === "string"
+            ? value.trim()
+            : JSON.stringify(value, null, 2)
         }
         // A failed call must not read as its success label ("Deleted artifact"
         // when the delete errored) — use the error title instead.
@@ -1774,9 +1881,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <div class="text-xs font-medium text-muted-foreground">
                         <T>Result</T>
                       </div>
-                      <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded bg-muted/50 p-2 font-mono text-xs">
-                        {absorbedResultText()}
-                      </pre>
+                      <Show
+                        when={absorbedConversation()}
+                        fallback={
+                          <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded bg-muted/50 p-2 font-mono text-xs">
+                            {absorbedResultText()}
+                          </pre>
+                        }
+                      >
+                        {(conversation) => (
+                          <div
+                            class="max-h-96 overflow-auto"
+                            data-tool-result-transcript={part.toolCall?.id}
+                          >
+                            <ConnectorTranscript
+                              messages={conversation().messages}
+                              platform={conversation().platform}
+                            />
+                          </div>
+                        )}
+                      </Show>
                     </div>
                   </Show>
                 </div>
@@ -1815,90 +1939,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const imageURL = () => part.content
         const isCompleted = () =>
           !!imageURL() && !imageURL()!.startsWith("data:")
-        let imageScrollSnapshot: ReturnType<typeof captureChatScrollState> =
-          null
-        let imageScrollContainer: HTMLElement | null = null
-        const [imageElement, setImageElement] = createSignal<HTMLImageElement>()
-        const captureImageReaderState = (
-          container: HTMLElement,
-          image: HTMLImageElement
-        ) => {
-          const snapshot = captureChatScrollState(container)
-          const imageRow = image.closest<HTMLElement>(
-            ".message-pair[data-message-id]"
-          )
-          if (
-            !snapshot?.anchor ||
-            !imageRow ||
-            snapshot.anchor.messageId !== imageRow.dataset.messageId
-          )
-            return snapshot
-
-          // The image row may still touch the viewport while the reader has
-          // moved to the next row. Anchor that nearby row before image decode.
-          const rows = Array.from(
-            container.querySelectorAll<HTMLElement>(
-              ".message-pair[data-message-id]"
-            )
-          )
-          const containerTop = container.getBoundingClientRect().top
-          const imageRowIndex = rows.indexOf(imageRow)
-          if (
-            imageRowIndex < 0 ||
-            imageRow.getBoundingClientRect().top >= containerTop + 4
-          )
-            return snapshot
-          const nearbyTopLimit = Math.min(240, container.clientHeight / 3)
-          const nextReader = rows.slice(imageRowIndex + 1).find((row) => {
-            const offsetTop = row.getBoundingClientRect().top - containerTop
-            return offsetTop >= 4 && offsetTop <= nearbyTopLimit
-          })
-          if (!nextReader?.dataset.messageId) return snapshot
-          return {
-            ...snapshot,
-            anchor: {
-              messageId: nextReader.dataset.messageId,
-              offsetTop: nextReader.getBoundingClientRect().top - containerTop,
-            },
-          }
-        }
-        // Image content can mount again after its disclosure is reopened.
-        // Track both the open state and the mounted element so a late load
-        // captures the reader's current feed, not a stale earlier position.
         const getImageOpen = () =>
           collapsedStates()[imageToolResultKey] !== undefined
             ? collapsedStates()[imageToolResultKey]
             : true
-        createEffect(
-          () => ({
-            image: imageElement(),
-            compact: props.compactAssistant,
-            open: getImageOpen(),
-            url: imageURL(),
-          }),
-          ({ image, compact, open, url }) => {
-            if (!compact || !open || !url || !image) return
-            const container = image.closest<HTMLElement>(
-              ".messages-scroll-view"
-            )
-            if (!container) return
-            const refreshSnapshot = () => {
-              if (!image.complete) {
-                imageScrollSnapshot = captureImageReaderState(container, image)
-              }
-            }
-            imageScrollContainer = container
-            refreshSnapshot()
-            container.addEventListener("scroll", refreshSnapshot, {
-              passive: true,
-            })
-            return () => {
-              container.removeEventListener("scroll", refreshSnapshot)
-              imageScrollSnapshot = null
-              imageScrollContainer = null
-            }
-          }
-        )
 
         // Parse metadata JSON from ToolCallResponse with Zod validation
         let metadata: z.infer<typeof CreateImageResultSchema> | null = null
@@ -1981,9 +2025,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   }
                 >
                   <img
-                    ref={(element) => {
-                      setImageElement(element)
-                    }}
                     src={imageURL()!}
                     alt={metadata?.title || t(msg("Generated image"))}
                     role="button"
@@ -1995,22 +2036,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       CHAT_GENERATED_IMAGE_OBJECT_CLASS
                     )}
                     draggable={false}
-                    onLoad={(event) => {
-                      const snapshot = imageScrollSnapshot
-                      const container = imageScrollContainer
-                      const image = event.currentTarget
-                      imageScrollSnapshot = null
-                      if (!snapshot || !container) return
-                      // Load changes image geometry before the next paint. A
-                      // current anchor preserves the reader even when the
-                      // browser provides no native scroll anchoring.
-                      if (!image.isConnected || !container.contains(image))
-                        return
-                      restoreReaderScrollAfterLayout(snapshot, {
-                        container,
-                        frames: 0,
-                      })
-                    }}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault()
@@ -2197,7 +2222,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (interactiveOutput?.kind === "browser_action_proposal") {
           const proposal = parseBrowserActionProposal(interactiveOutput)
           if (proposal) {
-            return <BrowserActionApprovalCard proposal={proposal} />
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "browser_action_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <BrowserActionApprovalCard proposal={proposal} />
+              </CardOutcomeProvider>
+            )
           }
         }
 
@@ -2208,10 +2242,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseRecipeApprovalProposal(interactiveOutput)
           if (proposal) {
             return (
-              <RecipeApprovalCard
-                proposal={proposal}
-                idempotencyKey={part.toolCallResponse?.id}
-              />
+              <CardOutcomeProvider
+                scope={{
+                  kind: "recipe_update_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <RecipeApprovalCard
+                  proposal={proposal}
+                  idempotencyKey={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
             )
           }
         }
@@ -2220,17 +2261,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseFeedbackApprovalProposal(interactiveOutput)
           if (proposal) {
             return (
-              <FeedbackApprovalCard
-                proposal={proposal}
-                idempotencyKey={part.toolCallResponse?.id}
-              />
+              <CardOutcomeProvider
+                scope={{
+                  kind: "feedback_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <FeedbackApprovalCard
+                  proposal={proposal}
+                  idempotencyKey={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
             )
           }
         }
         if (interactiveOutput?.kind === "feedback_followup_proposal") {
           const proposal = parseFeedbackFollowUpProposal(interactiveOutput)
           if (proposal) {
-            return <FeedbackFollowUpCard proposal={proposal} />
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "feedback_followup_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <FeedbackFollowUpCard
+                  proposal={proposal}
+                  toolCallId={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
+            )
           }
         }
 
@@ -2240,7 +2300,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (interactiveOutput?.kind === "artifact_delete_proposal") {
           const proposal = parseArtifactDeleteProposal(interactiveOutput)
           if (proposal) {
-            return <ArtifactDeleteApprovalCard proposal={proposal} />
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "artifact_delete_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <ArtifactDeleteApprovalCard proposal={proposal} />
+              </CardOutcomeProvider>
+            )
           }
         }
 
@@ -3002,7 +3071,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <div class="flex-1">
                     <span class="text-sm font-medium text-blue-700 dark:text-blue-300">
                       {isReasoningStreaming() ? (
-                        <T>Thinking...</T>
+                        thinkingLabel()
                       ) : (
                         <T>Thought process</T>
                       )}
@@ -3294,7 +3363,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       const label = activeTool?.part.toolCall
         ? getToolCallLabel(activeTool.part)
         : hasStreamingReasoning
-          ? t(msg("Thinking..."))
+          ? thinkingLabel()
           : latestTool?.part.toolCall
             ? getToolCallLabel(latestTool.part)
             : reasoningCount
@@ -3600,8 +3669,33 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <RenderedPart part={value.part} index={value.index} />
                 ) : null
               }
+              // A text part is the answer: it keeps ONE MarkdownRenderer for
+              // as long as its slot holds text, reading the latest part's
+              // content. Re-creating it whenever the item object changes (a
+              // finished reply swaps the stream's parts for the saved ones)
+              // rebuilt every rendered block of the reply.
+              const textItem = createMemo(() => {
+                const value = item()
+                return value.type === "part" && value.part.type === "text"
+              })
+              const textSource = () => {
+                const value = item()
+                return value.type === "part" ? textPartSource(value.part) : ""
+              }
               return (
-                <Show when={activity()} fallback={standalonePart()}>
+                <Show
+                  when={activity()}
+                  fallback={
+                    <Show when={textItem()} fallback={standalonePart()}>
+                      <MarkdownRenderer
+                        math
+                        streaming={props.isMessageStreaming}
+                      >
+                        {textSource()}
+                      </MarkdownRenderer>
+                    </Show>
+                  }
+                >
                   {(group) => (
                     <ActivityGroup
                       groupKey={group().key}
@@ -3612,6 +3706,43 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               )
             }}
           </For>
+          <Show when={viewFallback()}>
+            {(fallback) => (
+              <div
+                role="status"
+                data-testid="view-refused-fallback"
+                class="not-prose my-2 flex flex-col gap-1 rounded-md border border-border bg-muted/40 p-3 text-sm"
+              >
+                <p class="font-medium text-foreground">
+                  {t(msg("Ditto couldn't show this answer as a card"))}
+                </p>
+                <p class="text-muted-foreground">
+                  {t(
+                    msg(
+                      "Ask again for a written answer, or send feedback so the team can look into it."
+                    )
+                  )}
+                </p>
+                <Show when={fallback().ref}>
+                  {(ref) => (
+                    <p class="text-xs text-muted-foreground">
+                      {t(msg("Reference: {{ref}}"), { ref: ref() })}
+                    </p>
+                  )}
+                </Show>
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => sendViewFeedback(fallback().ref)}
+                  >
+                    {t(msg("Send feedback"))}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Show>
           <Show
             when={
               props.compactAssistant ||

@@ -255,7 +255,7 @@ const FullAppRouter = createRouter({
     {
       path: "/",
       component: (props: RouteSectionProps) => (
-        <RouterErrorBoundary>
+        <RouterErrorBoundary onRendered={markAppRendered}>
           <GraphParamProvider>
             <LiveActionBridge />
             {props.children}
@@ -583,17 +583,25 @@ const FullAppRouter = createRouter({
   ],
 })
 
+/**
+ * The root route rendered and settled without reaching its error boundary.
+ * Only that boundary's success path calls this: FullApp's own onSettled also
+ * runs when a route crashes into the fallback, which would vouch for a broken
+ * build (DITTO-1788).
+ */
+function markAppRendered() {
+  // The app rendered, so any prior persisted-cache poison is gone: release the
+  // one-shot recovery guard so a future unrelated crash can also self-heal once.
+  markAppRenderHealthy()
+  // Tells the update service the cached build actually renders, which is what
+  // keeps a waiting update a PROMPT rather than an unconsented rescue reload.
+  // Without this signal the boot watchdog assumes the build is broken and
+  // activates the update by itself.
+  markAppBooted()
+}
+
 const FullApp = () => {
-  // Reaching FullApp means the app rendered past the root error boundary without
-  // crashing, so any prior persisted-cache poison is gone — release the one-shot
-  // recovery guard so a future unrelated crash can also self-heal once.
   onSettled(() => {
-    markAppRenderHealthy()
-    // Tells the update service the cached build actually renders, which is
-    // what keeps a waiting update a PROMPT rather than an unconsented rescue
-    // reload. Without this signal the boot watchdog assumes the build is
-    // broken and activates the update by itself.
-    markAppBooted()
     // Dev/simulator-only #main-content remount reporter (the AGENTS.md
     // MutationObserver check, shipped instead of pasted). FullApp mounts once,
     // above the app-wide Suspense boundary, and #root already exists here —

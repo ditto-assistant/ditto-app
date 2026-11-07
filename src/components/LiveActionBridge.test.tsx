@@ -64,6 +64,9 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/contexts/ChatSocketContext", () => ({
   useChatSocket: () => ({ client: () => null }),
 }))
+vi.mock("@/contexts/LiveModeContext", () => ({
+  useOptionalLiveMode: () => undefined,
+}))
 vi.mock("@/hooks/useConversationHistory", () => ({
   UNRESOLVED_GRAPH_SCOPE: "__unresolved_graph_scope__",
   useConversationHistory: () => ({

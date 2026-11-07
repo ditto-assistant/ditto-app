@@ -106,8 +106,8 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
             : "studio-settings-pass-through"
         }
       >
-        {/* Desktop navigation for every configuration space (Settings,
-            Agents & AI, Connections) lives in the sidebar's context panel,
+        {/* Desktop navigation for every configuration space (Settings
+            and Customize) lives in the sidebar's context panel,
             so the page carries no tab strip of its own. Phones get one
             compact section picker instead. */}
         <Show when={props.enabled && !usesDesktopNavigation()}>

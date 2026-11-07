@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   subscription: vi.fn(),
   mountCredits: vi.fn(),
 }))
+vi.mock("@/components/modals/Settings/UsageForecast", () => ({
+  default: () => null,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => {

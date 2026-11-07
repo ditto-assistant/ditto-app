@@ -52,6 +52,56 @@
   margin-top: 8px;
 }
 
+/* Start progress / failure: empty (and taking no room) when idle. */
+.code-start-status:empty {
+  display: none;
+}
+.code-start-status p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.code-start-status-pending {
+  color: var(--app-muted);
+}
+.code-start-status-failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid
+    color-mix(
+      in oklch,
+      var(--app-danger, var(--status-danger)) 30%,
+      transparent
+    );
+  border-radius: 12px;
+  background: color-mix(
+    in oklch,
+    var(--app-danger, var(--status-danger)) 6%,
+    var(--card)
+  );
+}
+.code-start-status-ref {
+  color: var(--app-muted);
+  font-size: 12px !important;
+  overflow-wrap: anywhere;
+}
+.code-start-status-retry {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  font-size: 14px;
+  font-weight: 500;
+}
+.code-start-status-retry:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 /* Onboarding gate */
 .code-gate {
   display: flex;

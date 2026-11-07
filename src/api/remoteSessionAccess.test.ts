@@ -94,6 +94,17 @@ describe("explicit remote session scope", () => {
 })
 
 describe("server capabilities", () => {
+  it("retains the session lifecycle status in the scoped response", () => {
+    const result = RemoteSessionControlSchema.parse({
+      ...target,
+      placement: { kind: "local" },
+      capabilities: noRemoteSessionCapabilities,
+      permissionReason: "owner",
+      status: "closed",
+    })
+    expect(result.status).toBe("closed")
+  })
+
   it("keeps an explicitly denied shell parseable without device details", () => {
     const result = RemoteSessionControlSchema.parse({
       ...target,

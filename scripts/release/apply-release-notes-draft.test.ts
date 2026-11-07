@@ -9,7 +9,10 @@ import {
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { applyReleaseNotesDraft } from "./apply-release-notes-draft"
+import {
+  applyReleaseNotesDraft,
+  reconcileReleasePlans,
+} from "./apply-release-notes-draft"
 import { checkReleaseNotesDiff } from "./check-release-notes-diff"
 import { NOTES_DIR, type ReleaseNotesPlan } from "./plan-release-notes"
 
@@ -115,7 +118,7 @@ describe("trusted release notes publication", () => {
     write(draft, `${plan.releases[0].version}.json`, notes)
     expect(() =>
       applyReleaseNotesDraft(plan, { ...plan, version: "1.1.0" }, draft, cwd)
-    ).toThrow("release advanced")
+    ).toThrow("Invalid drafted release plan")
     expect(existsSync(join(cwd, plan.releases[0].notes))).toBe(false)
   })
 
@@ -137,6 +140,55 @@ describe("trusted release notes publication", () => {
     expect(applyReleaseNotesDraft(current, plan, draft, cwd)).toEqual([
       plan.releases[1].notes,
     ])
+  })
+
+  it("publishes only the independently revalidated drafted ranges when a new tag appears", () => {
+    const { cwd, draft, write, plan } = fixture()
+    for (const release of plan.releases)
+      write(draft, `${release.version}.json`, notes)
+    const newer = {
+      ...plan,
+      version: "1.3.0",
+      releases: [
+        ...plan.releases,
+        {
+          ...plan.releases[1],
+          version: "1.3.0",
+          sha: "c".repeat(40),
+          base: "a".repeat(40),
+          notes: `${NOTES_DIR}/1.3.0.json`,
+          commits: "1.3.0.txt",
+        },
+      ],
+    }
+    write(draft, "1.3.0.json", notes)
+    expect(reconcileReleasePlans(newer, plan).version).toBe("1.2.0")
+    expect(applyReleaseNotesDraft(newer, plan, draft, cwd)).toHaveLength(2)
+    expect(readFileSync(join(cwd, "package.json"), "utf8")).toBe(pkg("1.2.0"))
+    expect(existsSync(join(cwd, `${NOTES_DIR}/1.3.0.json`))).toBe(false)
+  })
+
+  it("fails closed when a prior range changes, a historical tag appears, or recovery advances", () => {
+    const { plan } = fixture()
+    const newer = {
+      ...plan,
+      version: "1.3.0",
+      releases: [...plan.releases, { ...plan.releases[1], version: "1.3.0" }],
+    }
+    const retagged = structuredClone(newer)
+    retagged.releases[1].sha = "b".repeat(40)
+    expect(() => reconcileReleasePlans(retagged, plan)).toThrow(
+      "release range changed"
+    )
+    const historical = structuredClone(newer)
+    historical.releases.push({ ...plan.releases[0], version: "1.0.5" })
+    expect(() => reconcileReleasePlans(historical, plan)).toThrow(
+      "release range changed"
+    )
+    const recovery = { ...newer, recovery: {} }
+    expect(() => reconcileReleasePlans(recovery, plan)).toThrow(
+      "during recovery"
+    )
   })
 
   it("validates every backfilled file and rejects unplanned or edited entries", () => {

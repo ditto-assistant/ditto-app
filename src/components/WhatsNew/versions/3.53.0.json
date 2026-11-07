@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "A more conversational Home",
+      "features": [
+        {
+          "type": "new",
+          "title": "Ask questions about your Home",
+          "description": "Ask Ditto to explore your calendar, memories, and connected app data. Home can turn the answer into cards linked to their sources, so you can open the information behind a result and explore it further."
+        },
+        {
+          "type": "new",
+          "title": "Create and keep useful views",
+          "description": "Ask Home to shape information into a view that fits your question, then pin cards you want to revisit. Pinned views stay on this device and can refresh their data when you return."
+        },
+        {
+          "type": "improved",
+          "title": "Find apps that fit your work",
+          "description": "For accounts with app suggestions, Home recommends apps based on your memories and the work you do with Ditto, helping you discover relevant connections."
+        }
+      ]
+    }
+  ]
+}

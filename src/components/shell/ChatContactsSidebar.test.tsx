@@ -1148,7 +1148,9 @@ describe("ChatContactsSidebar", () => {
       name: "Open Telegram details",
     })
     expect(telegram).toHaveClass("is-streaming")
-    expect(telegram).toHaveTextContent("Streaming")
+    // Ditto replies in a connector chat, so Ditto is the one thinking.
+    expect(telegram).toHaveTextContent("Ditto is thinking…")
+    expect(telegram).not.toHaveTextContent("Streaming")
     expect(telegram.querySelector(".streaming-dot")).not.toBeNull()
     expect(
       screen.getByRole("button", { name: "Open Main Ditto details" })
@@ -1159,7 +1161,7 @@ describe("ChatContactsSidebar", () => {
 
     const mom = screen.getByRole("button", { name: /^Mom/ })
     expect(mom).toHaveClass("is-streaming")
-    expect(mom).toHaveTextContent("Streaming")
+    expect(mom).toHaveTextContent("Ditto is thinking…")
   })
 
   it("lights up Main Ditto while its own thread is streaming", () => {

@@ -86,6 +86,20 @@ vi.mock("./MemoryShareDialog", () => ({
   ),
 }))
 
+// The submenu needs the chat shell (threads, surfaces); its own behaviour is
+// covered in ForwardToAgentMenu.test. Here only where it appears matters.
+vi.mock("./ForwardToAgentMenu", () => ({
+  default: (props: { text: () => string; disabled?: boolean }) => (
+    <div
+      role="menuitem"
+      aria-disabled={props.disabled ? "true" : undefined}
+      data-forward-text={props.text()}
+    >
+      Send to another agent
+    </div>
+  ),
+}))
+
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
   triggerHaptic: triggerHapticMock,
@@ -307,6 +321,35 @@ describe("MessageActions - Report menu", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus()
     )
+  })
+
+  it("offers Send to another agent in More when the feed passes the message text", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        compact
+        forwardSource="Handoff note for Research"
+      />
+    ))
+    const menu = await openMoreMenu()
+    const forward = within(menu).getByRole("menuitem", {
+      name: "Send to another agent",
+    })
+    expect(forward).toHaveAttribute(
+      "data-forward-text",
+      "Handoff note for Research"
+    )
+  })
+
+  it("leaves Send to another agent out without forwardable text", async () => {
+    render(() => (
+      <MessageActions {...baseProps} isUser={false} forwardSource="   " />
+    ))
+    const menu = await openMoreMenu()
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Send to another agent" })
+    ).not.toBeInTheDocument()
   })
 
   it("returns focus to More actions after cancelling Report and after dismissing the menu", async () => {

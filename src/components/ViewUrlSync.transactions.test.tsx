@@ -162,7 +162,9 @@ it("pushes deliberate coordinator destinations and restores them with browser hi
   fireEvent.click(screen.getByText("Folders"))
   await waitFor(() => expect(window.location.pathname).toBe("/files"))
   fireEvent.click(screen.getByText("AI"))
-  await waitFor(() => expect(window.location.pathname).toBe("/ai/agents"))
+  // Customize opens on Instructions, the first tab of its Ditto group
+  // (DITTO-2122).
+  await waitFor(() => expect(window.location.pathname).toBe("/ai/instructions"))
   expect(window.history.length).toBe(before + 2)
   window.history.back()
   await waitFor(() => expect(mainSurface()).toBe("files"))

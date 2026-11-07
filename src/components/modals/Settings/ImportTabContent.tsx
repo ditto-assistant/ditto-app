@@ -184,7 +184,11 @@ export default function ImportTabContent() {
   // vendor id that isn't in VENDOR_DETAILS — which would crash on .hint/.instructions.
   const selectedVendor = (): PassportVendorID => {
     const parsed = PassportVendorIDSchema.safeParse(params.source)
-    return parsed.success ? parsed.data : "paste"
+    return parsed.success
+      ? parsed.data === "claude_code"
+        ? "claude"
+        : parsed.data
+      : "paste"
   }
   const setSelectedVendor = (id: PassportVendorID): void =>
     setParams({ source: id === "paste" ? undefined : id }, { replace: true })
@@ -386,7 +390,7 @@ export default function ImportTabContent() {
         alias: graph.alias,
         kgID: graph.kgID,
         label:
-          graph.status === "main" ? t(msg("your main memory")) : graph.label,
+          graph.status === "main" ? t(msg("your personal Space")) : graph.label,
       }
       const result = await uploadPassportImport(vendor, file, target.kgID)
       if (result.err || !result.ok) {
@@ -678,6 +682,7 @@ export default function ImportTabContent() {
                 !isVendorEnabled(selectedVendor())
               }
               allowFolder={currentVendorDetails().supportsFolder}
+              folderExtensions={currentVendorDetails().folderExtensions}
               zipName={`${selectedVendor()}-folder.zip`}
               onSelect={handleFileSelect}
             />
@@ -812,6 +817,7 @@ function FileDropzone(props: {
   /** When true, a folder (e.g. an Obsidian vault) can be picked or dropped; it
    * is zipped client-side before upload. */
   allowFolder?: boolean
+  folderExtensions?: readonly string[]
   /** Name for the client-side zip produced from a picked folder. */
   zipName?: string
   onSelect: (file: File | null) => void
@@ -838,9 +844,9 @@ function FileDropzone(props: {
     (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
 
   const zipFolder = async (files: File[]) => {
-    const notes = filterNoteFiles(files)
+    const notes = filterNoteFiles(files, props.folderExtensions)
     if (notes.length === 0) {
-      toast.error(t(msg("No .md or .txt notes found in that folder.")))
+      toast.error(t(msg("No supported import files found in that folder.")))
       return
     }
     // Guard before zipFilesToFile reads every note into memory: a vault whose
@@ -1000,7 +1006,7 @@ function FileDropzone(props: {
                 disabled={busy()}
                 onClick={openPicker}
               >
-                <T>a .zip</T>
+                <T>choose a file</T>
               </button>
             </Show>
           </p>

@@ -19,6 +19,8 @@
  * permitted, and a window may always close itself.
  */
 
+import { closeConnectionWindow } from "@/lib/connectionWindow"
+
 export const COMPOSIO_CONNECTION_COMPLETE_KEY =
   "apps:composio-connection-complete"
 export const COMPOSIO_CALLBACK_PARAM = "composio_connection"
@@ -344,6 +346,35 @@ export function isComposioCallbackPage(target: Window = window): boolean {
     new URL(target.location.href).searchParams.get(COMPOSIO_CALLBACK_PARAM) ===
     "complete"
   )
+}
+
+/**
+ * Finishes a single-app hosted flow the moment its callback page loads, before
+ * sign-in, routing or Settings have rendered.
+ *
+ * Nothing about one app's completion needs the signed-in app: the opener only
+ * needs the completion signal, and the window only needs to close. Waiting for
+ * Settings › Apps to mount inside the popup made both depend on everything in
+ * between — a narrow cold load once routed the popup to a new chat instead, so
+ * it never signalled and never closed (DITTO-1937, DITTO-1818).
+ *
+ * A multi-app run still in progress is left to the Apps surface: minting its
+ * next link needs the signed-in client. Returns true when it handled the page.
+ */
+export function finishComposioCallbackEarly(
+  target: Window = window,
+  now = Date.now()
+): boolean {
+  if (!isComposioCallbackPage(target)) return false
+  const run = readComposioBundleRun(now)
+  if (run?.status === "running") return false
+  // A run the person stopped from the dialog ends with this window, as
+  // resumeComposioBundleRun would have ended it.
+  if (run) clearComposioBundleRun()
+  signalComposioConnectionComplete(target)
+  clearComposioCallbackParam(target)
+  closeConnectionWindow(target)
+  return true
 }
 
 /**

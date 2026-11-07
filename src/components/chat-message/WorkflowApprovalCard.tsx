@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { useAgentWorkflowDetail } from "@/hooks/useAgentWorkflows"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, Plural, T, useT, Var } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
 
@@ -78,6 +79,8 @@ export const WorkflowApprovalCard: Component<{
   )
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
   const local = createMemo<CardState>(() => {
     // Guard the .data read so an enabled+first-fetching query doesn't suspend
     // ChatFeed to the app-level skeleton; fall back to the envelope status.
@@ -131,6 +134,7 @@ export const WorkflowApprovalCard: Component<{
       return
     }
     setOverride("applied")
+    reportOutcome("approved", props.proposal.goal)
   }
 
   const onCancel = async () => {
@@ -149,6 +153,7 @@ export const WorkflowApprovalCard: Component<{
       return
     }
     setOverride("cancelled")
+    reportOutcome("rejected", props.proposal.goal)
   }
 
   return (

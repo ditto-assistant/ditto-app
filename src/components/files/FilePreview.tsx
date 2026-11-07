@@ -121,6 +121,7 @@ import { parseCsv } from "@/lib/csvUtils"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatTimestamp } from "@/lib/time"
 import { containFocusedDocument } from "@/lib/focusedDocument"
+import { sendErrorFeedback, toUserFacingError } from "@/lib/errors"
 import { hasErrorStatus } from "@/types/errors"
 import {
   previewDownloadName,
@@ -314,8 +315,13 @@ export default function FilePreview(props: {
   })
   const canCopyContent = createMemo(() => canShowSource() && !!draft())
   const editable = () => !!artifact()?.editable
-  // A bounded read is a preview, never a complete replacement document.
-  const canEditContent = () => editable() && !detail()?.truncated
+  // A bounded read is a preview, never a complete replacement document, and
+  // a file whose body did not load has nothing to edit: saving the empty
+  // editor would overwrite the stored file (DITTO-955).
+  const canEditContent = () => {
+    const current = detail()
+    return editable() && !!current && !current.truncated
+  }
   const title = createMemo(() => previewTitle(artifact()))
   const openURL = createMemo(() => artifactOpenURL(artifact(), attachment()))
   const draftScope = (): FileDraftScope | null => {
@@ -720,6 +726,21 @@ export default function FilePreview(props: {
     renameInputRef?.focus()
     renameInputRef?.select()
   })
+
+  // The stored body is missing or unreadable (a 404 from object storage is
+  // the known case): nothing the user can do fixes it, so the way out is a
+  // report that carries the request's reference.
+  const readFailure = createMemo(() =>
+    readQuery.isError
+      ? toUserFacingError(readQuery.error, t, {
+          operation: t(msg("Couldn't open this file")),
+        })
+      : null
+  )
+  const sendReadFeedback = () => {
+    const failure = readFailure()
+    if (failure) sendErrorFeedback(failure, t, "Files")
+  }
 
   const save = async (options?: {
     baseRevision?: number
@@ -1866,9 +1887,25 @@ export default function FilePreview(props: {
               Opening file…
             </div>
           </Match>
-          <Match when={readQuery.isError && !artifact()}>
-            <div class="directory-state is-error">
-              This file could not be opened.
+          <Match when={readQuery.isError && !detail()}>
+            <div class="directory-state is-error" role="alert">
+              <p>
+                <Show
+                  when={artifact()}
+                  fallback={<T>This file could not be opened.</T>}
+                >
+                  <T>This file's content isn't available</T>
+                </Show>
+              </p>
+              <Show when={readFailure()?.reportable}>
+                <button
+                  type="button"
+                  class="directory-primary-action"
+                  onClick={sendReadFeedback}
+                >
+                  <T>Send feedback</T>
+                </button>
+              </Show>
             </div>
           </Match>
           <Match when={viewMode() === "source" && canShowSource()}>

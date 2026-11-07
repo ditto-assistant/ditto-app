@@ -130,7 +130,7 @@ const MemoriesSurface: Component = () => {
             </Show>
             {/* Graph selection lives in the single sidebar Graphs switcher (synced to
             ?graph=), so the Memories surface no longer has its own dropdown. */}
-            {/* Sharing for the active graph also lives in Settings → Groups; surface
+            {/* Sharing for the active graph lives in Customize → Spaces & sharing; surface
             it here so a user browsing their memories can share that graph (with
             a company / friends / publicly) without hunting through Settings. */}
             <button
@@ -145,12 +145,11 @@ const MemoriesSurface: Component = () => {
                   ? "ml-auto"
                   : ""
               )}
-              aria-label={t(msg("Share this workspace"))}
-              title={t(msg("Share this workspace"))}
+              title={t(msg("Open Spaces & sharing"))}
             >
               <Share2 class="h-4 w-4" />
               <span>
-                <T>Share</T>
+                <T>Spaces & sharing</T>
               </span>
             </button>
           </header>

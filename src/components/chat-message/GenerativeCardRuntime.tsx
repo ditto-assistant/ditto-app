@@ -57,6 +57,7 @@ import {
 import { GenUICard, GenUICardTransportSchema } from "./GenUICard"
 import { BillingControlTransportSchema } from "./genUIProtocol"
 import { ViewCard } from "./ViewCard"
+import { CardOutcomeProvider } from "./cardOutcome"
 import { ViewSchema } from "./viewProtocol"
 import type { JSX } from "@solidjs/web"
 
@@ -106,7 +107,15 @@ function defineCardAdapter<T>(
           data-generative-card-kind={kind}
           data-generative-card-placement={context.placement ?? "chat"}
         >
-          {render(parsed.data, context)}
+          <CardOutcomeProvider
+            scope={{
+              kind,
+              toolCallId: context.toolCallId,
+              conversationThreadID: context.conversationThreadID,
+            }}
+          >
+            {render(parsed.data, context)}
+          </CardOutcomeProvider>
         </div>
       ) : null
     },

@@ -6,7 +6,10 @@ const origin = process.env.SIMULATOR_URL
 if (!origin) throw new Error("SIMULATOR_URL is required")
 const output = resolve(process.env.GROUPME_QA_OUTPUT ?? ".tmp/groupme-qa")
 await mkdir(output, { recursive: true })
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.PLAYWRIGHT_CHROME_PATH,
+})
 const results: unknown[] = []
 const stats = (page: Page) =>
   page.evaluate(() => ({
@@ -54,23 +57,24 @@ try {
       if ((await stats(page)).providerPages !== 1)
         throw new Error("Initial open did not fetch exactly one page")
       const scroll = page.locator(".connector-chat-scroll")
-      await scroll.hover()
-      await page.mouse.wheel(0, -100_000)
-      await page.waitForTimeout(400)
-      if ((await stats(page)).providerPages !== 1)
-        throw new Error("Scrolling implicitly fetched older history")
-      const anchor = await rows(page).first().getAttribute("data-message-id")
-      const anchorY = await rows(page)
-        .first()
-        .evaluate((el) => el.getBoundingClientRect().top)
-      await rows(page)
-        .first()
-        .evaluate((el) => el.setAttribute("data-qa-reader-anchor", "true"))
-      const load = page.getByRole("button", {
-        name: "Load older messages",
-        exact: true,
+      const { anchor, anchorY } = await page.evaluate(() => {
+        const scroll = document.querySelector<HTMLElement>(
+          ".connector-chat-scroll"
+        )!
+        scroll.scrollTop = 0
+        const row = document.querySelector<HTMLElement>(
+          ".connector-transcript [data-message-id]"
+        )!
+        row.setAttribute("data-qa-reader-anchor", "true")
+        const result = {
+          anchor: row.dataset.messageId!,
+          anchorY: row.getBoundingClientRect().top,
+        }
+        scroll.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: -100, bubbles: true })
+        )
+        return result
       })
-      await load.click()
       await page.waitForFunction(
         () =>
           document.querySelectorAll(".connector-transcript [data-message-id]")
@@ -113,14 +117,10 @@ try {
         throw new Error("Reopening fetched the initial page again")
       await scroll.hover()
       await page.mouse.wheel(0, -100_000)
-      await load.click()
       await page.waitForFunction(
         () =>
           document.querySelectorAll(".connector-transcript [data-message-id]")
             .length === 230
-      )
-      await page.waitForFunction(
-        () => !document.querySelector(".connector-load-older button")
       )
       if ((await stats(page)).providerPages !== 3)
         throw new Error("End state fetched extra pages")
@@ -135,8 +135,6 @@ try {
       await page.waitForTimeout(300)
       if ((await rows(page).count()) !== 230)
         throw new Error("Refresh lost or duplicated stored history")
-      if (await load.count())
-        throw new Error("Refresh reset the known history end")
       const screenshot = resolve(output, `groupme-${width}.png`)
       await page.screenshot({ path: screenshot })
       results.push({
@@ -179,16 +177,6 @@ try {
         () => document.querySelectorAll("[data-message-id]").length === 100
       )
       const scroll = page.locator(".connector-chat-scroll")
-      await scroll.hover()
-      await page.mouse.wheel(0, -100_000)
-      await page.waitForTimeout(250)
-      const anchor = await rows(page).first().getAttribute("data-message-id")
-      let anchorY = await rows(page)
-        .first()
-        .evaluate((el) => el.getBoundingClientRect().top)
-      await rows(page)
-        .first()
-        .evaluate((el) => el.setAttribute("data-qa-reader-anchor", "true"))
       await page.evaluate(() =>
         window.__dittoSimulator!.setEndpointOverride("/groupme-page", {
           method: "POST",
@@ -201,17 +189,25 @@ try {
           delayMs: 1200,
         })
       )
-      await page.locator(".connector-load-older button").click()
-      // Repeated pointer input on the disabled action must neither fetch
-      // another page nor cancel the first request's reading anchor.
-      const disabledBox = await page
-        .locator(".connector-load-older button")
-        .boundingBox()
-      if (!disabledBox) throw new Error("Pending page button disappeared")
-      await page.mouse.click(
-        disabledBox.x + disabledBox.width / 2,
-        disabledBox.y + disabledBox.height / 2
-      )
+      const { anchor, anchorY: initialY } = await page.evaluate(() => {
+        const scroll = document.querySelector<HTMLElement>(
+          ".connector-chat-scroll"
+        )!
+        scroll.scrollTop = 0
+        const row = document.querySelector<HTMLElement>(
+          ".connector-transcript [data-message-id]"
+        )!
+        row.setAttribute("data-qa-reader-anchor", "true")
+        const result = {
+          anchor: row.dataset.messageId!,
+          anchorY: row.getBoundingClientRect().top,
+        }
+        scroll.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: -100, bubbles: true })
+        )
+        return result
+      })
+      let anchorY = initialY
       await page.evaluate(() => {
         const row = document.querySelector('[data-qa-reader-anchor="true"]')!
         row.setAttribute("data-message-id", "qa-temporarily-unavailable-id")
@@ -229,8 +225,6 @@ try {
         const row = page.locator('[data-qa-reader-anchor="true"]')
         const box = await row.boundingBox()
         if (!box) throw new Error("Selection row disappeared")
-        if (await page.locator(".connector-load-older button").isEnabled())
-          throw new Error("Selection control missed the pending request")
         anchorY =
           (await row.evaluate((el) => el.getBoundingClientRect().top)) - 120
         await page.mouse.move(box.x + 40, box.y + 10)

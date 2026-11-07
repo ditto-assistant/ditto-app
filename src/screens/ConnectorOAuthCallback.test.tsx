@@ -75,7 +75,7 @@ describe("ConnectorOAuthCallback", () => {
 
     await waitFor(() =>
       expect(screen.getByTestId("oauth-connection-bonus").textContent).toBe(
-        "You earned 1B free credits."
+        "You earned $1.00 free credits."
       )
     )
   })

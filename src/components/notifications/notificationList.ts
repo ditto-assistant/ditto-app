@@ -1,5 +1,6 @@
 import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
+import { plainText } from "@/lib/plainText"
 import {
   CompactionStatusPayloadSchema,
   hasCompactedContent,
@@ -8,6 +9,7 @@ import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 import {
   isVisibleNotificationThread,
   nativeNotificationAppIsActive,
+  notificationGraphId,
   setVisibleNotificationThread,
 } from "@/lib/notificationPresence"
 import type { JSX } from "@solidjs/web"
@@ -53,6 +55,29 @@ export type NotificationKind =
  * family — and an unrecognized kind degrades to "system" rather than
  * disappearing.
  */
+/**
+ * A notification body as the one line a row or toast shows. Bodies carry the
+ * message preview verbatim, so markdown and TeX ("Ditto replied" to a math
+ * question) arrive as source; the transcript renders them, these surfaces
+ * cannot (DITTO-1792).
+ */
+export function notificationPreviewText(
+  entry: Pick<Notification, "body" | "serverKind">
+): string {
+  // Only server rows quote a message. Local toast copy is written for its
+  // surface and may break lines on purpose.
+  if (!entry.serverKind) return entry.body
+  // A code-only body flattens to nothing; never fall back to its raw fence.
+  return (
+    plainText(entry.body, 280) ||
+    entry.body
+      .replace(/```[\s\S]*?(?:```|$)/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 280)
+  )
+}
+
 export function kindFromServerKind(kind: string): NotificationKind {
   switch (kind) {
     case "agent_job_awaiting_approval":
@@ -724,8 +749,12 @@ export function setNotificationScope(scope: string): void {
  * often on a different instance than the worker running your turn. The client
  * CAN tell, exactly and cheaply, so the decision lives here.
  */
-export function setVisibleThread(graphId: string, sessionId: string): void {
-  setVisibleNotificationThread(graphId, sessionId)
+export function setVisibleThread(
+  graphId: string,
+  sessionId: string,
+  userId?: string
+): void {
+  setVisibleNotificationThread(graphId, sessionId, userId)
 }
 
 /**
@@ -1007,6 +1036,7 @@ export function ingestSocketNotification(
       event.id ||
       String(timestamp)
     const count = data.foldedPairs
+    const graphId = notificationGraphId(event.graphID ?? "", taskScope?.userId)
     upsertNotification({
       id: `compaction:${event.graphID ?? ""}:${threadID}:${identity}`,
       kind: "memory",
@@ -1016,8 +1046,8 @@ export function ingestSocketNotification(
         count > 0
           ? `Ditto folded ${count} earlier ${count === 1 ? "turn" : "turns"} into a working summary.`
           : "Ditto folded the earlier conversation into a working summary.",
-      threadKey: `${event.graphID ?? ""}:${threadID}`,
-      thread: { graphId: event.graphID ?? "", sessionId: threadID },
+      threadKey: `${graphId}:${threadID}`,
+      thread: { graphId, sessionId: threadID },
       timestamp,
     })
     return
@@ -1050,7 +1080,7 @@ export function ingestSocketNotification(
     // legacy producers (workflow alerts) that carry no row.
     const serverId = data.notificationId ?? ""
     const serverKind = data.kind || data.type || "system"
-    const graphId = data.kgId ?? ""
+    const graphId = notificationGraphId(data.kgId ?? "", taskScope?.userId)
     upsertNotification({
       id: `srv:${serverId || data.refId || data.refID || event.eventID || event.id || data.title}`,
       kind: kindFromServerKind(serverKind),

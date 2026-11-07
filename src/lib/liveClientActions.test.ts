@@ -207,7 +207,7 @@ describe("executeLiveAction", () => {
       { kind: "navigate", destination: "ai.groups" },
       driver
     )
-    expect(outcome).toEqual({ ok: true, summary: "Opened Memory settings." })
+    expect(outcome).toEqual({ ok: true, summary: "Opened Spaces & sharing." })
     expect(driver.navigate).toHaveBeenCalledWith(
       expect.objectContaining({ key: "ai.groups" })
     )

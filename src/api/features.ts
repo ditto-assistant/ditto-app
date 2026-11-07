@@ -53,6 +53,11 @@ export const FLAG_CODE_TASK_FOLLOWUPS = "code_task_followups"
 // the frontend fails closed while flags are unresolved.
 export const FLAG_CHAT_PLACEMENT = "chat_placement"
 
+// One main chat per agent (DITTO-2110): an agent's other chats appear as pills
+// in its main chat at the time they happened, and new chats inside an agent
+// cannot be started. Fails closed to the thread UI while flags are unresolved.
+export const FLAG_FOLD_THREADS = "fold_threads"
+
 // Streamed prompt continuations and suggested follow-ups. Ships off; the
 // account preference is a second gate, not a substitute for rollout access.
 export const FLAG_PROMPT_AUTOCOMPLETE = "prompt_autocomplete"

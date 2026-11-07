@@ -2,7 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { JSX } from "@solidjs/web"
 /// <reference lib="dom" />
 import { TestRouter } from "@/test/renderWithRouter"
-import { render as renderSolid, screen } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render as renderSolid,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -65,9 +70,71 @@ describe("ImportTabContent layout", () => {
     })
   })
 
+  it("offers a single Claude picker accepting JSON exports and Code transcripts", async () => {
+    passportMocks.listVendors.mockResolvedValue({
+      ok: [
+        { id: "paste", label: "Paste into any LLM" },
+        { id: "claude", label: "Claude export (.zip)" },
+        { id: "claude_code", label: "Claude Code transcript (.jsonl)" },
+      ],
+    })
+    const { container } = render(() => (
+      <TestRouter
+        url="/"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    const option = await screen.findByRole("option", {
+      name: "Claude / Claude Code",
+    })
+    expect(
+      screen.queryByRole("option", { name: /Claude Code transcript/ })
+    ).toBeNull()
+    const select = option.closest("select")!
+    fireEvent.change(select, { target: { value: "claude" } })
+    await waitFor(() => expect(select.value).toBe("claude"))
+    await screen.findByText(/Drop your Claude export/)
+    const fileInput = container.querySelector<HTMLInputElement>(
+      'input[type="file"][accept]'
+    )!
+    expect(fileInput.accept.split(",")).toEqual(
+      expect.arrayContaining([".json", ".jsonl", ".zip"])
+    )
+    expect(screen.getByText(/Drop your Claude export/)).toBeInTheDocument()
+  })
+
+  it("restores an old Claude Code link as the unified Claude importer", async () => {
+    passportMocks.listVendors.mockResolvedValue({
+      ok: [
+        { id: "claude", label: "Claude export" },
+        { id: "claude_code", label: "Claude Code transcript" },
+      ],
+    })
+    render(() => (
+      <TestRouter
+        url="/?source=claude_code"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    await screen.findByRole("option", { name: "Claude / Claude Code" })
+    expect(
+      (
+        screen.getByRole("combobox", {
+          name: "Import source",
+        }) as HTMLSelectElement
+      ).value
+    ).toBe("claude")
+    expect(
+      await screen.findByText(/Drop your Claude export/)
+    ).toBeInTheDocument()
+  })
+
   it("uses flat Settings groups while preserving focused import controls", async () => {
     const { container } = render(() => (
-      <TestRouter routes={[{ path: "*", component: ImportTabContent }]} />
+      <TestRouter
+        url="/"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
     ))
 
     expect(

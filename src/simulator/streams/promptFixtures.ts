@@ -78,6 +78,26 @@ export const simulatorGenUIForPrompt = (
   inputText: string
 ): Record<string, unknown> | null => {
   const text = inputText.toLowerCase()
+  // A `show_table` view whose cells exercise "Copy as Markdown" (FB-76):
+  // a pipe, an empty cell, unicode and a right-aligned numeric column.
+  if (text.includes("view table")) {
+    return {
+      kind: "view",
+      version: 1,
+      type: "table",
+      title: "Shortlisted cafés",
+      table: {
+        columns: ["Café", "Notes", "Price"],
+        rows: [
+          ["Kissa 喫茶 ☕", "Pour-over | no Wi-Fi", "$4.50"],
+          ["Café Zürich", "", "$3.20"],
+          ["Tèa & Co", "Matcha, oat milk", "$5"],
+        ],
+      },
+      words:
+        "Café | Notes | Price\nKissa 喫茶 ☕ | Pour-over / no Wi-Fi | $4.50\nCafé Zürich |  | $3.20\nTèa & Co | Matcha, oat milk | $5",
+    }
+  }
   // Mirrors what the real model emits for "ask me about X": the choices are
   // an `options` SECTION, with no inputs and one action. This shape used to
   // render as dead rows with nothing to click.

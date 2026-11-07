@@ -52,8 +52,11 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
         const invitationDestination =
           /^\/settings\/(friends|companies)\/?$/.test(pathname)
         const connectorDestination =
-          /^\/(?:settings\/apps|connections(?:\/apps)?)\/?$/.test(pathname) &&
-          new URLSearchParams(search).has("connect")
+          (/^\/(?:settings\/apps|connections(?:\/apps)?)\/?$/.test(pathname) &&
+            new URLSearchParams(search).has("connect")) ||
+          // A lapsed MCP sign-in's notice (DITTO-1639).
+          (/^\/connections\/mcp\/?$/.test(pathname) &&
+            new URLSearchParams(search).has("reconnect"))
         if (
           preserveRedirect === false &&
           !invitationDestination &&

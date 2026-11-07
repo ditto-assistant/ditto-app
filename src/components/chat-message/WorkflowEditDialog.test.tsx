@@ -86,7 +86,9 @@ vi.mock("@/components/automations/CronBuilder", () => ({
   CronBuilder: (props: { value: string }) => <p>cron {props.value}</p>,
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
-vi.mock("@/lib/chat-scroll", () => ({ rememberChatSurfaceDeparture: vi.fn() }))
+vi.mock("@/lib/chat/scrollController", () => ({
+  rememberChatSurfaceDeparture: vi.fn(),
+}))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
   useT: () => (text: string) => text,

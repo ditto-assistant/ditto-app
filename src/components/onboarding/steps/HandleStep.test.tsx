@@ -102,4 +102,29 @@ describe("HandleStep claim failures (DITTO-1774)", () => {
     expect(document.body.textContent).not.toContain("failed to set username")
     expect(mocks.onClaimed).not.toHaveBeenCalled()
   })
+
+  it("caps the field at the backend's 20 characters and validates as you type (DITTO-1766)", async () => {
+    renderStep()
+    const field = screen.getByLabelText("Ditto handle") as HTMLInputElement
+    expect(field).toHaveAttribute("maxlength", "20")
+
+    await fireEvent.input(field, { target: { value: "ab" } })
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Use at least 3 characters."
+    )
+    expect(field).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByTestId("onboarding-handle-claim")).toBeDisabled()
+
+    await fireEvent.input(field, { target: { value: "hi!@#" } })
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Use only letters, numbers, or underscores."
+    )
+
+    // A typed @ is dropped rather than counted, so 20 characters still fit.
+    await fireEvent.input(field, { target: { value: `@${"a".repeat(20)}` } })
+    expect(field.value).toBe("a".repeat(20))
+    expect(field).toHaveAttribute("aria-invalid", "false")
+    expect(screen.getByTestId("onboarding-handle-claim")).not.toBeDisabled()
+    expect(mocks.checkAvailability).not.toHaveBeenCalled()
+  })
 })

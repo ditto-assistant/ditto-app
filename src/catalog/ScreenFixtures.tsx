@@ -383,6 +383,7 @@ function RecipeDetailFixture() {
     <Panel>
       <RecipeDetail
         recipe={recipe}
+        schedules={[]}
         onBack={noop}
         onSelectRun={noop}
         onDeleted={noop}
@@ -703,7 +704,7 @@ function OrganizationReviewFixture() {
   onSettled(() => {
     requestFileSuggestionReview({
       kgID: "",
-      workspaceName: "Main Memory",
+      workspaceName: "Personal Space",
       canWrite: false,
       accessState: "available",
     })

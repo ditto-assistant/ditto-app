@@ -762,20 +762,37 @@
   width: 44px;
 }
 .studio-account-menu {
-  min-width: 220px;
+  min-width: 240px;
+  max-width: min(320px, calc(100vw - 1rem));
 }
-.studio-account-menu-identity {
-  display: grid;
-  gap: 2px;
-  padding: 6px 8px 4px;
-}
-.studio-account-menu-identity strong {
-  font-size: 13px;
+/* Signed-in accounts (DITTO-2482): avatar, name over handle, check on the
+   active one. */
+.studio-account-switcher-label {
+  padding: 4px 10px 2px;
+  color: var(--app-muted);
+  font-size: 11px;
   font-weight: 600;
 }
-.studio-account-menu-identity small {
-  color: var(--app-muted);
-  font-size: 12px;
+.studio-account-menu .studio-account-row {
+  gap: 10px;
+  padding-block: 6px;
+}
+.studio-account-row .studio-account-copy strong {
+  font-size: 13px;
+}
+.studio-account-row-check {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  color: var(--app-studio-accent, var(--app-ink));
+}
+.studio-avatar {
+  overflow: hidden;
+}
+.studio-avatar > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .studio-account-menu [role="menuitem"] > :is(svg, .brand-icon),
 .studio-more-menu [role="menuitem"] > :is(svg, .brand-icon) {
@@ -1291,40 +1308,6 @@ html .product-shell.studio-shell .settings-header-trigger {
   min-height: 125px;
   font-size: 13px;
 }
-.studio-shell .header-history-deck {
-  visibility: hidden;
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  height: 45px;
-  background: transparent;
-  pointer-events: none;
-}
-.studio-shell
-  .shell-header[data-history-layout="history"]
-  .header-history-deck {
-  visibility: visible;
-  height: 45px;
-  top: calc(100% - 1px);
-  right: -1px;
-  left: -1px;
-  border: 1px solid var(--app-line);
-  border-top: 0;
-  border-radius: 0 0 var(--app-header-card-radius)
-    var(--app-header-card-left-radius);
-  background: var(--app-header-surface);
-}
-.studio-shell .header-history-panel {
-  padding: 0;
-}
-.studio-shell .header-history-chip {
-  pointer-events: auto;
-  min-height: 44px;
-  font-size: 11px;
-  padding: 0 8px;
-  background: var(--app-header-surface);
-}
 .studio-shell
   .shell-header.is-search-open
   > :not(.quick-search, .studio-header-card) {
@@ -1730,6 +1713,11 @@ html .product-shell.studio-shell .settings-header-trigger {
   .studio-shell .shell-header .header-search-trigger {
     display: none;
   }
+  /* The chat's own search leads Chat details (the info button) on phones;
+     a second icon here squeezed the chat title to its first letter. */
+  .studio-shell .shell-header .studio-chat-search-toggle {
+    display: none;
+  }
   .studio-shell
     .shell-header
     :is(
@@ -1981,7 +1969,6 @@ html[data-interface-input="keyboard"]
     [data-header-drawer-layout="notifications"],
     [data-header-drawer-layout="context"],
     [data-studio-card-visible="true"],
-    [data-history-layout="history"]:not(.is-search-open),
     .is-search-open:has(.quick-search-results.has-content)
   ) {
   border-bottom-color: transparent;
@@ -1997,7 +1984,6 @@ html[data-interface-input="keyboard"]
     .header-memory-drawer,
     .header-notifications-drawer,
     .header-context-drawer,
-    .header-history-deck,
     .quick-search.is-header .quick-search-results
   )[data-header-motion-panel] {
   z-index: 1;
@@ -2016,13 +2002,6 @@ html[data-interface-input="keyboard"]
   )[data-header-motion-panel] {
   background: var(--app-header-surface) !important;
 }
-.studio-shell .shell-header [data-header-motion-panel] .header-history-panel {
-  visibility: inherit;
-  opacity: 1;
-  transform: none;
-  transition: none;
-}
-
 .studio-shell .shell-header.is-search-open > .studio-header-card {
   visibility: visible;
 }
@@ -2096,8 +2075,7 @@ html[data-interface-input="keyboard"]
     .studio-shell.product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
   }

@@ -42,6 +42,7 @@ import {
   type AgentToolMode,
   AgentToolPicker,
 } from "@/components/threads/AgentToolPicker"
+import { AgentModelField } from "@/components/threads/AgentModelField"
 import {
   useAgentTools,
   useRequestCompanyMCPConnectionAccess,
@@ -550,6 +551,25 @@ export function NewThreadModal() {
                 class="min-h-24 w-full resize-y rounded-xl border border-input bg-background px-4 py-3 text-base leading-6 focus:outline-none focus:ring-2 focus:ring-ring"
               />
             </div>
+          </Show>
+
+          {/* The model and space this agent runs in (DITTO-2130). A new
+              agent starts on the account's defaults, so this shows once it
+              exists, and only once the space is known: an unresolved space
+              must not read or write Main's agent. */}
+          <Show
+            when={
+              isEditing() && !isEditingChat() && activeKgID() !== undefined
+                ? editingSession()
+                : undefined
+            }
+          >
+            {(session) => (
+              <AgentModelField
+                threadId={session().id}
+                kgId={activeKgID() ?? ""}
+              />
+            )}
           </Show>
 
           {/* Notes section */}

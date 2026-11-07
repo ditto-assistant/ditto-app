@@ -1,6 +1,9 @@
 import { flush } from "solid-js"
 vi.mock("@/hooks/useThreadStreaming", () => ({
-  useThreadStreaming: () => ({ isThreadStreaming: () => false }),
+  useThreadStreaming: () => ({
+    isThreadStreaming: () => false,
+    streamingThreadIds: () => [],
+  }),
 }))
 import {
   cleanup,
@@ -87,6 +90,29 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
   openSettings: vi.fn(),
+  startFeedbackReport: vi.fn(),
+  switchAccount: vi.fn(async () => {}),
+  signOut: vi.fn(async () => {}),
+  signOutAll: vi.fn(async () => {}),
+  accountSessions: [
+    {
+      id: "rowan-session",
+      uid: "sidebar-user",
+      email: "rowan@example.com",
+      displayName: "Rowan Ellis",
+      photoURL: null,
+      lastActiveAt: 2,
+    },
+    {
+      id: "work-session",
+      uid: "work-user",
+      email: "rowan@work.example",
+      displayName: null,
+      photoURL: null,
+      lastActiveAt: 1,
+      profile: { name: "Rowan at Work", handle: "rowan-work", avatarURL: null },
+    },
+  ],
   openNewChat: vi.fn(),
   mainDraftWritesMain: (() => false) as () => boolean,
   openChatDirectory: vi.fn(),
@@ -113,6 +139,7 @@ const mocks = vi.hoisted(() => ({
   devVisible: false,
   pending: false,
   error: false,
+  connectedApps: undefined as boolean | undefined,
   counts: (() => null) as () => null | {
     total: number
     pinnedTotal: number
@@ -138,10 +165,28 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   agentTasksView: () => codeView.value,
   mainSurface: () => mocks.readSurface?.() ?? mocks.surface,
   settingsSurfaceTab: () => mocks.readTab(),
+  settingsReturnSurface: () => "chat",
   returnFromSettings: mocks.returnFromSettings,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "sidebar-user" }) }),
+  useAuth: () => ({
+    user: () => ({ uid: "sidebar-user" }),
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => "rowan-session",
+    switchAccount: mocks.switchAccount,
+    addAccount: vi.fn(),
+    signOut: mocks.signOut,
+    signOutAll: mocks.signOutAll,
+  }),
+}))
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ isPending: true, isError: false, data: undefined }),
+}))
+vi.mock("@/hooks/useHasConnectedApps", () => ({
+  useHasConnectedApps: () => () => mocks.connectedApps,
+}))
+vi.mock("@/hooks/useStartFeedbackReport", () => ({
+  useStartFeedbackReport: () => mocks.startFeedbackReport,
 }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () => mocks.featureFlags[key] === true,
@@ -214,6 +259,7 @@ vi.mock("./ProfileMenu", () => ({
     name: () => "Rowan Ellis",
     detail: () => "@rowan",
     initials: () => "RE",
+    avatarURL: () => undefined,
   }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
@@ -279,6 +325,7 @@ beforeEach(() => {
   flush()
   mocks.pending = false
   mocks.error = false
+  mocks.connectedApps = undefined
   mocks.counts = () => null
   mocks.scopedCalls = []
   mocks.scopedRows = {}
@@ -314,7 +361,7 @@ const openMenu = async (trigger: HTMLElement) => {
 }
 
 describe("Studio sidebar: the agents pane", () => {
-  it("shows only agents, with Search and the launcher in the header and Connect apps and the account at the bottom", async () => {
+  it("shows agents with Search and the launcher in the header and the account at the bottom", async () => {
     render(() => <StudioSidebar />)
     const pane = document.getElementById("desktop-context-pane")!
     expect(pane).toHaveAccessibleName("Agents")
@@ -341,34 +388,90 @@ describe("Studio sidebar: the agents pane", () => {
     ).toBeVisible()
 
     const foot = pane.querySelector(".studio-pane-foot") as HTMLElement
-    await fireEvent.click(
-      within(foot).getByRole("button", { name: /^Connect apps/ })
-    )
-    flush()
-    expect(mocks.openSettings).toHaveBeenCalledWith("apps")
+    expect(
+      within(foot).queryByRole("button", { name: /^Connect apps/ })
+    ).toBeNull()
     await openMenu(
       within(foot).getByRole("button", { name: "Account menu for Rowan Ellis" })
     )
     await choose(await screen.findByRole("menuitem", { name: "Account" }))
     expect(mocks.openSettings).toHaveBeenLastCalledWith("general")
   })
-  it("says what Connect apps has connected", () => {
-    mocks.counts = () => ({
-      total: 3,
-      pinnedTotal: 0,
-      unreadTotal: 0,
-      unreadMessages: 0,
-      agentsTotal: 1,
-      providers: [
-        { provider: "slack", total: 4 },
-        { provider: "telegram", total: 2 },
-        { provider: "ditto", total: 9 },
-      ],
-    })
+  it.each([false, true])(
+    "shows the connect prompt only when no apps are connected on mobile=%s",
+    async (mobile) => {
+      mocks.connectedApps = false
+      render(() => <StudioSidebar mobile={mobile} />)
+      const prompt = screen.getByRole("button", { name: /^Connect apps/ })
+      expect(prompt).toBeVisible()
+      await fireEvent.click(prompt)
+      expect(mocks.openSettings).toHaveBeenCalledWith("apps")
+    }
+  )
+  it.each([false, true, undefined])(
+    "hides the connect prompt while connected or loading on mobile=%s",
+    (mobile) => {
+      mocks.connectedApps = mobile === undefined ? undefined : true
+      render(() => <StudioSidebar mobile={mobile ?? false} />)
+      expect(screen.queryByRole("button", { name: /^Connect apps/ })).toBeNull()
+    }
+  )
+  it.each([false, true])(
+    "lists the signed-in accounts in the account menu and switches from it on mobile=%s (DITTO-2482)",
+    async (mobile) => {
+      const onNavigate = vi.fn()
+      render(() => <StudioSidebar mobile={mobile} onNavigate={onNavigate} />)
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      const current = await screen.findByRole("menuitemradio", {
+        name: "Rowan Ellis, current account",
+      })
+      expect(current).toHaveAttribute("aria-checked", "true")
+      expect(current).toHaveTextContent("@rowan")
+      // The rest of the menu is unchanged around it.
+      for (const name of [
+        "Add another account",
+        "Account",
+        "Send feedback",
+        "Log out",
+        "Sign out of all accounts",
+      ])
+        expect(screen.getByRole("menuitem", { name })).toBeVisible()
+
+      await choose(
+        screen.getByRole("menuitemradio", {
+          name: "Switch to Rowan at Work, @rowan-work",
+        })
+      )
+      expect(mocks.switchAccount).toHaveBeenCalledExactlyOnceWith(
+        "work-session"
+      )
+      await waitFor(() => expect(onNavigate).toHaveBeenCalledOnce())
+      expect(mocks.signOut).not.toHaveBeenCalled()
+      expect(mocks.signOutAll).not.toHaveBeenCalled()
+    }
+  )
+  it("offers Send feedback in the account menu, starting the chat-drafted report", async () => {
     render(() => <StudioSidebar />)
-    expect(
-      screen.getByRole("button", { name: /^Connect apps 2 connected/ })
-    ).toBeVisible()
+    const foot = document.querySelector(".studio-pane-foot") as HTMLElement
+    await openMenu(
+      within(foot).getByRole("button", { name: "Account menu for Rowan Ellis" })
+    )
+    expect(mocks.startFeedbackReport).not.toHaveBeenCalled()
+    await choose(await screen.findByRole("menuitem", { name: "Send feedback" }))
+    expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
+    expect(mocks.openSettings).not.toHaveBeenCalled()
+  })
+  it("offers Send feedback from the phone drawer's account menu and closes the drawer", async () => {
+    const onNavigate = vi.fn()
+    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
+    await openMenu(
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+    )
+    await choose(await screen.findByRole("menuitem", { name: "Send feedback" }))
+    expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
   })
   it("launches apps, coding clients and tools from the header, none of them listed as agents", async () => {
     mocks.agents = [
@@ -412,8 +515,42 @@ describe("Studio sidebar: the agents pane", () => {
       "Archive",
     ])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
-    await choose(within(menu).getByRole("menuitem", { name: "Library" }))
+    await choose(within(menu).getByRole("menuitem", { name: "Connect apps" }))
+    expect(mocks.openSettings).toHaveBeenCalledWith("apps")
+    await openMenu(launcher)
+    await choose(await screen.findByRole("menuitem", { name: "Library" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
+  })
+  // DITTO-2192: saves from clients Ditto cannot name live in one "Other
+  // apps" container beside the coding clients; an inbox made earlier keeps
+  // its "MCP Inbox" title but is labelled the same way.
+  it("files unrecognized MCP clients under Other apps in the launcher", async () => {
+    mocks.agents = [
+      {
+        id: "inbox",
+        kind: "chat",
+        name: "MCP Inbox",
+        mainThreadId: "inbox",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 2,
+        lastActivityAt: null,
+        metadata: { mcpAutoCreated: true, mcpInbox: true },
+        connections: [],
+      } as ChatAgent,
+    ]
+    render(() => <StudioSidebar />)
+    await openMenu(
+      screen.getByRole("button", { name: /^Apps, code and tools/ })
+    )
+    const menu = await screen.findByRole("menu")
+    expect(
+      within(menu).getByRole("menuitem", { name: "Other apps" })
+    ).toBeVisible()
+    expect(
+      within(menu).queryByRole("menuitem", { name: "MCP Inbox" })
+    ).toBeNull()
   })
   it("gives Library, Code and Customize the panel, with a way back to the agents", async () => {
     mocks.surface = "files"
@@ -446,7 +583,11 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       document.getElementById("desktop-context-pane")
     ).toHaveAccessibleName("Customize")
-    expect(screen.getByRole("button", { name: "Back to agents" })).toBeVisible()
+    // Customize leaves like Settings: back to the chat it was opened from.
+    expect(screen.queryByRole("button", { name: "Back to agents" })).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Back to Chats" }))
+    flush()
+    expect(mocks.returnFromSettings).toHaveBeenCalled()
   })
   it("keeps Settings on other surfaces and turns it into Exit settings on Settings", async () => {
     render(() => <StudioSidebar />)
@@ -593,7 +734,10 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       screen.getByRole("button", { name: "Apps, code and tools" })
     ).toBeVisible()
-    expect(screen.getByRole("button", { name: /^Connect apps/ })).toBeVisible()
+    expect(screen.queryByRole("button", { name: /^Connect apps/ })).toBeNull()
+    await openMenu(screen.getByRole("button", { name: "Apps, code and tools" }))
+    await choose(await screen.findByRole("menuitem", { name: "Connect apps" }))
+    expect(mocks.openSettings).toHaveBeenCalledWith("apps")
     expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
     expect(
       screen.queryByRole("tablist", { name: "Settings sections" })

@@ -162,7 +162,7 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
       before.pinned.bottom <= before.body.top + 1 &&
       before.settings.top >= before.footer.top - 1 &&
       before.footer.bottom <= before.viewport.height + 1,
-    "All six destinations must precede the scrolling directory, with account and settings in the fixed footer: " +
+    "All five destinations must precede the scrolling directory, with account and settings in the fixed footer: " +
       JSON.stringify(before)
   )
   assert(
@@ -170,8 +170,7 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
       JSON.stringify([
         "Chats",
         "Library",
-        "Agents & AI",
-        "Connections",
+        "Customize",
         "Friends",
         "Temporary",
       ]) &&
@@ -604,18 +603,17 @@ export async function runNarrowChatLayout(
     for (const label of [
       "Chats",
       "Library",
-      "Agents & AI",
-      "Connections",
+      "Customize",
       "Friends",
       "Temporary",
     ])
       await primary.getByRole("link", { name: label, exact: true }).waitFor()
     assert(
-      (await primary.getByRole("link").count()) === 6 &&
+      (await primary.getByRole("link").count()) === 5 &&
         (await primary
           .getByRole("link", { name: "Chats", exact: true })
           .count()) === 1,
-      "Primary navigation must contain six destination links including Chats"
+      "Primary navigation must contain five destination links including Chats"
     )
     assert(
       (await page
@@ -1120,7 +1118,7 @@ export async function runNarrowChatLayout(
         `${destination} must retain only Open app menu navigation`
       )
     }
-    for (const label of ["Writing", "Main Memory"]) {
+    for (const label of ["Writing", "Personal Space"]) {
       await closeMobileAppMenu(page)
       const header = page.locator(".shell-header")
       const trigger = header.getByRole("button", {

@@ -82,6 +82,13 @@ export const ChatAgentSchema = z.object({
   /** Directory only. Undefined means the server did not compute it. */
   unreadChats: z.number().int().optional(),
   unreadMessages: z.number().int().optional(),
+  /**
+   * Directory only: tool calls this agent parked for you that are still
+   * waiting for a decision ("needs you"). Server state, so it clears on every
+   * device once anyone decides them. Undefined when not computed (another
+   * person's shared graph, or an older backend).
+   */
+  pendingApprovals: z.number().int().optional(),
   lastMessage: ChatAgentLastMessageSchema.optional(),
 })
 export type ChatAgent = z.infer<typeof ChatAgentSchema>
@@ -154,52 +161,16 @@ export const IncomingAgentTransfersResponseSchema = z.object({
 export const ChatAgentThreadsResponseSchema = SessionListSchema
 export const ChatAgentThreadSchema = SessionListSchema.shape.items.element
 
-/** Segmented duration choices shared by MCP keys, OAuth grants and endpoint keys. */
-export const CONNECTION_DURATIONS = [
-  "1h",
-  "8h",
-  "1d",
-  "1w",
-  "1mo",
-  "3mo",
-  "6mo",
-  "1y",
-  "never",
-] as const
-export type ConnectionDuration = (typeof CONNECTION_DURATIONS)[number]
-
-const HOUR = 60 * 60
-const DAY = 24 * HOUR
-
-/** Seconds for a duration choice; `null` for `never`. Months are 30 days. */
-export function connectionDurationSeconds(
-  d: ConnectionDuration
-): number | null {
-  switch (d) {
-    case "1h":
-      return HOUR
-    case "8h":
-      return 8 * HOUR
-    case "1d":
-      return DAY
-    case "1w":
-      return 7 * DAY
-    case "1mo":
-      return 30 * DAY
-    case "3mo":
-      return 90 * DAY
-    case "6mo":
-      return 180 * DAY
-    case "1y":
-      return 365 * DAY
-    case "never":
-      return null
-  }
-}
-
-/** Implicit-session cooldown choices (seconds). */
-export const SESSION_COOLDOWNS = [300, 600, 1800] as const
-export type SessionCooldown = (typeof SESSION_COOLDOWNS)[number]
+export {
+  CONNECTION_DURATIONS,
+  connectionDurationSeconds,
+  SESSION_COOLDOWNS,
+} from "@/lib/connectionDuration"
+export type {
+  ConnectionDuration,
+  SessionCooldown,
+} from "@/lib/connectionDuration"
+import type { ConnectionDuration } from "@/lib/connectionDuration"
 
 export interface CreateChatAgentInput {
   name: string

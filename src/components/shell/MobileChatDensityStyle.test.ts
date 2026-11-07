@@ -39,13 +39,13 @@ describe("V2 mobile chat density style contract", () => {
     expect(mobileStyles).toMatch(/\.thread-row \{[\s\S]*?padding-block: 4px;/)
   })
 
-  it("compresses the command region without shrinking its 48px controls", () => {
+  it("compresses the command region without dropping its controls below 44px", () => {
     expect(mobileStyles).toMatch(
       /\.mobile-command-region \{[\s\S]*?row-gap: 6px;[\s\S]*?padding: 6px 14px calc\(8px \+ env\(safe-area-inset-bottom\)\);/
     )
     expect(mobileStyles).not.toContain("--app-composer-control")
     expect(styles).toMatch(
-      /\.product-shell \.mobile-command-region \{[\s\S]*?--app-composer-control: 48px;/
+      /\.product-shell \.mobile-command-region \{[\s\S]*?--app-composer-control: 44px;/
     )
   })
 })

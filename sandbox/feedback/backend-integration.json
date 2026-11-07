@@ -1,0 +1,1518 @@
+{
+  "fixtureOnly": true,
+  "origin": "actual Sync + retained PostgreSQL + Decorate",
+  "phases": [
+    {
+      "name": "open",
+      "user": [
+        {
+          "createdAt": "2026-10-19T13:44:34.041135-04:00",
+          "updatedAt": "2026-10-19T13:44:34.041135-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.030255-04:00",
+            "state": "tracked",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "planned",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.041917-04:00",
+          "updatedAt": "2026-10-19T13:44:34.041917-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.030255-04:00",
+            "state": "tracked",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "planned",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "staff": [
+        {
+          "createdAt": "2026-10-19T13:44:34.041135-04:00",
+          "updatedAt": "2026-10-19T13:44:34.041135-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.023227-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.030255-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.030255-04:00",
+            "state": "tracked",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "planned",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.041917-04:00",
+          "updatedAt": "2026-10-19T13:44:34.041917-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.023227-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.030255-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.030255-04:00",
+            "state": "tracked",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "planned",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "counts": {
+        "planned": 2
+      },
+      "syncMs": 23
+    },
+    {
+      "name": "assigned",
+      "user": [
+        {
+          "createdAt": "2026-10-19T13:44:34.089488-04:00",
+          "updatedAt": "2026-10-19T13:44:34.089488-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.070821-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.091873-04:00",
+          "updatedAt": "2026-10-19T13:44:34.091873-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.070821-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "staff": [
+        {
+          "createdAt": "2026-10-19T13:44:34.089488-04:00",
+          "updatedAt": "2026-10-19T13:44:34.089488-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.062413-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": true
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.070821-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": true
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.070821-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.091873-04:00",
+          "updatedAt": "2026-10-19T13:44:34.091873-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.062413-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": true
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.070821-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": true
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.070821-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "counts": {
+        "in_progress": 2
+      },
+      "syncMs": 26
+    },
+    {
+      "name": "completed without release",
+      "user": [
+        {
+          "createdAt": "2026-10-19T13:44:34.153733-04:00",
+          "updatedAt": "2026-10-19T13:44:34.153733-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.128552-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.154755-04:00",
+          "updatedAt": "2026-10-19T13:44:34.154755-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.128552-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "staff": [
+        {
+          "createdAt": "2026-10-19T13:44:34.153733-04:00",
+          "updatedAt": "2026-10-19T13:44:34.153733-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.11529-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.128552-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.128552-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.154755-04:00",
+          "updatedAt": "2026-10-19T13:44:34.154755-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.11529-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.128552-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.128552-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "counts": {
+        "in_progress": 2
+      },
+      "syncMs": 43
+    },
+    {
+      "name": "partial release",
+      "user": [
+        {
+          "createdAt": "2026-10-19T13:44:34.210739-04:00",
+          "updatedAt": "2026-10-19T13:44:34.210739-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.194801-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.21172-04:00",
+          "updatedAt": "2026-10-19T13:44:34.21172-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.194801-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "staff": [
+        {
+          "createdAt": "2026-10-19T13:44:34.210739-04:00",
+          "updatedAt": "2026-10-19T13:44:34.210739-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.184786-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.194801-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.194801-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.21172-04:00",
+          "updatedAt": "2026-10-19T13:44:34.21172-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.184786-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.194801-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.194801-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "counts": {
+        "in_progress": 2
+      },
+      "syncMs": 26
+    },
+    {
+      "name": "available",
+      "user": [
+        {
+          "createdAt": "2026-10-19T13:44:34.255547-04:00",
+          "updatedAt": "2026-10-19T13:44:34.255547-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.242439-04:00",
+            "state": "shipped",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "resolved",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.256405-04:00",
+          "updatedAt": "2026-10-19T13:44:34.256405-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.242439-04:00",
+            "state": "shipped",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "resolved",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "staff": [
+        {
+          "createdAt": "2026-10-19T13:44:34.255547-04:00",
+          "updatedAt": "2026-10-19T13:44:34.255547-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.229861-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.242439-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.242439-04:00",
+            "state": "shipped",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "resolved",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.256405-04:00",
+          "updatedAt": "2026-10-19T13:44:34.256405-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.229861-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.242439-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.242439-04:00",
+            "state": "shipped",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "resolved",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "counts": {
+        "resolved": 2
+      },
+      "syncMs": 29
+    },
+    {
+      "name": "restricted rollout",
+      "user": [
+        {
+          "createdAt": "2026-10-19T13:44:34.299601-04:00",
+          "updatedAt": "2026-10-19T13:44:34.299601-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.283589-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.300133-04:00",
+          "updatedAt": "2026-10-19T13:44:34.300133-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.283589-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "staff": [
+        {
+          "createdAt": "2026-10-19T13:44:34.299601-04:00",
+          "updatedAt": "2026-10-19T13:44:34.299601-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.274898-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.283589-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.283589-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.300133-04:00",
+          "updatedAt": "2026-10-19T13:44:34.300133-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.274898-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.283589-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.283589-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "counts": {
+        "in_progress": 2
+      },
+      "syncMs": 27
+    },
+    {
+      "name": "public recovery",
+      "user": [
+        {
+          "createdAt": "2026-10-19T13:44:34.343847-04:00",
+          "updatedAt": "2026-10-19T13:44:34.343847-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.328859-04:00",
+            "state": "shipped",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "resolved",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.344696-04:00",
+          "updatedAt": "2026-10-19T13:44:34.344696-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.328859-04:00",
+            "state": "shipped",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "resolved",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "staff": [
+        {
+          "createdAt": "2026-10-19T13:44:34.343847-04:00",
+          "updatedAt": "2026-10-19T13:44:34.343847-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.319141-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.328859-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.328859-04:00",
+            "state": "shipped",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "resolved",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.344696-04:00",
+          "updatedAt": "2026-10-19T13:44:34.344696-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.319141-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.328859-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.328859-04:00",
+            "state": "shipped",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "resolved",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "counts": {
+        "resolved": 2
+      },
+      "syncMs": 24
+    },
+    {
+      "name": "rollback",
+      "user": [
+        {
+          "createdAt": "2026-10-19T13:44:34.381691-04:00",
+          "updatedAt": "2026-10-19T13:44:34.381691-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.370921-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.382247-04:00",
+          "updatedAt": "2026-10-19T13:44:34.382247-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.370921-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "staff": [
+        {
+          "createdAt": "2026-10-19T13:44:34.381691-04:00",
+          "updatedAt": "2026-10-19T13:44:34.381691-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.359698-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.370921-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.370921-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.382247-04:00",
+          "updatedAt": "2026-10-19T13:44:34.382247-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.359698-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.370921-04:00",
+              "releaseAvailableUntil": "2026-10-19T14:03:00-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "completed",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.370921-04:00",
+            "state": "in_progress",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "in_progress",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "counts": {
+        "in_progress": 2
+      },
+      "syncMs": 25
+    },
+    {
+      "name": "reopened",
+      "user": [
+        {
+          "createdAt": "2026-10-19T13:44:34.408458-04:00",
+          "updatedAt": "2026-10-19T13:44:34.408458-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.400641-04:00",
+            "state": "tracked",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "planned",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.409657-04:00",
+          "updatedAt": "2026-10-19T13:44:34.409657-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.400641-04:00",
+            "state": "tracked",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "planned",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "staff": [
+        {
+          "createdAt": "2026-10-19T13:44:34.408458-04:00",
+          "updatedAt": "2026-10-19T13:44:34.408458-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.393761-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.400641-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.400641-04:00",
+            "state": "tracked",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "planned",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.409657-04:00",
+          "updatedAt": "2026-10-19T13:44:34.409657-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.393761-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.400641-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "open",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.400641-04:00",
+            "state": "tracked",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "planned",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "counts": {
+        "planned": 2
+      },
+      "syncMs": 15
+    },
+    {
+      "name": "declined",
+      "user": [
+        {
+          "createdAt": "2026-10-19T13:44:34.457937-04:00",
+          "updatedAt": "2026-10-19T13:44:34.457937-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.45017-04:00",
+            "state": "wont_fix",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "closed",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.45835-04:00",
+          "updatedAt": "2026-10-19T13:44:34.45835-04:00",
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.45017-04:00",
+            "state": "wont_fix",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "closed",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "staff": [
+        {
+          "createdAt": "2026-10-19T13:44:34.457937-04:00",
+          "updatedAt": "2026-10-19T13:44:34.457937-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.429426-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "not_planned",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.45017-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "not_planned",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.45017-04:00",
+            "state": "wont_fix",
+            "linkedCount": 2
+          },
+          "id": "report-12",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "closed",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        },
+        {
+          "createdAt": "2026-10-19T13:44:34.45835-04:00",
+          "updatedAt": "2026-10-19T13:44:34.45835-04:00",
+          "issueLinks": [
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.429426-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "not_planned",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 2,
+              "isPrimary": false,
+              "issueAssigned": false
+            },
+            {
+              "createdAt": "2026-10-19T13:44:34.005242-04:00",
+              "syncedAt": "2026-10-19T13:44:34.45017-04:00",
+              "repo": "fixture/backend",
+              "issueUrl": "",
+              "linkSource": "sync",
+              "issueState": "closed",
+              "issueStateReason": "not_planned",
+              "issueTitle": "Private fixture issue",
+              "issueNumber": 1,
+              "isPrimary": false,
+              "issueAssigned": false
+            }
+          ],
+          "engineering": {
+            "updatedAt": "2026-10-19T13:44:34.45017-04:00",
+            "state": "wont_fix",
+            "linkedCount": 2
+          },
+          "id": "report-13",
+          "userId": "synthetic-user",
+          "sourceSessionId": "",
+          "category": "bug",
+          "status": "closed",
+          "title": "Synthetic shared report",
+          "summary": "Fake data only",
+          "userMessageQuote": "",
+          "preferredReplyMode": "",
+          "statusSource": "issue_sync",
+          "requestedFollowUp": false,
+          "draftRevision": 0
+        }
+      ],
+      "counts": {
+        "closed": 2
+      },
+      "syncMs": 34
+    }
+  ]
+}

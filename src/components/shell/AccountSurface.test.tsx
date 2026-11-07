@@ -81,6 +81,12 @@ const mocks = vi.hoisted(() => ({
     },
   ],
   activeAccountID: "default",
+  googleLegacyConnected: true,
+  composioGoogleApps: [] as Array<{
+    slug: string
+    connectionStatus: "connected" | "not_connected" | "needs_attention"
+    email?: string
+  }>,
   storageStatus: {
     configured: true,
     enabled: true,
@@ -219,15 +225,53 @@ vi.mock("@/hooks/useHippiusStorage", () => ({
 
 vi.mock("@/hooks/useGoogleApps", () => ({
   useGoogleStatus: () => ({
-    data: {
-      isConnected: true,
-      accounts: [{ email: "person@gmail.com" }],
+    get data() {
+      return mocks.googleLegacyConnected
+        ? { isConnected: true, accounts: [{ email: "person@gmail.com" }] }
+        : { isConnected: false, accounts: [] }
     },
     isLoading: false,
     isPending: false,
     isSuccess: true,
     isRefetchError: false,
   }),
+}))
+
+// The same catalog query the Manage (Connectors) view reads for its Google
+// Workspace row. Only the hook is mocked: the real bundle summary runs.
+vi.mock("@/hooks/useComposioApps", () => ({
+  useComposioApps: () => ({
+    get data() {
+      return {
+        pages: [
+          {
+            apps: mocks.composioGoogleApps.map((app) => ({
+              slug: app.slug,
+              name: app.slug,
+              connectionStatus: app.connectionStatus,
+              connections:
+                app.connectionStatus === "connected"
+                  ? [
+                      {
+                        id: `conn-${app.slug}`,
+                        status: "ACTIVE",
+                        alias: "",
+                        identity: { email: app.email ?? "", name: "" },
+                      },
+                    ]
+                  : [],
+            })),
+          },
+        ],
+      }
+    },
+    isError: false,
+    isLoading: false,
+    isPending: false,
+    isSuccess: true,
+    refetch: vi.fn(),
+  }),
+  useConnectComposioApp: () => ({ mutateAsync: vi.fn() }),
 }))
 
 vi.mock("@/hooks/useSlack", () => ({
@@ -432,6 +476,8 @@ describe("AccountSurface", () => {
       bucket: "private-files",
       credentialState: "ready",
     }
+    mocks.googleLegacyConnected = true
+    mocks.composioGoogleApps = []
     vi.unstubAllGlobals()
     mocks.activeAccountID = "default"
     mocks.addAccount.mockReset()
@@ -846,6 +892,74 @@ describe("AccountSurface", () => {
     await fireEvent.click(back)
     expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
     expect(mocks.requestSettings).not.toHaveBeenCalled()
+  })
+
+  // ditto-app#3200: Manage listed Gmail and Calendar (connected through the
+  // Composio-backed Google Workspace bundle) while the profile read only the
+  // legacy Google status and said "No connected services".
+  it("lists the Google services Manage shows as connected", () => {
+    mocks.settingsTab = "general"
+    mocks.googleLegacyConnected = false
+    mocks.storageStatus = { configured: false }
+    mocks.composioGoogleApps = [
+      {
+        slug: "gmail",
+        connectionStatus: "connected",
+        email: "person@gmail.com",
+      },
+      {
+        slug: "googlecalendar",
+        connectionStatus: "connected",
+        email: "person@gmail.com",
+      },
+      { slug: "googledrive", connectionStatus: "not_connected" },
+    ]
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <AccountSurface settingsSurface={<div>Account settings</div>} />
+      </ShellNavigationContext>
+    ))
+
+    const section = screen
+      .getByRole("heading", { name: "Connected services" })
+      .closest("section")!
+    expect(within(section).getByText("Google Workspace")).toBeInTheDocument()
+    // The same line the Manage row prints for this bundle.
+    expect(
+      within(section).getByText("2 of 3 services · person@gmail.com")
+    ).toBeInTheDocument()
+    expect(
+      within(section).queryByText("Google Workspace (legacy)")
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps the legacy Google connection under its Manage name", () => {
+    mocks.settingsTab = "general"
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <AccountSurface settingsSurface={<div>Account settings</div>} />
+      </ShellNavigationContext>
+    ))
+    const section = screen
+      .getByRole("heading", { name: "Connected services" })
+      .closest("section")!
+    expect(
+      within(section).getByText("Google Workspace (legacy)")
+    ).toBeInTheDocument()
+    expect(within(section).queryByText("Google Workspace")).toBeNull()
   })
 
   it("renders the real profile, connections, agents, and shared objects directly", () => {

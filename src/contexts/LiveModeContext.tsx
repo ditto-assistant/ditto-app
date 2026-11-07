@@ -878,10 +878,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       },
       t,
       {
+        // A setup refusal never connected, so keep its own "couldn't
+        // start" title rather than "disconnected" (FB-75).
         operation:
-          retryMode === "meeting"
-            ? t(msg("Meeting mode disconnected"))
-            : t(msg("Live Mode disconnected")),
+          error.code === "live_setup_too_large"
+            ? undefined
+            : retryMode === "meeting"
+              ? t(msg("Meeting mode disconnected"))
+              : t(msg("Live Mode disconnected")),
         where: retryMode === "meeting" ? "Meeting mode" : "Live Mode",
         onRetry: () => {
           // Drawer actions can outlive the call or its account/thread.

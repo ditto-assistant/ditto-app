@@ -149,7 +149,10 @@ vi.mock("./filesState", async (importOriginal) => ({
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    sidebarAgents: () => [...mocks.sidebarAgents, ...mocks.agentMetadata],
+    sidebarAgents: () => {
+      mocks.feed.revision()
+      return [...mocks.sidebarAgents, ...mocks.agentMetadata]
+    },
     sessions: () =>
       mocks.sessionsEmpty
         ? []
@@ -1519,6 +1522,128 @@ describe("FilesDirectory", () => {
       "Project brief,Meeting notes,Shared roadmap"
     )
   })
+
+  it("rebuilds agent options on return to Files for the current account", async () => {
+    const [scope, setScope] = createSignal({
+      uid: "user-1",
+      kgID: "",
+      surface: "files",
+    })
+    mocks.scope = scope
+    mocks.sessionsEmpty = true
+    mocks.feed.loaded = []
+    mocks.sidebarAgents = [financialAdviceAgent]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    expect(directory.agentOptions().map((option) => option.label)).toContain(
+      "Financial Advice"
+    )
+    directory.selectAgentFilter("agent-financial-advice")
+    flush()
+
+    setScope({ uid: "user-1", kgID: "", surface: "chat" })
+    flush()
+    expect(directory.agentOptions()).toEqual([])
+    expect(directory.agentFilter()).toBe("agent-financial-advice")
+    setScope({ uid: "user-1", kgID: "", surface: "files" })
+    flush()
+    expect(directory.agentFilterLabel()).toBe("Financial Advice")
+
+    directory.selectAgentFilter(null)
+    setScope({ uid: "user-1", kgID: "", surface: "chat" })
+    flush()
+    mocks.sidebarAgents = [
+      { ...financialAdviceAgent, id: "agent-boreal", name: "Boreal Agent" },
+    ]
+    mocks.feed.bump()
+    setScope({ uid: "user-2", kgID: "", surface: "chat" })
+    flush()
+    expect(directory.agentOptions()).toEqual([])
+    setScope({ uid: "user-2", kgID: "", surface: "files" })
+    flush()
+    const labels = directory.agentOptions().map((option) => option.label)
+    expect(labels).toContain("Boreal Agent")
+    expect(labels).not.toContain("Financial Advice")
+  })
+
+  it.each([
+    { label: "account", uid: "user-2", kgID: "" },
+    { label: "graph", uid: "user-1", kgID: "graph-2" },
+  ])(
+    "retains a selected filter without retaining the old roster across a $label switch",
+    ({ uid, kgID }) => {
+      const [scope, setScope] = createSignal({
+        uid: "user-1",
+        kgID: "",
+        surface: "files",
+      })
+      mocks.scope = scope
+      mocks.sessionsEmpty = true
+      mocks.sidebarAgents = [financialAdviceAgent]
+      mocks.feed.loaded = [
+        { items: [{ ...artifact, agentId: financialAdviceAgent.id }] },
+      ]
+      mocks.feed.bump()
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <div />
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+
+      directory.selectAgentFilter(financialAdviceAgent.id)
+      flush()
+      expect(directory.agentFilterLabel()).toBe("Financial Advice")
+      expect(directory.artifacts().map((item) => item.id)).toContain(
+        artifact.id
+      )
+
+      setScope({ uid: "user-1", kgID: "", surface: "chat" })
+      flush()
+      mocks.sidebarAgents = [
+        { ...financialAdviceAgent, id: "agent-boreal", name: "Boreal Agent" },
+      ]
+      mocks.feed.loaded = [
+        {
+          items: [{ ...artifact, id: "boreal-file", agentId: "agent-boreal" }],
+        },
+      ]
+      mocks.feed.bump()
+      setScope({ uid, kgID, surface: "chat" })
+      flush()
+      expect(directory.agentOptions()).toEqual([])
+      expect(directory.agentFilter()).toBe(financialAdviceAgent.id)
+
+      setScope({ uid, kgID, surface: "files" })
+      flush()
+      expect(directory.agentFilter()).toBe(financialAdviceAgent.id)
+      expect(directory.agentFilterLabel()).not.toBe("Financial Advice")
+      expect(directory.agentOptions().map((option) => option.label)).toContain(
+        "Boreal Agent"
+      )
+      expect(directory.artifacts()).toEqual([])
+
+      directory.selectAgentFilter("agent-boreal")
+      flush()
+      expect(directory.agentFilterLabel()).toBe("Boreal Agent")
+      expect(directory.artifacts().map((item) => item.id)).toEqual([
+        "boreal-file",
+      ])
+    }
+  )
 
   // Both halves of the same report: "I don't see files from certain agents"
   // and "the filter doesn't show all my agents / chat apps". The feed is
