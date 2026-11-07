@@ -158,8 +158,9 @@ const ReceiptsSection: Component = () => {
   // for the active filters. Show it only when it agrees with what was listed.
   const total = () => {
     const count = matchingCalls(data()?.summary ?? [], leg(), app())
-    if (count < lastRow()) return null
-    if (!hasNext() && count !== lastRow()) return null
+    // With a next page the total must exceed what is listed; on the last page
+    // it must equal it.
+    if (hasNext() ? count <= lastRow() : count !== lastRow()) return null
     return count
   }
   let tableTop: HTMLDivElement | undefined

@@ -110,7 +110,7 @@ describe("ReceiptsSection charge precision", () => {
 })
 
 describe("ReceiptsSection pagination", () => {
-  const page = (count: number) =>
+  const page = (count: number, calls = 58) =>
     ReceiptsResponseSchema.parse({
       receipts: Array.from({ length: count }, (_, index) => ({
         id: index + 1,
@@ -118,7 +118,7 @@ describe("ReceiptsSection pagination", () => {
         leg: "byok",
         model: `Model ${index + 1}`,
       })),
-      summary: [{ leg: "byok", calls: 58 }],
+      summary: [{ leg: "byok", calls }],
     })
 
   beforeEach(() => {
@@ -153,6 +153,16 @@ describe("ReceiptsSection pagination", () => {
     flush()
     expect(mocks.url?.()).toContain("leg=byok")
     expect(mocks.url?.()).not.toContain("offset=")
+  })
+
+  it("hides a summary total that contradicts a next page", () => {
+    // The probe row proves more receipts exist than the summary admits.
+    mocks.data = page(RECEIPTS_PAGE_SIZE + 1, RECEIPTS_PAGE_SIZE)
+    render(() => <ReceiptsSection />)
+
+    expect(screen.getByText("1–25")).toBeInTheDocument()
+    expect(screen.queryByText(/ of /)).toBeNull()
+    expect(screen.getByRole("button", { name: /Next/ })).toBeEnabled()
   })
 
   it("hides the pager when everything fits on one page", () => {
