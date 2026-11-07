@@ -12367,6 +12367,10 @@ describe("Temporary Chats composer text lifecycle", () => {
     const before = temporaryChatSendRequest().seq
     fireEvent.keyDown(textarea, { key: "Enter" })
     expect(temporaryChatSendRequest().seq).toBe(before)
+    mockAuthUser[1]({ uid: "test-user-123" })
+    mockAccountStateVersion[1]((version) => version + 1)
+    flush()
+    expect(textarea.value).toBe("private temporary draft")
   })
 
   it("keeps an existing chat draft separate from the temporary draft", () => {
@@ -12467,6 +12471,10 @@ describe("Code mode new-task composer", () => {
       fireEvent.keyDown(textarea, { key: "Enter" })
       await Promise.resolve()
       expect(starter).not.toHaveBeenCalled()
+      mockAuthUser[1]({ uid: "test-user-123" })
+      mockAccountStateVersion[1]((version) => version + 1)
+      flush()
+      expect(textarea.value).toBe("private code draft")
     } finally {
       unregister()
     }

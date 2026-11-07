@@ -2,6 +2,7 @@ import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
 import { toast } from "@/lib/toast"
+import { forgetSurfaceDrafts } from "@/lib/surfaceDraftSession"
 import {
   declareDesktopAccount,
   forgetDesktopAccount,
@@ -429,6 +430,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       resetAccountScopedState()
     }
     await removeAccountSession(accountID)
+    forgetSurfaceDrafts(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState({ activeAccountChanged: false })
     }
@@ -453,6 +455,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       toast.error("Couldn't sign out. Please try again.")
       throw err
     }
+    forgetSurfaceDrafts(signedOutUID)
     clearLogoutStorage()
     // Drop the account's in-memory data before any network cleanup.
     resetAccountScopedState()
@@ -480,6 +483,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     ]
     const activeUID = user()?.uid
     const forgetAccounts = async (ended: string[]) => {
+      for (const uid of ended) forgetSurfaceDrafts(uid)
       for (const uid of ended) {
         await forgetDesktopAccount(uid)
         await mirrorRemove(uid)

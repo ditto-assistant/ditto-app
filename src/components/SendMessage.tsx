@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { compactionEntryKey } from "@/api/threadCompaction"
 import {
   CompactionDrawerEntry,
@@ -432,10 +433,6 @@ const [failedComposerSubmissions, setFailedComposerSubmissions] = createSignal<
   FailedComposerSubmission[]
 >([])
 let failedComposerSubmissionID = 0
-// These two surface drafts are module signals and can outlive the composer.
-// Remember their owner across remounts as well as account switches.
-let codeSurfaceDraftOwner: string | null = null
-let temporarySurfaceDraftOwner: string | null = null
 
 const COMPOSER_FOCUS_LEASE_MS = 5_000
 
@@ -1094,18 +1091,18 @@ export default function SendMessage(props: SendMessageProps) {
         codeDraft.hydration(),
       ] as const,
     ([accountScope, uid, scopeKey, resolved]) => {
-      if (codeSurfaceDraftOwner !== null && codeSurfaceDraftOwner !== uid) {
-        setCodeTaskDraft("")
+      const next = scopeSurfaceDraft("code", uid, untrack(codeTaskDraft))
+      if (next.changed) {
+        setCodeTaskDraft(next.text)
         lastAppliedCodeDraft = null
       }
-      codeSurfaceDraftOwner = uid
       setAppliedCodeSurfaceScope(accountScope)
       if (!scopeKey || !resolved) return
       const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
       if (identity === lastAppliedCodeDraft) return
       lastAppliedCodeDraft = identity
       untrack(() => {
-        const current = codeTaskDraft()
+        const current = next.changed ? next.text : codeTaskDraft()
         if (current !== "" && current !== resolved.prompt) return
         setCodeTaskDraft(resolved.prompt)
       })
@@ -1138,14 +1135,15 @@ export default function SendMessage(props: SendMessageProps) {
         temporaryDraft.hydration(),
       ] as const,
     ([accountScope, uid, scopeKey, resolved]) => {
-      if (
-        temporarySurfaceDraftOwner !== null &&
-        temporarySurfaceDraftOwner !== uid
-      ) {
-        composerSurfaces.setTemporaryChatDraft("")
+      const next = scopeSurfaceDraft(
+        "temporary",
+        uid,
+        untrack(composerSurfaces.temporaryChatDraft)
+      )
+      if (next.changed) {
+        composerSurfaces.setTemporaryChatDraft(next.text)
         lastAppliedTemporaryDraft = null
       }
-      temporarySurfaceDraftOwner = uid
       setAppliedTemporarySurfaceScope(accountScope)
       if (!scopeKey || !resolved) return
       const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
@@ -1154,7 +1152,9 @@ export default function SendMessage(props: SendMessageProps) {
       untrack(() => {
         // Never over text typed since: the signal already holding something
         // different is newer than anything being restored.
-        const current = composerSurfaces.temporaryChatDraft()
+        const current = next.changed
+          ? next.text
+          : composerSurfaces.temporaryChatDraft()
         if (current !== "" && current !== resolved.prompt) return
         composerSurfaces.setTemporaryChatDraft(resolved.prompt)
       })

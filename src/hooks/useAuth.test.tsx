@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "@/lib/apiBase"
 import { revalidateCredential } from "@/lib/sessionRevocation"
+import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import type { EnrollOutcome, SharedSession } from "@/lib/sharedSession"
 import { AuthProvider, useAuth } from "./useAuth"
 
@@ -245,6 +246,8 @@ describe("AuthProvider signOut", () => {
   })
 
   it("signs out of all accounts and cleans up an active user not yet in the registry", async () => {
+    scopeSurfaceDraft("code", "user-music", "")
+    scopeSurfaceDraft("code", "user-unregistered", "music draft")
     const identity = {
       setActiveAccount: vi.fn(async () => ({ ok: true, value: {} })),
       signOut: vi.fn(async () => ({ ok: true, value: {} })),
@@ -278,6 +281,9 @@ describe("AuthProvider signOut", () => {
       expect(identity.signOut).toHaveBeenCalledWith("user-music")
       expect(identity.signOut).toHaveBeenCalledWith("user-unregistered")
       expect(clearAuthSession).toHaveBeenCalled()
+      expect(scopeSurfaceDraft("code", "user-music", "active draft").text).toBe(
+        ""
+      )
     } finally {
       delete window.dittoDesktop
     }
