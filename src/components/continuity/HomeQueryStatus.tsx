@@ -16,6 +16,8 @@ export function HomeQueryStatus(props: { progress: HomeQueryProgress | null }) {
         return t(msg("Reading memory activity"))
       case "composing":
         return t(msg("Putting your cards together"))
+      case "checking":
+        return t(msg("Checking your answer against the sources"))
       default:
         return t(msg("Understanding your question"))
     }
@@ -46,7 +48,8 @@ export function HomeQueryStatus(props: { progress: HomeQueryProgress | null }) {
       </Show>
       <Show
         when={
-          props.progress?.phase === "composing" &&
+          (props.progress?.phase === "composing" ||
+            props.progress?.phase === "checking") &&
           (props.progress?.sourceCount ?? 0) > 0
         }
       >

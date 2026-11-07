@@ -91,6 +91,11 @@ const dataPlan = {
 }
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.infer.mockImplementation(async ({ systemPrompt, prompt }) => {
+    if (systemPrompt.includes("GROUNDING REVIEW:"))
+      return JSON.stringify(JSON.parse(prompt).draft)
+    throw new Error("Unexpected model call")
+  })
   mocks.accounts.mockResolvedValue([])
   mocks.data.mockImplementation(async ({ request }) => dataset(request))
 })
@@ -1070,6 +1075,7 @@ it.each([
       "planning",
       "searching",
       "composing",
+      "checking",
     ])
   }
 )
@@ -1411,4 +1417,112 @@ it("marks a current-minute search window as rolling without changing its first r
   } finally {
     vi.useRealTimers()
   }
+})
+
+const recordedStatus = {
+  id: "memory:qa",
+  kind: "memory" as const,
+  title: "QA request",
+  excerpt: "2026-11-05: QA was requested for PR 3878.",
+}
+const uncheckedSummary = {
+  message: "Your open work",
+  filter: null,
+  panels: [
+    {
+      id: "followup",
+      title: "QA",
+      layout: "brief",
+      sourceIds: [recordedStatus.id],
+      body: "QA is still pending.",
+    },
+  ],
+}
+function setupPersonalSummary() {
+  mocks.search.mockResolvedValueOnce({
+    query: "QA",
+    sources: [recordedStatus],
+    memories: [],
+  })
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({ version: 1, focus: "sources", searchQuery: "QA" })
+    )
+    .mockResolvedValueOnce(JSON.stringify(uncheckedSummary))
+}
+it("checks personal prose against original evidence before returning the reviewed cards", async () => {
+  setupPersonalSummary()
+  const reviewed = {
+    ...uncheckedSummary,
+    message: "From your saved records",
+    panels: [
+      {
+        ...uncheckedSummary.panels[0],
+        body: "The **November 5** note requested QA. Completion is not verified here.",
+      },
+    ],
+  }
+  mocks.infer.mockResolvedValueOnce(JSON.stringify(reviewed))
+  const progress = vi.fn()
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What needs follow-up?",
+    onProgress: progress,
+  })
+  expect(result.panels).toEqual(reviewed.panels)
+  const review = mocks.infer.mock.calls[2][0]
+  expect(review.systemPrompt).toContain("GROUNDING REVIEW:")
+  expect(JSON.parse(review.prompt)).toMatchObject({
+    evidence: { sources: [recordedStatus] },
+    draft: uncheckedSummary,
+  })
+  expect(progress).toHaveBeenLastCalledWith({
+    phase: "checking",
+    sourceCount: 1,
+  })
+  expect(mocks.search).toHaveBeenCalledTimes(1)
+})
+it.each(["invalid-reference", "offline"])(
+  "preserves evidence without unchecked prose when grounding fails: %s",
+  async (failure) => {
+    setupPersonalSummary()
+    if (failure === "offline")
+      mocks.infer.mockRejectedValueOnce(new Error("offline"))
+    else
+      mocks.infer.mockResolvedValueOnce(
+        JSON.stringify({
+          ...uncheckedSummary,
+          panels: [
+            { ...uncheckedSummary.panels[0], sourceIds: ["memory:invented"] },
+          ],
+        })
+      )
+    const result = await requestHomePanels({
+      ...base(),
+      instruction: "What needs follow-up?",
+    })
+    expect(result.message).toContain("couldn't finish checking")
+    expect(result.panels).toEqual([
+      expect.objectContaining({
+        layout: "list",
+        sourceIds: [recordedStatus.id],
+      }),
+    ])
+    expect(JSON.stringify(result)).not.toContain("still pending")
+  }
+)
+it("does not publish even a reviewed personal answer after cancellation", async () => {
+  setupPersonalSummary()
+  const controller = new AbortController()
+  mocks.infer.mockImplementationOnce(async () => {
+    controller.abort()
+    return JSON.stringify(uncheckedSummary)
+  })
+  await expect(
+    requestHomePanels({
+      ...base(),
+      signal: controller.signal,
+      instruction: "What needs follow-up?",
+    })
+  ).rejects.toMatchObject({ name: "AbortError" })
 })
