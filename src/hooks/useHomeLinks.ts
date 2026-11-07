@@ -4,12 +4,14 @@ import type { HomeLinks } from "@/api/homeLinks"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   createPreviewPoll,
+  linkWrites,
   withLinkDismissed,
   withLinkOpened,
 } from "@/lib/homeLinks"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const homeLinksKey = (kgID: string | undefined) => ["home-links", kgID] as const
+const writeScope = (kgID: unknown) => String(kgID ?? "")
 
 /**
  * Home's links module (DITTO-2397). One bounded request: the backend indexes
@@ -23,10 +25,6 @@ export function useHomeLinks() {
   // Time-bounded, not dataUpdateCount-bounded: the optimistic cache writes
   // below also bump dataUpdateCount and would end polling early.
   const previewPoll = createPreviewPoll()
-  // While an open or hide is being recorded, a poll could return the
-  // pre-write server state and undo the optimistic update until the final
-  // refetch. Polling pauses until every such write settles.
-  let writesInFlight = 0
   const query = useDittoQuery({
     queryKey: () => homeLinksKey(kg()),
     url: () => homeLinksURL(kg()),
@@ -35,8 +33,11 @@ export function useHomeLinks() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     retry: 1,
+    // While an open or hide is being recorded, a poll could return the
+    // pre-write server state and undo the optimistic update. The tracker is
+    // module-level, so every mounted observer of this graph pauses.
     refetchInterval: (q) =>
-      writesInFlight > 0
+      linkWrites.active(writeScope(q.queryKey[1]))
         ? false
         : previewPoll(
             q.state.data as HomeLinks | undefined,
@@ -49,7 +50,8 @@ export function useHomeLinks() {
   // refetch after the record settles reconciles a failure.
   const opened = (id: string) => {
     const key = [...homeLinksKey(kg())]
-    writesInFlight += 1
+    const scope = writeScope(kg())
+    linkWrites.begin(scope)
     void queryClient
       .cancelQueries({ queryKey: key })
       .then(() => {
@@ -60,13 +62,14 @@ export function useHomeLinks() {
       })
       .catch(() => undefined)
       .finally(() => {
-        writesInFlight -= 1
+        linkWrites.end(scope)
         void queryClient.invalidateQueries({ queryKey: key })
       })
   }
   const dismiss = async (id: string) => {
     const key = [...homeLinksKey(kg())]
-    writesInFlight += 1
+    const scope = writeScope(kg())
+    linkWrites.begin(scope)
     try {
       await queryClient.cancelQueries({ queryKey: key })
       queryClient.setQueriesData<HomeLinks>({ queryKey: key }, (old) =>
@@ -74,7 +77,7 @@ export function useHomeLinks() {
       )
       await markHomeLink(id, "dismiss")
     } finally {
-      writesInFlight -= 1
+      linkWrites.end(scope)
       void queryClient.invalidateQueries({ queryKey: key })
     }
   }

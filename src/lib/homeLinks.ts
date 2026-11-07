@@ -34,6 +34,30 @@ export function createPreviewPoll(now: () => number = Date.now) {
   }
 }
 
+/**
+ * Open/hide writes in flight, per graph, shared by every mounted observer of
+ * that graph's links query. While any is in flight no observer polls, so no
+ * poll can restore the pre-write state before the reconciling refetch.
+ */
+export function createLinkWriteTracker() {
+  const counts = new Map<string, number>()
+  return {
+    begin(scope: string) {
+      counts.set(scope, (counts.get(scope) ?? 0) + 1)
+    },
+    end(scope: string) {
+      const next = (counts.get(scope) ?? 0) - 1
+      if (next > 0) counts.set(scope, next)
+      else counts.delete(scope)
+    },
+    active(scope: string) {
+      return (counts.get(scope) ?? 0) > 0
+    },
+  }
+}
+
+export const linkWrites = createLinkWriteTracker()
+
 /** Cache state after opening a link: it leaves "missed" and is no longer unread. */
 export function withLinkOpened(data: HomeLinks, id: string): HomeLinks {
   return {

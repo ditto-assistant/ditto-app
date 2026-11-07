@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { HomeLink } from "@/api/homeLinks"
 import {
+  createLinkWriteTracker,
   createPreviewPoll,
   homeLinkHref,
   homeLinkImage,
@@ -133,5 +134,24 @@ describe("preview polling", () => {
     expect(poll(pending)).toBe(6_000)
     clock = 100_000 + PREVIEW_POLL_BUDGET_MS - 1
     expect(poll(pending)).toBe(6_000)
+  })
+})
+
+describe("link write tracker", () => {
+  it("pauses every observer of a graph until all its writes settle", () => {
+    const writes = createLinkWriteTracker()
+    // Two hook instances on graph-a each start a write.
+    writes.begin("graph-a")
+    writes.begin("graph-a")
+    expect(writes.active("graph-a")).toBe(true)
+    expect(writes.active("graph-b")).toBe(false)
+    writes.end("graph-a")
+    expect(writes.active("graph-a")).toBe(true)
+    writes.end("graph-a")
+    expect(writes.active("graph-a")).toBe(false)
+    // An unbalanced end never goes negative.
+    writes.end("graph-a")
+    writes.begin("graph-a")
+    expect(writes.active("graph-a")).toBe(true)
   })
 })
