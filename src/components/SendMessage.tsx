@@ -3553,10 +3553,22 @@ export default function SendMessage(props: SendMessageProps) {
   let queuedRowSeenAgentID: string | null = null
   const [queuedRowGraceVersion, setQueuedRowGraceVersion] = createSignal(0)
   let queuedRowGraceTimer: ReturnType<typeof setTimeout> | null = null
+  // Query data is reconciled in place, so a new row does not change the
+  // state's identity: track the queued row ids themselves.
   createEffect(
-    () => [activeQueueState(), activeAgentId()] as const,
-    ([state, agentID]) => {
-      if (!state) {
+    () => {
+      const state = activeQueueState()
+      return [
+        state === undefined,
+        activeAgentId(),
+        (state?.items ?? [])
+          .filter((row) => row.status === "queued")
+          .map(queueRowID)
+          .filter((key) => key.length > 0),
+      ] as const
+    },
+    ([missing, agentID, queuedKeys]) => {
+      if (missing) {
         queuedRowSeenAgentID = null
         return
       }
@@ -3564,14 +3576,9 @@ export default function SendMessage(props: SendMessageProps) {
       queuedRowSeenAgentID = agentID
       // 0 = known before this chat's queue loaded: never about to start.
       const now = loaded ? Date.now() : 0
-      const present = new Set<string>()
-      for (const row of state.items) {
-        if (row.status !== "queued") continue
-        const key = queueRowID(row)
-        if (!key) continue
-        present.add(key)
+      const present = new Set(queuedKeys)
+      for (const key of present)
         if (!queuedRowFirstSeen.has(key)) queuedRowFirstSeen.set(key, now)
-      }
       for (const key of queuedRowFirstSeen.keys())
         if (!present.has(key)) queuedRowFirstSeen.delete(key)
       if (queuedRowGraceTimer !== null) clearTimeout(queuedRowGraceTimer)

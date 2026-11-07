@@ -231,12 +231,12 @@ async function main(): Promise<void> {
 
   await signIn(page)
   await openMainChat(page).catch(async (error: unknown) => {
-      if (process.env.QA_SCREENSHOT)
-        await page.screenshot({ path: process.env.QA_SCREENSHOT })
-      throw new Error(`composer never became visible at ${page.url()}`, {
-        cause: error,
-      })
+    if (process.env.QA_SCREENSHOT)
+      await page.screenshot({ path: process.env.QA_SCREENSHOT })
+    throw new Error(`composer never became visible at ${page.url()}`, {
+      cause: error,
     })
+  })
   await installProbe(page)
   // A minted account may carry a durable draft from earlier QA.
   await page.locator(TEXTAREA).first().fill("")
@@ -330,7 +330,9 @@ async function main(): Promise<void> {
       )
     const peak = Math.max(summary.maxFrameHeight, summary.maxResizeHeight)
     if (peak > FORM_MAX_PX)
-      failures.push(`quick send ${index + 1}: form reached ${peak.toFixed(1)} px`)
+      failures.push(
+        `quick send ${index + 1}: form reached ${peak.toFixed(1)} px`
+      )
   }
 
   // Positive control: a send behind a streaming reply queues and shows.

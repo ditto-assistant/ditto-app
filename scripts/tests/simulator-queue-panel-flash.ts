@@ -207,6 +207,22 @@ const summarize = (frames: Frame[], resizes: number[], mounts: number) => {
   }
 }
 
+/** Idle, with no queue panel, for a full second. */
+const waitForQuietQueue = async (page: Page, timeout = 60_000) => {
+  const deadline = Date.now() + timeout
+  let quietSince = 0
+  while (Date.now() < deadline) {
+    const quiet =
+      (await readMode(page)) === "idle" &&
+      (await page.locator(PANEL).count()) === 0
+    if (!quiet) quietSince = 0
+    else if (quietSince === 0) quietSince = Date.now()
+    else if (Date.now() - quietSince >= 1_000) return true
+    await page.waitForTimeout(50)
+  }
+  return false
+}
+
 const SIMULATOR_UID = "sim-user-001"
 let remoteTurns = 0
 
@@ -283,6 +299,11 @@ export async function runQueuePanelFlash(
 ): Promise<Record<string, unknown>> {
   page.setDefaultTimeout(15_000)
   const composer = page.locator(TEXTAREA).first()
+  // Phones land on the Home dashboard, whose composer is hidden: open Main.
+  await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
+    timeout: 45_000,
+  })
+  await page.evaluate(() => window.__dittoSimulator!.openMainThread())
   await composer.waitFor({ state: "visible", timeout: 45_000 })
   await installProbe(page)
   const failures: string[] = []
@@ -354,6 +375,10 @@ export async function runQueuePanelFlash(
       .__dittoSimReplyMarkdown
   })
 
+  // The queued turn above starts only once the reply ahead of it ends, and the
+  // composer reads idle for a moment in between: wait for the queue to empty.
+  if (!(await waitForQuietQueue(page)))
+    throw new Error("the queued turn never left the queue panel")
   // A turn another device sent to this chat. This page never sent it, so only
   // the frames say what it is: the server's queued row, then `running` a
   // moment later. A preview showed every watching device drawing the panel.
