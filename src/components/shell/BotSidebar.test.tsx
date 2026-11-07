@@ -292,6 +292,35 @@ describe("BotSidebar", () => {
     expect(document.querySelector(".bot-list .bot-row")).toBe(firstRow)
   })
 
+  it("pauses incremental agent rows while the account menu is open and resumes without replacing existing rows", async () => {
+    const many = Array.from({ length: 60 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    mocks.agents = () => [
+      agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+      ...many,
+    ]
+    const [paused, setPaused] = createSignal(false)
+    render(() => <BotSidebar pauseRowLoading={paused()} />)
+    const rowNames = () =>
+      [...document.querySelectorAll(".bot-list .bot-row__name")].map(
+        (el) => el.textContent
+      )
+    const firstRow = document.querySelector(".bot-list .bot-row")
+    expect(rowNames()).toHaveLength(16)
+    // Opening the menu must cancel an already scheduled slice as well.
+    setPaused(true)
+    flush()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(rowNames()).toHaveLength(16)
+
+    setPaused(false)
+    flush()
+    await vi.waitFor(() => expect(rowNames()).toHaveLength(60))
+    expect(rowNames()).toEqual(many.map((a) => a.name))
+    expect(document.querySelector(".bot-list .bot-row")).toBe(firstRow)
+  })
+
   it("keeps agent rows it already built when the directory reorders mid-load", async () => {
     const many = Array.from({ length: 40 }, (_, i) =>
       agent(`agent-${String(i).padStart(2, "0")}`)

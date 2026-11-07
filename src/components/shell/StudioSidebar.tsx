@@ -10,6 +10,7 @@ import {
   createSignal,
   For,
   Loading,
+  onCleanup,
   Show,
 } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -72,6 +73,7 @@ export default function StudioSidebar(props: {
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
+  const [accountMenuOpen, setAccountMenuOpen] = createSignal(false)
   const settingsActive = () => mainSurface() === "settings"
   const showChatHistory = () => shouldShowChatHistory(mainSurface())
   const navigate = (action: () => void) => {
@@ -138,7 +140,12 @@ export default function StudioSidebar(props: {
         >
           <Show
             when={mainSurface() === "temporary"}
-            fallback={<BotSidebar onNavigate={props.onNavigate} />}
+            fallback={
+              <BotSidebar
+                onNavigate={props.onNavigate}
+                pauseRowLoading={accountMenuOpen()}
+              />
+            }
           >
             <BackToAgents onNavigate={props.onNavigate} />
             <TemporaryChatsSidebar onNavigate={props.onNavigate} />
@@ -153,7 +160,10 @@ export default function StudioSidebar(props: {
               <div class="studio-account-placeholder" aria-hidden="true" />
             }
           >
-            <StudioAccount onNavigate={props.onNavigate} />
+            <StudioAccount
+              onNavigate={props.onNavigate}
+              onMenuOpenChange={setAccountMenuOpen}
+            />
           </Loading>
           <SettingsButton
             active={settingsActive()}
@@ -177,6 +187,7 @@ function StudioDesktopSidebar(props: {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
+  const [accountMenuOpen, setAccountMenuOpen] = createSignal(false)
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
   const customizeActive = () => destination() === "ai"
@@ -299,7 +310,12 @@ function StudioDesktopSidebar(props: {
             >
               <Show
                 when={mainSurface() === "temporary"}
-                fallback={<BotSidebar onNavigate={props.onNavigate} />}
+                fallback={
+                  <BotSidebar
+                    onNavigate={props.onNavigate}
+                    pauseRowLoading={accountMenuOpen()}
+                  />
+                }
               >
                 <BackToAgents onNavigate={props.onNavigate} />
                 <TemporaryChatsSidebar onNavigate={props.onNavigate} />
@@ -315,7 +331,10 @@ function StudioDesktopSidebar(props: {
                 <div class="studio-account-placeholder" aria-hidden="true" />
               }
             >
-              <StudioAccount onNavigate={props.onNavigate} />
+              <StudioAccount
+                onNavigate={props.onNavigate}
+                onMenuOpenChange={setAccountMenuOpen}
+              />
             </Loading>
             <SettingsButton
               active={settingsActive()}
@@ -475,6 +494,7 @@ function StudioSidebarSettings(props: {
 function StudioAccount(props: {
   collapsed?: boolean
   onNavigate?: () => void
+  onMenuOpenChange?: (open: boolean) => void
 }) {
   const t = useT()
   const identity = useProfileIdentity()
@@ -486,6 +506,11 @@ function StudioAccount(props: {
   // Controlled so a switch can keep the menu open until the new account is
   // active, then close it.
   const [menuOpen, setMenuOpen] = createSignal(false)
+  const updateMenuOpen = (open: boolean) => {
+    setMenuOpen(open)
+    props.onMenuOpenChange?.(open)
+  }
+  onCleanup(() => props.onMenuOpenChange?.(false))
   const [avatarFailed, setAvatarFailed] = createSignal(false)
   createEffect(identity.avatarURL, () => {
     setAvatarFailed(false)
@@ -503,7 +528,7 @@ function StudioAccount(props: {
     <DropdownMenu
       modal={false}
       open={menuOpen()}
-      onOpenChange={setMenuOpen}
+      onOpenChange={updateMenuOpen}
       placement={props.collapsed ? "right-end" : "top-start"}
       gutter={6}
     >
@@ -557,7 +582,7 @@ function StudioAccount(props: {
               return avatarFailed() ? undefined : identity.avatarURL()
             },
           }}
-          onClose={() => setMenuOpen(false)}
+          onClose={() => updateMenuOpen(false)}
           onNavigate={props.onNavigate}
         />
         <DropdownMenuSeparator />

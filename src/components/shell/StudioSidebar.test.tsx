@@ -22,8 +22,11 @@ import { FLAG_APPS, FLAG_NOTIFICATIONS } from "@/api/features"
 import StudioSidebar from "./StudioSidebar"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
 vi.mock("./BotSidebar", () => ({
-  default: () => (
-    <nav aria-label="Bots">
+  default: (props: { pauseRowLoading?: boolean }) => (
+    <nav
+      aria-label="Bots"
+      data-rows-paused={props.pauseRowLoading ? "yes" : "no"}
+    >
       <button>Main Ditto</button>
     </nav>
   ),
@@ -450,6 +453,29 @@ describe("Studio sidebar: the agents pane", () => {
       await waitFor(() => expect(onNavigate).toHaveBeenCalledOnce())
       expect(mocks.signOut).not.toHaveBeenCalled()
       expect(mocks.signOutAll).not.toHaveBeenCalled()
+    }
+  )
+  it.each([false, true])(
+    "pauses sidebar row loading while the account menu is open on mobile=%s",
+    async (mobile) => {
+      render(() => <StudioSidebar mobile={mobile} />)
+      const bots = screen.getByRole("navigation", { name: "Bots" })
+      expect(bots).toHaveAttribute("data-rows-paused", "no")
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      await screen.findByRole("menuitemradio", {
+        name: "Switch to Rowan at Work, @rowan-work",
+      })
+      expect(bots).toHaveAttribute("data-rows-paused", "yes")
+      await choose(
+        screen.getByRole("menuitemradio", {
+          name: "Switch to Rowan at Work, @rowan-work",
+        })
+      )
+      await waitFor(() =>
+        expect(bots).toHaveAttribute("data-rows-paused", "no")
+      )
     }
   )
   it("offers Send feedback in the account menu, starting the chat-drafted report", async () => {
