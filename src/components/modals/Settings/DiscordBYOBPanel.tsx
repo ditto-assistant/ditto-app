@@ -282,18 +282,24 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
       if (step === undefined || step === shownStep) return
       const first = shownStep === undefined
       shownStep = step
-      requestAnimationFrame(() => {
-        if (first) section?.scrollIntoView?.({ block: "start" })
-        const target = section?.querySelector(
+      const target = () =>
+        section?.querySelector(
           step === "ready"
             ? '[data-testid="discord-own-bot-ready"]'
             : '[aria-current="step"]'
         )
-        target?.scrollIntoView?.({
+      // Focus first, in a microtask: the trap checks for focus on <body>
+      // after paint, so focus has to land before that check, not in a frame.
+      if (!first)
+        queueMicrotask(() => {
+          const el = target()
+          if (el instanceof HTMLElement) el.focus({ preventScroll: true })
+        })
+      requestAnimationFrame(() => {
+        if (first) section?.scrollIntoView?.({ block: "start" })
+        target()?.scrollIntoView?.({
           block: step === "ready" ? "start" : "nearest",
         })
-        if (!first && target instanceof HTMLElement)
-          target.focus({ preventScroll: true })
       })
     }
   )
