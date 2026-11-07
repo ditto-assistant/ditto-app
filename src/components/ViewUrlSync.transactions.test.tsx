@@ -298,6 +298,43 @@ describe("Settings is one history entry", () => {
     expect(window.location.pathname).toBe("/chat/demo-thread")
   })
 
+  // Review on #3934: the fallback write is a navigation of its own, so a
+  // guard holding unsaved state meanwhile must be asked and waited for.
+  it("a pop that never lands waits for a pending leave guard before writing", async () => {
+    await openChatThenSettingsPages()
+    const go = vi.spyOn(window.history, "go").mockImplementation(() => {})
+    const { registerSurfaceLeaveGuard } = await import(
+      "@/lib/surfaceLeaveGuard"
+    )
+    let approve!: (value: boolean) => void
+    const decision = new Promise<boolean>((done) => {
+      approve = done
+    })
+    const asked = vi.fn(() => decision)
+    let unregister: (() => void) | undefined
+    try {
+      fireEvent.click(screen.getByText("Back from Settings"))
+      await waitFor(() => expect(go).toHaveBeenCalledWith(-1))
+      // Unsaved state appears while our pop is pending.
+      unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: asked,
+      })
+      await waitFor(() => expect(asked).toHaveBeenCalled(), { timeout: 4000 })
+      // Held: the fallback has not written the URL yet.
+      expect(window.location.pathname).toMatch(/^\/settings/)
+      unregister()
+      unregister = undefined
+      approve(true)
+      await waitFor(() =>
+        expect(window.location.pathname).toBe("/chat/demo-thread")
+      )
+    } finally {
+      unregister?.()
+      go.mockRestore()
+    }
+  })
+
   it("a pending pop out of Settings does not skip the leave guard for other navigation", async () => {
     await openChatThenSettingsPages()
     const go = vi.spyOn(window.history, "go").mockImplementation(() => {})

@@ -82,7 +82,14 @@ export default function ViewUrlSync() {
   // keeps URL, graph and thread selection together; reflecting the old path
   // after popstate would otherwise replace history and overwrite the intent.
   useBeforeLeave((event) => {
-    if (!canHydrate() || reflecting || event.defaultPrevented) return
+    if (!canHydrate() || reflecting) return
+    if (event.defaultPrevented) {
+      // Another guard already stopped this traversal. If it was our own pop,
+      // the one-shot bypass is spent, or a later Back would use it unguarded.
+      if (ownTraversalUnconfirmed && event.to === -1)
+        ownTraversalUnconfirmed = false
+      return
+    }
     // Our own pop out of Settings: leaving was approved before it started.
     // The router reports a history traversal as its delta, so only that one
     // step back, once, skips the guard; another Back, a link or a
@@ -250,12 +257,19 @@ export default function ViewUrlSync() {
               pendingTraversal = undefined
               ownTraversalUnconfirmed = false
               if (location.pathname + location.search === desired) return
-              reflecting = true
-              try {
-                navigate(desired + hash, { replace: true })
-              } finally {
-                reflecting = false
+              // Writing the URL here is a navigation of its own: if a leave
+              // guard is holding unsaved state meanwhile, wait for it.
+              const writeFallback = () => {
+                if (location.pathname + location.search === desired) return
+                reflecting = true
+                try {
+                  navigate(desired + hash, { replace: true })
+                } finally {
+                  reflecting = false
+                }
               }
+              if (deferSurfaceLeave(writeFallback)) return
+              writeFallback()
             }, 1500)
           } else {
             navigate(

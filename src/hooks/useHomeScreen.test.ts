@@ -235,6 +235,25 @@ describe("useHomeScreen settings navigation", () => {
     }
   )
 
+  // Review on #3934: Friends and Archive are pages of their own, so a panel
+  // selecting one must not make the next plain requestSettings() open it.
+  it.each(["friends", "archived"] as const)(
+    "opens a Settings page by default after a panel selected %s",
+    (tab) => {
+      setMainSurface("chat")
+      flush()
+      requestSettings("models")
+      flush()
+      setSettingsSurfaceTab(tab)
+      flush()
+      expect(mainSurface()).toBe(tab)
+      requestSettings()
+      flush()
+      expect(mainSurface()).toBe("settings")
+      expect(settingsSurfaceTab()).not.toBe(tab)
+    }
+  )
+
   it("normalizes legacy settings tab aliases", () => {
     expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("billing")).toBe("usage")

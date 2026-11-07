@@ -437,6 +437,60 @@ describe("guarded router history", () => {
   // Review on #3934: while our own pop out of Settings is pending, only the
   // first Back (ours) skips the leave guard. A second Back the user presses
   // in that window must still be asked about unsaved changes.
+  // Review on #3934: when another guard already prevented our own pop, the
+  // one-shot bypass must be spent, not left for the user's next Back.
+  it("spends the bypass when another guard prevented its own pop", async () => {
+    setPathname("/settings/models")
+    flush()
+    setSearch("")
+    flush()
+    window.history.replaceState(
+      { _depth: 1, dittoSettingsReturn: "/chat/research-main" },
+      ""
+    )
+    render(() => <ViewUrlSync />)
+    flush()
+    setThreadId("research-main")
+    flush()
+    setMainSurface("chat")
+    flush()
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(-1))
+    const asked = vi.fn(async () => true)
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: asked,
+    })
+    const event = (prevented: boolean) => ({
+      to: -1,
+      from: {
+        pathname: pathname(),
+        search: search(),
+        hash: "",
+        state: null,
+        key: "old",
+        query: {},
+      },
+      options: {},
+      defaultPrevented: prevented,
+      preventDefault: vi.fn(),
+      retry: vi.fn(),
+    })
+    try {
+      // Our pop, already stopped by another handler.
+      beforeLeave(event(true))
+      flush()
+      // The user's next Back must meet the guard.
+      const users = event(false)
+      beforeLeave(users)
+      flush()
+      expect(users.preventDefault).toHaveBeenCalledOnce()
+      await waitFor(() => expect(asked).toHaveBeenCalledOnce())
+    } finally {
+      unregister()
+      window.history.replaceState(null, "")
+    }
+  })
+
   it("lets only its own pending pop out of Settings skip the leave guard", async () => {
     setPathname("/settings/models")
     flush()

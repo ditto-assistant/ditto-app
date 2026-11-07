@@ -163,7 +163,13 @@ const requestArchive = () => setMainSurface("archived")
 // The default reads the last tab WRITTEN, not the signal: in Solid 2 a write
 // is not visible until the next flush, so `setSettingsSurfaceTab("apps");
 // requestSettings()` would otherwise open the previous tab.
-const requestSettings = (tab: SettingsSurfaceTab = latestSettingsTab) => {
+// The default is the last Settings page; Friends and Archive, which a panel
+// may also have selected, are pages of their own and never the default.
+const requestSettings = (
+  tab: SettingsSurfaceTab = isSettingsTab(latestSettingsTab)
+    ? latestSettingsTab
+    : DEFAULT_SETTINGS_TAB
+) => {
   if (tab === "friends") return requestFriends()
   if (tab === "archived") return requestArchive()
   const next = isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB
