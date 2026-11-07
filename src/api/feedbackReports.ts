@@ -161,7 +161,7 @@ export const FEEDBACK_ENGINEERING_LABELS: Record<string, string> = {
   untracked: msg("Not yet tracked"),
   tracked: msg("Tracked by engineering"),
   in_progress: msg("Engineering is on it"),
-  shipped: msg("Shipped"),
+  shipped: msg("Resolved"),
   wont_fix: msg("Closed without changes"),
 }
 
