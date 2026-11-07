@@ -97,6 +97,28 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
     return runWorkflowFromChatTurn(opts, inputText, addSimulatorConversation)
   }
 
+  // "connect my own Discord bot": the discord_bot_setup tool's card, so the
+  // inline setup can be exercised in a real chat turn.
+  if (/\b(own|my)\b.*\bdiscord bot\b|\bdiscord bot setup\b/i.test(inputText)) {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    opts.onToolResult?.({
+      id: `sim-discord-setup-${Date.now()}`,
+      originToolName: "discord_bot_setup",
+      output: JSON.stringify({
+        kind: "discord_bot_setup",
+        version: "1",
+        steps: [],
+        troubleshooting: [],
+      }),
+    })
+    const text =
+      "Here's the setup. Everything happens in the card: paste your bot token into its masked field, and it goes straight to your Secrets, never into this chat."
+    opts.textCallback?.(text)
+    const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+    opts.onPairID?.(memory.id)
+    return text
+  }
+
   const genUICard = simulatorGenUIForPrompt(inputText)
   if (genUICard) {
     await new Promise((resolve) => setTimeout(resolve, 400))

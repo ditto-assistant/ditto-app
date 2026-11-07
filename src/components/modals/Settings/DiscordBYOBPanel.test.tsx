@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { flush, Show } from "solid-js"
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
@@ -17,11 +17,7 @@ const api = vi.hoisted(() => ({
   guilds: vi.fn(),
   connect: vi.fn(),
 }))
-const nav = vi.hoisted(() => ({
-  tab: vi.fn(),
-  open: vi.fn(),
-  secretForm: vi.fn(),
-}))
+const put = vi.hoisted(() => vi.fn())
 
 const ok = <T,>(data: T) => ({
   data,
@@ -32,23 +28,17 @@ const ok = <T,>(data: T) => ({
 })
 
 const owner = vi.hoisted(() => ({ uid: "u1" }))
-vi.mock("@/lib/secretFormRequest", () => ({
-  setSecretFormRequest: nav.secretForm,
-}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => owner }),
 }))
 vi.mock("@/firebaseConfig", () => ({
   getAPIBaseURL: () => "https://api.example.test",
 }))
-vi.mock("@/hooks/useHomeScreen", () => ({
-  requestSettings: nav.open,
-  setSettingsSurfaceTab: nav.tab,
-}))
 vi.mock("@/hooks/useSecrets", () => ({
   useSecretsKeyring: () =>
     ok({ configured: state.vault, unattendedAvailable: true }),
   useSecretsList: () => ok({ secrets: state.bots }),
+  usePutSecret: () => ({ mutate: put, isPending: false }),
 }))
 vi.mock("@/hooks/useDiscord", () => ({
   useDiscordStatus: () =>
@@ -59,20 +49,10 @@ vi.mock("@/api/discord", async (importOriginal) => ({
   getDiscordBYOBGuilds: api.guilds,
   connectDiscordBYOB: api.connect,
 }))
-// The token is pasted into the real add-secret dialog; here it is enough to
-// see that the setup opens it as a Discord bot token.
-vi.mock("./secrets/SecretFormDialog", () => ({
-  default: (props: {
-    open: boolean
-    initialProvider?: string
-    secret?: { name: string }
-  }) => (
-    <Show when={props.open}>
-      <div data-testid="paste-dialog" data-rotating={props.secret?.name ?? ""}>
-        {props.initialProvider}
-      </div>
-    </Show>
-  ),
+// Secrets setup is its own tested component; here it is enough to see it is
+// drawn in place instead of sending the person to another page.
+vi.mock("./secrets/VaultSetupCard", () => ({
+  default: () => <div data-testid="vault-setup" />,
 }))
 
 const bot = {
@@ -120,7 +100,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("Discord own-bot setup", () => {
-  it("starts at the token step and opens the existing paste dialog as a Discord token", () => {
+  it("starts at the token step with the token field in place, not a dialog", () => {
     mount()
     expect(screen.getByTestId("discord-own-bot-progress")).toHaveTextContent(
       "Step 1 of 4"
@@ -130,20 +110,63 @@ describe("Discord own-bot setup", () => {
     expect(
       screen.getByRole("link", { name: /Open Developer Portal/ })
     ).toHaveAttribute("href", "https://discord.com/developers/applications")
-    fireEvent.click(screen.getByRole("button", { name: /Paste bot token/ }))
-    flush()
-    expect(screen.getByTestId("paste-dialog")).toHaveTextContent("discord")
+    expect(screen.getByTestId("discord-token-field")).toBeInTheDocument()
+    expect(screen.getByLabelText("Bot token")).toHaveAttribute(
+      "type",
+      "password"
+    )
     expect(api.guilds).not.toHaveBeenCalled()
   })
 
-  it("sends a person without Secrets to set it up before pasting", () => {
+  it("saves the token straight to Secrets as a Discord bot, never anywhere else", async () => {
+    put.mockResolvedValue({})
+    mount()
+    const token =
+      "MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.abcdefghijklmnopqrstuvwxyz0123456789AB"
+    fireEvent.input(screen.getByLabelText("Bot token"), {
+      target: { value: token },
+    })
+    fireEvent.input(screen.getByLabelText("Secrets passphrase"), {
+      target: { value: "pass" },
+    })
+    flush()
+    fireEvent.submit(screen.getByTestId("discord-token-field"))
+    flush()
+    await vi.waitFor(() =>
+      expect(put).toHaveBeenCalledWith({
+        name: "DISCORD_BOT",
+        value: token,
+        passphrase: "pass",
+        provider: "discord",
+      })
+    )
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText("Bot token")).toHaveValue("")
+    )
+  })
+
+  it("opens the Bot page directly once the Application ID is pasted", () => {
+    mount()
+    fireEvent.input(
+      screen.getByLabelText(/Paste your Discord Application ID/),
+      {
+        target: { value: APP },
+      }
+    )
+    flush()
+    expect(
+      screen.getByRole("link", { name: /Open your Bot page/ })
+    ).toHaveAttribute(
+      "href",
+      `https://discord.com/developers/applications/${APP}/bot`
+    )
+  })
+
+  it("sets up Secrets in place when it has no passphrase yet", async () => {
     state.vault = false
     mount()
-    expect(screen.queryByRole("button", { name: /Paste bot token/ })).toBeNull()
-    fireEvent.click(
-      screen.getByRole("button", { name: /Set up Secrets first/ })
-    )
-    expect(nav.tab).toHaveBeenCalledWith("secrets")
+    expect(await screen.findByTestId("vault-setup")).toBeInTheDocument()
+    expect(screen.queryByTestId("discord-token-field")).toBeNull()
   })
 
   it("invites the saved bot with its own invite link, then finds the server", async () => {
@@ -306,18 +329,6 @@ describe("Discord own-bot setup", () => {
       screen.queryByRole("link", { name: /Invite to a server/ })
     ).toBeNull()
   })
-  it("sends a person without Secrets to the secure Discord form", () => {
-    state.vault = false
-    mount()
-    fireEvent.click(
-      screen.getByRole("button", { name: /Set up Secrets first/ })
-    )
-    expect(nav.secretForm).toHaveBeenCalledWith({
-      userId: "u1",
-      provider: "discord",
-      returnTo: { appId: "discord", section: "own-bot" },
-    })
-  })
   it("binds with the chosen bot's exact scope when there are several", async () => {
     const other = {
       ...bot,
@@ -473,10 +484,9 @@ describe("Discord own-bot setup", () => {
     if (!button) throw new Error("no recovery button in the alert")
     fireEvent.click(button)
     flush()
-    expect(screen.getByTestId("paste-dialog")).toHaveAttribute(
-      "data-rotating",
-      ""
-    )
+    // A new secret under a free name, not a rotation of MY_BOT.
+    expect(screen.getByLabelText("Bot token")).toBeInTheDocument()
+    expect(screen.queryByLabelText("New bot token")).toBeNull()
   })
   it("explains the paid plan instead of an empty step when disabled", () => {
     state.bots = [bot]
