@@ -1,9 +1,11 @@
 import { useLocation, useNavigate } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createMemo, onCleanup, onMount, untrack } from "solid-js"
+import { createEffect, createMemo, onSettled, untrack } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
+import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
+import { desktopLiveActive } from "@/desktop/liveLauncherState"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
@@ -113,7 +115,12 @@ export default function LiveActionBridge() {
   const navigate = useNavigate()
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
-  const chatAgents = useChatAgents()
+  const live = useOptionalLiveMode()
+  // Warm the roster when either Live surface starts, but not on every idle
+  // account switch. Unknown-agent actions can still explicitly refresh it.
+  const chatAgents = useChatAgents({
+    enabled: () => !!live?.isActive() || desktopLiveActive(),
+  })
   const activeKgID = useActiveGraphKgID()
   const chatSocket = useChatSocket()
   const queryClient = useQueryClient()
@@ -162,13 +169,14 @@ export default function LiveActionBridge() {
   // (another site, or a full load) would end the voice session.
   const loadDepth = historyDepth()
   let maxDepth = loadDepth
-  createEffect(() => {
-    void location.key
-    void location.pathname
-    const depth = historyDepth()
-    if (depth !== null && (maxDepth === null || depth > maxDepth))
-      maxDepth = depth
-  })
+  createEffect(
+    () => [location.key, location.pathname],
+    () => {
+      const depth = historyDepth()
+      if (depth !== null && (maxDepth === null || depth > maxDepth))
+        maxDepth = depth
+    }
+  )
 
   const canStep = (direction: "back" | "forward"): boolean =>
     canStepWithinDocument(direction, {
@@ -326,6 +334,12 @@ export default function LiveActionBridge() {
   }
 
   const driver: LiveActionDriver = {
+    agentScope: () =>
+      JSON.stringify([
+        auth.user()?.uid,
+        activeKgID(),
+        auth.accountScopedStateVersion(),
+      ]),
     snapshot,
     navigate: async (destination) => {
       const { path } = destination.target
@@ -356,13 +370,26 @@ export default function LiveActionBridge() {
     resolveAgent,
     refreshAgents: async () => {
       // What creating an agent in the app does: the sidebar reads both lists.
-      // Invalidation refetches the active queries (this bridge observes the
-      // agent list). Only the agent list gates the action; the sidebar's
-      // session lanes catch up in the background.
+      // Invalidation refreshes any active observers. The bridge's observer
+      // can be disabled while Live is idle, so explicitly fetch it as well.
+      // Only the agent list gates the action; the sidebar's session lanes
+      // catch up in the background.
+      const uid = auth.user()?.uid
+      const kgID = activeKgID()
       void queryClient.invalidateQueries({ queryKey: ["sessions"] })
-      await queryClient.invalidateQueries({
+      const invalidation = queryClient.invalidateQueries({
         queryKey: [CHAT_AGENTS_QUERY_KEY],
       })
+      if (!uid || kgID === undefined) {
+        await invalidation
+        return
+      }
+      // When another surface observes this query, invalidation may already
+      // have started its fetch. Join it instead of canceling or duplicating it.
+      await Promise.all([
+        invalidation,
+        chatAgents.refetch({ cancelRefetch: false }),
+      ])
     },
     openAgent,
     focusAgent,
@@ -370,6 +397,8 @@ export default function LiveActionBridge() {
     submit,
   }
 
-  onMount(() => onCleanup(registerLiveActionDriver(driver)))
+  onSettled(() => {
+    return registerLiveActionDriver(driver)
+  })
   return null
 }

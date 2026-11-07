@@ -1,13 +1,16 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { KGGraph } from "@/api/kg"
+import { requestSubjectView } from "@/hooks/useHomeScreen"
 import MemoryMapView from "./MemoryMapView"
 
 type Handler = (payload: { node: string }) => void
@@ -57,7 +60,13 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useMemoryCount", () => ({
   useMemoryCount: () => ({ loading: false, count: 2 }),
 }))
-vi.mock("@/hooks/useHomeScreen", () => ({ requestSubjectView: vi.fn() }))
+// setActiveSubject/setMemoriesTab are what the button called before #3009 was
+// fixed; keeping them mocked lets a revert fail on the assertion, not a crash.
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSubjectView: vi.fn(),
+  setActiveSubject: vi.fn(),
+  setMemoriesTab: vi.fn(),
+}))
 
 const node = (id: string, title: string) => ({
   id,
@@ -82,6 +91,7 @@ const openMap = async (data: KGGraph = graph) => {
     name: "Find a memory subject",
   })
   fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+  flush()
   await waitFor(() => expect(mocks.handlers.has("clickStage")).toBe(true))
   return search as HTMLInputElement
 }
@@ -99,6 +109,7 @@ const findCount = async (text: string) =>
 beforeEach(() => {
   mocks.graph.mockReset()
   mocks.handlers.clear()
+  vi.mocked(requestSubjectView).mockClear()
   // jsdom has no canvas; the territory overlay skips drawing without a context.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
 })
@@ -111,6 +122,7 @@ describe("MemoryMapView background click", () => {
   it("closes the open subject but keeps the user's subject search", async () => {
     const search = await openMap()
     fireEvent.input(search, { target: { value: "trav" } })
+    flush()
     mocks.handlers.get("clickNode")!({ node: "travel" })
     expect(
       await screen.findByRole("complementary", { name: "Subject details" })
@@ -127,10 +139,60 @@ describe("MemoryMapView background click", () => {
   })
 })
 
+// ditto-app#3009: the panel's "View full subject" button must hand the subject
+// to the app-level subject viewer, which leaves whichever surface hosts the map
+// (Memories or the Library graph). Flipping only the Memories tab was a no-op
+// when the map was rendered by the Library surface.
+describe("MemoryMapView View full subject", () => {
+  it("opens the selected subject in the full subject viewer", async () => {
+    await openMap()
+    mocks.handlers.get("clickNode")!({ node: "travel" })
+    const panel = await screen.findByRole("complementary", {
+      name: "Subject details",
+    })
+
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "View full subject" })
+    )
+    flush()
+
+    expect(requestSubjectView).toHaveBeenCalledTimes(1)
+    expect(requestSubjectView).toHaveBeenCalledWith({
+      id: "travel",
+      name: "Travel",
+      description: "",
+      pairCount: 3,
+    })
+  })
+})
+
 describe("MemoryMapView counts", () => {
   it("uses singular wording for a single subject", async () => {
     await openMap({ nodes: [node("travel", "Travel")], edges: [] })
     expect(await findCount("1 subject · 0 links")).toBeVisible()
     expect(screen.queryByText(/1 subjects/)).toBeNull()
   })
+})
+
+it("keeps the subject search mounted across an empty-map background refresh", async () => {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+  mocks.graph.mockResolvedValueOnce({ ok: { nodes: [], edges: [] } })
+  mocks.graph.mockResolvedValueOnce({ ok: graph })
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <MemoryMapView />
+    </TranslationProvider>
+  ))
+  const search = await screen.findByRole("searchbox", {
+    name: "Find a memory subject",
+  })
+  await screen.findByText(/Their topics will appear here/)
+  fireEvent.input(search, { target: { value: "travel" } })
+  flush()
+  fireEvent(document, new Event("visibilitychange"))
+  flush()
+  await waitFor(() => expect(mocks.graph).toHaveBeenCalledTimes(2))
+  await findCount("2 subjects · 0 links")
+  expect(screen.getByRole("searchbox")).toBe(search)
+  expect(search).toHaveValue("travel")
 })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Getting started",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Update Ditto from the welcome screen",
+          "description": "If an app update is ready while you’re signing in or completing onboarding, you can install it directly from the welcome screen or onboarding steps. Ditto saves your drafts before applying the update."
+        }
+      ]
+    }
+  ]
+}

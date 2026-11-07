@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   fireEvent,
@@ -6,12 +7,13 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createResource, createSignal, type JSX, Suspense } from "solid-js"
+import { createMemo, createSignal, Loading } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { visibleNavigationSpaceItems } from "./settingsNav"
-import V2StudioSettingsNav from "@/components/v2/V2StudioSettingsNav"
+import StudioSettingsNav from "@/components/shell/StudioSettingsNav"
 import { SettingsSurfaceContent } from "./Settings"
+import type { JSX } from "@solidjs/web"
 
 // The Workflows item's suggestion count has its own tests; it reads the
 // account's suggestions, which this suite does not set up.
@@ -134,10 +136,14 @@ vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
 }))
 
-vi.mock("@/components/v2/V2AgentsSurface", () => ({
+vi.mock("@/components/shell/AgentsSurface", () => ({
   default: () => <div>Agents settings content</div>,
 }))
 
+// Customize opens on Instructions (DITTO-2122); its editor has its own tests.
+vi.mock("@/components/modals/Settings/InstructionExtensionsSection", () => ({
+  default: () => <div>Instructions settings content</div>,
+}))
 vi.mock("@/components/modals/Settings/AboutTabContent", () => ({
   default: () => <div>About settings content</div>,
 }))
@@ -155,7 +161,9 @@ vi.mock("@/components/modals/Settings/SecretsTabContent", () => ({
 
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
   default: () => {
-    const [loaded] = createResource(() => mocks.appsPending ?? "ready")
+    const loaded = mocks.appsPending
+      ? createMemo(() => Promise.resolve().then(() => mocks.appsPending!))
+      : () => "ready"
     return (
       <div data-loaded={loaded()}>
         Apps settings content
@@ -238,8 +246,10 @@ vi.mock("@/components/model-preferences/ModelPreferencesModal", () => ({
 }))
 
 vi.mock("@/components/ui/buttons/ModalButton", () => ({
-  ModalButton: (props: { children: JSX.Element }) => (
-    <button>{props.children}</button>
+  ModalButton: (props: { children: JSX.Element; onClick?: () => void }) => (
+    <button type="button" onClick={() => props.onClick?.()}>
+      {props.children}
+    </button>
   ),
 }))
 
@@ -370,7 +380,7 @@ describe("SettingsSurfaceContent", () => {
     })
     const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("mcp")
     const { container } = render(() => (
-      <Suspense fallback={<div>Outer loading</div>}>
+      <Loading fallback={<div>Outer loading</div>}>
         <main id="main-content">
           <SettingsSurfaceContent
             showDesktopSidebar={false}
@@ -378,10 +388,10 @@ describe("SettingsSurfaceContent", () => {
             onTabChange={setActiveTab}
           />
         </main>
-      </Suspense>
+      </Loading>
     ))
     const main = container.querySelector("#main-content")!
-    const selector = screen.getByRole("button", { name: "Connections section" })
+    const selector = screen.getByRole("button", { name: "Customize section" })
     selector.focus()
     await press(selector)
     await press(
@@ -399,7 +409,7 @@ describe("SettingsSurfaceContent", () => {
       expect(screen.getByText(/Apps settings content/)).toBeVisible()
     )
     expect(container.querySelector("#main-content")).toBe(main)
-    expect(screen.getByRole("button", { name: "Connections section" })).toBe(
+    expect(screen.getByRole("button", { name: "Customize section" })).toBe(
       selector
     )
     expect(selector).toHaveFocus()
@@ -477,6 +487,7 @@ describe("SettingsSurfaceContent", () => {
     expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
 
     setActiveTab("preferences")
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Open AI models" })
     )
@@ -550,6 +561,19 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
 
+  // DITTO-2129: Privacy names the tab it opens the same way the nav does.
+  it("links Privacy to Spaces & sharing under the nav's name", async () => {
+    mocks.settingsTab = "danger"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.getByText("Spaces & sharing")).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Manage sharing" })
+    )
+
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("groups")
+  })
+
   // The user-facing Apps tab must render Apps content (not silently fall through
   // to Account when its <Match> is missing).
   it("renders the Apps tab content when the apps tab is active", () => {
@@ -608,6 +632,7 @@ describe("SettingsSurfaceContent", () => {
     )
 
     fireEvent.keyDown(tablist, { key: "ArrowDown" })
+    flush()
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
     expect(preferencesTab).toHaveAttribute("tabindex", "-1")
@@ -642,11 +667,13 @@ describe("SettingsSurfaceContent", () => {
     expect(panel.scrollTop).toBe(420)
 
     setTab("voice")
+    flush()
     expect(panel.scrollTop).toBe(0)
     expect(panel.dataset.settingsTab).toBe("voice")
 
     panel.scrollTop = 180
     setTab("preferences")
+    flush()
     expect(panel.scrollTop).toBe(420)
   })
 
@@ -730,8 +757,8 @@ describe("Studio settings navigation", () => {
     ]
     const { container } = render(() => (
       <>
-        {/* The desktop context panel's Customize navigation (V2StudioSidebar). */}
-        <V2StudioSettingsNav
+        {/* The desktop context panel's Customize navigation (StudioSidebar). */}
+        <StudioSettingsNav
           space="ai"
           grouped
           label="Customize sections"
@@ -764,7 +791,7 @@ describe("Studio settings navigation", () => {
     expect(navigation).toHaveAttribute("aria-orientation", "vertical")
     for (const label of [
       "Agent integrations",
-      "Memory settings",
+      "Spaces & sharing",
       "Workflows",
       "Models",
       "Connectors",
@@ -787,10 +814,10 @@ describe("Studio settings navigation", () => {
       "studio-settings-tab-models"
     )
     await fireEvent.keyDown(navigation, { key: "Home" })
-    expect(activeTab()).toBe("agents")
+    expect(activeTab()).toBe("instructions")
     await waitFor(() =>
       expect(
-        within(navigation).getByRole("tab", { name: "Agent integrations" })
+        within(navigation).getByRole("tab", { name: "Instructions & style" })
       ).toHaveFocus()
     )
   })
@@ -798,7 +825,7 @@ describe("Studio settings navigation", () => {
   it("keeps the grouped Settings rail separate from AI and connection configuration", () => {
     render(() => (
       <>
-        <V2StudioSettingsNav
+        <StudioSettingsNav
           space="settings"
           activeTab="general"
           items={visibleNavigationSpaceItems("settings", () => true)}
@@ -836,11 +863,50 @@ describe("Studio settings navigation", () => {
     ).toBeNull()
   })
 
+  // DITTO-2126: where your data and credentials live is Settings, not
+  // Customize. Each moved page is reachable from its new home and gone from
+  // the old one.
+  it("lists Secrets and Private storage under Settings › Data & Privacy", () => {
+    const { container } = render(() => (
+      <StudioSettingsNav
+        space="settings"
+        activeTab="general"
+        items={visibleNavigationSpaceItems("settings", () => true)}
+        onSelect={vi.fn()}
+      />
+    ))
+    const group = [
+      ...container.querySelectorAll(".studio-settings-nav-group"),
+    ].find(
+      (node) =>
+        node.querySelector(".studio-settings-nav-label")?.textContent ===
+        "Data & Privacy"
+    ) as HTMLElement
+    expect(group).toBeTruthy()
+    expect(
+      within(group)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent)
+    ).toEqual([
+      "Import",
+      "Export & backup",
+      "Secrets",
+      "Private storage",
+      "Privacy & account",
+    ])
+    const customize = [
+      ...visibleNavigationSpaceItems("ai", () => true),
+      ...visibleNavigationSpaceItems("connections", () => true),
+    ].map((item) => item.id)
+    expect(customize).not.toContain("secrets")
+    expect(customize).not.toContain("storage")
+  })
+
   it("moves through the grouped Settings rail in visible order", async () => {
     const [activeTab, setActiveTab] =
       createSignal<SettingsSurfaceTab>("general")
     render(() => (
-      <V2StudioSettingsNav
+      <StudioSettingsNav
         space="settings"
         activeTab={activeTab()}
         items={visibleNavigationSpaceItems("settings", () => true)}
@@ -888,10 +954,10 @@ describe("Studio settings navigation", () => {
       ...visibleNavigationSpaceItems("connections", () => true),
     ]
     const { container } = render(() => (
-      <Suspense fallback={<div>Outer loading</div>}>
+      <Loading fallback={<div>Outer loading</div>}>
         {/* Desktop section navigation lives in the sidebar's context panel,
             outside #main-content. */}
-        <V2StudioSettingsNav
+        <StudioSettingsNav
           space="connections"
           grouped
           label="Customize sections"
@@ -908,7 +974,7 @@ describe("Studio settings navigation", () => {
             onTabChange={setActiveTab}
           />
         </main>
-      </Suspense>
+      </Loading>
     ))
     const main = container.querySelector("#main-content")!
     expect(within(main as HTMLElement).queryByRole("tablist")).toBeNull()

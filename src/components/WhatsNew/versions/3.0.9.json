@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer terms acceptance",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Accurate terms update message",
+          "description": "The terms screen now says the Terms changed only when you still need to accept the current version. Going back after accepting no longer makes it sound as though you need to consent again."
+        }
+      ]
+    }
+  ]
+}

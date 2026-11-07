@@ -1,12 +1,12 @@
 .studio-prototype {
-  --studio-line: var(--v2-line, #dedbd5);
-  --studio-ink: var(--v2-ink, #24231f);
-  --studio-muted: var(--v2-muted, #77736b);
-  --studio-surface: var(--v2-surface, #fff);
+  --studio-line: var(--app-line, #dedbd5);
+  --studio-ink: var(--app-ink, #24231f);
+  --studio-muted: var(--app-muted, #77736b);
+  --studio-surface: var(--app-surface, #fff);
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
   min-height: 100vh;
-  background: var(--v2-canvas, #f7f6f2);
+  background: var(--app-canvas, #f7f6f2);
   color: var(--studio-ink);
   font-family: inherit;
 }
@@ -69,7 +69,7 @@
   text-decoration: none;
 }
 .studio-prototype-rail nav a[aria-current] {
-  background: var(--v2-control-hover, #eceae5);
+  background: var(--app-control-hover, #eceae5);
   color: var(--studio-ink);
   font-weight: 650;
 }
@@ -337,7 +337,7 @@
   padding: 12px 14px;
   border: 1px solid var(--studio-line);
   border-radius: 8px;
-  background: var(--v2-control-hover, #eceae5);
+  background: var(--app-control-hover, #eceae5);
 }
 .studio-prototype-compare span {
   color: var(--studio-muted);
@@ -368,12 +368,12 @@
   padding: 16px;
   border: 1px solid var(--studio-line);
   border-radius: 8px;
-  background: var(--v2-control-hover, #eceae5);
+  background: var(--app-control-hover, #eceae5);
 }
 .studio-prototype-image-pair > div:last-child {
   background: color-mix(
     in oklch,
-    var(--v2-control-hover, #eceae5) 60%,
+    var(--app-control-hover, #eceae5) 60%,
     var(--studio-surface)
   );
 }

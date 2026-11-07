@@ -1,6 +1,7 @@
-import { type JSX, mergeProps, splitProps } from "solid-js"
+import { merge, omit } from "solid-js"
 import { cn } from "@/lib/utils"
 import "./brand.css"
+import type { JSX } from "@solidjs/web"
 
 export interface DittoSweepGlyphProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
   /** Rendered width/height in px. */
@@ -16,8 +17,9 @@ export interface DittoSweepGlyphProps extends JSX.SvgSVGAttributes<SVGSVGElement
  * shares one animation instead of drifting into look-alikes.
  */
 const DittoSweepGlyph = (props: DittoSweepGlyphProps) => {
-  const merged = mergeProps({ size: 40 }, props)
-  const [local, rest] = splitProps(merged, ["size", "done", "class"])
+  const merged = merge({ size: 40 }, props)
+  const local = merged
+  const rest = omit(merged, "size", "done", "class")
 
   return (
     <svg

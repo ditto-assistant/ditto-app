@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type LiveModeFaceState } from "./LiveModeFace"
 
@@ -108,11 +108,14 @@ describe("Live Mode camera controls", () => {
     mocks.toggleCamera.mockImplementation(() => setCameraOn(false))
     render(() => <LiveMode />)
     setState("reconnecting")
+    flush()
     setAvailable(false)
+    flush()
     expect(screen.getByText("Sharing paused while reconnecting")).toBeVisible()
     const off = screen.getByRole("button", { name: "Turn off camera" })
     expect(off).not.toBeDisabled()
     fireEvent.click(off)
+    flush()
     expect(mocks.toggleCamera).toHaveBeenCalledOnce()
     expect(
       screen.queryByRole("region", { name: "Live camera preview" })

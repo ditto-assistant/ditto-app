@@ -185,6 +185,27 @@ export function useChatAgentThreads(agentId: Accessor<string>) {
   })
 }
 
+/**
+ * Every thread of an agent, folded ones included, for the pills its main chat
+ * shows under `fold_threads` (DITTO-2110). A thread id that is not an agent
+ * (a normal thread on screen) answers 404, which reads as no pills.
+ */
+export function useChatAgentAllThreads(
+  agentId: Accessor<string>,
+  kg: Accessor<string>,
+  enabled: Accessor<boolean>
+) {
+  return useDittoQuery({
+    queryKey: () => [CHAT_AGENT_THREADS_QUERY_KEY, agentId(), "all", kg()],
+    url: () =>
+      `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=all${kg() ? `&kg=${encodeURIComponent(kg())}` : ""}`,
+    schema: ChatAgentThreadsResponseSchema,
+    enabled: () => enabled() && agentId().length > 0,
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+}
+
 export function useChatAgentSessions(agentId: Accessor<string>) {
   return useDittoQuery({
     queryKey: () => [CHAT_AGENT_SESSIONS_QUERY_KEY, agentId()],

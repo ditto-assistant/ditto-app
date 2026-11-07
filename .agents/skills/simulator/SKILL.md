@@ -40,6 +40,14 @@ When a simulator page fails with `Failed to fetch`, inspect the requested path b
 - If the simulator falls through to `fetchWithDittoHeaders`, it will call the configured simulator backend and may fail with `ERR_CONNECTION_REFUSED`; handle frontend-only endpoints in `mockFetchDittoAPI.ts` instead.
 - Do not paper over a schema mismatch by loosening frontend validation. Fix the mock shape to match the API contract unless the contract itself changed.
 
+## Failure Injection (error states)
+
+Every mocked endpoint can be forced to fail on demand via endpoint overrides (`src/simulator/simulatorOverrides.ts`); overrides are matched before any route handling, so error and loading states are integration-testable. Do not add bespoke failure flags to individual route handlers.
+
+- Runtime (after boot): `window.__dittoSimulator.setEndpointOverride(matcher, { status, body, method, times, delayMs })`, plus `clearEndpointOverride`/`clearEndpointOverrides`/`listEndpointOverrides`. `times: N` auto-expires after N matches; omit for sticky.
+- Cold load (before boot): write the persisted key so the very first request already fails — `localStorage.setItem("ditto-simulator-endpoint-overrides", JSON.stringify([{ matcher, override }]))` from a Playwright `addInitScript`. Overrides hydrate inside the mock fetch layer before the first request resolves. Remember the query client uses `retry: 1`, so a sticky override is needed for a query to settle into its error state.
+- Example: the `cold-load-error-retry-recovers` scenario in `scripts/tests/simulator-scroll-harness.ts` fails the conversation feed's cold load, asserts the retryable error state, heals the endpoint, and verifies retry renders messages without remounting `#main-content`.
+
 ## Browser Checks
 
 Use Browser, repo `agent-browser`, Chrome, the in-app browser, or another local browser target. Browser and `agent-browser` are both acceptable for simulator testing; prefer Browser when the in-app browser is already open, and use `agent-browser` when its CLI workflow is faster or more reliable for the check. For UI color or layout work, test the visible state rather than relying on code inspection.

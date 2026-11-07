@@ -1,14 +1,15 @@
-import { Loader2, Workflow } from "@/components/v2/V2AppIcons"
+import { queryData } from "@/lib/queryData"
+import { Loader2, Workflow } from "@/components/shell/AppIcons"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   Component,
   createMemo,
   createSignal,
-  ErrorBoundary,
+  Errored,
   For,
   lazy,
+  Loading,
   Show,
-  Suspense,
 } from "solid-js"
 import { z } from "zod"
 import { deleteAutomation } from "@/api/automations"
@@ -123,13 +124,13 @@ export const WorkflowCard: Component<{
   const deleted = createMemo(() => {
     // From this card a moment ago: the list may not have caught up.
     if (deletedHere()) return true
-    const list = recipes.data?.recipes
+    const list = queryData(recipes)?.recipes
     return !!list && !list.some((r) => r.id === props.card.recipeId)
   })
   // The saved workflow as it is now; a rename or a new description since the
   // card was drawn shows here, the snapshot only until the list has loaded.
   const saved = createMemo(() =>
-    recipes.data?.recipes.find((r) => r.id === props.card.recipeId)
+    queryData(recipes)?.recipes.find((r) => r.id === props.card.recipeId)
   )
   const name = () => saved()?.name || props.card.name
   const description = () =>
@@ -139,7 +140,7 @@ export const WorkflowCard: Component<{
   const schedule = createMemo(() => {
     // Removed from this card a moment ago: the list may not have caught up.
     const removed = removedSchedules()
-    return automations.data?.automations.find(
+    return queryData(automations)?.automations.find(
       (a) =>
         !removed.includes(a.id) &&
         (a.id === props.card.automationId ||
@@ -185,7 +186,13 @@ export const WorkflowCard: Component<{
   const draftFor = (p: InputParam): TypedDraft =>
     liveTypedDraft(p, drafts()[p.name] ?? emptyTypedDraft)
   const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
-    setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
+    setDrafts((d) => ({
+      ...d,
+      [p.name]: {
+        ...liveTypedDraft(p, d[p.name] ?? emptyTypedDraft),
+        ...patch,
+      },
+    }))
   // Why a field's answer cannot be used, said under it: Run stays off until
   // it is fixed, and a disabled button explains nothing. Nothing given yet is
   // not said; the field already shows it is required.
@@ -221,7 +228,7 @@ export const WorkflowCard: Component<{
     setStarting(true)
     try {
       const inputs = runInputs()
-      const run = await runNow.mutateAsync({
+      const run = await runNow.mutate({
         id: props.card.recipeId,
         kgId: props.card.kgId,
         ...(Object.keys(inputs).length > 0 ? { inputs } : {}),
@@ -274,7 +281,7 @@ export const WorkflowCard: Component<{
           .invalidateQueries({ queryKey: ["automations"] })
           .finally(() => setRereadingSchedules(false))
       }
-      await delRecipe.mutateAsync(props.card.recipeId)
+      await delRecipe.mutate(props.card.recipeId)
       setDeletedHere(true)
     } catch {
       // The hook already reported the error with its reference.
@@ -535,7 +542,7 @@ export const WorkflowCard: Component<{
                 chat, and an editor that fails to load must not take the
                 chat down with it. */}
             <Show when={editing()}>
-              <ErrorBoundary
+              <Errored
                 fallback={
                   <div class="mt-3" role="alert">
                     <p class="text-sm">
@@ -550,14 +557,14 @@ export const WorkflowCard: Component<{
                   </div>
                 }
               >
-                <Suspense>
+                <Loading>
                   <WorkflowEditDialog
                     recipeId={props.card.recipeId}
                     automation={schedule()}
                     onClose={() => setEditing(false)}
                   />
-                </Suspense>
-              </ErrorBoundary>
+                </Loading>
+              </Errored>
             </Show>
           </Show>
         </div>

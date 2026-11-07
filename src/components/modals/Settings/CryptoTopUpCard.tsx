@@ -21,7 +21,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
@@ -129,18 +129,12 @@ const WebCryptoTopUpCard: Component = () => {
     // selection and submission readiness belong to a particular subnet key.
     currentStatus() ??
     (previousStatus()?.uid === user()?.uid ? previousStatus()?.data : undefined)
-  createEffect(() => {
-    void query.dataUpdatedAt
-    void query.status
-    void query.fetchStatus
-    const uid = user()?.uid
-    const data = queryClient.getQueryData<CryptoDepositStatus>([
-      "cryptoDeposit",
-      uid,
-      selectionKey(),
-    ])
-    if (uid && data) setPreviousStatus({ uid, data })
-  })
+  createEffect(
+    () => ({ uid: user()?.uid, data: currentStatus() }),
+    ({ uid, data }) => {
+      if (uid && data) setPreviousStatus({ uid, data })
+    }
+  )
   const selectedQuote = () =>
     currentStatus()?.quote?.assets.find(
       (quote) =>
@@ -160,17 +154,19 @@ const WebCryptoTopUpCard: Component = () => {
     validCryptoAmount(amount())
   const pendingKeys = new Map<string, string>()
   let identity = user()?.uid
-  createEffect(() => {
-    const nextIdentity = user()?.uid
-    if (identity === nextIdentity) return
-    identity = nextIdentity
-    setBusy(false)
-    setFailure("")
-    setNotice("")
-    setAsset("tao")
-    setNetuid("118")
-    setAmount("0.01")
-  })
+  createEffect(
+    () => user()?.uid,
+    (nextIdentity) => {
+      if (identity === nextIdentity) return
+      identity = nextIdentity
+      setBusy(false)
+      setFailure("")
+      setNotice("")
+      setAsset("tao")
+      setNetuid("118")
+      setAmount("0.01")
+    }
+  )
 
   const simulate = async () => {
     if (!ready()) return
@@ -226,7 +222,7 @@ const WebCryptoTopUpCard: Component = () => {
 
   return (
     <Show when={status()?.enabled || query.isError}>
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Pay with TAO or subnet alpha</T>}
         description={<T>Add Ditto credits for evaluation inference.</T>}
       >
@@ -283,7 +279,7 @@ const WebCryptoTopUpCard: Component = () => {
                 </Label>
                 <Input
                   id={`${id}-netuid`}
-                  inputMode="numeric"
+                  inputmode="numeric"
                   value={netuid()}
                   disabled={busy()}
                   aria-invalid={selectedNetuid() === null || undefined}
@@ -307,7 +303,7 @@ const WebCryptoTopUpCard: Component = () => {
               </Label>
               <Input
                 id={`${id}-amount`}
-                inputMode="decimal"
+                inputmode="decimal"
                 value={amount()}
                 disabled={busy()}
                 aria-invalid={!validCryptoAmount(amount()) || undefined}
@@ -418,7 +414,7 @@ const WebCryptoTopUpCard: Component = () => {
             </Show>
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }

@@ -1,5 +1,5 @@
 import { Building2, Loader2, Share2, X } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { Component, createMemo, createSignal, flush, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import { useCompanies } from "@/hooks/useCompanies"
@@ -50,8 +50,9 @@ const KeyShareControl: Component<{ provider: string; configured: boolean }> = (
 
   const doShare = async (companyId: string, name: string) => {
     setPendingCompany(companyId)
+    flush()
     try {
-      await share.mutateAsync({ provider: props.provider, companyId })
+      await share.mutate({ provider: props.provider, companyId })
       toast.success(t(msg("Key shared with {{name}}"), { name }))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t(msg("Share failed")))
@@ -61,8 +62,9 @@ const KeyShareControl: Component<{ provider: string; configured: boolean }> = (
   }
   const doUnshare = async (companyId: string, name: string) => {
     setPendingCompany(companyId)
+    flush()
     try {
-      await unshare.mutateAsync({ provider: props.provider, companyId })
+      await unshare.mutate({ provider: props.provider, companyId })
       toast.success(t(msg("Share with {{name}} withdrawn"), { name }))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t(msg("Unshare failed")))

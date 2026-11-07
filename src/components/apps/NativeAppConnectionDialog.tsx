@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, type JSX, on, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
 import type { NativeApp, NativeAppConnection } from "@/api/nativeApps"
 import {
   disconnectNativeApp,
@@ -26,6 +26,7 @@ import {
 import { SettingsAppStatusPill } from "@/components/modals/Settings/SettingsAppShell"
 import AppIcon from "./AppIcon"
 import { nativeAppIconURL } from "./nativeAppBranding"
+import type { JSX } from "@solidjs/web"
 
 export default function NativeAppConnectionDialog(props: {
   app?: NativeApp
@@ -70,15 +71,17 @@ export default function NativeAppConnectionDialog(props: {
   const initialIntent = (provider: NativeApp["providers"][number]) =>
     nativeAppConnectAccess(provider, writeAccess(provider.id))
 
+  let initialOwner = true
   createEffect(
-    on(
-      () => user()?.uid,
-      () => {
-        setPending("")
-        props.onOpenChange(false)
-      },
-      { defer: true }
-    )
+    () => user()?.uid,
+    () => {
+      if (initialOwner) {
+        initialOwner = false
+        return
+      }
+      setPending("")
+      props.onOpenChange(false)
+    }
   )
 
   const mutate = async (

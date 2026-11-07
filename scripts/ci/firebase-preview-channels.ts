@@ -13,8 +13,14 @@ const sitePattern = previewSites.join("|")
 type Channel = { name: string }
 type PreviewChannel = { site: string; id: string; pr: number }
 
+/**
+ * Channel IDs come from the PR branch name, truncated, and keep its dots:
+ * release-notes/v2.16.0 deploys to pr3578-release-notes-v2.16. A dot-free
+ * pattern skipped every release-notes channel, so each one leaked until the
+ * site's channel quota blocked all new previews.
+ */
 function prNumber(id: string): number | null {
-  const match = /^pr([1-9][0-9]*)(?:-[a-z0-9-]+)?$/.exec(id)
+  const match = /^pr([1-9][0-9]*)(?:-[a-z0-9.-]+)?$/.exec(id)
   const number = match ? Number(match[1]) : NaN
   return Number.isSafeInteger(number) ? number : null
 }

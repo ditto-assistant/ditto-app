@@ -1,0 +1,815 @@
+import { flush } from "solid-js"
+vi.mock("@/hooks/useThreadStreaming", () => ({
+  useThreadStreaming: () => ({
+    isThreadStreaming: () => false,
+    streamingThreadIds: () => [],
+  }),
+}))
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Session } from "@/api/sessions"
+import type { ChatAgent } from "@/api/chatAgents"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { FLAG_APPS, FLAG_NOTIFICATIONS } from "@/api/features"
+import StudioSidebar from "./StudioSidebar"
+import { setSidebarDrill, sidebarDrill } from "./agentPane"
+vi.mock("./BotSidebar", () => ({
+  default: () => (
+    <nav aria-label="Bots">
+      <button>Main Ditto</button>
+    </nav>
+  ),
+}))
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
+import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
+import {
+  activeTemporaryChatID,
+  createTemporaryChat,
+  resetTemporaryChatsForTests,
+  setActiveTemporaryChatID,
+  temporaryChats,
+} from "@/lib/temporaryChats"
+
+// The Workflows item's suggestion count has its own tests; it reads the
+// account's suggestions, which this suite does not set up.
+vi.mock("@/components/workflows/WorkflowsNavCount", () => ({
+  SettingsNavCount: () => null,
+}))
+
+vi.mock("@/components/appearance-provider", () => ({
+  useAppearance: () => ({
+    appearance: () => ({ theme: "tide-dark" }),
+    effectiveTheme: () => "dark",
+    setAppearance: vi.fn(),
+  }),
+}))
+vi.mock("../files/FilesDirectory", () => ({
+  useFilesDirectory: () => ({ selectCategory: vi.fn() }),
+}))
+vi.mock("./ChatContactsSidebar", () => ({
+  default: () => (
+    <nav aria-label="Dittos and chats">
+      <button>Main Ditto</button>
+      <button>Research agent</button>
+    </nav>
+  ),
+}))
+vi.mock("./AgentRowMenu", () => ({
+  default: (props: { agentName: string }) => (
+    <button aria-label={`Ditto actions for ${props.agentName}`}>Actions</button>
+  ),
+}))
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: 10 },
+  useModal: () => ({
+    createOpenHandler: mocks.createOpenHandler,
+    getModalState: () => undefined,
+  }),
+}))
+vi.mock("../files/FilesSurface", () => ({
+  FilesSidebarDirectory: () => <nav aria-label="File folders" />,
+}))
+const codeView = vi.hoisted(() => ({ value: "tasks" as "tasks" | "code" }))
+vi.mock("@/components/code/CodeSidebarPanel", () => ({
+  CodeSidebarPanel: () => <nav aria-label="Code tasks">code tasks</nav>,
+}))
+const mocks = vi.hoisted(() => ({
+  liveRemoteIds: [] as string[],
+  openPrimary: vi.fn(),
+  createOpenHandler: vi.fn(),
+  openEditor: vi.fn(),
+  setEditingSession: vi.fn(),
+  openThread: vi.fn(),
+  openMainAgent: vi.fn(),
+  openSettings: vi.fn(),
+  startFeedbackReport: vi.fn(),
+  switchAccount: vi.fn(async () => {}),
+  signOut: vi.fn(async () => {}),
+  signOutAll: vi.fn(async () => {}),
+  accountSessions: [
+    {
+      id: "rowan-session",
+      uid: "sidebar-user",
+      email: "rowan@example.com",
+      displayName: "Rowan Ellis",
+      photoURL: null,
+      lastActiveAt: 2,
+    },
+    {
+      id: "work-session",
+      uid: "work-user",
+      email: "rowan@work.example",
+      displayName: null,
+      photoURL: null,
+      lastActiveAt: 1,
+      profile: { name: "Rowan at Work", handle: "rowan-work", avatarURL: null },
+    },
+  ],
+  openNewChat: vi.fn(),
+  mainDraftWritesMain: (() => false) as () => boolean,
+  openChatDirectory: vi.fn(),
+  openArchive: vi.fn(),
+  returnFromSettings: vi.fn(),
+  openTemporaryChats: vi.fn(),
+  showAllChats: vi.fn(),
+  search: vi.fn(),
+  refetchThreads: vi.fn(),
+  scopedCalls: [] as string[],
+  scopedRows: {} as Record<string, Session[]>,
+  scopedHasMore: new Set<string>(),
+  fetchScoped: vi.fn(),
+  avatarPaths: [] as string[],
+  avatarUrls: new WeakMap<Blob, string>(),
+  agents: [] as ChatAgent[],
+  rows: (() => []) as () => Session[],
+  surface: "chat",
+  readSurface: undefined as (() => string) | undefined,
+  readTab: () => "general" as SettingsSurfaceTab,
+  featureVersion: (): number => 0,
+  featureFlags: {} as Record<string, boolean>,
+  cachedFeatures: vi.fn(),
+  devVisible: false,
+  pending: false,
+  error: false,
+  connectedApps: undefined as boolean | undefined,
+  counts: (() => null) as () => null | {
+    total: number
+    pinnedTotal: number
+    unreadTotal: number
+    unreadMessages: number
+    agentsTotal: number
+    providers: { provider: string; total: number }[]
+  },
+}))
+vi.mock("@/api/connectors", () => ({
+  fetchConnectorAvatar: (path: string | ((uid: string) => string)) => {
+    const url = typeof path === "string" ? path : path("viewer")
+    mocks.avatarPaths.push(url)
+    const blob = new Blob(["photo"], { type: "image/png" })
+    mocks.avatarUrls.set(
+      blob,
+      url.includes("user:42") ? "blob:telegram-dm" : "blob:telegram-group"
+    )
+    return Promise.resolve({ ok: blob })
+  },
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  agentTasksView: () => codeView.value,
+  mainSurface: () => mocks.readSurface?.() ?? mocks.surface,
+  settingsSurfaceTab: () => mocks.readTab(),
+  settingsReturnSurface: () => "chat",
+  returnFromSettings: mocks.returnFromSettings,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "sidebar-user" }),
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => "rowan-session",
+    switchAccount: mocks.switchAccount,
+    addAccount: vi.fn(),
+    signOut: mocks.signOut,
+    signOutAll: mocks.signOutAll,
+  }),
+}))
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ isPending: true, isError: false, data: undefined }),
+}))
+vi.mock("@/hooks/useHasConnectedApps", () => ({
+  useHasConnectedApps: () => () => mocks.connectedApps,
+}))
+vi.mock("@/hooks/useStartFeedbackReport", () => ({
+  useStartFeedbackReport: () => mocks.startFeedbackReport,
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () => mocks.featureFlags[key] === true,
+  useFeatures: () => ({
+    get dataUpdatedAt() {
+      return mocks.featureVersion()
+    },
+    get data() {
+      throw new Error("Settings navigation must use the feature cache")
+    },
+  }),
+}))
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQueryClient: () => ({ getQueryData: mocks.cachedFeatures }),
+}))
+vi.mock("@/lib/apiBase", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apiBase")>()),
+  isDevSettingsTabVisible: () => mocks.devVisible,
+}))
+vi.mock("@/hooks/activeGraphParam", () => ({ activeGraphAlias: () => "main" }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => undefined,
+}))
+vi.mock("@/hooks/useChatAgentDirectory", () => ({
+  useChatAgentDirectory: () => ({
+    agents: () => mocks.agents,
+    isPending: () => false,
+    isFetching: () => false,
+    isError: () => false,
+    hasNextPage: () => false,
+    fetchNextPage: vi.fn(),
+    refetch: vi.fn(),
+  }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => mocks,
+}))
+vi.mock("@/hooks/useChatsSidebarPrefs", () => ({
+  showAllChats: mocks.showAllChats,
+}))
+vi.mock("@/hooks/useAppScopedThreads", () => ({
+  useAppScopedThreads: (options: {
+    provider: () => string
+    agentId?: () => string
+    enabled?: () => boolean
+  }) => ({
+    sessions: () => {
+      if (!options.enabled?.()) return []
+      const scope = options.agentId?.() || options.provider()
+      mocks.scopedCalls.push(scope)
+      return mocks.scopedRows[scope] ?? []
+    },
+    isPending: () => false,
+    isFetching: () => false,
+    isError: () => false,
+    hasNextPage: () =>
+      mocks.scopedHasMore.has(options.agentId?.() || options.provider()),
+    fetchNextPage: () =>
+      mocks.fetchScoped(options.agentId?.() || options.provider()),
+    refetch: vi.fn(),
+    isSearchPending: () => false,
+  }),
+}))
+vi.mock("./ShellNavigationContext", () => ({
+  useShellNavigation: () => ({ openQuickSearch: mocks.search }),
+}))
+vi.mock("./ProfileMenu", () => ({
+  useProfileIdentity: () => ({
+    name: () => "Rowan Ellis",
+    detail: () => "@rowan",
+    initials: () => "RE",
+    avatarURL: () => undefined,
+  }),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    sessions: () => mocks.rows(),
+    setEditingSession: mocks.setEditingSession,
+    sidebarAgents: () => mocks.agents,
+    sidebarCounts: () => mocks.counts(),
+    activeThreadId: () => "pinned",
+    isThreadUnread: (row: Session) => row.id === "connected" || !!row.unread,
+    isPending: () => mocks.pending,
+    isError: () => mocks.error,
+    refetchThreads: mocks.refetchThreads,
+    hasNextPage: () => false,
+    hasPinnedNextPage: () => false,
+    isFetchingNextPage: () => false,
+    isFetchingPinnedNextPage: () => false,
+  }),
+}))
+vi.mock("@/hooks/useTemporaryChatsStore", () => ({
+  useTemporaryChatsStore: () => {},
+}))
+vi.mock("./ThreadRowMenu", () => ({
+  default: (props: { session: Session }) => (
+    <button aria-label={`Chat actions for ${props.session.title}`}>
+      Actions
+    </button>
+  ),
+}))
+
+const session = (id: string, extra: Partial<Session> = {}): Session => ({
+  id,
+  type: "chat",
+  title: id,
+  status: "active",
+  pinned: false,
+  metadata: null,
+  createdAt: "2026-09-21T12:00:00Z",
+  updatedAt: "2026-09-21T12:00:00Z",
+  ...extra,
+})
+beforeEach(() => {
+  mocks.liveRemoteIds = []
+  clearPendingAgentThread()
+  flush()
+  codeView.value = "tasks"
+  vi.clearAllMocks()
+  mocks.createOpenHandler.mockReturnValue(mocks.openEditor)
+  mocks.openSettings.mockReset()
+  clearThreadTitlePending()
+  flush()
+  mocks.surface = "chat"
+  mocks.mainDraftWritesMain = () => false
+  mocks.readSurface = undefined
+  mocks.readTab = () => "general"
+  mocks.featureVersion = () => 0
+  mocks.featureFlags = {}
+  mocks.cachedFeatures.mockImplementation(() => ({
+    features: mocks.featureFlags,
+  }))
+  mocks.devVisible = false
+  resetTemporaryChatsForTests()
+  flush()
+  mocks.pending = false
+  mocks.error = false
+  mocks.connectedApps = undefined
+  mocks.counts = () => null
+  mocks.scopedCalls = []
+  mocks.scopedRows = {}
+  mocks.scopedHasMore = new Set()
+  mocks.fetchScoped.mockReset()
+  mocks.avatarPaths = []
+  mocks.agents = []
+  mocks.rows = () => [
+    session("pinned", { pinned: true }),
+    session("recent"),
+    session("connected", { type: "external", metadata: { provider: "slack" } }),
+    session("archived", { status: "archived" }),
+  ]
+})
+afterEach(() => {
+  cleanup()
+  resetTemporaryChatsForTests()
+  flush()
+})
+
+/** Kobalte menus select on pointer up, not on click. */
+const choose = async (item: HTMLElement) => {
+  await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+  flush()
+  await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+  flush()
+  await fireEvent.click(item)
+  flush()
+}
+const openMenu = async (trigger: HTMLElement) => {
+  await fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0 })
+  flush()
+}
+
+describe("Studio sidebar: the agents pane", () => {
+  it("shows agents with Search and the launcher in the header and the account at the bottom", async () => {
+    render(() => <StudioSidebar />)
+    const pane = document.getElementById("desktop-context-pane")!
+    expect(pane).toHaveAccessibleName("Agents")
+    // No icon rail: Code, Library and Customize are not in the pane.
+    expect(
+      screen.queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
+    for (const label of ["Code", "Library", "Customize", "More"])
+      expect(within(pane).queryByRole("link", { name: label })).toBeNull()
+    expect(within(pane).getByRole("navigation", { name: "Bots" })).toBeVisible()
+
+    expect(within(pane).queryByRole("button", { name: "New chat" })).toBeNull()
+
+    const head = pane.querySelector(".studio-panel-head")!
+    await fireEvent.click(
+      within(head as HTMLElement).getByRole("button", { name: "Search" })
+    )
+    flush()
+    expect(mocks.search).toHaveBeenCalledOnce()
+    expect(
+      within(head as HTMLElement).getByRole("button", {
+        name: "Apps, code and tools",
+      })
+    ).toBeVisible()
+
+    const foot = pane.querySelector(".studio-pane-foot") as HTMLElement
+    expect(
+      within(foot).queryByRole("button", { name: /^Connect apps/ })
+    ).toBeNull()
+    await openMenu(
+      within(foot).getByRole("button", { name: "Account menu for Rowan Ellis" })
+    )
+    await choose(await screen.findByRole("menuitem", { name: "Account" }))
+    expect(mocks.openSettings).toHaveBeenLastCalledWith("general")
+  })
+  it.each([false, true])(
+    "shows the connect prompt only when no apps are connected on mobile=%s",
+    async (mobile) => {
+      mocks.connectedApps = false
+      render(() => <StudioSidebar mobile={mobile} />)
+      const prompt = screen.getByRole("button", { name: /^Connect apps/ })
+      expect(prompt).toBeVisible()
+      await fireEvent.click(prompt)
+      expect(mocks.openSettings).toHaveBeenCalledWith("apps")
+    }
+  )
+  it.each([false, true, undefined])(
+    "hides the connect prompt while connected or loading on mobile=%s",
+    (mobile) => {
+      mocks.connectedApps = mobile === undefined ? undefined : true
+      render(() => <StudioSidebar mobile={mobile ?? false} />)
+      expect(screen.queryByRole("button", { name: /^Connect apps/ })).toBeNull()
+    }
+  )
+  it.each([false, true])(
+    "lists the signed-in accounts in the account menu and switches from it on mobile=%s (DITTO-2482)",
+    async (mobile) => {
+      const onNavigate = vi.fn()
+      render(() => <StudioSidebar mobile={mobile} onNavigate={onNavigate} />)
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      const current = await screen.findByRole("menuitemradio", {
+        name: "Rowan Ellis, current account",
+      })
+      expect(current).toHaveAttribute("aria-checked", "true")
+      expect(current).toHaveTextContent("@rowan")
+      // The rest of the menu is unchanged around it.
+      for (const name of [
+        "Add another account",
+        "Account",
+        "Send feedback",
+        "Log out",
+        "Sign out of all accounts",
+      ])
+        expect(screen.getByRole("menuitem", { name })).toBeVisible()
+
+      await choose(
+        screen.getByRole("menuitemradio", {
+          name: "Switch to Rowan at Work, @rowan-work",
+        })
+      )
+      expect(mocks.switchAccount).toHaveBeenCalledExactlyOnceWith(
+        "work-session"
+      )
+      await waitFor(() => expect(onNavigate).toHaveBeenCalledOnce())
+      expect(mocks.signOut).not.toHaveBeenCalled()
+      expect(mocks.signOutAll).not.toHaveBeenCalled()
+    }
+  )
+  it("offers Send feedback in the account menu, starting the chat-drafted report", async () => {
+    render(() => <StudioSidebar />)
+    const foot = document.querySelector(".studio-pane-foot") as HTMLElement
+    await openMenu(
+      within(foot).getByRole("button", { name: "Account menu for Rowan Ellis" })
+    )
+    expect(mocks.startFeedbackReport).not.toHaveBeenCalled()
+    await choose(await screen.findByRole("menuitem", { name: "Send feedback" }))
+    expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
+    expect(mocks.openSettings).not.toHaveBeenCalled()
+  })
+  it("offers Send feedback from the phone drawer's account menu and closes the drawer", async () => {
+    const onNavigate = vi.fn()
+    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
+    await openMenu(
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+    )
+    await choose(await screen.findByRole("menuitem", { name: "Send feedback" }))
+    expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
+  })
+  it("launches apps, coding clients and tools from the header, none of them listed as agents", async () => {
+    mocks.agents = [
+      {
+        id: "claude",
+        kind: "mcp",
+        name: "Claude Code",
+        mainThreadId: "",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 2,
+        lastActivityAt: null,
+        metadata: { mcpHarness: { id: "claude-code" } },
+        connections: [],
+      } as ChatAgent,
+    ]
+    mocks.counts = () => ({
+      total: 1,
+      pinnedTotal: 0,
+      unreadTotal: 3,
+      unreadMessages: 3,
+      agentsTotal: 1,
+      providers: [{ provider: "slack", total: 4, unread: 3 } as never],
+    })
+    render(() => <StudioSidebar />)
+    const launcher = screen.getByRole("button", {
+      name: "Apps, code and tools, 3 unread",
+    })
+    await openMenu(launcher)
+    const menu = await screen.findByRole("menu")
+    for (const name of [
+      /^Slack/,
+      "Connect apps",
+      "Ditto Code",
+      "Claude Code",
+      "Library",
+      "Customize",
+      "Temporary chat",
+      "Memory",
+      "Archive",
+    ])
+      expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
+    await choose(within(menu).getByRole("menuitem", { name: "Connect apps" }))
+    expect(mocks.openSettings).toHaveBeenCalledWith("apps")
+    await openMenu(launcher)
+    await choose(await screen.findByRole("menuitem", { name: "Library" }))
+    expect(mocks.openPrimary).toHaveBeenCalledWith("files")
+  })
+  // DITTO-2192: saves from clients Ditto cannot name live in one "Other
+  // apps" container beside the coding clients; an inbox made earlier keeps
+  // its "MCP Inbox" title but is labelled the same way.
+  it("files unrecognized MCP clients under Other apps in the launcher", async () => {
+    mocks.agents = [
+      {
+        id: "inbox",
+        kind: "chat",
+        name: "MCP Inbox",
+        mainThreadId: "inbox",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 2,
+        lastActivityAt: null,
+        metadata: { mcpAutoCreated: true, mcpInbox: true },
+        connections: [],
+      } as ChatAgent,
+    ]
+    render(() => <StudioSidebar />)
+    await openMenu(
+      screen.getByRole("button", { name: /^Apps, code and tools/ })
+    )
+    const menu = await screen.findByRole("menu")
+    expect(
+      within(menu).getByRole("menuitem", { name: "Other apps" })
+    ).toBeVisible()
+    expect(
+      within(menu).queryByRole("menuitem", { name: "MCP Inbox" })
+    ).toBeNull()
+  })
+  it("gives Library, Code and Customize the panel, with a way back to the agents", async () => {
+    mocks.surface = "files"
+    render(() => <StudioSidebar />)
+    const pane = document.getElementById("desktop-context-pane")!
+    expect(pane).toHaveAccessibleName("Library")
+    expect(
+      within(pane).getByRole("navigation", { name: "File folders" })
+    ).toBeVisible()
+    expect(within(pane).queryByRole("button", { name: "New chat" })).toBeNull()
+    await fireEvent.click(
+      within(pane).getByRole("button", { name: "Back to agents" })
+    )
+    flush()
+    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+    cleanup()
+
+    mocks.surface = "agent-tasks"
+    codeView.value = "code"
+    render(() => <StudioSidebar />)
+    const code = document.getElementById("desktop-context-pane")!
+    expect(code).toHaveAccessibleName("Code")
+    expect(
+      within(code).getByRole("navigation", { name: "Code tasks" })
+    ).toBeVisible()
+    cleanup()
+
+    mocks.surface = "ai"
+    render(() => <StudioSidebar />)
+    expect(
+      document.getElementById("desktop-context-pane")
+    ).toHaveAccessibleName("Customize")
+    // Customize leaves like Settings: back to the chat it was opened from.
+    expect(screen.queryByRole("button", { name: "Back to agents" })).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Back to Chats" }))
+    flush()
+    expect(mocks.returnFromSettings).toHaveBeenCalled()
+  })
+  it("keeps Settings on other surfaces and turns it into Exit settings on Settings", async () => {
+    render(() => <StudioSidebar />)
+    const settings = screen.getByRole("button", { name: "Settings" })
+    expect(settings).toHaveAttribute("title", "Settings")
+    await fireEvent.click(settings)
+    flush()
+    expect(mocks.openSettings).toHaveBeenCalledOnce()
+    expect(mocks.returnFromSettings).not.toHaveBeenCalled()
+
+    cleanup()
+    mocks.surface = "settings"
+    render(() => <StudioSidebar />)
+    const back = screen.getByRole("button", { name: "Exit settings" })
+    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
+    await fireEvent.click(back)
+    flush()
+    expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
+    expect(mocks.openSettings).toHaveBeenCalledOnce()
+  })
+  it("shows the gated Settings sections in the desktop panel and routes tabs", async () => {
+    mocks.surface = "settings"
+    const navigate = vi.fn()
+    render(() => <StudioSidebar onNavigate={navigate} />)
+    const navigation = screen.getByRole("tablist", {
+      name: "Settings sections",
+    })
+    const account = within(navigation).getByRole("tab", { name: "Profile" })
+    expect(account).toHaveAttribute("id", "studio-settings-tab-general")
+    expect(account).toHaveAttribute("aria-selected", "true")
+    expect(account).toHaveAttribute("aria-controls", "studio-settings-content")
+    expect(account).toHaveAttribute("tabindex", "0")
+    const pane = document.getElementById("desktop-context-pane")!
+    expect(pane).toHaveAccessibleName("Settings")
+    expect(pane).toContainElement(navigation)
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+    for (const name of ["Notifications", "Dev", "Agents", "Connectors"]) {
+      expect(within(navigation).queryByRole("tab", { name })).toBeNull()
+    }
+    expect(mocks.cachedFeatures).toHaveBeenCalledWith([
+      "features",
+      "sidebar-user",
+    ])
+    await fireEvent.click(
+      within(navigation).getByRole("tab", { name: "Keyboard" })
+    )
+    flush()
+    expect(mocks.openSettings).toHaveBeenCalledWith("keyboard")
+    expect(navigate).toHaveBeenCalledOnce()
+    expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+    ).toBeVisible()
+  })
+  it("updates gated tabs from the feature cache without replacing focused Settings rows", () => {
+    mocks.surface = "settings"
+    const [version, setVersion] = createSignal(0)
+    mocks.featureVersion = version
+    render(() => <StudioSidebar />)
+    const appearance = screen.getByRole("tab", { name: "Appearance" })
+    appearance.focus()
+    mocks.featureFlags = {
+      [FLAG_APPS]: true,
+      [FLAG_NOTIFICATIONS]: true,
+    }
+    mocks.devVisible = true
+    setVersion(1)
+    flush()
+    expect(screen.getByRole("tab", { name: "Notifications" })).toBeVisible()
+    expect(screen.getByRole("tab", { name: "Dev" })).toBeVisible()
+    expect(screen.getByRole("tab", { name: "Appearance" })).toBe(appearance)
+    expect(appearance).toHaveFocus()
+  })
+  it("keeps the agents and the account mounted when entering and leaving Settings", () => {
+    const [surface, setSurface] = createSignal("chat")
+    mocks.readSurface = surface
+    render(() => <StudioSidebar />)
+    const agents = screen.getByRole("navigation", { name: "Bots" })
+    const profile = screen.getByRole("button", {
+      name: "Account menu for Rowan Ellis",
+    })
+    setSurface("settings")
+    flush()
+    expect(agents).not.toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+    ).toBe(profile)
+    setSurface("chat")
+    flush()
+    expect(screen.getByRole("navigation", { name: "Bots" })).toBe(agents)
+    expect(
+      screen.queryByRole("tablist", { name: "Settings sections" })
+    ).toBeNull()
+  })
+  it("keeps Settings tabs keyboard navigable in the desktop panel", async () => {
+    mocks.surface = "settings"
+    const [tab, setTab] = createSignal<SettingsSurfaceTab>("general")
+    mocks.readTab = tab
+    mocks.openSettings.mockImplementation(setTab)
+    render(() => <StudioSidebar />)
+    const navigation = screen.getByRole("tablist", {
+      name: "Settings sections",
+    })
+    expect(navigation).toHaveAttribute("aria-orientation", "vertical")
+    const tabs = within(navigation).getAllByRole("tab")
+    for (const tab of tabs) expect(tab).toHaveAccessibleName(tab.textContent!)
+    await fireEvent.keyDown(tabs[0], { key: "End" })
+    flush()
+    await waitFor(() => expect(tabs.at(-1)).toHaveFocus())
+    expect(tabs.at(-1)).toHaveAttribute("aria-selected", "true")
+    await fireEvent.keyDown(tabs.at(-1)!, { key: "ArrowDown" })
+    flush()
+    await waitFor(() => expect(tabs[0]).toHaveFocus())
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true")
+  })
+  it("folds the whole panel when collapsed and restores it", () => {
+    mocks.surface = "settings"
+    const [collapsed, setCollapsed] = createSignal(true)
+    render(() => <StudioSidebar collapsed={collapsed()} />)
+    const pane = document.getElementById("desktop-context-pane")!
+    expect(pane).not.toBeVisible()
+    const isInert = (element: HTMLElement) =>
+      element.hasAttribute("inert") || element.inert === true
+    expect(isInert(pane)).toBe(true)
+    // The desktop toggle belongs to the shell's top bar, never the sidebar.
+    expect(
+      screen.queryByRole("button", { name: /(Expand|Collapse) sidebar/ })
+    ).toBeNull()
+    setCollapsed(false)
+    flush()
+    expect(pane).toBeVisible()
+    expect(isInert(pane)).toBe(false)
+    expect(
+      screen.getByRole("tablist", { name: "Settings sections" })
+    ).toBeVisible()
+  })
+  it("gives the phone drawer the same agents, launcher and footer", async () => {
+    mocks.surface = "settings"
+    render(() => <StudioSidebar mobile />)
+    expect(
+      screen.queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
+    expect(screen.getByRole("button", { name: "New chat" })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Apps, code and tools" })
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: /^Connect apps/ })).toBeNull()
+    await openMenu(screen.getByRole("button", { name: "Apps, code and tools" }))
+    await choose(await screen.findByRole("menuitem", { name: "Connect apps" }))
+    expect(mocks.openSettings).toHaveBeenCalledWith("apps")
+    expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
+    expect(
+      screen.queryByRole("tablist", { name: "Settings sections" })
+    ).toBeNull()
+    expect(mocks.cachedFeatures).not.toHaveBeenCalled()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to agents" })
+    )
+    flush()
+    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+  })
+  it("keeps the phone drawer open when the launcher drills into an app, and closes it for a full-view tool", async () => {
+    mocks.counts = () => ({
+      total: 1,
+      pinnedTotal: 0,
+      unreadTotal: 0,
+      unreadMessages: 0,
+      agentsTotal: 1,
+      providers: [{ provider: "telegram", total: 4, unread: 0 } as never],
+    })
+    const onNavigate = vi.fn()
+    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
+    try {
+      await openMenu(
+        screen.getByRole("button", { name: "Apps, code and tools" })
+      )
+      let menu = await screen.findByRole("menu")
+      await choose(within(menu).getByRole("menuitem", { name: /^Telegram/ }))
+      // The drawer is the pane: the app's chats show in it, so it stays open.
+      expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
+      expect(onNavigate).not.toHaveBeenCalled()
+
+      await openMenu(
+        screen.getByRole("button", { name: "Apps, code and tools" })
+      )
+      menu = await screen.findByRole("menu")
+      await choose(within(menu).getByRole("menuitem", { name: "Library" }))
+      expect(mocks.openPrimary).toHaveBeenCalledWith("files")
+      expect(onNavigate).toHaveBeenCalledTimes(1)
+    } finally {
+      setSidebarDrill(null)
+      flush()
+    }
+  })
+  it("keeps temporary history, starting a new draft, reopening and deleting connected to the real local store", async () => {
+    mocks.surface = "temporary"
+    const chat = createTemporaryChat()
+    setActiveTemporaryChatID(null)
+    flush()
+    render(() => <StudioSidebar mobile />)
+    const history = screen.getByRole("region", { name: "Temporary chats" })
+    await fireEvent.click(
+      within(history).getByRole("button", { name: /Temporary chat.*left/ })
+    )
+    flush()
+    expect(activeTemporaryChatID()).toBe(chat.id)
+    expect(mocks.openTemporaryChats).toHaveBeenCalled()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "New temporary chat" })
+    )
+    flush()
+    expect(activeTemporaryChatID()).toBeNull()
+    expect(mocks.openTemporaryChats).toHaveBeenLastCalledWith({ focus: true })
+    await fireEvent.click(
+      within(history).getByRole("button", { name: /Delete temporary chat/ })
+    )
+    flush()
+    expect(temporaryChats()).toHaveLength(0)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to agents" })
+    )
+    flush()
+    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+  })
+})

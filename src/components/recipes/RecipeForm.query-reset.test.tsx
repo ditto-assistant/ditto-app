@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { For, Suspense } from "solid-js"
+import { For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 type Deferred<T> = {
@@ -101,9 +101,9 @@ const spec = {
 function renderEditor(client: QueryClient) {
   return render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<p data-testid="editor-suspended">Loading</p>}>
+      <Loading fallback={<p data-testid="editor-suspended">Loading</p>}>
         <RecipeForm embedded initialSpec={spec} onDone={() => {}} />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
 }

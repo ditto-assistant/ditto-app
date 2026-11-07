@@ -41,7 +41,7 @@ export const ProviderCatalogTabs: Component<ProviderCatalogTabsProps> = (
           <button
             type="button"
             onClick={() => props.onSelect(catalog.id)}
-            aria-pressed={props.activeCatalog === catalog.id}
+            aria-pressed={props.activeCatalog === catalog.id ? "true" : "false"}
             data-selected={props.activeCatalog === catalog.id ? "" : undefined}
             class={cn(
               "flex shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors",

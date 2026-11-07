@@ -1,5 +1,5 @@
 import { Bell } from "lucide-solid"
-import { createSignal, type JSX, Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import {
   nativeNotificationPermission,
   requestNativeNotificationPermission,
@@ -7,6 +7,7 @@ import {
 import StepFrame from "@/components/onboarding/StepFrame"
 import { msg, T, useT } from "@/i18n"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
+import type { JSX } from "@solidjs/web"
 
 /** Native apps and installed web apps: let finished work and shared files reach you. */
 export default function NotificationsStep(props: {

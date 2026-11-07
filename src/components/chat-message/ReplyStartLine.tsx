@@ -18,6 +18,7 @@ import {
   modelNameReader,
   useOptionalQueryClient,
 } from "@/lib/autoDecision"
+import { useThinkingAgentName } from "./thinkingAgentContext"
 
 interface ReplyStartLineProps {
   /**
@@ -146,6 +147,7 @@ function AutoChoice(props: { decision: AutoDecision; reducedMotion: boolean }) {
  */
 export default function ReplyStartLine(props: ReplyStartLineProps) {
   const t = useT()
+  const thinkingAgentName = useThinkingAgentName()
   const reducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
@@ -177,20 +179,26 @@ export default function ReplyStartLine(props: ReplyStartLineProps) {
       later(() => current() && setPhase("gone"), LEAVE_MS)
     }, wait)
   }
-  createEffect(() => {
-    if (!props.decision || choiceShownAt !== undefined) return
-    choiceShownAt = performance.now()
-    // A choice that lands after the agent started still gets its moment,
-    // unless the line has already gone: bringing it back would push the
-    // reply down under the reader.
-    if (leaveScheduled && untrack(phase) !== "gone") {
-      setPhase("shown")
-      scheduleLeave()
+  createEffect(
+    () => !!props.decision,
+    (hasDecision) => {
+      if (!hasDecision || choiceShownAt !== undefined) return
+      choiceShownAt = performance.now()
+      // A choice that lands after the agent started still gets its moment,
+      // unless the line has already gone: bringing it back would push the
+      // reply down under the reader.
+      if (leaveScheduled && untrack(phase) !== "gone") {
+        setPhase("shown")
+        scheduleLeave()
+      }
     }
-  })
-  createEffect(() => {
-    if (props.started && !leaveScheduled) scheduleLeave()
-  })
+  )
+  createEffect(
+    () => !!props.started,
+    (started) => {
+      if (started && !leaveScheduled) scheduleLeave()
+    }
+  )
 
   return (
     <Show when={phase() !== "gone"}>
@@ -203,8 +211,8 @@ export default function ReplyStartLine(props: ReplyStartLineProps) {
         <div class="chat-reply-start-row">
           <TypingDots />
           <Show when={!props.decision}>
-            <span class="sr-only" role="status">
-              {t(msg("Ditto is typing..."))}
+            <span class="chat-reply-start-label" role="status">
+              {t(msg("{{name}} is thinking…"), { name: thinkingAgentName() })}
             </span>
           </Show>
           <Show when={props.decision} keyed>

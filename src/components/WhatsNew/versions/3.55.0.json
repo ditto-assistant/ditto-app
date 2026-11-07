@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your work going",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set up automatic credit top-ups after subscribing",
+          "description": "After subscribing, you can choose limits for automatic credit top-ups when your balance runs low. Auto-top-up stays off until you add a payment method, set your limits, and authorize it; it remains separate from your subscription."
+        }
+      ]
+    }
+  ]
+}

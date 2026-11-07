@@ -1,5 +1,6 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
-import { createComponent } from "solid-js/web"
+import { createComponent } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toast } from "@/lib/toast"
 import { useLiveModeAudio } from "./useLiveModeAudio"
@@ -263,14 +264,18 @@ describe("useLiveModeAudio", () => {
       onAudioChunk: vi.fn(),
     })
 
+    flush()
     expect(captureMode).toBe("continuous")
+    flush()
     expect(getUserMedia).toHaveBeenCalledWith({
       audio: expect.objectContaining({
         sampleRate: 16000,
         channelCount: 1,
       }),
     })
+    flush()
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1)
+    flush()
     expect(toast.info).toHaveBeenCalledWith(
       "Voice activity detection unavailable",
       {
@@ -304,9 +309,13 @@ describe("useLiveModeAudio", () => {
       tracks.forEach((track) => expect(track.stop).toHaveBeenCalled())
       getOptions().onSpeechRealStart()
       getOptions().onFrameProcessed({}, frame(0.9))
+      flush()
       expect(handlers.onAudioChunk).not.toHaveBeenCalled()
+      flush()
       expect(audio().amplitude()).toBe(0)
+      flush()
       expect(getUserMedia).toHaveBeenCalledOnce()
+      flush()
       expect(toast.info).not.toHaveBeenCalled()
     }
   )
@@ -328,8 +337,11 @@ describe("useLiveModeAudio", () => {
     pending.resolve(vad)
     await rejected
     await vi.waitFor(() => expect(vad.destroy).toHaveBeenCalledOnce())
+    flush()
     expect(vad.start).not.toHaveBeenCalled()
+    flush()
     expect(getUserMedia).not.toHaveBeenCalled()
+    flush()
     expect(toast.info).not.toHaveBeenCalled()
   })
 
@@ -352,15 +364,20 @@ describe("useLiveModeAudio", () => {
     const lateStream = createMockMediaStream()
     pending.resolve(lateStream)
     await rejected
+    flush()
     expect(activeTracks[0].stop).not.toHaveBeenCalled()
+    flush()
     expect(lateStream.getTracks()[0].stop).toHaveBeenCalled()
     oldOptions.onSpeechRealStart()
     oldOptions.onFrameProcessed({}, frame(0.9))
+    flush()
     expect(first.events).toEqual([])
     newOptions().onSpeechRealStart()
     newOptions().onFrameProcessed({}, frame(0.9))
+    flush()
     expect(next.events).toEqual(["start", "audio"])
     audio().stopCapture()
+    flush()
     expect(activeTracks[0].stop).toHaveBeenCalled()
   })
 
@@ -384,7 +401,9 @@ describe("useLiveModeAudio", () => {
     const rejected = expect(start).rejects.toMatchObject({ name: "AbortError" })
     await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce())
     audio().stopCapture()
+    flush()
     expect(lastAudioTracks[0].stop).toHaveBeenCalled()
+    flush()
     expect(vad.destroy).not.toHaveBeenCalled()
     setup.resolve()
     await rejected
@@ -402,7 +421,9 @@ describe("useLiveModeAudio", () => {
     audio().stopCapture()
     pending.reject(new DOMException("Permission denied", "NotAllowedError"))
     await rejected
+    flush()
     expect(getUserMedia).toHaveBeenCalledOnce()
+    flush()
     expect(toast.info).not.toHaveBeenCalled()
   })
 
@@ -417,7 +438,9 @@ describe("useLiveModeAudio", () => {
     await expect(audio().startCapture({ onAudioChunk: vi.fn() })).rejects.toBe(
       denied
     )
+    flush()
     expect(getUserMedia).toHaveBeenCalledOnce()
+    flush()
     expect(toast.info).not.toHaveBeenCalled()
     await vi.waitFor(() => expect(lastMockVad?.destroy).toHaveBeenCalledOnce())
   })
@@ -433,8 +456,11 @@ describe("useLiveModeAudio", () => {
     audio().stopCapture()
     pending.resolve(createMockMediaStream())
     await rejected
+    flush()
     expect(lastAudioTracks[0].stop).toHaveBeenCalled()
+    flush()
     expect(MockAudioContext.instances).toHaveLength(0)
+    flush()
     expect(requestAnimationFrame).not.toHaveBeenCalled()
   })
 
@@ -449,11 +475,14 @@ describe("useLiveModeAudio", () => {
     }
     getVadOptions().ortConfig?.(ort)
 
+    flush()
     expect(getVadOptions().ortConfig).toBeTypeOf("function")
+    flush()
     expect(ort.env.wasm.wasmPaths).toEqual({
       mjs: expect.stringContaining("ort-wasm-simd-threaded.mjs"),
       wasm: expect.stringContaining("ort-wasm-simd-threaded.wasm"),
     })
+    flush()
     expect(ort.env.wasm.wasmPaths).not.toEqual({
       mjs: "/vad/ort-wasm-simd-threaded.mjs",
       wasm: "/vad/ort-wasm-simd-threaded.wasm",
@@ -471,12 +500,19 @@ describe("useLiveModeAudio", () => {
 
     audio().toggleMute()
 
+    flush()
     expect(captureMode).toBe("client_vad")
+    flush()
     expect(getVadOptions().submitUserSpeechOnPause).toBe(true)
+    flush()
     expect(getVadOptions().maxSpeechPauseMs).toBe(1800)
+    flush()
     expect(lastMockVad?.resetSpeech).toHaveBeenCalledOnce()
+    flush()
     expect(events).toEqual(["start", "audio", "end"])
+    flush()
     expect(lastMockVad?.pause).not.toHaveBeenCalled()
+    flush()
     expect(lastAudioTracks[0].enabled).toBe(false)
   })
 
@@ -493,8 +529,11 @@ describe("useLiveModeAudio", () => {
 
     audio().toggleMute()
 
+    flush()
     expect(events).toEqual(["end"])
+    flush()
     expect(lastMockVad?.pause).not.toHaveBeenCalled()
+    flush()
     expect(lastAudioTracks[0].enabled).toBe(false)
   })
 
@@ -507,8 +546,11 @@ describe("useLiveModeAudio", () => {
 
     audio().toggleMute()
 
+    flush()
     expect(events).toEqual([])
+    flush()
     expect(lastMockVad?.pause).not.toHaveBeenCalled()
+    flush()
     expect(lastAudioTracks[0].enabled).toBe(false)
   })
 
@@ -523,9 +565,13 @@ describe("useLiveModeAudio", () => {
     audio().toggleMute()
     audio().toggleMute()
 
+    flush()
     expect(lastMockVad?.pause).not.toHaveBeenCalled()
+    flush()
     expect(lastMockVad?.start).toHaveBeenCalledTimes(1)
+    flush()
     expect(lastMockVad?.resetSpeech).toHaveBeenCalledOnce()
+    flush()
     expect(lastAudioTracks[0].enabled).toBe(true)
   })
 
@@ -541,8 +587,11 @@ describe("useLiveModeAudio", () => {
     audio().stopCapture()
     frameCallback(0)
 
+    flush()
     expect(cancelAnimationFrame).toHaveBeenCalledWith(frameId)
+    flush()
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1)
+    flush()
     expect(MockAudioContext.instances[0].close).toHaveBeenCalledOnce()
   })
 
@@ -554,15 +603,21 @@ describe("useLiveModeAudio", () => {
     audio().playPCM(pcmBase64([0, 1000, -1000, 0]))
     audio().playPCM(pcmBase64([0, 2000, -2000, 0]))
 
+    flush()
     expect(audio().isPlaying()).toBe(true)
+    flush()
     expect(onPlaybackStart).toHaveBeenCalledOnce()
 
     MockAudioBufferSourceNode.instances[0].finish()
+    flush()
     expect(audio().isPlaying()).toBe(true)
+    flush()
     expect(onPlaybackEnd).not.toHaveBeenCalled()
 
     MockAudioBufferSourceNode.instances[1].finish()
+    flush()
     expect(audio().isPlaying()).toBe(false)
+    flush()
     expect(onPlaybackEnd).toHaveBeenCalledOnce()
   })
 
@@ -576,21 +631,30 @@ describe("useLiveModeAudio", () => {
       (array) => array.fill(255)
     )
     Array.from(rafCallbacks.values())[0](0)
+    flush()
     expect(audio().playbackAmplitude()).toBeGreaterThan(0)
     audio().flushPlayback()
+    flush()
     expect(
       oldSources.every((source) => source.stop.mock.calls.length === 1)
     ).toBe(true)
+    flush()
     expect(audio().isPlaying()).toBe(false)
+    flush()
     expect(audio().playbackAmplitude()).toBe(0)
+    flush()
     expect(onPlaybackEnd).toHaveBeenCalledOnce()
     audio().playPCM(pcmBase64([0, 3000, -3000]))
     const newSource = MockAudioBufferSourceNode.instances[2]
+    flush()
     expect(newSource.start).toHaveBeenCalledWith(10)
     oldSources.forEach((source) => source.finish())
+    flush()
     expect(audio().isPlaying()).toBe(true)
+    flush()
     expect(onPlaybackEnd).toHaveBeenCalledOnce()
     newSource.finish()
+    flush()
     expect(audio().isPlaying()).toBe(false)
   })
 
@@ -598,6 +662,7 @@ describe("useLiveModeAudio", () => {
     mocks.micVadNew.mockRejectedValue(new Error("Synthetic VAD unavailable"))
     const audio = renderLiveModeAudio()
     const chunks = vi.fn()
+    flush()
     expect(await audio().startCapture({ onAudioChunk: chunks })).toBe(
       "continuous"
     )
@@ -607,18 +672,26 @@ describe("useLiveModeAudio", () => {
       inputBuffer: { getChannelData: () => frame(0.04) },
     } as unknown as AudioProcessingEvent
     processor.onaudioprocess?.(event)
+    flush()
     expect(chunks).toHaveBeenCalledOnce()
     audio().toggleMute()
     processor.onaudioprocess?.(event)
+    flush()
     expect(chunks).toHaveBeenCalledOnce()
+    flush()
     expect(lastAudioTracks[0].enabled).toBe(false)
+    flush()
     expect(lastAudioTracks[0].stop).not.toHaveBeenCalled()
     audio().toggleMute()
     processor.onaudioprocess?.(event)
+    flush()
     expect(chunks).toHaveBeenCalledTimes(2)
+    flush()
     expect(lastAudioTracks[0].enabled).toBe(true)
+    flush()
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce()
     audio().stopCapture()
+    flush()
     expect(lastAudioTracks[0].stop).toHaveBeenCalledOnce()
   })
 
@@ -636,9 +709,11 @@ describe("useLiveModeAudio", () => {
     const playbackFrame = Array.from(rafCallbacks.values())[0]
     playbackFrame(0)
 
+    flush()
     expect(audio().playbackAmplitude()).toBeGreaterThan(0.5)
 
     MockAudioBufferSourceNode.instances[0].finish()
+    flush()
     expect(audio().playbackAmplitude()).toBe(0)
   })
 })

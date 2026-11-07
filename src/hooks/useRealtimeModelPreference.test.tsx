@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -7,6 +8,7 @@ import { useRealtimeModelPreference } from "./useRealtimeModelPreference"
 const mocks = vi.hoisted(() => ({
   authUser: { uid: "user-1" } as { uid: string } | null,
   userQuery: {
+    isSuccess: true,
     data: undefined as User | undefined,
     isPending: false,
   },
@@ -114,9 +116,12 @@ describe("useRealtimeModelPreference", () => {
 
     await waitFor(() => expect(preference().model()).toBe("fast"))
     preference().setModel("smart")
+    flush()
 
     await waitFor(() => {
+      flush()
       expect(preference().model()).toBe("smart")
+      flush()
       expect(mocks.updateUserPreferences).toHaveBeenCalledWith({
         voice: { realtimeModel: "smart" },
       })

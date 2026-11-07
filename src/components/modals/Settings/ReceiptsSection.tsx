@@ -1,4 +1,5 @@
-import "./V2UsageSettings.css"
+import { deepData, queryData } from "@/lib/queryData"
+import "./UsageSettings.css"
 import { Receipt as ReceiptIcon } from "lucide-solid"
 import {
   Component,
@@ -6,7 +7,6 @@ import {
   createMemo,
   createSignal,
   For,
-  on,
   Show,
 } from "solid-js"
 import {
@@ -59,31 +59,31 @@ const ReceiptsSection: Component = () => {
     schema: ReceiptsResponseSchema,
     staleTime: 30_000,
   })
-  const data = () => (query.isSuccess ? query.data : undefined)
+  const data = () => (query.isSuccess ? queryData(query) : undefined)
   const [apps, setApps] = createSignal<[string, string][]>([])
   createEffect(
-    on(
-      () => user()?.uid,
-      () => {
-        setApps([])
-        setApp("")
-        setLeg("")
-      }
-    )
+    () => user()?.uid,
+    () => {
+      setApps([])
+      setApp("")
+      setLeg("")
+    }
   )
-  createEffect(() => {
-    if (!query.isSuccess) return
-    const summary = query.data?.summary ?? []
-    // Options outlive individual filter responses so loading, empty results,
-    // and errors never remove the focused select or its reset option.
-    setApps((previous) => {
-      const seen = new Map(previous)
-      for (const line of summary) {
-        if (line.appID) seen.set(line.appID, line.appName || line.appID)
-      }
-      return [...seen.entries()]
-    })
-  })
+  createEffect(
+    () => deepData(data()?.summary),
+    (summary) => {
+      if (!summary) return
+      // Options outlive individual filter responses so loading, empty results,
+      // and errors never remove the focused select or its reset option.
+      setApps((previous) => {
+        const seen = new Map(previous)
+        for (const line of summary) {
+          if (line.appID) seen.set(line.appID, line.appName || line.appID)
+        }
+        return [...seen.entries()]
+      })
+    }
+  )
   const totals = createMemo(() => {
     const out: Record<string, number> = {}
     for (const line of data()?.summary ?? []) {
@@ -93,7 +93,7 @@ const ReceiptsSection: Component = () => {
   })
 
   return (
-    <section class="v2-receipts-settings min-w-0 rounded-lg border bg-card/80 p-5 shadow-sm">
+    <section class="receipts-settings min-w-0 rounded-lg border bg-card/80 p-5 shadow-sm">
       <div class="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
         <div>
           <h3 class="flex items-center gap-2 text-base font-semibold">
@@ -110,20 +110,20 @@ const ReceiptsSection: Component = () => {
         </div>
       </div>
 
-      <div class="v2-receipt-filters mt-3 flex min-w-0 flex-wrap items-center gap-2">
+      <div class="receipt-filters mt-3 flex min-w-0 flex-wrap items-center gap-2">
         <For each={LEG_FILTERS}>
           {(f) => (
             <Button
               size="sm"
               variant={leg() === f.id ? "default" : "outline"}
-              aria-pressed={leg() === f.id}
+              aria-pressed={leg() === f.id ? "true" : "false"}
               onClick={() => setLeg(f.id)}
             >
               {t(f.label)}
             </Button>
           )}
         </For>
-        <label class="v2-receipt-app-filter ml-auto flex min-w-0 items-center gap-2 text-sm">
+        <label class="receipt-app-filter ml-auto flex min-w-0 items-center gap-2 text-sm">
           <span class="text-muted-foreground">
             <T>App</T>
           </span>
@@ -183,7 +183,7 @@ const ReceiptsSection: Component = () => {
       </Show>
       <Show when={query.isSuccess && (data()?.receipts.length ?? 0) > 0}>
         <div class="mt-3 overflow-x-auto">
-          <table class="v2-receipts-table w-full text-left text-sm">
+          <table class="receipts-table w-full text-left text-sm">
             <thead class="text-xs text-muted-foreground">
               <tr>
                 <th class="py-1 pr-3 font-medium">

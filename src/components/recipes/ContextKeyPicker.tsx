@@ -4,7 +4,7 @@ import {
   createSignal,
   For,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import { T } from "@/i18n"
@@ -51,7 +51,9 @@ export const ContextKeyPicker: Component<{
   const onDocPointer = (e: PointerEvent) => {
     if (ref && !ref.contains(e.target as Node)) setOpen(false)
   }
-  onMount(() => document.addEventListener("pointerdown", onDocPointer))
+  onSettled(() => {
+    document.addEventListener("pointerdown", onDocPointer)
+  })
   onCleanup(() => document.removeEventListener("pointerdown", onDocPointer))
 
   return (

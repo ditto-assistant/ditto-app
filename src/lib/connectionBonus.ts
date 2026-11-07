@@ -1,4 +1,4 @@
-import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, type TranslateFn } from "@/i18n"
 import { toast } from "@/lib/toast"
 
@@ -15,7 +15,7 @@ export function announceConnectionBonus(
   if (!(amount > 0)) return
   toast.success(
     t(msg("You earned {{amount}} free credits for connecting {{name}}."), {
-      amount: formatTokens(amount),
+      amount: formatDollarBalance(amount),
       name,
     })
   )

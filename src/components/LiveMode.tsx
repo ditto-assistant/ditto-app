@@ -15,8 +15,7 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import LiveModeFace from "@/components/LiveModeFace"
@@ -108,25 +107,29 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
   const transcript = createMemo(() =>
     props.liveMode.transcripts().filter((line) => line.role === "user")
   )
-  createEffect(() => {
-    if (!props.liveMode.isActive()) return
-    const startedAt = Date.now()
-    setElapsedSeconds(0)
-    const timer = window.setInterval(() => {
-      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000))
-    }, 1000)
-    onCleanup(() => window.clearInterval(timer))
-  })
+  createEffect(
+    () => props.liveMode.isActive(),
+    (active) => {
+      if (!active) return
+      const startedAt = Date.now()
+      setElapsedSeconds(0)
+      const timer = window.setInterval(() => {
+        setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000))
+      }, 1000)
+      return () => window.clearInterval(timer)
+    }
+  )
 
-  createEffect(() => {
-    transcript()
+  createEffect(transcript, () => {
     if (transcriptRef) transcriptRef.scrollTop = transcriptRef.scrollHeight
   })
 
-  createEffect(() => {
-    props.liveMode.meetingSummary()
-    if (notesRef) notesRef.scrollTop = notesRef.scrollHeight
-  })
+  createEffect(
+    () => props.liveMode.meetingSummary(),
+    () => {
+      if (notesRef) notesRef.scrollTop = notesRef.scrollHeight
+    }
+  )
 
   return (
     <div class="fixed inset-0 z-300 flex flex-col bg-background text-foreground">
@@ -284,7 +287,9 @@ function ExpandedLiveHeader(props: {
       undefined,
     onEscape: minimize,
   })
-  onMount(() => minimizeRef?.focus())
+  onSettled(() => {
+    minimizeRef?.focus()
+  })
 
   return (
     <div
@@ -342,13 +347,14 @@ export default function LiveMode() {
   let transcriptContainerRef: HTMLDivElement | undefined
 
   // Auto-scroll transcripts to bottom
-  createEffect(() => {
-    // Access transcripts to track reactively
-    liveMode.transcripts()
-    if (transcriptContainerRef) {
-      transcriptContainerRef.scrollTop = transcriptContainerRef.scrollHeight
+  createEffect(
+    () => liveMode.transcripts(),
+    () => {
+      if (transcriptContainerRef) {
+        transcriptContainerRef.scrollTop = transcriptContainerRef.scrollHeight
+      }
     }
-  })
+  )
 
   const stateLabel = createMemo(() => {
     switch (liveMode.state()) {
@@ -564,8 +570,8 @@ export default function LiveMode() {
               size="icon"
               onClick={liveMode.toggleCamera}
               disabled={!liveMode.cameraOn() && !liveMode.cameraAvailable()}
-              aria-pressed={liveMode.cameraOn()}
-              aria-busy={liveMode.cameraBusy()}
+              aria-pressed={liveMode.cameraOn() ? "true" : "false"}
+              aria-busy={liveMode.cameraBusy() ? "true" : "false"}
               aria-label={
                 liveMode.cameraOn()
                   ? t(msg("Turn off camera"))

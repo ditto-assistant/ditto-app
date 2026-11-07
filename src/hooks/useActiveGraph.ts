@@ -1,3 +1,5 @@
+import { queryData } from "@/lib/queryData"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { type Accessor, createEffect, createMemo } from "solid-js"
 import {
   findKnowledgeGraphByAlias,
@@ -40,6 +42,12 @@ export interface ActiveGraphState {
   label: string
   /** False for unresolved aliases and resolved read-only workspaces. */
   canWrite: boolean
+  /**
+   * The viewer may moderate the graph (owner or admin): the backend lets them
+   * cancel, promote, steer and reorder a teammate's queued turn, but never
+   * edit it. Personal Main is the viewer's own graph.
+   */
+  canAdminister?: boolean
   // Convenience: true only when the kgID is authoritative (main or resolved).
   ready: boolean
   companyID?: string
@@ -92,13 +100,12 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
     if (
       !requested.includes("/") ||
       requested.startsWith("@") ||
-      accessible.isLoading ||
       accessible.isPending
     ) {
       return false
     }
     return !findKnowledgeGraphByAlias(
-      accessible.data?.knowledgeGraphs ?? [],
+      untrackedQueryData(accessible)?.knowledgeGraphs ?? [],
       requested
     )
   }
@@ -111,14 +118,20 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
   // canonical accessible-graph list directly; converging the URL lets every
   // existing consumer use that one cache and prevents a stale alias from
   // lingering across the next reload.
-  createEffect(() => {
-    const canonicalAlias = redirected.isSuccess
-      ? redirected.data?.alias
-      : undefined
-    if (canonicalAlias && !graphAliasMatches(canonicalAlias, alias())) {
-      canonicalizeActiveGraphAlias(canonicalAlias, alias())
+  createEffect(
+    () => ({
+      canonicalAlias: queryData(redirected)?.alias,
+      requestedAlias: alias(),
+    }),
+    ({ canonicalAlias, requestedAlias }) => {
+      if (
+        canonicalAlias &&
+        !graphAliasMatches(canonicalAlias, requestedAlias)
+      ) {
+        canonicalizeActiveGraphAlias(canonicalAlias, requestedAlias)
+      }
     }
-  })
+  )
   return createMemo<ActiveGraphState>(() => {
     const requestedAlias = alias()
     if (!requestedAlias || requestedAlias === "main") {
@@ -126,15 +139,16 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         alias: "main",
         kgID: "",
         status: "main",
-        label: "Main Memory",
+        label: "Personal Space",
         canWrite: true,
+        canAdminister: true,
         ready: true,
       }
     }
     // Guard with isPending, not just isLoading: a persist-rehydrated or re-keyed
     // query is status:"pending"/fetchStatus:"idle" (isLoading false, data
     // undefined), and reading .data there still suspends. (#1845)
-    if (accessible.isLoading || accessible.isPending) {
+    if (accessible.isPending) {
       return {
         alias: requestedAlias,
         kgID: "",
@@ -144,10 +158,17 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         ready: false,
       }
     }
-    const list = accessible.data?.knowledgeGraphs ?? []
+    // Read the access list untracked (DITTO-2142). This memo runs inside every
+    // space switch, and the switch mounts readers that refetch an access list
+    // older than ACCESS_REMOUNT_FRESH_MS. A tracked `.data` read of that
+    // refetching query went pending under the switch's navigation and never
+    // settled: the URL changed, the app stayed on the old space and every
+    // later switch was ignored until a reload. `dataUpdatedAt`/`status`/
+    // `fetchStatus` still recompute this when the refetched answer lands.
+    const list = untrackedQueryData(accessible)?.knowledgeGraphs ?? []
     let match = findKnowledgeGraphByAlias(list, requestedAlias)
     if (!match && shouldResolveRedirect()) {
-      if (redirected.isLoading || redirected.isPending) {
+      if (redirected.isPending) {
         return {
           alias: requestedAlias,
           kgID: "",
@@ -157,7 +178,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
           ready: false,
         }
       }
-      match = redirected.isSuccess ? redirected.data : undefined
+      match = redirected.isSuccess ? queryData(redirected) : undefined
     }
     if (!match) {
       return {
@@ -176,6 +197,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       status: "resolved",
       label: match.name?.trim() || match.alias,
       canWrite: match.canWrite,
+      canAdminister: match.role === "owner" || match.role === "admin",
       ready: true,
       companyID: match.companyID,
       companySlug: match.companySlug,

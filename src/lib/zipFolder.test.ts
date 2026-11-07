@@ -29,6 +29,20 @@ describe("filterNoteFiles", () => {
     ])
   })
 
+  it("keeps Claude JSON exports and JSONL sessions when selected, without adding unrelated files", () => {
+    const files = [
+      fileAt("Export/conversations.json"),
+      fileAt("Project/session.jsonl"),
+      fileAt("Project/.env"),
+      fileAt("Project/cache.db"),
+      fileAt("Project/.git/data.json"),
+    ]
+    expect(
+      filterNoteFiles(files, [".json", ".jsonl"]).map((f) => f.name)
+    ).toEqual(["conversations.json", "session.jsonl"])
+    expect(filterNoteFiles(files)).toEqual([])
+  })
+
   it("skips hidden paths like .obsidian and .git", () => {
     const files = [
       fileAt("Vault/.obsidian/workspace.json"),

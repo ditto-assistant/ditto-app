@@ -1,8 +1,9 @@
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AutoDecision } from "@/lib/autoDecision"
 import ReplyStartLine from "./ReplyStartLine"
+import { ThinkingAgentNameContext } from "./thinkingAgentContext"
 
 const decision: AutoDecision = {
   model: "openai/gpt-6-luna",
@@ -36,13 +37,24 @@ describe("ReplyStartLine", () => {
     vi.useRealTimers()
   })
 
-  it("starts with typing dots alone, before Auto's notice", () => {
+  it("starts with typing dots and who is thinking, before Auto's notice", () => {
     setReducedMotion(false)
     render(() => <ReplyStartLine started={false} />)
     expect(screen.getByTestId("reply-start-dots")).toBeInTheDocument()
     expect(row()).not.toHaveTextContent("Tuning")
-    // The dots are decorative; a status tells assistive tech a reply is coming.
-    expect(screen.getByRole("status")).toHaveTextContent("Ditto is typing...")
+    // Outside a chat feed nothing names the agent, so Ditto is thinking.
+    expect(screen.getByRole("status")).toHaveTextContent("Ditto is thinking…")
+    expect(screen.getByRole("status")).not.toHaveClass("sr-only")
+  })
+
+  it("names the chat's agent while it thinks (DITTO-1996)", () => {
+    setReducedMotion(false)
+    render(() => (
+      <ThinkingAgentNameContext value={() => "Research Bot"}>
+        <ReplyStartLine started={false} />
+      </ThinkingAgentNameContext>
+    ))
+    expect(row()).toHaveTextContent("Research Bot is thinking…")
   })
 
   it("tunes, then the dots sit beside the rung, model and meter", () => {
@@ -50,10 +62,13 @@ describe("ReplyStartLine", () => {
     const [choice, setChoice] = createSignal<AutoDecision>()
     render(() => <ReplyStartLine decision={choice()} started={false} />)
     vi.advanceTimersByTime(2000)
+    flush()
     setChoice(decision)
+    flush()
     expect(row()).toHaveTextContent("Tuning…")
     expect(line()!.querySelector(".chat-auto-decision-model")).toBeNull()
     vi.advanceTimersByTime(600)
+    flush()
     // "Tuning…" gives way to the choice; the dots stay at the head.
     expect(row()).not.toHaveTextContent("Tuning")
     expect(screen.getByTestId("reply-start-dots")).toBeInTheDocument()
@@ -118,11 +133,15 @@ describe("ReplyStartLine", () => {
     const [started, setStarted] = createSignal(false)
     render(() => <ReplyStartLine decision={decision} started={started()} />)
     vi.advanceTimersByTime(5000)
+    flush()
     expect(line()).not.toHaveAttribute("data-leaving")
     setStarted(true)
+    flush()
     vi.advanceTimersByTime(0)
+    flush()
     expect(line()).toHaveAttribute("data-leaving")
     vi.advanceTimersByTime(240)
+    flush()
     expect(line()).toBeNull()
   })
 
@@ -130,10 +149,13 @@ describe("ReplyStartLine", () => {
     setReducedMotion(false)
     render(() => <ReplyStartLine decision={decision} started />)
     vi.advanceTimersByTime(1000)
+    flush()
     expect(line()).not.toHaveAttribute("data-leaving")
     vi.advanceTimersByTime(400)
+    flush()
     expect(line()).toHaveAttribute("data-leaving")
     vi.advanceTimersByTime(240)
+    flush()
     expect(line()).toBeNull()
   })
 
@@ -142,12 +164,16 @@ describe("ReplyStartLine", () => {
     const [choice, setChoice] = createSignal<AutoDecision>()
     render(() => <ReplyStartLine decision={choice()} started />)
     setChoice(decision)
+    flush()
     vi.advanceTimersByTime(1000)
+    flush()
     expect(line()).not.toHaveAttribute("data-leaving")
     expect(screen.getByRole("status")).toHaveTextContent("Tuned by Auto")
     vi.advanceTimersByTime(400)
+    flush()
     expect(line()).toHaveAttribute("data-leaving")
     vi.advanceTimersByTime(240)
+    flush()
     expect(line()).toBeNull()
   })
 
@@ -156,9 +182,12 @@ describe("ReplyStartLine", () => {
     const [choice, setChoice] = createSignal<AutoDecision>()
     render(() => <ReplyStartLine decision={choice()} started />)
     vi.advanceTimersByTime(240)
+    flush()
     expect(line()).toBeNull()
     setChoice(decision)
+    flush()
     vi.advanceTimersByTime(2000)
+    flush()
     expect(line()).toBeNull()
   })
 
@@ -167,9 +196,12 @@ describe("ReplyStartLine", () => {
     const [started, setStarted] = createSignal(false)
     render(() => <ReplyStartLine started={started()} />)
     setStarted(true)
+    flush()
     vi.advanceTimersByTime(0)
+    flush()
     expect(line()).toHaveAttribute("data-leaving")
     vi.advanceTimersByTime(240)
+    flush()
     expect(line()).toBeNull()
   })
 
@@ -180,7 +212,9 @@ describe("ReplyStartLine", () => {
     expect(row()).not.toHaveTextContent("Tuning")
     expect(line()).not.toHaveAttribute("data-animate")
     setStarted(true)
+    flush()
     vi.advanceTimersByTime(0)
+    flush()
     expect(line()).toBeNull()
   })
 })

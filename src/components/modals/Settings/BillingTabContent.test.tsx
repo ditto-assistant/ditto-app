@@ -1,3 +1,4 @@
+import { flush, onSettled } from "solid-js"
 /// <reference lib="dom" />
 import {
   fireEvent,
@@ -10,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
 import BillingTabContent from "./BillingTabContent"
 
+vi.mock("./UsageForecast", () => ({ default: () => null }))
 vi.mock("@solidjs/router", () => ({ useLocation: () => ({ search: "" }) }))
 
 const mocks = vi.hoisted(() => ({
@@ -38,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
   readUserID: undefined as (() => string) | undefined,
   isPWA: true,
+  isDesktop: false,
   revision: (() => 0) as () => number,
   isNative: false,
   isNativeIOS: false,
@@ -71,6 +74,7 @@ vi.mock("@/api/subscriptions", () => ({
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
 
 vi.mock("@/lib/platform", () => ({
+  isDesktopApp: () => mocks.isDesktop,
   getPlatformInfo: () => ({ isPWA: mocks.isPWA }),
   isNativePlatform: () => mocks.isNative,
   isNativeIOSPlatform: () => mocks.isNativeIOS,
@@ -95,7 +99,18 @@ vi.mock("./CreditTopUpCard", () => ({
 }))
 
 vi.mock("./AutoTopUpCard", () => ({
-  default: () => <div>Automatic credit top-ups</div>,
+  default: (props: { openRequest?: number }) => (
+    <div data-open-request={String(props.openRequest ?? 0)}>
+      Automatic credit top-ups
+    </div>
+  ),
+}))
+vi.mock("./AutoTopUpOffer", () => ({
+  default: (props: { onSetUp: () => void }) => (
+    <button type="button" onClick={() => props.onSetUp()}>
+      Offer set up
+    </button>
+  ),
 }))
 vi.mock("./CryptoTopUpCard", () => ({
   default: () => <div>Crypto credit top-up</div>,
@@ -112,7 +127,9 @@ vi.mock("./ResourceUsageCard", () => ({
 vi.mock("./ResourcePlanCard", () => ({
   default: (props: { onCatalogReady?: (enabled: boolean) => void }) => {
     if (mocks.resourceCatalogEnabled !== undefined) {
-      props.onCatalogReady?.(mocks.resourceCatalogEnabled)
+      onSettled(() => {
+        props.onCatalogReady?.(mocks.resourceCatalogEnabled!)
+      })
     }
     return <div>Resource plans</div>
   },
@@ -129,6 +146,10 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
+    get isSuccess() {
+      mocks.revision()
+      return !(mocks.readPending?.() ?? mocks.userPending)
+    },
     get data() {
       mocks.revision()
       if (mocks.userPending) throw new Error("Pending billing data read")
@@ -169,6 +190,8 @@ vi.mock("@tanstack/solid-query", () => ({
           isSuccess: true,
           isLoading: false,
           isPending: false,
+
+          isRefetchError: false,
           status: "success",
         }
       : {
@@ -193,6 +216,8 @@ vi.mock("@tanstack/solid-query", () => ({
           },
           isLoading: false,
           isPending: false,
+          isSuccess: true,
+          isRefetchError: false,
           status: "success",
         },
 }))
@@ -201,6 +226,8 @@ describe("BillingTabContent", () => {
   beforeEach(() => {
     vi.unstubAllEnvs()
     mocks.isPWA = true
+    mocks.isDesktop = false
+    delete window.dittoDesktop
     mocks.isNative = false
     mocks.isNativeIOS = false
     mocks.monthlyAmount = 10
@@ -235,6 +262,7 @@ describe("BillingTabContent", () => {
   it("does not offer legacy checkout while the resource catalog is unresolved", () => {
     mocks.resourceCatalogEnabled = undefined
     render(() => <BillingTabContent />)
+    flush()
     expect(
       screen.queryByRole("button", { name: /Set up Ditto billing/ })
     ).toBeNull()
@@ -245,8 +273,10 @@ describe("BillingTabContent", () => {
     const [pending, setPending] = createSignal(true)
     mocks.readPending = pending
     render(() => <BillingTabContent />)
+    flush()
     expect(screen.queryByText("Ditto billing")).toBeNull()
     setPending(false)
+    flush()
     expect(screen.queryByText("Ditto billing")).toBeNull()
     expect(screen.getByText("Resource plans")).toBeTruthy()
     expect(mocks.createCheckout).not.toHaveBeenCalled()
@@ -255,12 +285,14 @@ describe("BillingTabContent", () => {
     mocks.resourceCatalogEnabled = false
     mocks.userPending = true
     render(() => <BillingTabContent />)
+    flush()
     expect(screen.getByText("Status")).toBeTruthy()
     expect(screen.getByText("Balance")).toBeTruthy()
   })
 
   it("renders web Stripe billing outside native builds", () => {
     render(() => <BillingTabContent />)
+    flush()
 
     expect(screen.getByText("Ditto billing")).toBeInTheDocument()
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
@@ -270,8 +302,40 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Automatic credit top-ups")).toBeInTheDocument()
   })
 
+  it("puts the post-subscribe offer first and routes it to the auto-top-up form", () => {
+    render(() => <BillingTabContent />)
+    flush()
+    const offer = screen.getByRole("button", { name: "Offer set up" })
+    const plans = screen.getByText("Resource plans")
+    const card = screen.getByText("Automatic credit top-ups")
+    expect(
+      offer.compareDocumentPosition(plans) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(card).toHaveAttribute("data-open-request", "0")
+    fireEvent.click(offer)
+    flush()
+    // The offer only opens the form; it never calls a billing API itself.
+    expect(card).toHaveAttribute("data-open-request", "1")
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+    expect(mocks.createPortal).not.toHaveBeenCalled()
+  })
+  it("drops 'instead' from the credits disclosure once a plan is active", () => {
+    mocks.resourceSubscription = {
+      available: true,
+      legacy: false,
+      planKey: "solo",
+      status: "active",
+      paidSeats: 1,
+      price: { amountCents: 2000, currency: "usd", interval: "month" },
+    }
+    render(() => <BillingTabContent />)
+    flush()
+    expect(screen.getByText("Buy credits")).toBeVisible()
+    expect(screen.queryByText("Buy credits instead")).toBeNull()
+  })
   it("puts plan selection before optional credit purchases and usage controls", () => {
     render(() => <BillingTabContent />)
+    flush()
     const plans = screen.getByText("Resource plans")
     const topup = screen.getByText("Credit top-up")
     const usage = screen.getByText("Resource usage")
@@ -288,6 +352,7 @@ describe("BillingTabContent", () => {
   it("preserves legacy plan selection and checkout when the resource rollout is disabled", () => {
     mocks.resourceCatalogEnabled = false
     render(() => <BillingTabContent />)
+    flush()
     expect(screen.getByRole("button", { name: /Flex/ })).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Set up Ditto billing for $10/mo" })
@@ -307,6 +372,7 @@ describe("BillingTabContent", () => {
       status: "active",
     }
     render(() => <BillingTabContent />)
+    flush()
     expect(
       screen.queryByRole("button", { name: /Set up Ditto billing/ })
     ).toBeNull()
@@ -318,6 +384,7 @@ describe("BillingTabContent", () => {
     mocks.resourceCatalogEnabled = false
     mocks.billingSnapshot = undefined
     render(() => <BillingTabContent />)
+    flush()
     expect(
       screen.queryByRole("button", { name: /Set up Ditto billing/ })
     ).toBeNull()
@@ -326,6 +393,7 @@ describe("BillingTabContent", () => {
     mocks.resourceCatalogEnabled = false
     mocks.billingSnapshot = { status: "legacy", planVersion: "2025-legacy-v4" }
     render(() => <BillingTabContent />)
+    flush()
     expect(
       screen.getByRole("button", { name: "Set up Ditto billing for $10/mo" })
     ).toBeEnabled()
@@ -335,6 +403,7 @@ describe("BillingTabContent", () => {
     mocks.billingSnapshot = undefined
     mocks.billingSnapshotError = true
     render(() => <BillingTabContent />)
+    flush()
     expect(screen.getByText("Status")).toBeTruthy()
     expect(screen.getByText("Balance")).toBeTruthy()
     expect(
@@ -357,6 +426,7 @@ describe("BillingTabContent", () => {
       subscriptionStatus: "active",
     }
     render(() => <BillingTabContent />)
+    flush()
     expect(
       screen.getByRole("button", { name: /Manage subscription/ })
     ).toBeInTheDocument()
@@ -367,6 +437,7 @@ describe("BillingTabContent", () => {
   it("hides the retired checkout and duplicate balance for modern Free accounts", () => {
     mocks.resourceCatalogEnabled = true
     render(() => <BillingTabContent />)
+    flush()
     expect(
       screen.queryByRole("button", { name: /Set up Ditto billing/ })
     ).toBeNull()
@@ -381,6 +452,7 @@ describe("BillingTabContent", () => {
     mocks.userData.billingProvider = "none"
     mocks.userData.stripeCustomerID = undefined
     render(() => <BillingTabContent />)
+    flush()
     expect(screen.getByText("Resource plans")).toBeInTheDocument()
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.getByText("Resource usage")).toBeInTheDocument()
@@ -399,6 +471,7 @@ describe("BillingTabContent", () => {
       subscriptionStatus: "active",
     }
     render(() => <BillingTabContent />)
+    flush()
     expect(
       screen.getByRole("button", { name: "Manage subscription" })
     ).toBeEnabled()
@@ -424,6 +497,7 @@ describe("BillingTabContent", () => {
   it("preserves major currency units for $100 monthly plans", () => {
     mocks.monthlyAmount = 100
     render(() => <BillingTabContent />)
+    flush()
     expect(screen.getByText("$100/mo")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Set up Ditto billing for $100/mo" })
@@ -433,14 +507,15 @@ describe("BillingTabContent", () => {
 
   it("uses one flat V2 group with pressed plan rows", () => {
     render(() => <BillingTabContent />)
+    flush()
 
     const billing = screen.getByRole("region", { name: "Ditto billing" })
     const statusRow = within(billing).getByText("Status").closest("div")
     const selectedPlan = within(billing).getByRole("button", { name: /Flex/ })
 
-    expect(billing).toHaveClass("v2-settings-group")
+    expect(billing).toHaveClass("settings-group")
     expect(billing.querySelector('[data-slot="card"]')).toBeNull()
-    expect(statusRow?.closest(".v2-settings-row")).not.toBeNull()
+    expect(statusRow?.closest(".settings-row")).not.toBeNull()
     expect(selectedPlan).toHaveAttribute("aria-pressed", "true")
     expect(selectedPlan).toHaveAttribute(
       "aria-labelledby",
@@ -451,7 +526,7 @@ describe("BillingTabContent", () => {
       "billing-plan-1-description billing-plan-1-state"
     )
     expect(selectedPlan).toHaveAccessibleName(/Flex.*\$/)
-    expect(selectedPlan.closest("li")).toHaveClass("v2-settings-row")
+    expect(selectedPlan.closest("li")).toHaveClass("settings-row")
     expect(selectedPlan.closest("li")).toHaveAttribute("data-tone", "positive")
   })
 
@@ -474,8 +549,8 @@ describe("BillingTabContent", () => {
       },
     ]
     mocks.createCheckout.mockRejectedValueOnce(new Error("Navigation blocked"))
-
     render(() => <BillingTabContent />)
+    flush()
 
     const flex = screen.getByRole("button", { name: /Flex/ })
     const plus = screen.getByRole("button", { name: /Plus/ })
@@ -483,6 +558,7 @@ describe("BillingTabContent", () => {
     expect(plus).toHaveAttribute("aria-pressed", "false")
 
     fireEvent.click(plus)
+    flush()
 
     expect(flex).toHaveAttribute("aria-pressed", "false")
     expect(plus).toHaveAttribute("aria-pressed", "true")
@@ -491,6 +567,7 @@ describe("BillingTabContent", () => {
         name: /Set up Ditto billing for \$20\/mo/,
       })
     )
+    flush()
 
     await waitFor(() => {
       expect(mocks.createCheckout).toHaveBeenCalledWith({
@@ -504,8 +581,8 @@ describe("BillingTabContent", () => {
   it("renders RevenueCat billing for native iOS", () => {
     mocks.isNative = true
     mocks.isNativeIOS = true
-
     render(() => <BillingTabContent />)
+    flush()
 
     expect(screen.getByText("RevenueCat billing")).toBeInTheDocument()
     expect(screen.getByText("Referral invite note")).toBeInTheDocument()
@@ -521,8 +598,8 @@ describe("BillingTabContent", () => {
   it("keeps browser handoff billing for other native platforms", () => {
     mocks.isNative = true
     mocks.isNativeIOS = false
-
     render(() => <BillingTabContent />)
+    flush()
 
     expect(screen.getByText("Browser handoff billing")).toBeInTheDocument()
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
@@ -543,65 +620,89 @@ describe("BillingTabContent", () => {
       stripeCustomerID: "cus_test",
       subscriptionStatus: "active",
     }
-
     render(() => <BillingTabContent />)
+    flush()
 
     expect(screen.getByText("Manage subscription")).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
   })
-  it("clears the PWA spinner when external navigation leaves Ditto mounted and reopens the same portal", async () => {
-    mocks.userData.stripeCustomerID = "cus_test"
-    let complete!: (session: { url: string }) => void
-    mocks.createPortal.mockReturnValueOnce(
-      new Promise((resolve) => {
-        complete = resolve
-      })
-    )
-    render(() => <BillingTabContent />)
-    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }))
-    expect(
-      screen.getByRole("button", { name: "Opening portal" })
-    ).toBeDisabled()
-    expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
-    expect(mocks.assign).not.toHaveBeenCalled()
+  it.each(["PWA", "desktop"])(
+    "clears the %s spinner after external handoff and reopens the same portal",
+    async (surface) => {
+      mocks.isPWA = surface === "PWA"
+      mocks.isDesktop = surface === "desktop"
+      if (mocks.isDesktop) {
+        Object.defineProperty(window, "dittoDesktop", {
+          configurable: true,
+          value: {
+            platform: "electron",
+            openExternal: async (url: string) => {
+              mocks.assign(url)
+              return { ok: true }
+            },
+          },
+        })
+      }
+      mocks.userData.stripeCustomerID = "cus_test"
+      let complete!: (session: { url: string }) => void
+      mocks.createPortal.mockReturnValueOnce(
+        new Promise((resolve) => {
+          complete = resolve
+        })
+      )
+      render(() => <BillingTabContent />)
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Manage subscription" })
+      )
+      flush()
+      expect(
+        screen.getByRole("button", { name: "Opening portal" })
+      ).toBeDisabled()
+      expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
+      expect(mocks.assign).not.toHaveBeenCalled()
 
-    complete({ url: "https://billing.stripe.com/test-portal" })
-    await waitFor(() => {
+      complete({ url: "https://billing.stripe.com/test-portal" })
+      await waitFor(() => {
+        expect(
+          screen.getByText("Continue on Stripe in your browser")
+        ).toBeInTheDocument()
+        expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
+      })
+      expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden")
+      fireEvent(document, new Event("visibilitychange"))
+      visibility.mockRestore()
+      expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
       expect(
         screen.getByText("Continue on Stripe in your browser")
       ).toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
-    })
-    expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
-    const visibility = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden")
-    fireEvent(document, new Event("visibilitychange"))
-    visibility.mockRestore()
-    expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
-    expect(
-      screen.getByText("Continue on Stripe in your browser")
-    ).toBeInTheDocument()
-    expect(screen.queryByText("Opening portal")).toBeNull()
-    expect(mocks.assign).toHaveBeenCalledExactlyOnceWith(
-      "https://billing.stripe.com/test-portal"
-    )
-    fireEvent.click(screen.getByRole("button", { name: "Open again" }))
-    expect(mocks.assign).toHaveBeenCalledTimes(2)
-    expect(mocks.assign).toHaveBeenLastCalledWith(
-      "https://billing.stripe.com/test-portal"
-    )
-    expect(mocks.createPortal).toHaveBeenCalledOnce()
-    expect(
-      screen.getByText("Continue on Stripe in your browser")
-    ).toBeInTheDocument()
-  })
+      expect(screen.queryByText("Opening portal")).toBeNull()
+      expect(mocks.assign).toHaveBeenCalledExactlyOnceWith(
+        "https://billing.stripe.com/test-portal"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Open again" }))
+      flush()
+      expect(mocks.assign).toHaveBeenCalledTimes(2)
+      expect(mocks.assign).toHaveBeenLastCalledWith(
+        "https://billing.stripe.com/test-portal"
+      )
+      expect(mocks.createPortal).toHaveBeenCalledOnce()
+      expect(
+        screen.getByText("Continue on Stripe in your browser")
+      ).toBeInTheDocument()
+    }
+  )
 
   it("does not flash an opened message in a normal browser tab before Stripe navigation commits", async () => {
     mocks.isPWA = false
     mocks.userData.stripeCustomerID = "cus_test"
     render(() => <BillingTabContent />)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }))
+    flush()
     await waitFor(() => expect(mocks.assign).toHaveBeenCalledOnce())
     expect(
       screen.getByRole("button", { name: "Opening portal" })
@@ -619,9 +720,11 @@ describe("BillingTabContent", () => {
       try {
         mocks.userData.stripeCustomerID = "cus_test"
         render(() => <BillingTabContent />)
+        flush()
         fireEvent.click(
           screen.getByRole("button", { name: "Manage subscription" })
         )
+        flush()
         await waitFor(() =>
           expect(
             screen.getByRole("button", { name: "Open again" })
@@ -632,6 +735,7 @@ describe("BillingTabContent", () => {
           url: "https://billing.stripe.com/fresh-portal",
         })
         fireEvent.click(screen.getByRole("button", { name: "Open again" }))
+        flush()
         await waitFor(() =>
           expect(mocks.assign).toHaveBeenLastCalledWith(
             "https://billing.stripe.com/fresh-portal"
@@ -640,6 +744,7 @@ describe("BillingTabContent", () => {
         expect(mocks.createPortal).toHaveBeenCalledTimes(2)
         expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
         fireEvent.click(screen.getByRole("button", { name: "Open again" }))
+        flush()
         expect(mocks.assign).toHaveBeenLastCalledWith(
           "https://billing.stripe.com/fresh-portal"
         )
@@ -661,9 +766,11 @@ describe("BillingTabContent", () => {
           throw error
         })
       render(() => <BillingTabContent />)
+      flush()
       fireEvent.click(
         screen.getByRole("button", { name: "Manage subscription" })
       )
+      flush()
       await waitFor(() =>
         expect(mocks.notifyError).toHaveBeenCalledWith(
           error,
@@ -682,6 +789,7 @@ describe("BillingTabContent", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Manage subscription" })
       )
+      flush()
       await waitFor(() =>
         expect(
           screen.getByText("Continue on Stripe in your browser")
@@ -711,10 +819,13 @@ describe("BillingTabContent", () => {
         })
       )
       render(() => <BillingTabContent />)
+      flush()
       fireEvent.click(
         screen.getByRole("button", { name: "Manage subscription" })
       )
+      flush()
       setUserID("user-2")
+      flush()
       if (failure) reject(new Error("Previous account request failed"))
       else complete({ url: "https://billing.stripe.com/test-portal" })
       await waitFor(() =>
@@ -733,11 +844,14 @@ describe("BillingTabContent", () => {
     mocks.readUserID = userID
     mocks.userData.stripeCustomerID = "cus_test"
     render(() => <BillingTabContent />)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }))
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
     )
     setUserID("user-2")
+    flush()
     expect(screen.queryByRole("button", { name: "Open again" })).toBeNull()
     expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
   })
@@ -745,7 +859,9 @@ describe("BillingTabContent", () => {
   it("reports a failed reopen without creating another session or leaving a spinner", async () => {
     mocks.userData.stripeCustomerID = "cus_test"
     render(() => <BillingTabContent />)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }))
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
     )
@@ -753,7 +869,8 @@ describe("BillingTabContent", () => {
       throw new Error("navigation failed")
     })
     fireEvent.click(screen.getByRole("button", { name: "Open again" }))
-    expect(mocks.notifyError).toHaveBeenCalledOnce()
+    flush()
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
     expect(mocks.createPortal).toHaveBeenCalledOnce()
     expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
     expect(screen.queryByText("Opening portal")).toBeNull()
@@ -772,11 +889,13 @@ describe("BillingTabContent", () => {
         subscriptionStatus: status,
       }
       render(() => <BillingTabContent />)
+      flush()
       const portal = screen.getByRole("button", {
         name: /manage subscription/i,
       })
       expect(portal).toBeEnabled()
       fireEvent.click(portal)
+      flush()
       await waitFor(() => expect(mocks.createPortal).toHaveBeenCalledOnce())
     }
   )
@@ -803,9 +922,11 @@ describe("BillingTabContent", () => {
       price: { amountCents: 12200, currency: "usd", interval: "month" },
     }
     render(() => <BillingTabContent />)
+    flush()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
     const portal = screen.getByRole("button", { name: /manage subscription/i })
     fireEvent.click(portal)
+    flush()
     await waitFor(() => expect(mocks.createPortal).toHaveBeenCalledOnce())
   })
   it.each([true, false])(
@@ -821,6 +942,7 @@ describe("BillingTabContent", () => {
         subscriptionStatus: "active",
       }
       render(() => <BillingTabContent />)
+      flush()
       expect(screen.queryByText("Managed through Apple")).toBeNull()
       expect(
         screen.queryByRole("button", { name: /manage subscription/i })
@@ -857,10 +979,12 @@ describe("BillingTabContent", () => {
     ]
     mocks.createPortal.mockRejectedValueOnce(new Error("Navigation blocked"))
     render(() => <BillingTabContent />)
+    flush()
 
     const current = screen.getByRole("button", { name: /Flex/ })
     const comparison = screen.getByRole("button", { name: /Plus/ })
     fireEvent.click(comparison)
+    flush()
 
     expect(current).toHaveAttribute("aria-pressed", "false")
     expect(current).toHaveAccessibleDescription(/Current plan/)
@@ -878,6 +1002,7 @@ describe("BillingTabContent", () => {
     )
     expect(mocks.createPortal).not.toHaveBeenCalled()
     fireEvent.click(manage)
+    flush()
     await waitFor(() =>
       expect(mocks.createPortal).toHaveBeenCalledWith({
         stripeCustomerID: "cus_current",
@@ -897,10 +1022,12 @@ describe("BillingTabContent", () => {
       subscriptionStatus: "active",
     }
     render(() => <BillingTabContent />)
+    flush()
     const manage = screen.getByRole("button", { name: "Manage subscription" })
 
     mocks.userPending = true
     setRevision(1)
+    flush()
     expect(screen.getByText("Current plan")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Manage subscription" })).toBe(
       manage
@@ -912,6 +1039,7 @@ describe("BillingTabContent", () => {
 
     mocks.userPending = false
     setRevision(2)
+    flush()
     expect(manage).not.toBeDisabled()
   })
 
@@ -924,8 +1052,8 @@ describe("BillingTabContent", () => {
       stripeCustomerID: undefined,
       subscriptionStatus: "active",
     }
-
     render(() => <BillingTabContent />)
+    flush()
 
     expect(screen.getByText("Balance")).toBeInTheDocument()
     expect(screen.getByText("$5.00")).toBeInTheDocument()
@@ -953,8 +1081,8 @@ describe("BillingTabContent", () => {
       testPlanTier: 2,
       testSubscriptionStatus: "active",
     }
-
     render(() => <BillingTabContent />)
+    flush()
 
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getByText("Balance")).toBeInTheDocument()
@@ -982,8 +1110,8 @@ describe("BillingTabContent", () => {
       testPlanTier: 3,
       testSubscriptionStatus: "active",
     }
-
     render(() => <BillingTabContent />)
+    flush()
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Pro - TestFlight")).toBeInTheDocument()
@@ -1004,8 +1132,8 @@ describe("BillingTabContent", () => {
       testPlanTier: 0,
       testSubscriptionStatus: "active",
     }
-
     render(() => <BillingTabContent />)
+    flush()
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("TestFlight")).toBeInTheDocument()
@@ -1026,8 +1154,8 @@ describe("BillingTabContent", () => {
       testPlanTier: 0,
       testSubscriptionStatus: "none",
     }
-
     render(() => <BillingTabContent />)
+    flush()
 
     expect(screen.queryByText("Status - TestFlight")).toBeNull()
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
@@ -1051,8 +1179,8 @@ describe("BillingTabContent", () => {
       testPlanTier: 1,
       testSubscriptionStatus: "active",
     }
-
     render(() => <BillingTabContent />)
+    flush()
 
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getByText("Balance")).toBeInTheDocument()
@@ -1094,6 +1222,7 @@ describe("BillingTabContent versioned plan status", () => {
       status: "active",
     }
     render(() => <BillingTabContent />)
+    flush()
     const billing = screen.getByRole("region", { name: "Ditto billing" })
     expect(within(billing).getByText("Plus · Active")).toBeInTheDocument()
     expect(within(billing).queryByText("Free")).toBeNull()
@@ -1111,6 +1240,7 @@ describe("BillingTabContent versioned plan status", () => {
       status: "past_due",
     }
     render(() => <BillingTabContent />)
+    flush()
     const billing = screen.getByRole("region", { name: "Ditto billing" })
     expect(
       within(billing).getByText("Pro · Payment needed")

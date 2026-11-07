@@ -74,7 +74,7 @@ const InsightsView: Component = () => {
                 role="tab"
                 id={`insights-tab-${tab.id}`}
                 aria-controls="insights-tabpanel"
-                aria-selected={insightsSubTab() === tab.id}
+                aria-selected={insightsSubTab() === tab.id ? "true" : "false"}
                 onClick={() => selectSubTab(tab.id)}
                 class={cn(
                   "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",

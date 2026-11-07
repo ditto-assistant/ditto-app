@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the full autocomplete suggestion",
+          "description": "When an autocomplete suggestion extends beyond the composer, the field now grows and scrolls to keep the suggestion visible. If you’ve scrolled up in your draft, a new suggestion won’t pull you away from where you’re reading."
+        }
+      ]
+    }
+  ]
+}

@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
 import {
@@ -29,6 +29,12 @@ vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => mocks.user?.() }),
 }))
@@ -123,11 +129,11 @@ afterEach(async () => {
 function mount(two = false) {
   return render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<div>Unexpected composer suspension</div>}>
+      <Loading fallback={<div>Unexpected composer suspension</div>}>
         <ChatAppConnectionsCard apps={[snapshot]} />
         {two && <ChatAppConnectionsCard apps={[snapshot]} />}
         <textarea aria-label="Draft" />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
 }

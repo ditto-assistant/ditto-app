@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, expect, it, vi } from "vitest"
 import { useAppScopedThreads } from "./useAppScopedThreads"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
@@ -143,8 +143,10 @@ it("updates the observed cache key when the Ditto changes", async () => {
       }
     )
   publish("planning", "planning-chat")
+  flush()
   expect(lane.sessions().map((row) => row.id)).toEqual(["planning-chat"])
   publish("research", "other-ditto-chat")
+  flush()
   expect(lane.sessions().map((row) => row.id)).toEqual(["planning-chat"])
   view.unmount()
   client.clear()

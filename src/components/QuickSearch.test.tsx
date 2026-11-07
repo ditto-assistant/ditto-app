@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Memory } from "@/types/memory"
 
@@ -22,6 +22,75 @@ const fileMocks = vi.hoisted(() => ({
   reads: 0,
   enabled: undefined as (() => boolean) | undefined,
   viewArtifact: vi.fn(),
+}))
+const workflowMocks = await vi.hoisted(async () => {
+  const { createSignal } = await import("solid-js")
+  type ListStatus = "pending" | "error" | "success"
+  // Status is a signal so a test can move a list from pending to loaded
+  // under the open search (DITTO-2199).
+  const [automationsStatus, setAutomationsStatus] =
+    createSignal<ListStatus>("success")
+  const [recipesStatus, setRecipesStatus] = createSignal<ListStatus>("success")
+  // Getters, not a spread: the component must read status reactively.
+  const list = <T,>(
+    status: () => ListStatus,
+    data: () => T,
+    refetch: () => unknown
+  ) => ({
+    get isPending() {
+      return status() === "pending"
+    },
+    get isSuccess() {
+      return status() === "success"
+    },
+    get isError() {
+      return status() === "error"
+    },
+    isRefetchError: false,
+    get data() {
+      if (status() !== "success") throw new Error("Unloaded workflow list read")
+      return data()
+    },
+    refetch,
+  })
+  return {
+    automations: [] as Array<Record<string, unknown>>,
+    recipes: [] as Array<Record<string, unknown>>,
+    automationsEnabled: undefined as (() => boolean) | undefined,
+    recipesEnabled: undefined as (() => boolean) | undefined,
+    openWorkflowTarget: vi.fn(),
+    automationsStatus,
+    setAutomationsStatus,
+    recipesStatus,
+    setRecipesStatus,
+    refetchAutomations: vi.fn(),
+    refetchRecipes: vi.fn(),
+    list,
+  }
+})
+vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: (opts: { enabled?: () => boolean } = {}) => {
+    workflowMocks.automationsEnabled = opts.enabled
+    return workflowMocks.list(
+      workflowMocks.automationsStatus,
+      () => ({ automations: workflowMocks.automations }),
+      workflowMocks.refetchAutomations
+    )
+  },
+}))
+vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: (opts: { enabled?: () => boolean } = {}) => {
+    workflowMocks.recipesEnabled = opts.enabled
+    return workflowMocks.list(
+      workflowMocks.recipesStatus,
+      () => ({ recipes: workflowMocks.recipes }),
+      workflowMocks.refetchRecipes
+    )
+  },
+}))
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: (...args: unknown[]) =>
+    workflowMocks.openWorkflowTarget(...args),
 }))
 const motionPolicy = vi.hoisted(() => ({ spatial: true }))
 vi.mock("@/lib/interfaceMotion", () => ({
@@ -112,12 +181,13 @@ vi.mock("lucide-solid", () => {
     Pin: Icon,
     Search: Icon,
     Sparkles: Icon,
+    Workflow: Icon,
     X: Icon,
     XIcon: Icon,
   }
 })
 
-vi.mock("@tanstack/solid-hotkeys", () => ({
+vi.mock("@/lib/hotkeys", () => ({
   createHotkeys: (
     hotkeys: TestHotkeyDefinition[] | (() => TestHotkeyDefinition[]),
     options: TestHotkeyOptions | (() => TestHotkeyOptions)
@@ -176,6 +246,10 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
       get isPending() {
         return fileMocks.pending
       },
+      get isSuccess() {
+        return !fileMocks.pending
+      },
+      isRefetchError: false,
       isError: false,
       get data() {
         fileMocks.reads++
@@ -246,6 +320,7 @@ vi.mock("@/lib/analytics", () => ({
 
 import QuickSearch from "@/components/QuickSearch"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import type { JSX } from "@solidjs/web"
 
 const searchInput = () => screen.getByRole("textbox", { name: "Search Ditto" })
 
@@ -266,12 +341,14 @@ describe("QuickSearch keyboard navigation", () => {
     expect(screen.queryByRole("dialog", { name: "Quick search" })).toBeNull()
     expect(screen.queryByRole("textbox", { name: "Search Ditto" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Finish earlier" }))
+    flush()
     const picker = await screen.findByRole("dialog", { name: "Quick search" })
     expect(picker.closest("#v2-top-drawer-root")).not.toBeNull()
-    expect(picker).toHaveClass("v2-top-drawer-dialog")
+    expect(picker).toHaveClass("top-drawer-dialog")
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
     await waitFor(() => expect(searchInput()).toHaveFocus())
     fireEvent.click(screen.getByRole("button", { name: /Ditto Features/ }))
+    flush()
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
   })
@@ -297,6 +374,7 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Research brief research/brief.md" })
     )
+    flush()
     expect(fileMocks.viewArtifact).toHaveBeenCalledWith("brief-7", "research")
     expect(mockOnClose).toHaveBeenCalledOnce()
   })
@@ -320,6 +398,11 @@ describe("QuickSearch keyboard navigation", () => {
     fileMocks.pending = false
     fileMocks.reads = 0
     fileMocks.viewArtifact.mockReset()
+    workflowMocks.openWorkflowTarget.mockReset()
+    workflowMocks.setAutomationsStatus("success")
+    workflowMocks.setRecipesStatus("success")
+    workflowMocks.refetchAutomations.mockReset()
+    workflowMocks.refetchRecipes.mockReset()
     mockOnClose.mockReset()
     mockSetActiveThreadId.mockReset()
     mockRegisterThreadMetadata.mockReset()
@@ -359,7 +442,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
     expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(mockSessions[0], [])
@@ -374,8 +459,11 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
     expect(mockRequestThreadView).toHaveBeenCalledOnce()
@@ -388,8 +476,11 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
     fireEvent.keyDown(input, { key: "ArrowUp" })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
   })
@@ -422,9 +513,165 @@ describe("QuickSearch keyboard navigation", () => {
       fireEvent.input(searchInput(), {
         target: { value: "Hidden Search Card" },
       })
+      flush()
       expect(screen.queryByText("Hidden Search Card")).toBeNull()
     } finally {
       mockSessions.pop()
+    }
+  })
+
+  it("finds workflows by name and opens the selected one", async () => {
+    workflowMocks.automations = [
+      {
+        id: "auto-1",
+        name: "Weekly invoice digest",
+        status: "active",
+        executionMode: "agentic",
+        recipeId: "",
+        updatedAt: "2026-10-01T00:00:00Z",
+      },
+    ]
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Invoice triage",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+      {
+        id: "recipe-2",
+        name: "Lead sync",
+        status: "active",
+        updatedAt: "2026-11-01T00:00:00Z",
+      },
+    ]
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+      // Nothing is fetched until a term is typed.
+      expect(workflowMocks.automationsEnabled?.()).toBe(false)
+      expect(workflowMocks.recipesEnabled?.()).toBe(false)
+
+      fireEvent.input(searchInput(), { target: { value: "invoice" } })
+      flush()
+      expect(workflowMocks.automationsEnabled?.()).toBe(true)
+      expect(workflowMocks.recipesEnabled?.()).toBe(true)
+      const section = screen.getByRole("region", { name: "Workflows" })
+      expect(section).toHaveTextContent("Workflows (2)")
+      expect(section).toHaveTextContent("Invoice triage")
+      expect(section).toHaveTextContent("Weekly invoice digest")
+      expect(section).not.toHaveTextContent("Lead sync")
+
+      // Enter opens the top result: the name that starts with the term.
+      fireEvent.keyDown(searchInput(), { key: "Enter" })
+      flush()
+      expect(workflowMocks.openWorkflowTarget).toHaveBeenCalledWith({
+        recipeId: "recipe-1",
+      })
+      expect(mockOnClose).toHaveBeenCalledOnce()
+      expect(mockTrack).toHaveBeenCalledWith("quick_search", {
+        action: "workflow_click",
+      })
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Weekly invoice digest/ })
+      )
+      flush()
+      expect(workflowMocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+        automationId: "auto-1",
+      })
+    } finally {
+      workflowMocks.automations = []
+      workflowMocks.recipes = []
+    }
+  })
+
+  it("says workflows are still loading instead of no results (DITTO-2199)", async () => {
+    workflowMocks.setAutomationsStatus("pending")
+    workflowMocks.setRecipesStatus("pending")
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Invoice triage",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+    ]
+    vi.useFakeTimers()
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+      fireEvent.input(searchInput(), { target: { value: "invoice" } })
+      flush()
+      // Past the file-search debounce, so only the workflow lists can hold
+      // back the empty state.
+      vi.advanceTimersByTime(350)
+      flush()
+      expect(screen.getByText("Searching workflows…")).toBeVisible()
+      expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+
+      // One list answering is not enough: the match may be in the other.
+      workflowMocks.setAutomationsStatus("success")
+      flush()
+      expect(screen.getByText("Searching workflows…")).toBeVisible()
+      expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+
+      workflowMocks.setRecipesStatus("success")
+      flush()
+      expect(screen.queryByText("Searching workflows…")).toBeNull()
+      expect(
+        screen.getByRole("region", { name: "Workflows" })
+      ).toHaveTextContent("Invoice triage")
+
+      // With both lists loaded, a term nothing matches is an honest "none".
+      fireEvent.input(searchInput(), { target: { value: "zzqx" } })
+      flush()
+      vi.advanceTimersByTime(350)
+      flush()
+      expect(screen.queryByText("Searching workflows…")).toBeNull()
+      expect(screen.getByTestId("quick-search-empty")).toBeVisible()
+    } finally {
+      workflowMocks.recipes = []
+    }
+  })
+
+  it("offers a retry when a workflow list fails to load (DITTO-2199)", async () => {
+    vi.useFakeTimers()
+    workflowMocks.setRecipesStatus("error")
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    await Promise.resolve()
+    fireEvent.input(searchInput(), { target: { value: "invoice" } })
+    flush()
+    vi.advanceTimersByTime(350)
+    flush()
+    expect(screen.getByText("Couldn't search workflows.")).toBeVisible()
+    expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry workflows" }))
+    expect(workflowMocks.refetchRecipes).toHaveBeenCalledOnce()
+    expect(workflowMocks.refetchAutomations).not.toHaveBeenCalled()
+  })
+
+  it("leaves workflows out of chat-scoped search", async () => {
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Ditto digest",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+    ]
+    try {
+      render(() => (
+        <QuickSearch isOpen onClose={mockOnClose} sections={["agents"]} />
+      ))
+      await Promise.resolve()
+      fireEvent.input(searchInput(), { target: { value: "ditto" } })
+      flush()
+      expect(workflowMocks.recipesEnabled?.()).toBe(false)
+      expect(screen.queryByRole("region", { name: "Workflows" })).toBeNull()
+    } finally {
+      workflowMocks.recipes = []
     }
   })
 
@@ -434,7 +681,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "preferences" } })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
     expect(mockRequestSettings).toHaveBeenCalledOnce()
@@ -454,12 +703,15 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     fireEvent.input(searchInput(), { target: { value: "image" } })
+    flush()
     expect(screen.queryByText("Features")).not.toBeInTheDocument()
     fireEvent.keyDown(searchInput(), { key: "Enter" })
+    flush()
     expect(mockOnClose).not.toHaveBeenCalled()
     expect(mockFocusMainInput).not.toHaveBeenCalled()
 
     setChatsOnly(false)
+    flush()
     expect(screen.getByText("Features")).toBeVisible()
   })
 
@@ -485,6 +737,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(screen.getByText("Pricing starts at $20")).toBeVisible()
 
     fireEvent.input(searchInput(), { target: { value: "shipping" } })
+    flush()
     expect(screen.queryByText("Pricing starts at $20")).not.toBeInTheDocument()
     expect(searchInput()).not.toHaveAttribute("aria-activedescendant")
     expect(mockSetPendingMemory).not.toHaveBeenCalled()
@@ -504,6 +757,7 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "@peyton" } })
+    flush()
 
     expect(screen.getByText("Family Chat")).toBeInTheDocument()
   })
@@ -515,6 +769,7 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    flush()
     vi.advanceTimersByTime(350)
 
     expect(mockUnifiedSearchState.search).not.toHaveBeenCalled()
@@ -527,14 +782,70 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.input(searchInput(), {
       target: { value: "aaliyah_legacy_handle" },
     })
+    flush()
 
     expect(mockUnifiedSearchState.search).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("button", { name: "Search memories" }))
+    flush()
 
     expect(mockUnifiedSearchState.search).toHaveBeenCalledWith(
       "aaliyah_legacy_handle"
     )
+  })
+
+  // DITTO-1772: the palette said "No results found" for a word the user had
+  // just sent, because memory content had not been searched at all.
+  it("does not claim no results before memory content was searched", async () => {
+    vi.useFakeTimers()
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "zqteal" } })
+    flush()
+    // Past the file-search debounce, so the empty state is allowed to render.
+    vi.advanceTimersByTime(350)
+    flush()
+
+    expect(mockUnifiedSearchState.search).not.toHaveBeenCalled()
+    expect(screen.queryByText("No results found")).not.toBeInTheDocument()
+    expect(screen.getByTestId("quick-search-empty")).toHaveTextContent(
+      "Press Enter or choose Search memories"
+    )
+  })
+
+  it("searches memory content when Enter has nothing else to open", async () => {
+    vi.useFakeTimers()
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "zqteal" } })
+    flush()
+    // Past the file-search debounce, so the empty state is allowed to render.
+    vi.advanceTimersByTime(350)
+    flush()
+    fireEvent.keyDown(searchInput(), { key: "Enter" })
+    flush()
+
+    expect(mockUnifiedSearchState.search).toHaveBeenCalledWith("zqteal")
+    expect(mockOnClose).not.toHaveBeenCalled()
+  })
+
+  it("reports no results once memory content was searched", async () => {
+    vi.useFakeTimers()
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "zqteal" } })
+    flush()
+    // Past the file-search debounce, so the empty state is allowed to render.
+    vi.advanceTimersByTime(350)
+    flush()
+    mockUnifiedSearchState.searchTerm = "zqteal"
+    fireEvent.click(screen.getByRole("button", { name: "Search memories" }))
+    flush()
+
+    expect(screen.getByText("No results found")).toBeInTheDocument()
   })
 
   it("runs memory content search for explicit memory search mode", async () => {
@@ -550,6 +861,7 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    flush()
     await vi.runOnlyPendingTimersAsync()
 
     expect(mockUnifiedSearchState.search).toHaveBeenCalledWith(
@@ -599,6 +911,7 @@ describe("QuickSearch keyboard navigation", () => {
     ).toHaveLength(2)
     expect(screen.queryByText(/provider_user_id/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByText("Pricing starts at $20"))
+    flush()
     expect(mockSetPendingMemory).toHaveBeenCalledWith(first)
     expect(first.output![0].content).toContain("provider_user_id")
   })
@@ -648,6 +961,7 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     fireEvent.input(searchInput(), { target: { value: "ditto-code" } })
+    flush()
 
     expect(screen.getByText("ditto-code review notes")).toBeInTheDocument()
     expect(screen.getByText("ditto-code fans")).toBeInTheDocument()
@@ -679,7 +993,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "research" } })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-standalone")
     expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(
@@ -724,9 +1040,11 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: /Aaliyah Ledger Old Telegram/ })
     )
+    flush()
 
     expect(closeAndClear).toHaveBeenCalledOnce()
     expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(oldSession, [
@@ -750,7 +1068,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "@peyton" } })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Load more agents" }))
+    flush()
 
     expect(mockThreadSearchState.fetchNextPage).toHaveBeenCalledOnce()
   })
@@ -766,6 +1086,7 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     fireEvent.input(searchInput(), { target: { value: "models" } })
+    flush()
 
     expect(mockThreadSearchState.queryAccessor?.()).toBe("")
     expect(mockThreadSearchState.sessions).toEqual([])
@@ -785,7 +1106,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(search).not.toHaveAttribute("aria-modal")
     expect(search).not.toHaveAttribute("data-modal-root")
-    expect(search.querySelector(".v2-quick-search-backdrop")).toBeNull()
+    expect(search.querySelector(".quick-search-backdrop")).toBeNull()
     expect(
       screen
         .getByRole("button", { name: "Page action" })
@@ -806,10 +1127,13 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     fireEvent.keyDown(searchInput(), { key: "Escape", isComposing: true })
+    flush()
     expect(dismiss).not.toHaveBeenCalled()
     fireEvent.keyDown(searchInput(), { key: "Escape" })
+    flush()
     expect(dismiss).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByRole("button", { name: "Close search" }))
+    flush()
     expect(dismiss).toHaveBeenCalledTimes(2)
     expect(mockOnClose).not.toHaveBeenCalled()
   })
@@ -848,10 +1172,11 @@ describe("QuickSearch keyboard navigation", () => {
     ))
     const search = screen.getByRole("search", { name: "Search Ditto" })
     const input = searchInput()
-    const results = search.querySelector(".v2-quick-search-results")
+    const results = search.querySelector(".quick-search-results")
     const availableHeight = () =>
-      search.style.getPropertyValue("--v2-search-available-height")
+      search.style.getPropertyValue("--app-search-available-height")
     fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
     expect(availableHeight()).toBe("768px")
 
     viewport.height = 420
@@ -867,7 +1192,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(availableHeight()).toBe("358px")
     expect(searchInput()).toBe(input)
     expect(input).toHaveValue("ditto")
-    expect(search.querySelector(".v2-quick-search-results")).toBe(results)
+    expect(search.querySelector(".quick-search-results")).toBe(results)
     expect(screen.getByText("Ditto Features")).toBeInTheDocument()
 
     viewport.height = 20
@@ -876,6 +1201,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(availableHeight()).toBe("0px")
 
     setOpen(false)
+    flush()
     expect(screen.queryByRole("search")).toBeNull()
     expect(removeViewportListener).toHaveBeenCalledWith(
       "resize",
@@ -898,13 +1224,13 @@ describe("QuickSearch keyboard navigation", () => {
       <QuickSearch isOpen presentation="header" onClose={mockOnClose} />
     ))
     const search = screen.getByRole("search", { name: "Search Ditto" })
-    expect(search.style.getPropertyValue("--v2-search-available-height")).toBe(
+    expect(search.style.getPropertyValue("--app-search-available-height")).toBe(
       "724px"
     )
 
     vi.stubGlobal("innerHeight", 500)
     window.dispatchEvent(new Event("resize"))
-    expect(search.style.getPropertyValue("--v2-search-available-height")).toBe(
+    expect(search.style.getPropertyValue("--app-search-available-height")).toBe(
       "424px"
     )
   })
@@ -922,7 +1248,9 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     fireEvent.input(searchInput(), { target: { value: "ditto" } })
+    flush()
     fireEvent.keyDown(searchInput(), { key: "Enter" })
+    flush()
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(dismiss).not.toHaveBeenCalled()
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
@@ -949,7 +1277,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const button = screen.getByRole("button", { name: "Page action" })
     fireEvent.pointerDown(button)
+    flush()
     fireEvent.click(button)
+    flush()
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(dismiss).not.toHaveBeenCalled()
     expect(pageAction).toHaveBeenCalledOnce()
@@ -968,7 +1298,7 @@ describe("QuickSearch keyboard navigation", () => {
     ]
     const [open, setOpen] = createSignal(true)
     const view = render(() => (
-      <header class="v2-shell-header" style={{ "--v2-motion-state": "190ms" }}>
+      <header class="shell-header" style={{ "--app-motion-state": "190ms" }}>
         <QuickSearch
           isOpen={open()}
           presentation="header"
@@ -986,15 +1316,17 @@ describe("QuickSearch keyboard navigation", () => {
     })
     expect(fileMocks.enabled?.()).toBe(true)
     setOpen(false)
-    expect(view.container.querySelector(".v2-quick-search")).toBe(search)
+    flush()
+    expect(view.container.querySelector(".quick-search")).toBe(search)
     expect(row.isConnected).toBe(true)
     expect(input).toHaveValue("research")
     expect(search).toHaveAttribute("data-closing", "true")
-    expect((search as HTMLElement).inert).toBe(true)
+    expect(search).toHaveAttribute("inert")
     expect(search).toHaveAttribute("aria-hidden", "true")
     expect(fileMocks.enabled?.()).toBe(false)
     expect(mockUnifiedSearchState.clear).not.toHaveBeenCalled()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     expect(fileMocks.viewArtifact).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(189)
     expect(row.isConnected).toBe(true)
@@ -1019,8 +1351,10 @@ describe("QuickSearch keyboard navigation", () => {
     const input = searchInput()
     const row = screen.getByText("Ditto Features")
     setOpen(false)
+    flush()
     await vi.advanceTimersByTimeAsync(80)
     setOpen(true)
+    flush()
     await vi.advanceTimersByTimeAsync(20)
     expect(screen.getByRole("search")).toBe(search)
     expect(searchInput()).toBe(input)
@@ -1028,7 +1362,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(document.activeElement).toBe(input)
     expect(screen.getByText("Ditto Features")).toBe(row)
     expect(search).not.toHaveAttribute("data-closing")
-    expect((search as HTMLElement).inert).toBe(false)
+    expect(search).not.toHaveAttribute("inert")
     expect(search).not.toHaveAttribute("aria-hidden")
     await vi.advanceTimersByTimeAsync(200)
     expect(input.isConnected).toBe(true)
@@ -1052,7 +1386,8 @@ describe("QuickSearch keyboard navigation", () => {
         />
       ))
       setOpen(false)
-      expect(view.container.querySelector(".v2-quick-search")).toBeNull()
+      flush()
+      expect(view.container.querySelector(".quick-search")).toBeNull()
       expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
     }
   )
@@ -1070,7 +1405,8 @@ describe("QuickSearch keyboard navigation", () => {
         />
       ))
       setOpen(false)
-      expect(view.container.querySelector(".v2-quick-search")).toBeNull()
+      flush()
+      expect(view.container.querySelector(".quick-search")).toBeNull()
       expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
     }
   )
@@ -1086,11 +1422,12 @@ describe("QuickSearch keyboard navigation", () => {
       />
     ))
     setOpen(false)
+    flush()
     expect(view.container.querySelector("[data-closing='true']")).not.toBeNull()
     motionPolicy.spatial = false
     document.documentElement.dataset.interfaceMotion = "reduced"
     await Promise.resolve()
-    expect(view.container.querySelector(".v2-quick-search")).toBeNull()
+    expect(view.container.querySelector(".quick-search")).toBeNull()
     expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
   })
 
@@ -1106,6 +1443,7 @@ describe("QuickSearch keyboard navigation", () => {
       />
     ))
     setOpen(false)
+    flush()
     view.unmount()
     await vi.advanceTimersByTimeAsync(250)
     expect(mockUnifiedSearchState.clear).not.toHaveBeenCalled()
@@ -1133,23 +1471,29 @@ describe("QuickSearch keyboard navigation", () => {
       ))
       expect(screen.queryByRole("search")).toBeNull()
       setOpen(true)
+      flush()
       await Promise.resolve()
       const input = searchInput()
       fireEvent.input(input, { target: { value: "ditto" } })
+      flush()
       expect(screen.getByText("Ditto Features")).toBeInTheDocument()
       if (interaction === "Escape") {
         motionPolicy.spatial = false
         fireEvent.keyDown(input, { key: "Escape" })
+        flush()
         expect(dismiss).toHaveBeenCalledOnce()
         expect(close).not.toHaveBeenCalled()
       } else {
         const outside = screen.getByRole("button", { name: "Page action" })
         if (interaction === "outside pointer") {
           fireEvent.pointerDown(outside)
+          flush()
           fireEvent.click(outside)
+          flush()
           expect(pageAction).toHaveBeenCalledOnce()
         } else {
           outside.focus()
+          flush()
         }
         expect(close).toHaveBeenCalledOnce()
         expect(dismiss).not.toHaveBeenCalled()

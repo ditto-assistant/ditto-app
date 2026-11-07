@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 function Menu(props: { onCloseAutoFocus?: (event: Event) => void }) {
   const [open, setOpen] = createSignal(false)
@@ -30,10 +30,20 @@ async function openMenu() {
   const trigger = screen.getByRole("button", { name: "Open menu" })
   trigger.focus()
   fireEvent.keyDown(trigger, { key: "ArrowDown" })
+  fireEvent.keyUp(trigger, { key: "ArrowDown" })
   const item = await screen.findByRole("menuitem", { name: "Menu action" })
   await waitFor(() => expect(item).toHaveFocus(), { timeout: 500 })
   return { trigger, item }
 }
+
+beforeEach(() => {
+  // jsdom has no scrolling implementation; Kobalte scrolls the focused item.
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    writable: true,
+    value: vi.fn(),
+  })
+})
 
 afterEach(() => {
   cleanup()

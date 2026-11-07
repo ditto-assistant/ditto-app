@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Files",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Filter files more smoothly",
+          "description": "Changing filters in Files now takes less work, making it quicker to browse and sort your documents."
+        }
+      ]
+    }
+  ]
+}

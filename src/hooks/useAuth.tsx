@@ -3,17 +3,21 @@ import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
 import { toast } from "@/lib/toast"
 import {
+  declareDesktopAccount,
+  forgetDesktopAccount,
+} from "@/lib/desktopIdentity"
+import {
   Accessor,
-  batch,
   createContext,
   createEffect,
   createSignal,
-  JSX,
   onCleanup,
+  onSettled,
   useContext,
 } from "solid-js"
 import {
   beginAddAccountSession,
+  DEFAULT_ACCOUNT_ID,
   getActiveAccountID,
   getActiveAuth,
   hydrateAccountSession,
@@ -22,6 +26,7 @@ import {
   onAccountSessionsChanged,
   onActiveAuthChanged,
   removeAccountSession,
+  removeAllAccountSessions,
   restoreAccountSessionUser,
   setActiveAccountSession,
   syncActiveAccountSession,
@@ -52,10 +57,12 @@ import { msg, useT } from "@/i18n"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { onCredentialRevoked } from "@/lib/sessionRevocation"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { userQueryKey } from "./useUser"
 import { preloadAvatar } from "./useUserAvatar"
 import { getDeviceID } from "@/lib/deviceId"
 import { isWebPushSupported } from "@/lib/webPush"
+import type { JSX } from "@solidjs/web"
 
 type AuthContextType = {
   user: Accessor<User | null>
@@ -68,10 +75,11 @@ type AuthContextType = {
   switchAccount: (accountID: string) => Promise<void>
   removeAccount: (accountID: string) => Promise<void>
   signOut: () => Promise<void>
+  signOutAll: () => Promise<void>
   getToken: () => Promise<string | undefined>
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined)
+const AuthContext = createContext<AuthContextType | null>(null)
 const LOGOUT_STORAGE_KEYS_TO_PRESERVE = [
   "hasSeenTOS",
   DEV_API_BASE_LOCAL_STORAGE_KEY,
@@ -165,20 +173,20 @@ export const AuthProvider = (props: AuthProviderProps) => {
     const subscriptionVersion = authSubscriptionVersion + 1
     authSubscriptionVersion = subscriptionVersion
     unsubscribeAuth?.()
-    batch(() => {
+    {
       setActiveAccountID(subscribedAccountID)
       setUser(nextAuth.currentUser)
       setIsLoading(!nextAuth.currentUser)
       setError(null)
-    })
+    }
 
     unsubscribeAuth = nextAuth.onAuthStateChanged(
       (firebaseUser) => {
         if (subscriptionVersion !== authSubscriptionVersion) return
-        batch(() => {
+        {
           setUser(firebaseUser)
           setIsLoading(false)
-        })
+        }
         if (firebaseUser) {
           // Read the stored address before syncActiveAccountSession
           // overwrites it, so a change is still detectable here.
@@ -202,22 +210,24 @@ export const AuthProvider = (props: AuthProviderProps) => {
       },
       (err) => {
         if (subscriptionVersion !== authSubscriptionVersion) return
-        batch(() => {
+        {
           setError(err as Error)
           setIsLoading(false)
-        })
+        }
       }
     )
   }
 
-  subscribeToAuth(initialAuth)
-
-  const unsubscribeActiveAuth = onActiveAuthChanged((nextAuth) => {
-    subscribeToAuth(nextAuth)
-  })
-
-  const unsubscribeAccountSessions = onAccountSessionsChanged((accounts) => {
-    setAccountSessions(accounts)
+  onSettled(() => {
+    subscribeToAuth(initialAuth)
+    const unsubscribeActiveAuth = onActiveAuthChanged(subscribeToAuth)
+    const unsubscribeAccountSessions =
+      onAccountSessionsChanged(setAccountSessions)
+    return () => {
+      unsubscribeAuth?.()
+      unsubscribeActiveAuth()
+      unsubscribeAccountSessions()
+    }
   })
 
   // Accounts signed in on other HeyDitto sites (via the shared cookie roster)
@@ -271,19 +281,34 @@ export const AuthProvider = (props: AuthProviderProps) => {
         console.warn("[sharedSession] could not hydrate account", err)
       }
     }
-    if (firstHydratedID && !getActiveAuth().currentUser && !user()) {
+    // Only a browser that never chose a slot adopts a shared account. After
+    // Log out or Add account the active slot is a fresh empty one, and the
+    // user picks from the chooser instead of being signed in silently.
+    if (
+      firstHydratedID &&
+      getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
+      !getActiveAuth().currentUser &&
+      !user()
+    ) {
       setActiveAccountSession(firstHydratedID)
       resetAccountScopedState()
     }
   }
 
-  createEffect(() => {
-    if (isLoading()) return
+  createEffect(isLoading, (loading) => {
+    if (loading) return
     void hydrateSharedAccounts()
   })
 
-  createEffect(() => {
-    const currentUser = user()
+  // The desktop shell scopes its device key and pairings to this account.
+  createEffect(
+    () => (isLoading() ? undefined : (user()?.uid ?? null)),
+    (uid) => {
+      if (uid !== undefined) declareDesktopAccount(uid)
+    }
+  )
+
+  createEffect(user, (currentUser) => {
     if (!currentUser) return
 
     initRevenueCatPurchases(currentUser.uid, currentUser.email).catch((err) => {
@@ -291,17 +316,18 @@ export const AuthProvider = (props: AuthProviderProps) => {
     })
   })
 
-  onCleanup(() => {
-    unsubscribeAuth?.()
-    unsubscribeActiveAuth()
-    unsubscribeAccountSessions()
-  })
-
-  const resetAccountScopedState = () => {
+  const resetAccountScopedState = (
+    options: { activeAccountChanged?: boolean } = {}
+  ) => {
     setAccountScopedStateVersion((version) => version + 1)
     // Reset the Memories KG selection so an app-KG alias from the previous
     // session can't carry into the next user's session (wrong ?kg= / data).
     setActiveGraphAlias("main")
+    // A not-yet-created thread names one of the active account's agents.
+    // Drop it only when the active account changes: carried over, the next
+    // account's composer would target it, but removing some other saved
+    // account says nothing about the one still in use.
+    if (options.activeAccountChanged !== false) clearPendingAgentThread()
   }
 
   const clearQueryCachesIfFullySignedOut = () => {
@@ -403,14 +429,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
       resetAccountScopedState()
     }
     await removeAccountSession(accountID)
-    void mirrorRemove(removedUID)
     if (!removingActiveAccount) {
-      resetAccountScopedState()
+      resetAccountScopedState({ activeAccountChanged: false })
     }
+    await forgetDesktopAccount(removedUID)
+    // Await so a reload cannot hydrate the removed account back.
+    await mirrorRemove(removedUID)
   }
 
   const signOut = async () => {
-    clearLogoutStorage()
     const accountID = activeAccountID()
     const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 
@@ -420,10 +447,77 @@ export const AuthProvider = (props: AuthProviderProps) => {
       await resetNativeAuthSession("during sign out")
     }
 
-    await removeAccountSession(accountID)
-    void mirrorRemove(signedOutUID)
+    try {
+      await removeAccountSession(accountID)
+    } catch (err) {
+      toast.error("Couldn't sign out. Please try again.")
+      throw err
+    }
+    clearLogoutStorage()
+    // Drop the account's in-memory data before any network cleanup.
     resetAccountScopedState()
     clearQueryCachesIfFullySignedOut()
+    await forgetDesktopAccount(signedOutUID)
+    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
+    // Await so a reload cannot hand the signed-out account back from the
+    // shared roster.
+    await mirrorRemove(signedOutUID)
+  }
+
+  const signOutAll = async () => {
+    await unregisterNativeNotifications("during sign out of all accounts")
+    await logOutNativePurchases("during sign out of all accounts")
+    await resetNativeAuthSession("during sign out of all accounts")
+    // The active user may not have reached the registry yet, but
+    // removeAllAccountSessions still signs it out, so clean it up too.
+    const uids = [
+      ...new Set(
+        [
+          ...listAccountSessions().map((account) => account.uid),
+          user()?.uid,
+        ].filter((uid): uid is string => !!uid)
+      ),
+    ]
+    const activeUID = user()?.uid
+    const forgetAccounts = async (ended: string[]) => {
+      for (const uid of ended) {
+        await forgetDesktopAccount(uid)
+        await mirrorRemove(uid)
+      }
+    }
+    try {
+      await removeAllAccountSessions()
+    } catch (err) {
+      toast.error("Couldn't sign out of all accounts. Please try again.")
+      // Accounts that did sign out have already left the registry, so a
+      // retry could not find them: clean them up now.
+      const remaining = new Set(
+        [
+          ...listAccountSessions().map((account) => account.uid),
+          getActiveAuth().currentUser?.uid,
+        ].filter((uid): uid is string => !!uid)
+      )
+      const activeEnded = !!activeUID && !remaining.has(activeUID)
+      if (activeEnded) {
+        resetAccountScopedState()
+        clearQueryCachesIfFullySignedOut()
+      }
+      await forgetAccounts(uids.filter((uid) => !remaining.has(uid)))
+      if (activeEnded && window.dittoDesktop) {
+        // Never let this replace the sign-out error being reported.
+        await window.dittoDesktop
+          .clearAuthSession()
+          .catch((clearErr: unknown) =>
+            console.warn("[desktop] could not clear auth session", clearErr)
+          )
+      }
+      throw err
+    }
+    clearLogoutStorage()
+    resetAccountScopedState()
+    clearQueryCaches()
+    await forgetAccounts(uids)
+    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
   }
 
   /**
@@ -470,10 +564,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
     switchAccount,
     removeAccount,
     signOut,
+    signOutAll,
     getToken,
   }
 
-  return (
-    <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
-  )
+  return <AuthContext value={value}>{props.children}</AuthContext>
 }

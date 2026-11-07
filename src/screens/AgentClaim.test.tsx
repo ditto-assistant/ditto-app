@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -23,7 +24,7 @@ vi.mock("@solidjs/router", () => ({
   useSearchParams: () => [mocks.params],
 }))
 vi.mock("@/hooks/useAgentAccounts", () => ({
-  useClaimAgentAccount: () => ({ mutateAsync: mocks.claim }),
+  useClaimAgentAccount: () => ({ mutate: mocks.claim }),
 }))
 vi.mock("@/hooks/usePlanTierName", () => ({
   usePlanTierName: () => () => "Hero",
@@ -65,7 +66,7 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 const claimButton = () => screen.getByRole("button", { name: "Claim agent" })
 
 describe("AgentClaim", () => {
@@ -91,10 +92,11 @@ describe("AgentClaim", () => {
     expect(screen.getByText("Claiming as")).toBeInTheDocument()
     expect(screen.getByText("Personal User")).toBeInTheDocument()
     expect(screen.getByLabelText("Agent claim link")).toHaveValue("claim-token")
-    await flush()
+    await settle()
     expect(mocks.claim).not.toHaveBeenCalled()
 
     fireEvent.click(claimButton())
+    flush()
     expect(await screen.findByText("Agent Account Claimed")).toBeInTheDocument()
     expect(mocks.claim).toHaveBeenCalledOnce()
     expect(mocks.claim).toHaveBeenCalledWith("claim-token")
@@ -106,10 +108,13 @@ describe("AgentClaim", () => {
     render(() => <AgentClaim />)
 
     fireEvent.click(claimButton())
+    flush()
     expect(await screen.findByText("already claimed")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    flush()
     await waitFor(() =>
       expect(mocks.switchAccount).toHaveBeenCalledWith("work")
     )
@@ -119,6 +124,7 @@ describe("AgentClaim", () => {
     expect(mocks.claim).toHaveBeenCalledOnce()
 
     fireEvent.click(claimButton())
+    flush()
     await waitFor(() => expect(mocks.claim).toHaveBeenCalledTimes(2))
   })
 
@@ -126,7 +132,9 @@ describe("AgentClaim", () => {
     render(() => <AgentClaim />)
 
     fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Add account" }))
+    flush()
 
     await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
     expect(mocks.navigate).toHaveBeenCalledWith(

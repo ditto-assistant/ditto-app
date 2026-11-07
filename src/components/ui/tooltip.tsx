@@ -1,7 +1,8 @@
 import { Tooltip as TooltipPrimitive } from "@kobalte/core/tooltip"
-import { ComponentProps, JSX, splitProps } from "solid-js"
+import { omit } from "solid-js"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
+import type { ComponentProps, JSX } from "@solidjs/web"
 
 function TooltipProvider(props: { children: JSX.Element }) {
   return <>{props.children}</>
@@ -10,7 +11,8 @@ function TooltipProvider(props: { children: JSX.Element }) {
 function Tooltip(
   props: ComponentProps<typeof TooltipPrimitive> & { children: JSX.Element }
 ) {
-  const [local, rest] = splitProps(props, ["children", "open"])
+  const local = props
+  const rest = omit(props, "children", "open")
   // Disable tooltips on mobile - they linger after taps and are annoying
   // Use open={false} instead of early return to keep component tree intact
   // (TooltipTrigger/TooltipContent children need Tooltip context)
@@ -29,7 +31,8 @@ function Tooltip(
 function TooltipTrigger(
   props: ComponentProps<typeof TooltipPrimitive.Trigger>
 ) {
-  const [local, rest] = splitProps(props, ["children"])
+  const local = props
+  const rest = omit(props, "children")
   return (
     <TooltipPrimitive.Trigger {...rest}>
       {local.children}
@@ -40,7 +43,8 @@ function TooltipTrigger(
 function TooltipContent(
   props: ComponentProps<typeof TooltipPrimitive.Content> & { gapSize?: number }
 ) {
-  const [local, rest] = splitProps(props, ["children", "class", "gapSize"])
+  const local = props
+  const rest = omit(props, "children", "class", "gapSize")
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content

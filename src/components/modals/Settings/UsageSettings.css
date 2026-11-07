@@ -1,0 +1,187 @@
+/* These controls also appear outside the Studio shell. Size them to their
+   available settings column rather than the window or their longest label. */
+.usage-balance {
+  color: var(--app-ink);
+  font-size: 1.5rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.api-keys-settings {
+  container: usage-providers / inline-size;
+}
+.usage-provider-layout {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.api-keys-settings.is-harness-setup .usage-provider-detail {
+  order: -1;
+}
+.usage-provider-list {
+  max-height: min(288px, 40dvh);
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  padding: 2px;
+}
+.usage-provider-list:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.usage-provider-categories {
+  width: 100%;
+}
+.usage-provider-categories > button {
+  min-width: 0;
+  min-height: 44px;
+  white-space: normal;
+}
+.usage-provider-option {
+  min-height: 54px;
+}
+.usage-provider-option > div {
+  flex: 1;
+}
+.usage-provider-option > span {
+  max-width: 42%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.usage-provider-heading h3 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.usage-provider-detail :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+.usage-provider-detail :is(p, label) {
+  overflow-wrap: anywhere;
+}
+.billing-settings,
+.billing-settings > *,
+.credit-top-up-settings,
+.credit-top-up-body,
+.org-usage-card {
+  min-width: 0;
+  max-width: 100%;
+}
+.billing-settings button:not(.settings-row-open),
+.credit-top-up-settings button,
+.org-usage-card button,
+.receipt-filters button {
+  min-width: 0;
+  min-height: 44px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.billing-plan-row .settings-row-action {
+  max-width: 100%;
+}
+.receipt-app-filter select {
+  flex: 1;
+}
+.receipts-table td {
+  overflow-wrap: anywhere;
+}
+@container usage-providers (min-width: 660px) {
+  .api-keys-settings.is-harness-setup .usage-provider-detail {
+    order: 0;
+  }
+  .usage-provider-list {
+    max-height: min(440px, 55dvh);
+  }
+  .usage-provider-layout {
+    grid-template-columns: minmax(210px, 0.8fr) minmax(0, 1.3fr);
+  }
+}
+@media (max-width: 600px) {
+  .usage-provider-layout {
+    padding-inline: 0;
+  }
+  .usage-provider-detail :is(input, select),
+  .credit-top-up-settings input,
+  .org-usage-card input,
+  .receipt-app-filter select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .billing-plan-row {
+    flex-wrap: wrap;
+  }
+  .billing-plan-row .settings-row-copy {
+    flex-basis: 100%;
+  }
+  .billing-plan-row .settings-row-action {
+    margin-left: auto;
+  }
+  .receipt-app-filter {
+    width: 100%;
+    margin-left: 0;
+  }
+  .receipts-table,
+  .org-usage-table {
+    display: block;
+  }
+  .receipts-table thead,
+  .org-usage-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .receipts-table tbody,
+  .org-usage-table tbody {
+    display: grid;
+    min-width: 0;
+  }
+  .receipts-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding-block: 12px;
+  }
+  .receipts-table td {
+    min-width: 0;
+    padding: 0;
+    white-space: normal;
+  }
+  .receipts-table td:nth-child(-n + 2) {
+    grid-column: 1 / -1;
+  }
+  .receipts-table td:first-child {
+    font-size: 12px;
+  }
+  .receipts-table td:last-child {
+    font-variant-numeric: tabular-nums;
+  }
+  .org-usage-table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding-block: 12px;
+  }
+  .org-usage-table td {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .org-usage-table td:first-child {
+    grid-column: 1 / -1;
+  }
+  .org-usage-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 5px;
+    color: var(--app-muted, var(--muted-foreground));
+    font-size: 11px;
+  }
+}

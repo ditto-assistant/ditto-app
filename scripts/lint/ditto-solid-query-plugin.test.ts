@@ -59,12 +59,23 @@ tester.run("require-guarded-query-data", rule("require-guarded-query-data"), {
          return pending ? [] : (query.data?.items ?? [])
        })`,
     "const view = () => (<Show when={query.isSuccess}><List items={query.data} /></Show>)",
-    "const Todos = () => (<ErrorBoundary fallback={<ErrorPanel />}><Suspense fallback={<TodosSkeleton />}><List items={query.data} /></Suspense></ErrorBoundary>)",
+    "const Todos = () => (<Errored fallback={<ErrorPanel />}><Loading fallback={<TodosSkeleton />}><List items={query.data} /></Loading></Errored>)",
     "const count = () => workflowCount()",
-    "createEffect(() => { if (query.data) doThing(query.data) })",
+    "const items = createMemo(() => queryData(query)?.items ?? [])",
+    "createEffect(() => query.isPending ? [] : query.data, (rows) => persist(rows))",
+    "createRenderEffect(() => queryData(query), (data) => paint(data))",
+    "createEffect(() => queryData(query), (data) => { if (data) doThing(data) })",
     "const handleSave = () => query.isLoading ? undefined : query.data",
   ],
   invalid: [
+    {
+      code: "createEffect(() => query.data?.items ?? [], (items) => persist(items))",
+      errors: [{ messageId: "missingGuard" }],
+    },
+    {
+      code: "createRenderEffect(() => query.data, (data) => paint(data))",
+      errors: [{ messageId: "missingGuard" }],
+    },
     {
       code: "const items = createMemo(() => query.isLoading ? [] : (query.data?.items ?? []))",
       errors: [{ messageId: "missingGuard" }],
@@ -174,15 +185,15 @@ tester.run(
         const query = useDittoQuery({ queryKey: "chart", url: "/chart", schema })
         return <div ref={(el) => renderChart(el, query.data)} />
       }`,
-      // Intentional inner <Suspense> isolates the read.
+      // Intentional inner <Loading> isolates the read.
       `function Todos() {
         const query = useDittoQuery({ queryKey: "todos", url: "/todos", schema })
         return (
-          <ErrorBoundary fallback={<ErrorPanel />}>
-            <Suspense fallback={<TodosSkeleton />}>
+          <Errored fallback={<ErrorPanel />}>
+            <Loading fallback={<TodosSkeleton />}>
               <List items={query.data} />
-            </Suspense>
-          </ErrorBoundary>
+            </Loading>
+          </Errored>
         )
       }`,
       // placeholderData means .data is defined from first render.
@@ -248,11 +259,11 @@ tester.run(
         const handleSave = () => save(query.data)
         return <button onClick={handleSave}>Save</button>
       }`,
-      // createEffect / onMount callbacks never suspend.
+      // createEffect / onSettled callbacks never suspend.
       `function Sync() {
         const query = useDittoQuery({ queryKey: "doc", url: "/doc", schema })
-        createEffect(() => { if (query.data) persist(query.data) })
-        onMount(() => { hydrate(query.data) })
+        createEffect(() => queryData(query), (data) => { if (data) persist(data) })
+        onSettled(() => { hydrate(query.data) })
         return <div />
       }`,
       // Async functions never suspend render tracking.

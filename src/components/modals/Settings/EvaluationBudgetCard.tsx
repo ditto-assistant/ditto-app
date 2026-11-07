@@ -7,7 +7,7 @@ import {
   getEvaluationRuns,
 } from "@/api/evaluationRuns"
 import { Button } from "@/components/ui/button"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
@@ -92,7 +92,7 @@ const EvaluationBudgetCard: Component = () => {
         (data()?.enabled || (data()?.runs.length ?? 0) > 0)
       }
     >
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Evaluation budgets</T>}
         description={
           <T>Approve the inference budget before an evaluation starts.</T>
@@ -232,7 +232,7 @@ const EvaluationBudgetCard: Component = () => {
             </p>
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }

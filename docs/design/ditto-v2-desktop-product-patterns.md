@@ -22,7 +22,7 @@ This document records the implemented, signed-in V2 shell at `localhost:3000/?sh
 | Message rail maximum       | 852px | individual message-pair rail                |
 | Message inset              |  24px | wide message-list padding                   |
 
-The values are defined once in `src/components/v2/v2-tokens.css` and consumed by the shell, sidebar, directory rows, sheets, messages, and composer.
+The values are defined once in `src/components/shell/tokens.css` and consumed by the shell, sidebar, directory rows, sheets, messages, and composer.
 
 ## Ownership model
 

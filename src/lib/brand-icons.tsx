@@ -24,14 +24,20 @@ import openrouterSvg from "@lobehub/icons-static-svg/icons/openrouter.svg?raw"
 import qwenSvg from "@lobehub/icons-static-svg/icons/qwen.svg?raw"
 import xaiSvg from "@lobehub/icons-static-svg/icons/xai.svg?raw"
 import zhipuSvg from "@lobehub/icons-static-svg/icons/zhipu.svg?raw"
-import { type JSX, splitProps } from "solid-js"
+import { omit } from "solid-js"
 import { msg, useT } from "@/i18n"
+import type { JSX } from "@solidjs/web"
 
 // X (formerly Twitter) logo. Inlined as a raw SVG string so it matches the
 // `createLobeIcon` pattern used for the other auth providers — lobehub's
 // static-svg package does not ship a standalone X/Twitter icon. Uses
 // `currentColor` so it inherits light/dark mode from the parent text color.
 const twitterSvg = `<svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`
+
+// Microsoft's four-square logo. Kept in its brand colours like the other
+// third-party identity marks; lobehub's static-svg package has no Microsoft
+// sign-in mark.
+const microsoftColorSvg = `<svg viewBox="0 0 21 21" xmlns="http://www.w3.org/2000/svg"><path fill="#F25022" d="M1 1h9v9H1z"/><path fill="#7FBA00" d="M11 1h9v9h-9z"/><path fill="#00A4EF" d="M1 11h9v9H1z"/><path fill="#FFB900" d="M11 11h9v9h-9z"/></svg>`
 
 // Slack's full-color symbol. Third-party identity marks retain their brand
 // colors even when the surrounding Ditto controls are monochrome.
@@ -60,7 +66,8 @@ interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
 function createLobeIcon(svgContent: string, name: string) {
   return (props: IconProps) => {
     const t = useT()
-    const [local, rest] = splitProps(props, ["size", "class"])
+    const local = props
+    const rest = omit(props, "size", "class")
 
     return (
       <span
@@ -101,6 +108,7 @@ export const SiGithub = createLobeIcon(githubSvg, "GitHub")
 // user-facing brand is X. Keep the export name aligned with the Firebase
 // provider id so future maintainers can trace it back.
 export const SiTwitter = createLobeIcon(twitterSvg, "X")
+export const SiMicrosoft = createLobeIcon(microsoftColorSvg, "Microsoft")
 
 // AI provider icons (companies)
 export const SiOpenai = createLobeIcon(openaiSvg, "OpenAI")

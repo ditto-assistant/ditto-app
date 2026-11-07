@@ -1,7 +1,10 @@
+import { deep } from "solid-js"
+import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   AtSign,
   Check,
+  ChevronDown,
   Copy,
   Download,
   FolderGit2,
@@ -15,32 +18,37 @@ import {
   Slack,
   Trash2,
   Unlink,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
   For,
-  type JSX,
+  onCleanup,
   Show,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
+import { useOfficialMcpApps } from "@/components/apps/useOfficialMcpApps"
 import {
   GoogleWorkspaceBundleDialog,
   useGoogleWorkspaceBundle,
 } from "@/components/apps/GoogleWorkspaceBundle"
+import {
+  describeGoogleWorkspace,
+  isGoogleWorkspaceConnected,
+} from "@/components/apps/googleWorkspace"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedAccounts"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -62,6 +70,7 @@ import {
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
+import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
@@ -76,6 +85,11 @@ import {
 } from "./SettingsAppShell"
 import { useChatApps } from "./useChatApps"
 import { track } from "@/lib/analytics"
+import {
+  clearSettingsAppRequest,
+  pendingSettingsApp,
+  type SettingsAppRequest,
+} from "@/lib/settingsAppRequest"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
@@ -84,6 +98,7 @@ import { useAutomationTools } from "@/hooks/useAutomations"
 import type { GitHubRepo } from "@/api/github"
 import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
 import type { DiscordInstall } from "@/api/discord"
+import type { JSX } from "@solidjs/web"
 
 const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
@@ -100,6 +115,27 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const openChatApp = createMemo(
     () => chat.apps().find((app) => app.id === openAppId()) ?? null
   )
+  // An in-chat card can ask for one app at one section (ui_action
+  // "apps.discord-bot"). Take the request once; closing the dialog drops the
+  // section so reopening the app later starts from its usual view.
+  const [openSection, setOpenSection] =
+    createSignal<SettingsAppRequest["section"]>()
+  // The app list can still be loading when the request arrives, so it is
+  // taken once the app is there; leaving the tab drops it unopened.
+  createEffect(
+    () => {
+      const request = pendingSettingsApp()
+      const found = !!request && chat.apps().some((a) => a.id === request.appId)
+      return found ? request : undefined
+    },
+    (request) => {
+      if (!request) return
+      clearSettingsAppRequest()
+      setOpenSection(request.section)
+      setOpenAppId(request.appId)
+    }
+  )
+  onCleanup(clearSettingsAppRequest)
 
   const githubStatusData = useRetainedQueryData(githubStatus)
   const githubConnected = (): boolean => !!githubStatusData()?.connected
@@ -125,35 +161,24 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const [retainedGoogleAccounts, setRetainedGoogleAccounts] = createStore<
     GoogleAccount[]
   >([])
-  createEffect(() => {
-    setRetainedGoogleAccounts(
-      reconcile(googleStatusData()?.accounts ?? [], { key: "id" })
-    )
-  })
+  createEffect(
+    () => deep(googleStatusData()?.accounts ?? []),
+    (accounts) => {
+      setRetainedGoogleAccounts(reconcile([...accounts], (item) => item.id))
+    }
+  )
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
   const workspace = useGoogleWorkspaceBundle()
-  const workspaceConnectedCount = () =>
-    workspace.summary().connectedSlugs.length
   const workspaceStatus = (): SettingsAppStatus => {
     if (workspace.summary().needsAttention) return "attention"
-    return workspaceConnectedCount() > 0 ? "connected" : "available"
+    return isGoogleWorkspaceConnected(workspace.summary())
+      ? "connected"
+      : "available"
   }
-  const workspaceSummary = (): string => {
-    if (workspace.isError())
-      return t(msg("Ditto couldn't check these connections. Open to retry."))
-    if (workspace.summary().needsAttention)
-      return t(msg("One or more Google services need their access reviewed."))
-    const connected = workspaceConnectedCount()
-    if (connected === 0)
-      return t(msg("Gmail, Calendar, Drive, Docs, Sheets and more."))
-    const total = workspace.summary().apps.length
-    const account = workspace.summary().accounts[0]
-    const connectedPart = t(msg("{{connected}} of {{total}} services"), {
-      connected,
-      total,
+  const workspaceSummary = (): string =>
+    describeGoogleWorkspace(workspace.summary(), t, {
+      isError: workspace.isError(),
     })
-    return account ? `${connectedPart} · ${account}` : connectedPart
-  }
   const disconnectAllGoogleAccounts = useDisconnectAllGoogleAccounts()
   const { showConfirmationDialog } = useConfirmationDialog()
   // After a Google app connects through the catalog, offer to retire the
@@ -168,7 +193,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           ? msg("Disconnect your old Google Workspace connection?")
           : msg("Disconnect your old Google Workspace connections?")
       ),
-      content: (
+      content: () => (
         <div class="space-y-2 text-sm text-muted-foreground">
           <p>
             <T>
@@ -230,6 +255,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     return `${accountPart} · ${servicePart}`
   }
 
+  const officialMcp = useOfficialMcpApps()
   const nativeApps = createMemo<NativeCatalogApp[]>(() => {
     const apps: NativeCatalogApp[] = chatAppsEnabled()
       ? chat.apps().map((app) => ({
@@ -264,7 +290,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         description: workspaceSummary(),
         categories: ["Productivity", "Communication"],
         icon: <AppRowIcon icon={<GoogleWorkspaceGlyph />} />,
-        connected: workspaceConnectedCount() > 0,
+        connected: isGoogleWorkspaceConnected(workspace.summary()),
         status: workspaceStatus(),
         attentionCountedInCatalog: true,
         onManage: () => setOpenAppId(GOOGLE_WORKSPACE_APP_ID),
@@ -284,15 +310,16 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         status: googleStatus.isError ? "attention" : "connected",
         onManage: () => setOpenAppId(GOOGLE_APP_ID),
       })
+    apps.push(...officialMcp.apps())
     return apps
   })
 
   return (
-    <V2SettingsPage class="settings-apps-content">
-      <V2SettingsIntro
+    <SettingsPage class="settings-apps-content">
+      <SettingsIntro
         headingLevel={1}
         title={props.showTitle === false ? undefined : <T>Connectors</T>}
-        class="v2-directory-intro"
+        class="directory-intro"
       />
 
       <Show
@@ -300,7 +327,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           (chatAppsEnabled() && chat.error()) ||
           githubStatus.isError ||
           googleStatus.isError ||
-          workspace.isError()
+          workspace.isError() ||
+          officialMcp.isError()
         }
       >
         <div
@@ -322,6 +350,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
               void githubStatus.refetch()
               void googleStatus.refetch()
               workspace.refetch()
+              officialMcp.retry()
             }}
           >
             <T>Try again</T>
@@ -341,9 +370,11 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           void githubStatus.refetch()
           void googleStatus.refetch()
           workspace.refetch()
+          officialMcp.retry()
         }}
         nativePending={
           features.isPending ||
+          officialMcp.isPending() ||
           (chatAppsEnabled() && chat.loading()) ||
           (githubStatus.isPending && githubStatusData() === undefined) ||
           (googleStatus.isPending && googleStatusData() === undefined) ||
@@ -353,7 +384,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           (chatAppsEnabled() && !!chat.error()) ||
           githubStatus.isError ||
           googleStatus.isError ||
-          workspace.isError()
+          workspace.isError() ||
+          officialMcp.isError()
         }
         onComposioGoogleConnected={
           googleAccounts().length > 0
@@ -364,6 +396,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 
       <ChatAppDialog
         app={openChatApp()}
+        section={openSection()}
         paidPlanRequired={chat.requiresPaidPlan?.()}
         billingChecking={
           chat.billingReady?.() === false && !chat.billingError?.()
@@ -372,11 +405,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onRetryBilling={() => void chat.retryBilling?.()}
         onRefresh={chat.refreshConnections}
         onOpenChange={(open) => {
-          if (!open) setOpenAppId(null)
+          if (!open) {
+            setOpenAppId(null)
+            setOpenSection(undefined)
+          }
         }}
         onConnect={async (provider, creds, signal) => {
           const step = await chat.handleConnect(provider, creds, signal)
-          if (step.kind === "done" && !signal?.aborted) setOpenAppId(null)
+          if (step.kind === "done" && !signal?.aborted) {
+            setOpenAppId(null)
+            setOpenSection(undefined)
+          }
           return step
         }}
         onDisconnect={chat.handleDisconnect}
@@ -444,7 +483,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       >
         <GoogleWorkspacePanel />
       </SettingsAppDialog>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 
@@ -537,10 +576,12 @@ export const GitHubPanel: Component = () => {
   const statusData = useRetainedQueryData(status)
   const reposData = useRetainedQueryData(repos)
   const [retainedRepos, setRetainedRepos] = createStore<GitHubRepo[]>([])
-  createEffect(() => {
-    const next = reposData()
-    setRetainedRepos(reconcile(next ?? [], { key: "id" }))
-  })
+  createEffect(
+    () => deep(reposData() ?? []),
+    (next) => {
+      setRetainedRepos(reconcile(next ?? [], (item) => item.id))
+    }
+  )
   const [search, setSearch] = createSignal("")
   const [langFilter, setLangFilter] = createSignal<string | null>(null)
   const [sortBy, setSortBy] = createSignal<"name" | "updated">("updated")
@@ -1069,7 +1110,12 @@ const SlackInstallRow: Component<{
   const [draft, setDraft] = createSignal<SlackInstallSettings>(
     props.install.settings ?? {}
   )
-  createEffect(() => setDraft(props.install.settings ?? {}))
+  createEffect(
+    () => deep(props.install.settings ?? {}),
+    (settings) => {
+      setDraft(settings)
+    }
+  )
 
   const commitSettings = (patch: Partial<SlackInstallSettings>) => {
     const next = { ...draft(), ...patch }
@@ -1095,7 +1141,7 @@ const SlackInstallRow: Component<{
   const writableGraphs = createMemo(() =>
     graphs.isPending
       ? []
-      : (graphs.data?.knowledgeGraphs ?? []).filter(
+      : (queryData(graphs)?.knowledgeGraphs ?? []).filter(
           (g) => g.canWrite && !g.isMain
         )
   )
@@ -1114,7 +1160,7 @@ const SlackInstallRow: Component<{
   const readableGraphs = createMemo(() =>
     graphs.isPending
       ? []
-      : (graphs.data?.knowledgeGraphs ?? []).filter(
+      : (queryData(graphs)?.knowledgeGraphs ?? []).filter(
           (g) => g.canRead !== false && !g.isMain
         )
   )
@@ -1308,7 +1354,7 @@ const SlackInstallRow: Component<{
           </div>
           <ToolAccessMatrix
             catalog={
-              toolCatalog.isPending ? [] : (toolCatalog.data?.tools ?? [])
+              toolCatalog.isPending ? [] : (queryData(toolCatalog)?.tools ?? [])
             }
             loading={toolCatalog.isPending}
             error={toolCatalog.isError}
@@ -1721,28 +1767,48 @@ const SlackMCPGuide: Component = () => {
 export const DiscordBotPanel: Component<{
   paidPlanRequired?: boolean
   billingChecking?: boolean
+  /** Open at "Use my own bot" (an in-chat setup card asked for it). */
+  ownBot?: boolean
 }> = (props) => {
   const t = useT()
   const status = useDiscordStatus()
   const { connect, disconnect, isConnecting } = useDiscordOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [showOwnBot, setShowOwnBot] = createSignal(!!props.ownBot)
+  createEffect(
+    () => props.ownBot,
+    (requested) => {
+      if (requested) setShowOwnBot(true)
+    }
+  )
 
   const handleConnect = () => {
     if (!props.paidPlanRequired && !props.billingChecking) connect()
   }
 
-  const installs = createMemo(() =>
-    status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
-  )
+  const installs = createMemo(() => queryData(status)?.installs ?? [])
+
+  const installName = (install: DiscordInstall) => {
+    const server = install.teamName || install.teamId
+    return install.botIdentity === "byob"
+      ? `${server} · ${install.botApplicationId || t(msg("Your bot"))}`
+      : server
+  }
 
   const handleDisconnect = (install: DiscordInstall) => {
     showConfirmationDialog({
-      title: t(msg("Remove Discord server")),
+      title: t(
+        install.botIdentity === "byob"
+          ? msg("Disconnect Discord bot")
+          : msg("Remove Discord server")
+      ),
       content: t(
-        msg(
-          "Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."
-        ),
-        { name: install.teamName || install.teamId }
+        install.botIdentity === "byob"
+          ? msg("Disconnect {{name}} from Ditto? Your bot stays in the server.")
+          : msg(
+              "Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."
+            ),
+        { name: installName(install) }
       ),
       confirmLabel: t(msg("Remove")),
       cancelLabel: t(msg("Cancel")),
@@ -1763,7 +1829,7 @@ export const DiscordBotPanel: Component<{
       </p>
 
       <Show
-        when={!status.isLoading && !status.isPending}
+        when={!status.isPending}
         fallback={
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
@@ -1772,10 +1838,10 @@ export const DiscordBotPanel: Component<{
         }
       >
         <Show
-          when={status.data?.connected && installs().length > 0}
+          when={queryData(status)?.connected && installs().length > 0}
           fallback={
             <Show
-              when={!(status.isError && !status.data)}
+              when={!(status.isError && !queryData(status))}
               fallback={
                 <div class="space-y-2" role="alert">
                   <p class="text-sm text-destructive">
@@ -1822,14 +1888,24 @@ export const DiscordBotPanel: Component<{
                       <span class="truncate">
                         {install.teamName || install.teamId}
                       </span>
+                      <Show when={install.botIdentity === "byob"}>
+                        <span class="text-muted-foreground">
+                          <T>Your bot</T>
+                          <Show when={install.botApplicationId}>
+                            {(id) => (
+                              <span class="ml-1 font-mono text-xs">{id()}</span>
+                            )}
+                          </Show>
+                        </span>
+                      </Show>
                     </div>
                     <Button
                       variant="ghost"
                       size="sm"
-                      class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
+                      class="min-h-11 min-w-11 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
                       onClick={() => handleDisconnect(install)}
                       aria-label={t(msg("Remove {{name}}"), {
-                        name: install.teamName || install.teamId,
+                        name: installName(install),
                       })}
                     >
                       <Trash2 class="h-3.5 w-3.5" />
@@ -1861,6 +1937,27 @@ export const DiscordBotPanel: Component<{
           </div>
         </Show>
       </Show>
+      <Button
+        variant="ghost"
+        class="min-h-11 gap-2"
+        aria-expanded={showOwnBot() ? "true" : "false"}
+        onClick={() => setShowOwnBot(!showOwnBot())}
+      >
+        <T>Use my own bot</T>
+        <ChevronDown
+          class={
+            showOwnBot()
+              ? "h-4 w-4 rotate-180 transition-transform"
+              : "h-4 w-4 transition-transform"
+          }
+          aria-hidden="true"
+        />
+      </Button>
+      <Show when={showOwnBot()}>
+        <DiscordBYOBPanel
+          disabled={props.paidPlanRequired || props.billingChecking}
+        />
+      </Show>
     </div>
   )
 }
@@ -1886,9 +1983,7 @@ export const SlackBotPanel: Component<{
     if (!props.paidPlanRequired && !props.billingChecking) connect()
   }
 
-  const installs = createMemo(() =>
-    status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
-  )
+  const installs = createMemo(() => queryData(status)?.installs ?? [])
 
   const handleDisconnect = (install: SlackInstall) => {
     showConfirmationDialog({
@@ -1913,7 +2008,7 @@ export const SlackBotPanel: Component<{
     <div class="space-y-4">
       {/* No intro line: the dialog section above already says what this is. */}
       <Show
-        when={!status.isLoading && !status.isPending}
+        when={!status.isPending}
         fallback={
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
@@ -1922,10 +2017,10 @@ export const SlackBotPanel: Component<{
         }
       >
         <Show
-          when={status.data?.connected && installs().length > 0}
+          when={queryData(status)?.connected && installs().length > 0}
           fallback={
             <Show
-              when={!(status.isError && !status.data)}
+              when={!(status.isError && !queryData(status))}
               fallback={
                 <div class="space-y-2" role="alert">
                   <p class="text-sm text-destructive">

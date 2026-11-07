@@ -1,5 +1,6 @@
-import { ariaHideOutside } from "@kobalte/core/primitives/create-hide-outside"
+import { ariaHideOutside } from "@/lib/ariaHideOutside"
 import { isInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { CHAT_SCROLL_SELECTOR } from "@/lib/chat/scrollController"
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -70,6 +71,9 @@ function captureScrollPositions(root: HTMLElement) {
     "[class*='scroll'], [class*='overflow']"
   )
   for (const el of scrollables) {
+    // The chat feed has one scroll writer (scrollController.ts) and keeps its
+    // own position under a modal; restoring it here would be a second writer.
+    if (el.matches(CHAT_SCROLL_SELECTOR)) continue
     if (el.scrollTop > 0) {
       scrollSnapshot.push({ element: el, scrollTop: el.scrollTop })
     }
@@ -101,10 +105,9 @@ function isolateBackgroundRoot(element: HTMLElement) {
   if (isolatedBackgroundRoots.has(element)) return
   captureScrollPositions(element)
   element.setAttribute(PREV_INERT_ATTR, element.inert ? "true" : "false")
-  // Share ARIA ownership with Kobalte dialogs/menus. A direct aria-hidden
-  // write makes Kobalte skip owning this root and hide its descendants instead;
-  // parking/reinserting those descendants can leak its nested refcounts.
-  // Scope to this root so late interactive overlay portals stay excluded.
+  // Share refcounted ARIA ownership with focusedDocument's isolation so either
+  // can release first. Scope to this root so late interactive overlay portals
+  // stay excluded.
   isolatedBackgroundRoots.set(element, ariaHideOutside([], element))
   element.inert = true
 }

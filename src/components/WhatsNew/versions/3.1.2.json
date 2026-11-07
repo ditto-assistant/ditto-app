@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agent sidebar",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Agent actions are easier to find",
+          "description": "The sidebar now shows the available actions for an agent when you open its menu."
+        }
+      ]
+    }
+  ]
+}

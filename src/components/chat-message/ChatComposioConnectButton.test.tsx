@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 
 const mocks = vi.hoisted(() => ({
@@ -12,13 +12,19 @@ const mocks = vi.hoisted(() => ({
   enabled: undefined as undefined | (() => boolean),
   uid: "chat-user" as string | undefined,
 }))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => (mocks.uid ? { uid: mocks.uid } : undefined) }),
 }))
 vi.mock("@/hooks/useComposioApps", () => ({
   useConnectComposioApp: (enabled: () => boolean) => {
     mocks.enabled = enabled
-    return { mutateAsync: mocks.mutate }
+    return { mutate: mocks.mutate }
   },
 }))
 vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
@@ -66,6 +72,8 @@ const succeed = async () => {
     connectedAccountId: "ca-outlook",
   })
   await Promise.resolve()
+  flush()
+  await Promise.resolve()
 }
 
 it("one click reserves OAuth before the request and never navigates the chat", async () => {
@@ -79,7 +87,10 @@ it("one click reserves OAuth before the request and never navigates the chat", a
   expect(mocks.open.mock.invocationCallOrder[0]).toBeLessThan(
     mocks.mutate.mock.invocationCallOrder[0]
   )
-  expect(mocks.mutate).toHaveBeenCalledWith({ slug: "outlook" })
+  expect(mocks.mutate).toHaveBeenCalledWith({
+    slug: "outlook",
+    replyTarget: { threadId: "romanee-thread", kgID: "" },
+  })
   expect(mocks.enabled?.()).toBe(true)
   await succeed()
   expect(popup.location.href).toBe(
@@ -108,6 +119,8 @@ it("closes the reserved popup on failure and allows retry", async () => {
   mount()
   click()
   rejectRequest(new Error("failed"))
+  await Promise.resolve()
+  flush()
   await Promise.resolve()
   expect(popup.close).toHaveBeenCalledTimes(1)
   expect(mocks.error).toHaveBeenCalledWith(
@@ -172,6 +185,8 @@ it("closes a failed reservation even after unmount", async () => {
   unmount()
   rejectRequest(new Error("failed"))
   await Promise.resolve()
+  flush()
+  await Promise.resolve()
   expect(popup.close).toHaveBeenCalledTimes(1)
 })
 it("explains an overlapping authorization without opening another window", () => {
@@ -214,14 +229,20 @@ it("keeps keyboard focus on the tile when it becomes a receipt or an action", as
   expect(button).toHaveFocus()
   setStatus("connecting")
   await Promise.resolve()
+  flush()
+  await Promise.resolve()
   expect(
     screen.getByRole("group", { name: "Outlook: connecting" })
   ).toHaveFocus()
   setStatus("connected")
+  flush()
+  await Promise.resolve()
   expect(
     screen.getByRole("group", { name: "Outlook, connected" })
   ).toHaveFocus()
   setStatus("available")
+  await Promise.resolve()
+  flush()
   await Promise.resolve()
   expect(screen.getByRole("button", { name: "Connect Outlook" })).toHaveFocus()
 })
@@ -240,6 +261,8 @@ it("does not move draft focus when a tile status changes", async () => {
   const draft = screen.getByRole("textbox", { name: "Draft" })
   draft.focus()
   setStatus("connecting")
+  await Promise.resolve()
+  flush()
   await Promise.resolve()
   expect(draft).toHaveFocus()
 })

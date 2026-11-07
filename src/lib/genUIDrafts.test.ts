@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   clearAllGenUIDrafts,
@@ -16,6 +17,7 @@ describe("gen UI drafts", () => {
     saveGenUIDraft("ui_1", { fields: { budget: ["450000"] } })
     saveGenUIDraft("ui_1", { reply: "half typed" })
 
+    flush()
     expect(genUIDraftFor("ui_1")).toMatchObject({
       fields: { budget: ["450000"] },
       reply: "half typed",
@@ -28,6 +30,7 @@ describe("gen UI drafts", () => {
 
     // The signal is module state; sessionStorage is what actually crosses a
     // reload, so read it the way a fresh module instance would.
+    flush()
     const raw = sessionStorage.getItem("ditto:gen-ui-drafts:v1")
     expect(raw).toBeTruthy()
     expect(JSON.parse(raw ?? "{}")).toMatchObject({
@@ -40,6 +43,7 @@ describe("gen UI drafts", () => {
     // the draft entirely, the seed would reappear on the next open.
     saveGenUIDraft("ui_cleared", { fields: { name: [] } })
 
+    flush()
     expect(genUIDraftFor("ui_cleared")?.fields).toEqual({ name: [] })
     expect(isEmptyGenUIDraft({ fields: { name: [] }, updatedAt: 1 })).toBe(
       false
@@ -49,6 +53,7 @@ describe("gen UI drafts", () => {
   it("drops a draft that records no edit at all", () => {
     saveGenUIDraft("ui_nothing", {})
 
+    flush()
     expect(genUIDraftFor("ui_nothing")).toBeUndefined()
     expect(isEmptyGenUIDraft({ updatedAt: 1 })).toBe(true)
   })
@@ -57,6 +62,7 @@ describe("gen UI drafts", () => {
     saveGenUIDraft("ui_merge", { fields: { a: ["1"] } })
     saveGenUIDraft("ui_merge", { picked: ["item-2"] })
 
+    flush()
     expect(genUIDraftFor("ui_merge")).toMatchObject({
       fields: { a: ["1"] },
       picked: ["item-2"],
@@ -67,6 +73,7 @@ describe("gen UI drafts", () => {
     saveGenUIDraft("ui_sent", { fields: { a: ["1"] } })
     clearGenUIDraft("ui_sent")
 
+    flush()
     expect(genUIDraftFor("ui_sent")).toBeUndefined()
     expect(sessionStorage.getItem("ditto:gen-ui-drafts:v1")).toBeNull()
   })
@@ -76,6 +83,7 @@ describe("gen UI drafts", () => {
     expect(() => genUIDraftFor("ui_1")).not.toThrow()
 
     saveGenUIDraft("ui_after", { reply: "still works" })
+    flush()
     expect(genUIDraftFor("ui_after")?.reply).toBe("still works")
   })
 })

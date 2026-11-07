@@ -1,9 +1,11 @@
-import { ComponentProps, splitProps } from "solid-js"
+import { omit } from "solid-js"
 
 import { cn } from "@/lib/utils"
+import type { ComponentProps } from "@solidjs/web"
 
 function Label(props: ComponentProps<"label">) {
-  const [local, others] = splitProps(props, ["class"])
+  const local = props
+  const others = omit(props, "class")
   return (
     <label
       class={cn(

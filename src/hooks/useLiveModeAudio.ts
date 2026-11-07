@@ -94,6 +94,9 @@ export function useLiveModeAudio(
   const [isPlaying, setIsPlaying] = createSignal(false)
   const [isMuted, setIsMuted] = createSignal(false)
 
+  let playing = false
+  let muted = false
+
   interface CaptureAttempt {
     handlers: LiveModeAudioCaptureHandlers
     stream: MediaStream | null
@@ -129,7 +132,7 @@ export function useLiveModeAudio(
   let activeSources: AudioBufferSourceNode[] = []
 
   function updateAmplitudeFromFrame(frame: Float32Array) {
-    if (isMuted()) {
+    if (muted) {
       setAmplitude(0)
       return
     }
@@ -152,14 +155,14 @@ export function useLiveModeAudio(
       sum += value * value
     }
     const rms = Math.sqrt(sum / attempt.analyserData.length)
-    setAmplitude(isMuted() ? 0 : Math.min(1, rms * 3))
+    setAmplitude(muted ? 0 : Math.min(1, rms * 3))
     attempt.frameId = requestAnimationFrame(() =>
       updateAmplitudeFromAnalyser(attempt)
     )
   }
 
   function updatePlaybackAmplitudeFromAnalyser() {
-    if (!isPlaying()) {
+    if (!playing) {
       playbackAmplitudeFrameId = null
       setPlaybackAmplitude(0)
       return
@@ -187,7 +190,8 @@ export function useLiveModeAudio(
   }
 
   function startPlaybackMeter(): void {
-    if (!isPlaying()) {
+    if (!playing) {
+      playing = true
       setIsPlaying(true)
       playbackHandlers.onPlaybackStart?.()
     }
@@ -199,7 +203,8 @@ export function useLiveModeAudio(
   }
 
   function stopPlaybackMeter(): void {
-    const wasPlaying = isPlaying()
+    const wasPlaying = playing
+    playing = false
     setIsPlaying(false)
     setPlaybackAmplitude(0)
     if (playbackAmplitudeFrameId !== null) {
@@ -250,7 +255,7 @@ export function useLiveModeAudio(
       assertCurrent(attempt)
     }
     attempt.stream = stream
-    for (const track of stream.getAudioTracks()) track.enabled = !isMuted()
+    for (const track of stream.getAudioTracks()) track.enabled = !muted
     return stream
   }
 
@@ -287,7 +292,7 @@ export function useLiveModeAudio(
       resumeStream: () => requestCaptureStream(attempt),
       onFrameProcessed: (_probabilities: unknown, frame: Float32Array) => {
         if (!isCurrent(attempt) || attempt.gate !== gate) return
-        if (isMuted()) {
+        if (muted) {
           setAmplitude(0)
           return
         }
@@ -295,7 +300,7 @@ export function useLiveModeAudio(
         emitVadGateEvents(attempt, gate.handleFrame(frame))
       },
       onSpeechRealStart: () => {
-        if (!isCurrent(attempt) || attempt.gate !== gate || isMuted()) return
+        if (!isCurrent(attempt) || attempt.gate !== gate || muted) return
         emitVadGateEvents(attempt, gate.startSpeech())
       },
       onSpeechEnd: () => {
@@ -306,7 +311,7 @@ export function useLiveModeAudio(
           gate.discardBufferedFrames()
       },
       onSpeechStart: () => {
-        if (!isCurrent(attempt) || attempt.gate !== gate || isMuted()) return
+        if (!isCurrent(attempt) || attempt.gate !== gate || muted) return
         gate.markSpeechStarted()
       },
     })
@@ -336,7 +341,7 @@ export function useLiveModeAudio(
     attempt.source.connect(attempt.processor)
     attempt.processor.connect(context.destination)
     attempt.processor.onaudioprocess = (event) => {
-      if (!isCurrent(attempt) || isMuted()) return
+      if (!isCurrent(attempt) || muted) return
       attempt.handlers.onAudioChunk(
         float32FrameToBase64(event.inputBuffer.getChannelData(0))
       )
@@ -496,7 +501,8 @@ export function useLiveModeAudio(
   }
 
   function toggleMute() {
-    const newMuted = !isMuted()
+    const newMuted = !muted
+    muted = newMuted
     setIsMuted(newMuted)
 
     if (newMuted) {

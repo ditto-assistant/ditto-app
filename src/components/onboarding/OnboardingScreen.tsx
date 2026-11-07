@@ -5,10 +5,9 @@ import {
   createMemo,
   createSignal,
   For,
+  Loading,
   Match,
-  on,
   Show,
-  Suspense,
   Switch,
   untrack,
 } from "solid-js"
@@ -30,13 +29,15 @@ import RoleStep from "@/components/onboarding/steps/RoleStep"
 import TermsStep from "@/components/onboarding/steps/TermsStep"
 import {
   buildOnboardingSteps,
-  formatTokens,
   type OnboardingStepID,
   ROLE_OPTIONS,
   safeReturnPath,
+  stepProgress,
   wantsCodingAgentStep,
 } from "@/components/onboarding/onboardingModel"
+import { FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature, useFeaturesCurrent } from "@/hooks/useFeatures"
 import { useOnboardingJourney } from "@/hooks/useOnboarding"
 import {
   useOnboardingProfile,
@@ -59,6 +60,7 @@ import { isWebPushSupported } from "@/lib/webPush"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import TemplateOnboarding, {
   useTemplateAgentOpener,
 } from "@/screens/TemplateOnboarding"
@@ -164,6 +166,41 @@ export default function OnboardingScreen() {
       ? ""
       : (untrackedQueryData(userQuery)?.handle?.trim() ?? "")
 
+  // Chat-first onboarding drops the role question: it never changed what
+  // Ditto did next, and connecting apps does.
+  const flagsCurrent = useFeaturesCurrent()
+  const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  // The step list depends on chat_onboarding, so the flow waits for a current
+  // answer (not one restored from last session's cache) and then decides once
+  // whether to ask for a role: a flag that changes mid-flow must neither pull
+  // a step out from under someone nor shift the step counter, and the recap
+  // lists exactly the questions this visit asked.
+  // The decision belongs to one account: a different signed-in account
+  // starts over and waits for its own answer.
+  const [flagsSettled, setFlagsSettled] = createSignal(false)
+  const [askRole, setAskRole] = createSignal(true)
+  const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
+  let flagsLatchedFor: string | null = null
+  createEffect(
+    () => ({
+      uid: uid(),
+      current: flagsCurrent(),
+      chat: chatOnboarding(),
+    }),
+    (next) => {
+      if (flagsLatchedFor !== null && flagsLatchedFor !== next.uid) {
+        // The new account starts at its own first step, once its flags land.
+        flagsLatchedFor = null
+        setFlagsSettled(false)
+        setAskRole(true)
+        setCurrent(null)
+      }
+      if (!next.current || flagsLatchedFor !== null) return
+      flagsLatchedFor = next.uid
+      setAskRole(!next.chat)
+      setFlagsSettled(true)
+    }
+  )
   const codingAgent = () =>
     wantsCodingAgentStep(effective().role, {
       ...effective().acquisition,
@@ -177,6 +214,7 @@ export default function OnboardingScreen() {
       codingAgent: codingAgent(),
       // Device notifications: the native apps or an installed web app.
       native: isNativePlatform() || isWebPushSupported(),
+      askRole: askRole(),
     })
   )
 
@@ -216,9 +254,9 @@ export default function OnboardingScreen() {
     profileQuery.settled() &&
     !tos.statusLoading &&
     !tos.tosLoading &&
-    !userQuery.isPending
+    !userQuery.isPending &&
+    flagsSettled()
 
-  const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
   const [finishing, setFinishing] = createSignal(false)
   const [connectedApps, setConnectedApps] = createSignal(0)
 
@@ -227,65 +265,70 @@ export default function OnboardingScreen() {
   // Start on the first step the account has not answered — or, when resuming
   // from "Finish setting up", the first one it has not actually done. After
   // that the person drives: answering a step never yanks them elsewhere.
-  createEffect(() => {
-    if (current() !== null || !ready()) return
-    const pending = (id: OnboardingStepID) =>
-      resuming() ? !isDone(id) : !isResolved(id)
-    const first = steps().find((step) => step.id !== "done" && pending(step.id))
-    setCurrent(first?.id ?? steps()[steps().length - 1]?.id ?? "done")
-  })
+  createEffect(
+    () => {
+      if (current() !== null || !ready()) return null
+      const pending = (id: OnboardingStepID) =>
+        resuming() ? !isDone(id) : !isResolved(id)
+      const first = steps().find(
+        (step) => step.id !== "done" && pending(step.id)
+      )
+      return first?.id ?? steps()[steps().length - 1]?.id ?? "done"
+    },
+    (first) => {
+      if (first) setCurrent(first)
+    }
+  )
 
   // Resuming re-opens a dismissed or finished setup on the server too, so the
   // gate and the reminder emails treat it as in progress again.
   let resumed = false
-  createEffect(() => {
-    if (resumed || !resuming() || !ready() || !tosAccepted()) return
-    resumed = true
-    patch.mutate({ completed: false, dismissed: false })
-  })
+  createEffect(
+    () => resuming() && ready() && tosAccepted(),
+    (resume) => {
+      if (resumed || !resume) return
+      resumed = true
+      patch.mutate({ completed: false, dismissed: false })
+    }
+  )
 
   // Record first-touch acquisition for an account that consented earlier.
   let acquisitionSent = false
-  createEffect(() => {
-    if (acquisitionSent || !ready() || !tosAccepted()) return
-    if (Object.keys(urlAcquisition).length === 0) return
-    acquisitionSent = true
-    if (Object.keys(untrack(effective).acquisition).length > 0) return
-    patch.mutate({ acquisition: urlAcquisition })
-  })
+  createEffect(
+    () => ready() && tosAccepted(),
+    (accepted) => {
+      if (acquisitionSent || !accepted) return
+      if (Object.keys(urlAcquisition).length === 0) return
+      acquisitionSent = true
+      if (Object.keys(untrack(effective).acquisition).length > 0) return
+      patch.mutate({ acquisition: urlAcquisition })
+    }
+  )
 
   const index = () => steps().findIndex((step) => step.id === current())
-  const progressSteps = () => steps().filter((step) => step.id !== "done")
-  const progressIndex = () =>
-    Math.max(
-      0,
-      Math.min(
-        progressSteps().length - 1,
-        progressSteps().findIndex((step) => step.id === current())
-      )
-    )
+  const progress = () => stepProgress(steps(), current())
   const eyebrow = () => {
     if (current() === "done" || mode() === "terms-only") return undefined
+    // A step an earlier answer added is not numbered, so the total holds.
+    if (progress().extra) return t(msg("Extra step"))
     return t(msg("Step {{step}} of {{total}}"), {
-      step: progressIndex() + 1,
-      total: progressSteps().length,
+      step: progress().index + 1,
+      total: progress().total,
     })
   }
 
   let mainRef: HTMLElement | undefined
-  createEffect(
-    on(current, (step, previous) => {
-      if (!step || previous === undefined || previous === null) return
-      // New step: start at its top and move focus to its heading, so keyboard
-      // and screen-reader users land where sighted users look.
-      mainRef?.scrollTo?.({ top: 0 })
-      queueMicrotask(() =>
-        document
-          .getElementById("onboarding-step-title")
-          ?.focus({ preventScroll: true })
-      )
-    })
-  )
+  createEffect(current, (step, previous) => {
+    if (!step || previous === undefined || previous === null) return
+    // New step: start at its top and move focus to its heading, so keyboard
+    // and screen-reader users land where sighted users look.
+    mainRef?.scrollTo?.({ top: 0 })
+    queueMicrotask(() =>
+      document
+        .getElementById("onboarding-step-title")
+        ?.focus({ preventScroll: true })
+    )
+  })
 
   const goNext = () => {
     const list = steps()
@@ -327,7 +370,7 @@ export default function OnboardingScreen() {
   ) => {
     setFinishing(true)
     await Promise.race([
-      patch.mutateAsync(answer).catch(() => undefined),
+      patch.mutate(answer).catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, 4_000)),
     ])
     leave(path)
@@ -351,6 +394,19 @@ export default function OnboardingScreen() {
     goNext()
   }
 
+  // What the About you step shows, owned here because the step unmounts on
+  // Back/forward and its own signals go with it: an answer changed but not
+  // sent was gone on return (DITTO-1767).
+  const [roleDraft, setRoleDraft] = createSignal<{
+    uid: string
+    role: OnboardingRole
+    detail: string
+  } | null>(null)
+  const draftFor = () => {
+    const draft = roleDraft()
+    return draft && draft.uid === uid() ? draft : null
+  }
+
   const submitRole = (role: OnboardingRole, detail: string) => {
     patch.mutate({ role, roleDetail: detail, steps: { role: "completed" } })
     goNext()
@@ -365,7 +421,7 @@ export default function OnboardingScreen() {
     setFinishing(true)
     await Promise.race([
       patch
-        .mutateAsync({ completed: true, steps: { done: "completed" } })
+        .mutate({ completed: true, steps: { done: "completed" } })
         .catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, 4_000)),
     ])
@@ -380,13 +436,17 @@ export default function OnboardingScreen() {
 
   const summary = createMemo<DoneSummaryItem[]>(() => {
     const items: DoneSummaryItem[] = [
-      {
-        id: "role",
-        done: !!roleLabel(),
-        label: roleLabel()
-          ? t(msg("Role: {{role}}"), { role: roleLabel() })
-          : t(msg("Role not set")),
-      },
+      ...(!askRole()
+        ? []
+        : [
+            {
+              id: "role",
+              done: !!roleLabel(),
+              label: roleLabel()
+                ? t(msg("Role: {{role}}"), { role: roleLabel() })
+                : t(msg("Role not set")),
+            },
+          ]),
       {
         id: "handle",
         done: !!handle(),
@@ -471,7 +531,7 @@ export default function OnboardingScreen() {
 
   return (
     <div
-      class="onboarding-root v2-portal-scope fixed inset-0 z-10 flex flex-col bg-background text-foreground"
+      class="onboarding-root portal-scope fixed inset-0 z-10 flex flex-col bg-background text-foreground"
       data-onboarding-step={current() ?? "loading"}
       data-onboarding-mode={mode()}
     >
@@ -480,10 +540,7 @@ export default function OnboardingScreen() {
         <Show when={mode() === "full" && current() && current() !== "done"}>
           {/* The brand dots set their own display, so hide the wrapper. */}
           <span class="lg:hidden">
-            <DittoStepDots
-              count={progressSteps().length}
-              active={progressIndex()}
-            />
+            <DittoStepDots count={progress().total} active={progress().index} />
           </span>
         </Show>
         <div class="ml-auto flex items-center gap-2">
@@ -583,10 +640,10 @@ export default function OnboardingScreen() {
                 </p>
                 <p class="mt-1 text-sm text-muted-foreground">
                   {t(msg("{{have}} of {{cap}} — connect apps to earn more."), {
-                    have: formatTokens(
+                    have: formatDollarBalance(
                       (credits()?.signupGrant ?? 0) + (credits()?.earned ?? 0)
                     ),
-                    cap: formatTokens(credits()?.cap ?? 0),
+                    cap: formatDollarBalance(credits()?.cap ?? 0),
                   })}
                 </p>
               </div>
@@ -597,6 +654,7 @@ export default function OnboardingScreen() {
         <main
           ref={(element) => (mainRef = element)}
           class="min-h-0 flex-1 overflow-y-auto"
+          data-onboarding-scroll
         >
           <div class="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 pb-6 pt-8 sm:px-10 sm:pb-12 sm:pt-14">
             <Show
@@ -616,7 +674,7 @@ export default function OnboardingScreen() {
                 <T>Back</T>
               </button>
             </Show>
-            <Suspense fallback={<StepSkeleton />}>
+            <Loading fallback={<StepSkeleton />}>
               <Show
                 when={!savedView()}
                 fallback={<TemplateOnboarding embedded />}
@@ -635,11 +693,20 @@ export default function OnboardingScreen() {
                       <Match when={step() === "role"}>
                         <RoleStep
                           eyebrow={eyebrow()}
-                          role={effective().role}
-                          roleDetail={effective().roleDetail}
+                          role={draftFor()?.role ?? effective().role}
+                          roleDetail={
+                            draftFor()?.detail ?? effective().roleDetail
+                          }
+                          onChange={(role, detail) =>
+                            setRoleDraft({ uid: uid(), role, detail })
+                          }
                           saving={false}
                           onSubmit={submitRole}
-                          onSkip={() => answer("role", "skipped")}
+                          onSkip={() => {
+                            // Skipping drops the unsent choice with it.
+                            setRoleDraft(null)
+                            answer("role", "skipped")
+                          }}
                         />
                       </Match>
                       <Match when={step() === "handle"}>
@@ -732,7 +799,7 @@ export default function OnboardingScreen() {
                   )}
                 </Show>
               </Show>
-            </Suspense>
+            </Loading>
           </div>
         </main>
       </div>

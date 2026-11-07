@@ -1,5 +1,9 @@
 import { z } from "zod"
-import { AgentConnectionSchema, type ChatAgent } from "@/api/chatAgents"
+import {
+  AgentConnectionSchema,
+  type ChatAgent,
+  ChatAgentLastMessageSchema,
+} from "@/api/chatAgents"
 import {
   type Session,
   SessionMetadataSchema,
@@ -93,6 +97,10 @@ const ChatSidebarAgentRawSchema = z.object({
   updatedAt: z.coerce.date().optional(),
   metadata: z.record(z.string(), z.unknown()).default({}),
   connections: z.array(AgentConnectionSchema).default([]),
+  unreadChats: z.number().int().optional(),
+  unreadMessages: z.number().int().optional(),
+  pendingApprovals: z.number().int().optional(),
+  lastMessage: ChatAgentLastMessageSchema.optional(),
 })
 
 export const ChatSidebarAgentSchema = ChatSidebarAgentRawSchema.transform(
@@ -117,6 +125,10 @@ export const ChatSidebarAgentSchema = ChatSidebarAgentRawSchema.transform(
         : {}),
     },
     connections: agent.connections,
+    unreadChats: agent.unreadChats,
+    unreadMessages: agent.unreadMessages,
+    pendingApprovals: agent.pendingApprovals,
+    lastMessage: agent.lastMessage,
   })
 )
 

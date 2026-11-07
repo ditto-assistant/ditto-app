@@ -23,7 +23,7 @@ async function open(mode: string) {
 }
 let p = await open("available")
 await p.getByRole("button", { name: "All apps", exact: true }).click()
-const app = p.locator(".v2-settings-row").filter({
+const app = p.locator(".settings-row").filter({
   has: p.getByRole("button", { name: "Open TeamSnap Classic", exact: true }),
 })
 await app.waitFor({ timeout: 60000 })

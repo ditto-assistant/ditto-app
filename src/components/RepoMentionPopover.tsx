@@ -69,28 +69,30 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
   const t = useT()
   let listbox: HTMLDivElement | undefined
   let searchInput: HTMLInputElement | undefined
-  createEffect(() => {
-    const key = props.items[props.selectedIndex]?.key
-    if (!props.visible || !key) return
-    // The keyed rows settle after this effect. Scroll only the picker, so an
-    // expanded app list cannot move the conversation or the composer.
-    queueMicrotask(() => {
-      if (
-        !listbox?.isConnected ||
-        props.items[props.selectedIndex]?.key !== key
-      )
-        return
-      const option = listbox.querySelector<HTMLElement>(
-        `#composer-mention-option-${props.selectedIndex}`
-      )
-      if (!option) return
-      const bounds = listbox.getBoundingClientRect()
-      const row = option.getBoundingClientRect()
-      if (row.bottom > bounds.bottom)
-        listbox.scrollTop += row.bottom - bounds.bottom
-      else if (row.top < bounds.top) listbox.scrollTop -= bounds.top - row.top
-    })
-  })
+  createEffect(
+    () => (props.visible ? props.items[props.selectedIndex]?.key : undefined),
+    (key) => {
+      if (!key) return
+      // The keyed rows settle after this effect. Scroll only the picker, so an
+      // expanded app list cannot move the conversation or the composer.
+      queueMicrotask(() => {
+        if (
+          !listbox?.isConnected ||
+          props.items[props.selectedIndex]?.key !== key
+        )
+          return
+        const option = listbox.querySelector<HTMLElement>(
+          `#composer-mention-option-${props.selectedIndex}`
+        )
+        if (!option) return
+        const bounds = listbox.getBoundingClientRect()
+        const row = option.getBoundingClientRect()
+        if (row.bottom > bounds.bottom)
+          listbox.scrollTop += row.bottom - bounds.bottom
+        else if (row.top < bounds.top) listbox.scrollTop -= bounds.top - row.top
+      })
+    }
+  )
   const options = (touch = false) => (
     <>
       <Show when={props.filesError}>
@@ -165,8 +167,10 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                 id={`composer-mention-option-${index()}`}
                 type="button"
                 role="option"
-                aria-selected={index() === props.selectedIndex}
-                aria-disabled={item.disabled || undefined}
+                aria-selected={
+                  index() === props.selectedIndex ? "true" : "false"
+                }
+                aria-disabled={item.disabled ? "true" : undefined}
                 tabindex={touch ? 0 : -1}
                 class={`flex w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors ${
                   touch ? "min-h-12 py-2" : "py-1.5"

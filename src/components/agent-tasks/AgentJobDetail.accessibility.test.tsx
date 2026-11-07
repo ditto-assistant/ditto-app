@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -9,7 +10,12 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useAgentJobs", () => ({
   useAgentJobEvents: () => ({ events: () => [], isLoading: () => false }),
-  useAgentJobArtifacts: () => ({ isPending: false, data: { artifacts: [] } }),
+  useAgentJobArtifacts: () => ({
+    isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
+    data: { artifacts: [] },
+  }),
 }))
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
@@ -146,20 +152,27 @@ describe("AgentJobDetail mobile accessibility", () => {
     ))
 
     const back = screen.getByRole("button", { name: "Back to tasks" })
+    flush()
     expect(back.className).toContain("h-11")
+    flush()
     expect(back.className).toContain("focus-visible:ring-2")
+    flush()
     expect(
       screen.getByRole("button", { name: /approve & run/i }).className
     ).toContain("min-h-11")
+    flush()
     expect(screen.getByRole("button", { name: "Cancel" }).className).toContain(
       "min-h-11"
     )
+    flush()
     expect(screen.getByRole("button", { name: "Delete" }).className).toContain(
       "min-h-11"
     )
+    flush()
     expect(screen.getByTestId("task-detail-header").className).toContain(
       "flex-wrap"
     )
+    flush()
     expect(screen.getByTestId("task-detail-actions").className).toContain(
       "max-sm:w-full"
     )
@@ -177,18 +190,23 @@ describe("AgentJobDetail mobile accessibility", () => {
       />
     ))
 
+    flush()
     expect(
       screen.queryByRole("button", { name: /approve & run/i })
     ).not.toBeInTheDocument()
+    flush()
     expect(
       screen.queryByRole("button", { name: "Cancel" })
     ).not.toBeInTheDocument()
+    flush()
     expect(
       screen.queryByRole("button", { name: "Delete" })
     ).not.toBeInTheDocument()
+    flush()
     expect(
       screen.getByRole("button", { name: "Back to tasks" })
     ).toBeInTheDocument()
+    flush()
     expect(
       screen.getByRole("button", { name: "Restyle the report" })
     ).toBeInTheDocument()
@@ -207,15 +225,21 @@ describe("AgentJobDetail mobile accessibility", () => {
     ))
 
     const activity = screen.getByRole("button", { name: "Agent Activity" })
+    flush()
     expect(activity.className).toContain("min-h-11")
+    flush()
     expect(activity).toHaveAttribute("aria-expanded", "true")
     fireEvent.click(activity)
+    flush()
     expect(activity).toHaveAttribute("aria-expanded", "false")
 
     const usage = screen.getByRole("button", { name: "Usage" })
+    flush()
     expect(usage.className).toContain("min-h-11")
+    flush()
     expect(usage).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(usage)
+    flush()
     expect(usage).toHaveAttribute("aria-expanded", "true")
   })
 
@@ -235,28 +259,38 @@ describe("AgentJobDetail mobile accessibility", () => {
       name: "Prepare the mobile accessibility review",
     })
     fireEvent.click(trigger)
+    flush()
 
+    flush()
     expect(await screen.findByRole("dialog")).toBeInTheDocument()
     const close = screen.getByRole("button", { name: "Close Task details" })
+    flush()
     expect(close.className).toContain("h-11")
+    flush()
     expect(close.className).toContain("w-11")
     fireEvent.click(close)
+    flush()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(trigger).toHaveFocus())
 
     fireEvent.click(trigger)
+    flush()
     expect(await screen.findByRole("dialog")).toBeInTheDocument()
     fireEvent.keyDown(document, { key: "Escape" })
+    fireEvent.keyUp(document, { key: "Escape" })
+    flush()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(trigger).toHaveFocus())
 
     fireEvent.click(trigger)
+    flush()
     expect(await screen.findByRole("dialog")).toBeInTheDocument()
     const overlay = document.querySelector(
       "[data-slot='dialog-overlay']"
     ) as HTMLElement
     await new Promise((resolve) => window.setTimeout(resolve, 0))
     fireEvent.pointerDown(overlay, { pointerType: "mouse" })
+    flush()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(trigger).toHaveFocus())
   })

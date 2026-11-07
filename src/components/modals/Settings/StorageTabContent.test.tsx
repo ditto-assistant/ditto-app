@@ -1,8 +1,10 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import StorageTabContent from "./StorageTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   status: null as unknown,
@@ -14,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   showConfirmationDialog: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  teleportAvailable: false,
+  openTeleport: vi.fn(),
 }))
 
 const bucket = (overrides: Record<string, unknown> = {}) => ({
@@ -102,18 +106,28 @@ vi.mock("@/components/ui/switch", () => ({
   ),
 }))
 
-// An API without the teleport routes: the mirror switch stays hidden.
+// By default an API without the teleport routes: the mirror switch stays
+// hidden. `mocks.teleportAvailable` serves them.
 vi.mock("@/hooks/useTeleport", () => ({
   useTeleportTargets: () => ({
-    isSuccess: false,
+    get isSuccess() {
+      return mocks.teleportAvailable
+    },
     isPending: false,
-    isError: true,
+    get isError() {
+      return !mocks.teleportAvailable
+    },
   }),
+}))
+
+vi.mock("@/lib/settingsDeepLinks", () => ({
+  openTeleport: mocks.openTeleport,
 }))
 
 vi.mock("@/hooks/useHippiusStorage", () => ({
   hippiusStorageQueryKey: (uid: string) => ["hippiusStorage", uid],
   useHippiusStorage: () => ({
+    isSuccess: true,
     isLoading: false,
     isPending: false,
     isError: false,
@@ -124,19 +138,19 @@ vi.mock("@/hooks/useHippiusStorage", () => ({
   }),
   useSaveHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.saveMutateAsync,
+    mutate: mocks.saveMutateAsync,
   }),
   useToggleHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.toggleMutateAsync,
+    mutate: mocks.toggleMutateAsync,
   }),
   useDeleteHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.deleteMutateAsync,
+    mutate: mocks.deleteMutateAsync,
   }),
   useTestHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.testMutateAsync,
+    mutate: mocks.testMutateAsync,
   }),
 }))
 
@@ -144,6 +158,7 @@ describe("StorageTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.status = status()
+    mocks.teleportAvailable = false
     mocks.refetch.mockResolvedValue({ data: status([]) })
     mocks.saveMutateAsync.mockResolvedValue(status())
     mocks.toggleMutateAsync.mockResolvedValue(status())
@@ -154,6 +169,19 @@ describe("StorageTabContent", () => {
     })
   })
 
+  // Storage moved to Settings while Teleport stays with Ditto Code in Customize
+  // (DITTO-2126): the per-bucket mirror links to where capsules are managed.
+  it("links the Teleport mirror to Ditto Code's Teleport section", () => {
+    mocks.teleportAvailable = true
+    render(() => <StorageTabContent />)
+
+    expect(
+      screen.getByLabelText("Teleport mirror for first-test-bucket")
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Manage Teleport" }))
+    expect(mocks.openTeleport).toHaveBeenCalledOnce()
+  })
+
   it("can disable the only configured bucket from the bucket list", async () => {
     render(() => <StorageTabContent />)
 
@@ -161,6 +189,7 @@ describe("StorageTabContent", () => {
       screen.queryByLabelText("Teleport mirror for first-test-bucket")
     ).toBeNull()
     fireEvent.click(screen.getByLabelText("Enable first-test-bucket"))
+    flush()
 
     await waitFor(() =>
       expect(mocks.toggleMutateAsync).toHaveBeenCalledWith({
@@ -176,6 +205,7 @@ describe("StorageTabContent", () => {
     fireEvent.click(
       screen.getByLabelText("Default for new files for first-test-bucket")
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toggleMutateAsync).toHaveBeenCalledWith({
@@ -189,6 +219,7 @@ describe("StorageTabContent", () => {
     render(() => <StorageTabContent />)
 
     fireEvent.click(screen.getByRole("button", { name: "Remove all" }))
+    flush()
 
     expect(mocks.showConfirmationDialog).toHaveBeenCalledTimes(1)
     await waitFor(() =>
@@ -208,6 +239,7 @@ describe("StorageTabContent", () => {
     ).toBeDisabled()
 
     fireEvent.click(screen.getByLabelText("Enable first-test-bucket"))
+    flush()
     await waitFor(() =>
       expect(mocks.toggleMutateAsync).toHaveBeenCalledWith({
         id: "bucket-1",
@@ -216,6 +248,7 @@ describe("StorageTabContent", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: "Reconnect" }))
+    flush()
     expect(
       screen.getByText(
         "Re-enter both keys to reconnect this bucket in the current environment."

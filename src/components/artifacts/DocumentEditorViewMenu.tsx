@@ -19,15 +19,15 @@ export default function DocumentEditorViewMenu(props: {
   return (
     <DropdownMenu placement="bottom-end">
       <DropdownMenuTrigger
-        class="v2-doc-menu-trigger"
+        class="doc-menu-trigger"
         aria-label={t(msg("Document view"))}
       >
         <Eye size={17} aria-hidden="true" />
         <span>{t(msg("View"))}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent class="v2-doc-menu v2-doc-view-menu">
-        <div class="v2-doc-view-info">
+      <DropdownMenuContent class="doc-menu doc-view-menu">
+        <div class="doc-view-info">
           {t(msg("Pageless document"))}
           <span>{t(msg("{{count}} words"), { count: props.words })}</span>
         </div>

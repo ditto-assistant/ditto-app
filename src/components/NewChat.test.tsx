@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import NewChat from "./NewChat"
 
@@ -39,6 +39,8 @@ vi.mock("@/hooks/useUser", () => ({
     data: { firstName: "Peyton", preferences: {} },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
@@ -69,6 +71,7 @@ beforeEach(() => {
     ready: true,
   })
   sessions[1]([{ id: "agent-a", title: "Agent A" }])
+  flush()
   setActiveThreadId.mockClear()
   registerBeforeSubmitCallback.mockClear()
   focusMainInput.mockClear()
@@ -83,6 +86,7 @@ describe("NewChat graph-scoped selection", () => {
     render(() => <NewChat />)
     fireEvent.click(screen.getByRole("button", { name: "Select agent" }))
 
+    flush()
     const beforeSubmit = registerBeforeSubmitCallback.mock.calls[0]?.[0] as
       | (() => string | null | undefined)
       | undefined

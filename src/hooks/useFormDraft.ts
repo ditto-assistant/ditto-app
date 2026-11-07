@@ -91,16 +91,18 @@ export function useFormDraft<
   let scopeVersion = 0
   let scopeUserID = user()?.uid
   let scopeInvalidated = false
-  createEffect(() => {
-    const nextUserID = user()?.uid
-    if (nextUserID !== scopeUserID) {
-      scopeVersion++
-      scopeUserID = nextUserID
-      scopeInvalidated = true
-      stopped = true
-      setDraftId(null)
+  createEffect(
+    () => user()?.uid,
+    (nextUserID) => {
+      if (nextUserID !== scopeUserID) {
+        scopeVersion++
+        scopeUserID = nextUserID
+        scopeInvalidated = true
+        stopped = true
+        setDraftId(null)
+      }
     }
-  })
+  )
   interface PendingWrite {
     spec: TSpec
     userId: string | undefined

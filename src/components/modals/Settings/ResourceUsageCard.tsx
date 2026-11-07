@@ -1,9 +1,10 @@
 import { type Component, For, Show } from "solid-js"
 import { type BillingResources } from "@/api/billingResources"
 import { Button } from "@/components/ui/button"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
+import UsageForecastSection from "./UsageForecast"
 
 export function resourceBillingLabel(
   key: string,
@@ -48,7 +49,7 @@ const ResourceUsageCard: Component<{
     !!billing.snapshot() && billing.snapshot()?.status !== "unavailable"
   return (
     <Show when={ready() || billing.query.isError}>
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Flexible usage and spending</T>}
         description={
           <Show
@@ -167,6 +168,9 @@ const ResourceUsageCard: Component<{
                     </div>
                   )}
                 </Show>
+                <Show when={!props.companyId}>
+                  <UsageForecastSection />
+                </Show>
                 <For
                   each={current().capacities.filter((capacity) =>
                     displayedCapacity(capacity.resource)
@@ -247,7 +251,7 @@ const ResourceUsageCard: Component<{
             )}
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }

@@ -27,14 +27,14 @@ try {
     exact: true,
   })
   await catalog.getByText("Slack", { exact: true }).waitFor({ state: "hidden" })
-  const classic = catalog.locator(".v2-settings-row").filter({
+  const classic = catalog.locator(".settings-row").filter({
     has: page.getByRole("button", {
       name: "Open TeamSnap Classic",
       exact: true,
     }),
   })
   const one = catalog
-    .locator(".v2-settings-row")
+    .locator(".settings-row")
     .filter({ has: page.getByText("TeamSnap ONE", { exact: true }) })
   await classic.waitFor()
   await one.getByText("Coming soon", { exact: true }).waitFor()

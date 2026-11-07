@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -10,6 +11,9 @@ import AppConsent from "@/screens/AppConsent"
 
 // A mutable consent-query stub the tests drive directly.
 const queryState = vi.hoisted(() => ({
+  get isSuccess() {
+    return !this.isPending && !this.isError && this.data !== undefined
+  },
   isLoading: false,
   isPending: false,
   isError: false,
@@ -106,7 +110,7 @@ describe("AppConsent", () => {
     expect(screen.getByText("Katana")).toBeTruthy()
     expect(screen.getByText(/dev@katana.io/)).toBeTruthy()
     expect(screen.getByText("Read your name")).toBeTruthy()
-    expect(screen.getByText("Read your main memory")).toBeTruthy()
+    expect(screen.getByText("Read your personal Space")).toBeTruthy()
   })
 
   it("names the account the approval applies to, with a way to add another", () => {
@@ -122,6 +126,7 @@ describe("AppConsent", () => {
     expect(screen.getByText("Approving for")).toBeInTheDocument()
     expect(screen.getByText("u@example.com")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     expect(
       screen.getByRole("button", { name: "Add account" })
     ).toBeInTheDocument()
@@ -139,13 +144,15 @@ describe("AppConsent", () => {
     const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[]
     const nameBox = screen.getByLabelText(/Read your name/) as HTMLInputElement
     const mainBox = screen.getByLabelText(
-      /Read your main memory/
+      /Read your personal Space/
     ) as HTMLInputElement
     expect(boxes.length).toBe(2)
     expect(nameBox.checked).toBe(true)
     expect(mainBox.checked).toBe(false)
     expect(
-      screen.getByText(/grants access to your private main memory/i)
+      screen.getByText(
+        /grants access to your personal Space, which is private to you/i
+      )
     ).toBeTruthy()
   })
 
@@ -160,10 +167,12 @@ describe("AppConsent", () => {
     render(() => <AppConsent />)
     // Opt the main scope IN, then approve — both should be sent.
     const mainBox = screen.getByLabelText(
-      /Read your main memory/
+      /Read your personal Space/
     ) as HTMLInputElement
     fireEvent.click(mainBox)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+    flush()
     await waitFor(() =>
       expect(mocks.approveConsentRequest).toHaveBeenCalledWith("consent-123", [
         "profile:read:name",
@@ -185,6 +194,7 @@ describe("AppConsent", () => {
     })
     render(() => <AppConsent />)
     fireEvent.click(screen.getByRole("button", { name: "Decline" }))
+    flush()
     await waitFor(() =>
       expect(mocks.declineConsentRequest).toHaveBeenCalledWith("consent-123")
     )

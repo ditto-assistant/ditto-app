@@ -1,5 +1,5 @@
 import { AlertCircle, CheckCircle2, ChevronRight, Loader2 } from "lucide-solid"
-import { Component, type JSX, Match, Show, Switch } from "solid-js"
+import { Component, Match, Show, Switch } from "solid-js"
 import {
   Dialog,
   DialogContent,
@@ -10,9 +10,10 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
-  V2SettingsActionRow,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsActionRow,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
+import type { JSX } from "@solidjs/web"
 
 /**
  * How one app reads at a glance.
@@ -38,11 +39,11 @@ export const SettingsAppStatusPill: Component<{
   const foreground = (): string => {
     switch (props.status) {
       case "attention":
-        return "var(--v2-danger, var(--status-danger))"
+        return "var(--app-danger, var(--status-danger))"
       case "connected":
-        return "var(--v2-positive, var(--status-positive))"
+        return "var(--app-positive, var(--status-positive))"
       default:
-        return "var(--v2-muted, var(--muted-foreground))"
+        return "var(--app-muted, var(--muted-foreground))"
     }
   }
   return (
@@ -57,7 +58,7 @@ export const SettingsAppStatusPill: Component<{
         "border-color": `color-mix(in oklch, ${foreground()} 30%, transparent)`,
         "background-color": props.compact
           ? "transparent"
-          : `color-mix(in oklch, ${foreground()} 8%, var(--v2-surface, var(--card)))`,
+          : `color-mix(in oklch, ${foreground()} 8%, var(--app-surface, var(--card)))`,
       }}
     >
       <Show when={props.status === "connected"}>
@@ -115,8 +116,8 @@ export const SettingsAppRow: Component<{
     <Show
       when={props.onOpen}
       fallback={
-        <V2SettingsRow
-          class="v2-connection-row"
+        <SettingsRow
+          class="connection-row"
           icon={props.icon}
           iconStyle="bare"
           title={props.name}
@@ -131,14 +132,14 @@ export const SettingsAppRow: Component<{
       }
     >
       {(onOpen) => (
-        <V2SettingsActionRow
-          class="v2-connection-row"
+        <SettingsActionRow
+          class="connection-row"
           icon={props.icon}
           iconStyle="bare"
           title={props.name}
           description={
             props.statusInSummary ? (
-              <span class="v2-connection-summary">
+              <span class="connection-summary">
                 <Show
                   when={props.availableLabel || props.status !== "available"}
                 >
@@ -146,10 +147,9 @@ export const SettingsAppRow: Component<{
                     status={props.status}
                     availableLabel={props.availableLabel}
                     compact
-                    class="v2-connection-summary-status"
                   />
                 </Show>
-                <span class="v2-connection-summary-copy">{props.summary}</span>
+                <span class="connection-summary-copy">{props.summary}</span>
               </span>
             ) : (
               props.summary

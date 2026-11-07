@@ -84,6 +84,12 @@ describe("semantic-release integration", () => {
     expect(deployWorkflow).toContain(
       "RELEASED: ${{ needs.release.outputs.version }}"
     )
+    // Both version steps resolve through the one script, which falls back to
+    // package.json explicitly and refuses an empty version
+    // (scripts/release/resolve-version.test.ts).
+    expect(
+      deployWorkflow.match(/bun scripts\/release\/resolve-version\.ts/g)
+    ).toHaveLength(2)
     // The release job holds a contents:write token; it never runs on a
     // persistent self-hosted machine.
     const releaseJob = deployWorkflow.slice(
@@ -129,13 +135,13 @@ describe("semantic-release integration", () => {
       notesWorkflow.match(/bun scripts\/release\/plan-release-notes.ts/g)
     ).toHaveLength(2)
     expect(notesWorkflow).toContain(
-      "RELEASE_NOTES_PLAN: ${{ runner.temp }}/release-notes-input/plan.json"
+      "RELEASE_NOTES_PLAN: ${{ runner.temp }}/effective-plan.json"
     )
     expect(notesPublisher).toContain("setPackageVersion(before, plan.version)")
     expect(notesPublisher).not.toContain('join(draft, "package.json")')
     expect(notesPrompt).toContain("Only create notes paths named in the plan")
     expect(notesWorkflow).toContain(
-      'commit -m "chore(release): v${VERSION} release notes and backfill"'
+      'commit -m "chore(release): v${VERSION} release notes and translations"'
     )
     // The agent edits files only; the credentialed step publishes.
     expect(notesWorkflow).toContain("check-release-notes-diff.ts")
@@ -145,13 +151,14 @@ describe("semantic-release integration", () => {
     )
     expect(agentStep).not.toContain("GH_TOKEN")
     expect(agentStep).not.toContain("GITHUB_TOKEN")
-    // The token only ever exists in the separate publish job.
+    // The draft gate may use the read-only GitHub token; the agent step has
+    // none, and only the publish job may mint the write-capable App token.
     const draftJob = notesWorkflow.slice(
       notesWorkflow.indexOf("  draft:"),
       notesWorkflow.indexOf("  publish:")
     )
     expect(draftJob).not.toMatch(
-      /GH_TOKEN|GITHUB_TOKEN|create-github-app-token/
+      /create-github-app-token|contents:\s*write|pull-requests:\s*write/
     )
     expect(draftJob).toContain("contents: read")
   })
@@ -210,6 +217,24 @@ describe("semantic-release integration", () => {
     )
     expect(gateJob).toContain("github.event.workflow_run.head_branch == 'main'")
     expect(gateJob).not.toContain("workflow_run.conclusion")
+  })
+
+  it("restores the Bun cache before installing in the Android build", () => {
+    const buildJob = androidWorkflow.slice(androidWorkflow.indexOf("  build:"))
+    const cacheIndex = buildJob.indexOf("- name: Cache Bun packages")
+    const cacheStep = buildJob.slice(
+      cacheIndex,
+      buildJob.indexOf("- name:", cacheIndex + 1)
+    )
+    expect(cacheIndex).toBeGreaterThan(-1)
+    expect(cacheIndex).toBeLessThan(
+      buildJob.indexOf("- name: Install dependencies")
+    )
+    // This job decodes the signing keystore: pin the action to a commit.
+    expect(cacheStep).toMatch(/uses: actions\/cache@[0-9a-f]{40} /)
+    expect(cacheStep).toContain("path: .bun-cache")
+    expect(cacheStep).toContain("hashFiles('bun.lock')")
+    expect(buildJob).toContain('--cache-dir "$PWD/.bun-cache"')
   })
 
   it("gives the release-notes agent no way to run commands", () => {

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import type { ComposioConnection } from "@/api/composio"
 import ConnectionAccountIdentity from "./ConnectionAccountIdentity"
@@ -83,6 +83,7 @@ describe("shared connection identity", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Reveal account email" })
     )
+    flush()
     expect(screen.getByText("first@example.com")).toBeInTheDocument()
     setAccount({
       id: "ca_b",
@@ -90,6 +91,7 @@ describe("shared connection identity", () => {
       status: "ACTIVE",
       identity: { email: "second@example.com", name: "Second" },
     })
+    flush()
     expect(screen.queryByText("first@example.com")).not.toBeInTheDocument()
     expect(screen.queryByText("second@example.com")).not.toBeInTheDocument()
     expect(

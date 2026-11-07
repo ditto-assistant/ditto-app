@@ -1,5 +1,12 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { GraphEncryption } from "@/api/memoryEncryption"
@@ -10,7 +17,7 @@ import {
 
 const [server, setServer] = createSignal<GraphEncryption | undefined>()
 const mocks = vi.hoisted(() => ({
-  enable: vi.fn(),
+  enable: vi.fn().mockResolvedValue(undefined),
   setup: vi.fn(),
   invalidate: vi.fn(),
   unseal: vi.fn(),
@@ -77,43 +84,46 @@ function graph(overrides: Partial<GraphEncryption> = {}): GraphEncryption {
 }
 const mount = (kg: () => string = () => KG) =>
   render(() => <GraphEncryptionPanel kg={kg} />)
-const begin = () =>
+const begin = () => {
   fireEvent.click(screen.getByRole("button", { name: "Encrypt my memories" }))
-const typePass = () =>
+  flush()
+}
+const typePass = () => {
   fireEvent.input(screen.getByLabelText("Your passphrase"), {
     target: { value: pass },
   })
-const confirm = () =>
+  flush()
+}
+const confirm = () => {
   fireEvent.click(screen.getByRole("button", { name: "Encrypt my memories" }))
-function setupVault() {
-  mocks.setup.mockImplementation(
-    (
-      submitted: string,
-      options: {
-        onSuccess: (
-          response: { recoveryCode: string },
-          submitted: string
-        ) => void
-      }
-    ) =>
-      options.onSuccess({ recoveryCode: "SYNTHETIC-RECOVERY-CODE" }, submitted)
-  )
+  flush()
+}
+async function setupVault() {
+  mocks.setup.mockResolvedValue({ recoveryCode: "SYNTHETIC-RECOVERY-CODE" })
   fireEvent.input(screen.getByLabelText("Choose a passphrase"), {
     target: { value: pass },
   })
+  flush()
   fireEvent.input(screen.getByLabelText("Confirm passphrase"), {
     target: { value: pass },
   })
+  flush()
   fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+  await Promise.resolve()
+  flush()
 }
 const saveKit = () => {
   fireEvent.click(screen.getByTestId("secrets-recovery-ack"))
+  flush()
   fireEvent.click(screen.getByTestId("secrets-recovery-loss-ack"))
+  flush()
   fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+  flush()
 }
 afterEach(() => {
   cleanup()
   setServer(undefined)
+  flush()
   mocks.error = false
   mocks.pending = false
   for (const f of [
@@ -125,11 +135,13 @@ afterEach(() => {
     mocks.refetch,
   ])
     f.mockReset()
+  mocks.enable.mockResolvedValue(undefined)
 })
 
-describe("one Memory encryption flow", () => {
-  it("starts with one plain-language action, no settings choices or automatic enrollment", () => {
+describe("one Memory encryption flow", async () => {
+  it("starts with one plain-language action, no settings choices or automatic enrollment", async () => {
     setServer(graph())
+    flush()
     mount()
     const panel = screen.getByTestId("memory-encryption-settings")
     expect(screen.getByRole("heading").textContent).toBe(
@@ -150,7 +162,7 @@ describe("one Memory encryption flow", () => {
     expect(mocks.enable).not.toHaveBeenCalled()
     expect(mocks.setup).not.toHaveBeenCalled()
   })
-  it("does not print internal conversion errors or secrets", () => {
+  it("does not print internal conversion errors or secrets", async () => {
     setServer(
       graph({
         enrolled: true,
@@ -158,15 +170,17 @@ describe("one Memory encryption flow", () => {
         backfillError: "internal error with SYNTHETIC-SENSITIVE-DETAIL",
       })
     )
+    flush()
     mount()
     expect(screen.getByRole("status").textContent).toBe("Needs attention")
     expect(screen.queryByText(/SYNTHETIC-SENSITIVE-DETAIL/)).toBeNull()
     expect(screen.getByRole("button").textContent).toBe("Encrypt my memories")
   })
-  it("directs a sealed Memory to background-access recovery rather than retry", () => {
+  it("directs a sealed Memory to background-access recovery rather than retry", async () => {
     setServer(
       graph({ enrolled: true, tier: "sealed", canEnableEncryption: false })
     )
+    flush()
     mount()
     expect(
       screen.getByText(
@@ -175,7 +189,7 @@ describe("one Memory encryption flow", () => {
     ).toBeTruthy()
     expect(screen.queryByText(/Encryption needs another try/)).toBeNull()
   })
-  it("keeps first-time Memory setup free of vault terminology", () => {
+  it("keeps first-time Memory setup free of vault terminology", async () => {
     setServer(
       graph({
         vaultConfigured: false,
@@ -183,6 +197,7 @@ describe("one Memory encryption flow", () => {
         enableBlockedReason: "vault_not_configured",
       })
     )
+    flush()
     mount()
     begin()
     expect(screen.getByText("Create your passphrase")).toBeTruthy()
@@ -190,8 +205,9 @@ describe("one Memory encryption flow", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeTruthy()
     expect(mocks.setup).not.toHaveBeenCalled()
   })
-  it("has one action and submits only the atomic endpoint, including above 10,000 memories", () => {
+  it("has one action and submits only the atomic endpoint, including above 10,000 memories", async () => {
     setServer(graph())
+    flush()
     mount()
     expect(screen.queryByLabelText("Your passphrase")).toBeNull()
     expect(screen.queryByText("Hide search data too")).toBeNull()
@@ -209,13 +225,20 @@ describe("one Memory encryption flow", () => {
       passphrase: pass,
     })
     expect(mocks.confirm).not.toHaveBeenCalled()
-    mocks.enable.mock.calls[0][1].onSettled()
+    await mocks.enable.mock.results[0].value
+    await Promise.resolve()
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Your passphrase")).toBeNull()
+    )
+    begin()
     expect(
       (screen.getByLabelText("Your passphrase") as HTMLInputElement).value
     ).toBe("")
   })
-  it("upgrades partial encryption using the same action and existing passphrase", () => {
+  it("upgrades partial encryption using the same action and existing passphrase", async () => {
     setServer(graph({ enrolled: true, backfillState: "done" }))
+    flush()
     mount()
     expect(screen.getByRole("status").textContent).toBe("Not fully encrypted")
     begin()
@@ -226,13 +249,14 @@ describe("one Memory encryption flow", () => {
       passphrase: pass,
     })
   })
-  it("does not fall back to old sequential enrollment on an old backend", () => {
+  it("does not fall back to old sequential enrollment on an old backend", async () => {
     setServer(
       graph({
         unifiedEncryptionAvailable: undefined,
         canEnableEncryption: undefined,
       })
     )
+    flush()
     mount()
     expect(
       screen.queryByRole("button", { name: "Encrypt my memories" })
@@ -254,13 +278,14 @@ describe("one Memory encryption flow", () => {
         vaultConfigured: false,
       })
     )
+    flush()
     mount()
     expect(
       screen.queryByRole("button", { name: "Encrypt my memories" })
     ).toBeNull()
     expect(screen.queryByLabelText("Choose a passphrase")).toBeNull()
   })
-  it("starts first-time setup only after Encrypt and continues only after saving the kit", () => {
+  it("starts first-time setup only after Encrypt and continues only after saving the kit", async () => {
     setServer(
       graph({
         vaultConfigured: false,
@@ -268,14 +293,16 @@ describe("one Memory encryption flow", () => {
         enableBlockedReason: "vault_not_configured",
       })
     )
+    flush()
     mount()
     expect(screen.queryByLabelText("Choose a passphrase")).toBeNull()
     begin()
-    setupVault()
+    await setupVault()
     expect(mocks.enable).not.toHaveBeenCalled()
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
     // A server refetch must not throw away the only recovery code.
     setServer(graph())
+    flush()
     expect(screen.getByTestId("secrets-recovery-code")).toBeTruthy()
     saveKit()
     expect(mocks.enable.mock.calls[0][0]).toEqual({
@@ -284,14 +311,17 @@ describe("one Memory encryption flow", () => {
     })
     expect(screen.queryByLabelText("Choose a passphrase")).toBeNull()
   })
-  it("clears consent/passphrase when the selected Memory changes", () => {
+  it("clears consent/passphrase when the selected Memory changes", async () => {
     const [kg, setKG] = createSignal(KG)
     setServer(graph())
+    flush()
     mount(kg)
     begin()
     typePass()
     setKG("another-memory")
+    flush()
     setServer(graph({ kgId: "another-memory" }))
+    flush()
     expect(screen.queryByLabelText("Your passphrase")).toBeNull()
     begin()
     expect(
@@ -299,7 +329,7 @@ describe("one Memory encryption flow", () => {
     ).toBe("")
     expect(mocks.enable).not.toHaveBeenCalled()
   })
-  it("keeps the recovery kit through a Memory switch but never encrypts the new Memory", () => {
+  it("keeps the recovery kit through a Memory switch but never encrypts the new Memory", async () => {
     const [kg, setKG] = createSignal(KG)
     setServer(
       graph({
@@ -308,17 +338,27 @@ describe("one Memory encryption flow", () => {
         enableBlockedReason: "vault_not_configured",
       })
     )
+    flush()
     mount(kg)
     begin()
-    setupVault()
+    await setupVault()
     setKG("another-memory")
+    flush()
     setServer(graph({ kgId: "another-memory" }))
+    flush()
     expect(screen.getByTestId("secrets-recovery-code")).toBeTruthy()
     saveKit()
     expect(mocks.enable).not.toHaveBeenCalled()
     expect(screen.queryByTestId("secrets-recovery-code")).toBeNull()
   })
-  it("keeps an in-flight setup mounted across a Memory switch so the only kit is not lost", () => {
+  it("keeps an in-flight setup mounted across a Memory switch so the only kit is not lost", async () => {
+    let finish!: (value: { recoveryCode: string }) => void
+    mocks.setup.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
     const [kg, setKG] = createSignal(KG)
     setServer(
       graph({
@@ -327,34 +367,43 @@ describe("one Memory encryption flow", () => {
         enableBlockedReason: "vault_not_configured",
       })
     )
+    flush()
     mount(kg)
     begin()
     fireEvent.input(screen.getByLabelText("Choose a passphrase"), {
       target: { value: pass },
     })
+    flush()
     fireEvent.input(screen.getByLabelText("Confirm passphrase"), {
       target: { value: pass },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Continue" }))
-    const options = mocks.setup.mock.calls[0][1]
+    flush()
+    // Resolve setup only after switching Memories.
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
     setKG("another-memory")
+    flush()
     setServer(graph({ kgId: "another-memory" }))
-    options.onSuccess({ recoveryCode: "SYNTHETIC-RECOVERY-CODE" }, pass)
+    flush()
+    finish({ recoveryCode: "SYNTHETIC-RECOVERY-CODE" })
+    await Promise.resolve()
+    flush()
     expect(screen.getByTestId("secrets-recovery-code")).toBeTruthy()
     saveKit()
     expect(mocks.enable).not.toHaveBeenCalled()
   })
-  it("provides an error retry without claiming Not encrypted", () => {
+  it("provides an error retry without claiming Not encrypted", async () => {
     mocks.error = true
     mount()
     expect(screen.queryByRole("status")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
     expect(mocks.refetch).toHaveBeenCalledOnce()
   })
 })
 
-describe("truthful completion", () => {
+describe("truthful completion", async () => {
   it.each(["pending", "running", "failed", "", "decrypting"] as const)(
     "never calls %s fully encrypted",
     (backfillState) => {
@@ -370,7 +419,7 @@ describe("truthful completion", () => {
       ).not.toBe("done")
     }
   )
-  it("requires both modes, completed conversion and zero remaining memories", () => {
+  it("requires both modes, completed conversion and zero remaining memories", async () => {
     const complete = graph({
       enrolled: true,
       subjectTextMode: "encrypted",
@@ -388,13 +437,14 @@ describe("truthful completion", () => {
       "attention"
     )
     setServer(complete)
+    flush()
     mount()
     expect(screen.getByRole("status").textContent).toBe("Encrypted")
     expect(
       screen.queryByRole("button", { name: "Encrypt my memories" })
     ).toBeNull()
   })
-  it("offers an authenticated retry on a parked conversion", () => {
+  it("offers an authenticated retry on a parked conversion", async () => {
     setServer(
       graph({
         enrolled: true,
@@ -403,6 +453,7 @@ describe("truthful completion", () => {
         backfillState: "failed",
       })
     )
+    flush()
     mount()
     begin()
     typePass()

@@ -1,27 +1,22 @@
 #!/usr/bin/env bun
 import { strict as assert } from "node:assert"
 import { chromium } from "playwright"
+import { navigateMobilePrimary } from "./simulator-agent-chats"
 
 const url = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
 const browser = await chromium.launch({ headless: true })
 
 const openFiles = async (page: import("playwright").Page): Promise<void> => {
+  // Library is a launcher item (DITTO-1753): the desktop panel header holds
+  // the launcher, and the narrow app menu holds it in its brand row.
   if ((page.viewportSize()?.width ?? 1280) < 1024) {
-    await page
-      .locator(".v2-header-navigation")
-      .getByRole("button", { name: "Open app menu", exact: true })
-      .click()
-    const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-    await menu
-      .getByRole("navigation", { name: "Primary navigation", exact: true })
-      .getByRole("button", { name: "Library", exact: true })
-      .click()
-    await menu.waitFor({ state: "detached" })
+    await navigateMobilePrimary(page, "Library")
   } else {
     await page
-      .getByRole("navigation", { name: "Primary navigation", exact: true })
-      .getByRole("button", { name: "Library", exact: true })
+      .locator(".studio-panel-head")
+      .getByRole("button", { name: /^Apps, code and tools/ })
       .click()
+    await page.getByRole("menuitem", { name: "Library", exact: true }).click()
   }
   await page.locator('[data-main-surface="files"]').waitFor()
   await page.waitForFunction(() =>

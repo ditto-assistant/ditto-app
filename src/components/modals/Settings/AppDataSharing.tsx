@@ -1,3 +1,4 @@
+import { deep } from "solid-js"
 import {
   AlertTriangle,
   Check,
@@ -5,7 +6,7 @@ import {
   ShieldCheck,
   Trash2,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -14,8 +15,9 @@ import {
   Match,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import type { AppGrant } from "@/api/appGrants"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -54,15 +56,21 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
   const { showConfirmationDialog } = useConfirmationDialog()
   // Pre-select only non-main scopes; main requires a deliberate opt-in.
   const [selected, setSelected] = createSignal<Set<string>>(
-    new Set(props.scopes.filter((g) => !g.isMain).map((g) => g.scope))
+    untrack(
+      () => new Set(props.scopes.filter((g) => !g.isMain).map((g) => g.scope))
+    )
   )
-  createEffect(() => {
-    const available = new Set(props.scopes.map((grant) => grant.scope))
-    setSelected((current) => {
-      const next = new Set([...current].filter((scope) => available.has(scope)))
-      return next.size === current.size ? current : next
-    })
-  })
+  createEffect(
+    () => new Set(props.scopes.map((grant) => grant.scope)),
+    (available) => {
+      setSelected((current) => {
+        const next = new Set(
+          [...current].filter((scope) => available.has(scope))
+        )
+        return next.size === current.size ? current : next
+      })
+    }
+  )
 
   const toggle = (scope: string) => {
     const next = new Set(selected())
@@ -82,14 +90,14 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
     )
     if (grantsMain) {
       showConfirmationDialog({
-        title: t(msg("Grant access to your main workspace?")),
+        title: t(msg("Grant access to your personal Space?")),
         content: t(
           msg(
-            "{{name}} will be able to read your MAIN workspace (your personal memories), not just its own app data. You can revoke this anytime in this panel."
+            "{{name}} will be able to access your personal Space and its memories, not just its own app data. You can revoke this anytime in this panel."
           ),
           { name: appName() }
         ),
-        confirmLabel: t(msg("Grant main access")),
+        confirmLabel: t(msg("Grant access")),
         cancelLabel: t(msg("Cancel")),
         variant: "destructive",
         onConfirm: () => approve.mutate({ appID: props.appID, scopes }),
@@ -128,7 +136,7 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
             <button
               type="button"
               onClick={() => toggle(g.scope)}
-              aria-pressed={selected().has(g.scope)}
+              aria-pressed={selected().has(g.scope) ? "true" : "false"}
               class={cn(
                 "flex w-full items-start gap-3 rounded-md border p-2.5 text-left transition-colors",
                 selected().has(g.scope)
@@ -156,8 +164,8 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
                   <span class="mt-0.5 flex items-center gap-1 text-xs text-amber-500">
                     <AlertTriangle class="h-3.5 w-3.5" />
                     <T>
-                      High trust — your main memory. Only approve if you trust
-                      this app.
+                      High trust — your personal Space. Only approve if you
+                      trust this app.
                     </T>
                   </span>
                 </Show>
@@ -211,7 +219,7 @@ const ConnectedAppCard: Component<{
   const confirmRevokeAll = () => {
     showConfirmationDialog({
       title: t(msg("Disconnect {{name}}?"), { name: displayName() }),
-      content: (
+      content: () => (
         <span>
           <T>This revokes all of</T>{" "}
           <span class="font-mono">{displayName()}</span>
@@ -305,54 +313,52 @@ const AppDataSharing: Component = () => {
     { appID: string; scopes: AppGrant[] }[]
   >([])
   let uid = user()?.uid
-  let lastData: typeof grantsQuery.data
-  let dataUID = uid
-  createEffect(() => {
-    const nextUID = user()?.uid
-    const settled =
-      grantsQuery.isSuccess && nextUID ? grantsQuery.data : undefined
-    if (
-      !nextUID ||
-      nextUID !== uid ||
-      hasErrorStatus(grantsQuery.error, 401) ||
-      hasErrorStatus(grantsQuery.error, 403)
-    ) {
-      setData(undefined)
-      setPendingRows(reconcile([], { key: "appID" }))
-      setActiveRows(reconcile([], { key: "appID" }))
+  createEffect(
+    () => ({
+      nextUID: user()?.uid,
+      settled:
+        grantsQuery.isSuccess && user()?.uid
+          ? deep(grantsQuery.data)
+          : undefined,
+      error: grantsQuery.error,
+    }),
+    ({ nextUID, settled, error }) => {
+      if (
+        !nextUID ||
+        nextUID !== uid ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        setData(undefined)
+        setPendingRows(reconcile([], (item) => item.appID))
+        setActiveRows(reconcile([], (item) => item.appID))
+      }
+      uid = nextUID
+      if (!nextUID || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        return
+      if (settled === undefined) return
+      if (!settled) return
+      setData(() => settled)
+      setPendingRows(
+        reconcile(
+          Array.from(groupByApp(settled.pending ?? []).entries()).map(
+            ([appID, scopes]) => ({ appID, scopes })
+          ),
+          (item) => item.appID
+        )
+      )
+      setActiveRows(
+        reconcile(
+          Array.from(
+            groupByApp(
+              (settled.grants ?? []).filter((g) => g.status === "active")
+            ).entries()
+          ).map(([appID, scopes]) => ({ appID, scopes })),
+          (item) => item.appID
+        )
+      )
     }
-    uid = nextUID
-    if (
-      !nextUID ||
-      hasErrorStatus(grantsQuery.error, 401) ||
-      hasErrorStatus(grantsQuery.error, 403)
-    )
-      return
-    if (settled === undefined || (settled === lastData && nextUID !== dataUID))
-      return
-    lastData = settled
-    dataUID = nextUID
-    if (!settled) return
-    setData(() => settled)
-    setPendingRows(
-      reconcile(
-        Array.from(groupByApp(settled.pending ?? []).entries()).map(
-          ([appID, scopes]) => ({ appID, scopes })
-        ),
-        { key: "appID" }
-      )
-    )
-    setActiveRows(
-      reconcile(
-        Array.from(
-          groupByApp(
-            (settled.grants ?? []).filter((g) => g.status === "active")
-          ).entries()
-        ).map(([appID, scopes]) => ({ appID, scopes })),
-        { key: "appID" }
-      )
-    )
-  })
+  )
 
   const pendingByApp = () => pendingRows
   const activeByApp = () => activeRows

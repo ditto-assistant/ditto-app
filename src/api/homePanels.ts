@@ -1,0 +1,505 @@
+import {
+  type HomeMemorySearch,
+  searchHomeMemories,
+} from "@/api/homeMemorySearch"
+import type { User } from "firebase/auth"
+import { requestDocumentAssistant } from "@/api/documentAssistant"
+import { getHomeCalendarAccounts, requestHomeData } from "@/api/homeData"
+import { getAPIBaseURL } from "@/firebaseConfig"
+import {
+  HOME_READS_SYSTEM_PROMPT,
+  type HomeCalendarDataset,
+  type HomeDataset,
+  likelyHomeCalendarRequest,
+  parseHomeReadPlan,
+  referencesPreviousHomeView,
+  resolveHomeRead,
+} from "@/lib/homeDataRequests"
+import {
+  buildHomePanelsPrompt,
+  HOME_PANELS_SYSTEM_PROMPT,
+  type HomeMessage,
+  type HomePanelsResult,
+  HomePanelsValidationError,
+  type HomePlan,
+  type HomeSource,
+  HomeSourcesSchema,
+  parseHomePlan,
+} from "@/lib/homePanels"
+
+/** Temporary transport reuse: /v1/prompt has no chat tools or source writes. */
+export async function requestHomePanels(input: {
+  user: User
+  sources: HomeSource[]
+  previousPlan: HomePlan | null
+  messages: HomeMessage[]
+  instruction: string
+  signal: AbortSignal
+  graphId?: string
+  timezone?: string
+}): Promise<HomePanelsResult> {
+  // Resolve against the exact snapshot sent, even if a caller updates its array.
+  let sources = HomeSourcesSchema.parse(input.sources)
+  // Validate the bounded request before any metadata, model, or data call.
+  buildHomePanelsPrompt({ ...input, sources, previousPlan: null })
+  const backendURL = getAPIBaseURL()
+  const graphId = input.graphId ?? ""
+  const timezone =
+    input.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC"
+  const now = new Date()
+  const checkCurrent = () => {
+    input.signal.throwIfAborted()
+    if (getAPIBaseURL() !== backendURL)
+      throw new DOMException("Backend changed", "AbortError")
+  }
+  const infer = async (systemPrompt: string, prompt: string) => {
+    checkCurrent()
+    const output = await requestDocumentAssistant({
+      user: input.user,
+      systemPrompt,
+      prompt,
+      signal: input.signal,
+    })
+    checkCurrent()
+    return output
+  }
+  const photoResult = async (query: string): Promise<HomePanelsResult> => {
+    try {
+      const search = await searchHomeMemories({
+        user: input.user,
+        graphId,
+        query,
+        media: "images",
+        backendURL,
+        signal: input.signal,
+      })
+      checkCurrent()
+      return {
+        message: search.sources.length
+          ? "Here are photos from matching memories."
+          : "I found no photo attachments in the matching memories. Try another name or a shorter description.",
+        filter: null,
+        panels: search.sources.length
+          ? [
+              {
+                id: "memory-photos",
+                title: "Your photos",
+                layout: "gallery",
+                sourceIds: search.sources.map((source) => source.id),
+              },
+            ]
+          : [],
+        memorySearch: search,
+        datasets: [],
+        requests: [],
+      }
+    } catch {
+      checkCurrent()
+      return {
+        message:
+          "I couldn't load the photo search just now. Please try again; this does not mean your photos are missing.",
+        filter: null,
+        panels: [],
+        datasets: [],
+        requests: [],
+      }
+    }
+  }
+  // A simple retrieval command needs neither Calendar metadata nor model layout.
+  // Other phrasing still goes through the planner below.
+  const photoQuery = input.instruction
+    .trim()
+    .match(
+      /^(?:(?:please\s+)?(?:show(?:\s+me)?|find(?:\s+me)?|search\s+for|pull\s+up)\s+)?(?:my\s+|some\s+)?(?:photos?|pictures?|images?)\s+of\s+(.+?)[.!?]*$/i
+    )?.[1]
+  if (photoQuery && photoQuery.length <= 300) return photoResult(photoQuery)
+  let followup = referencesPreviousHomeView(input.instruction)
+  // The visible reply often lives in cards, not the short message above them.
+  const messages = input.messages.slice(-8).map((message, index, all) =>
+    index === all.length - 1 &&
+    message.role === "assistant" &&
+    input.previousPlan
+      ? {
+          ...message,
+          content: [
+            message.content,
+            ...input.previousPlan.panels.map((panel) =>
+              [panel.title, panel.body].filter(Boolean).join("\n")
+            ),
+          ]
+            .join("\n\n")
+            .slice(0, 4_000),
+        }
+      : message
+  )
+  const previousDatasets: HomeDataset[] =
+    input.previousPlan && "datasets" in input.previousPlan
+      ? (input.previousPlan as HomePanelsResult).datasets
+      : []
+  const calendarIntent = likelyHomeCalendarRequest(input.instruction)
+  let dataIntent = false
+  let answerIntent = false
+  let retrievalStatus: "ready" | "empty" | "unavailable" | undefined
+  const datasets: HomeDataset[] = []
+  let memorySearch: HomeMemorySearch | undefined
+  {
+    // Every question gets a read plan; keyword guesses must not prevent retrieval.
+    let accounts: Awaited<ReturnType<typeof getHomeCalendarAccounts>> = []
+    const loadAccounts = async () => {
+      if (
+        graphId &&
+        graphId !== "main" &&
+        graphId !== `user_memories_${input.user.uid}`
+      )
+        return
+      try {
+        accounts = await getHomeCalendarAccounts({
+          user: input.user,
+          signal: input.signal,
+          backendURL,
+        })
+      } catch {
+        checkCurrent()
+      }
+    }
+    // Ordinary questions should not wait for unrelated connector metadata.
+    const readPrompt = JSON.stringify({
+      now: now.toISOString(),
+      timezone,
+      instruction: input.instruction,
+      accounts: accounts.map(({ id, email, nickname, primary, selected }) => ({
+        id,
+        email,
+        nickname,
+        primary,
+        selected,
+      })),
+      calendars: previousDatasets
+        .filter(
+          (dataset): dataset is HomeCalendarDataset =>
+            dataset.kind === "calendar" && dataset.status === "ready"
+        )
+        .map((dataset) => ({
+          id: dataset.calendarId,
+          accountId: dataset.accountId,
+        })),
+      previousRequests: previousDatasets.map((dataset) => dataset.request),
+      conversation: messages.map(({ role, content }) => ({ role, content })),
+    })
+    let planned: ReturnType<typeof parseHomeReadPlan>
+    const initialReadPlan = await infer(HOME_READS_SYSTEM_PROMPT, readPrompt)
+    try {
+      planned = parseHomeReadPlan(initialReadPlan, input.instruction)
+    } catch {
+      checkCurrent()
+      // One bounded repair before any data read. Never relax the schema or
+      // silently substitute a different window when the model invents a preset.
+      const repairedReadPlan = await infer(
+        `${HOME_READS_SYSTEM_PROMPT}\nYour previous plan failed validation. Re-plan the original request using only the exact schema. Never invent a range preset: for the last N days use range {"pastDays":N}. Only a recorded-memory count forecast uses bucket day and a historical memory_stats read with forecastPeriod or forecastDays. General questions use focus answer and reads [].`,
+        readPrompt
+      )
+      try {
+        planned = parseHomeReadPlan(repairedReadPlan, input.instruction)
+      } catch {
+        throw new HomePanelsValidationError("response_invalid", "read_plan")
+      }
+    }
+    if (planned.reads.some((read) => read.kind === "calendar")) {
+      await loadAccounts()
+      // Resolve explicit account choices only after knowing this is a real read.
+      if (accounts.length > 1) {
+        planned = parseHomeReadPlan(
+          await infer(
+            HOME_READS_SYSTEM_PROMPT,
+            JSON.stringify({
+              ...JSON.parse(readPrompt),
+              accounts: accounts.map(
+                ({ id, email, nickname, primary, selected }) => ({
+                  id,
+                  email,
+                  nickname,
+                  primary,
+                  selected,
+                })
+              ),
+            })
+          ),
+          input.instruction
+        )
+      }
+    }
+    followup = planned.useConversation || followup
+    if (planned.focus === "clarify") {
+      return {
+        message: calendarIntent
+          ? "Please specify which events or dates you want to look up."
+          : "What would you like help with? Add a little more detail about the question or desired result.",
+        filter: null,
+        panels: [],
+        datasets: [],
+        requests: [],
+      }
+    }
+    answerIntent = planned.focus === "answer"
+    if (answerIntent) sources = []
+    const photoIntent =
+      /\b(photos?|photographs?|pictures?|images?|pics|snapshots?)\b/i.test(
+        input.instruction
+      )
+    const photoFollowup =
+      followup &&
+      input.previousPlan &&
+      "memorySearch" in input.previousPlan &&
+      (input.previousPlan as HomePanelsResult).memorySearch?.media === "images"
+    if (
+      planned.searchMedia === "images" &&
+      planned.searchQuery &&
+      (photoIntent || photoFollowup)
+    )
+      return photoResult(planned.searchQuery)
+    dataIntent = planned.focus === "data"
+    if (planned.searchQuery) {
+      try {
+        memorySearch = await searchHomeMemories({
+          user: input.user,
+          graphId,
+          query: planned.searchQuery,
+          backendURL,
+          signal: input.signal,
+        })
+        checkCurrent()
+        // Historical answers must cite retrieved evidence, not infer relevance
+        // from unrelated recent Home titles.
+        sources = memorySearch.sources
+        retrievalStatus = sources.length ? "ready" : "empty"
+      } catch {
+        checkCurrent()
+        sources = []
+        retrievalStatus = "unavailable"
+      }
+    }
+    for (const read of dataIntent ? planned.reads : []) {
+      checkCurrent()
+      if (
+        read.kind === "calendar" &&
+        read.calendarName &&
+        !input.instruction
+          .toLocaleLowerCase()
+          .includes(read.calendarName.toLocaleLowerCase()) &&
+        !previousDatasets.some(
+          (dataset) =>
+            dataset.kind === "calendar" &&
+            dataset.status === "ready" &&
+            dataset.request.kind === "calendar" &&
+            dataset.request.calendarName?.toLocaleLowerCase() ===
+              read.calendarName?.toLocaleLowerCase()
+        )
+      )
+        throw new HomePanelsValidationError(
+          "response_invalid",
+          "unrequested_calendar_name"
+        )
+      if (
+        read.kind === "calendar" &&
+        read.accountId &&
+        !accounts.some((account) => account.id === read.accountId) &&
+        !previousDatasets.some(
+          (dataset) =>
+            dataset.kind === "calendar" &&
+            dataset.status === "ready" &&
+            dataset.accountId === read.accountId
+        )
+      )
+        throw new HomePanelsValidationError(
+          "response_invalid",
+          "unknown_account"
+        )
+      if (
+        read.kind === "calendar" &&
+        read.calendarId &&
+        !previousDatasets.some(
+          (dataset) =>
+            dataset.kind === "calendar" &&
+            dataset.status === "ready" &&
+            dataset.calendarId === read.calendarId
+        )
+      )
+        throw new HomePanelsValidationError(
+          "response_invalid",
+          "unknown_calendar"
+        )
+      const request = resolveHomeRead(read, timezone, now)
+      datasets.push(
+        await requestHomeData({
+          user: input.user,
+          graphId,
+          request,
+          signal: input.signal,
+          backendURL,
+        })
+      )
+      checkCurrent()
+    }
+    if (dataIntent && !datasets.some((dataset) => dataset.status === "ready"))
+      return {
+        message: [
+          ...new Set(
+            datasets.flatMap((dataset) =>
+              dataset.status === "unavailable" ? [dataset.message] : []
+            )
+          ),
+        ].join(" "),
+        filter: null,
+        panels: [],
+        datasets,
+        requests: datasets.map((dataset) => dataset.request),
+      }
+  }
+  // Fresh data has new IDs. Old presentation references must not be rebound by the model.
+  const previousPlan =
+    dataIntent ||
+    answerIntent ||
+    retrievalStatus !== undefined ||
+    memorySearch ||
+    (input.previousPlan && "memorySearch" in input.previousPlan)
+      ? null
+      : input.previousPlan
+  const prompt = buildHomePanelsPrompt({
+    ...input,
+    messages,
+    includeConversation: followup,
+    now: now.toISOString(),
+    retrievalStatus,
+    answerIntent,
+    previousPlan,
+    sources: dataIntent ? [] : sources,
+    ...(dataIntent ? { datasets, dataOnly: true } : {}),
+  })
+  const text = await infer(HOME_PANELS_SYSTEM_PROMPT, prompt)
+  try {
+    const parse = (output: string) =>
+      parseHomePlan(output, dataIntent ? [] : sources, {
+        datasets,
+        dataOnly: dataIntent,
+      })
+    let plan: ReturnType<typeof parseHomePlan>
+    try {
+      plan = parse(text)
+    } catch (error) {
+      if (!(error instanceof HomePanelsValidationError)) throw error
+      plan = parse(
+        await infer(
+          `${HOME_PANELS_SYSTEM_PROMPT}\nYour previous presentation failed validation. Return only the specified JSON fields. Each panel id must match [a-zA-Z0-9][a-zA-Z0-9_-]{0,79}, for example memory-forecast. Copy sourceIds exactly from the supplied snapshot. Data panels have only id, title, layout, sourceIds; never output body, points, datasets or other values.`,
+          prompt
+        )
+      )
+    }
+    if (answerIntent || retrievalStatus) plan.filter = null
+    if (dataIntent) {
+      // The model chooses a supported presentation only. Factual prose is app-authored.
+      plan.message = datasets
+        .map((dataset) =>
+          dataset.status === "unavailable"
+            ? dataset.message
+            : dataset.kind === "calendar"
+              ? dataset.truncated
+                ? "This is a partial read of the selected calendar for the requested window. More matching events may exist."
+                : dataset.events.length
+                  ? "Here are the matching events from the selected calendar for the requested window."
+                  : "No matching events were found in the selected calendar for the requested window."
+              : (dataset.projectionUnavailable ??
+                (dataset.projection
+                  ? "Recorded-memory activity includes a simple trailing-mean projection. Actual counts may differ."
+                  : "Here is recorded-memory activity for the requested window."))
+        )
+        .join(" ")
+      for (const [index, dataset] of datasets.entries()) {
+        if (
+          dataset.status !== "ready" ||
+          plan.panels.some((panel) => panel.sourceIds.includes(dataset.id))
+        )
+          continue
+        if (plan.panels.length >= 6) plan.panels.pop()
+        plan.panels.push({
+          id: `data-${index}`,
+          title: "Data",
+          layout: dataset.kind === "calendar" ? "calendar" : "line",
+          sourceIds: [dataset.id],
+        })
+      }
+      plan.panels = plan.panels.map((panel) => ({
+        ...panel,
+        title:
+          datasets.find((dataset) => dataset.id === panel.sourceIds[0])
+            ?.kind === "calendar"
+            ? "Calendar"
+            : panel.layout === "stats"
+              ? "Memory in numbers"
+              : "Recorded-memory activity",
+      }))
+    }
+    if (memorySearch?.sources.length) {
+      // A corpus search must not hide Home's unrelated sections or overstate absence.
+      plan.filter = null
+      if (
+        !plan.panels.some((panel) =>
+          panel.sourceIds.some((id) => id.startsWith("memory:"))
+        )
+      ) {
+        if (plan.panels.length >= 6) plan.panels.pop()
+        plan.panels.push({
+          id: "memory-evidence",
+          title: "Related memories",
+          layout: "list",
+          sourceIds: memorySearch.sources
+            .slice(0, 6)
+            .map((source) => source.id),
+        })
+        plan.message =
+          "The search returned these memories, but I couldn’t confirm an exact answer. Open them to check the details."
+      }
+      const timestamps = [
+        ...memorySearch.memories.map((memory) => memory.timestamp?.getTime()),
+        ...(memorySearch.externalMemories ?? []).map((memory) =>
+          Date.parse(memory.timestamp)
+        ),
+      ].filter(
+        (value): value is number =>
+          typeof value === "number" && Number.isFinite(value)
+      )
+      if (
+        /\b(recent(?:ly)?|latest|lately|these days|this (?:week|month)|today)\b/i.test(
+          input.instruction
+        ) &&
+        timestamps.length &&
+        Math.max(...timestamps) < now.getTime() - 30 * 24 * 60 * 60 * 1000
+      ) {
+        // Recency is evidence metadata, not a claim to delegate to the model.
+        const first = new Date(Math.min(...timestamps))
+          .toISOString()
+          .slice(0, 10)
+        const last = new Date(Math.max(...timestamps))
+          .toISOString()
+          .slice(0, 10)
+        plan.message = `The matching memories are from ${first === last ? first : `${first} to ${last}`}. They may not reflect your latest activity. Here are themes from those results.`
+        plan.panels = plan.panels.map((panel) => ({
+          ...panel,
+          title: /\b(recent|latest|current)\b/i.test(panel.title)
+            ? "From earlier memories"
+            : panel.title,
+        }))
+      }
+    }
+    return {
+      ...plan,
+      ...(memorySearch ? { memorySearch } : {}),
+      datasets,
+      requests: datasets.map((dataset) => dataset.request),
+    }
+  } catch (error) {
+    if (error instanceof HomePanelsValidationError) {
+      console.warn("[Home panels] Invalid response:", error.diagnostic)
+    }
+    throw error
+  }
+}

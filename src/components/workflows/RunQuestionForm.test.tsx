@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { describe, expect, it, vi } from "vitest"
 import { AskFormSchema, pendingQuestion, type RecipeRun } from "@/api/recipes"
 
@@ -14,6 +15,7 @@ vi.mock("@/i18n", () => ({
 }))
 
 import { RunQuestionForm, shownLines } from "./RunQuestionForm"
+import type { JSX } from "@solidjs/web"
 
 const form = AskFormSchema.parse({
   prompt: "Which of these are business?",
@@ -45,11 +47,14 @@ describe("RunQuestionForm", () => {
     expect(send).toHaveProperty("disabled", true)
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Lunch" }))
+    flush()
     expect(send).toHaveProperty("disabled", false)
     fireEvent.input(screen.getByLabelText("How many"), {
       target: { value: "2" },
     })
+    flush()
     fireEvent.click(send)
+    flush()
     // The untouched question goes with its usual value, already filled in.
     expect(onAnswer).toHaveBeenCalledWith({
       keep: ["lunch"],

@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Memory } from "@/types/memory"
 import type { TranscriptMessage } from "@/lib/connectorTranscript"
@@ -70,6 +70,7 @@ vi.mock("../chat-message/MessagePartsRenderer", () => ({
   ),
 }))
 import MemoryNodeModal from "./MemoryNodeModal"
+import type { JSX } from "@solidjs/web"
 
 afterEach(cleanup)
 

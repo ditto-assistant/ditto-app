@@ -1,4 +1,4 @@
-import { Eye, Hash } from "@/components/v2/V2AppIcons"
+import { Eye, Hash } from "@/components/shell/AppIcons"
 import { Show } from "solid-js"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"

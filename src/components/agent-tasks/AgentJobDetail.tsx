@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   ArrowLeft,
@@ -21,7 +22,7 @@ import {
 import { codeTaskTitle } from "@/components/code/codeTasks"
 import { TaskRecoveryStatus } from "@/components/code/TaskRecoveryStatus"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, onSettled, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   type AgentJob,
@@ -81,6 +82,7 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   RUNNER_DIED: msg("Runner stopped"),
   TIMEOUT: msg("Timed out"),
   DISPATCH_FAILED: msg("Never started"),
+  RUNNER_START_FAILED: msg("Didn't start in time"),
 }
 
 function errorCodeLabel(code: string): string {
@@ -92,8 +94,10 @@ function errorCodeLabel(code: string): string {
 function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
   const t = useT()
   const [now, setNow] = createSignal(Date.now())
-  const timer = setInterval(() => setNow(Date.now()), 1000)
-  onCleanup(() => clearInterval(timer))
+  onSettled(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  })
   const remaining = () =>
     Math.max(
       0,
@@ -111,7 +115,7 @@ function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
       class={cn(
         "flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
         remaining() <= 60
-          ? "bg-[color-mix(in_oklch,var(--v2-warning,var(--status-warning))_10%,var(--card))] text-[var(--v2-warning,var(--status-warning))]"
+          ? "bg-[color-mix(in_oklch,var(--app-warning,var(--status-warning))_10%,var(--card))] text-[var(--app-warning,var(--status-warning))]"
           : "bg-muted text-muted-foreground"
       )}
       title={t(msg("Time remaining"))}
@@ -211,7 +215,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const completedDocx = () =>
     docxArtifacts.isPending
       ? undefined
-      : findDocxJobArtifact(docxArtifacts.data?.artifacts ?? [])
+      : findDocxJobArtifact(queryData(docxArtifacts)?.artifacts ?? [])
   const { viewArtifact } = useArtifactViewer()
 
   const openCompletedDocx = () => {
@@ -225,20 +229,18 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   }
 
   createEffect(
-    on(
-      () => props.job.status,
-      (status, prevStatus) => {
-        if (
-          prevStatus &&
-          prevStatus !== status &&
-          (status === "completed" ||
-            status === "failed" ||
-            status === "cancelled")
-        ) {
-          queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
-        }
+    () => props.job.status,
+    (status, prevStatus) => {
+      if (
+        prevStatus &&
+        prevStatus !== status &&
+        (status === "completed" ||
+          status === "failed" ||
+          status === "cancelled")
+      ) {
+        queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
       }
-    )
+    }
   )
 
   const handleApprove = async () => {
@@ -385,7 +387,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               type="button"
               onClick={handleDelete}
               disabled={acting()}
-              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--v2-danger,var(--status-danger))]/30 bg-[color-mix(in_oklch,var(--v2-danger,var(--status-danger))_10%,var(--card))] px-3 text-[11px] font-medium text-[var(--v2-danger,var(--status-danger))]! transition-colors hover:bg-[var(--v2-danger,var(--status-danger))]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--app-danger,var(--status-danger))]/30 bg-[color-mix(in_oklch,var(--app-danger,var(--status-danger))_10%,var(--card))] px-3 text-[11px] font-medium text-[var(--app-danger,var(--status-danger))]! transition-colors hover:bg-[var(--app-danger,var(--status-danger))]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Trash2 class="h-3.5 w-3.5" />
               <T>Delete</T>
@@ -441,7 +443,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           type="button"
           onClick={openCompletedDocx}
           disabled={docxArtifacts.isPending || !completedDocx()}
-          aria-busy={docxArtifacts.isPending}
+          aria-busy={docxArtifacts.isPending ? "true" : "false"}
           class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <FileText class="h-4 w-4" />
@@ -497,12 +499,12 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
       {/* Error */}
       <Show when={props.job.errorMessage}>
-        <div class="rounded-xl border border-[var(--v2-danger,var(--status-danger))]/30 bg-[var(--v2-danger,var(--status-danger))]/5 p-4">
-          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--v2-danger,var(--status-danger))]">
+        <div class="rounded-xl border border-[var(--app-danger,var(--status-danger))]/30 bg-[var(--app-danger,var(--status-danger))]/5 p-4">
+          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--app-danger,var(--status-danger))]">
             <AlertTriangle class="h-4 w-4" />
             <T>Error</T>
             <Show when={props.job.errorCode}>
-              <span class="rounded bg-[color-mix(in_oklch,var(--v2-danger,var(--status-danger))_10%,var(--card))] px-1.5 py-0.5 text-[10px]">
+              <span class="rounded bg-[color-mix(in_oklch,var(--app-danger,var(--status-danger))_10%,var(--card))] px-1.5 py-0.5 text-[10px]">
                 {t(errorCodeLabel(props.job.errorCode!))}
               </span>
             </Show>

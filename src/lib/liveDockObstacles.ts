@@ -1,4 +1,4 @@
-import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
+import { type Accessor, createEffect, createSignal, onSettled } from "solid-js"
 
 /**
  * Elements the live-mode dock (waveform button / orb) must never cover,
@@ -23,9 +23,23 @@ export function registerLiveDockObstacle(el: HTMLElement): () => void {
     })
 }
 
-/** A `ref` that registers the element for its owner's lifetime. */
-export function liveDockObstacleRef(el: HTMLElement): void {
-  onCleanup(registerLiveDockObstacle(el))
+/**
+ * Makes a `ref` that registers the element for its owner's lifetime. Call it
+ * in the component body and pass the result: `ref={dockObstacleRef}`. Passing
+ * the factory itself (`ref={liveDockObstacleRef}`) registers nothing, and the
+ * orb then covers the composer's Send button (FB-3); the `never` parameter
+ * turns that mistake into a type error.
+ */
+export function liveDockObstacleRef(
+  _notAnElement?: never
+): (el: HTMLElement) => void {
+  let element: HTMLElement | undefined
+  onSettled(() => {
+    if (element) return registerLiveDockObstacle(element)
+  })
+  return (el) => {
+    element = el
+  }
 }
 
 export interface DockRect {
@@ -86,10 +100,12 @@ export const hasComposerLiveEntry: Accessor<boolean> = () =>
  * so the header offers live mode instead of a button nobody can reach.
  */
 export function registerComposerOccluder(covering: Accessor<boolean>): void {
-  createEffect(() => {
-    if (!covering()) return
+  createEffect(covering, (active) => {
+    if (!active) return
     setComposerOccluders((count) => count + 1)
-    onCleanup(() => setComposerOccluders((count) => Math.max(0, count - 1)))
+    return () => {
+      setComposerOccluders((count) => Math.max(0, count - 1))
+    }
   })
 }
 
@@ -99,9 +115,11 @@ export function registerComposerOccluder(covering: Accessor<boolean>): void {
  * (Settings, Files, Memories) must not hide the header's live button there.
  */
 export function registerComposerLiveEntry(showing: Accessor<boolean>): void {
-  createEffect(() => {
-    if (!showing()) return
+  createEffect(showing, (active) => {
+    if (!active) return
     setComposerLiveEntries((count) => count + 1)
-    onCleanup(() => setComposerLiveEntries((count) => Math.max(0, count - 1)))
+    return () => {
+      setComposerLiveEntries((count) => Math.max(0, count - 1))
+    }
   })
 }

@@ -31,7 +31,7 @@ export default function UsageDetailsDialog(props: UsageDetailsDialogProps) {
       }}
     >
       <DialogContent
-        class="v2-message-dialog max-w-sm sm:max-w-md"
+        class="message-dialog max-w-sm sm:max-w-md"
         data-testid="usage-details-dialog"
         onCloseAutoFocus={(event) => {
           const returnTarget = props.returnFocus?.()

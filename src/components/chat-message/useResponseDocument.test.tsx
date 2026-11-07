@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -27,7 +28,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => mocks.graph,
 }))
 vi.mock("@/hooks/useAgentArtifacts", () => ({
-  useCreateAgentArtifact: () => ({ mutateAsync: mocks.create }),
+  useCreateAgentArtifact: () => ({ mutate: mocks.create }),
 }))
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: mocks.view }),
@@ -82,6 +83,7 @@ describe("response documents", () => {
   it("creates unique Markdown documents with only the response and truthful pair/graph metadata", async () => {
     render(() => <Harness />)
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    flush()
     await screen.findByText("Saved")
     const input = mocks.create.mock.calls[0][0]
     expect(input).toMatchObject({
@@ -102,6 +104,7 @@ describe("response documents", () => {
     expect(input).not.toHaveProperty("conversationId")
     expect(input).not.toHaveProperty("sourcePairID")
     fireEvent.click(screen.getByRole("button", { name: "Open" }))
+    flush()
     expect(mocks.view).toHaveBeenCalledWith("file-1", "main")
   })
 
@@ -134,6 +137,7 @@ describe("response documents", () => {
       render(() => <Harness source={current} />)
       expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
       fireEvent.click(screen.getByRole("button", { name: "Save" }))
+      flush()
       expect(mocks.create).not.toHaveBeenCalled()
     }
   )
@@ -161,12 +165,15 @@ describe("response documents", () => {
     render(() => <Harness />)
     const save = screen.getByRole("button", { name: "Save" })
     fireEvent.click(save)
+    flush()
     fireEvent.click(save)
+    flush()
     expect(mocks.create).toHaveBeenCalledOnce()
     expect(save).toBeDisabled()
     finish(artifact)
     await screen.findByText("Saved")
     fireEvent.click(save)
+    flush()
     expect(mocks.create).toHaveBeenCalledOnce()
   })
 
@@ -180,6 +187,7 @@ describe("response documents", () => {
     )
     render(() => <Harness />)
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    flush()
     mocks.uid.mockReturnValue("reader-b")
     mocks.graph.mockReturnValue({
       ready: true,
@@ -192,6 +200,7 @@ describe("response documents", () => {
     )
     expect(screen.queryByText("Saved")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Open" }))
+    flush()
     expect(mocks.view).not.toHaveBeenCalled()
     expect(mocks.create.mock.calls[0][0].kg).toBe(source.kgID)
   })
@@ -200,8 +209,10 @@ describe("response documents", () => {
     mocks.create.mockRejectedValueOnce(new Error("offline"))
     render(() => <Harness />)
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    flush()
     await screen.findByText("Save failed")
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    flush()
     await screen.findByText("Saved")
     expect(mocks.create).toHaveBeenCalledTimes(2)
     expect(mocks.create.mock.calls[0][0].path).not.toBe(
@@ -220,11 +231,13 @@ describe("response documents", () => {
     const [current, setCurrent] = createSignal(source)
     render(() => <Harness source={current()} />)
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    flush()
     setCurrent({
       ...source,
       markdown: "different response",
       pairID: "another-pair",
     })
+    flush()
     finish(artifact)
     await waitFor(() =>
       expect(screen.queryByText("Saving")).not.toBeInTheDocument()

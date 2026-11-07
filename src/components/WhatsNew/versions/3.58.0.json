@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review agent activity in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open MCP exchanges and saved memories on demand",
+          "description": "MCP exchanges and memories saved by an agent now appear as compact notes in the conversation. Choose the view action to inspect the full exchange or memory in a modal, keeping the transcript easier to scan."
+        }
+      ]
+    }
+  ]
+}

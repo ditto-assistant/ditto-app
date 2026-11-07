@@ -1,4 +1,5 @@
 import {
+  FAILURE_APP_RECONNECT,
   FAILURE_OUTPUT_FORMAT,
   type Recipe,
   type RecipeProposedAction,
@@ -829,6 +830,52 @@ export function runFailure(
 export const runAgainFixes = (failure: Pick<RunFailure, "code">): boolean =>
   failure.code === FAILURE_OUTPUT_FORMAT
 
+// The backend stores a reconnect failure as
+// "app_reconnect_required[<connection>:<app>:<need>]: <message> (reference <ref>)",
+// where the connection is the native Google account or a Composio app.
+const RECONNECT_TARGET =
+  /app_reconnect_required\[(google|composio):([a-z]+):[a-z]*\]/
+
+const RECONNECT_APP_NAMES: Record<string, string> = {
+  gmail: "Gmail",
+  googlecalendar: "Google Calendar",
+  googledocs: "Google Docs",
+  googlesheets: "Google Sheets",
+  googledrive: "Google Drive",
+}
+
+/** Where a run that needs an app reconnected sends the person. */
+export interface ReconnectTarget {
+  /** The app's connection panel in Apps & services. */
+  href: string
+  /** The app to name on the button ("Gmail"), or "" when it isn't known. */
+  app: string
+}
+
+/**
+ * The connection to reconnect, when the run failed because a connected app
+ * refused a call for a missing permission; undefined for any other failure.
+ * A Composio app opens its own panel; the native Google connection opens the
+ * Google Workspace account panel, since one grant covers all its services.
+ */
+export function reconnectTarget(
+  failure: Pick<RunFailure, "code" | "detail">
+): ReconnectTarget | undefined {
+  if (failure.code !== FAILURE_APP_RECONNECT) return undefined
+  const m = RECONNECT_TARGET.exec(failure.detail)
+  if (!m) return { href: "/connections/apps", app: "" }
+  const [, source, app] = m
+  if (source === "google")
+    return {
+      href: "/connections/apps?connect=google&connectSource=ditto",
+      app: "Google",
+    }
+  return {
+    href: `/connections/apps?connect=${encodeURIComponent(app)}&connectSource=composio`,
+    app: RECONNECT_APP_NAMES[app] ?? "",
+  }
+}
+
 /** "Stopped at step 2: Write the digest.", or "" when no step can be named. */
 export function stoppedAtLine(
   failure: Pick<RunFailure, "step">,
@@ -851,4 +898,56 @@ export function runInputs(
 ): Record<string, unknown> | undefined {
   const inputs = asRecord(asRecord(run.context)?.inputs)
   return inputs && Object.keys(inputs).length > 0 ? inputs : undefined
+}
+
+/** How the run history is ordered. Newest first is the default. */
+export type RunSortOrder = "newest" | "oldest" | "status"
+
+/** When a run happened, as the history shows it: started, else queued. */
+export function runTime(run: {
+  startedAt?: string | null
+  createdAt: string
+}): string {
+  return run.startedAt || run.createdAt
+}
+
+// Sorting by status puts what needs the person first, then what is still
+// moving, then how finished runs ended. Runs with the same status stay
+// newest first. Workflow runs and scheduled-automation runs share these.
+const STATUS_SORT_RANK: Record<string, number> = {
+  awaiting_approval: 0,
+  awaiting_input: 1,
+  failed: 2,
+  running: 3,
+  awaiting_child: 4,
+  pending: 5,
+  completed: 6,
+  cancelled: 7,
+}
+
+type SortableRun = {
+  id: string
+  status: string
+  startedAt?: string | null
+  createdAt: string
+}
+
+/**
+ * The run history in the chosen order, without touching the list given.
+ * `time` is the moment the history shows for a run.
+ */
+export function sortRuns<R extends SortableRun>(
+  runs: readonly R[],
+  order: RunSortOrder,
+  time: (run: R) => string = runTime
+): R[] {
+  const at = (r: R) => Date.parse(time(r)) || 0
+  const newestFirst = (a: R, b: R) =>
+    at(b) - at(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+  const rank = (r: R) => STATUS_SORT_RANK[r.status] ?? 99
+  return [...runs].sort((a, b) => {
+    if (order === "oldest") return -newestFirst(a, b)
+    if (order === "status") return rank(a) - rank(b) || newestFirst(a, b)
+    return newestFirst(a, b)
+  })
 }

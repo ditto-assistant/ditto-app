@@ -1,0 +1,155 @@
+{
+  "ditto-desktop": [],
+  "ditto-app": [
+    {
+      "collection": "branches",
+      "identity": "codex/ditto-1606-desktop-migration",
+      "previous": null,
+      "current": {
+        "name": "codex/ditto-1606-desktop-migration",
+        "sha": "c76fd1b8654614a247633acc8e383f8be61c837d"
+      }
+    },
+    {
+      "collection": "branches",
+      "identity": "codex/agent-message-provenance",
+      "previous": {
+        "name": "codex/agent-message-provenance",
+        "sha": "4dd12c868980615335c9605790116c7d6b44c27b"
+      },
+      "current": {
+        "name": "codex/agent-message-provenance",
+        "sha": "ccff898285d1bcd6b705fdf7a61988c03fc92b49"
+      }
+    },
+    {
+      "collection": "branches",
+      "identity": "codex/groupme-reaction-keyboard",
+      "previous": null,
+      "current": {
+        "name": "codex/groupme-reaction-keyboard",
+        "sha": "fde1c3308ec3d425f0becab7b3698c47095e4cef"
+      }
+    },
+    {
+      "collection": "branches",
+      "identity": "codex/remote-plugin-reliability",
+      "previous": {
+        "name": "codex/remote-plugin-reliability",
+        "sha": "161fed87aa427594555a181d5d5d2c03593febb2"
+      },
+      "current": {
+        "name": "codex/remote-plugin-reliability",
+        "sha": "8b97598ca7573036ca58439e7dfeaa211a938986"
+      }
+    },
+    {
+      "collection": "pulls",
+      "identity": 3549,
+      "previous": {
+        "number": 3549,
+        "title": "feat(chat): distinguish agent messages [backend:codex/agent-message-provenance] [DITTO-1610]",
+        "state": "open",
+        "draft": false,
+        "mergedAt": null,
+        "updatedAt": "2026-10-28T20:07:04Z",
+        "head": "codex/agent-message-provenance",
+        "headSha": "4dd12c868980615335c9605790116c7d6b44c27b",
+        "headRepo": "ditto-assistant/ditto-app",
+        "base": "main",
+        "baseSha": "8ef2dd03468cb0498601acc0151e358adc40323d",
+        "author": "Peyton-Spencer",
+        "url": "https://github.com/ditto-assistant/ditto-app/pull/3549"
+      },
+      "current": {
+        "number": 3549,
+        "title": "feat(chat): distinguish agent messages [backend:codex/agent-message-context] [DITTO-1610]",
+        "state": "open",
+        "draft": true,
+        "mergedAt": null,
+        "updatedAt": "2026-10-28T20:50:03Z",
+        "head": "codex/agent-message-provenance",
+        "headSha": "ccff898285d1bcd6b705fdf7a61988c03fc92b49",
+        "headRepo": "ditto-assistant/ditto-app",
+        "base": "main",
+        "baseSha": "8ef2dd03468cb0498601acc0151e358adc40323d",
+        "author": "Peyton-Spencer",
+        "url": "https://github.com/ditto-assistant/ditto-app/pull/3549"
+      }
+    },
+    {
+      "collection": "pulls",
+      "identity": 3550,
+      "previous": {
+        "number": 3550,
+        "title": "fix: show remote session connectivity [backend:codex/remote-plugin-reliability] [DITTO-1585]",
+        "state": "open",
+        "draft": false,
+        "mergedAt": null,
+        "updatedAt": "2026-10-28T20:14:48Z",
+        "head": "codex/remote-plugin-reliability",
+        "headSha": "161fed87aa427594555a181d5d5d2c03593febb2",
+        "headRepo": "ditto-assistant/ditto-app",
+        "base": "main",
+        "baseSha": "8ef2dd03468cb0498601acc0151e358adc40323d",
+        "author": "Peyton-Spencer",
+        "url": "https://github.com/ditto-assistant/ditto-app/pull/3550"
+      },
+      "current": {
+        "number": 3550,
+        "title": "fix: show remote session connectivity [backend:codex/remote-plugin-reliability] [DITTO-1585]",
+        "state": "open",
+        "draft": false,
+        "mergedAt": null,
+        "updatedAt": "2026-10-28T20:43:17Z",
+        "head": "codex/remote-plugin-reliability",
+        "headSha": "8b97598ca7573036ca58439e7dfeaa211a938986",
+        "headRepo": "ditto-assistant/ditto-app",
+        "base": "main",
+        "baseSha": "8ef2dd03468cb0498601acc0151e358adc40323d",
+        "author": "Peyton-Spencer",
+        "url": "https://github.com/ditto-assistant/ditto-app/pull/3550"
+      }
+    },
+    {
+      "collection": "pulls",
+      "identity": 3551,
+      "previous": null,
+      "current": {
+        "number": 3551,
+        "title": "feat(desktop): migrate native systems into ditto-app [DITTO-1606]",
+        "state": "open",
+        "draft": true,
+        "mergedAt": null,
+        "updatedAt": "2026-10-28T20:42:36Z",
+        "head": "codex/ditto-1606-desktop-migration",
+        "headSha": "c76fd1b8654614a247633acc8e383f8be61c837d",
+        "headRepo": "ditto-assistant/ditto-app",
+        "base": "main",
+        "baseSha": "8ef2dd03468cb0498601acc0151e358adc40323d",
+        "author": "Peyton-Spencer",
+        "url": "https://github.com/ditto-assistant/ditto-app/pull/3551"
+      }
+    },
+    {
+      "collection": "pulls",
+      "identity": 3552,
+      "previous": null,
+      "current": {
+        "number": 3552,
+        "title": "fix: keep mobile reaction picker usable with keyboard",
+        "state": "open",
+        "draft": false,
+        "mergedAt": null,
+        "updatedAt": "2026-10-28T20:34:08Z",
+        "head": "codex/groupme-reaction-keyboard",
+        "headSha": "fde1c3308ec3d425f0becab7b3698c47095e4cef",
+        "headRepo": "ditto-assistant/ditto-app",
+        "base": "main",
+        "baseSha": "8ef2dd03468cb0498601acc0151e358adc40323d",
+        "author": "Peyton-Spencer",
+        "url": "https://github.com/ditto-assistant/ditto-app/pull/3552"
+      }
+    }
+  ]
+}

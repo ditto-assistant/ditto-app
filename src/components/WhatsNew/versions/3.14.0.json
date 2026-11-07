@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find Secrets and Private storage in Data & Privacy",
+          "description": "Secrets and Private storage now live in Settings under Data & Privacy. Older links to these pages continue to take you to their new home."
+        }
+      ]
+    }
+  ]
+}

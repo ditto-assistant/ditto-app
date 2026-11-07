@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
@@ -148,10 +149,10 @@ export function usePersonalityAssessments() {
   return {
     // Use getter to preserve reactivity
     get assessments() {
-      return query.isPending ? [] : (query.data ?? [])
+      return queryData(query) ?? []
     },
     get loading() {
-      return query.isLoading
+      return query.isPending
     },
     get error() {
       return query.error?.message ?? null

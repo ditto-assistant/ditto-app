@@ -23,7 +23,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -138,18 +138,20 @@ const WebTaoFundingCard: Component = () => {
     setFailure("")
     setNotice("")
   }
-  createEffect(() => {
-    const next = user()?.uid
-    if (identity === next) return
-    identity = next
-    revision++
-    setActiveId(undefined)
-    setAccounts([])
-    setAddress("")
-    setBusy(false)
-    setFailure("")
-    setNotice("")
-  })
+  createEffect(
+    () => user()?.uid,
+    (next) => {
+      if (identity === next) return
+      identity = next
+      revision++
+      setActiveId(undefined)
+      setAccounts([])
+      setAddress("")
+      setBusy(false)
+      setFailure("")
+      setNotice("")
+    }
+  )
   const allowed = () =>
     !!user() &&
     status()?.enabled === true &&
@@ -209,34 +211,38 @@ const WebTaoFundingCard: Component = () => {
       if (user()?.uid === uid) setBusy(false)
     }
   }
-  createEffect(() => {
-    const payer = address(),
-      uid = user()?.uid,
-      selectedAsset = asset()
-    void holdingsRefresh()
-    let current = true
-    setHoldings([])
-    setHoldingId("")
-    setHoldingsError(false)
-    setHoldingsLoading(false)
-    onCleanup(() => {
-      current = false
-    })
-    if (!payer || !uid || selectedAsset !== "alpha") return
-    setHoldingsLoading(true)
-    void discoverAlphaHoldings(payer)
-      .then((next) => {
-        if (!current) return
-        setHoldings(next)
-        setHoldingId("")
-      })
-      .catch(() => {
-        if (current) setHoldingsError(true)
-      })
-      .finally(() => {
-        if (current) setHoldingsLoading(false)
-      })
-  })
+  createEffect(
+    () => ({
+      payer: address(),
+      uid: user()?.uid,
+      selectedAsset: asset(),
+      refresh: holdingsRefresh(),
+    }),
+    ({ payer, uid, selectedAsset }) => {
+      let current = true
+      setHoldings([])
+      setHoldingId("")
+      setHoldingsError(false)
+      setHoldingsLoading(false)
+      if (!payer || !uid || selectedAsset !== "alpha") return
+      setHoldingsLoading(true)
+      void discoverAlphaHoldings(payer)
+        .then((next) => {
+          if (!current) return
+          setHoldings(next)
+          setHoldingId("")
+        })
+        .catch(() => {
+          if (current) setHoldingsError(true)
+        })
+        .finally(() => {
+          if (current) setHoldingsLoading(false)
+        })
+      return () => {
+        current = false
+      }
+    }
+  )
   const prepare = async () => {
     if (!canQuote()) return
     const account = user()!,
@@ -382,7 +388,7 @@ const WebTaoFundingCard: Component = () => {
     void prepare()
   }
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Pay with TAO or alpha</T>}
       description={<T>Add dollar credits to your Ditto balance.</T>}
     >
@@ -420,7 +426,7 @@ const WebTaoFundingCard: Component = () => {
           </Label>
           <Input
             id={`${id}-usd`}
-            inputMode="decimal"
+            inputmode="decimal"
             value={usd()}
             disabled={busy()}
             aria-invalid={parseCreditUsdCents(usd()) === null || undefined}
@@ -444,7 +450,7 @@ const WebTaoFundingCard: Component = () => {
           <Button
             type="button"
             variant={asset() === "tao" ? "default" : "outline"}
-            aria-pressed={asset() === "tao"}
+            aria-pressed={asset() === "tao" ? "true" : "false"}
             class="min-h-11 flex-1"
             disabled={busy()}
             onClick={() => {
@@ -457,7 +463,7 @@ const WebTaoFundingCard: Component = () => {
           <Button
             type="button"
             variant={asset() === "alpha" ? "default" : "outline"}
-            aria-pressed={asset() === "alpha"}
+            aria-pressed={asset() === "alpha" ? "true" : "false"}
             class="min-h-11 flex-1"
             disabled={busy()}
             onClick={() => {
@@ -888,7 +894,7 @@ const WebTaoFundingCard: Component = () => {
           </div>
         </Show>
       </div>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 const TaoFundingCard: Component = () => (

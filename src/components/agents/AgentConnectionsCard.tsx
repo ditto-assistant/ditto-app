@@ -1,6 +1,13 @@
 import { KeyRound, Link2, Pencil, Trash2 } from "lucide-solid"
-import { type Component, createEffect, createSignal, For, Show } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  For,
+  Show,
+  untrack,
+} from "solid-js"
+import { createStore, reconcile } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import type { OAuthGrant } from "@/api/oauth"
@@ -40,20 +47,30 @@ function retainedRows<T, D>(
 ) {
   const { user } = useAuth()
   const [items, setItems] = createStore<T[]>([])
-  let retainedUserID = user()?.uid
-  createEffect(() => {
-    const userID = user()?.uid
-    if (retainedUserID !== userID || !userID) {
-      retainedUserID = userID
-      setItems(reconcile([], { key }))
+  let retainedUserID = untrack(() => user()?.uid)
+  createEffect(
+    () => user()?.uid,
+    (userID) => {
+      if (retainedUserID !== userID || !userID) {
+        retainedUserID = userID
+        setItems(reconcile([], key))
+      }
     }
-  })
-  createEffect(() => {
-    if (hasErrorStatus(query.error, 401) || hasErrorStatus(query.error, 403))
-      setItems(reconcile([], { key }))
-    else if (query.isSuccess && query.data !== undefined)
-      setItems(reconcile([...select(query.data)], { key }))
-  })
+  )
+  createEffect(
+    () => ({
+      error: query.error,
+      data:
+        query.isSuccess && query.data !== undefined
+          ? [...select(query.data)]
+          : undefined,
+    }),
+    ({ error, data }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        setItems(reconcile([], key))
+      else if (data !== undefined) setItems(reconcile(data, key))
+    }
+  )
   return items
 }
 
@@ -141,47 +158,47 @@ const AgentConnectionsCard: Component = () => {
   })
 
   const [rows, setRows] = createStore<ConnectionRow[]>([])
-  createEffect(() => {
-    const out: ConnectionRow[] = []
-    {
-      for (const grant of retainedGrants) {
-        if (grant.revokedAt) continue
-        out.push({
-          id: `grant:${grant.id}`,
-          kind: "mcp_oauth",
-          name: grant.name || grant.clientId,
-          agentId: grant.agentId,
-          createdAt: grant.createdAt,
-          lastUsedAt: grant.lastUsedAt,
-          expiresAt: grant.authorizationExpiresAt,
-          editable: !isPartnerGuideScope(grant.scope),
-          grant,
-        })
+  createEffect(
+    () => {
+      const out: ConnectionRow[] = []
+      {
+        for (const grant of retainedGrants) {
+          if (grant.revokedAt) continue
+          out.push({
+            id: `grant:${grant.id}`,
+            kind: "mcp_oauth",
+            name: grant.name || grant.clientId,
+            agentId: grant.agentId,
+            createdAt: grant.createdAt,
+            lastUsedAt: grant.lastUsedAt,
+            expiresAt: grant.authorizationExpiresAt,
+            editable: !isPartnerGuideScope(grant.scope),
+            grant,
+          })
+        }
       }
-    }
-    {
-      for (const key of retainedKeys) {
-        if (key.revokedAt) continue
-        out.push({
-          id: `key:${key.id}`,
-          kind: "mcp_api_key",
-          name: t(getMCPKeyDisplayName(key.name)),
-          agentId: key.agentId ?? null,
-          createdAt: key.createdAt,
-          lastUsedAt: key.lastUsedAt ?? null,
-          expiresAt: key.expiresAt ?? null,
-          editable: false,
-          key,
-        })
+      {
+        for (const key of retainedKeys) {
+          if (key.revokedAt) continue
+          out.push({
+            id: `key:${key.id}`,
+            kind: "mcp_api_key",
+            name: t(getMCPKeyDisplayName(key.name)),
+            agentId: key.agentId ?? null,
+            createdAt: key.createdAt,
+            lastUsedAt: key.lastUsedAt ?? null,
+            expiresAt: key.expiresAt ?? null,
+            editable: false,
+            key,
+          })
+        }
       }
+      return out.sort((a, b) => lastActivityTime(b) - lastActivityTime(a))
+    },
+    (out) => {
+      setRows(reconcile(out, "id"))
     }
-    setRows(
-      reconcile(
-        out.sort((a, b) => lastActivityTime(b) - lastActivityTime(a)),
-        { key: "id" }
-      )
-    )
-  })
+  )
 
   const hasLoadError = () => keysQuery.isError || grantsQuery.isError
   const loading = () =>
@@ -209,16 +226,18 @@ const AgentConnectionsCard: Component = () => {
   const [editName, setEditName] = createSignal("")
   const [editAgent, setEditAgent] = createSignal<string>(MAIN_AGENT_ID)
   const [editNewAgentName, setEditNewAgentName] = createSignal("")
-  let editorUserID = user()?.uid
-  createEffect(() => {
-    const userID = user()?.uid
-    if (editorUserID === userID) return
-    editorUserID = userID
-    setEditing(null)
-    setEditName("")
-    setEditAgent(MAIN_AGENT_ID)
-    setEditNewAgentName("")
-  })
+  let editorUserID = untrack(() => user()?.uid)
+  createEffect(
+    () => user()?.uid,
+    (userID) => {
+      if (editorUserID === userID) return
+      editorUserID = userID
+      setEditing(null)
+      setEditName("")
+      setEditAgent(MAIN_AGENT_ID)
+      setEditNewAgentName("")
+    }
+  )
 
   const startEdit = (row: ConnectionRow) => {
     setEditing(row.id)
@@ -233,11 +252,11 @@ const AgentConnectionsCard: Component = () => {
     if (agentId === NEW_AGENT_ID) {
       const name = editNewAgentName().trim()
       if (!name) return
-      const created = await createAgent.mutateAsync({ name })
+      const created = await createAgent.mutate({ name })
       agentId = created.id
     }
     track("agent_connections", { action: "update", context: row.kind })
-    await updateGrant.mutateAsync({
+    await updateGrant.mutate({
       grantId: row.grant.id,
       input: { name: editName().trim(), agentId },
     })
@@ -307,7 +326,7 @@ const AgentConnectionsCard: Component = () => {
               variant="outline"
               class="min-h-11 max-sm:w-full"
               disabled={retrying()}
-              aria-busy={retrying()}
+              aria-busy={retrying() ? "true" : "false"}
               onClick={() => void retryFailedConnections()}
             >
               <Show when={!retrying()} fallback={<T>Retrying…</T>}>

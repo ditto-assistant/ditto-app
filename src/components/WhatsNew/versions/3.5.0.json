@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See unread chats and recent messages",
+          "description": "Agent rows now show the latest message and an unread count, so you can catch up at a glance. The preview and count stay current as new replies arrive and you read chats."
+        }
+      ]
+    }
+  ]
+}

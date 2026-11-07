@@ -14,6 +14,7 @@ export const ChatSectionSchema = z.object({
   name: z.string(),
   position: z.number().int().default(0),
   threadIds: z.array(z.string()).default([]),
+  agentIds: z.array(z.string()).default([]),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
 })
@@ -21,6 +22,7 @@ export type ChatSection = z.infer<typeof ChatSectionSchema>
 
 export const ChatSectionListSchema = z.object({
   sections: z.array(ChatSectionSchema).default([]),
+  supportsAgentSections: z.boolean().default(false),
 })
 export type ChatSectionList = z.infer<typeof ChatSectionListSchema>
 
@@ -45,12 +47,41 @@ export function listChatSections(
 
 export function createChatSection(
   name: string,
-  kg?: string
+  kg?: string,
+  agentId?: string
 ): Promise<Result<ChatSection>> {
   return fetchDittoAPI(chatSectionsPath(base, kg), ChatSectionSchema, {
     method: "POST",
-    body: { name },
+    body: { name, ...(agentId ? { agentId } : {}) },
   })
+}
+
+export function fileAgentInSection(
+  sectionId: string,
+  agentId: string,
+  kg?: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    chatSectionsPath(`${base}/${seg(sectionId)}/agents/${seg(agentId)}`, kg),
+    z.unknown(),
+    {
+      method: "PUT",
+      body: {},
+    }
+  )
+}
+
+export function removeAgentFromSections(
+  agentId: string,
+  kg?: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    chatSectionsPath(`/api/v5/chat-section-agents/${seg(agentId)}`, kg),
+    z.unknown(),
+    {
+      method: "DELETE",
+    }
+  )
 }
 
 export function updateChatSection(

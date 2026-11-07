@@ -8,29 +8,29 @@
   min-width: 0;
   width: 100%;
   border: 0;
-  border-bottom: 1px solid var(--v2-line, var(--border));
+  border-bottom: 1px solid var(--app-line, var(--border));
   border-radius: 0;
   background: transparent;
-  color: var(--v2-ink, var(--foreground));
+  color: var(--app-ink, var(--foreground));
   transition: background-color 120ms ease-out;
 }
 
 .model-family-row[data-selected="true"] {
   background: color-mix(
     in oklch,
-    var(--v2-ink, var(--foreground)) 5%,
+    var(--app-ink, var(--foreground)) 5%,
     transparent
   );
 }
 
 .model-family-row[data-keyboard-highlighted="true"] {
-  outline: 2px solid var(--v2-ink, var(--foreground));
+  outline: 2px solid var(--app-ink, var(--foreground));
   outline-offset: -2px;
 }
 
 .model-family-row[data-presentation="card"] {
   height: 100%;
-  border: 1px solid var(--v2-line, var(--border));
+  border: 1px solid var(--app-line, var(--border));
   border-radius: 16px;
 }
 
@@ -106,8 +106,8 @@
   justify-content: center;
   padding: 9px;
   border-radius: 12px;
-  background: var(--v2-raised, var(--muted));
-  color: var(--v2-ink, var(--foreground));
+  background: var(--app-raised, var(--muted));
+  color: var(--app-ink, var(--foreground));
 }
 
 .model-family-heading {
@@ -133,11 +133,11 @@
 }
 
 .model-family-recommendation {
-  color: var(--v2-muted, var(--muted-foreground));
+  color: var(--app-muted, var(--muted-foreground));
 }
 
 .model-family-cost-warning {
-  color: var(--v2-danger, var(--destructive));
+  color: var(--app-danger, var(--destructive));
 }
 
 .model-family-subtitle,
@@ -148,7 +148,7 @@
   align-items: baseline;
   gap: 2px 0;
   margin-top: 3px;
-  color: var(--v2-muted, var(--muted-foreground));
+  color: var(--app-muted, var(--muted-foreground));
   font-size: 12px;
   line-height: 1.5;
 }
@@ -175,7 +175,7 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--v2-muted, var(--muted-foreground));
+  color: var(--app-muted, var(--muted-foreground));
   cursor: pointer;
   transition:
     background-color 120ms ease-out,
@@ -207,7 +207,7 @@
 .model-family-select:focus-visible,
 .model-family-secondary-action:focus-visible,
 .model-family-option:focus-visible {
-  outline: 2px solid var(--v2-ink, var(--foreground));
+  outline: 2px solid var(--app-ink, var(--foreground));
   outline-offset: -2px;
 }
 
@@ -215,14 +215,14 @@
   .model-family-row:hover {
     background: color-mix(
       in oklch,
-      var(--v2-ink, var(--foreground)) 3%,
+      var(--app-ink, var(--foreground)) 3%,
       transparent
     );
   }
 
   .model-family-secondary-action:hover {
-    color: var(--v2-ink, var(--foreground));
-    background: var(--v2-raised, var(--muted));
+    color: var(--app-ink, var(--foreground));
+    background: var(--app-raised, var(--muted));
   }
 }
 

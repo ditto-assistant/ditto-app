@@ -19,11 +19,16 @@ describe("decideOnboardingGate", () => {
     )
   })
 
-  it("sends a brand-new account home into onboarding", () => {
+  it("meets a brand-new account at home with the welcome modal", () => {
+    // Terms still owed: the modal collects them.
     expect(decideOnboardingGate({ ...base, tosAccepted: false })).toEqual({
       kind: "onboarding",
+      needsTerms: true,
     })
-    expect(decideOnboardingGate(base)).toEqual({ kind: "onboarding" })
+    expect(decideOnboardingGate(base)).toEqual({
+      kind: "onboarding",
+      needsTerms: false,
+    })
   })
 
   it("never pulls an account with history, or a finished one, into setup", () => {

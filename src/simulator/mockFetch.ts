@@ -3,12 +3,17 @@
  * Bypasses Firebase auth entirely — no TDZ issues.
  */
 
+import { applySimulatorUploadFault } from "./simulatorUploadFaults"
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import {
   handleMockAgentSettings,
   isMockAgentSettingsPath,
 } from "./mockAgentSettings"
 import { matchSimulatorOverride } from "./simulatorOverrides"
+import {
+  beginSimulatorRequest,
+  finishSimulatorRequest,
+} from "./simulatorLatency"
 import {
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
@@ -110,6 +115,8 @@ let simulatorDiscordInstalls: {
   teamName: string
   status: string
   createdAt: string
+  botIdentity?: "canonical" | "byob"
+  botApplicationId?: string
 }[] = []
 
 const simulatorSlackStatus = () => ({
@@ -286,6 +293,31 @@ export async function fetchWithDittoHeaders(
  * callers that intentionally capture an immutable auth principal.
  */
 export async function fetchWithDittoHeadersForUser(
+  user: SimulatorAuthUser | null,
+  urlOrFn: string | ((userId: string) => string),
+  options: RequestInit & { headers?: Record<string, string> } = {}
+): Promise<Response> {
+  const raw =
+    typeof urlOrFn === "function"
+      ? urlOrFn(user?.uid ?? SIMULATOR_USER_ID)
+      : urlOrFn
+  const parsed = new URL(raw, "https://simulator.local")
+  const record = beginSimulatorRequest(
+    parsed.pathname + parsed.search,
+    options.method ?? "GET"
+  )
+  const response =
+    (await applySimulatorUploadFault(
+      parsed.pathname,
+      options.method ?? "GET",
+      options.body,
+      options.signal
+    )) ?? (await answerSimulatorRequest(user, urlOrFn, options))
+  await finishSimulatorRequest(record)
+  return response
+}
+
+async function answerSimulatorRequest(
   user: SimulatorAuthUser | null,
   urlOrFn: string | ((userId: string) => string),
   options: RequestInit & { headers?: Record<string, string> } = {}

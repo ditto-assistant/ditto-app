@@ -19,6 +19,7 @@ export const PassportVendorIDSchema = z.enum([
   "perplexity",
   "google_keep",
   "apple_notes",
+  "grok",
 ])
 export type PassportVendorID = z.infer<typeof PassportVendorIDSchema>
 
@@ -28,7 +29,19 @@ export const PassportVendorSchema = z.object({
 })
 export type PassportVendor = z.infer<typeof PassportVendorSchema>
 
-export const PassportVendorListSchema = z.array(PassportVendorSchema)
+/**
+ * The vendor list drops ids this client does not know instead of failing the
+ * whole response: the backend can deploy a new adapter before an installed app
+ * updates, and one unknown id must not empty the import dropdown.
+ */
+export const PassportVendorListSchema = z
+  .array(z.object({ id: z.string(), label: z.string() }))
+  .transform((vendors): PassportVendor[] =>
+    vendors.flatMap((v) => {
+      const id = PassportVendorIDSchema.safeParse(v.id)
+      return id.success ? [{ id: id.data, label: v.label }] : []
+    })
+  )
 
 export const PassportJobStatusSchema = z.enum([
   "parsing",

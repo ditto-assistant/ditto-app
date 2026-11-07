@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connected apps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when sign-in is complete",
+          "description": "After connecting an app, the sign-in window now clearly confirms when you can close it. If a connection doesn’t finish during onboarding, you can retry it from the app list."
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { FLAG_MEMORY_FACTS } from "@/api/features"
@@ -79,7 +80,7 @@ export function useMemoryFacts(): MemoryFactsController {
 
   // Status "error" can still hold the last good answer, so read the data
   // whenever the query is not pending.
-  const cached = () => (query.isPending ? undefined : query.data)
+  const cached = () => (query.isPending ? undefined : queryData(query))
 
   // The flags request settled without flags: it failed (see featuresLoaded).
   // isSuccess is a plain store property: reading it cannot suspend.

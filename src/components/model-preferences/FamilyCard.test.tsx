@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -72,6 +73,7 @@ describe("FamilyCard", () => {
         {...handlers}
       />
     ))
+    flush()
     const select = screen.getByRole("button", { name: "Select GPT-5.6 Luna" })
     expect(select.tagName).toBe("BUTTON")
     expect(select).toHaveAttribute("aria-pressed", "true")
@@ -82,6 +84,7 @@ describe("FamilyCard", () => {
     select.focus()
     expect(select).toHaveFocus()
     fireEvent.click(select)
+    flush()
     expect(handlers.onSelectModel).toHaveBeenCalledWith(base.name)
     expect(handlers.onShowDetails).not.toHaveBeenCalled()
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -90,9 +93,11 @@ describe("FamilyCard", () => {
       name: "View details for GPT-5.6 Luna",
     })
     fireEvent.click(info)
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Add GPT-5.6 Luna to favorites" })
     )
+    flush()
     expect(handlers.onSelectModel).toHaveBeenCalledTimes(1)
     expect(handlers.onShowDetails).toHaveBeenCalledWith(base, info)
     expect(handlers.onToggleStar).toHaveBeenCalledWith(base)
@@ -115,6 +120,7 @@ describe("FamilyCard", () => {
         {...callbacks()}
       />
     ))
+    flush()
     expect(screen.queryByText("OpenRouter")).not.toBeInTheDocument()
     expect(screen.getByText("ZDR")).toBeInTheDocument()
     expect(screen.getByText("$1/M in · $60/M out")).toBeInTheDocument()
@@ -142,16 +148,20 @@ describe("FamilyCard", () => {
         {...handlers}
       />
     ))
+    flush()
     fireEvent.click(
       screen.getByRole("switch", { name: "Use GPT-5.6 Pro variants" })
     )
+    flush()
     expect(handlers.onSelectModel).toHaveBeenLastCalledWith(pro.name)
     setCurrent(pro.name)
+    flush()
     expect(
       screen.getAllByText("OpenAI").find((node) => node.tagName === "SPAN")
         ?.parentElement
     ).toHaveTextContent("OpenAILuna Pro")
     fireEvent.click(screen.getByRole("radio", { name: "GPT-5.6 Terra Pro" }))
+    flush()
     expect(handlers.onSelectModel).toHaveBeenLastCalledWith(terraPro.name)
     expect(
       screen.getByRole("button", { name: "View details for GPT-5.6 Luna Pro" })
@@ -179,9 +189,11 @@ describe("FamilyCard", () => {
         {...handlers}
       />
     ))
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Select Private model" })
     )
+    flush()
     expect(handlers.onInaccessibleSelect).toHaveBeenCalledTimes(1)
     expect(handlers.onSelectDefault).not.toHaveBeenCalled()
     expect(screen.getByText("API key")).toBeInTheDocument()
@@ -210,11 +222,14 @@ describe("FamilyCard", () => {
         {...handlers}
       />
     ))
+    flush()
 
     expect(screen.getAllByRole("radio")).toHaveLength(2)
     expect(screen.getByText("API key")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Select GPT-5.6" }))
+    flush()
     fireEvent.click(screen.getByRole("radio", { name: "GPT-5.6 Luna" }))
+    flush()
     expect(handlers.onInaccessibleSelect).toHaveBeenCalledTimes(2)
     expect(handlers.onSelectDefault).not.toHaveBeenCalled()
     expect(handlers.onSelectModel).not.toHaveBeenCalled()

@@ -1,14 +1,16 @@
 import {
   CompaniesSettings,
   DeveloperSettings,
-} from "@/components/v2/V2AppIcons"
-import { V2Icon } from "@/components/v2/V2Brand"
+  McpSettings,
+} from "@/components/shell/AppIcons"
+import { BrandIcon } from "@/components/shell/Brand"
 import {
-  V2SettingsActionRow,
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsActionRow,
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { serviceURL } from "@/lib/previewEnvironment"
 
@@ -26,8 +28,8 @@ export default function ConsolesTabContent() {
   const developerURL = () => serviceURL("platform")
 
   return (
-    <V2SettingsPage class="v2-settings-consoles-page">
-      <V2SettingsIntro
+    <SettingsPage>
+      <SettingsIntro
         description={
           <T>
             Organizations and developer tools have their own consoles. They open
@@ -35,8 +37,8 @@ export default function ConsolesTabContent() {
           </T>
         }
       />
-      <V2SettingsGroup>
-        <V2SettingsActionRow
+      <SettingsGroup>
+        <SettingsActionRow
           title={<T>Admin console</T>}
           description={
             <T>
@@ -46,9 +48,9 @@ export default function ConsolesTabContent() {
           }
           icon={<CompaniesSettings size={16} />}
           trailing={
-            <span class="v2-settings-console-link">
+            <span class="settings-console-link">
               <span>{displayHost(adminURL())}</span>
-              <V2Icon name="external" size={14} />
+              <BrandIcon name="external" size={14} />
             </span>
           }
           href={adminURL()}
@@ -56,19 +58,19 @@ export default function ConsolesTabContent() {
           rel="noopener noreferrer"
           ariaLabel={t(msg("Open the Admin console in a new tab"))}
         />
-        <V2SettingsActionRow
+        <SettingsActionRow
           title={<T>Developer console</T>}
           description={
             <T>
               Ditto Router endpoints and keys, apps and Sign in with Ditto,
-              dedicated Dittos, agents and MCP keys.
+              dedicated Dittos, agents, and organization and endpoint keys.
             </T>
           }
           icon={<DeveloperSettings size={16} />}
           trailing={
-            <span class="v2-settings-console-link">
+            <span class="settings-console-link">
               <span>{displayHost(developerURL())}</span>
-              <V2Icon name="external" size={14} />
+              <BrandIcon name="external" size={14} />
             </span>
           }
           href={developerURL()}
@@ -76,7 +78,21 @@ export default function ConsolesTabContent() {
           rel="noopener noreferrer"
           ariaLabel={t(msg("Open the Developer console in a new tab"))}
         />
-      </V2SettingsGroup>
-    </V2SettingsPage>
+        {/* Personal MCP keys have one home, beside the servers they unlock
+            (DITTO-2128); the Developer console links back here for them. */}
+        <SettingsActionRow
+          title={<T>Your MCP keys</T>}
+          description={
+            <T>
+              Personal keys for Codex, Claude Code, Cursor and other MCP clients
+              are managed in Customize, under MCP servers & tools.
+            </T>
+          }
+          icon={<McpSettings size={16} />}
+          onActivate={() => requestSettings("mcp")}
+          ariaLabel={t(msg("Manage your MCP keys"))}
+        />
+      </SettingsGroup>
+    </SettingsPage>
   )
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { cleanup, renderHook, waitFor } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { User } from "firebase/auth"
 import { IDBObjectStore as FakeObjectStore, IDBFactory } from "fake-indexeddb"
@@ -39,6 +39,7 @@ import {
   reconcileConnectorReactionMessage,
   resetConnectorReactionReconciliationForTests,
 } from "@/lib/connectorReactionReconciliation"
+import type { JSX } from "@solidjs/web"
 
 const session = "external:groupme-owner-test"
 const makeUser = (uid: string, token: string) =>
@@ -551,6 +552,7 @@ it.each(["owner", "session", "message", "visibility"] as const)(
       state.ambient = second
     }
     if (change === "session") setSession("external:groupme-other-session")
+    flush()
     api.remove(
       change === "message" ? "other-message" : "provider-one",
       change !== "visibility"
@@ -565,6 +567,7 @@ it.each(["owner", "session", "message", "visibility"] as const)(
     setUser(first)
     state.ambient = first
     setSession(session)
+    flush()
     api.remove("provider-one", true)
     await waitFor(() => expect(writes()).toHaveLength(3))
     expect(actionOf(2)).toBe(original)

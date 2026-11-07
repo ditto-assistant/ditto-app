@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { createRoot, createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -62,30 +63,32 @@ afterEach(() => {
 
 describe("useRunningJobCount", () => {
   it("tracks cache refreshes without reading query data and retains count only within scope", () => {
-    createRoot((dispose) => {
-      const running = queryState()
-      const pending = queryState()
-      mocks.queries = [running.query, pending.query]
-      setTotal("running", 2)
-      setTotal("pending", 1)
-
-      const result = useRunningJobCount()
-      expect(result.count()).toBe(3)
-
-      setTotal("running", 4)
-      running.setRevision(2)
-      expect(result.count()).toBe(5)
-
-      running.setPending(true)
-      queryClient.removeQueries({
-        queryKey: ["agent-jobs", "running", mocks.kg, mocks.uid],
-      })
-      expect(result.count()).toBe(5)
-
-      mocks.kg = "kg-2"
-      pending.setRevision(2)
-      expect(result.count()).toBe(0)
-      dispose()
+    let result!: ReturnType<typeof useRunningJobCount>
+    const running = queryState()
+    const pending = queryState()
+    mocks.queries = [running.query, pending.query]
+    setTotal("running", 2)
+    setTotal("pending", 1)
+    const dispose = createRoot((dispose) => {
+      result = useRunningJobCount()
+      return dispose
     })
+    flush()
+    expect(result.count()).toBe(3)
+    setTotal("running", 4)
+    running.setRevision(2)
+    flush()
+    expect(result.count()).toBe(5)
+    running.setPending(true)
+    queryClient.removeQueries({
+      queryKey: ["agent-jobs", "running", mocks.kg, mocks.uid],
+    })
+    flush()
+    expect(result.count()).toBe(5)
+    mocks.kg = "kg-2"
+    pending.setRevision(2)
+    flush()
+    expect(result.count()).toBe(0)
+    dispose()
   })
 })

@@ -1,6 +1,7 @@
-import type { V2FileCategory } from "@/components/v2/v2FilesState"
-import { batch, createSignal } from "solid-js"
-import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
+import type { FileCategory } from "@/components/files/filesState"
+import { createSignal } from "solid-js"
+import { setSecretFormRequest } from "@/lib/secretFormRequest"
+import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -31,7 +32,7 @@ type FilesReturnSurface = Exclude<MainSurface, "files">
 type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
 
 export interface FilesRouteState {
-  category: V2FileCategory
+  category: FileCategory
   artifactId: string | null
   ownerAgentId: string | null
 }
@@ -77,11 +78,11 @@ const setMainSurface = (next: MainSurface): MainSurface => {
   if (next !== "chat" && mainSurface() === "chat") {
     rememberChatSurfaceDeparture()
   }
-  return batch(() => {
-    if (mainSurface() === "new-chat" && next !== "new-chat")
-      clearPendingAgentThread()
-    return setMainSurfaceSignal(next)
-  })
+  if (mainSurface() === "new-chat" && next !== "new-chat")
+    clearPendingAgentThread()
+  if (mainSurface() === "settings" && next !== "settings")
+    setSecretFormRequest(undefined)
+  return setMainSurfaceSignal(next)
 }
 // Ditto pops the live browser open by itself when a browser tool runs. A user
 // who closes it mid-run means it, so a close suppresses further auto-opens
@@ -188,7 +189,10 @@ const requestNavigationSpace = (
 }
 // Legacy entry points set the tab before requesting Settings. Keep those links
 // working while moving the actual page into its owning primary destination.
-const requestSettings = (tab = settingsSurfaceTab()) => {
+// The default reads the last tab WRITTEN, not the signal: in Solid 2 a write
+// is not visible until the next flush, so `setSettingsSurfaceTab("apps");
+// requestSettings()` would otherwise open the previous tab.
+const requestSettings = (tab = latestSettingsTab) => {
   if (tab === "friends") return requestFriends()
   if (tab === "archived") return requestArchive()
   requestNavigationSpace(getSettingsTabSpace(tab), tab)
@@ -199,10 +203,8 @@ const requestConnections = (tab?: SettingsSurfaceTab) =>
   requestNavigationSpace("connections", tab)
 const returnFromSettings = () => {
   if (deferSurfaceLeave(returnFromSettings)) return
-  batch(() => {
-    if (settingsReturnTab) setSettingsSurfaceTab(settingsReturnTab)
-    setMainSurface(settingsReturnSurface())
-  })
+  if (settingsReturnTab) setSettingsSurfaceTab(settingsReturnTab)
+  setMainSurface(settingsReturnSurface())
 }
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
 const openAgentTasksView = (view: AgentTasksView) => {
@@ -210,10 +212,8 @@ const openAgentTasksView = (view: AgentTasksView) => {
   if (currentSurface !== "agent-tasks") {
     setAgentTasksReturnSurface(currentSurface)
   }
-  batch(() => {
-    setAgentTasksView(view)
-    setMainSurface("agent-tasks")
-  })
+  setAgentTasksView(view)
+  setMainSurface("agent-tasks")
 }
 const requestAgentTasks = () => {
   if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasks))
@@ -244,10 +244,8 @@ const requestAutomations = () => {
 // In-surface tab changes and Settings return preserve the subject being read.
 const requestMemories = () => {
   if (deferSurfaceLeave(requestMemories)) return
-  batch(() => {
-    if (mainSurface() !== "memories") setActiveSubjectData(null)
-    setMainSurface("memories")
-  })
+  if (mainSurface() !== "memories") setActiveSubjectData(null)
+  setMainSurface("memories")
 }
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
@@ -270,8 +268,12 @@ export interface RequestedThread {
 }
 const [requestedThread, setRequestedThread] =
   createSignal<RequestedThread | null>(null)
+// Taking a command must be synchronous even though its reactive notification
+// commits later, otherwise two consumers can open the same request.
+let pendingThreadRequest: RequestedThread | null = null
 const requestThread = (target: RequestedThread) => {
   if (deferSurfaceLeave(() => requestThread(target))) return
+  pendingThreadRequest = target
   setRequestedThread(target)
   setMainSurface("chat")
 }
@@ -285,8 +287,9 @@ const requestThread = (target: RequestedThread) => {
 const consumeRequestedThreadForScope = (
   kgID: string | undefined
 ): RequestedThread | null => {
-  const pending = requestedThread()
+  const pending = pendingThreadRequest
   if (!pending || kgID === undefined || pending.graphId !== kgID) return null
+  pendingThreadRequest = null
   setRequestedThread(null)
   return pending
 }
@@ -337,7 +340,6 @@ export type SettingsSurfaceTab =
   | "models"
   | "voice"
   | "storage"
-  | "teleport"
   | "mcp"
   | "secrets"
   | "consoles"
@@ -369,7 +371,6 @@ export const normalizeSettingsSurfaceTab = (
     case "models":
     case "voice":
     case "storage":
-    case "teleport":
     case "mcp":
     case "secrets":
     case "consoles":
@@ -417,12 +418,17 @@ export const normalizeSettingsSurfaceTab = (
     case "personality":
     case "memory":
       return "general"
+    // Provider keys moved from Plans & usage to Models (DITTO-2127).
     case "api-keys":
+      return "models"
     case "billing":
       return "usage"
     case "hippius":
     case "private-storage":
       return "storage"
+    // Teleport became a section of the Ditto Code page (DITTO-2124).
+    case "teleport":
+      return "ditto-code"
     default:
       return null
   }
@@ -446,6 +452,8 @@ const getLastNavigationSpaceTab = (
 
 const [settingsSurfaceTab, setSettingsSurfaceTabSignal] =
   createSignal<SettingsSurfaceTab>(getLastNavigationSpaceTab("settings"))
+/** The tab most recently written, visible before the next flush. */
+let latestSettingsTab: SettingsSurfaceTab = settingsSurfaceTab()
 
 const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
   if (
@@ -453,6 +461,8 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
     deferSurfaceLeave(() => setSettingsSurfaceTab(tab))
   )
     return
+  if (tab !== "secrets") setSecretFormRequest(undefined)
+  latestSettingsTab = tab
   setSettingsSurfaceTabSignal(tab)
   // Some existing content panels select related pages directly. Keep their
   // primary navigation ownership correct as well as their selected panel.

@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
+import { TestRouter } from "@/test/renderWithRouter"
 import { render, waitFor } from "@solidjs/testing-library"
-import { Route, Router, useSearchParams } from "@solidjs/router"
+import { useSearchParams } from "@solidjs/router"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it } from "vitest"
 import { type DraftFormRoute, useDraftFormRoute } from "./useDraftFormRoute"
@@ -30,11 +31,7 @@ function mountHook(initialPath: string) {
     return null
   }
 
-  render(() => (
-    <Router>
-      <Route path="*" component={Harness} />
-    </Router>
-  ))
+  render(() => <TestRouter routes={[{ path: "*", component: Harness }]} />)
 
   return {
     api: () => api,

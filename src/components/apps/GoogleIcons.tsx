@@ -3,8 +3,9 @@ import googleCalendarSvg from "@/components/apps/google-icons/google-calendar.sv
 import googleDocsSvg from "@/components/apps/google-icons/google-docs.svg?raw"
 import googleDriveSvg from "@/components/apps/google-icons/google-drive.svg?raw"
 import googleSheetsSvg from "@/components/apps/google-icons/google-sheets.svg?raw"
-import { Component, type JSX, splitProps } from "solid-js"
+import { Component, omit } from "solid-js"
 import { msg, useT } from "@/i18n"
+import type { JSX } from "@solidjs/web"
 
 interface IconProps {
   class?: string
@@ -19,15 +20,15 @@ function createGoogleIcon(
 ): Component<IconProps> {
   return (props) => {
     const t = useT()
-    const [local, rest] = splitProps(props as IconSpanProps, ["class", "size"])
+    const rest = omit(props as IconSpanProps, "class", "size")
 
     return (
       <span
         innerHTML={svgContent}
-        class={`${local.class || ""} inline-flex items-center justify-center align-middle [&>svg]:h-full [&>svg]:w-full`}
+        class={`${props.class || ""} inline-flex items-center justify-center align-middle [&>svg]:h-full [&>svg]:w-full`}
         style={{
-          width: `${local.size ?? 24}px`,
-          height: `${local.size ?? 24}px`,
+          width: `${props.size ?? 24}px`,
+          height: `${props.size ?? 24}px`,
         }}
         role="img"
         aria-label={t(msg("{{name}} logo"), { name })}

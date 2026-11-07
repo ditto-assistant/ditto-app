@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it } from "vitest"
 import type { TokenUsage } from "@/api/LLM"
@@ -30,6 +31,7 @@ describe("TokenUsageDisplay", () => {
   it("expands to the exact breakdown including cache and reasoning shares", () => {
     render(() => <TokenUsageDisplay usage={baseUsage} />)
     fireEvent.click(screen.getByRole("button"))
+    flush()
     expect(screen.getByText("122,500")).toBeTruthy()
     expect(screen.getByText("120,000")).toBeTruthy()
     expect(screen.getByText("2,500")).toBeTruthy()
@@ -42,6 +44,7 @@ describe("TokenUsageDisplay", () => {
     const trigger = screen.getByRole("button")
     expect(trigger.getAttribute("aria-expanded")).toBe("true")
     fireEvent.click(trigger)
+    flush()
     expect(trigger.getAttribute("aria-expanded")).toBe("false")
     expect(trigger.textContent).toBe("$0.0083")
     expect(screen.queryByText("Total tokens")).toBeNull()
@@ -63,6 +66,7 @@ describe("TokenUsageDisplay", () => {
       "Billed by your provider"
     )
     fireEvent.click(screen.getByRole("button"))
+    flush()
     expect(screen.getAllByText("Billed by your provider")).toHaveLength(2)
   })
 
@@ -107,6 +111,7 @@ describe("TokenUsageDisplay", () => {
       "$0.0083 covered by Ditto"
     )
     fireEvent.click(screen.getByRole("button"))
+    flush()
     expect(screen.getByText("Would have cost")).toBeTruthy()
     expect(screen.getByText("$0 · Covered by Ditto")).toBeTruthy()
   })
@@ -130,6 +135,7 @@ describe("TokenUsageDisplay", () => {
       />
     ))
     fireEvent.click(screen.getByRole("button"))
+    flush()
     expect(screen.getByText(/First-call input \(estimated\)/)).toBeTruthy()
     expect(screen.getByText("system 4.0K")).toBeTruthy()
     expect(screen.getByText("tools 6.0K")).toBeTruthy()
@@ -174,9 +180,19 @@ describe("TokenUsageDisplay", () => {
         }}
       />
     ))
-    expect(screen.getByRole("button").textContent).toBe("$0.0083")
+    // Collapsed, the reply already says another model answered: the user
+    // picked gpt-5.6-luna and must not have to open the cost to learn it
+    // came from gpt-5.4-mini (backend#2306).
+    const button = screen.getByRole("button")
+    expect(button).toHaveTextContent("$0.0083")
+    const fallback = screen.getByTestId("token-usage-fallback-summary")
+    expect(fallback).toHaveTextContent("· Answered by gpt-5.4-mini")
+    expect(fallback.getAttribute("title")).toBe(
+      "openai/gpt-5.6-luna couldn't start this reply, so openai/gpt-5.4-mini answered instead."
+    )
     expect(screen.queryByText("2 tries")).toBeNull()
     fireEvent.click(screen.getByRole("button"))
+    flush()
     expect(
       screen.getByText(
         /Requested openai\/gpt-5.6-luna; completed with openai\/gpt-5.4-mini/
@@ -227,6 +243,7 @@ describe("TokenUsageDisplay", () => {
     expect(screen.queryByTestId("token-usage-auto")).toBeNull()
 
     fireEvent.click(screen.getByRole("button"))
+    flush()
 
     const auto = screen.getByTestId("token-usage-auto")
     expect(auto).toHaveTextContent("Tuned by Auto · Quick")
@@ -288,10 +305,72 @@ describe("TokenUsageDisplay", () => {
       />
     ))
     fireEvent.click(screen.getByRole("button"))
+    flush()
 
     const auto = screen.getByTestId("token-usage-auto")
     expect(auto).toHaveTextContent("Auto · Balanced")
     expect(auto).toHaveTextContent(sentence)
+  })
+
+  it("credits a fallback model to the fallback, not to Auto", () => {
+    const execution = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: {
+            ...execution,
+            finalModel: "openai/gpt-5.4-mini",
+            totalAttempts: 2,
+            attempts: [
+              { ...execution.attempts[0]!, outcome: "failed_pre_output" },
+              {
+                ...execution.attempts[0]!,
+                ordinal: 2,
+                routeKind: "stable_cross_model",
+                canonicalModel: "openai/gpt-5.4-mini",
+                fallbackReason: "model_fallback",
+              },
+            ],
+          },
+        }}
+      />
+    ))
+    expect(
+      screen.getByTestId("token-usage-fallback-summary")
+    ).toHaveTextContent("· Answered by gpt-5.4-mini")
+    expect(screen.queryByTestId("token-usage-auto-summary")).toBeNull()
+  })
+
+  it("does not call an Auto pick a fallback when only the names differ", () => {
+    // Auto's requested model can be the "ditto/auto" alias. With one clean
+    // attempt there was no fallback, whatever the final model is called.
+    const execution = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: { ...execution, requestedModel: "ditto/auto" },
+        }}
+      />
+    ))
+    expect(screen.queryByTestId("token-usage-fallback-summary")).toBeNull()
+    expect(screen.getByTestId("token-usage-auto-summary")).toHaveTextContent(
+      "· gpt-6.1-sol"
+    )
+    // Nor do the details claim a provider fallback.
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.queryByText(/after provider fallback/)).toBeNull()
+  })
+
+  it("names no fallback when the requested model answered", () => {
+    const { routing: _routing, ...picked } = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay usage={{ ...baseUsage, execution: picked }} />
+    ))
+    expect(screen.queryByTestId("token-usage-fallback-summary")).toBeNull()
+    expect(screen.getByRole("button").textContent).toBe("$0.0083")
   })
 
   it("shows no Auto line for a model the user picked", () => {
@@ -300,6 +379,7 @@ describe("TokenUsageDisplay", () => {
       <TokenUsageDisplay usage={{ ...baseUsage, execution: picked }} />
     ))
     fireEvent.click(screen.getByRole("button"))
+    flush()
 
     expect(screen.queryByTestId("token-usage-auto")).toBeNull()
     expect(screen.queryByTestId("token-usage-auto-summary")).toBeNull()
@@ -329,6 +409,7 @@ describe("TokenUsageDisplay", () => {
       />
     ))
     fireEvent.click(screen.getByRole("button"))
+    flush()
 
     expect(screen.queryByTestId("token-usage-time")).toBeNull()
   })
@@ -347,6 +428,7 @@ describe("TokenUsageDisplay", () => {
       />
     ))
     fireEvent.click(screen.getByRole("button"))
+    flush()
 
     expect(screen.queryByTestId("token-usage-auto-summary")).toBeNull()
     expect(screen.queryByTestId("token-usage-auto")).toBeNull()
@@ -362,6 +444,7 @@ describe("TokenUsageDisplay", () => {
       <TokenUsageDisplay usage={{ ...baseUsage, execution: timed(0) }} />
     ))
     fireEvent.click(screen.getByRole("button"))
+    flush()
     expect(screen.getByTestId("token-usage-time")).toHaveTextContent("0.0 s")
     unmount()
 
@@ -371,6 +454,7 @@ describe("TokenUsageDisplay", () => {
       />
     ))
     fireEvent.click(screen.getByRole("button"))
+    flush()
     expect(screen.queryByTestId("token-usage-time")).toBeNull()
   })
 
@@ -389,6 +473,7 @@ describe("TokenUsageDisplay", () => {
       <TokenUsageDisplay usage={{ ...baseUsage, execution: attempts(3000) }} />
     ))
     fireEvent.click(screen.getByRole("button"))
+    flush()
     expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
     unmount()
 
@@ -400,6 +485,7 @@ describe("TokenUsageDisplay", () => {
       />
     ))
     fireEvent.click(screen.getByRole("button"))
+    flush()
     expect(screen.queryByTestId("token-usage-time")).toBeNull()
     expect(screen.getByText(/failed · 1\.2 s/)).toBeInTheDocument()
   })
@@ -425,6 +511,7 @@ describe("TokenUsageDisplay", () => {
       />
     ))
     fireEvent.click(screen.getByRole("button"))
+    flush()
     expect(screen.getByText("Primary route was saturated")).toBeInTheDocument()
     expect(screen.getByText(/provider unavailable/)).toBeInTheDocument()
     unmount()
@@ -438,6 +525,7 @@ describe("TokenUsageDisplay", () => {
       />
     ))
     fireEvent.click(screen.getByRole("button"))
+    flush()
     expect(screen.getByText("3 tries")).toBeInTheDocument()
     expect(screen.queryByText(/provider unavailable/)).toBeNull()
   })

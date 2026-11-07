@@ -34,6 +34,10 @@ import { registerDraftFlush } from "@/lib/draftFlushRegistry"
 
 /** Namespace for every mirrored draft. Bump on an incompatible shape change. */
 const DRAFT_KEY_PREFIX = "ditto:composer-draft:v1:"
+/** Local-only backups of admitted remote turns, including unknown/live turns. */
+export const REMOTE_TURN_RECOVERY_DRAFT_PREFIX = "remote-recovery:"
+/** Pre-delivery uncertainty records; only a receipt or explicit retry retires them. */
+export const REMOTE_SUBMISSION_DRAFT_PREFIX = "remote-submission:"
 const CONFIRMED_KEY_PREFIX = "ditto:composer-confirmed:v1:"
 const CONFIRMED_SWEEP_KEY = "ditto:composer-confirmed-sweep:v1"
 const CONFIRMED_SWEEP_BUDGET = 64
@@ -159,6 +163,47 @@ const storage = (): Storage | null => {
   }
 }
 
+/** Read only identities from this account/graph's mirror namespace. A sender
+ * can snapshot recovery identities before POST without touching newer writes
+ * from another tab while that request is in flight.
+ */
+export function localDraftAgentIDs(
+  scope: Pick<DraftScope, "uid" | "accountVersion" | "kgID">,
+  { requireReadable = false }: { requireReadable?: boolean } = {}
+): string[] {
+  const store = storage()
+  if (!store) {
+    if (requireReadable) throw new Error("Draft storage unavailable")
+    return []
+  }
+  const ids: string[] = []
+  try {
+    for (let index = 0; index < store.length; index++) {
+      const key = store.key(index)
+      if (!key?.startsWith(DRAFT_KEY_PREFIX)) continue
+      try {
+        const parts: unknown = JSON.parse(key.slice(DRAFT_KEY_PREFIX.length))
+        if (
+          Array.isArray(parts) &&
+          parts.length === 4 &&
+          parts[0] === scope.accountVersion &&
+          parts[1] === scope.uid &&
+          typeof parts[2] === "string" &&
+          parts[3] === (scope.kgID ?? "")
+        )
+          ids.push(parts[2])
+      } catch {
+        // Malformed/unrelated mirror keys are not deletion authority.
+      }
+    }
+  } catch {
+    // Most callers can hydrate from memory. Submission fencing instead needs
+    // a complete inventory: unreadable storage is never an empty intent list.
+    if (requireReadable) throw new Error("Draft storage unavailable")
+  }
+  return ids
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null
 
@@ -223,13 +268,29 @@ const evictOldestDrafts = (store: Storage, keepKey: string): boolean => {
   for (let index = 0; index < store.length; index += 1) {
     const key = store.key(index)
     if (!key || !key.startsWith(DRAFT_KEY_PREFIX) || key === keepKey) continue
+    // Live ACK backups predate the terminal marker. Protect their reserved
+    // identity too, so an ordinary draft write cannot evict the only retry copy.
+    try {
+      const parts: unknown = JSON.parse(key.slice(DRAFT_KEY_PREFIX.length))
+      if (
+        Array.isArray(parts) &&
+        parts.length === 4 &&
+        typeof parts[2] === "string" &&
+        (parts[2].startsWith(REMOTE_TURN_RECOVERY_DRAFT_PREFIX) ||
+          parts[2].startsWith(REMOTE_SUBMISSION_DRAFT_PREFIX))
+      )
+        continue
+    } catch {
+      // An unrelated malformed key is still an ordinary eviction candidate.
+    }
     const record = parseDraftRecord(store.getItem(key))
     // These markers may be the only proof of an uncertain provider operation.
     // Even malformed marker values are not evidence that it is safe to resend.
     if (
       record?.meta &&
       (Object.hasOwn(record.meta, "connectorSend") ||
-        Object.hasOwn(record.meta, "connectorRetry"))
+        Object.hasOwn(record.meta, "connectorRetry") ||
+        Object.hasOwn(record.meta, "remoteRecoveryTerminal"))
     )
       continue
     entries.push({ key, updatedAt: record?.updatedAt ?? 0 })
@@ -248,7 +309,8 @@ const evictOldestDrafts = (store: Storage, keepKey: string): boolean => {
  */
 export const writeLocalDraft = (
   scope: DraftScope,
-  record: DraftRecord
+  record: DraftRecord,
+  { evictOnQuota = true }: { evictOnQuota?: boolean } = {}
 ): boolean => {
   const store = storage()
   if (!store) return false
@@ -258,6 +320,8 @@ export const writeLocalDraft = (
     store.setItem(key, payload)
     return true
   } catch {
+    // A recovery copy must never evict the person's current unsent input.
+    if (!evictOnQuota) return false
     // Quota: make room once, then give up rather than loop.
     try {
       if (!evictOldestDrafts(store, key)) return false
@@ -300,7 +364,25 @@ export const pruneDraftsOutsideAccount = (keep: {
     for (let index = 0; index < store.length; index += 1) {
       const key = store.key(index)
       if (!key || !key.startsWith(DRAFT_KEY_PREFIX)) continue
-      if (!key.startsWith(prefix)) doomed.push(key)
+      if (!key.startsWith(prefix)) {
+        // An unresolved operation belongs to the same UID across page-local
+        // account generation changes. Still remove it when another UID signs in.
+        try {
+          const parts: unknown = JSON.parse(key.slice(DRAFT_KEY_PREFIX.length))
+          if (
+            Array.isArray(parts) &&
+            parts.length === 4 &&
+            parts[0] === 0 &&
+            parts[1] === keep.uid &&
+            typeof parts[2] === "string" &&
+            parts[2].startsWith(REMOTE_SUBMISSION_DRAFT_PREFIX)
+          )
+            continue
+        } catch {
+          /* An unrelated malformed mirror remains an ordinary prune candidate. */
+        }
+        doomed.push(key)
+      }
     }
     for (const key of doomed) store.removeItem(key)
   } catch {

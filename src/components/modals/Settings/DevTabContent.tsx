@@ -1,12 +1,12 @@
-import { Check, Copy, RefreshCw } from "@/components/v2/V2AppIcons"
+import { Check, Copy, RefreshCw } from "@/components/shell/AppIcons"
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { clearQueryCaches } from "@/lib/queryClient"
@@ -110,9 +110,9 @@ export default function DevTabContent() {
   }
 
   return (
-    <V2SettingsPage class="v2-settings-dev-page">
-      <V2SettingsIntro
-        class="v2-dev-intro"
+    <SettingsPage class="settings-dev-page">
+      <SettingsIntro
+        class="dev-intro"
         title={<T>API backend</T>}
         description={
           <Show
@@ -128,7 +128,7 @@ export default function DevTabContent() {
       <Show
         when={isUnlocked()}
         fallback={
-          <p class="v2-dev-pinned">
+          <p class="dev-pinned">
             <span>{activeOption()?.label ?? t(msg("Custom"))}</span>
             <span>
               <T>Pinned build</T>
@@ -136,18 +136,18 @@ export default function DevTabContent() {
           </p>
         }
       >
-        <fieldset class="v2-dev-backends">
+        <fieldset class="dev-backends">
           <legend>
             <T>Backend</T>
           </legend>
-          <div class="v2-dev-options">
+          <div class="dev-options">
             <For each={DEV_API_BASE_OPTIONS}>
               {(option) => {
                 const isSelected = () => selectedBaseURL() === option.url
                 const isActive = () => getAPIBaseURL() === option.url
 
                 return (
-                  <label class="v2-dev-option" data-selected={isSelected()}>
+                  <label class="dev-option" data-selected={isSelected()}>
                     <input
                       type="radio"
                       name={`${controlId}-backend`}
@@ -155,12 +155,12 @@ export default function DevTabContent() {
                       checked={isSelected()}
                       onChange={() => setSelectedBaseURL(option.url)}
                     />
-                    <span class="v2-dev-option-copy">
-                      <span class="v2-dev-option-name">{option.label}</span>
+                    <span class="dev-option-copy">
+                      <span class="dev-option-name">{option.label}</span>
                       <code>{option.host}</code>
                     </span>
                     <Show when={isActive()}>
-                      <span class="v2-dev-active">
+                      <span class="dev-active">
                         <Check aria-hidden="true" />
                         <T>In use</T>
                       </span>
@@ -170,7 +170,7 @@ export default function DevTabContent() {
               }}
             </For>
           </div>
-          <div class="v2-dev-actions">
+          <div class="dev-actions">
             <p aria-live="polite">
               <Show
                 when={hasPendingChange() && selectedOption()}
@@ -181,7 +181,7 @@ export default function DevTabContent() {
                 })}
               </Show>
             </p>
-            <div class="v2-dev-action-buttons">
+            <div class="dev-action-buttons">
               <Show when={configuredBaseURL()}>
                 <Button variant="ghost" size="sm" onClick={resetSelection}>
                   <T>Use build default</T>
@@ -200,16 +200,16 @@ export default function DevTabContent() {
         </fieldset>
 
         <Show when={selectedOption()}>
-          <div class="v2-dev-share">
+          <div class="dev-share">
             <label for={`${controlId}-link`}>
               <T>Backend link</T>
             </label>
-            <div class="v2-dev-share-field">
+            <div class="dev-share-field">
               <Input
                 id={`${controlId}-link`}
                 value={shareURL()}
                 aria-label={t(msg("Backend link"))}
-                readOnly
+                readonly
                 onFocus={(event) => event.currentTarget.select()}
               />
               <Button variant="outline" size="sm" onClick={copyShareURL}>
@@ -220,7 +220,7 @@ export default function DevTabContent() {
           </div>
         </Show>
       </Show>
-      <details class="v2-dev-details" open={!isUnlocked()}>
+      <details class="dev-details" open={!isUnlocked()}>
         <summary>
           <T>Connection details</T>
         </summary>
@@ -243,6 +243,6 @@ export default function DevTabContent() {
           </div>
         </dl>
       </details>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }

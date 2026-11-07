@@ -6,12 +6,11 @@ import {
   PhoneOff,
   RotateCcw,
 } from "lucide-solid"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import { createHotkey } from "@/lib/hotkeys"
 import {
   createEffect,
   createMemo,
   createSignal,
-  type JSX,
   onCleanup,
   Show,
 } from "solid-js"
@@ -21,9 +20,15 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { v2ChatHeaderTitle } from "@/components/v2/v2ChatHeaderTitle"
+import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
 import { useLiveMode, useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { computerLiveBridge } from "@/desktop/desktopComputerLive"
+import {
+  desktopLiveActive,
+  desktopLiveRouted,
+  toggleDesktopLive,
+} from "@/desktop/liveLauncherState"
 import { useAuth } from "@/hooks/useAuth"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
@@ -43,6 +48,7 @@ import {
 import { cn } from "@/lib/utils"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import "./liveDock.css"
+import type { JSX } from "@solidjs/web"
 
 /** Distance from the viewport edge, before safe-area insets. */
 const DOCK_INSET = 16
@@ -145,7 +151,7 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
             class="live-dock-control"
             data-active={props.muted ? "" : undefined}
             onClick={props.onToggleMute}
-            aria-pressed={props.muted}
+            aria-pressed={props.muted ? "true" : "false"}
             aria-label={
               props.muted
                 ? t(msg("Unmute microphone"))
@@ -201,10 +207,17 @@ export function LiveModeButton(props: {
   const binding = () => keyboardShortcut("toggle-live-mode")
   // Any session counts, meeting included: the launcher cannot start a second
   // one, so it must not offer to.
-  const running = () => live.isActive()
+  // On Ditto Desktop with `desktop_live_mode` the button drives the native
+  // aura (src/desktop/liveLauncherState.ts) and pressing it again ends Live.
+  const running = () =>
+    desktopLiveRouted() ? desktopLiveActive() : live.isActive()
   // aria-disabled rather than disabled, so the tooltip can still say why.
   const blocked = () => !running() && !!props.disabledReason
   const activate = () => {
+    if (desktopLiveRouted()) {
+      if (!blocked()) void toggleDesktopLive(computerLiveBridge())
+      return
+    }
     if (running()) {
       live.setLiveView("expanded")
       return
@@ -221,15 +234,19 @@ export function LiveModeButton(props: {
         data-testid="live-mode-launcher"
         data-placement={props.placement}
         data-active={running() ? "true" : undefined}
-        aria-pressed={running()}
+        aria-pressed={running() ? "true" : "false"}
         aria-disabled={blocked() ? "true" : undefined}
         onClick={activate}
         aria-label={
-          running() ? t(msg("Show live mode")) : t(msg("Start live mode"))
+          running()
+            ? desktopLiveRouted()
+              ? t(msg("Stop live mode"))
+              : t(msg("Show live mode"))
+            : t(msg("Start live mode"))
         }
         aria-keyshortcuts={shortcutAriaKeyShortcuts(binding())}
       >
-        <AudioLines class="v2-icon" aria-hidden="true" />
+        <AudioLines class="brand-icon" aria-hidden="true" />
       </TooltipTrigger>
       <TooltipContent>
         <span class="inline-flex items-center gap-2">
@@ -263,7 +280,7 @@ export function useLiveAgentLabel(): () => string | null {
   const kgID = useActiveGraphKgID()
   return createMemo(() => {
     if (kgID() === undefined) return null
-    return v2ChatHeaderTitle(
+    return chatHeaderTitle(
       activeThreadId(),
       sessions(),
       sidebarAgents(),
@@ -366,6 +383,13 @@ export function LiveModeDock(): JSX.Element {
     if (live.recoveryNeedsUnmute()) {
       return t(msg("Connection recovered. Unmute to continue."))
     }
+    // The last transcript line is a reply the provider never finished; the
+    // orb must not present it as the answer (DITTO-296).
+    if (live.recoveryNeedsInput()) {
+      return t(
+        msg("Connection recovered. Please tell me what you’d like to do next.")
+      )
+    }
     const tool = live.activeToolCall()
     if (tool && !live.pendingApproval()) {
       return t(msg("Using {{name}}…"), { name: tool.name })
@@ -442,16 +466,17 @@ export function LiveModeDock(): JSX.Element {
     })
   }
 
-  createEffect(() => {
-    const els = liveDockObstacles()
-    view()
-    if (!dockRef || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(scheduleMeasure)
-    observer.observe(dockRef)
-    for (const el of els) observer.observe(el)
-    scheduleMeasure()
-    onCleanup(() => observer.disconnect())
-  })
+  createEffect(
+    () => ({ els: liveDockObstacles(), view: view() }),
+    ({ els }) => {
+      if (!dockRef || typeof ResizeObserver === "undefined") return
+      const observer = new ResizeObserver(scheduleMeasure)
+      observer.observe(dockRef)
+      for (const el of els) observer.observe(el)
+      scheduleMeasure()
+      return () => observer.disconnect()
+    }
+  )
 
   if (typeof window !== "undefined") {
     window.addEventListener("resize", scheduleMeasure)

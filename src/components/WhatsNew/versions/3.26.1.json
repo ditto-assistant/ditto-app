@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See Ditto working on your first reply",
+          "description": "In a new account, Ditto’s avatar now shows its activity while Ditto prepares its first reply, just like it does after your agent list is set up."
+        }
+      ]
+    }
+  ]
+}

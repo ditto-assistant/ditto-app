@@ -1,0 +1,49 @@
+{
+  "sections": [
+    {
+      "title": "A workspace built around your agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find your agents and chats in one place",
+          "description": "The sidebar puts Ditto and your other agents front and center, with recent and pinned chats close at hand. Open an agent to browse its chat history, start another conversation, or manage the agent; older chats remain available in its history."
+        },
+        {
+          "type": "new",
+          "title": "Open apps and tools from the launcher",
+          "description": "A single launcher brings your apps, coding clients, and other tools together beside Search. You can open a tool and return to the conversation you were working in."
+        },
+        {
+          "type": "improved",
+          "title": "Get a more personal start with each agent",
+          "description": "Agent chats show who you’re talking to and offer conversation starters based on that agent’s work. Each agent also has a distinctive illustrated avatar, making it easier to recognize across the app."
+        }
+      ]
+    },
+    {
+      "title": "Getting started",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start with one welcome screen",
+          "description": "New accounts can choose to connect apps or start chatting from a single welcome screen. If you still need to finish setup, Ditto can guide you to connect apps right in the chat."
+        }
+      ]
+    },
+    {
+      "title": "Chat improvements",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Retry a reply without losing your place",
+          "description": "If Ditto's reply stops after the app accepts your message, your prompt and any partial response stay in the conversation with a Retry option."
+        },
+        {
+          "type": "improved",
+          "title": "Follow replies as they stream",
+          "description": "The app renders unfinished Markdown more cleanly while Ditto responds, and a message you send from Home appears in the conversation right away as it opens."
+        }
+      ]
+    }
+  ]
+}

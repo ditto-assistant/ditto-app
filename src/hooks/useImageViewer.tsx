@@ -1,13 +1,12 @@
 import {
   Accessor,
-  batch,
   createContext,
   createSignal,
-  JSX,
   onCleanup,
   useContext,
 } from "solid-js"
 import type { ArtifactFileDownloadTarget } from "@/hooks/useArtifactFileDownload"
+import type { JSX } from "@solidjs/web"
 
 export interface MediaMetadata {
   /** The viewer owns this blob URL and releases it on replacement or close. */
@@ -73,41 +72,39 @@ export function MediaViewerProvider(props: { children: JSX.Element }) {
   const [returnFocusTo, setReturnFocusTo] = createSignal<HTMLElement | null>(
     null
   )
+  let ownedURL: string | undefined
   let galleryId = ""
   const releaseOwnedURL = () => {
-    if (mediaMetadata().ownedObjectURL && mediaUrl())
-      URL.revokeObjectURL(mediaUrl())
+    if (ownedURL) URL.revokeObjectURL(ownedURL)
+    ownedURL = undefined
   }
   onCleanup(releaseOwnedURL)
   const setMediaUrl = (url: string, metadata: MediaMetadata = {}) => {
     releaseOwnedURL()
-    batch(() => {
-      galleryId = ""
-      setMediaGalleryItems(metadata.gallery ?? [])
-      setMediaGalleryIndex(
-        metadata.gallery?.findIndex((item) =>
-          metadata.artifact
-            ? item.artifact?.id === metadata.artifact.id &&
-              item.artifact.agentId === metadata.artifact.agentId
-            : item.url === url
-        ) ?? 0
-      )
-      setMediaMetadata(metadata)
-      setUrl(url)
-    })
+    ownedURL = metadata.ownedObjectURL ? url : undefined
+    galleryId = ""
+    setMediaGalleryItems(metadata.gallery ?? [])
+    setMediaGalleryIndex(
+      metadata.gallery?.findIndex((item) =>
+        metadata.artifact
+          ? item.artifact?.id === metadata.artifact.id &&
+            item.artifact.agentId === metadata.artifact.agentId
+          : item.url === url
+      ) ?? 0
+    )
+    setMediaMetadata(metadata)
+    setUrl(url)
   }
-  const selectGalleryItem = (index: number) => {
-    const item = mediaGallery()[index]
+  const selectGalleryItem = (index: number, gallery = mediaGallery()) => {
+    const item = gallery[index]
     if (!item) return
-    batch(() => {
-      setMediaGalleryIndex(index)
-      setMediaMetadata({
-        contentType: "image/*",
-        ...item,
-        gallery: mediaGallery(),
-      })
-      setUrl(item.url)
+    setMediaGalleryIndex(index)
+    setMediaMetadata({
+      contentType: "image/*",
+      ...item,
+      gallery,
     })
+    setUrl(item.url)
   }
   const setMediaGallery = (
     id: string,
@@ -117,7 +114,7 @@ export function MediaViewerProvider(props: { children: JSX.Element }) {
     releaseOwnedURL()
     galleryId = id
     setMediaGalleryItems(items)
-    selectGalleryItem(index)
+    selectGalleryItem(index, items)
   }
   const updateMediaGalleryItem = (
     id: string,
@@ -151,14 +148,12 @@ export function MediaViewerProvider(props: { children: JSX.Element }) {
   const selectMedia = (item: ImageViewerItem) => {
     const gallery = mediaGallery()
     if (!gallery.includes(item)) return
-    batch(() => {
-      setMediaGalleryIndex(gallery.indexOf(item))
-      setMediaMetadata({ contentType: "image/*", ...item, gallery })
-      setUrl(item.url)
-    })
+    setMediaGalleryIndex(gallery.indexOf(item))
+    setMediaMetadata({ contentType: "image/*", ...item, gallery })
+    setUrl(item.url)
   }
   return (
-    <MediaViewerContext.Provider
+    <MediaViewerContext
       value={{
         mediaUrl,
         mediaMetadata,
@@ -175,7 +170,7 @@ export function MediaViewerProvider(props: { children: JSX.Element }) {
       }}
     >
       {props.children}
-    </MediaViewerContext.Provider>
+    </MediaViewerContext>
   )
 }
 

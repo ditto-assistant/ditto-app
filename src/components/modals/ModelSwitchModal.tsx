@@ -1,13 +1,6 @@
+import { queryData } from "@/lib/queryData"
 import { CircleAlert, Loader2, RefreshCw, Search, X } from "lucide-solid"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  on,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { LLMModel } from "@/api/services"
@@ -69,6 +62,7 @@ import {
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
+import type { JSX } from "@solidjs/web"
 
 const PROVIDER_ORDER = [
   "google",
@@ -207,7 +201,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [activeProviderFilter, setActiveProviderFilter] =
     createSignal<ProviderFilterID>("openrouter")
 
-  const userProfile = () => (userQuery.isPending ? undefined : userQuery.data)
+  const userProfile = () => queryData(userQuery)
   const accessTier = () => effectivePlanTier(userProfile())
   const currentModelName = () => modelPrefs.preferences?.mainModel
   const pickerModels = createMemo(() => {
@@ -238,18 +232,23 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     })).filter((option) => option.count > 0)
   })
 
-  createEffect(() => {
-    if (fusion.enabled() && activeProviderFilter() !== "openrouter") {
-      setActiveProviderFilter("openrouter")
-      return
+  createEffect(
+    () => ({
+      enabled: fusion.enabled(),
+      active: activeProviderFilter(),
+      options: providerFilterOptions(),
+    }),
+    ({ enabled, active, options }) => {
+      if (enabled && active !== "openrouter") {
+        setActiveProviderFilter("openrouter")
+        return
+      }
+      const available = new Set(options.map((option) => option.id))
+      if (!available.has(active)) {
+        setActiveProviderFilter(options[0]?.id ?? "openrouter")
+      }
     }
-    const available = new Set(
-      providerFilterOptions().map((option) => option.id)
-    )
-    if (!available.has(activeProviderFilter())) {
-      setActiveProviderFilter(providerFilterOptions()[0]?.id ?? "openrouter")
-    }
-  })
+  )
 
   const filteredPickerModels = createMemo(() =>
     pickerModels().filter(
@@ -258,22 +257,20 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   )
 
   createEffect(
-    on(
-      () => [
-        props.isOpen,
-        hasNextPromptModels(),
-        isFetchingNextPromptModels(),
-        isLoadingPromptModels(),
-      ],
-      ([isOpen, hasNext, isFetchingNext, isLoading]) => {
-        if (!isOpen || !hasNext || isFetchingNext || isLoading) {
-          if (!hasNext && !isFetchingNext) setIsEagerLoadingModels(false)
-          return
-        }
-        setIsEagerLoadingModels(true)
-        void fetchNextPromptModels()
+    () => [
+      props.isOpen,
+      hasNextPromptModels(),
+      isFetchingNextPromptModels(),
+      isLoadingPromptModels(),
+    ],
+    ([isOpen, hasNext, isFetchingNext, isLoading]) => {
+      if (!isOpen || !hasNext || isFetchingNext || isLoading) {
+        if (!hasNext && !isFetchingNext) setIsEagerLoadingModels(false)
+        return
       }
-    )
+      setIsEagerLoadingModels(true)
+      void fetchNextPromptModels()
+    }
   )
   const isModelAccessible = (model: LLMModel) => {
     if (isOpenRouterRoutedModel(model)) {
@@ -291,16 +288,14 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     return byId
   })
 
-  const starredModelIds = createMemo(() =>
-    modelCuration.isPending ? [] : (modelCuration.data?.starredModelIds ?? [])
+  const starredModelIds = createMemo(
+    () => queryData(modelCuration)?.starredModelIds ?? []
   )
 
   const starredModelIdSet = createMemo(() => new Set(starredModelIds()))
 
   const dittoPickModelIds = createMemo(() => {
-    const picks = modelCuration.isPending
-      ? []
-      : (modelCuration.data?.dittoPicks ?? [])
+    const picks = queryData(modelCuration)?.dittoPicks ?? []
     if (picks.length === 0) return DEFAULT_DITTO_PICK_IDS
     return [...picks]
       .sort((a, b) => a.rank - b.rank)
@@ -398,16 +393,21 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     return pickerSections().flatMap((section) => section.families)
   })
 
-  createEffect(() => {
-    const lastIndex = keyboardFamilies().length - 1
-    if (lastIndex < 0) {
-      if (keyboardHighlightIndex() !== 0) setKeyboardHighlightIndex(0)
-      return
+  createEffect(
+    () => ({
+      lastIndex: keyboardFamilies().length - 1,
+      index: keyboardHighlightIndex(),
+    }),
+    ({ lastIndex, index }) => {
+      if (lastIndex < 0) {
+        if (index !== 0) setKeyboardHighlightIndex(0)
+        return
+      }
+      if (index > lastIndex) {
+        setKeyboardHighlightIndex(lastIndex)
+      }
     }
-    if (keyboardHighlightIndex() > lastIndex) {
-      setKeyboardHighlightIndex(lastIndex)
-    }
-  })
+  )
 
   const highlightedKeyboardFamily = createMemo(
     () => keyboardFamilies()[keyboardHighlightIndex()]
@@ -503,17 +503,17 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     showConfirmationDialog({
       drawerPriority: true,
       title: t(msg("Expensive Model")),
-      content: (
+      content: () => (
         <div class="space-y-3">
-          <div class="flex items-center gap-2 text-[var(--v2-ink)]">
-            <CircleAlert class="w-5 h-5 shrink-0 text-[var(--v2-muted)]" />
+          <div class="flex items-center gap-2 text-[var(--app-ink)]">
+            <CircleAlert class="w-5 h-5 shrink-0 text-[var(--app-muted)]" />
             <span class="font-semibold">
               <T>
                 <Var>{model.displayName}</Var> is extremely expensive
               </T>
             </span>
           </div>
-          <div class="text-sm text-[var(--v2-muted)] space-y-1">
+          <div class="text-sm text-[var(--app-muted)] space-y-1">
             <div>
               <T>Input:</T> <span class="font-mono">${inputCost}</span>{" "}
               <T>/ million tokens</T>
@@ -523,7 +523,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               <T>/ million tokens</T>
             </div>
           </div>
-          <p class="text-sm text-[var(--v2-muted)]">
+          <p class="text-sm text-[var(--app-muted)]">
             <T>
               Each message with this model will cost significantly more than
               standard options.
@@ -608,7 +608,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               contentRef = element
             }}
             hideCloseButton={isMobile}
-            tabIndex={-1}
+            tabindex={-1}
             onOpenAutoFocus={(event) => {
               if (!isMobile) return
               event.preventDefault()
@@ -635,7 +635,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 : undefined
             }
           >
-            <DialogHeader class="v2-model-picker-header gap-0 space-y-0 px-4 py-3 border-b sticky top-0 bg-background z-10">
+            <DialogHeader class="model-picker-header gap-0 space-y-0 px-4 py-3 border-b sticky top-0 bg-background z-10">
               <DialogTitle class="text-base font-semibold">
                 <T>Models</T>
               </DialogTitle>
@@ -648,10 +648,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       <section
         ref={(element) => (listScrollRef = element)}
         onScroll={handleListScroll}
-        class="v2-model-picker h-full min-h-0 w-full overflow-y-auto overscroll-contain"
+        class="model-picker h-full min-h-0 w-full overflow-y-auto overscroll-contain"
         aria-label={t(msg("Models"))}
       >
-        <div class="v2-model-picker-header flex shrink-0 items-center justify-between gap-2 px-3">
+        <div class="model-picker-header flex shrink-0 items-center justify-between gap-2 px-3">
           <h2 class="text-base font-semibold">
             <T>Models</T>
           </h2>
@@ -672,7 +672,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   return (
     <>
       <PickerSurface>
-        <div class="v2-model-picker-controls shrink-0 border-b bg-background px-3 py-2.5">
+        <div class="model-picker-controls shrink-0 border-b bg-background px-3 py-2.5">
           <Show when={resourceBilling.snapshot()}>
             <AutoModelControl
               class="mb-2.5"
@@ -767,7 +767,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 {(option) => (
                   <button
                     type="button"
-                    aria-pressed={activeProviderFilter() === option.id}
+                    aria-pressed={
+                      activeProviderFilter() === option.id ? "true" : "false"
+                    }
                     onClick={() => {
                       setActiveProviderFilter(option.id)
                       setKeyboardHighlightIndex(0)
@@ -847,7 +849,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               if (props.presentation !== "drawer") handleListScroll()
             }}
             class={cn(
-              "v2-model-picker-results",
+              "model-picker-results",
               props.presentation === "drawer"
                 ? "overflow-visible"
                 : "min-h-0 flex-1 overflow-y-auto overscroll-contain"
@@ -904,7 +906,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                     </div>
                   }
                 >
-                  <div class="v2-model-picker-list py-1.5 px-2 flex flex-col gap-1">
+                  <div class="model-picker-list py-1.5 px-2 flex flex-col gap-1">
                     <For each={pickerSections()}>
                       {(section) => (
                         <section class="space-y-1">

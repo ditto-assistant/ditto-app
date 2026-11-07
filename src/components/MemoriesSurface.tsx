@@ -2,21 +2,21 @@ import {
   type Component,
   createEffect,
   lazy,
+  Loading,
   Match,
   Show,
-  Suspense,
   Switch,
 } from "solid-js"
 import { UserRound } from "lucide-solid"
 import { FLAG_MEMORY_FACTS } from "@/api/features"
-import { Network, Share2 } from "@/components/v2/V2AppIcons"
+import { Network, Share2 } from "@/components/shell/AppIcons"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import AboutYouView from "@/components/memories/AboutYouView"
 import AtlasPipeline from "@/components/memories/AtlasPipeline"
 import InsightsView from "@/components/memories/InsightsView"
 import { SubjectBrowser } from "@/components/SubjectSurface"
-import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
-import { V2Icon } from "@/components/v2/V2Brand"
+import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
+import { BrandIcon } from "@/components/shell/Brand"
 import { memoriesTab, setActiveSubject } from "@/hooks/useHomeScreen"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { featuresLoaded, useFeature, useFeatures } from "@/hooks/useFeatures"
@@ -47,14 +47,13 @@ const MemoriesSurface: Component = () => {
   // load and when the request fails, and redirecting then would bounce every
   // reload of /files/about-you.
   const features = useFeatures()
-  createEffect(() => {
-    if (
-      memoriesTab() === "facts" &&
-      featuresLoaded(features) &&
-      !factsEnabled()
-    )
-      surfaces.openMemories("subjects")
-  })
+  createEffect(
+    () =>
+      memoriesTab() === "facts" && featuresLoaded(features) && !factsEnabled(),
+    (redirect) => {
+      if (redirect) surfaces.openMemories("subjects")
+    }
+  )
   let subjectsHeading: HTMLHeadingElement | undefined
   const focusSubjectsHeading = () => {
     queueMicrotask(() => subjectsHeading?.focus())
@@ -88,8 +87,8 @@ const MemoriesSurface: Component = () => {
     <Show
       when={memoriesTab() === "subjects"}
       fallback={
-        <div class="v2-memory-graph-route flex h-full min-h-0 flex-col bg-background">
-          <header class="v2-memory-graph-header flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+        <div class="memory-graph-route flex h-full min-h-0 flex-col bg-background">
+          <header class="memory-graph-header flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
             <button
               type="button"
               onClick={leaveMemories}
@@ -105,7 +104,7 @@ const MemoriesSurface: Component = () => {
                   : t(msg("Back to files"))
               }
             >
-              <V2Icon name="back" />
+              <BrandIcon name="back" />
             </button>
             <h1 class="mr-1 text-sm font-semibold text-foreground">
               <Switch fallback={t(msg("Memories"))}>
@@ -131,7 +130,7 @@ const MemoriesSurface: Component = () => {
             </Show>
             {/* Graph selection lives in the single sidebar Graphs switcher (synced to
             ?graph=), so the Memories surface no longer has its own dropdown. */}
-            {/* Sharing for the active graph also lives in Settings → Groups; surface
+            {/* Sharing for the active graph lives in Customize → Spaces & sharing; surface
             it here so a user browsing their memories can share that graph (with
             a company / friends / publicly) without hunting through Settings. */}
             <button
@@ -146,35 +145,34 @@ const MemoriesSurface: Component = () => {
                   ? "ml-auto"
                   : ""
               )}
-              aria-label={t(msg("Share this workspace"))}
-              title={t(msg("Share this workspace"))}
+              title={t(msg("Open Spaces & sharing"))}
             >
               <Share2 class="h-4 w-4" />
               <span>
-                <T>Share</T>
+                <T>Spaces & sharing</T>
               </span>
             </button>
           </header>
 
           <Show when={memoriesTab() !== "facts"}>
-            <AtlasPipeline v2 />
+            <AtlasPipeline />
           </Show>
 
-          <div class="v2-memory-graph-body min-h-0 flex-1" role="tabpanel">
+          <div class="memory-graph-body min-h-0 flex-1" role="tabpanel">
             <Switch>
               {/* About you has its own data and states: it does not depend on
               the subject graph being built, so it sits above those gates. */}
               <Match when={memoriesTab() === "facts"}>
                 <SidebarErrorBoundary context="memories_about_you">
-                  <Suspense
+                  <Loading
                     fallback={
                       <div role="status" aria-label={t(msg("Loading"))}>
-                        <V2SurfaceSkeleton />
+                        <SurfaceSkeleton />
                       </div>
                     }
                   >
                     <AboutYouView />
-                  </Suspense>
+                  </Loading>
                 </SidebarErrorBoundary>
               </Match>
               <Match when={isErrored()}>
@@ -221,12 +219,7 @@ const MemoriesSurface: Component = () => {
               </Match>
               <Match when={memoriesTab() === "map"}>
                 <SidebarErrorBoundary context="memories_map">
-                  <MemoryMapView v2 />
-                </SidebarErrorBoundary>
-              </Match>
-              <Match when={memoriesTab() === "subjects"}>
-                <SidebarErrorBoundary context="memories_subjects">
-                  <SubjectBrowser onBack={() => setActiveSubject(null)} />
+                  <MemoryMapView />
                 </SidebarErrorBoundary>
               </Match>
               <Match when={memoriesTab() === "insights"}>
@@ -238,11 +231,16 @@ const MemoriesSurface: Component = () => {
       }
     >
       <section
-        class="v2-depth-surface v2-memories-surface v2-memory-subject-surface"
+        class="depth-surface memories-surface memory-subject-surface"
         data-main-surface="memories"
       >
-        <header class="v2-depth-header">
-          <h1 ref={subjectsHeading} tabindex={-1}>
+        <header class="depth-header">
+          <h1
+            ref={(element) => {
+              subjectsHeading = element
+            }}
+            tabindex={-1}
+          >
             <T>Memories</T>
           </h1>
           <Show when={factsEnabled()}>
@@ -262,31 +260,30 @@ const MemoriesSurface: Component = () => {
           </Show>
           <button
             type="button"
-            class="v2-icon-action"
+            class="icon-action"
             onClick={leaveMemories}
             aria-label={t(msg("Back to Files"))}
           >
-            <V2Icon name="back" />
+            <BrandIcon name="back" />
           </button>
         </header>
         <SidebarErrorBoundary context="memories_subjects">
           {/* A newly mounted mobile list refetches its subjects. Keep its loading
           boundary below the return-focus heading so the heading stays connected. */}
-          <Suspense
+          <Loading
             fallback={
               <div role="status" aria-label={t(msg("Loading memories"))}>
-                <V2SurfaceSkeleton />
+                <SurfaceSkeleton />
               </div>
             }
           >
             <SubjectBrowser
-              v2
               onBack={() => {
                 setActiveSubject(null)
                 focusSubjectsHeading()
               }}
             />
-          </Suspense>
+          </Loading>
         </SidebarErrorBoundary>
       </section>
     </Show>

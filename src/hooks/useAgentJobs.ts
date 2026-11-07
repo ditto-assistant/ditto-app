@@ -1,5 +1,6 @@
+import { queryData } from "@/lib/queryData"
 import { useInfiniteQuery } from "@tanstack/solid-query"
-import { createEffect, createMemo, on } from "solid-js"
+import { createEffect, createMemo } from "solid-js"
 import {
   type AgentJobArtifactsResponse,
   AgentJobArtifactsResponseSchema,
@@ -218,8 +219,8 @@ export function useRunningJobCount() {
       user()?.uid,
     ])?.total
   }
-  const countSnapshot = createMemo(
-    (previous: { scope: string; count: number }) => {
+  const countSnapshot = createMemo<{ scope: string; count: number }>(
+    (previous = { scope: "", count: 0 }) => {
       const scope = `${user()?.uid ?? ""}\0${activeKgID() ?? ""}`
       const r = cachedTotal("running", running)
       const p = cachedTotal("pending", pending)
@@ -227,8 +228,7 @@ export function useRunningJobCount() {
         return previous.scope === scope ? previous : { scope, count: 0 }
       }
       return { scope, count: (r ?? 0) + (p ?? 0) }
-    },
-    { scope: "", count: 0 }
+    }
   )
   const count = () => countSnapshot().count
   const hasAnyJobs = createMemo(() => count() > 0)
@@ -298,16 +298,19 @@ export function useAgentJobEvents(
   // Drain every full 100-row page, including for already-completed jobs. The
   // final short page remains part of the same persisted InfiniteData value and
   // grows on polling while the job is live.
-  createEffect(() => {
-    if (query.hasNextPage && !query.isFetchingNextPage) {
-      void query.fetchNextPage()
+  createEffect(
+    () => !!query.hasNextPage && !query.isFetchingNextPage,
+    (hasNext) => {
+      if (hasNext) {
+        void query.fetchNextPage()
+      }
     }
-  })
+  )
 
   const events = createMemo(() => {
     if (query.isPending) return []
     const byID = new Map<number, AgentJobEvent>()
-    for (const page of query.data?.pages ?? []) {
+    for (const page of queryData(query)?.pages ?? []) {
       for (const event of page.events) byID.set(event.id, event)
     }
     return Array.from(byID.values()).sort((a, b) => a.id - b.id)
@@ -315,13 +318,11 @@ export function useAgentJobEvents(
 
   // When the job stops running, fetch once more: polling is gated on isRunning,
   // so it would otherwise stop one tick short of the terminal completion event.
-  createEffect(
-    on(isRunning, (running, prev) => {
-      if (prev && !running && jobId()) {
-        void query.refetch()
-      }
-    })
-  )
+  createEffect(isRunning, (running, prev) => {
+    if (prev && !running && jobId()) {
+      void query.refetch()
+    }
+  })
 
   return {
     events,

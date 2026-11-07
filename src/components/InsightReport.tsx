@@ -312,12 +312,14 @@ const Stat: Component<{ label: string; value: string | number }> = (props) => {
         {props.label}
       </p>
       <p
-        class="mt-0.5 font-serif font-bold text-foreground"
-        classList={{
-          "truncate text-lg": !isText(),
-          "flex min-h-[1.75rem] items-center text-sm leading-tight break-words":
-            isText(),
-        }}
+        class={[
+          "mt-0.5 font-serif font-bold text-foreground",
+          {
+            "truncate text-lg": !isText(),
+            "flex min-h-[1.75rem] items-center text-sm leading-tight break-words":
+              isText(),
+          },
+        ]}
       >
         {props.value}
       </p>
@@ -329,11 +331,13 @@ const Stat: Component<{ label: string; value: string | number }> = (props) => {
 // primary tint) or "Core" (long-standing, muted). Steady themes render no badge.
 const RecencyBadge: Component<{ recency: string; label: string }> = (props) => (
   <span
-    class="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
-    classList={{
-      "bg-primary/15 text-primary": props.recency === "emerging",
-      "bg-muted text-muted-foreground": props.recency === "core",
-    }}
+    class={[
+      "shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide",
+      {
+        "bg-primary/15 text-primary": props.recency === "emerging",
+        "bg-muted text-muted-foreground": props.recency === "core",
+      },
+    ]}
   >
     {props.label}
   </span>

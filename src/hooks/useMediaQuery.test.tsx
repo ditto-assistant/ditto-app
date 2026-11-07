@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 /**
  * useMediaQuery Hook Tests
@@ -77,6 +78,7 @@ describe("useMediaQuery", () => {
 
       const { result } = renderHook(() => useMediaQuery("(min-width: 768px)"))
 
+      flush()
       expect(result()).toBe(true)
     })
 
@@ -85,6 +87,7 @@ describe("useMediaQuery", () => {
 
       const { result } = renderHook(() => useMediaQuery("(min-width: 768px)"))
 
+      flush()
       expect(result()).toBe(false)
     })
   })
@@ -96,12 +99,15 @@ describe("useMediaQuery", () => {
       const { result } = renderHook(() => useMediaQuery("(min-width: 768px)"))
 
       // Listener should be added synchronously via createRenderEffect
+      flush()
       expect(mockMediaQuery.addEventListener).toHaveBeenCalled()
+      flush()
       expect(result()).toBe(false)
 
       // Trigger change
       mockMediaQuery.triggerChange(true)
 
+      flush()
       expect(result()).toBe(true)
     })
 
@@ -110,10 +116,12 @@ describe("useMediaQuery", () => {
 
       const { result } = renderHook(() => useMediaQuery("(min-width: 768px)"))
 
+      flush()
       expect(result()).toBe(true)
 
       mockMediaQuery.triggerChange(false)
 
+      flush()
       expect(result()).toBe(false)
     })
 
@@ -122,15 +130,19 @@ describe("useMediaQuery", () => {
 
       const { result } = renderHook(() => useMediaQuery("(min-width: 768px)"))
 
+      flush()
       expect(result()).toBe(false)
 
       mockMediaQuery.triggerChange(true)
+      flush()
       expect(result()).toBe(true)
 
       mockMediaQuery.triggerChange(false)
+      flush()
       expect(result()).toBe(false)
 
       mockMediaQuery.triggerChange(true)
+      flush()
       expect(result()).toBe(true)
     })
   })
@@ -141,6 +153,7 @@ describe("useMediaQuery", () => {
 
       renderHook(() => useMediaQuery("(min-width: 768px)"))
 
+      flush()
       expect(mockMediaQuery.addEventListener).toHaveBeenCalledWith(
         "change",
         expect.any(Function)
@@ -155,10 +168,12 @@ describe("useMediaQuery", () => {
       renderHook(() => useMediaQuery("(min-width: 768px)"))
 
       // Verify listener was added (cleanup is internal to SolidJS reactive system)
+      flush()
       expect(mockMediaQuery.addEventListener).toHaveBeenCalledWith(
         "change",
         expect.any(Function)
       )
+      flush()
       expect(mockMediaQuery.getListenerCount()).toBe(1)
     })
   })
@@ -177,7 +192,9 @@ describe("useMediaQuery", () => {
 
         const { result } = renderHook(() => useMediaQuery(query))
 
+        flush()
         expect(window.matchMedia).toHaveBeenCalledWith(query)
+        flush()
         expect(result()).toBe(true)
       })
     })

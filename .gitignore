@@ -10,6 +10,7 @@
 
 # production
 /build
+/apps/auth/dist/
 
 # misc
 .DS_Store
@@ -29,6 +30,7 @@ yarn-error.log*
 
 # Environment variables (keep .env.example for reference)
 .env
+.env.auth
 .env.development.local
 .env.production.local
 
@@ -72,3 +74,9 @@ pglite-debug.log
 
 # Local Python virtualenv (e.g. for helper scripts) — never committed.
 .venv/
+
+# Isolated desktop builds and unsigned internal artifacts
+/dist-electron/
+/release/
+/desktop/runtime/native/
+/desktop/runtime/tests/fixtures/acp-mock-agent.mjs

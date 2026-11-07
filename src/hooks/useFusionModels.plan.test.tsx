@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
@@ -28,6 +29,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
     return {
       isLoading: false,
       isPending: false,
+      isSuccess: true,
       get data() {
         return mocks.selection
       },
@@ -53,7 +55,9 @@ it("blocks every Fusion writer while entitlement is unresolved or restricted and
   expect(fusion!.toggleModel("provider/model")).toBeUndefined()
   expect(update).not.toHaveBeenCalled()
   setCanWrite(true)
+  flush()
   fusion!.setEnabled(true)
+  flush()
   await waitFor(() => expect(update).toHaveBeenCalledOnce())
 })
 
@@ -77,6 +81,7 @@ it("rolls back an uncached optimistic selection when its write fails", async () 
     </QueryClientProvider>
   ))
   fusion!.setModels(["unsaved/model"])
+  flush()
   await waitFor(() => expect(update).toHaveBeenCalledOnce())
   expect(client.getQueryData(["fusion-models", "member"])).toEqual({
     models: ["unsaved/model"],
@@ -108,6 +113,7 @@ it("preserves actor-global selections while using the current KG for write autho
   const [kg, setKG] = createSignal("first-kg")
   const client = new QueryClient()
   client.setQueryData(["fusion-models", "member"], mocks.selection)
+  flush()
   let fusion: ReturnType<typeof useFusionModels> | undefined
   render(() => (
     <QueryClientProvider client={client}>
@@ -118,6 +124,7 @@ it("preserves actor-global selections while using the current KG for write autho
     </QueryClientProvider>
   ))
   setKG("second-kg")
+  flush()
   expect(fusion!.models()).toEqual(["provider/model"])
   expect(mocks.options).toEqual([
     {
@@ -128,6 +135,7 @@ it("preserves actor-global selections while using the current KG for write autho
     },
   ])
   fusion!.setEnabled(true)
+  flush()
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith(
       { models: ["provider/model"], enabled: true },

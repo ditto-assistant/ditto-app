@@ -267,7 +267,7 @@ describe("RepoMentionPopover", () => {
       }
     )
     const header = document.createElement("header")
-    header.className = "v2-shell-header"
+    header.className = "shell-header"
     header.getBoundingClientRect = () =>
       ({ left: 0, bottom: 56, width: 390 }) as DOMRect
     document.body.append(header)
@@ -287,7 +287,7 @@ describe("RepoMentionPopover", () => {
       const sheet = screen.getByRole("dialog", {
         name: "Attach a file or connected source",
       })
-      expect(sheet).toHaveClass("v2-top-drawer-dialog")
+      expect(sheet).toHaveClass("top-drawer-dialog")
       const drawer = sheet.closest<HTMLElement>("#v2-top-drawer-root")
       expect(drawer).not.toBeNull()
       // Header bottom 56 → drawer top 55, less a 16px gutter.

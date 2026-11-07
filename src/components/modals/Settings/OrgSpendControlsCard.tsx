@@ -1,6 +1,6 @@
-import { createMutation } from "@tanstack/solid-query"
+import { deepData, queryData } from "@/lib/queryData"
+import { useMutation } from "@tanstack/solid-query"
 import {
-  batch,
   type Component,
   createEffect,
   createSignal,
@@ -20,7 +20,7 @@ import { hasErrorStatus } from "@/types/errors"
 import { dollarsToCreditUnits } from "@/api/billingResources"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanyMembers } from "@/hooks/useCompanies"
 import { msg, T, useT, Var } from "@/i18n"
@@ -37,8 +37,50 @@ const OrgSpendControlsCard: Component<{
   const t = useT()
   const rateReady = () =>
     Number.isSafeInteger(props.creditUnitsPerUSD) && props.creditUnitsPerUSD > 0
-  const dollars = (units: number) =>
-    rateReady() ? `$${(units / props.creditUnitsPerUSD).toFixed(2)}` : "—"
+  const dollars = (units: number | undefined) =>
+    units !== undefined && rateReady()
+      ? `$${(units / props.creditUnitsPerUSD).toFixed(2)}`
+      : "—"
+  const fundingBlocker = () => {
+    switch (snapshot()?.fundingBlockedReason) {
+      case "existing_plan":
+        return t(
+          msg(
+            "Your org has an existing plan. Review that plan before switching funding; its credits and billing history will stay with the org."
+          )
+        )
+      case "pending_refill":
+        return t(
+          msg(
+            "An org refill is still processing. Wait for it to finish, then try again."
+          )
+        )
+      case "reserved_work":
+        return t(
+          msg(
+            "Org work is still finishing. Wait for its reserved credits to be released, then try again."
+          )
+        )
+      case "payment_hold":
+      case "debt":
+        if (snapshot()?.ownerFunded) {
+          return t(
+            msg(
+              "Contact support to resolve the org's outstanding payment before continuing org work."
+            )
+          )
+        }
+        return t(
+          msg(
+            "Resolve the org's outstanding payment before switching funding. Your credit history will be preserved."
+          )
+        )
+      default:
+        return snapshot()?.fundingBlockedReason
+          ? t(msg("This org's funding needs attention. Contact support."))
+          : ""
+    }
+  }
   // Use integer division so prefills never contain exponent notation or round
   // an authorization up. A repeating quotient has a canonical bounded display;
   // parseUnits preserves its original units when that display is unchanged.
@@ -92,18 +134,25 @@ const OrgSpendControlsCard: Component<{
   const { user } = useAuth()
   const membersQuery = useCompanyMembers(() => props.companyId)
   const [memberNames, setMemberNames] = createSignal<Record<string, string>>({})
-  createEffect(() => {
-    if (membersQuery.isSuccess && membersQuery.data)
-      setMemberNames(
-        Object.fromEntries(
-          membersQuery.data.members.map((member) => [
-            member.userUid,
-            member.name || member.email || t(msg("Member")),
-          ])
+  createEffect(
+    () => ({
+      data: deepData(queryData(membersQuery)),
+      error: membersQuery.isError,
+      fallback: t(msg("Member")),
+    }),
+    ({ data, error, fallback }) => {
+      if (data)
+        setMemberNames(
+          Object.fromEntries(
+            data.members.map((member) => [
+              member.userUid,
+              member.name || member.email || fallback,
+            ])
+          )
         )
-      )
-    else if (membersQuery.isError) setMemberNames({})
-  })
+      else if (error) setMemberNames({})
+    }
+  )
   const query = useDittoQuery({
     queryKey: () => ["orgSpendControls", props.companyId],
     url: () => orgSpendControlsURL(props.companyId),
@@ -167,53 +216,75 @@ const OrgSpendControlsCard: Component<{
   let lastCanManage = false
   let revokedSaveOperation: number | undefined
   let fundingOwnerUID = ""
-  createEffect(() => {
-    // Cached data remains available on a failed refetch. Only an observed new
-    // funding owner invalidates the old owner's draft and consent.
-    const ownerUID =
-      query.isSuccess || query.isError
-        ? (query.data?.ownerUID ?? fundingOwnerUID)
-        : fundingOwnerUID
-    const nextAuthority = JSON.stringify([
-      user()?.uid ?? "",
-      props.companyId,
-      props.creditUnitsPerUSD,
-      ownerUID,
-    ])
-    const next = `${nextAuthority}:${props.canManage}`
-    if (next !== identity) {
-      // Preserve notification eligibility only for the current operation whose
-      // sole invalidation was lost permission. Actor, org, owner or rate changes
-      // and a later permission restoration must fence the old result entirely.
-      revokedSaveOperation =
-        nextAuthority === authorityIdentity && lastCanManage && !props.canManage
-          ? operation
-          : undefined
-      authorityIdentity = nextAuthority
-      lastCanManage = props.canManage
-      identity = next
-      fundingOwnerUID = ownerUID
-      operation++
-      setPending(false)
-      resetDraft()
-    }
-    if (query.isSuccess && query.data && rateReady()) {
-      setSnapshot(query.data)
-      if (!untrack(dirty)) {
-        applyDraft(query.data)
+  createEffect(
+    () => ({
+      data: deepData(queryData(query)),
+      success: query.isSuccess,
+      error: query.isError,
+      cause: query.error,
+      uid: user()?.uid,
+      companyId: props.companyId,
+      rate: props.creditUnitsPerUSD,
+      canManage: props.canManage,
+      ready: rateReady(),
+    }),
+    ({
+      data,
+      success,
+      error,
+      cause,
+      uid,
+      companyId,
+      rate,
+      canManage,
+      ready,
+    }) => {
+      // Cached data remains available on a failed refetch. Only an observed new
+      // funding owner invalidates the old owner's draft and consent.
+      const ownerUID =
+        success || error ? (data?.ownerUID ?? fundingOwnerUID) : fundingOwnerUID
+      const nextAuthority = JSON.stringify([
+        uid ?? "",
+        companyId,
+        rate,
+        ownerUID,
+      ])
+      const next = `${nextAuthority}:${canManage}`
+      const identityChanged = next !== identity
+      if (identityChanged) {
+        // Preserve notification eligibility only for the current operation whose
+        // sole invalidation was lost permission. Actor, org, owner or rate changes
+        // and a later permission restoration must fence the old result entirely.
+        revokedSaveOperation =
+          nextAuthority === authorityIdentity && lastCanManage && !canManage
+            ? operation
+            : undefined
+        authorityIdentity = nextAuthority
+        lastCanManage = canManage
+        identity = next
+        fundingOwnerUID = ownerUID
+        operation++
+        setPending(false)
+        resetDraft()
       }
+      if (success && data && ready) {
+        setSnapshot(data)
+        if (identityChanged || !untrack(dirty)) {
+          applyDraft(data)
+        }
+      }
+      // A failed refresh keeps the cached snapshot and draft visible (saving stays
+      // disabled while the query is in error); lost access clears it.
+      if (
+        !ready ||
+        (error &&
+          (data === undefined ||
+            hasErrorStatus(cause, 401) ||
+            hasErrorStatus(cause, 403)))
+      )
+        setSnapshot(undefined)
     }
-    // A failed refresh keeps the cached snapshot and draft visible (saving stays
-    // disabled while the query is in error); lost access clears it.
-    if (
-      !rateReady() ||
-      (query.isError &&
-        (query.data === undefined ||
-          hasErrorStatus(query.error, 401) ||
-          hasErrorStatus(query.error, 403)))
-    )
-      setSnapshot(undefined)
-  })
+  )
   const change = (): OrgSpendControlChange | undefined => {
     if (!rateReady()) return undefined
     const org = parseUnits(orgLimit(), snapshot()?.orgLimitCreditUnits),
@@ -270,7 +341,7 @@ const OrgSpendControlsCard: Component<{
       memberLimits: limits,
     }
   }
-  const mutation = createMutation(() => ({
+  const mutation = useMutation(() => ({
     mutationFn: (input: {
       companyId: string
       settings: OrgSpendControlChange
@@ -294,7 +365,7 @@ const OrgSpendControlsCard: Component<{
     setPending(true)
     let saved = false
     try {
-      await mutation.mutateAsync({ companyId: props.companyId, settings })
+      await mutation.mutate({ companyId: props.companyId, settings })
       saved = true
       if (!isCurrent()) return
       // A successful PATCH is not proof that this form has refreshed. Keep the
@@ -306,18 +377,14 @@ const OrgSpendControlsCard: Component<{
       if (refreshed.data.ownerUID !== ownerUID) {
         // Even if the observer has not published this result yet, never leave
         // a previous owner's draft available for another authorization.
-        batch(() => {
-          operation++
-          setPending(false)
-          resetDraft()
-        })
+        operation++
+        setPending(false)
+        resetDraft()
         return
       }
-      batch(() => {
-        setSnapshot(refreshed.data)
-        setDirty(false)
-        applyDraft(refreshed.data)
-      })
+      setSnapshot(refreshed.data)
+      setDirty(false)
+      applyDraft(refreshed.data)
     } catch (error) {
       if (
         isCurrent() ||
@@ -339,6 +406,7 @@ const OrgSpendControlsCard: Component<{
     if (
       !props.canManage ||
       !fundingConsent() ||
+      !!fundingBlocker() ||
       !snapshot() ||
       snapshot()?.ownerFunded ||
       query.isError ||
@@ -349,7 +417,7 @@ const OrgSpendControlsCard: Component<{
     setPending(true)
     let fundingCommitted = false
     try {
-      await mutation.mutateAsync({
+      await mutation.mutate({
         companyId: props.companyId,
         settings: {
           orgLimitAutomatic: true,
@@ -385,12 +453,12 @@ const OrgSpendControlsCard: Component<{
     }
   }
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Org spending limits</T>}
       description={
         <T>
-          Org work uses the owner's credits. Limits include completed and
-          reserved work; they do not create or reserve a separate org balance.
+          Org work uses the owner's Pro plan and keeps existing org credits.
+          Spending limits include completed and reserved work.
         </T>
       }
     >
@@ -411,36 +479,63 @@ const OrgSpendControlsCard: Component<{
               <Show when={!current().ownerFunded}>
                 <p class="text-sm">
                   <T>
-                    This org has not joined your shared plan. An owner on Pro
-                    can authorize org work to use their credits. Existing org
-                    balances and financial commitments must be resolved through
-                    supported billing controls first.
+                    Use your Pro plan to fund this org. Existing credits stay
+                    with the org, along with their purchase and refund history.
                   </T>
                 </p>
                 <Show when={props.canManage}>
+                  <p class="text-sm">
+                    <T>
+                      Org credits to keep:{" "}
+                      <Var>{dollars(current().orgCreditUnits)}</Var>.
+                    </T>
+                  </p>
+                  <Show when={fundingBlocker()}>
+                    <p role="status" class="text-sm">
+                      {fundingBlocker()}
+                    </p>
+                  </Show>
                   <label class="flex items-start gap-2 text-sm">
                     <input
                       type="checkbox"
                       checked={fundingConsent()}
-                      disabled={pending()}
+                      disabled={pending() || !!fundingBlocker()}
                       onChange={(event) =>
                         setFundingConsent(event.currentTarget.checked)
                       }
                     />
                     <T>
-                      I authorize this org to use my shared credits within the
-                      included-allowance cap and default member limits.
+                      I authorize this org to use my Pro plan and shared paid
+                      credits within its spending limits. Org auto-refills will
+                      stop; my personal refill settings will not change.
                     </T>
                   </label>
                   <Button
-                    disabled={!fundingConsent() || query.isError || pending()}
+                    disabled={
+                      !fundingConsent() ||
+                      !!fundingBlocker() ||
+                      query.isError ||
+                      pending()
+                    }
                     onClick={() => void fundOrg()}
                   >
-                    <T>Fund org from my shared credits</T>
+                    <T>Use my Pro plan for this org</T>
                   </Button>
                 </Show>
               </Show>
               <Show when={current().ownerFunded}>
+                <Show when={fundingBlocker()}>
+                  <p role="status" class="text-sm">
+                    {fundingBlocker()}
+                  </p>
+                </Show>
+                <p class="text-sm">
+                  <T>
+                    Org credit balance:{" "}
+                    <Var>{dollars(current().orgCreditUnits)}</Var>. Pro credits
+                    are used first, then org credits, then shared paid credits.
+                  </T>
+                </p>
                 <p class="text-sm">
                   <T>
                     Org usage: <Var>{dollars(current().usedCreditUnits)}</Var>.
@@ -454,8 +549,8 @@ const OrgSpendControlsCard: Component<{
                   <T>
                     Limits reset{" "}
                     <Var>{new Date(current().periodEnd).toLocaleString()}</Var>.
-                    Org billing never grants access to the owner's personal Main
-                    memories. Raising a limit authorizes spending only when the
+                    Org billing never grants access to the owner's personal
+                    Space. Raising a limit authorizes spending only when the
                     shared wallet has funding.
                   </T>
                 </p>
@@ -470,7 +565,7 @@ const OrgSpendControlsCard: Component<{
                     <T>Monthly org spending limit (USD)</T>
                     <Input
                       inputmode="decimal"
-                      aria-invalid={orgLimitInvalid()}
+                      aria-invalid={orgLimitInvalid() ? "true" : "false"}
                       aria-describedby={
                         orgLimitInvalid() ? errorID("org") : undefined
                       }
@@ -515,7 +610,7 @@ const OrgSpendControlsCard: Component<{
                     <T>Default monthly member limit (USD)</T>
                     <Input
                       inputmode="decimal"
-                      aria-invalid={defaultLimitInvalid()}
+                      aria-invalid={defaultLimitInvalid() ? "true" : "false"}
                       aria-describedby={
                         defaultLimitInvalid() ? errorID("default") : undefined
                       }
@@ -582,7 +677,9 @@ const OrgSpendControlsCard: Component<{
                           </T>
                           <Input
                             inputmode="decimal"
-                            aria-invalid={memberLimitInvalid(member)}
+                            aria-invalid={
+                              memberLimitInvalid(member) ? "true" : "false"
+                            }
                             aria-describedby={
                               memberLimitInvalid(member)
                                 ? errorID(`member-${member.userUID}`)
@@ -678,7 +775,7 @@ const OrgSpendControlsCard: Component<{
           )}
         </Show>
       </div>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 export default OrgSpendControlsCard

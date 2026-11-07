@@ -59,6 +59,7 @@ export const ComposioConnectionSchema = z.object({
 export type ComposioConnection = z.infer<typeof ComposioConnectionSchema>
 
 export const ComposioAppSchema = z.object({
+  setupInstructions: z.string().optional(),
   recommendationReason: z
     .enum(["mentioned", "workflow"])
     .optional()
@@ -313,11 +314,25 @@ export const ComposioConnectionCompletionSchema = z.object({
 export function completeComposioConnection(
   userId: string,
   slug: string,
-  connectionId: string
+  connectionId: string,
+  replyTarget?: ComposioReplyTarget
 ) {
+  const query = replyTarget
+    ? "?" +
+      new URLSearchParams({
+        replyThreadId: replyTarget.threadId,
+        replyKG: replyTarget.kgID,
+      }).toString()
+    : ""
   return fetchDittoAPI(
-    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/complete`,
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/complete${query}`,
     ComposioConnectionCompletionSchema,
     { method: "POST" }
   )
+}
+
+/** Immutable chat destination captured before starting hosted authorization. */
+export interface ComposioReplyTarget {
+  threadId: string
+  kgID: string
 }

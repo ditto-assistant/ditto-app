@@ -54,26 +54,26 @@
 
 /* In the send slot it must not borrow Send's state colours (muted when the
    field is empty, red while streaming): repeat the class to outrank them. */
-.v2-product-shell
-  .v2-composer-send-slot
+.product-shell
+  .composer-send-slot
   .live-mode-button.live-mode-button.live-mode-button {
-  background: var(--v2-raised) !important;
-  color: var(--v2-ink) !important;
+  background: var(--app-raised) !important;
+  color: var(--app-ink) !important;
   opacity: 1 !important;
 }
 
-.v2-product-shell
-  .v2-composer-send-slot
+.product-shell
+  .composer-send-slot
   .live-mode-button.live-mode-button.live-mode-button[aria-disabled="true"] {
   opacity: 0.5 !important;
 }
 
-.v2-product-shell
-  .v2-composer-send-slot
+.product-shell
+  .composer-send-slot
   .live-mode-button.live-mode-button.live-mode-button[data-active="true"],
-.live-mode-button.v2-studio-icon-button[data-active="true"] {
-  background: var(--v2-ink) !important;
-  color: var(--v2-surface, var(--v2-bg)) !important;
+.live-mode-button.studio-icon-button[data-active="true"] {
+  background: var(--app-ink) !important;
+  color: var(--app-surface, var(--app-bg)) !important;
 }
 
 .live-dock-kbd {

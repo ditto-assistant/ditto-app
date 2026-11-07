@@ -134,9 +134,16 @@ const TAB_DESTINATIONS: Record<
     aliases: ["agent settings", "integrations", "claude code", "codex"],
   },
   groups: {
-    label: "Memory settings",
-    description: "Memory spaces, groups and how memory is shared.",
-    aliases: ["memory settings", "memory spaces", "groups", "graphs"],
+    label: "Spaces & sharing",
+    description: "Your personal Space, other Spaces and who can access them.",
+    aliases: [
+      "memory settings",
+      "spaces",
+      "sharing",
+      "memory spaces",
+      "groups",
+      "graphs",
+    ],
   },
   workflows: {
     label: "Workflows",
@@ -145,13 +152,20 @@ const TAB_DESTINATIONS: Record<
   },
   models: {
     label: "Models",
-    description: "Choose the AI models Ditto uses.",
+    description:
+      "Choose the AI models Ditto uses and manage your own provider keys.",
     aliases: ["model", "ai model", "llm", "choose model"],
   },
   instructions: {
-    label: "Custom instructions",
-    description: "Custom instructions for how Ditto should respond.",
-    aliases: ["instructions", "custom instructions", "system prompt"],
+    label: "Instructions and style",
+    description:
+      "Custom instructions and response style (tone, length, formatting, emoji) for how Ditto should respond.",
+    aliases: [
+      "instructions",
+      "custom instructions",
+      "system prompt",
+      "response style",
+    ],
   },
   apps: {
     label: "Apps and services",
@@ -165,13 +179,15 @@ const TAB_DESTINATIONS: Record<
   },
   "ditto-code": {
     label: "Ditto Code settings",
-    description: "Repositories and settings for Ditto Code.",
-    aliases: ["code settings", "github", "repositories"],
-  },
-  teleport: {
-    label: "Teleport",
-    description: "Move sessions between devices with Teleport.",
-    aliases: ["teleport", "capsules"],
+    description:
+      "Ditto Code's harness and model, and Teleport for moving sessions between devices.",
+    aliases: [
+      "code settings",
+      "github",
+      "repositories",
+      "teleport",
+      "capsules",
+    ],
   },
   storage: {
     label: "Private storage",
@@ -302,16 +318,25 @@ const SURFACE_DESTINATIONS: LiveDestination[] = [
   },
   {
     key: "ai",
-    label: "Agents and AI",
-    description: "Agents, memory spaces, workflows, models and instructions.",
-    aliases: ["agents", "my agents", "agent list", "ai settings"],
+    label: "Customize",
+    description:
+      "How Ditto behaves: instructions, memory spaces, models, workflows and agent integrations.",
+    aliases: [
+      "customize",
+      "agents and ai",
+      "agents",
+      "my agents",
+      "agent list",
+      "ai settings",
+    ],
     target: view("/ai"),
   },
   {
+    // Customize's Connections group, not a destination of its own (DITTO-2122).
     key: "connections",
-    label: "Connections",
+    label: "Customize: Connections",
     description: "Connected apps, MCP tools, devices and storage.",
-    aliases: ["connected apps", "integrations"],
+    aliases: ["connections", "connected apps", "integrations"],
     target: view("/connections"),
   },
 ]
@@ -363,7 +388,17 @@ export function liveDestinations(): LiveDestination[] {
 
 export function findLiveDestination(key: unknown): LiveDestination | null {
   if (typeof key !== "string") return null
-  return liveDestinations().find((entry) => entry.key === key) ?? null
+  const exact = liveDestinations().find((entry) => entry.key === key)
+  if (exact) return exact
+  // A key from before a tab moved between Settings and Customize (an older
+  // client context, say "connections.secrets") resolves to the tab's home.
+  const raw = key.slice(key.indexOf(".") + 1)
+  if (!key.includes(".") || !raw) return null
+  // Teleport became a section of Ditto Code (DITTO-2124).
+  const tab = raw === "teleport" ? "ditto-code" : raw
+  return (
+    liveDestinations().find((entry) => entry.key.endsWith(`.${tab}`)) ?? null
+  )
 }
 
 function clip(value: string, max: number): string {

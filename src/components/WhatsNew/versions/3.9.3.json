@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Smoother return to the latest reply",
+          "description": "The jump-to-latest control no longer flashes while you send a message or when a reply finishes."
+        }
+      ]
+    }
+  ]
+}

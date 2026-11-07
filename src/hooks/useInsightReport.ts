@@ -213,42 +213,55 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
   const [report, setReport] = createSignal<InsightReport | null>(null)
   const [reportResolved, setReportResolved] = createSignal(false)
   let reportScope = ""
-  createEffect(() => {
-    const uid = user()?.uid
-    const kg = activeKgID()
-    const scope = JSON.stringify([uid, kg])
-    void query.dataUpdatedAt
-    if (
-      scope !== reportScope ||
-      !uid ||
-      kg === undefined ||
-      hasErrorStatus(query.error, 401) ||
-      hasErrorStatus(query.error, 403)
-    ) {
-      reportScope = scope
-      setReport(null)
-      setReportResolved(false)
+  createEffect(
+    () => {
+      const uid = user()?.uid
+      const kg = activeKgID()
+      const scope = JSON.stringify([uid, kg])
+      void query.dataUpdatedAt
+      return {
+        uid,
+        kg,
+        scope,
+        error: query.error,
+        next:
+          uid && kg !== undefined
+            ? queryClient.getQueryData<InsightReport | null>(
+                insightQueryKey(uid, kg)
+              )
+            : undefined,
+      }
+    },
+    ({ uid, kg, scope, error, next }) => {
       if (
+        scope !== reportScope ||
         !uid ||
         kg === undefined ||
-        hasErrorStatus(query.error, 401) ||
-        hasErrorStatus(query.error, 403)
-      )
-        return
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        reportScope = scope
+        setReport(null)
+        setReportResolved(false)
+        if (
+          !uid ||
+          kg === undefined ||
+          hasErrorStatus(error, 401) ||
+          hasErrorStatus(error, 403)
+        )
+          return
+      }
+      if (next !== undefined) {
+        setReport(next)
+        setReportResolved(true)
+      }
     }
-    const next = queryClient.getQueryData<InsightReport | null>(
-      insightQueryKey(uid, kg)
-    )
-    if (next !== undefined) {
-      setReport(next)
-      setReportResolved(true)
-    }
-  })
+  )
 
   return {
     report,
-    isLoading: () => !reportResolved() && (query.isLoading || query.isPending),
-    isFetching: () => query.isFetching,
+    isLoading: () => !reportResolved() && query.isPending,
+    isFetching: () => !query.isPending && query.isFetching,
     error: () => query.error,
     generating,
     generate,

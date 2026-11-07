@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -190,6 +191,7 @@ describe("native notification permission prompt", () => {
     )
     const view = mount()
     fireEvent.click(await prompt())
+    flush()
     for (const name of ["Allowing…", "Not now", "Don't ask again"]) {
       expect(screen.getByRole("button", { name })).toBeDisabled()
     }

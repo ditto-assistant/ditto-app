@@ -1,11 +1,7 @@
+import { useQuery } from "@tanstack/solid-query"
+import { queryData } from "@/lib/queryData"
 import { Check, Loader2, ShieldAlert, X } from "lucide-solid"
-import {
-  Component,
-  createMemo,
-  createResource,
-  createSignal,
-  Show,
-} from "solid-js"
+import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import {
   approveComposioActionProposal,
@@ -79,17 +75,21 @@ export const ComposioActionApprovalCard: Component<{
   const [errorMessage, setErrorMessage] = createSignal("")
   const spec = () => props.proposal.spec
 
-  const [serverState, { refetch }] = createResource(
-    () => {
+  const serverQuery = useQuery(() => ({
+    queryKey: ["composio-action-proposal", auth.user()?.uid, spec().proposalId],
+    enabled: !!auth.user()?.uid,
+    queryFn: async () => {
       const userId = auth.user()?.uid
-      return userId ? ([userId, spec().proposalId] as const) : undefined
-    },
-    async ([userId, proposalId]) => {
-      const response = await getComposioActionProposal(userId, proposalId)
+      if (!userId) throw new Error("Sign in to review this action")
+      const response = await getComposioActionProposal(
+        userId,
+        spec().proposalId
+      )
       if (response.err) throw response.err
       return response.ok
-    }
-  )
+    },
+  }))
+  const serverState = () => queryData(serverQuery)
 
   const state = createMemo<CardState>(() => {
     const local = override()
@@ -123,8 +123,8 @@ export const ComposioActionApprovalCard: Component<{
       : denyComposioActionProposal(userId, spec().proposalId))
     if (response.err) {
       setOverride(null)
-      await refetch()
-      if (serverState.error) {
+      const refreshed = await serverQuery.refetch()
+      if (refreshed.isError) {
         setOverride("error")
         setErrorMessage(response.err.message)
       }

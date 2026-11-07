@@ -8,7 +8,7 @@
  * stages a photo exactly like it stages a pasted one.
  */
 
-import { createSignal, type JSX, Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import CameraModal from "@/components/modals/CameraModal"
 import { msg, useT } from "@/i18n"
@@ -16,6 +16,7 @@ import { CameraCaptureError } from "@/lib/cameraErrors"
 import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
+import type { JSX } from "@solidjs/web"
 
 export interface ComposerCamera {
   /** Opens the camera. Safe to call twice; the second call is ignored. */
@@ -68,7 +69,7 @@ export function useComposerCamera(
 ): ComposerCamera {
   const t = useT()
   const [webOpen, setWebOpen] = createSignal(false)
-  const [capturing, setCapturing] = createSignal(false)
+  let capturing = false
 
   const deliver = (imageDataURL: string): void => {
     try {
@@ -79,8 +80,8 @@ export function useComposerCamera(
   }
 
   const openNative = async (): Promise<void> => {
-    if (capturing()) return
-    setCapturing(true)
+    if (capturing) return
+    capturing = true
     try {
       const imageDataURL = await captureNativeCameraPhoto()
       if (imageDataURL) deliver(imageDataURL)
@@ -104,7 +105,7 @@ export function useComposerCamera(
       }
       toast.error(t(msg("Failed to access camera. Please try again.")))
     } finally {
-      setCapturing(false)
+      capturing = false
     }
   }
 

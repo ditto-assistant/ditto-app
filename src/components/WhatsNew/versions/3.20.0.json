@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See and change an agent’s model",
+          "description": "The agent editor now shows which model the agent will use and lets you choose an override or return to your account default. You can also see the agent’s Space and move it to another Space."
+        }
+      ]
+    }
+  ]
+}

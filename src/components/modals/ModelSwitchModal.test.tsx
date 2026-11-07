@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -6,7 +7,7 @@ import {
   screen,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_MANUAL_MODEL, DEFAULT_MANUAL_REASONING } from "@/constants"
 import type { LLMModel } from "@/api/services"
@@ -137,7 +138,7 @@ vi.mock("@/components/model-preferences/ModelDetails", () => ({
 }))
 
 vi.mock("@/components/ui/button", () => ({
-  Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
+  Button: (props: ComponentProps<"button">) => (
     <button {...props}>{props.children}</button>
   ),
 }))
@@ -276,6 +277,7 @@ vi.mock("@/lib/vendor-utils", () => ({
 }))
 
 import { ModelSwitchModal } from "./ModelSwitchModal"
+import type { JSX, ComponentProps } from "@solidjs/web"
 
 function model(
   name: string,
@@ -365,6 +367,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       screen.getByRole("switch", { name: "Toggle Fusion mode" })
     ).toHaveAttribute("aria-disabled", "true")
     fireEvent.click(screen.getByRole("switch", { name: "Toggle Fusion mode" }))
+    flush()
     expect(mocks.fusionToggle).not.toHaveBeenCalled()
     expect(screen.queryByText("Checking model access…")).toBeNull()
   })
@@ -385,7 +388,9 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       "true"
     )
     fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+    flush()
     const modelButton = screen.getByRole("button", {
       name: "Select Model Alpha",
     })
@@ -395,6 +400,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     ).toHaveAttribute("aria-disabled", "true")
     expect(screen.getByText("Read-only workspace")).toBeTruthy()
     fireEvent.click(modelButton)
+    flush()
     expect(mocks.updatePreferences).not.toHaveBeenCalled()
     expect(mocks.maybeWarnBeforeModelSelect).not.toHaveBeenCalled()
   })
@@ -409,6 +415,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       fireEvent.click(
         screen.getByRole("checkbox", { name: "Add Model Alpha to fusion" })
       )
+      flush()
       expect(mocks.fusionToggle).toHaveBeenCalledOnce()
       expect(mocks.toastError).toHaveBeenCalledWith(
         canPersist
@@ -440,6 +447,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(screen.queryByTestId("auto-model-control")).toBeNull()
     expect(mocks.updatePreferences).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    flush()
     expect(mocks.billingRefetch).toHaveBeenCalledOnce()
   })
   describe("Auto", () => {
@@ -464,8 +472,10 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         expect(mocks.autoOnly?.()).toBe(true)
         expect(screen.queryByPlaceholderText("Search models")).toBeNull()
         fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+        flush()
         expect(mocks.updatePreferences).not.toHaveBeenCalled()
         fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+        flush()
         expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
           mainModel: "ditto/auto-balanced",
           reasoningEffort: "",
@@ -497,6 +507,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       fireEvent.click(
         screen.getByRole("switch", { name: "Toggle Fusion mode" })
       )
+      flush()
       expect(mocks.fusionToggle).not.toHaveBeenCalled()
     })
 
@@ -529,6 +540,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         "off"
       )
       fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+      flush()
 
       // Auto picks the effort per message; none is left over from before.
       expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
@@ -551,6 +563,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Select Model Alpha" })
       )
+      flush()
       expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
         mainModel: "openrouter/model-alpha",
         reasoningEffort: "medium",
@@ -566,6 +579,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         "thorough"
       )
       fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+      flush()
 
       expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
         mainModel: DEFAULT_MANUAL_MODEL,
@@ -595,6 +609,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         "openrouter"
       )
       fireEvent.click(screen.getByRole("button", { name: /Anthropic/ }))
+      flush()
       expect(screen.getByTestId("billing-source")).toHaveAttribute(
         "data-provider",
         "anthropic"
@@ -637,8 +652,10 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     fireEvent.click(
       within(picker).getByRole("button", { name: "Close model picker" })
     )
+    flush()
     expect(onClose).toHaveBeenCalledOnce()
     setIsOpen(false)
+    flush()
     expect(within(container).getByRole("region", { name: "Models" })).toBe(
       picker
     )
@@ -653,12 +670,14 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     const picker = screen.getByRole("region", { name: "Models" })
     const input = within(picker).getByPlaceholderText("Search models")
     fireEvent.input(input, { target: { value: "Beta" } })
+    flush()
     expect(
       within(picker).queryByRole("button", { name: "Select Model Alpha" })
     ).not.toBeInTheDocument()
     fireEvent.click(
       within(picker).getByRole("button", { name: "Select Model Beta" })
     )
+    flush()
     expect(mocks.maybeWarnBeforeModelSelect).toHaveBeenCalledWith(
       mocks.promptModels[1],
       expect.any(Function)
@@ -685,8 +704,10 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       scrollTop: { configurable: true, value: 480 },
     })
     fireEvent.scroll(picker)
+    flush()
     expect(mocks.fetchNextPromptModels).toHaveBeenCalledOnce()
     fireEvent.scroll(picker)
+    flush()
     expect(mocks.fetchNextPromptModels).toHaveBeenCalledOnce()
   })
 
@@ -697,6 +718,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     const input = screen.getByPlaceholderText("Search models")
     input.focus()
     fireEvent.input(input, { target: { value: "Model" } })
+    flush()
 
     expect(document.activeElement).toBe(input)
     expect(highlightedRow(container)).toHaveTextContent("Model Alpha")
@@ -706,6 +728,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     )
 
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
 
     expect(document.activeElement).toBe(input)
     expect(highlightedRow(container)).toHaveTextContent("Model Beta")
@@ -715,11 +738,14 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     )
 
     fireEvent.keyDown(input, { key: "ArrowUp" })
+    flush()
     expect(document.activeElement).toBe(input)
     expect(highlightedRow(container)).toHaveTextContent("Model Alpha")
 
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mocks.updatePreferences).toHaveBeenCalledWith({
       mainModel: "openrouter/model-beta",
@@ -738,8 +764,11 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     const input = screen.getByPlaceholderText("Search models")
     input.focus()
     fireEvent.input(input, { target: { value: "Model" } })
+    flush()
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(document.activeElement).toBe(input)
     expect(highlightedRow(container)).not.toBeInTheDocument()

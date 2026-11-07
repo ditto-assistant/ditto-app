@@ -2,16 +2,51 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { ChatSidebarListSchema } from "@/api/chatSidebar"
 import type { Session } from "@/api/sessions"
 import { buildAgentSidebarModel } from "@/components/threads/agentFolders"
-import { simulatorSessions } from "./mockChatState"
+import { simulatorChatAgentRows, simulatorSessions } from "./mockChatState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
   handleMockChatSidebar,
   resetMockChatSidebarState,
+  simulatorSessionsForGraph,
 } from "./mockChatSidebar"
 
 const base = `/api/v3/users/${SIMULATOR_USER_ID}/chat-sidebar`
 
 describe("mock chat sidebar handler", () => {
+  it("uses the current agent scope for legacy sessions after a scope change", () => {
+    const agent = {
+      id: "test-sidebar-scope-agent",
+      kind: "chat" as const,
+      name: "Test agent",
+      mainThreadId: "test-sidebar-scope-session",
+      pinned: false,
+      kgId: "app_test_first",
+    }
+    const session = {
+      ...simulatorSessions[0]!,
+      id: "test-sidebar-scope-session",
+      agentId: agent.id,
+      kgID: undefined,
+      metadata: null,
+    }
+    const duplicate = { ...agent, kgId: "app_test_duplicate" }
+    simulatorChatAgentRows.push(agent, duplicate)
+    simulatorSessions.push(session)
+    try {
+      expect(simulatorSessionsForGraph("app_test_first")).toContain(session)
+      expect(simulatorSessionsForGraph("app_test_duplicate")).not.toContain(
+        session
+      )
+      agent.kgId = "app_test_second"
+      expect(simulatorSessionsForGraph("app_test_first")).not.toContain(session)
+      expect(simulatorSessionsForGraph("app_test_second")).toContain(session)
+    } finally {
+      simulatorChatAgentRows.pop()
+      simulatorChatAgentRows.pop()
+      simulatorSessions.pop()
+    }
+  })
+
   it("renders an agent main thread once when agent metadata is present", () => {
     const body = ChatSidebarListSchema.parse(
       handleMockChatSidebar(`${base}?q=Research`)?.body

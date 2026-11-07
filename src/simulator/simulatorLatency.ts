@@ -1,0 +1,155 @@
+/**
+ * Network latency and a request log for the offline simulator.
+ *
+ * The simulator answers API calls in-process, so every request "returns" in
+ * the same task and waterfalls that cost a real user a round trip each are
+ * invisible. `?simLatency=<ms>` delays every mocked API answer by that many
+ * milliseconds (one simulated round trip, requests in parallel as over
+ * HTTP/2), and is kept in sessionStorage so a reload keeps it.
+ *
+ * `?simSlow=<path substring>:<ms>[,<substring>:<ms>…]` adds an extra delay to
+ * only the requests whose path contains the substring (a trailing `$` matches
+ * the end of the path instead; kept in sessionStorage
+ * like `simLatency`), so a probe can hold one response — the chat list, say —
+ * and see what else waits on it.
+ *
+ * Every mocked request is recorded on `window.__dittoSimRequests` with its
+ * start and end on the `performance.now()` clock, so a probe can read the
+ * order and overlap of the requests a cold load makes.
+ */
+
+export type SimulatorRequestRecord = {
+  path: string
+  method: string
+  start: number
+  end?: number
+}
+
+declare global {
+  interface Window {
+    __dittoSimRequests?: SimulatorRequestRecord[]
+  }
+}
+
+const STORAGE_KEY = "ditto.simulator.latencyMs"
+const MAX_LATENCY_MS = 10_000
+
+function readLatency(): number {
+  if (typeof window === "undefined") return 0
+  const parse = (raw: string | null): number | undefined => {
+    if (raw === null || raw.trim() === "") return undefined
+    const value = Number(raw)
+    return Number.isFinite(value) && value >= 0
+      ? Math.min(value, MAX_LATENCY_MS)
+      : undefined
+  }
+  const fromQuery = parse(
+    new URLSearchParams(window.location.search).get("simLatency")
+  )
+  try {
+    if (fromQuery !== undefined) {
+      window.sessionStorage.setItem(STORAGE_KEY, String(fromQuery))
+      return fromQuery
+    }
+    return parse(window.sessionStorage.getItem(STORAGE_KEY)) ?? 0
+  } catch {
+    return fromQuery ?? 0
+  }
+}
+
+let cached: number | undefined
+
+const SLOW_STORAGE_KEY = "ditto.simulator.slowPaths"
+
+type SlowPath = { match: string; ms: number }
+
+function parseSlowPaths(raw: string | null): SlowPath[] | undefined {
+  if (raw === null) return undefined
+  const rules: SlowPath[] = []
+  for (const part of raw.split(",")) {
+    const at = part.lastIndexOf(":")
+    if (at <= 0) continue
+    const match = part.slice(0, at).trim()
+    const ms = Number(part.slice(at + 1))
+    if (match && Number.isFinite(ms) && ms > 0)
+      rules.push({ match, ms: Math.min(ms, MAX_LATENCY_MS * 3) })
+  }
+  return rules
+}
+
+function readSlowPaths(): SlowPath[] {
+  if (typeof window === "undefined") return []
+  const raw = new URLSearchParams(window.location.search).get("simSlow")
+  try {
+    if (raw !== null) {
+      window.sessionStorage.setItem(SLOW_STORAGE_KEY, raw)
+      return parseSlowPaths(raw) ?? []
+    }
+    return parseSlowPaths(window.sessionStorage.getItem(SLOW_STORAGE_KEY)) ?? []
+  } catch {
+    return parseSlowPaths(raw) ?? []
+  }
+}
+
+let cachedSlow: SlowPath[] | undefined
+
+/** Extra delay for one request path from `?simSlow=` (0 when none match). */
+export function simulatorSlowPathMs(path: string): number {
+  cachedSlow ??= readSlowPaths()
+  let ms = 0
+  const bare = path.split("?")[0]
+  for (const rule of cachedSlow) {
+    const hit = rule.match.endsWith("$")
+      ? bare.endsWith(rule.match.slice(0, -1))
+      : path.includes(rule.match)
+    if (hit) ms = Math.max(ms, rule.ms)
+  }
+  return ms
+}
+
+export function simulatorLatencyMs(): number {
+  if (cached === undefined) cached = readLatency()
+  return cached
+}
+
+/** Test-only: re-read the latency after changing location/sessionStorage. */
+export function resetSimulatorLatencyCache(): void {
+  cached = undefined
+  cachedSlow = undefined
+}
+
+/** Start recording one mocked request (the start of its round trip). */
+export function beginSimulatorRequest(
+  path: string,
+  method: string
+): SimulatorRequestRecord | undefined {
+  if (typeof window === "undefined") return undefined
+  const record = {
+    path,
+    method: method.toUpperCase(),
+    start: performance.now(),
+  }
+  ;(window.__dittoSimRequests ??= []).push(record)
+  return record
+}
+
+/** Hold a mocked answer for the configured latency, then mark it ended. */
+export async function finishSimulatorRequest(
+  record: SimulatorRequestRecord | undefined
+): Promise<void> {
+  const latency =
+    simulatorLatencyMs() + (record ? simulatorSlowPathMs(record.path) : 0)
+  if (latency > 0)
+    await new Promise<void>((resolve) => setTimeout(resolve, latency))
+  if (record) record.end = performance.now()
+}
+
+/** Forget a record another layer will log (a request passed through). */
+export function discardSimulatorRequest(
+  record: SimulatorRequestRecord | undefined
+): void {
+  if (!record || typeof window === "undefined") return
+  const log = window.__dittoSimRequests ?? []
+  const index = log.lastIndexOf(record)
+  if (index >= 0) log.splice(index, 1)
+}

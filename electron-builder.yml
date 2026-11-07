@@ -1,0 +1,66 @@
+appId: ai.omniaura.ditto.desktop
+productName: Ditto
+executableName: Ditto
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+asar: true
+npmRebuild: false
+directories:
+  output: release/desktop
+files:
+  - dist-electron/**
+  - desktop/runtime/**
+  - "!desktop/runtime/tests/**"
+  - "!desktop/runtime/vendor/**"
+  - "!desktop/runtime/native-src/**"
+  - "!desktop/runtime/native/bin/**"
+  - public/icons/**
+  - package.json
+extraResources:
+  - from: desktop/runtime/native/bin
+    to: channel-sidecars
+    filter:
+      - ditto-discord-sidecar
+      - ditto-telegram-sidecar
+      # Present only when their explicit build steps ran; see DEPENDENCIES.md.
+      - ditto-harness.node
+      - grok
+      # Computer Use (DITTO-1001). Unsigned: Developer ID signing, notarization
+      # and TCC entitlements are owner-gated and not configured here.
+      - ditto-computer-launcher
+      - ditto-computer-use
+      - "Ditto Computer Use.app/**"
+  - from: desktop/runtime/native-src
+    to: channel-sidecars/licenses
+    filter:
+      - "**/LICENSE"
+      - "**/ENGINE-LICENSE"
+      - "**/NOTICE.md"
+      - "**/THIRD_PARTY_LICENSES/**"
+mac:
+  category: public.app-category.productivity
+  extendInfo:
+    NSMicrophoneUsageDescription: Ditto uses the microphone for live voice conversations when you choose live mode.
+  icon: public/icons/desktop/icon.icns
+  identity: null
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+win:
+  icon: public/icons/desktop/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+linux:
+  category: Utility
+  icon: public/icons/desktop/icon.png
+  maintainer: Ditto Assistant <support@heyditto.ai>
+  target:
+    - AppImage
+    - deb

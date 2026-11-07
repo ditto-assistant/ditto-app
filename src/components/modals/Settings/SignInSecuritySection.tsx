@@ -5,12 +5,11 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
   Match,
   Show,
   Switch,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { toast } from "@/lib/toast"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -21,6 +20,7 @@ import { PasswordInput } from "@/components/ui/password-input"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import {
+  canUnlinkSignInProvider,
   changeEmail,
   changePassword,
   createPassword,
@@ -32,8 +32,12 @@ import {
   type ReauthInput,
   ReauthUnavailableError,
   sendPasswordResetToSelf,
+  type SignInProviderID,
+  unlinkSignInProvider,
 } from "@/lib/authCredentials"
+import { getActiveAccountID } from "@/lib/firebase"
 import type { FederatedProviderID } from "@/lib/authProviders"
+import type { JSX } from "@solidjs/web"
 
 const MIN_PASSWORD_LENGTH = 6
 
@@ -91,17 +95,22 @@ export const SignInSecuritySection: Component<{
   const [pendingEmail, setPendingEmail] = createSignal("")
   const [showCurrent, setShowCurrent] = createSignal(false)
   const [showNew, setShowNew] = createSignal(false)
+  const [pendingUnlink, setPendingUnlink] = createSignal<{
+    providerID: SignInProviderID
+    uid: string
+    accountID: string
+  } | null>(null)
 
   const closeForm = () => {
     setMode("idle")
-    setForm(emptyForm())
+    setForm(() => emptyForm())
     setFormError("")
     setShowCurrent(false)
     setShowNew(false)
   }
 
   const openForm = (next: Mode) => {
-    setForm(emptyForm())
+    setForm(() => emptyForm())
     setFormError("")
     setMode(next)
   }
@@ -156,14 +165,14 @@ export const SignInSecuritySection: Component<{
     setFormError("")
     try {
       await action()
-      // Providers/email may have changed; see credentialVersion above.
-      setCredentialVersion((v) => v + 1)
     } catch (error) {
       setPendingReauth(null)
       if (isCancelledCredentialError(error)) return
       console.error("Credential operation failed:", error)
       setFormError(t(mapCredentialError(error)))
     } finally {
+      // Even a refused unlink may have refreshed a changed provider list.
+      setCredentialVersion((v) => v + 1)
       setSubmitting(false)
     }
   }
@@ -232,6 +241,57 @@ export const SignInSecuritySection: Component<{
 
   const busy = () => submitting() || !!pendingReauth()
 
+  const canRemove = (providerID: SignInProviderID) => {
+    credentialVersion()
+    return canUnlinkSignInProvider(authUser(), providerID)
+  }
+  const requestUnlink = (providerID: SignInProviderID) => {
+    const user = authUser()
+    if (!user || !canRemove(providerID)) return
+    setFormError("")
+    setPendingUnlink({
+      providerID,
+      uid: user.uid,
+      accountID: getActiveAccountID(),
+    })
+  }
+  const confirmUnlink = () => {
+    const target = pendingUnlink()
+    if (!target) return
+    void run(async () => {
+      await unlinkSignInProvider(target.providerID, target)
+      setPendingUnlink(null)
+      toast.success(t(msg("Sign-in method removed.")))
+    })
+  }
+  const signInMethod = (providerID: SignInProviderID) => {
+    const label =
+      providerID === "password" ? t(msg("Password")) : providerLabel(providerID)
+    return (
+      <div class="flex items-center gap-1">
+        <Badge variant="outline">{label}</Badge>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          class="min-h-11"
+          disabled={
+            busy() ||
+            mode() !== "idle" ||
+            !!pendingUnlink() ||
+            !canRemove(providerID)
+          }
+          aria-label={t(msg("Remove {{provider}} sign-in"), {
+            provider: label,
+          })}
+          onClick={() => requestUnlink(providerID)}
+        >
+          <T>Remove</T>
+        </Button>
+      </div>
+    )
+  }
+
   return (
     <Show when={authUser()}>
       <Card class="gap-4 rounded-lg border bg-card/80 shadow-sm">
@@ -297,7 +357,11 @@ export const SignInSecuritySection: Component<{
                   aria-describedby={
                     formError() ? "credential-error" : undefined
                   }
-                  onInput={(e) => setForm("newEmail", e.currentTarget.value)}
+                  onInput={(e) =>
+                    setForm((state) => {
+                      state.newEmail = e.currentTarget.value
+                    })
+                  }
                   class="h-11 rounded-md bg-input px-3 shadow-none"
                 />
               </div>
@@ -308,7 +372,9 @@ export const SignInSecuritySection: Component<{
                   placeholder={t(msg("Your current password"))}
                   value={form.currentPassword}
                   onInput={(e) =>
-                    setForm("currentPassword", e.currentTarget.value)
+                    setForm((state) => {
+                      state.currentPassword = e.currentTarget.value
+                    })
                   }
                   showPassword={showCurrent()}
                   togglePasswordVisibility={() =>
@@ -335,16 +401,78 @@ export const SignInSecuritySection: Component<{
             </p>
             <div class="mt-2 flex flex-wrap gap-2">
               <Show when={providers().hasPassword}>
-                <Badge variant="outline">
-                  <T>Password</T>
-                </Badge>
+                {signInMethod("password")}
               </Show>
               <For each={providers().federated}>
-                {(providerID) => (
-                  <Badge variant="outline">{providerLabel(providerID)}</Badge>
-                )}
+                {(providerID) => signInMethod(providerID)}
               </For>
             </div>
+            <Show
+              when={
+                (providers().hasPassword && !canRemove("password")) ||
+                providers().federated.some(
+                  (providerID) => !canRemove(providerID)
+                )
+              }
+            >
+              <p class="mt-2 text-xs text-muted-foreground">
+                <T>
+                  Some sign-in methods can only be removed after you add another
+                  available method.
+                </T>
+              </p>
+            </Show>
+            <Show when={pendingUnlink()}>
+              {(target) => (
+                <div
+                  class="mt-3 space-y-3"
+                  role="group"
+                  aria-label={t(msg("Confirm sign-in method removal"))}
+                >
+                  <p class="text-sm text-muted-foreground">
+                    <T>
+                      Remove{" "}
+                      <Var>
+                        {target().providerID === "password"
+                          ? t(msg("Password"))
+                          : providerLabel(target().providerID)}
+                      </Var>{" "}
+                      as a sign-in method? Signing in with it again may create a
+                      separate account.
+                    </T>
+                  </p>
+                  <Show when={formError()}>
+                    <p role="alert" class="text-sm text-destructive">
+                      {formError()}
+                    </p>
+                  </Show>
+                  <div class="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      class="min-h-11"
+                      disabled={busy()}
+                      onClick={confirmUnlink}
+                    >
+                      <T>Remove sign-in method</T>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      class="min-h-11"
+                      disabled={busy()}
+                      onClick={() => {
+                        setPendingUnlink(null)
+                        setFormError("")
+                      }}
+                    >
+                      <T>Cancel</T>
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Show>
           </div>
 
           <div class="border-t pt-4">
@@ -453,7 +581,9 @@ export const SignInSecuritySection: Component<{
                     placeholder={t(msg("Your current password"))}
                     value={form.currentPassword}
                     onInput={(e) =>
-                      setForm("currentPassword", e.currentTarget.value)
+                      setForm((state) => {
+                        state.currentPassword = e.currentTarget.value
+                      })
                     }
                     showPassword={showCurrent()}
                     togglePasswordVisibility={() =>
@@ -469,7 +599,11 @@ export const SignInSecuritySection: Component<{
                   label={t(msg("New password"))}
                   placeholder={t(msg("At least 6 characters"))}
                   value={form.newPassword}
-                  onInput={(e) => setForm("newPassword", e.currentTarget.value)}
+                  onInput={(e) =>
+                    setForm((state) => {
+                      state.newPassword = e.currentTarget.value
+                    })
+                  }
                   showPassword={showNew()}
                   togglePasswordVisibility={() => setShowNew(!showNew())}
                   autoComplete="new-password"
@@ -483,7 +617,9 @@ export const SignInSecuritySection: Component<{
                   placeholder={t(msg("Re-enter your new password"))}
                   value={form.confirmPassword}
                   onInput={(e) =>
-                    setForm("confirmPassword", e.currentTarget.value)
+                    setForm((state) => {
+                      state.confirmPassword = e.currentTarget.value
+                    })
                   }
                   showPassword={showNew()}
                   togglePasswordVisibility={() => setShowNew(!showNew())}

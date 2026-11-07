@@ -34,7 +34,18 @@
       }
     ]
   },
+  "overrides": [
+    {
+      "files": ["desktop/runtime/**/*.cjs"],
+      "rules": { "import/no-commonjs": "off" }
+    }
+  ],
   "ignorePatterns": [
+    "desktop/runtime/vendor/**",
+    "desktop/runtime/native/**",
+    "desktop/runtime/tests/fixtures/acp-mock-agent.mjs",
+    "dist-electron/**",
+    "release/**",
     "**/functions/**",
     "**/websocket-server/**",
     "**/node_modules/**",

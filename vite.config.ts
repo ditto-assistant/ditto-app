@@ -5,7 +5,7 @@ import { resolve } from "path"
 import solidGrab from "solid-grab/vite"
 import { solidTranslate } from "solid-translate/vite"
 import { VitePWA } from "vite-plugin-pwa"
-import solidPlugin from "vite-plugin-solid"
+import solidPlugin from "@solidjs/vite-plugin"
 import { loadEnv, type Plugin } from "vite"
 import { defineConfig } from "vitest/config"
 
@@ -136,12 +136,16 @@ export default defineConfig(({ mode }) => ({
     setupFiles: ["./src/test-setup.ts"],
     // scripts/release holds the release-notes publish gate; its tests run
     // with the app suite so they cannot silently stop executing.
-    include: ["src/**/*.test.{ts,tsx}", "scripts/release/**/*.test.ts"],
+    include: [
+      "src/**/*.test.{ts,tsx}",
+      "apps/auth/src/**/*.test.{ts,tsx}",
+      "scripts/release/**/*.test.ts",
+    ],
     // Ensure solid-js uses browser build
     deps: {
       optimizer: {
         web: {
-          include: ["solid-js", "@solidjs/router"],
+          include: ["solid-js", "@solidjs/web", "@solidjs/router"],
         },
       },
     },
@@ -230,6 +234,11 @@ export default defineConfig(({ mode }) => ({
                 // OS fetches it outside the service worker anyway. Precaching
                 // them would push the whole set to every user on every deploy.
                 "icons/splash/*.png",
+                // KaTeX (~76 KB gzipped JS + CSS) loads only when a reply
+                // contains math (src/lib/markdownMath.ts); precaching it would
+                // download it for every user on install. Runtime-cached below.
+                "assets/katex-*.{js,css}",
+                "assets/math-*.css",
               ],
               cleanupOutdatedCaches: true,
               // Web push for the installed app: `push` shows FCM messages as
@@ -260,6 +269,15 @@ export default defineConfig(({ mode }) => ({
                 // build — and the update prompt never reaches a one-off
                 // visitor arriving from another app's sign-in (DITTO-1057).
                 /^\/oauth\//,
+                // Returnable app-consent links must reach Hosting redirects too.
+                /^\/apps\/consent(?:\/|$)/,
+                // Firebase Hosting's reserved auth handler and helpers. The
+                // app shell must never answer them, or a sign-in that returns
+                // through this origin lands on "This link doesn't go anywhere".
+                /^\/__\//,
+                // Desktop 3.5.3's sign-in handoff. Newer desktops open
+                // /oauth/desktop-sign-in, which the rule above already covers.
+                /^\/connect\/desktop-google/,
               ],
               runtimeCaching: [
                 {
@@ -289,6 +307,18 @@ export default defineConfig(({ mode }) => ({
                   options: {
                     cacheName: "locale-dictionaries",
                     expiration: { maxEntries: 4 },
+                  },
+                },
+                {
+                  // KaTeX's chunk, stylesheets and the woff2 fonts it actually
+                  // uses, cached on first math render so it keeps working
+                  // offline. Content-hashed names make CacheFirst safe.
+                  urlPattern:
+                    /\/assets\/(katex-[^/]+\.(js|css)|math-[^/]+\.css|KaTeX_[^/]+\.woff2)$/,
+                  handler: "CacheFirst",
+                  options: {
+                    cacheName: "katex",
+                    expiration: { maxEntries: 40 },
                   },
                 },
                 {
@@ -444,11 +474,19 @@ export default defineConfig(({ mode }) => ({
       { find: "@", replacement: resolve(__dirname, "src") },
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
-    dedupe: ["solid-js", "@tanstack/solid-query"],
+    dedupe: [
+      "solid-js",
+      "@solidjs/web",
+      "@solidjs/signals",
+      "@tanstack/solid-query",
+    ],
     // Simulator builds are QA builds: ship Solid's development build so its
     // dev hooks (component/computation instrumentation) work in the built
-    // simulator, exactly as they do under `vite dev`.
-    ...(isSimulator ? { conditions: ["development"] } : {}),
+    // simulator, exactly as they do under `vite dev`. Performance probes set
+    // SIMULATOR_SOLID_BUILD=production to time Solid's production build.
+    ...(isSimulator && process.env.SIMULATOR_SOLID_BUILD !== "production"
+      ? { conditions: ["development"] }
+      : {}),
   },
   publicDir: "public",
   server: {

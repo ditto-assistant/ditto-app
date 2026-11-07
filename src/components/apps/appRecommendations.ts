@@ -1,6 +1,4 @@
 import type { ComposioApp } from "@/api/composio"
-import { untrack } from "solid-js"
-import { createMutable, modifyMutable, reconcile } from "solid-js/store"
 
 type Views = Map<string, Map<ComposioApp["recommendationReason"], ComposioApp>>
 export type AppRecommendationInputs = [
@@ -46,10 +44,13 @@ function recommendationView(
   const data = { ...latest, recommendationReason: reason }
   const existing = byReason.get(reason)
   if (existing) {
-    untrack(() => modifyMutable(existing, reconcile(data)))
+    for (const key of Object.keys(existing)) {
+      if (!(key in data)) Reflect.deleteProperty(existing, key)
+    }
+    Object.assign(existing, data)
     return existing
   }
-  const view = createMutable(data)
+  const view = data
   byReason.set(reason, view)
   return view
 }

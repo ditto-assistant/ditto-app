@@ -1,0 +1,147 @@
+.studio-shell .studio-entry {
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(24px, 6vw, 72px);
+  color: var(--app-ink);
+}
+
+.studio-entry-content {
+  width: min(100%, 620px);
+  margin: 64px auto 0;
+  padding-top: 40px;
+  border-top: 1px solid var(--app-line);
+}
+
+.studio-entry-eyebrow {
+  margin: 0 0 16px;
+  color: var(--app-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.studio-entry h1,
+.studio-entry-content > h2 {
+  margin: 0 0 16px;
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  line-height: 1.08;
+}
+
+.studio-entry-intro {
+  max-width: 54ch;
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.studio-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 28px 0 16px;
+}
+
+.studio-entry-actions button {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  font-weight: 600;
+}
+
+.studio-entry-actions button:focus-visible {
+  outline: 2px solid var(--app-action);
+  outline-offset: 2px;
+}
+
+.studio-entry-primary {
+  color: var(--app-surface);
+  background: var(--app-ink);
+}
+
+.studio-entry-primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.studio-entry-secondary {
+  color: var(--app-ink);
+  background: var(--app-surface);
+}
+
+.studio-entry-access,
+.studio-entry-scope {
+  margin: 14px 0 0;
+  color: var(--app-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.studio-entry-scope {
+  margin-top: 48px;
+  padding-top: 16px;
+  border-top: 1px solid var(--app-line);
+}
+
+.studio-entry-recents {
+  margin-top: 48px;
+}
+
+.studio-entry-recents h2 {
+  margin: 0 0 16px;
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+
+.studio-entry-draft {
+  padding: 20px;
+  border: 1px solid var(--app-line);
+  border-radius: 16px;
+  background: var(--app-surface);
+}
+
+.studio-entry-draft + .studio-entry-draft {
+  margin-top: 12px;
+}
+
+.studio-entry-draft h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.studio-entry-draft > p {
+  margin: 6px 0 18px;
+  color: var(--app-muted);
+  font-size: 0.875rem;
+}
+
+.studio-entry-draft label {
+  display: grid;
+  gap: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.studio-entry-draft textarea {
+  min-height: 88px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  color: var(--app-ink);
+  background: var(--app-raised);
+  resize: vertical;
+}
+
+.studio-entry-draft textarea:focus-visible {
+  outline: 2px solid var(--app-action);
+  outline-offset: 2px;
+}
+
+.studio-entry-draft .studio-entry-actions {
+  margin: 14px 0 0;
+}

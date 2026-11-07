@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
-import { v2ArtifactMatchesSource } from "@/components/v2/v2FilesState"
+import { artifactMatchesSource } from "@/components/files/filesState"
 import { recentArtifactToAgentArtifact as adapt } from "@/hooks/useAgentArtifacts"
 
 const row = (over: Record<string, unknown> = {}) =>
@@ -40,8 +40,8 @@ describe("recents adapter source classification", () => {
   it("leaves a generated markdown file classified as generated", () => {
     const artifact = adapt(row()) as AgentArtifact
     expect(artifact.sourceUserContentID).toBeUndefined()
-    expect(v2ArtifactMatchesSource(artifact, "generated", "me")).toBe(true)
-    expect(v2ArtifactMatchesSource(artifact, "shared-with-ditto", "me")).toBe(
+    expect(artifactMatchesSource(artifact, "generated", "me")).toBe(true)
+    expect(artifactMatchesSource(artifact, "shared-with-ditto", "me")).toBe(
       false
     )
   })
@@ -50,15 +50,15 @@ describe("recents adapter source classification", () => {
     const artifact = adapt(
       row({ originalFilename: "invoice.pdf", artifactType: "attachment" })
     ) as AgentArtifact
-    expect(v2ArtifactMatchesSource(artifact, "shared-with-ditto", "me")).toBe(
+    expect(artifactMatchesSource(artifact, "shared-with-ditto", "me")).toBe(
       true
     )
-    expect(v2ArtifactMatchesSource(artifact, "generated", "me")).toBe(false)
+    expect(artifactMatchesSource(artifact, "generated", "me")).toBe(false)
   })
 
   it("classifies another user's file as shared with me", () => {
     const artifact = adapt(row({ userId: "someone-else" })) as AgentArtifact
-    expect(v2ArtifactMatchesSource(artifact, "shared-with-me", "me")).toBe(true)
+    expect(artifactMatchesSource(artifact, "shared-with-me", "me")).toBe(true)
   })
 
   // Presigned media URLs are carried through: the stored download_url expires,

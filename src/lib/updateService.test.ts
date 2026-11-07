@@ -327,6 +327,8 @@ describe("updateService", () => {
       })
 
       applyUpdate()
+      // Same Solid instance as the freshly imported module.
+      ;(await import("solid-js")).flush()
 
       expect(window.location.reload).not.toHaveBeenCalled()
       expect(updateApplying()).toBe(false)
@@ -772,6 +774,8 @@ describe("updateService", () => {
       swCallbacks.onNeedRefresh?.()
       expect(getUpdateState().needsRefresh).toBe(true)
       applyUpdate()
+      // Same Solid instance as the freshly imported module.
+      ;(await import("solid-js")).flush()
       expect(getUpdateState().needsRefresh).toBe(false)
       expect(updateApplying()).toBe(false)
       expect(window.location.reload).not.toHaveBeenCalled()

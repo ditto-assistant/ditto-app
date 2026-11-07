@@ -16,22 +16,23 @@ export default function RecoveryKit(props: { code: string }) {
   onCleanup(() => {
     generation++
   })
-  createEffect(() => {
-    const code = props.code
-    retry()
-    const current = ++generation
-    setQr("")
-    setFailed(false)
-    setBusy(false)
-    void recoveryQr(code).then(
-      (image) => {
-        if (current === generation) setQr(image)
-      },
-      () => {
-        if (current === generation) setFailed(true)
-      }
-    )
-  })
+  createEffect(
+    () => ({ code: props.code, retry: retry() }),
+    ({ code }) => {
+      const current = ++generation
+      setQr("")
+      setFailed(false)
+      setBusy(false)
+      void recoveryQr(code).then(
+        (image) => {
+          if (current === generation) setQr(image)
+        },
+        () => {
+          if (current === generation) setFailed(true)
+        }
+      )
+    }
+  )
 
   const save = async (format: "pdf" | "png") => {
     if (!qr() || busy()) return
@@ -108,7 +109,7 @@ export default function RecoveryKit(props: { code: string }) {
             <Button
               class="h-auto min-h-11 w-full whitespace-normal"
               disabled={!qr() || busy()}
-              aria-busy={busy()}
+              aria-busy={busy() ? "true" : "false"}
               onClick={() => void save("pdf")}
             >
               <T>Download recovery kit (PDF)</T>

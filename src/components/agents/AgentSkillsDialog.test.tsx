@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentSkillsView } from "@/api/agentSkills"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -86,17 +86,23 @@ describe("AgentSkillsDialog", () => {
   it("keeps unsaved edits when closing or reloading is cancelled", async () => {
     show()
     const textarea = await screen.findByLabelText("Markdown instructions")
-    fireEvent.input(textarea, { target: { value: "Unsaved work" } })
-    fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
-    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }))
+    await fireEvent.input(textarea, { target: { value: "Unsaved work" } })
+    await fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Keep editing" })
+    )
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "Discard skill changes?" })
       ).toBeNull()
     )
     await new Promise((resolve) => setTimeout(resolve, 0))
-    fireEvent.click(screen.getByRole("button", { name: "Reload saved skills" }))
-    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Reload saved skills" })
+    )
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Keep editing" })
+    )
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "Discard skill changes?" })
@@ -106,26 +112,28 @@ describe("AgentSkillsDialog", () => {
     expect(mocks.closed).not.toHaveBeenCalled()
     expect(mocks.refetch).not.toHaveBeenCalled()
     expect(textarea).toHaveValue("Unsaved work")
-    fireEvent.click(screen.getByRole("button", { name: "Reload saved skills" }))
-    fireEvent.click(
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Reload saved skills" })
+    )
+    await fireEvent.click(
       await screen.findByRole("button", { name: "Discard changes" })
     )
     await waitFor(() => expect(textarea).toHaveValue("Read notes"))
-    fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
+    await fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
     await waitFor(() => expect(mocks.closed).toHaveBeenCalledTimes(1))
   })
   it("enables saving required apps before blur and rejects duplicate names", async () => {
     show()
-    fireEvent.input(
+    await fireEvent.input(
       await screen.findByLabelText("Required apps (comma separated)"),
       { target: { value: "gmail" } }
     )
     expect(screen.getByRole("button", { name: "Save skills" })).toBeEnabled()
-    fireEvent.click(screen.getByRole("button", { name: "New skill" }))
-    fireEvent.input(screen.getByLabelText("Name"), {
+    await fireEvent.click(screen.getByRole("button", { name: "New skill" }))
+    await fireEvent.input(screen.getByLabelText("Name"), {
       target: { value: "meeting-prep" },
     })
-    fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
     await screen.findByText(
       "Each skill must have a unique name. Rename the duplicate before saving."
     )
@@ -137,11 +145,11 @@ describe("AgentSkillsDialog", () => {
     const input = await screen.findByLabelText(
       "Required apps (comma separated)"
     )
-    fireEvent.input(input, { target: { value: "jira," } })
+    await fireEvent.input(input, { target: { value: "jira," } })
     expect(input).toHaveValue("jira,")
-    fireEvent.input(input, { target: { value: "jira, gmail" } })
+    await fireEvent.input(input, { target: { value: "jira, gmail" } })
     expect(input).toHaveValue("jira, gmail")
-    fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith(
         "main",
@@ -158,7 +166,7 @@ describe("AgentSkillsDialog", () => {
   it("reports reload failures and preserves the loaded draft", async () => {
     mocks.refetch.mockResolvedValue({ data: initial, isError: true })
     show()
-    fireEvent.click(
+    await fireEvent.click(
       await screen.findByRole("button", { name: "Reload saved skills" })
     )
     await screen.findByText("Couldn't load the saved skills. Try again.")
@@ -172,11 +180,11 @@ describe("AgentSkillsDialog", () => {
     )
     show()
     const textarea = await screen.findByLabelText("Markdown instructions")
-    fireEvent.input(textarea, {
+    await fireEvent.input(textarea, {
       target: { value: "Read Jira issues and meeting notes." },
     })
     expect(textarea).toHaveValue("Read Jira issues and meeting notes.")
-    fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith(
         "main",
@@ -199,10 +207,13 @@ describe("AgentSkillsDialog", () => {
       new Error("Skills changed; reload before saving")
     )
     show()
-    fireEvent.input(await screen.findByLabelText("Markdown instructions"), {
-      target: { value: "My unsaved instructions" },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await fireEvent.input(
+      await screen.findByLabelText("Markdown instructions"),
+      {
+        target: { value: "My unsaved instructions" },
+      }
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
     await screen.findByText("Skills changed; reload before saving")
     expect(screen.getByLabelText("Markdown instructions")).toHaveValue(
       "My unsaved instructions"
@@ -217,10 +228,12 @@ describe("AgentSkillsDialog", () => {
       enabled: true,
     })
     show()
-    fireEvent.input(await screen.findByLabelText("Or paste a skill"), {
+    await fireEvent.input(await screen.findByLabelText("Or paste a skill"), {
       target: { value: "# Weekly review\nReview notes" },
     })
-    fireEvent.click(screen.getByRole("button", { name: "Import as draft" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import as draft" })
+    )
     await screen.findByText(
       "Imported as a draft. Review it and save to add it to this Ditto."
     )
@@ -238,10 +251,13 @@ describe("AgentSkillsDialog", () => {
         })
     )
     show()
-    fireEvent.input(await screen.findByLabelText("Markdown instructions"), {
-      target: { value: "Pending" },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await fireEvent.input(
+      await screen.findByLabelText("Markdown instructions"),
+      {
+        target: { value: "Pending" },
+      }
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
     await waitFor(() => expect(mocks.save).toHaveBeenCalled())
     setUser({ uid: "user-b" })
     await waitFor(() => expect(mocks.closed).toHaveBeenCalled())

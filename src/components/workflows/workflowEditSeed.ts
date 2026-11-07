@@ -64,6 +64,7 @@ export const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
     control: s.control,
     condition: s.condition,
     onError: s.onError,
+    ...keptStepLimits(s),
   })),
   edges: r.edges.map((e) => ({
     from: e.fromStepId,

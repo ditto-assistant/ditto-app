@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { ErrorPaymentRequired } from "@/types/errors"
 
@@ -35,6 +36,9 @@ export const SessionTurnStatusSchema = z.enum([
   // The harness finished the turn without being able to run what was asked
   // (a command it does not know, or a TUI-only command in headless mode).
   "unsupported",
+  // Client-only fallback: retain placement/permission controls without treating
+  // a future wire status as successful completion or allowing a duplicate send.
+  "unknown",
 ])
 
 /**
@@ -58,14 +62,19 @@ export const SessionControlSchema = z.object({
     executionRef: z.string().optional(),
   }),
   host: SessionHostSchema.optional(),
+  /** Readiness of this session; host.online describes the shared device. */
+  online: z.boolean().optional(),
   harness: z.string().optional(),
   mode: z.enum(["tui", "headless"]).optional(),
+  status: z.string().optional(),
   lastTurn: z
     .object({
       turnId: z.string(),
-      status: SessionTurnStatusSchema.catch("finished"),
+      status: SessionTurnStatusSchema.catch("unknown"),
+      queued: z.boolean().optional(),
       startedAt: z.string().optional(),
       reason: z.string().optional(),
+      response: z.string().optional(),
     })
     .optional(),
   pendingPrompt: PendingPromptSchema.nullish(),
@@ -108,7 +117,15 @@ export const COMMAND_SOURCE_ORDER: Record<CommandSource, number> = {
 
 export const SubmitTurnResponseSchema = z.object({
   turnId: z.string(),
-  status: z.enum(["delivered", "queued", "host_offline"]),
+  status: z.enum([
+    "delivered",
+    "queued",
+    "host_offline",
+    "running",
+    "finished",
+  ]),
+  /** True only when the server accepted work into its reconnect queue. */
+  queued: z.boolean().optional(),
 })
 export type SubmitTurnResponse = z.infer<typeof SubmitTurnResponseSchema>
 
@@ -150,12 +167,18 @@ export function isRemoteControlTierError(
 export const sessionPath = (threadId: string) =>
   `/api/v5/sessions/${encodeURIComponent(threadId)}`
 
+export type PromptDeliveryMode = "queue" | "steer"
+
 export type SubmitTurnParams = {
   text: string
-  /** Upload ids from the uploads API (`fileID`); any mime type. */
+  /** Content ids from POST /api/v5/uploads; legacy v2 fileIDs do not resolve. */
   attachmentIds: string[]
+  /** Preserve original display names; upload_blobs stores bytes, not filenames. */
+  attachments?: { id: string; name: string }[]
   /** `command` runs a harness command or skill; `prompt` (default) is text. */
   kind?: "prompt" | "command"
+  /** Prompt transport scheduling; explicit commands keep their existing path. */
+  deliveryMode?: PromptDeliveryMode
   command?: { name: string; args: string }
 }
 
@@ -275,13 +298,14 @@ export type CloudSessionResponse = z.infer<typeof CloudSessionResponseSchema>
 
 export async function continueSessionInCloud(
   capsuleId: string,
-  params: { prompt: string; harness?: string; endpointId?: string }
+  params: { prompt: string; harness?: string; endpointId?: string },
+  user?: User
 ): Promise<CloudSessionResponse> {
   try {
     return await fetchDittoAPIOrThrow(
       `/api/v5/teleport/capsules/${encodeURIComponent(capsuleId)}/cloud-session`,
       CloudSessionResponseSchema,
-      { method: "POST", body: params }
+      { method: "POST", body: params, user }
     )
   } catch (error) {
     if (error === ErrorPaymentRequired) throw new RemoteControlTierError()

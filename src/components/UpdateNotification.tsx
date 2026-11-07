@@ -1,9 +1,9 @@
 import { createEffect, createSignal, onCleanup, untrack } from "solid-js"
 import {
-  removeV2Notification,
-  setV2NotificationScope,
-  upsertV2Notification,
-} from "@/components/v2/v2Notifications"
+  removeNotification,
+  setNotificationScope,
+  upsertNotification,
+} from "@/components/notifications/notificationList"
 import {
   decideReleaseNotesOffer,
   hasReleaseNotes,
@@ -53,118 +53,149 @@ export default function UpdateNotification() {
     window.removeEventListener(UPDATE_ERROR, handleUpdateError as EventListener)
   })
 
-  createEffect(() => {
-    const scope = user()?.uid ?? ""
-    const state = updateState()
-    const outdated = state.status === "outdated"
-    const applying = updateApplying()
-    const applyError = updateApplyError()
-    const pendingTitle = applying
-      ? t(msg("Updating Ditto"))
-      : applyError
-        ? t(msg("Update didn’t finish"))
+  createEffect(
+    () => {
+      const scope = user()?.uid ?? ""
+      const state = updateState()
+      const outdated = state.status === "outdated"
+      const applying = updateApplying()
+      const applyError = updateApplyError()
+      const pendingTitle = applying
+        ? t(msg("Updating Ditto"))
+        : applyError
+          ? t(msg("Update didn’t finish"))
+          : outdated
+            ? t(msg("Update required"))
+            : t(msg("Update available"))
+      const pendingBody = applying
+        ? t(msg("Drafts are kept. Ditto will reload when ready."))
         : outdated
-          ? t(msg("Update required"))
-          : t(msg("Update available"))
-    const pendingBody = applying
-      ? t(msg("Drafts are kept. Ditto will reload when ready."))
-      : outdated
-        ? t(msg("Drafts are saved."))
-        : t(msg("New version ready. Drafts are kept."))
-    const completedTitle = t(msg("Ditto updated"))
-    const notesBody = t(msg("See what’s new in version {{version}}."), {
-      version: state.currentVersion,
-    })
-    // A release can ship before its notes merge; only offer what exists.
-    const pendingVersion = readPendingReleaseNotesVersion()
-    const notesOffer = decideReleaseNotesOffer({
-      justUpdated: state.justUpdated,
-      currentVersion: state.currentVersion,
-      pendingVersion,
-      hasNotes: hasReleaseNotes,
-    })
-    // Write only a real change, and only over the value this decision read,
-    // so it cannot overwrite a version another tab stored in between.
-    if (notesOffer.pendingVersion !== pendingVersion) {
-      replacePendingReleaseNotesVersion(
+          ? t(msg("Drafts are saved."))
+          : t(msg("New version ready. Drafts are kept."))
+      const completedTitle = t(msg("Ditto updated"))
+      const notesBody = t(msg("See what’s new in version {{version}}."), {
+        version: state.currentVersion,
+      })
+      // A release can ship before its notes merge; only offer what exists.
+      const pendingVersion = readPendingReleaseNotesVersion()
+      const notesOffer = decideReleaseNotesOffer({
+        justUpdated: state.justUpdated,
+        currentVersion: state.currentVersion,
         pendingVersion,
-        notesOffer.pendingVersion
-      )
-    }
+        hasNotes: hasReleaseNotes,
+      })
+      return {
+        scope,
+        state,
+        outdated,
+        applying,
+        applyError,
+        pendingTitle,
+        pendingBody,
+        completedTitle,
+        notesBody,
+        notesOffer,
+        pendingVersion,
+        versionBody: t(msg("You’re on version {{version}}."), {
+          version: state.currentVersion,
+        }),
+        readyTitle: t(msg("Release notes are ready")),
+      }
+    },
+    ({
+      scope,
+      state,
+      outdated,
+      applying,
+      applyError,
+      pendingTitle,
+      pendingBody,
+      completedTitle,
+      notesBody,
+      notesOffer,
+      pendingVersion,
+      versionBody,
+      readyTitle,
+    }) => {
+      // Write only a real change, and only over the value this decision read,
+      // so it cannot overwrite a version another tab stored in between.
+      if (notesOffer.pendingVersion !== pendingVersion) {
+        replacePendingReleaseNotesVersion(
+          pendingVersion,
+          notesOffer.pendingVersion
+        )
+      }
 
-    untrack(() => {
-      // The controller can mount before the chat shell; bind the same account
-      // now so the shell does not subsequently clear an early update event.
-      setV2NotificationScope(scope)
-      if (state.needsRefresh || outdated) {
-        upsertV2Notification({
-          id: "app-update:pending",
-          kind: "system",
-          title: pendingTitle,
-          body: applyError ?? pendingBody,
-          timestamp: Date.now(),
-          action: "apply_update",
-          severity: outdated ? "critical" : "info",
-          feedback: {
-            status: applying
-              ? "loading"
-              : applyError
-                ? "error"
-                : outdated
-                  ? "warning"
-                  : "info",
-            retention: "history",
-            duration: outdated || applying || applyError ? Infinity : 6000,
-            dismissible: !outdated && !applying,
-          },
-        })
-      } else {
-        // A reload can finish an update without changing its release number.
-        // Only this page's update service can say an update is still pending.
-        removeV2Notification("app-update:pending")
-      }
-      if (state.justUpdated) {
-        upsertV2Notification({
-          id: `app-updated:${state.currentVersion}`,
-          kind: "system",
-          title: completedTitle,
-          body: notesOffer.offer
-            ? notesBody
-            : t(msg("You’re on version {{version}}."), {
-                version: state.currentVersion,
-              }),
-          timestamp: Date.now(),
-          ...(notesOffer.offer
-            ? { releaseNotesVersion: state.currentVersion }
-            : {}),
-          severity: "info",
-          feedback: {
-            status: "success",
-            retention: "history",
-            duration: 6000,
-            dismissible: true,
-          },
-        })
-      } else if (notesOffer.offer) {
-        // The notes for an earlier "updated" notification arrived since.
-        upsertV2Notification({
-          id: `release-notes-ready:${state.currentVersion}`,
-          kind: "system",
-          title: t(msg("Release notes are ready")),
-          body: notesBody,
-          timestamp: Date.now(),
-          releaseNotesVersion: state.currentVersion,
-          severity: "info",
-          feedback: {
-            status: "info",
-            retention: "history",
-            duration: 6000,
-            dismissible: true,
-          },
-        })
-      }
-    })
-  })
+      untrack(() => {
+        // The controller can mount before the chat shell; bind the same account
+        // now so the shell does not subsequently clear an early update event.
+        setNotificationScope(scope)
+        if (state.needsRefresh || outdated) {
+          upsertNotification({
+            id: "app-update:pending",
+            kind: "system",
+            title: pendingTitle,
+            body: applyError ?? pendingBody,
+            timestamp: Date.now(),
+            action: "apply_update",
+            severity: outdated ? "critical" : "info",
+            feedback: {
+              status: applying
+                ? "loading"
+                : applyError
+                  ? "error"
+                  : outdated
+                    ? "warning"
+                    : "info",
+              retention: "history",
+              duration: outdated || applying || applyError ? Infinity : 6000,
+              dismissible: !outdated && !applying,
+            },
+          })
+        } else {
+          // A reload can finish an update without changing its release number.
+          // Only this page's update service can say an update is still pending.
+          removeNotification("app-update:pending")
+        }
+        if (state.justUpdated) {
+          upsertNotification({
+            id: `app-updated:${state.currentVersion}`,
+            kind: "system",
+            title: completedTitle,
+            body: notesOffer.offer ? notesBody : versionBody,
+            timestamp: Date.now(),
+            ...(notesOffer.offer
+              ? { releaseNotesVersion: state.currentVersion }
+              : {}),
+            severity: "info",
+            feedback: {
+              status: "success",
+              retention: "history",
+              duration: 6000,
+              dismissible: true,
+            },
+          })
+        } else if (notesOffer.offer) {
+          // The notes for an earlier "updated" notification arrived since.
+          upsertNotification({
+            id: `release-notes-ready:${state.currentVersion}`,
+            kind: "system",
+            title: readyTitle,
+            body: notesBody,
+            timestamp: Date.now(),
+            releaseNotesVersion: state.currentVersion,
+            severity: "info",
+            feedback: {
+              status: "info",
+              retention: "history",
+              duration: 6000,
+              dismissible: true,
+            },
+          })
+        }
+      })
+    }
+  )
 
   return null
 }

@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   EMPTY_ONBOARDING_PROFILE,
@@ -51,15 +51,20 @@ const mocks = vi.hoisted(() => ({
   profile: null as unknown as OnboardingProfile,
   handle: "",
   openAgent: vi.fn(),
+  uid: (() => "fresh") as () => string,
 }))
 
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 vi.mock("@solidjs/router", () => ({
   useSearchParams: () => [mocks.params, vi.fn()],
   useNavigate: () => mocks.navigate,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "fresh", email: "fresh@example.com" }),
+    user: () => ({ uid: mocks.uid(), email: `${mocks.uid()}@example.com` }),
     signOut: mocks.signOut,
   }),
 }))
@@ -82,8 +87,7 @@ vi.mock("@/hooks/useOnboardingProfile", () => ({
     unavailable: () => false,
   }),
   usePatchOnboardingProfile: () => ({
-    mutate: mocks.patch,
-    mutateAsync: (patch: unknown) => {
+    mutate: (patch: unknown) => {
       mocks.patch(patch)
       return Promise.resolve(patch)
     },
@@ -152,10 +156,42 @@ vi.mock("./steps/TermsStep", () => ({
   },
 }))
 vi.mock("./steps/RoleStep", () => ({
-  default: (props: { onSubmit: (role: string, detail: string) => void }) => (
-    <div data-testid="step-role">
+  // The real step keeps its answer in local signals seeded from these props,
+  // so what it would show on mount is `role` / `roleDetail` here.
+  default: (props: {
+    eyebrow?: unknown
+    role: string
+    roleDetail: string
+    onChange?: (role: string, detail: string) => void
+    onSubmit: (role: string, detail: string) => void
+    onSkip: () => void
+  }) => (
+    <div
+      data-testid="step-role"
+      data-role={props.role}
+      data-detail={props.roleDetail}
+      data-eyebrow={String(props.eyebrow ?? "")}
+    >
       <button type="button" onClick={() => props.onSubmit("marketing", "")}>
         role-next
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          props.onChange?.("developer", "")
+          props.onSubmit("developer", "")
+        }}
+      >
+        role-developer
+      </button>
+      <button
+        type="button"
+        onClick={() => props.onChange?.("other", "Real estate agent")}
+      >
+        role-other-unsent
+      </button>
+      <button type="button" onClick={() => props.onSkip()}>
+        role-skip
       </button>
     </div>
   ),
@@ -198,19 +234,26 @@ vi.mock("./steps/DoneStep", () => ({
   ),
 }))
 
+import { setTestFlags } from "@/test/featureFlags"
 import OnboardingScreen from "./OnboardingScreen"
 
-const click = (name: string) =>
+const click = (name: string) => {
+  flush()
   fireEvent.click(screen.getByRole("button", { name }))
+  flush()
+}
 
 describe("OnboardingScreen", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    setTestFlags({})
     mocks.params = {}
     mocks.profile = { ...EMPTY_ONBOARDING_PROFILE }
     mocks.handle = ""
     mocks.tosStatus = { has_accepted: false }
+    const [uid] = createSignal("fresh")
+    mocks.uid = uid
     const [accepted, setAccepted] = createSignal(false)
     mocks.tosAccepted = accepted
     mocks.setTosAccepted = setAccepted
@@ -252,6 +295,79 @@ describe("OnboardingScreen", () => {
     await waitFor(() =>
       expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
     )
+  })
+
+  it("never asks for a role under chat-first onboarding", () => {
+    setTestFlags({ chat_onboarding: true })
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    expect(screen.queryByTestId("step-role")).toBeNull()
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+  })
+
+  it("keeps an open role step when chat-first onboarding turns on mid-flow", () => {
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    expect(screen.getByTestId("step-role")).toBeInTheDocument()
+    setTestFlags({ chat_onboarding: true })
+    flush()
+    expect(screen.getByTestId("step-role")).toBeInTheDocument()
+    click("role-next")
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+  })
+
+  it("starts a newly signed-in account at its own first step", () => {
+    const [uid, setUid] = createSignal("fresh")
+    mocks.uid = uid
+    setTestFlags({ chat_onboarding: true })
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+
+    // A different account without chat-first onboarding is asked its role.
+    setTestFlags({})
+    setUid("second")
+    flush()
+    expect(screen.getByTestId("step-role")).toBeInTheDocument()
+  })
+
+  // DITTO-1767: the About you answer was lost after Back then forward.
+  it("keeps an About you answer that was changed but not sent across Back", () => {
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    click("role-other-unsent")
+    click("Back")
+    expect(screen.getByTestId("step-terms")).toBeInTheDocument()
+    click("terms-next")
+    const role = screen.getByTestId("step-role")
+    expect(role.dataset.role).toBe("other")
+    expect(role.dataset.detail).toBe("Real estate agent")
+  })
+
+  it("shows a sent answer on Back even before the profile reflects it", () => {
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    // The mocked PATCH never updates the profile: a slow or failed write.
+    click("role-developer")
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+    click("Back")
+    expect(screen.getByTestId("step-role").dataset.role).toBe("developer")
+  })
+
+  it("forgets an unsent choice when the step is skipped", () => {
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    click("role-other-unsent")
+    click("role-skip")
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+    click("Back")
+    expect(screen.getByTestId("step-role").dataset.role).toBe("")
   })
 
   it("offers developers the coding-agent step", () => {

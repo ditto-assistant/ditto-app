@@ -15,9 +15,7 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
@@ -35,7 +33,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
 import { Textarea } from "@/components/ui/textarea"
-import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, T, useT } from "@/i18n"
 import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
@@ -46,6 +44,7 @@ import {
   SettingsAppStatusPill,
 } from "./SettingsAppShell"
 import { formatRelative } from "./passport/formatters"
+import type { JSX } from "@solidjs/web"
 
 /** Which chat app hosts a Ditto bot you can talk to from inside it. */
 export type BotKind = "slack" | "discord"
@@ -121,7 +120,7 @@ export const ConnectionBonusOffer: Component<{ app: ChatApp }> = (props) => {
             msg(
               "Earn {{amount}} free credits when you connect {{name}} for the first time."
             ),
-            { amount: formatTokens(amount()), name: props.app.name }
+            { amount: formatDollarBalance(amount()), name: props.app.name }
           )}
         </span>
       </p>
@@ -165,6 +164,8 @@ export function devicePairingNeedsRestart(error?: Error): boolean {
 
 export const ChatAppDialog: Component<{
   app: ChatApp | null
+  /** Open at one section of the app's bot panel ("own-bot" for Discord). */
+  section?: "own-bot"
   paidPlanRequired?: boolean
   billingChecking?: boolean
   billingError?: boolean
@@ -182,17 +183,15 @@ export const ChatAppDialog: Component<{
     !props.paidPlanRequired && !props.billingChecking && !props.billingError
   const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
 
-  createEffect(
-    on(openConnectionID, (connectionID) => {
-      if (!connectionID) return
-      props.onRefresh()
-      const timer = window.setInterval(
-        props.onRefresh,
-        CONNECTION_DIAGNOSTICS_REFRESH_MS
-      )
-      onCleanup(() => window.clearInterval(timer))
-    })
-  )
+  createEffect(openConnectionID, (connectionID) => {
+    if (!connectionID) return
+    props.onRefresh()
+    const timer = window.setInterval(
+      props.onRefresh,
+      CONNECTION_DIAGNOSTICS_REFRESH_MS
+    )
+    return () => window.clearInterval(timer)
+  })
 
   return (
     <>
@@ -339,6 +338,7 @@ export const ChatAppDialog: Component<{
                     </Match>
                     <Match when={app().bot === "discord"}>
                       <DiscordBotPanel
+                        ownBot={props.section === "own-bot"}
                         paidPlanRequired={props.paidPlanRequired}
                         billingChecking={
                           props.billingChecking || props.billingError
@@ -403,12 +403,11 @@ const ReconnectSlack: Component<{
         size="sm"
         variant="outline"
         disabled={pending()}
-        aria-busy={pending()}
+        aria-busy={pending() ? "true" : "false"}
         onClick={() => void reconnect()}
       >
         <RefreshCw
-          class="h-3.5 w-3.5"
-          classList={{ "animate-spin": pending() }}
+          class={pending() ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"}
           aria-hidden="true"
         />
         <T>Reconnect Slack</T>
@@ -436,9 +435,12 @@ const ConnectPanel: Component<{
 }> = (props) => {
   const [reconnecting, setReconnecting] = createSignal(false)
   const t = useT()
-  createEffect(() => {
-    if (!props.app.connection?.needsReconnect) setReconnecting(false)
-  })
+  createEffect(
+    () => props.app.connection?.needsReconnect,
+    (needsReconnect) => {
+      if (!needsReconnect) setReconnecting(false)
+    }
+  )
   return (
     <Switch
       fallback={
@@ -455,7 +457,7 @@ const ConnectPanel: Component<{
             <Show when={conn().needsReconnect || conn().lastError}>
               <p
                 class="flex items-start gap-1.5 text-xs"
-                style={{ color: "var(--v2-danger, var(--destructive))" }}
+                style={{ color: "var(--app-danger, var(--destructive))" }}
                 role="alert"
               >
                 <AlertTriangle
@@ -767,25 +769,29 @@ const ConnectForm: Component<{
     }, 1800)
   }
 
-  createEffect(() => {
-    const current = deviceChallenge()
-    const payload = current?.kind === "qr" ? current.prompt : ""
-    const generation = ++qrGeneration
-    setQrDataUrl("")
-    setQrFailed(false)
-    if (!payload) return
-    void QRCode.toDataURL(payload, {
-      errorCorrectionLevel: "M",
-      margin: 2,
-      width: 240,
-    })
-      .then((url) => {
-        if (generation === qrGeneration) setQrDataUrl(url)
+  createEffect(
+    () => {
+      const current = deviceChallenge()
+      return current?.kind === "qr" ? current.prompt : ""
+    },
+    (payload) => {
+      const generation = ++qrGeneration
+      setQrDataUrl("")
+      setQrFailed(false)
+      if (!payload) return
+      void QRCode.toDataURL(payload, {
+        errorCorrectionLevel: "M",
+        margin: 2,
+        width: 240,
       })
-      .catch(() => {
-        if (generation === qrGeneration) setQrFailed(true)
-      })
-  })
+        .then((url) => {
+          if (generation === qrGeneration) setQrDataUrl(url)
+        })
+        .catch(() => {
+          if (generation === qrGeneration) setQrFailed(true)
+        })
+    }
+  )
 
   onCleanup(() => {
     stopDevicePolling()
@@ -1048,7 +1054,18 @@ const ConnectForm: Component<{
 
         <Match when={!challenge() && props.connector.authKind === "oauth"}>
           <p class="text-xs text-muted-foreground">
-            <T>You'll authorize read-only access, then land back here.</T>
+            <Show
+              when={props.connector.id === "slack"}
+              fallback={
+                <T>You'll authorize read-only access, then land back here.</T>
+              }
+            >
+              <T>
+                Ditto can read your Slack conversations and files, send messages
+                and upload files as you, and manage conversations. Review the
+                requested permissions in Slack before connecting.
+              </T>
+            </Show>
           </p>
         </Match>
 

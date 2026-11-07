@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -30,6 +31,7 @@ vi.mock("@/i18n", () => ({
 import { SkillImportSchema } from "@/api/recipes"
 import { SkillImportPanel } from "./SkillImportPanel"
 import { gainLines, skillImportSeed } from "./skillImport"
+import type { JSX } from "@solidjs/web"
 
 const asWorkflow = SkillImportSchema.parse({
   as: "workflow",
@@ -114,10 +116,13 @@ describe("importing a skill", () => {
       })
       render(() => <SkillImportPanel onOpen={vi.fn()} />)
       fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+      flush()
       fireEvent.input(screen.getByLabelText("The skill"), {
         target: { value: "# Review" },
       })
+      flush()
       fireEvent.click(screen.getByRole("button", { name: "Import" }))
+      flush()
       expect(
         await screen.findByText(
           `${translated.replace("{{n}}", String(modelCalls))} スキルの説明。`
@@ -205,12 +210,15 @@ describe("importing a skill", () => {
     const onOpen = vi.fn()
     render(() => <SkillImportPanel onOpen={onOpen} />)
     fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    flush()
     const run = screen.getByRole("button", { name: "Import" })
     expect(run).toHaveProperty("disabled", true)
     fireEvent.input(screen.getByLabelText("The skill"), {
       target: { value: "# Weekly review\n\nAsk, then write." },
     })
+    flush()
     fireEvent.click(run)
+    flush()
     await waitFor(() =>
       expect(screen.getByText(/is ready as a workflow/)).toBeTruthy()
     )
@@ -226,10 +234,12 @@ describe("importing a skill", () => {
     expect(screen.getByText(/scripts\/a\.py/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Review it" }))
+    flush()
     expect(onOpen.mock.calls[0][0].steps).toHaveLength(3)
     fireEvent.click(
       screen.getByRole("button", { name: "Keep it as a guide instead" })
     )
+    flush()
     expect(onOpen.mock.calls[1][0].runsInChat).toBe(true)
   })
 
@@ -237,10 +247,13 @@ describe("importing a skill", () => {
     mocks.importSkill.mockResolvedValue({ ok: asGuide })
     render(() => <SkillImportPanel onOpen={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    flush()
     fireEvent.input(screen.getByLabelText("The skill"), {
       target: { value: "# Socratic tutor\n\nNever give the answer." },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Import" }))
+    flush()
     await waitFor(() =>
       expect(screen.getByText(/will run as a guide in chat/)).toBeTruthy()
     )
@@ -254,9 +267,11 @@ describe("importing a skill", () => {
   it("refuses a skill that is too large before sending it", () => {
     render(() => <SkillImportPanel onOpen={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    flush()
     fireEvent.input(screen.getByLabelText("The skill"), {
       target: { value: "x".repeat(64 * 1024 + 1) },
     })
+    flush()
     expect(screen.getByRole("alert").textContent).toMatch(/too large/)
     expect(screen.getByRole("button", { name: "Import" })).toHaveProperty(
       "disabled",
@@ -268,13 +283,16 @@ describe("importing a skill", () => {
     fireEvent.input(screen.getByLabelText("The skill"), {
       target: { value: text },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Import" }))
+    flush()
   }
   const chooseFile = (file: File) => {
     const input =
       document.querySelector<HTMLInputElement>('input[type="file"]')!
     Object.defineProperty(input, "files", { value: [file], configurable: true })
     fireEvent.change(input)
+    flush()
   }
 
   it("says a workflow with no AI step uses no AI", async () => {
@@ -283,6 +301,7 @@ describe("importing a skill", () => {
     })
     render(() => <SkillImportPanel onOpen={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    flush()
     await importIt()
     expect(await screen.findByText(/AI is not used in a run\./)).toBeTruthy()
     expect(screen.queryByText(/AI is used 0 times/)).toBeNull()
@@ -297,15 +316,18 @@ describe("importing a skill", () => {
     )
     render(() => <SkillImportPanel onOpen={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    flush()
     await importIt()
     const signal = mocks.importSkill.mock.calls[0][2].signal as AbortSignal
     expect(signal.aborted).toBe(false)
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     // The request itself is given up, not only its answer.
     expect(signal.aborted).toBe(true)
     finish({ ok: asWorkflow })
     await Promise.resolve()
     fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    flush()
     expect(screen.queryByText(/is ready as a workflow/)).toBeNull()
     expect(screen.getByRole("button", { name: "Import" })).toHaveProperty(
       "disabled",
@@ -317,6 +339,7 @@ describe("importing a skill", () => {
     mocks.importSkill.mockResolvedValue({ ok: asWorkflow })
     render(() => <SkillImportPanel onOpen={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    flush()
     await importIt()
     await screen.findByText(/is ready as a workflow/)
     const big = new File(["x"], "SKILL.md", { type: "text/markdown" })
@@ -331,9 +354,11 @@ describe("importing a skill", () => {
     const { notifyError } = await import("@/lib/errors")
     render(() => <SkillImportPanel onOpen={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    flush()
     fireEvent.input(screen.getByLabelText("The skill"), {
       target: { value: "# An older skill" },
     })
+    flush()
     const broken = new File(["x"], "SKILL.md", { type: "text/markdown" })
     broken.text = () => Promise.reject(new Error("unreadable"))
     chooseFile(broken)
@@ -344,6 +369,7 @@ describe("importing a skill", () => {
   it("keeps the file chosen last when an earlier one is read later", async () => {
     render(() => <SkillImportPanel onOpen={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+    flush()
     let finishSlow: (text: string) => void = () => {}
     const slow = new File(["a"], "A.md", { type: "text/markdown" })
     slow.text = () =>

@@ -123,6 +123,8 @@ describe("GitHubOAuthCallback", () => {
   it.each([
     "https://v2.heyditto.ai",
     "https://ditto-app-dev--pr2097-nallen-github-connec-jwu0zev7.web.app",
+    "https://staging-app.heyditto.ai",
+    "https://pr-3856-app.heyditto.ai",
   ])("returns hosted OAuth results to %s", (returnOrigin) => {
     window.history.pushState(
       {},
@@ -149,7 +151,33 @@ describe("GitHubOAuthCallback", () => {
     )
   })
 
-  it("does not return OAuth results to an untrusted opener origin", () => {
+  it("removes the opener handshake listener when the callback unmounts", () => {
+    window.history.pushState(
+      {},
+      "",
+      "/github/callback?code=code-1&state=state-1"
+    )
+    const view = render(() => <GitHubOAuthCallback />)
+    view.unmount()
+    mocks.openerPostMessage.mockClear()
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: window.location.origin,
+        source: mocks.opener,
+        data: { type: GITHUB_CALLBACK_TARGET_MESSAGE_TYPE },
+      })
+    )
+
+    expect(mocks.openerPostMessage).not.toHaveBeenCalled()
+    expect(mocks.closeWindow).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    "https://attacker.example",
+    "https://pr-3856-app.heyditto.ai.attacker.example",
+    "https://pr-3856-app.heyditto.ai:444",
+  ])("does not return OAuth results to untrusted opener %s", (origin) => {
     window.history.pushState(
       {},
       "",
@@ -159,7 +187,7 @@ describe("GitHubOAuthCallback", () => {
     render(() => <GitHubOAuthCallback />)
     window.dispatchEvent(
       new MessageEvent("message", {
-        origin: "https://attacker.example",
+        origin,
         source: mocks.opener,
         data: { type: GITHUB_CALLBACK_TARGET_MESSAGE_TYPE },
       })

@@ -1,4 +1,4 @@
-import { type Accessor, createSignal, onCleanup, onMount } from "solid-js"
+import { type Accessor, createSignal, onCleanup, onSettled } from "solid-js"
 import {
   type KeyboardShortcutAction,
   registerableKeyboardShortcut,
@@ -81,11 +81,11 @@ export function installExpandedLiveKeyGuard(options: {
     if (!modified && OWN_KEYS.has(event.key)) return
     event.stopImmediatePropagation()
   }
-  onMount(() => {
+  onSettled(() => {
     window.addEventListener("keydown", onKeyDown, { capture: true })
-    onCleanup(() =>
+    return () => {
       window.removeEventListener("keydown", onKeyDown, { capture: true })
-    )
+    }
   })
 }
 
@@ -160,7 +160,7 @@ function mayMovePeek(record: MutationRecord): boolean {
     record.target instanceof Element
       ? record.target
       : record.target.parentElement
-  return !!target?.closest("#v2-top-drawer-root, .v2-top-drawer-peek")
+  return !!target?.closest("#v2-top-drawer-root, .top-drawer-peek")
 }
 
 /**
@@ -171,7 +171,7 @@ export function useTopPeekClearance(): Accessor<number> {
   const [bottom, setBottom] = createSignal(0)
   const measure = () => {
     let max = 0
-    for (const peek of document.querySelectorAll(".v2-top-drawer-peek")) {
+    for (const peek of document.querySelectorAll(".top-drawer-peek")) {
       const rect = peek.getBoundingClientRect()
       if (rect.height > 0 && rect.top < window.innerHeight / 2) {
         max = Math.max(max, rect.bottom)
@@ -179,7 +179,7 @@ export function useTopPeekClearance(): Accessor<number> {
     }
     setBottom(Math.round(max))
   }
-  onMount(() => {
+  onSettled(() => {
     measure()
     let frame = 0
     const schedule = () => {
@@ -206,11 +206,11 @@ export function useTopPeekClearance(): Accessor<number> {
       attributes: true,
     })
     window.addEventListener("resize", schedule)
-    onCleanup(() => {
+    return () => {
       observer.disconnect()
       window.removeEventListener("resize", schedule)
       if (frame) cancelAnimationFrame(frame)
-    })
+    }
   })
   return bottom
 }

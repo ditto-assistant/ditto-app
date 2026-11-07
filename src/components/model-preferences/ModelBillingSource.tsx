@@ -2,7 +2,7 @@ import { Check } from "lucide-solid"
 import { Component, createSignal, createUniqueId, Show } from "solid-js"
 import { useUpdateUserKeys, useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useUser } from "@/hooks/useUser"
-import { requestSettings } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
 import { msg, T, useT } from "@/i18n"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import {
@@ -100,7 +100,7 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
     setBusy(true)
     let saved = false
     try {
-      await update.mutateAsync([
+      await update.mutate([
         { provider: key.provider, enabled: source === "key" },
       ])
       saved = true
@@ -162,7 +162,7 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
         role="group"
         aria-labelledby={labelId}
         aria-describedby={descriptionId}
-        aria-busy={busy() || loading()}
+        aria-busy={busy() || loading() ? "true" : "false"}
         class={cn(
           "flex min-w-0 gap-2",
           props.compact && "flex-1 basis-80 flex-wrap"
@@ -171,7 +171,7 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
         <button
           type="button"
           class={buttonClass("ditto")}
-          aria-pressed={selectedSource() === "ditto"}
+          aria-pressed={selectedSource() === "ditto" ? "true" : "false"}
           disabled={disabled()}
           onClick={() => void select("ditto")}
         >
@@ -194,14 +194,18 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
           type="button"
           class={buttonClass("key")}
           aria-pressed={
-            status()?.configured ? selectedSource() === "key" : undefined
+            status()?.configured
+              ? selectedSource() === "key"
+                ? "true"
+                : "false"
+              : undefined
           }
           disabled={disabled()}
           onClick={() => {
             if (status()?.configured) void select("key")
             else {
               props.onConfigureKey?.()
-              requestSettings("usage")
+              openProviderKeys()
             }
           }}
         >
@@ -220,22 +224,26 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
             {ready()
               ? status()?.configured
                 ? t(msg("Billed by provider"))
-                : t(msg("Add key in Usage"))
+                : t(msg("Add your key"))
               : "—"}
           </span>
         </button>
       </div>
-      <Show when={loading() || busy()}>
-        <p
-          role="status"
-          class={cn(
-            "text-xs text-muted-foreground",
-            props.compact && "basis-full"
-          )}
-        >
-          {busy() ? t(msg("Updating billing…")) : t(msg("Loading billing…"))}
-        </p>
-      </Show>
+      {/* The status line keeps its height while idle, so a key or balance
+          refetch does not push the provider keys below it (DITTO-2127). */}
+      <p
+        role="status"
+        class={cn(
+          "min-h-4 text-xs text-muted-foreground",
+          props.compact && "basis-full"
+        )}
+      >
+        {busy()
+          ? t(msg("Updating billing…"))
+          : loading()
+            ? t(msg("Loading billing…"))
+            : ""}
+      </p>
       <Show when={currentError() || loadError()}>
         <div
           class={cn(

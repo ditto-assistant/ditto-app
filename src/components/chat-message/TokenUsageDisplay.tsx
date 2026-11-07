@@ -1,11 +1,12 @@
-import { ChevronDown } from "@/components/v2/V2AppIcons"
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
+import { ChevronDown } from "@/components/shell/AppIcons"
+import { createMemo, createSignal, For, Show } from "solid-js"
 
 import type { TokenUsage } from "@/api/LLM"
 import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { formatCompactTokens, formatMessageCost } from "@/lib/billingFormat"
 import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 interface TokenUsageDisplayProps {
   usage: TokenUsage
@@ -134,6 +135,23 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
       provenance.requestedModel !== provenance.finalModel
     )
   })
+  // A different model answered than the one asked for: the selected model
+  // failed before it said anything and the backend fell back. Said beside the
+  // cost, not only in the details, or the reply reads as if the model setting
+  // was ignored (backend#2306). Under Auto it replaces the Auto label, which
+  // would otherwise credit Auto with the fallback model. A model mismatch
+  // alone is not proof: the attempts must record the fallback, so a requested
+  // alias such as "ditto/auto" is never reported as one.
+  const shortModel = (model: string) => model.slice(model.lastIndexOf("/") + 1)
+  const fallbackModel = createMemo(() => {
+    if (!requestedMismatch()) return ""
+    const fellBack = (execution()?.attempts ?? []).some(
+      (attempt) =>
+        attempt.fallbackReason === "model_fallback" ||
+        attempt.routeKind === "stable_cross_model"
+    )
+    return fellBack ? shortModel(execution()?.finalModel ?? "") : ""
+  })
   // The single model line repeats what one clean attempt would say, so the
   // attempt list appears only when there is a story to tell: a retry, a
   // failure, a fallback, or attempts the backend did not list.
@@ -165,7 +183,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
       <Show when={!props.detailsOnly}>
         <button
           type="button"
-          aria-expanded={expanded()}
+          aria-expanded={expanded() ? "true" : "false"}
           onClick={() => setExpanded((v) => !v)}
           class="chat-token-usage-trigger relative -mx-1 flex max-w-[calc(100%+0.5rem)] min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left whitespace-nowrap transition-colors before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] hover:bg-muted/40 hover:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           title={t(msg("Token usage and billing for this message"))}
@@ -173,7 +191,27 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
           <span class="chat-token-usage-summary min-w-0 truncate font-medium tabular-nums text-muted-foreground">
             {costLabel()}
           </span>
-          <Show when={routing()}>
+          <Show when={fallbackModel()}>
+            {(model) => (
+              <span
+                class="chat-token-usage-fallback min-w-0 shrink-[999] truncate text-amber-700 dark:text-amber-400"
+                data-testid="token-usage-fallback-summary"
+                title={t(
+                  msg(
+                    "{{requested}} couldn't start this reply, so {{model}} answered instead."
+                  ),
+                  {
+                    requested: execution()?.requestedModel ?? "",
+                    model: execution()?.finalModel ?? "",
+                  }
+                )}
+              >
+                {"· "}
+                {t(msg("Answered by {{model}}"), { model: model() })}
+              </span>
+            )}
+          </Show>
+          <Show when={routing() && !fallbackModel()}>
             {/* Only the model's name: the composer already says Auto is on,
               and the details say why it chose. It gives way first on a
               narrow rail so the cost stays whole. */}
@@ -207,7 +245,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
             aria-label={t(msg("Model execution attempts"))}
             class="space-y-1.5"
           >
-            <Show when={requestedMismatch() && execution()}>
+            <Show when={fallbackModel() ? execution() : undefined}>
               {(provenance) => (
                 <div class="text-muted-foreground">
                   <T>

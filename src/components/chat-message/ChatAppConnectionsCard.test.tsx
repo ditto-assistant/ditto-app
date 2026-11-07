@@ -1,4 +1,4 @@
-import { Route, Router } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
 import {
   cleanup,
   fireEvent,
@@ -19,7 +19,13 @@ vi.mock(
 )
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
-  useConnectComposioApp: () => ({ mutateAsync: vi.fn() }),
+  useConnectComposioApp: () => ({ mutate: vi.fn() }),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "tile-user" }) }),
@@ -38,28 +44,30 @@ it("uses the router's native-anchor interception to reach the exact app review w
   const href = "/connections/apps?connect=github&connectSource=ditto"
   const push = vi.spyOn(window.history, "pushState")
   render(() => (
-    <Router>
-      <Route
-        path="/"
-        component={() => (
-          <ChatAppConnectionsCard
-            apps={[
-              {
-                slug: "github",
-                name: "GitHub",
-                source: "ditto",
-                connectionStatus: "available",
-                connectUrl: href,
-              },
-            ]}
-          />
-        )}
-      />
-      <Route
-        path="/connections/apps"
-        component={() => <div>GitHub connection review route</div>}
-      />
-    </Router>
+    <TestRouter
+      routes={[
+        {
+          path: "/",
+          component: () => (
+            <ChatAppConnectionsCard
+              apps={[
+                {
+                  slug: "github",
+                  name: "GitHub",
+                  source: "ditto",
+                  connectionStatus: "available",
+                  connectUrl: href,
+                },
+              ]}
+            />
+          ),
+        },
+        {
+          path: "/connections/apps",
+          component: () => <div>GitHub connection review route</div>,
+        },
+      ]}
+    />
   ))
   fireEvent.click(screen.getByRole("link", { name: "Connect GitHub" }), {
     button: 0,
@@ -94,6 +102,34 @@ it("puts the app identity inside the single semantic connection control", () => 
   expect(tile.querySelector("img")).toHaveAttribute("alt", "")
   expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
   expect(tile.querySelector("button,a")).toBeNull()
+})
+
+it("labels setup guidance and hides it for connected apps", () => {
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "highlevel_mcp",
+          name: "HighLevel MCP",
+          source: "composio",
+          connectionStatus: "available",
+          connectUrl:
+            "/connections/apps?connect=highlevel_mcp&connectSource=composio",
+          setupInstructions: "Create a token",
+        },
+        {
+          slug: "notion",
+          name: "Notion",
+          source: "composio",
+          connectionStatus: "connected",
+          setupInstructions: "Already connected guidance",
+        },
+      ]}
+    />
+  ))
+  expect(screen.getByText("Create a token")).toBeVisible()
+  expect(screen.getByText("HighLevel MCP:")).toBeVisible()
+  expect(screen.queryByText("Already connected guidance")).toBeNull()
 })
 
 it("shows connected apps beside available apps without an OAuth action", () => {
@@ -174,6 +210,27 @@ it("admits connected snapshots without trusting a supplied connect URL", () => {
       connectionStatus: "connected",
     },
   ])
+})
+
+it("keeps a valid app when its setup instructions are long", () => {
+  const instructions = "x".repeat(2001)
+  const apps = parseChatAppDiscoveryApps({
+    kind: "chat_discovery",
+    showConnectActions: true,
+    apps: [
+      {
+        slug: "highlevel_mcp",
+        name: "HighLevel MCP",
+        source: "composio",
+        connectionStatus: "available",
+        connectUrl:
+          "/connections/apps?connect=highlevel_mcp&connectSource=composio",
+        setupInstructions: instructions,
+      },
+    ],
+  })
+  expect(apps).toHaveLength(1)
+  expect(apps[0].setupInstructions).toBe(instructions)
 })
 
 it("keeps connected-only panels behind the existing flag", () => {

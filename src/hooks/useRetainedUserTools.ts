@@ -15,21 +15,25 @@ export function useRetainedUserTools(
   const client = useQueryClient()
   const [tools, setTools] = createSignal<User["preferences"]["tools"]>()
   let uid = user()?.uid
-  createEffect(() => {
-    const nextUID = user()?.uid
-    void query.dataUpdatedAt
-    const error = query.error
-    if (!nextUID || nextUID !== uid) {
-      uid = nextUID
-      setTools(undefined)
+  createEffect(
+    () => ({
+      nextUID: user()?.uid,
+      updatedAt: query.dataUpdatedAt,
+      error: query.error,
+    }),
+    ({ nextUID, error }) => {
+      if (!nextUID || nextUID !== uid) {
+        uid = nextUID
+        setTools(undefined)
+      }
+      if (!nextUID) return
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setTools(undefined)
+        return
+      }
+      const profile = client.getQueryData<User>(userQueryKey(nextUID))
+      if (profile !== undefined) setTools(() => profile.preferences?.tools)
     }
-    if (!nextUID) return
-    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
-      setTools(undefined)
-      return
-    }
-    const profile = client.getQueryData<User>(userQueryKey(nextUID))
-    if (profile !== undefined) setTools(() => profile.preferences?.tools)
-  })
+  )
   return tools
 }

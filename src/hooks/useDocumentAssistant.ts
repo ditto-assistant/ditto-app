@@ -1,11 +1,5 @@
-import { createMutation } from "@tanstack/solid-query"
-import {
-  type Accessor,
-  createEffect,
-  createSignal,
-  on,
-  onCleanup,
-} from "solid-js"
+import { useMutation } from "@tanstack/solid-query"
+import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { requestDocumentAssistant } from "@/api/documentAssistant"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
@@ -71,7 +65,7 @@ export function useDocumentAssistant(options: {
   let requestVersion = 0
   let activeController: AbortController | null = null
 
-  const request = createMutation(() => ({
+  const request = useMutation(() => ({
     mutationFn: async (input: DocumentAssistantRequest) => {
       const prompt = buildDocumentAssistantPrompt(
         input.context,
@@ -108,7 +102,9 @@ export function useDocumentAssistant(options: {
     setFailedInstructions([])
   }
 
-  createEffect(on(options.scopeKey, reset, { defer: true }))
+  createEffect(options.scopeKey, (_scope, previous) => {
+    if (previous !== undefined) reset()
+  })
   onCleanup(stop)
 
   const submit = async (
@@ -180,7 +176,7 @@ export function useDocumentAssistant(options: {
     setBusy(true)
     setError(null)
     try {
-      const response = await request.mutateAsync({
+      const response = await request.mutate({
         context,
         instruction,
         conversation,

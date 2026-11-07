@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   beginHarnessSetup,
@@ -25,6 +26,7 @@ describe("harness setup handoff", () => {
         harness,
         provider,
       })
+      flush()
       expect(
         selectedHarnessForJob("u1", "graph-1", `job-${harness}`, "ditto-code")
       ).toBe(harness)
@@ -33,6 +35,7 @@ describe("harness setup handoff", () => {
       expect(completeHarnessSetup("u1", "graph-1", "other")).toBe(false)
       expect(harnessSetupRequest()?.jobId).toBe(`job-${harness}`)
       expect(completeHarnessSetup("u1", "graph-1", provider)).toBe(true)
+      flush()
       expect(harnessSetupRequest()).toBeNull()
     }
   )

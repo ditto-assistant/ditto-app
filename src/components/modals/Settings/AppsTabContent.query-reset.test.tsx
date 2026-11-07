@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { For, Suspense } from "solid-js"
+import { For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
   googleStatusError: false,
   workspaceConnected: [] as string[],
   reconnectGitHub: vi.fn(),
+  officialMcpError: false,
+  retryOfficialMcp: vi.fn(),
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
 }))
 
@@ -66,6 +68,24 @@ vi.mock("@/components/apps/AppCatalog", () => ({
       </For>
     </>
   ),
+}))
+vi.mock("@/components/apps/useOfficialMcpApps", () => ({
+  useOfficialMcpApps: () => ({
+    apps: () => [
+      {
+        slug: "mcp-granola",
+        name: "Granola",
+        description: "",
+        categories: ["Productivity"],
+        connected: false,
+        status: "available",
+        onManage: vi.fn(),
+      },
+    ],
+    isError: () => state.officialMcpError,
+    isPending: () => false,
+    retry: state.retryOfficialMcp,
+  }),
 }))
 vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
   default: () => null,
@@ -236,6 +256,8 @@ const google = {
 }
 
 beforeEach(() => {
+  state.officialMcpError = false
+  state.retryOfficialMcp.mockClear()
   state.chatEnabled = false
   state.retryChatLists.mockClear()
   state.pending = undefined
@@ -265,12 +287,47 @@ describe("Linked connector retries", () => {
           <AppsTabContent />
         </QueryClientProvider>
       ))
-      fireEvent.click(
+      await fireEvent.click(
         screen.getByRole("button", { name: "Retry linked connector" })
       )
       expect(state.retryChatLists).toHaveBeenCalledTimes(enabled ? 1 : 0)
     }
   )
+})
+
+describe("Official MCP apps", () => {
+  it("lists vendors' own MCP servers beside the native apps", () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const granola = screen.getByRole("button", { name: "Open Granola" })
+    expect(granola.dataset.status).toBe("available")
+  })
+
+  it("says when the MCP server list could not load and retries it", async () => {
+    state.officialMcpError = true
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const banner = screen.getByRole("alert")
+    expect(banner.textContent).toContain("couldn't be refreshed")
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(state.retryOfficialMcp).toHaveBeenCalledOnce()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Retry linked connector" })
+    )
+    expect(state.retryOfficialMcp).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe("GitHub access recovery", () => {
@@ -284,12 +341,16 @@ describe("GitHub access recovery", () => {
         <AppsTabContent />
       </QueryClientProvider>
     ))
-    fireEvent.click(await screen.findByRole("button", { name: "Open GitHub" }))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Open GitHub" })
+    )
     expect(
       await screen.findByText("GitHub connection expired")
     ).toBeInTheDocument()
     expect(screen.queryByText("Connected")).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Reconnect GitHub" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Reconnect GitHub" })
+    )
     expect(state.reconnectGitHub).toHaveBeenCalledOnce()
   })
 })
@@ -343,7 +404,7 @@ describe("Apps native Google manager query reset", () => {
     // An initial failure has never supplied accounts to the retained store.
     expect(openGoogle).toHaveAttribute("data-connected", "false")
     expect(openGoogle).toHaveAttribute("data-recommendation-slugs", "")
-    fireEvent.click(openGoogle)
+    await fireEvent.click(openGoogle)
     expect(
       await screen.findByRole("dialog", {
         name: /^Google Workspace \(legacy\)/,
@@ -360,9 +421,9 @@ describe("Apps native Google manager query reset", () => {
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="apps-suspended">Loading</p>}>
+        <Loading fallback={<p data-testid="apps-suspended">Loading</p>}>
           <AppsTabContent />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     // The V2 Apps tab lists the legacy Google connection as its own row and
@@ -370,11 +431,11 @@ describe("Apps native Google manager query reset", () => {
     const openGoogle = await screen.findByRole("button", {
       name: "Open Google Workspace (legacy)",
     })
-    fireEvent.click(openGoogle)
+    await fireEvent.click(openGoogle)
     const nickname = await screen.findByRole("textbox", {
       name: "Nickname for work@example.com",
     })
-    fireEvent.input(nickname, { target: { value: "Focused draft" } })
+    await fireEvent.input(nickname, { target: { value: "Focused draft" } })
     nickname.focus()
 
     const pending = deferred<unknown>()

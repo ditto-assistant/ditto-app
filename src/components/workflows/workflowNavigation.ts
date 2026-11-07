@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { requestAI } from "@/hooks/useHomeScreen"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import type { PendingWorkflowDraft } from "./workflowDraft"
@@ -53,6 +53,7 @@ export const pendingWorkflowTarget = pendingTarget
 
 /** Take the pending target (once). */
 export function consumeWorkflowTarget(): WorkflowTarget | null {
+  flush()
   const target = pendingTarget()
   if (target) setPendingTarget(null)
   return target

@@ -253,6 +253,18 @@ jobs:
           # buries the step's real output in the log.
           log-accepted-android-sdk-licenses: false
 
+      # The hosted runner starts empty, so without this every release build
+      # downloads every package again. Keyed on the lockfile: a dependency
+      # change misses and saves a fresh cache, falling back to the newest one
+      # for the partial restore. GitHub scopes caches by ref, so automatic
+      # (main) builds only ever read caches that main runs saved.
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .bun-cache
+          key: android-bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: android-bun-${{ runner.os }}-
+
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache

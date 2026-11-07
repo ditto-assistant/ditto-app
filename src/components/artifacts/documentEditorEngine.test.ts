@@ -128,17 +128,17 @@ describe("document editor engine", () => {
   it("scrolls a distant match below the search panel without moving the shell or input focus", () => {
     const editor = mount("Before\n\nDistant match")
     const shell = document.createElement("div")
-    shell.className = "v2-document-editor"
+    shell.className = "document-editor"
     shell.scrollTop = 77
     const canvas = document.createElement("div")
-    canvas.className = "v2-document-content-scroll"
+    canvas.className = "document-content-scroll"
     Object.defineProperty(canvas, "clientHeight", { value: 400 })
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
       top: 100,
       bottom: 500,
     } as DOMRect)
     const panel = document.createElement("section")
-    panel.className = "v2-doc-search-panel"
+    panel.className = "doc-search-panel"
     vi.spyOn(panel, "getBoundingClientRect").mockReturnValue({
       bottom: 240,
     } as DOMRect)
@@ -166,14 +166,14 @@ describe("document editor engine", () => {
     const editor = mount(source, { onUpdate })
     selectDocumentEditorMatch(editor, "alpha")
     expect(
-      Array.from(editor.view.dom.querySelectorAll(".v2-doc-search-match"))
+      Array.from(editor.view.dom.querySelectorAll("[data-search-match]"))
         .map((node) => node.textContent)
         .join("")
     ).toBe("Alpha")
     expect(documentEditorMarkdown(editor)).toBe(source)
-    expect(editor.getHTML()).not.toContain("v2-doc-search-match")
+    expect(editor.getHTML()).not.toContain("data-search-match")
     clearDocumentEditorSearch(editor)
-    expect(editor.view.dom.querySelector(".v2-doc-search-match")).toBeNull()
+    expect(editor.view.dom.querySelector("[data-search-match]")).toBeNull()
     expect(onUpdate).not.toHaveBeenCalled()
     expect(editor.can().undo()).toBe(false)
   })
@@ -364,7 +364,7 @@ describe("document editor engine", () => {
       ])
     )
     expect(
-      editor.view.dom.querySelector(".v2-doc-page-break")?.parentElement
+      editor.view.dom.querySelector(".doc-page-break")?.parentElement
     ).toBe(editor.view.dom)
   })
 

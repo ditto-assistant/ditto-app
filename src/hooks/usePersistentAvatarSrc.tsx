@@ -1,4 +1,4 @@
-import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
+import { type Accessor, createEffect, createSignal } from "solid-js"
 import { DEFAULT_USER_AVATAR } from "@/constants"
 
 const persistentAvatarCache = new Map<string, string>()
@@ -154,8 +154,7 @@ export function usePersistentAvatarSrc(
 ): Accessor<string> {
   const [avatarSrc, setAvatarSrc] = createSignal(fallbackAvatar)
 
-  createEffect(() => {
-    const nextSrc = src()
+  createEffect(src, (nextSrc) => {
     let disposed = false
     const cachedSrc = getCachedPersistentAvatarSrc(nextSrc, fallbackAvatar)
     if (cachedSrc !== fallbackAvatar || !nextSrc) {
@@ -166,9 +165,9 @@ export function usePersistentAvatarSrc(
       if (!disposed) setAvatarSrc(resolvedSrc)
     })
 
-    onCleanup(() => {
+    return () => {
       disposed = true
-    })
+    }
   })
 
   return avatarSrc

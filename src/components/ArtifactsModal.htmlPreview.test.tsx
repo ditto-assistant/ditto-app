@@ -1,5 +1,5 @@
 import { cleanup, render } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
@@ -182,10 +182,12 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     expectLiveAppSandbox(onlyFrame())
 
     setArtifact(htmlArtifact({ serviceUrl: "https://attacker.example/app" }))
+    flush()
     expect(document.querySelector(".cm-editor")).not.toBeNull()
     expect(frames()).toHaveLength(0)
 
     setArtifact(htmlArtifact({ serviceUrl: LIVE_APP }))
+    flush()
     expect(document.querySelector(".cm-editor")).toBeNull()
     expectLiveAppSandbox(onlyFrame())
   })
@@ -198,6 +200,7 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     const inline = onlyFrame()
 
     setArtifact(htmlArtifact({ serviceUrl: LIVE_APP }))
+    flush()
     const live = onlyFrame()
     expect(live).not.toBe(inline)
     expect(inline.isConnected).toBe(false)
@@ -205,6 +208,7 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     expectLiveAppSandbox(live)
 
     setArtifact(htmlArtifact())
+    flush()
     const inlineAgain = onlyFrame()
     expect(inlineAgain).not.toBe(live)
     expect(live.isConnected).toBe(false)

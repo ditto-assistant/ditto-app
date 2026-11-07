@@ -4,7 +4,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useThreads } from "@/hooks/useThreads"
 import type { DraftHydration, DraftMeta } from "@/lib/composerDrafts"
 import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
-import { isConnectorDittoChatSession } from "@/components/v2/v2ConnectorDittoChatState"
+import { isConnectorDittoChatSession } from "@/components/shell/connectorDittoChatState"
 
 interface PromptStorageData {
   /**

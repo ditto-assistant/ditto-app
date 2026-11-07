@@ -38,6 +38,19 @@
  * chat, guides and skill import are captured from it (see
  * scenarios/workflowsDocs.ts).
  *
+ * `?scenario=large-account` is Maya's account plus 300 agents and 2,000
+ * chats, 60 of them from today, for measuring the agent pane on a heavy
+ * account (see scenarios/largeAccount.ts). Pair it with `?simLatency=300`.
+ *
+ * `?scenario=heavy-account` is the shape of the heaviest real account first
+ * loads are measured against: 510 agents, 662 chats and 54 Telegram chats
+ * with about 30,000 messages (see scenarios/heavyAccount.ts).
+ *
+ * `?scenario=wide-csv` is Maya's account plus a 12-column cue sheet with long
+ * cells (`sim-wide-csv`), the shape of the wide spreadsheet in ditto-app#2104,
+ * for measuring horizontal scrolling in the CSV preview
+ * (see scenarios/wideCsv.ts and scripts/tests/simulator-wide-csv-layout.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -51,6 +64,9 @@ export type SimulatorScenario =
   | "workflows-docs"
   | "workflows-docs-interactive"
   | "prompt-autocomplete"
+  | "large-account"
+  | "heavy-account"
+  | "wide-csv"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -61,6 +77,9 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "workflows-docs",
   "workflows-docs-interactive",
   "prompt-autocomplete",
+  "large-account",
+  "heavy-account",
+  "wide-csv",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
@@ -81,7 +82,7 @@ export function useWorkflowRecommendations(): WorkflowRecommendationsController 
     // Off (or not known yet): nothing, whatever an earlier answer cached.
     if (!enabled()) return EMPTY.recommendations
     void query.dataUpdatedAt
-    return (untrack(() => query.data) ?? EMPTY).recommendations
+    return (untrack(() => queryData(query)) ?? EMPTY).recommendations
   })
   const loaded = () => enabled() && query.isSuccess && query.dataUpdatedAt > 0
 
@@ -153,8 +154,7 @@ export function useWorkflowStarter(): WorkflowStarter {
   })
 
   // Showing one starts its week; remembered so the next one waits.
-  createEffect(() => {
-    const { uid, decided } = decision()
+  createEffect(decision, ({ uid, decided }) => {
     if (uid && decided.start) writeStarterRecord(uid, decided.start)
   })
 

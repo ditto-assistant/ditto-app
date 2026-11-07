@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import {
+  previewDownloadName,
+  previewStatusLabel,
+  previewTitle,
+} from "./filePreviewChrome"
+
+const artifact = (overrides: Partial<AgentArtifact> = {}) =>
+  ({
+    id: "artifact-1",
+    agentId: "main",
+    title: "",
+    path: "",
+    fileType: "",
+    contentType: "",
+    ...overrides,
+  }) as AgentArtifact
+
+describe("previewTitle", () => {
+  it("falls back to File while the detail read is in flight", () => {
+    expect(previewTitle()).toBe("File")
+  })
+
+  it("prefers the title", () => {
+    expect(
+      previewTitle(artifact({ title: "Q3 notes", path: "docs/q3.md" }))
+    ).toBe("Q3 notes")
+  })
+
+  it("uses the uploaded filename when there is no title", () => {
+    expect(
+      previewTitle(artifact({ originalFilename: "scan.pdf", path: "a/b" }))
+    ).toBe("scan.pdf")
+  })
+
+  it("shows the basename rather than the whole path", () => {
+    expect(previewTitle(artifact({ path: "docs/reports/q3.md" }))).toBe("q3.md")
+  })
+
+  it("ignores whitespace-only names", () => {
+    expect(previewTitle(artifact({ title: "   ", path: "docs/q3.md" }))).toBe(
+      "q3.md"
+    )
+  })
+})
+
+describe("previewDownloadName", () => {
+  it("keeps the extension by preferring the path basename over the title", () => {
+    expect(
+      previewDownloadName(
+        artifact({ title: "Q3 revenue notes", path: "docs/q3.md" })
+      )
+    ).toBe("q3.md")
+  })
+
+  it("prefers the original upload filename", () => {
+    expect(
+      previewDownloadName(
+        artifact({ originalFilename: "scan.pdf", path: "docs/q3.md" })
+      )
+    ).toBe("scan.pdf")
+  })
+
+  it("falls back to the file type when nothing is named", () => {
+    expect(previewDownloadName(artifact({ fileType: "csv" }))).toBe("file.csv")
+    expect(previewDownloadName(artifact())).toBe("file")
+  })
+})
+
+describe("previewStatusLabel", () => {
+  const base = {
+    saving: false,
+    renaming: false,
+    deleting: false,
+    sourceMode: false,
+    editable: true,
+  }
+
+  it("says nothing when the file is just sitting there", () => {
+    expect(previewStatusLabel(base)).toBe("")
+    expect(previewStatusLabel({ ...base, sourceMode: true })).toBe("")
+  })
+
+  it("reports in-flight writes", () => {
+    expect(previewStatusLabel({ ...base, saving: true })).toBe("Saving…")
+    expect(previewStatusLabel({ ...base, renaming: true })).toBe("Renaming…")
+    expect(previewStatusLabel({ ...base, deleting: true })).toBe("Deleting…")
+  })
+
+  it("ranks a delete above a save", () => {
+    expect(previewStatusLabel({ ...base, saving: true, deleting: true })).toBe(
+      "Deleting…"
+    )
+  })
+
+  it("warns that source cannot be edited on a read-only file", () => {
+    expect(
+      previewStatusLabel({ ...base, sourceMode: true, editable: false })
+    ).toBe("Read-only")
+  })
+})

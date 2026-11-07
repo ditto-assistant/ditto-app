@@ -284,24 +284,30 @@ export function useCameraAvailability(): CameraInfoResult {
   }
 
   // SolidJS: createEffect auto-tracks deps, use onCleanup for cleanup
-  createEffect(() => {
-    // SolidJS handles state updates in effects - no setTimeout needed
-    checkCameraAvailability()
-
-    const handleDeviceChange = () => {
+  createEffect(
+    () => undefined,
+    () => {
+      // SolidJS handles state updates in effects - no setTimeout needed
       checkCameraAvailability()
-    }
 
-    navigator.mediaDevices?.addEventListener("devicechange", handleDeviceChange)
+      const handleDeviceChange = () => {
+        checkCameraAvailability()
+      }
 
-    // Cleanup function
-    return () => {
-      navigator.mediaDevices?.removeEventListener(
+      navigator.mediaDevices?.addEventListener(
         "devicechange",
         handleDeviceChange
       )
+
+      // Cleanup function
+      return () => {
+        navigator.mediaDevices?.removeEventListener(
+          "devicechange",
+          handleDeviceChange
+        )
+      }
     }
-  })
+  )
 
   // Return the signal accessor and refresh function
   // Consumers should call info() to get current values

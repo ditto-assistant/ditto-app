@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from "@solidjs/router"
 import { CheckCircle2, Loader2, XCircle } from "lucide-solid"
-import { createSignal, For, Match, onMount, Show, Switch } from "solid-js"
+import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import {
   type Challenge,
   type ConnectOutcome,
@@ -16,7 +16,7 @@ import {
 import { nextConnectorChallengeSelection } from "@/lib/connectorChallengeSelection"
 import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
-import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, useT } from "@/i18n"
 import { takeOnboardingReturn } from "@/lib/onboardingReturn"
 
@@ -174,7 +174,7 @@ export default function ConnectorOAuthCallback() {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     void (async () => {
       const provider = params.provider
       const search = new URLSearchParams(window.location.search)
@@ -320,7 +320,7 @@ export default function ConnectorOAuthCallback() {
                 data-testid="oauth-connection-bonus"
               >
                 {t(msg("You earned {{amount}} free credits."), {
-                  amount: formatTokens(bonus()),
+                  amount: formatDollarBalance(bonus()),
                 })}
               </p>
             </Show>

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -30,6 +31,12 @@ const mocks = vi.hoisted(() => ({
   sendPasswordResetToSelf: vi.fn(async () => ({ email: "old@example.com" })),
   toastSuccess: vi.fn(),
   toastInfo: vi.fn(),
+  unlinkSignInProvider: vi.fn(),
+}))
+
+vi.mock("@/lib/firebase", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/firebase")>()),
+  getActiveAccountID: () => "default",
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -52,6 +59,7 @@ vi.mock("@/lib/authCredentials", async (importOriginal) => {
     changePassword: mocks.changePassword,
     createPassword: mocks.createPassword,
     sendPasswordResetToSelf: mocks.sendPasswordResetToSelf,
+    unlinkSignInProvider: mocks.unlinkSignInProvider,
   }
 })
 
@@ -77,8 +85,10 @@ const renderSection = (fallbackEmail?: string) =>
     />
   ))
 
-const typeInto = (element: Element, value: string) =>
+const typeInto = (element: Element, value: string) => {
   fireEvent.input(element, { target: { value } })
+  flush()
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -88,11 +98,75 @@ beforeEach(() => {
   mocks.createPassword.mockImplementation(async () => ({
     needsEmailVerification: false,
   }))
+  mocks.unlinkSignInProvider
+    .mockReset()
+    .mockImplementation(async (providerID: string) => {
+      if (mocks.authUser) {
+        mocks.authUser.providerData = (
+          mocks.authUser.providerData as { providerId: string }[]
+        ).filter((provider) => provider.providerId !== providerID)
+      }
+    })
 })
 
 afterEach(cleanup)
 
 describe("SignInSecuritySection", () => {
+  it("confirms before removing a provider and refreshes the displayed list", async () => {
+    signedInAs({ providers: ["google.com", "microsoft.com"] })
+    renderSection()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Microsoft sign-in" })
+    )
+    flush()
+    expect(mocks.unlinkSignInProvider).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove sign-in method" })
+    )
+    await waitFor(() =>
+      expect(mocks.unlinkSignInProvider).toHaveBeenCalledWith("microsoft.com", {
+        providerID: "microsoft.com",
+        uid: "uid-1",
+        accountID: "default",
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByText("Microsoft")).not.toBeInTheDocument()
+    )
+    expect(
+      screen.getByRole("button", { name: "Remove Google sign-in" })
+    ).toBeDisabled()
+  })
+
+  it("does not allow the only linked method to be removed", () => {
+    signedInAs({ providers: ["google.com"] })
+    renderSection()
+    expect(
+      screen.getByRole("button", { name: "Remove Google sign-in" })
+    ).toBeDisabled()
+  })
+
+  it("explains disabled removal when another method is unavailable in this desktop shell", () => {
+    signedInAs({ providers: ["google.com", "microsoft.com"] })
+    window.dittoDesktop = {
+      auth: { browserSignIn: vi.fn(), browserSignInProviders: ["google"] },
+    } as unknown as typeof window.dittoDesktop
+    try {
+      renderSection()
+      expect(
+        screen.getByRole("button", { name: "Remove Google sign-in" })
+      ).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Remove Microsoft sign-in" })
+      ).toBeEnabled()
+      expect(
+        screen.getByText(/Some sign-in methods can only be removed/)
+      ).toBeInTheDocument()
+    } finally {
+      delete window.dittoDesktop
+    }
+  })
+
   it("offers email and password changes to a password account", () => {
     signedInAs({ providers: ["password"] })
     renderSection()
@@ -171,6 +245,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change email" }))
+    flush()
     typeInto(screen.getByLabelText("New email address"), "New@Example.com")
     typeInto(
       screen.getByLabelText("Current password", { exact: true }),
@@ -179,6 +254,7 @@ describe("SignInSecuritySection", () => {
     fireEvent.submit(
       screen.getByRole("button", { name: "Send confirmation link" })
     )
+    flush()
 
     await waitFor(() => {
       expect(mocks.changeEmail).toHaveBeenCalledOnce()
@@ -202,6 +278,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change email" }))
+    flush()
     typeInto(screen.getByLabelText("New email address"), "new@example.com")
     typeInto(
       screen.getByLabelText("Current password", { exact: true }),
@@ -210,6 +287,7 @@ describe("SignInSecuritySection", () => {
     fireEvent.submit(
       screen.getByRole("button", { name: "Send confirmation link" })
     )
+    flush()
 
     await waitFor(() => {
       expect(captured).toEqual({ kind: "password", password: "current-pw" })
@@ -221,12 +299,14 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change password" }))
+    flush()
     typeInto(screen.getByLabelText("New password", { exact: true }), "short")
     typeInto(
       screen.getByLabelText("Confirm new password", { exact: true }),
       "short"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Update password" }))
+    flush()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Please use at least 6 characters."
@@ -239,6 +319,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "long-enough"
@@ -248,6 +329,7 @@ describe("SignInSecuritySection", () => {
       "different-one"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Update password" }))
+    flush()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Those passwords don't match."
@@ -260,6 +342,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change password" }))
+    flush()
     typeInto(
       screen.getByLabelText("Current password", { exact: true }),
       "current-pw"
@@ -273,6 +356,7 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Update password" }))
+    flush()
 
     await waitFor(() => {
       expect(mocks.changePassword).toHaveBeenCalledOnce()
@@ -295,9 +379,11 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change password" }))
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Email me a reset link instead" })
     )
+    flush()
 
     await waitFor(() => {
       expect(mocks.sendPasswordResetToSelf).toHaveBeenCalledOnce()
@@ -310,6 +396,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
 
     // No email input here: the credential must use the account's own address.
     expect(screen.queryByLabelText("New email address")).not.toBeInTheDocument()
@@ -328,6 +415,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "new-password"
@@ -337,11 +425,13 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+    flush()
 
     const confirm = await screen.findByRole("button", {
       name: "Continue with Google",
     })
     fireEvent.click(confirm)
+    flush()
 
     await waitFor(() => {
       expect(captured).toEqual({ kind: "oauth", providerID: "google.com" })
@@ -357,6 +447,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "new-password"
@@ -366,9 +457,11 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+    flush()
 
     await screen.findByRole("button", { name: "Continue with Google" })
     fireEvent.click(screen.getByRole("button", { name: "Not now" }))
+    flush()
 
     await waitFor(() => {
       expect(
@@ -387,6 +480,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change email" }))
+    flush()
     typeInto(screen.getByLabelText("New email address"), "taken@example.com")
     typeInto(
       screen.getByLabelText("Current password", { exact: true }),
@@ -395,6 +489,7 @@ describe("SignInSecuritySection", () => {
     fireEvent.submit(
       screen.getByRole("button", { name: "Send confirmation link" })
     )
+    flush()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That email is already used by another Ditto account."
@@ -418,6 +513,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "new-password"
@@ -427,6 +523,7 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+    flush()
 
     await waitFor(() => {
       expect(
@@ -444,10 +541,10 @@ describe("SignInSecuritySection", () => {
   })
 
   it("reports that it cannot confirm an unrecognised sign-in method", async () => {
-    // No password and no provider we can drive (microsoft.com, a generic OIDC
-    // tenant, phone). This used to reject with the cancellation sentinel, which
-    // run() swallows — the button stopped spinning and nothing happened.
-    signedInAs({ providers: ["microsoft.com"] })
+    // No password and no provider we can drive (a generic OIDC tenant,
+    // phone). This used to reject with the cancellation sentinel, which run()
+    // swallows — the button stopped spinning and nothing happened.
+    signedInAs({ providers: ["oidc.example-tenant"] })
     mocks.createPassword.mockImplementation(async (_pw, resolveReauth) => {
       await resolveReauth()
       return { needsEmailVerification: false }
@@ -455,6 +552,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "new-password"
@@ -464,6 +562,7 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+    flush()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /can't confirm your identity/i
@@ -476,6 +575,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "new-password"
@@ -485,6 +585,7 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+    flush()
 
     await waitFor(() => {
       expect(mocks.toastInfo).toHaveBeenCalledOnce()

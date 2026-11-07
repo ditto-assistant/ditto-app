@@ -5,9 +5,10 @@
  * state and applies the CSS variable. `useFontSize` projects the
  * fontSize/setFontSize surface existing consumers (ChatMessage, Settings) use.
  */
-import { JSX } from "solid-js"
+
 import { useAppearance } from "@/components/appearance-provider"
 import type { FontSize } from "@/lib/appearance"
+import type { JSX } from "@solidjs/web"
 
 export const FontSizeProvider = (props: { children: JSX.Element }) =>
   props.children as unknown as JSX.Element

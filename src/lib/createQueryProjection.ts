@@ -9,7 +9,11 @@ import { type Accessor, createEffect, createSignal, untrack } from "solid-js"
  * the reader still defines its pending/error/empty behavior for every update.
  */
 export function createQueryProjection<T>(read: Accessor<T>): Accessor<T> {
-  const [value, setValue] = createSignal(untrack(read), { equals: false })
-  createEffect(() => setValue(() => read()))
+  const [value, setValue] = createSignal<T>(() => untrack(read), {
+    equals: false,
+  })
+  createEffect(read, (next) => {
+    setValue(() => next)
+  })
   return value
 }

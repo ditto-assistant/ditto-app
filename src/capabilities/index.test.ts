@@ -86,6 +86,22 @@ describe("searchCapabilities", () => {
     expect(ids).toContain("settings.mcp")
   })
 
+  // DITTO-2191: asking where connected chats are must not lead to the
+  // Connectors page, which only connects apps.
+  it("finds connected chat apps' chats, not the page that connects them", () => {
+    for (const query of [
+      "where are my Telegram chats",
+      "open my WhatsApp chats",
+      "find my Slack chats",
+    ]) {
+      const ids = searchCapabilities(query).map((c) => c.id)
+      expect(ids[0], query).toBe("screen.chat-app-chats")
+    }
+    expect(getCapability("screen.chat-app-chats")?.howTo?.[0]).toContain(
+      "Chat apps"
+    )
+  })
+
   it("returns nothing for an all-stopword query", () => {
     expect(searchCapabilities("what can you do")).toEqual([])
   })
@@ -122,11 +138,12 @@ describe("searchCapabilities", () => {
     expect(visibleFeatureResults.map((capability) => capability.id)).toEqual(
       expect.arrayContaining(["about.pricing", "code.byok"])
     )
-    for (const capability of visibleFeatureResults.filter((result) =>
-      ["about.pricing", "code.byok"].includes(result.id)
-    )) {
-      expect(capability.deepLink).toBe("/settings/usage")
-    }
+    // Pricing stays on Plans & usage; keys live on Models (DITTO-2127).
+    const deepLinks = Object.fromEntries(
+      visibleFeatureResults.map((result) => [result.id, result.deepLink])
+    )
+    expect(deepLinks["about.pricing"]).toBe("/settings/usage")
+    expect(deepLinks["code.byok"]).toBe("/ai/models")
   })
 })
 

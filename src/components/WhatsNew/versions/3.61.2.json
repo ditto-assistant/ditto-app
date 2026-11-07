@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A calmer chat queue",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Avoid a queue flash on other devices",
+          "description": "When you send a message, other devices watching the chat no longer briefly show it in the queue while it starts. Messages that remain queued still appear after a short delay."
+        }
+      ]
+    }
+  ]
+}

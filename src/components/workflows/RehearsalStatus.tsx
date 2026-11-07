@@ -4,7 +4,6 @@ import {
   createSignal,
   createUniqueId,
   For,
-  Index,
   Match,
   Show,
   Switch,
@@ -83,7 +82,7 @@ export interface RehearsalStatusProps {
   onCancel: () => void
 }
 
-const warningText = "text-[var(--v2-warning,var(--foreground))]"
+const warningText = "text-[var(--app-warning,var(--foreground))]"
 
 /**
  * One calm line near the top of the editor about trying the workflow once.
@@ -144,7 +143,7 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
         </p>
         <div class="flex flex-wrap gap-3">
           {/* By position, not by value: typing must keep the field. */}
-          <Index each={needs()}>
+          <For keyed={false} each={needs()}>
             {(need) => (
               <label class={cn(fieldStack, "w-full max-w-64")}>
                 <span class={helperText}>{need().label}</span>
@@ -179,7 +178,7 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
                 >
                   <Input
                     value={need().value}
-                    inputMode={need().type === "number" ? "decimal" : undefined}
+                    inputmode={need().type === "number" ? "decimal" : undefined}
                     placeholder={
                       need().type === "array"
                         ? t(msg("e.g. design, research"))
@@ -193,7 +192,7 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
                 </Show>
               </label>
             )}
-          </Index>
+          </For>
         </div>
       </div>
     </Show>
@@ -290,10 +289,7 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
                 aria-hidden="true"
               />
             </Show>
-            <span
-              class="min-w-0"
-              classList={{ "text-muted-foreground": props.stale }}
-            >
+            <span class={["min-w-0", { "text-muted-foreground": props.stale }]}>
               {props.stale
                 ? t(msg("Tried it before your changes: {{summary}}"), {
                     summary: summary(),
@@ -371,7 +367,7 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
                 <TextAction
                   disclosure
                   open={open()}
-                  aria-expanded={open()}
+                  aria-expanded={open() ? "true" : "false"}
                   aria-controls={detailsId}
                   onClick={() => setOpen(!open())}
                 >

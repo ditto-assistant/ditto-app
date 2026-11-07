@@ -6,8 +6,9 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { flush } from "solid-js"
 import CatalogCategoryPicker from "./CatalogCategoryPicker"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import { createHotkey } from "@/lib/hotkeys"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 afterEach(cleanup)
 describe("full catalog category picker", () => {
@@ -53,8 +54,10 @@ describe("full catalog category picker", () => {
     const status = screen.getByRole("status")
     expect(status).toHaveTextContent("Matching categories: 102")
     fireEvent.input(search, { target: { value: "no such category" } })
+    flush()
     expect(status).toHaveTextContent("No categories match. Try another word.")
     fireEvent.input(search, { target: { value: "Sales" } })
+    flush()
     expect(screen.getByRole("status")).toBe(status)
     expect(status).toHaveTextContent("Matching categories: 1")
     fireEvent.keyDown(search, { key: "ArrowDown" })

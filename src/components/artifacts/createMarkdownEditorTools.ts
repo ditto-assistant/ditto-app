@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import {
   isSafeLinkHref,
   renderSafeStyledHtml,
@@ -292,15 +292,18 @@ export function createMarkdownEditorTools(options: {
     setPanel(null)
     run("insertHTML", html)
   }
-  createEffect(() => {
-    if (!options.enabled()) return
+  createEffect(options.enabled, (enabled) => {
+    if (!enabled) return
     document.addEventListener("selectionchange", refresh)
     refresh()
-    onCleanup(() => document.removeEventListener("selectionchange", refresh))
+    return () => document.removeEventListener("selectionchange", refresh)
   })
-  createEffect(() => {
-    if (!options.enabled() || !options.canEdit()) setPanel(null)
-  })
+  createEffect(
+    () => options.enabled() && options.canEdit(),
+    (canEdit) => {
+      if (!canEdit) setPanel(null)
+    }
+  )
   return {
     state,
     refresh,

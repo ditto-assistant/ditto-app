@@ -77,7 +77,7 @@ describe("resolving an automation approval", () => {
     const { result, invalidated } = setup()
 
     await expect(
-      result.mutateAsync({ actionId: "action-1", apply: true, runId: "run-1" })
+      result.mutate({ actionId: "action-1", apply: true, runId: "run-1" })
     ).rejects.toBe(error)
 
     expect(mocks.notifyError).toHaveBeenCalledWith(
@@ -95,7 +95,7 @@ describe("resolving an automation approval", () => {
     mocks.applyAutomationAction.mockResolvedValue({ ok: failedAction })
     const { result } = setup()
 
-    await result.mutateAsync({ actionId: "action-1", apply: true })
+    await result.mutate({ actionId: "action-1", apply: true })
 
     expect(mocks.toast.warning).toHaveBeenCalledWith(
       "googledrive__download_file didn't go through",

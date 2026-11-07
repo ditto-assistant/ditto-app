@@ -508,7 +508,7 @@ const FactRow: Component<{
               })
             }
             value={draft()}
-            maxLength={200}
+            maxlength={200}
             aria-label={t(msg("Corrected value"))}
             onInput={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -588,7 +588,7 @@ const AddFactForm: Component<{
           <T>Who or what it's about</T>
           <Input
             value={entity()}
-            maxLength={60}
+            maxlength={60}
             placeholder={t(msg("Me (or: my daughter, my dog, coffee)"))}
             onInput={(event) => setEntity(event.currentTarget.value)}
           />
@@ -599,7 +599,7 @@ const AddFactForm: Component<{
         <Input
           ref={(el) => queueMicrotask(() => el.focus())}
           value={value()}
-          maxLength={200}
+          maxlength={200}
           placeholder={t(msg("For example: Denver"))}
           onInput={(event) => setValue(event.currentTarget.value)}
         />

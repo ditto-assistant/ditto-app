@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal, Show } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LiveModeFaceState } from "@/components/LiveModeFace"
 import { liveDockLift } from "@/lib/liveDockObstacles"
@@ -16,6 +16,7 @@ const [view, setView] = createSignal<"orb" | "expanded">("orb")
 const [state, setState] = createSignal<LiveModeFaceState>("listening")
 const [muted, setMuted] = createSignal(false)
 const [actionCaption, setActionCaption] = createSignal<string | null>(null)
+const [recoveryNeedsInput, setRecoveryNeedsInput] = createSignal(false)
 const [toolCall, setToolCall] = createSignal<{
   id: string
   name: string
@@ -73,6 +74,7 @@ const liveModeMock = () => ({
   setLiveView: (next: "orb" | "expanded") => {
     mocks.setLiveView(next)
     setView(next)
+    flush()
   },
   actionCaption,
   setActionCaption,
@@ -83,6 +85,7 @@ const liveModeMock = () => ({
   transcripts,
   activeToolCall: toolCall,
   pendingApproval: () => null,
+  recoveryNeedsInput,
   recoveryNeedsUnmute: () => false,
   startLiveMode: mocks.startLiveMode,
   stopLiveMode: mocks.stopLiveMode,
@@ -96,16 +99,29 @@ vi.mock("@/contexts/LiveModeContext", () => ({
 
 beforeEach(() => {
   setSignedIn(true)
+  flush()
   setActive(false)
+  flush()
   setMode("live")
+  flush()
   setView("orb")
+  flush()
   setState("listening")
+  flush()
   setMuted(false)
+  flush()
   setActionCaption(null)
+  flush()
+  setRecoveryNeedsInput(false)
+  flush()
   setToolCall(null)
+  flush()
   setTranscripts([])
+  flush()
   setActiveThreadId("t-codex")
+  flush()
   setSurface("chat")
+  flush()
   Object.values(mocks).forEach((mock) => mock.mockClear())
 })
 
@@ -126,12 +142,15 @@ describe("LiveModeDock", () => {
     expect(button).toHaveAttribute("aria-keyshortcuts", "Alt+L")
     expect(button).toHaveAttribute("aria-pressed", "false")
     fireEvent.click(button)
+    flush()
     expect(mocks.startLiveMode).toHaveBeenCalledOnce()
 
     setActive(true)
+    flush()
     const running = screen.getByRole("button", { name: "Show live mode" })
     expect(running).toHaveAttribute("aria-pressed", "true")
     fireEvent.click(running)
+    flush()
     expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
     expect(mocks.startLiveMode).toHaveBeenCalledOnce()
   })
@@ -155,10 +174,12 @@ describe("LiveModeDock", () => {
     expect(header()).not.toBeInTheDocument()
     for (const away of ["settings", "files", "memories"]) {
       setSurface(away)
+      flush()
       expect(composer()).toBeInTheDocument()
       expect(header()).toBeInTheDocument()
     }
     setSurface("new-chat")
+    flush()
     expect(header()).not.toBeInTheDocument()
   })
 
@@ -173,12 +194,15 @@ describe("LiveModeDock", () => {
     const button = screen.getByRole("button", { name: "Start live mode" })
     expect(button).toHaveAttribute("aria-disabled", "true")
     fireEvent.click(button)
+    flush()
     expect(mocks.startLiveMode).not.toHaveBeenCalled()
 
     setActive(true)
+    flush()
     const running = screen.getByRole("button", { name: "Show live mode" })
     expect(running).not.toHaveAttribute("aria-disabled")
     fireEvent.click(running)
+    flush()
     expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
   })
 
@@ -199,14 +223,17 @@ describe("LiveModeDock", () => {
 
     expect(header()).toBeInTheDocument()
     setComposer(true)
+    flush()
     expect(header()).not.toBeInTheDocument()
     expect(
       screen.getAllByRole("button", { name: "Start live mode" })
     ).toHaveLength(1)
     setComposer(false)
+    flush()
     expect(header()).toBeInTheDocument()
 
     setActive(true)
+    flush()
     expect(header()).not.toBeInTheDocument()
   })
 
@@ -214,19 +241,24 @@ describe("LiveModeDock", () => {
     render(() => <LiveModeDock />)
 
     fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+    flush()
     expect(mocks.startLiveMode).toHaveBeenCalledOnce()
 
     setActive(true)
+    flush()
     fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+    flush()
     expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
   })
 
   it("names the agent live mode is talking to and follows agent switches", () => {
     setActive(true)
+    flush()
     render(() => <LiveModeDock />)
 
     expect(screen.getByTestId("live-orb-agent")).toHaveTextContent("with Codex")
     setActiveThreadId("t-cursor")
+    flush()
     expect(screen.getByTestId("live-orb-agent")).toHaveTextContent(
       "with Cursor"
     )
@@ -234,6 +266,7 @@ describe("LiveModeDock", () => {
 
   it("hides the header button when nobody is signed in", () => {
     setSignedIn(false)
+    flush()
     render(() => (
       <>
         <LiveModeHeaderButton />
@@ -250,6 +283,7 @@ describe("LiveModeDock", () => {
   it("swaps the launcher for the orb with mute, expand and end", () => {
     render(() => <LiveModeDock />)
     setActive(true)
+    flush()
 
     expect(
       screen.queryByRole("button", { name: "Start live mode" })
@@ -261,12 +295,15 @@ describe("LiveModeDock", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Listening...")
 
     fireEvent.click(screen.getByRole("button", { name: "Mute microphone" }))
+    flush()
     expect(mocks.toggleMute).toHaveBeenCalledOnce()
 
     fireEvent.click(screen.getByRole("button", { name: "End live mode" }))
+    flush()
     expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
 
     fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
+    flush()
     expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
     expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
     expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
@@ -274,17 +311,22 @@ describe("LiveModeDock", () => {
 
   it("comes back as the orb when the expanded view is minimized", () => {
     setActive(true)
+    flush()
     setView("expanded")
+    flush()
     render(() => <LiveModeDock />)
     expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
 
     setView("orb")
+    flush()
     expect(screen.getByTestId("live-orb")).toBeInTheDocument()
   })
 
   it("stays out of the way of meeting mode", () => {
     setActive(true)
+    flush()
     setMode("meeting")
+    flush()
     render(() => <LiveModeDock />)
 
     expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
@@ -295,7 +337,9 @@ describe("LiveModeDock", () => {
 
   it("never offers to start live mode while a meeting is running", () => {
     setActive(true)
+    flush()
     setMode("meeting")
+    flush()
     render(() => <LiveModeButton placement="composer" />)
 
     expect(
@@ -304,20 +348,25 @@ describe("LiveModeDock", () => {
     const button = screen.getByRole("button", { name: "Show live mode" })
     expect(button).toHaveAttribute("aria-pressed", "true")
     fireEvent.click(button)
+    flush()
     expect(mocks.startLiveMode).not.toHaveBeenCalled()
   })
 
   it("drives the aura from speech output while speaking and mic input otherwise", () => {
     setActive(true)
+    flush()
     render(() => <LiveModeDock />)
     const orb = () =>
       screen.getByRole("button", { name: "Expand live mode" }) as HTMLElement
 
     expect(orb().style.getPropertyValue("--live-level")).toBe("0.4")
     setState("speaking")
+    flush()
     expect(orb().style.getPropertyValue("--live-level")).toBe("0.8")
     setState("listening")
+    flush()
     setMuted(true)
+    flush()
     expect(orb().style.getPropertyValue("--live-level")).toBe("0")
     expect(
       screen.getByRole("button", { name: "Unmute microphone" })
@@ -326,28 +375,66 @@ describe("LiveModeDock", () => {
 
   it("captions the latest action first, then tools, then the transcript", () => {
     setActive(true)
+    flush()
     render(() => <LiveModeDock />)
     const caption = () => screen.getByTestId("live-orb-caption")
 
     setTranscripts([
       { role: "user", text: "open my memory settings", timestamp: 1 },
     ])
+    flush()
     expect(caption()).toHaveTextContent("open my memory settings")
 
     setToolCall({ id: "t1", name: "navigate_app", args: {} })
+    flush()
     expect(caption()).toHaveTextContent("Using navigate_app…")
 
     setActionCaption("Opening Memory settings…")
+    flush()
     expect(caption()).toHaveTextContent("Opening Memory settings…")
     expect(caption()).not.toHaveTextContent("navigate_app")
   })
 
+  it("asks for the next request after a recovered connection instead of showing the cut-off reply", () => {
+    setActive(true)
+    flush()
+    render(() => <LiveModeDock />)
+    const caption = () => screen.getByTestId("live-orb-caption")
+
+    setTranscripts([
+      {
+        role: "user",
+        text: "tell me a story about a lighthouse",
+        timestamp: 1,
+      },
+    ])
+    flush()
+    setRecoveryNeedsInput(true)
+    flush()
+    expect(caption()).toHaveTextContent(
+      "Connection recovered. Please tell me what you’d like to do next."
+    )
+    expect(caption()).not.toHaveTextContent("lighthouse")
+
+    // A genuine new reply clears the recovery state and the transcript returns.
+    setRecoveryNeedsInput(false)
+    setTranscripts((prev) => [
+      ...prev,
+      { role: "assistant", text: "Here is a new answer.", timestamp: 2 },
+    ])
+    flush()
+    expect(caption()).toHaveTextContent("Here is a new answer.")
+  })
+
   it("keeps status, agent and caption as separate elements for screen readers", () => {
     setActive(true)
+    flush()
     setState("speaking")
+    flush()
     setTranscripts([
       { role: "assistant", text: "Anything specific?", timestamp: 1 },
     ])
+    flush()
     render(() => <LiveModeDock />)
 
     expect(screen.getByTestId("live-orb-status")).toHaveTextContent(
@@ -363,13 +450,16 @@ describe("LiveModeDock", () => {
 
   it("offers a new call in place of mute once the call cannot resume", () => {
     setActive(true)
+    flush()
     setState("resume_unavailable")
+    flush()
     render(() => <LiveModeDock />)
 
     expect(
       screen.queryByRole("button", { name: "Mute microphone" })
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Start new call" }))
+    flush()
     expect(mocks.restartLiveMode).toHaveBeenCalledOnce()
   })
 })
@@ -395,18 +485,26 @@ describe("simulator preview hook", () => {
   it("keeps Alt+L off the real session while a preview is shown", () => {
     vi.stubEnv("VITE_SIMULATOR_DEVTOOLS", "true")
     setActive(true)
+    flush()
     render(() => <LiveModeDock />)
     window.__dittoLiveDockPreview?.({ state: "listening" })
+    flush()
 
     fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+    flush()
     expect(mocks.stopLiveMode).not.toHaveBeenCalled()
     setActive(false)
+    flush()
     fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+    flush()
     expect(mocks.startLiveMode).not.toHaveBeenCalled()
 
     window.__dittoLiveDockPreview?.(null)
+    flush()
     setActive(true)
+    flush()
     fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+    flush()
     expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
   })
 })

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -19,7 +20,7 @@ vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
   useMutation: (factory: () => { mutationFn: (value: unknown) => unknown }) => {
     const options = factory()
-    return { mutateAsync: (value?: unknown) => options.mutationFn(value) }
+    return { mutate: (value?: unknown) => options.mutationFn(value) }
   },
 }))
 
@@ -71,6 +72,7 @@ describe("usePairFeedback graph scope", () => {
     render(() => <Harness />)
 
     await feedback.submitFeedback("like")
+    flush()
     expect(mocks.submit).toHaveBeenLastCalledWith({
       pairId: "pair-1",
       kgId: "app_company-a_owner",
@@ -84,6 +86,7 @@ describe("usePairFeedback graph scope", () => {
       status: "main",
     })
     await feedback.removeFeedback()
+    flush()
     expect(mocks.remove).toHaveBeenLastCalledWith({
       pairId: "pair-1",
       kgId: "app_company-a_owner",
@@ -98,7 +101,9 @@ describe("usePairFeedback graph scope", () => {
     }
     render(() => <Harness />)
 
+    flush()
     expect(await feedback.submitFeedback("like")).toBe(false)
+    flush()
     expect(mocks.submit).not.toHaveBeenCalled()
   })
 })

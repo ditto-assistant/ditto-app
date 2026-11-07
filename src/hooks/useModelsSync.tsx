@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
 import { createEffect, createMemo, createSignal } from "solid-js"
 
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { hasErrorStatus } from "@/types/errors"
 
 const DEFAULT_FILTERS: FilterValues = {
@@ -121,28 +121,40 @@ export function useModelsSync() {
   const [models, setModels] = createStore<LLMModel[]>([])
   const [syncedAt, setSyncedAt] = createSignal(0)
   let retainedUID = user()?.uid
-  createEffect(() => {
-    const uid = user()?.uid
-    void query.dataUpdatedAt
-    const error = query.error
-    if (
-      !uid ||
-      uid !== retainedUID ||
-      hasErrorStatus(error, 401) ||
-      hasErrorStatus(error, 403)
-    ) {
-      retainedUID = uid
-      setModels(reconcile([], { key: "name" }))
-      setSyncedAt(0)
+  createEffect(
+    () => {
+      const uid = user()?.uid
+      void query.dataUpdatedAt
+      return {
+        uid,
+        error: query.error,
+        data: uid
+          ? queryClient.getQueryData<ModelsSyncCatalog>(catalogQueryKey(uid))
+          : undefined,
+      }
+    },
+    ({ uid, error, data }) => {
+      if (
+        !uid ||
+        uid !== retainedUID ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        retainedUID = uid
+        setModels((draft) => {
+          reconcile([], "name")(draft)
+        })
+        setSyncedAt(0)
+      }
+      if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        return
+      if (!data) return
+      setModels((draft) => {
+        reconcile(data.models, "name")(draft)
+      })
+      setSyncedAt(data.syncedAt)
     }
-    if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) return
-    const data = queryClient.getQueryData<ModelsSyncCatalog>(
-      catalogQueryKey(uid)
-    )
-    if (!data) return
-    setModels(reconcile(data.models, { key: "name" }))
-    setSyncedAt(data.syncedAt)
-  })
+  )
   const allModels = () => models
 
   const filteredModels = createMemo(() => {
@@ -270,12 +282,12 @@ export function useModelsSync() {
     syncedAt,
 
     isLoading: () => query.isPending,
-    isSyncing: () => query.isFetching,
+    isSyncing: () => !!user()?.uid && query.isFetching,
     isError: () => query.isError,
     error: () => query.error,
 
     refetch: () => query.refetch(),
-    isRefetching: () => query.isFetching && !query.isPending,
+    isRefetching: () => !query.isPending && query.isFetching,
 
     filters,
     setFilters,
