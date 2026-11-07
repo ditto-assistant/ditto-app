@@ -7,10 +7,10 @@ Jira: [DITTO-2490](https://omniaura-team.atlassian.net/browse/DITTO-2490)
 
 ## Environments
 
-| Environment | What runs | Driven by | Instrumented by |
-| --- | --- | --- | --- |
+| Environment   | What runs                                                                                                                                         | Driven by                                                  | Instrumented by                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | iOS simulator | The real `App` scheme (Capacitor, Debug, unsigned) with the `vite build --mode capacitor` bundle, on a booted iPhone 17 Pro, iOS 26.5, Xcode 27.2 | `xcrun simctl launch/terminate`, real touch/keyboard input | WebKit remote inspector on the app's WKWebView, `simctl` launch timestamps, app performance marks |
-| Real browser | A production `vite build` of the same commit, served locally, and the PR preview | Chrome via CDP | Performance traces, Event Timing, Long Tasks, network log, query spans |
+| Real browser  | A production `vite build` of the same commit, served locally, and the PR preview                                                                  | Chrome via CDP                                             | Performance traces, Event Timing, Long Tasks, network log, query spans                            |
 
 Both point at the shared QA backend (`staging-api.heyditto.ai`) with this PR's
 minted preview test accounts. No production account is used and no message is
