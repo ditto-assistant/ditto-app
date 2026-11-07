@@ -222,3 +222,67 @@ it("rejects an original from another graph instead of showing an empty gallery",
     searchHomeMemories({ ...input, media: "images" })
   ).rejects.toThrow("Photo originals could not be loaded")
 })
+
+it("extracts photos embedded in canonical text parts of the original memory", async () => {
+  mocks.read.mockResolvedValueOnce({
+    memories: [{ id: "buddy", timestamp: "2024-10-26" }],
+    details: {},
+  })
+  mocks.read.mockResolvedValueOnce({
+    memory: {
+      id: "buddy",
+      kgID: input.graphId,
+      timestamp: "2024-10-26",
+      input: [
+        {
+          type: "text",
+          content:
+            "![image](https://photos.test/buddy.jpg?token=private)\nIt's my dog Buddy!",
+        },
+      ],
+      prompt: "![image](https://photos.test/stale.jpg)",
+    },
+  })
+  const result = await searchHomeMemories({ ...input, media: "images" })
+  expect(result.images?.map((image) => image.url)).toEqual([
+    "https://photos.test/buddy.jpg?token=private",
+  ])
+  expect(
+    result.memories[0].input
+      ?.filter((part) => part.type === "text")
+      .map((part) => part.content)
+      .join(" ")
+  ).toContain("It's my dog Buddy!")
+  expect(JSON.stringify(result.sources)).not.toContain("token=")
+})
+
+it("keeps moderation on expanded Markdown photos and excludes image URLs from text evidence", async () => {
+  mocks.read.mockResolvedValue({
+    memories: [
+      {
+        id: "markdown",
+        timestamp: "2024-10-26",
+        input: [
+          {
+            type: "text",
+            content: "![image](https://photos.test/flagged.jpg)",
+            safety: { flagged: true },
+          },
+          {
+            type: "text/markdown",
+            content:
+              "![image](https://photos.test/allowed.jpg?token=private) My dog Buddy",
+          },
+        ],
+      },
+    ],
+    details: {},
+  })
+  const photos = await searchHomeMemories({ ...input, media: "images" })
+  expect(photos.images?.map((image) => image.url)).toEqual([
+    "https://photos.test/allowed.jpg?token=private",
+  ])
+  const memories = await searchHomeMemories(input)
+  expect(memories.sources[0].excerpt).toContain("My dog Buddy")
+  expect(JSON.stringify(memories.sources)).not.toContain("photos.test")
+})
