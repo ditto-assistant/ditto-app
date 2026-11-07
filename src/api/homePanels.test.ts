@@ -661,6 +661,20 @@ it("searches the active space for historical questions and renders retrieved evi
     .mockResolvedValueOnce(
       JSON.stringify({ message: "Nothing found", filter: null, panels: [] })
     )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "Peyton proposed notebook-like panels.",
+        filter: null,
+        panels: [
+          {
+            id: "discussion",
+            title: "Discussion",
+            layout: "list",
+            sourceIds: [evidence.id],
+          },
+        ],
+      })
+    )
   const result = await requestHomePanels({
     ...base(),
     graphId: "app_test_owner",
@@ -1604,4 +1618,46 @@ it("keeps the failed-review disclosure alongside stale-evidence dates", async ()
   expect(result.message).toContain("couldn't finish checking")
   expect(result.message).toContain("2000-01-01")
   expect(result.message).not.toContain("themes")
+})
+
+it("keeps a reviewed answer as a card when the reviewer omits panels", async () => {
+  setupPersonalSummary()
+  const message =
+    "The November 5 note requested QA; completion is not verified here."
+  mocks.infer.mockResolvedValueOnce(
+    JSON.stringify({ message, filter: null, panels: [] })
+  )
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What needs follow-up?",
+  })
+  expect(result.message).toBe(message)
+  expect(result.panels).toContainEqual(
+    expect.objectContaining({ layout: "brief", body: message, sourceIds: [] })
+  )
+  expect(result.panels).toContainEqual(
+    expect.objectContaining({ layout: "list", sourceIds: [recordedStatus.id] })
+  )
+})
+it("advertises only dataset references when repairing data-only presentation", async () => {
+  mocks.search.mockResolvedValueOnce({
+    query: "QA",
+    sources: [recordedStatus],
+    memories: [],
+  })
+  const readPlan = JSON.parse(planning())
+  mocks.infer
+    .mockResolvedValueOnce(JSON.stringify(readPlan))
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        ...dataPlan,
+        panels: [{ ...dataPlan.panels[0], id: "invalid id" }],
+      })
+    )
+    .mockResolvedValueOnce(JSON.stringify(dataPlan))
+  await requestHomePanels({ ...base(), instruction: "Show my calendar" })
+  expect(JSON.parse(mocks.infer.mock.calls[2][0].prompt)).toMatchObject({
+    allowedSourceIds: [],
+    allowedDatasetIds: ["dataset:trusted"],
+  })
 })

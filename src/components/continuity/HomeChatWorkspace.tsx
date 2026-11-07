@@ -952,12 +952,15 @@ export function HomeChatWorkspace(props: {
               </p>
               <Show when={assistant.result()?.memorySearch}>
                 <p class="mt-2 text-xs text-muted-foreground">
-                  {t(
-                    msg(
-                      "Searched this memory space · {{count}} related results"
-                    ),
-                    { count: assistant.result()!.memorySearch!.sources.length }
-                  )}
+                  {t(msg("Saved memories · {{count}} related results"), {
+                    count: assistant.result()!.memorySearch!.sources.length,
+                  })}
+                  <Show
+                    when={assistant.result()!.memorySearch!.media !== "images"}
+                  >
+                    {" · "}
+                    {t(msg("Current status may have changed"))}
+                  </Show>
                 </p>
               </Show>
               <Show
