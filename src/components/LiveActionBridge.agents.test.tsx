@@ -137,6 +137,16 @@ describe("Live action agent lookup", () => {
       await waitFor(() =>
         expect(mocks.requests).toEqual(["account-a", "account-b"])
       )
+      if (surface === "web") mocks.setLiveActive(false)
+      else setDesktopLiveActive(false)
+      mocks.setUID("account-c")
+      await waitFor(() =>
+        expect(
+          client.getQueryState(["chatAgents", "", "account-c"])
+        ).toBeDefined()
+      )
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(mocks.requests).toEqual(["account-a", "account-b"])
     }
   )
 
