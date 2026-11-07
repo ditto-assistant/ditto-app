@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   type Component,
   createEffect,
@@ -30,30 +31,31 @@ const GraphKeyThreadEditor: Component<{
   const setThreads = useSetGraphKeyThreads()
 
   const current = createMemo(() =>
-    threads.isSuccess ? (threads.data?.threads ?? []) : []
+    threads.isSuccess ? (queryData(threads)?.threads ?? []) : []
   )
   // Prefill from the saved grants (use the human label).
   const [readText, setReadText] = createSignal("")
   const [writeText, setWriteText] = createSignal("")
   const [seeded, setSeeded] = createSignal(false)
-  createEffect(() => {
-    if (seeded()) return
-    if (!threads.isSuccess) return
-    const rows = threads.data?.threads ?? []
-    setReadText(
-      rows
-        .filter((t) => t.canRead)
-        .map((t) => t.label || t.threadId)
-        .join(", ")
-    )
-    setWriteText(
-      rows
-        .filter((t) => t.canWrite)
-        .map((t) => t.label || t.threadId)
-        .join(", ")
-    )
-    setSeeded(true)
-  })
+  createEffect(
+    () => ({ seeded: seeded(), rows: queryData(threads)?.threads }),
+    ({ seeded, rows }) => {
+      if (seeded || !rows) return
+      setReadText(
+        rows
+          .filter((t) => t.canRead)
+          .map((t) => t.label || t.threadId)
+          .join(", ")
+      )
+      setWriteText(
+        rows
+          .filter((t) => t.canWrite)
+          .map((t) => t.label || t.threadId)
+          .join(", ")
+      )
+      setSeeded(true)
+    }
+  )
 
   const parse = (raw: string): string[] =>
     raw
@@ -67,15 +69,15 @@ const GraphKeyThreadEditor: Component<{
     // sends read: [] / write: [], which the backend treats as "allow every
     // thread" — silently wiping the key's existing restrictions.
     if (!seeded()) return
-    setThreads.mutate(
-      {
+    setThreads
+      .mutate({
         appId: props.appId,
         keyId: props.keyId,
         read: parse(readText()),
         write: parse(writeText()),
-      },
-      { onSuccess: () => props.onSaved?.() }
-    )
+      })
+      .then(() => props.onSaved?.())
+      .catch(() => {})
   }
 
   return (

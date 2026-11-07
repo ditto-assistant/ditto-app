@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A smoother Settings experience",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Settings panels load after a fresh start",
+          "description": "Connections, Workflows, and Usage no longer stay stuck on a loading screen when you open Settings after a fresh start."
+        },
+        {
+          "type": "improved",
+          "title": "Memory is easier to find",
+          "description": "The top bar now says Memory when you’re viewing your memories or memory graph, matching the name used elsewhere in the app."
+        }
+      ]
+    }
+  ]
+}

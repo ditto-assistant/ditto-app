@@ -210,6 +210,27 @@ describe("chat sidebar API adapters", () => {
     expect(response.agentsTotal).toBe(12)
   })
 
+  it("keeps an agent's waiting approvals apart from its unread count", () => {
+    const response = ChatSidebarListSchema.parse({
+      items: [],
+      nextCursor: "",
+      agents: [
+        {
+          id: "ops",
+          kind: "inference_endpoint",
+          name: "Ops",
+          unreadMessages: 1,
+          pendingApprovals: 2,
+        },
+        { id: "older", kind: "inference_endpoint", name: "Older backend" },
+      ],
+    })
+    expect(response.agents[0]?.pendingApprovals).toBe(2)
+    expect(response.agents[0]?.unreadMessages).toBe(1)
+    // An older backend sends nothing: unknown, not zero.
+    expect(response.agents[1]?.pendingApprovals).toBeUndefined()
+  })
+
   it("scopes a lane to one Router by endpoint identity", () => {
     const params = new URL(
       chatSidebarListUrl("user-1", {

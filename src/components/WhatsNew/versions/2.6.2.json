@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Composer Improvements",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open attachment sources with the keyboard",
+          "description": "You can now use Enter or Space to open the camera, photo library, and file picker from the composer attachment menu."
+        }
+      ]
+    }
+  ]
+}

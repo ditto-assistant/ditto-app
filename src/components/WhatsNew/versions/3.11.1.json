@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agent chats",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep connected sessions easy to find",
+          "description": "With folded-chat view on, you can still find MCP and coding-client sessions in the agent’s chat list, even when they don’t appear as pills in Main."
+        }
+      ]
+    }
+  ]
+}

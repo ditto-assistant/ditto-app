@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useInfiniteQuery } from "@tanstack/solid-query"
 import { InsightReport, listInsights } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
@@ -43,7 +44,9 @@ export function useInsightHistory() {
 
   return {
     reports: (): InsightReport[] =>
-      query.isPending ? [] : (query.data?.pages.flatMap((p) => p.items) ?? []),
+      query.isPending
+        ? []
+        : (queryData(query)?.pages.flatMap((p) => p.items) ?? []),
     isLoading: () => query.isPending,
     isError: () => query.isError,
     isFetchingNextPage: () => query.isFetchingNextPage,

@@ -30,6 +30,109 @@ if (hasAnyReleaseSigning && !hasReleaseSigning) {
     throw new GradleException('Configure all Android release signing values: storeFile, storePassword, keyAlias, and keyPassword')
 }
 
+// --- Version ----------------------------------------------------------------
+// The native app derives its version from the released app version so web and
+// native never drift again. Sources, in order:
+//   1. DITTO_APP_VERSION (property or env). The release workflow passes the
+//      release tag on the merge commit it is shipping.
+//   2. Otherwise the higher of package.json and the newest strict vX.Y.Z tag
+//      reachable from HEAD. The tag covers a hand build made before the
+//      release-notes PR brought package.json up to it; package.json covers a
+//      deliberate jump (raised ahead of the tags, see the release job).
+// CI reads the result back via `:app:printVersion` rather than recomputing
+// the formula.
+//
+// versionCode packs semver into a strictly increasing integer:
+//   major * 1000000 + minor * 1000 + patch
+// e.g. 2.0.0 -> 2000000, 2.0.1 -> 2000001, 2.1.0 -> 2001000. Play's ceiling is
+// 2100000000, so majors up to 2100 fit. The last hand-set code was 22, so every
+// derived 2.x code is safely above the codes already published.
+//
+// Overrides (property or env), for one-off or hotfix builds only:
+//   DITTO_ANDROID_VERSION_NAME, DITTO_ANDROID_VERSION_CODE
+def packageJsonFile = rootProject.file('../package.json')
+def semverRank = { String v -> v.tokenize('.').collect { it as long }.inject(0L) { acc, n -> acc * 1000000L + n } }
+// Returns null when no release tag is reachable. A failed lookup also returns
+// null (a source export without git must still build) but says so, since the
+// package.json fallback can then lag the newest release.
+def tagLookupFailed = { String why ->
+    logger.warn("Could not list release tags (${why}); using package.json's version, which may lag the newest release.")
+    return null
+}
+def newestReleaseTag = {
+    try {
+        def proc = ['git', 'tag', '--merged', 'HEAD', '--list', 'v*'].execute(null, rootProject.file('..'))
+        def out = new StringBuilder()
+        def outPump = proc.consumeProcessOutputStream(out)
+        proc.consumeProcessErrorStream(new StringBuilder())
+        if (!proc.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
+            // A long-lived Gradle daemon would otherwise keep the stuck git.
+            proc.destroyForcibly()
+            return tagLookupFailed('git timed out')
+        }
+        // Process exit does not mean the pump has drained the pipe yet.
+        outPump.join(5000)
+        if (outPump.isAlive()) return tagLookupFailed('git output not drained')
+        if (proc.exitValue() != 0) return tagLookupFailed("git exited ${proc.exitValue()}")
+        // Tags the versionCode formula cannot encode are dropped before
+        // ranking: minor or patch of 1000 or more, or a code above Play's
+        // 2100000000 ceiling (a major of 2101+). Otherwise a stray v2.1000001.0
+        // or v2101.0.0 would outrank a valid package.json version and then fail
+        // the bounds checks below.
+        def versions = out.toString().readLines()*.trim()
+            .findAll { it ==~ /^v\d+\.\d+\.\d+$/ }
+            .collect { it.substring(1) }
+            .findAll { v ->
+                def (major, minor, patch) = v.tokenize('.').collect { it as long }
+                minor < 1000 && patch < 1000 && major * 1000000L + minor * 1000L + patch <= 2100000000L
+            }
+        return versions ? versions.max(semverRank) : null
+    } catch (Exception e) {
+        return tagLookupFailed(e.message)
+    }
+}
+def packageVersion = findProperty('DITTO_APP_VERSION') ?: System.getenv('DITTO_APP_VERSION')
+if (!packageVersion) {
+    if (!packageJsonFile.exists()) {
+        throw new GradleException("Cannot resolve the app version: ${packageJsonFile} not found")
+    }
+    packageVersion = new groovy.json.JsonSlurper().parse(packageJsonFile).version
+    def tagVersion = newestReleaseTag()
+    if (tagVersion && packageVersion ==~ /^\d+\.\d+\.\d+$/ && semverRank(tagVersion) > semverRank(packageVersion)) {
+        packageVersion = tagVersion
+    }
+}
+def semver = packageVersion =~ /^(\d+)\.(\d+)\.(\d+)$/
+if (!semver.matches()) {
+    throw new GradleException("App version '${packageVersion}' is not a plain x.y.z semver")
+}
+def (versionMajor, versionMinor, versionPatch) = (1..3).collect { semver[0][it] as long }
+if (versionMinor > 999 || versionPatch > 999) {
+    throw new GradleException("App version '${packageVersion}' overflows the versionCode formula (minor and patch must each stay below 1000)")
+}
+// Computed as a long so an absurd major cannot wrap the int before the check.
+def derivedVersionCode = versionMajor * 1000000L + versionMinor * 1000L + versionPatch
+if (derivedVersionCode > 2100000000L) {
+    throw new GradleException("App version '${packageVersion}' gives versionCode ${derivedVersionCode}, above Play's 2100000000 ceiling")
+}
+derivedVersionCode = derivedVersionCode as int
+
+def appVersionName = (findProperty('DITTO_ANDROID_VERSION_NAME') ?:
+    System.getenv('DITTO_ANDROID_VERSION_NAME') ?:
+    packageVersion).toString()
+// printVersion's output is appended to $GITHUB_OUTPUT line by line, so a line
+// break in the override could smuggle in a second versionName= line.
+if (appVersionName =~ /[\r\n]/) {
+    throw new GradleException('versionName must not contain line breaks')
+}
+def appVersionCodeSource = (findProperty('DITTO_ANDROID_VERSION_CODE') ?:
+    System.getenv('DITTO_ANDROID_VERSION_CODE') ?:
+    derivedVersionCode).toString()
+if (!(appVersionCodeSource ==~ /^[1-9]\d{0,9}$/) || (appVersionCodeSource as long) > 2100000000L) {
+    throw new GradleException("versionCode '${appVersionCodeSource}' must be a positive integer no higher than Play's 2100000000 ceiling")
+}
+def appVersionCode = appVersionCodeSource as int
+
 android {
     namespace = "ai.omniaura.ditto"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -49,8 +152,8 @@ android {
         applicationId "ai.omniaura.ditto"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 22
-        versionName "2.0.0"
+        versionCode appVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -66,6 +169,16 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+    }
+}
+
+// Lets CI read the resolved version without duplicating the formula above.
+// Emits GitHub Actions `key=value` lines, so a workflow can append the output
+// straight to $GITHUB_OUTPUT.
+tasks.register('printVersion') {
+    doLast {
+        println "versionName=${appVersionName}"
+        println "versionCode=${appVersionCode}"
     }
 }
 

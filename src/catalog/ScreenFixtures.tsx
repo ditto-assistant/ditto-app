@@ -1,13 +1,11 @@
-import { AppResponseSchema } from "@/api/appStore"
 import { AutomationRunSchema } from "@/api/automations"
 import { RecipeRunSchema } from "@/api/recipes"
 import { AutomationRunDetail } from "@/components/automations/AutomationRunDetail"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import ArtifactsModal from "@/components/ArtifactsModal"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
-import { AppMetadataEditor } from "@/components/modals/Settings/AppMetadataEditor"
 import RegionBlocked from "@/screens/RegionBlocked"
-import V2FileSuggestionsReviewDialog from "@/components/v2/V2FileSuggestionsReviewDialog"
+import FileSuggestionsReviewDialog from "@/components/files/FileSuggestionsReviewDialog"
 import {
   clearFileSuggestionReviewRequest,
   requestFileSuggestionReview,
@@ -24,16 +22,14 @@ import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import { AgentWorkflowDetail } from "@/components/agent-tasks/AgentWorkflowDetail"
 import { AutomationDetail } from "@/components/automations/AutomationDetail"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
-import { V2CodeProjectEditor } from "@/components/code/V2CodeProjectEditor"
+import { CodeProjectEditor } from "@/components/code/CodeProjectEditor"
 import { SubjectBrowser } from "@/components/SubjectSurface"
-import V2FilePreview from "@/components/v2/V2FilePreview"
+import FilePreview from "@/components/files/FilePreview"
 import DocxArtifactViewer from "@/components/DocxArtifactViewer"
 import TextAttachmentPreview from "@/components/TextAttachmentPreview"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import ComposeModal from "@/components/modals/ComposeModal"
 import { GoogleWorkspacePanel } from "@/components/modals/Settings/GoogleWorkspacePanel"
-import GraphKeysList from "@/components/modals/Settings/GraphKeysList"
-import { EndpointHealthPanel } from "@/components/modals/Settings/EndpointHealthPanel"
 import { ComposeProvider, useComposeContext } from "@/contexts/ComposeContext"
 import { ThreadProvider } from "@/hooks/useThreads"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
@@ -47,14 +43,7 @@ import {
   updateSimulatorArtifacts,
 } from "@/simulator/mockFetchDittoAPI"
 import { DOCX_CONTENT_TYPE } from "@/lib/docx"
-import {
-  createSignal,
-  type JSX,
-  Match,
-  onCleanup,
-  onMount,
-  Switch,
-} from "solid-js"
+import { createSignal, Match, onCleanup, onSettled, Switch } from "solid-js"
 import { ChatAgentSchema } from "@/api/chatAgents"
 import { ConnectorSchema } from "@/api/connectors"
 import { FeedbackReportSchema } from "@/api/feedbackReports"
@@ -105,8 +94,9 @@ import NotificationsStep from "@/components/onboarding/steps/NotificationsStep"
 import RoleStep from "@/components/onboarding/steps/RoleStep"
 import TermsStep from "@/components/onboarding/steps/TermsStep"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import ConnectorRecoveryDialog from "@/components/v2/ConnectorRecoveryDialog"
+import ConnectorRecoveryDialog from "@/components/shell/ConnectorRecoveryDialog"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
+import type { JSX } from "@solidjs/web"
 
 const noop = () => undefined
 const resolved = async () => undefined
@@ -261,14 +251,14 @@ function AssistantFixture(props: { variations?: boolean }) {
 
 function Step(props: { children: JSX.Element }) {
   return (
-    <div class="onboarding-root v2-portal-scope min-h-screen bg-background text-foreground">
+    <div class="onboarding-root portal-scope min-h-screen bg-background text-foreground">
       <div class="mx-auto w-full max-w-4xl p-4 sm:p-8">{props.children}</div>
     </div>
   )
 }
 function Panel(props: { children: JSX.Element }) {
   return (
-    <div class="v2-portal-scope mx-auto min-h-screen w-full max-w-5xl bg-background p-4 text-foreground sm:p-6">
+    <div class="portal-scope mx-auto min-h-screen w-full max-w-5xl bg-background p-4 text-foreground sm:p-6">
       {props.children}
     </div>
   )
@@ -293,7 +283,7 @@ function ConnectionFixture() {
 function OpenRegisteredModal(props: { id: ModalId }) {
   const modal = useModal()
   const subject = useSubjectViewer()
-  onMount(() => {
+  onSettled(() => {
     if (props.id === ModalId.subjectViewer) {
       subject.viewSubject({
         id: "sim-subject-launch",
@@ -393,6 +383,7 @@ function RecipeDetailFixture() {
     <Panel>
       <RecipeDetail
         recipe={recipe}
+        schedules={[]}
         onBack={noop}
         onSelectRun={noop}
         onDeleted={noop}
@@ -417,7 +408,7 @@ function ProjectFixture() {
     ],
   })
   return (
-    <V2CodeProjectEditor
+    <CodeProjectEditor
       projectId={project.id}
       projects={{
         projects: () => [project],
@@ -453,7 +444,7 @@ function MemoryFixture(props: { connector?: boolean }) {
 }
 function OpenMemoryFixture(props: { connector?: boolean }) {
   const modal = useModal()
-  onMount(() => {
+  onSettled(() => {
     setNodeData({
       id: "catalog-memory",
       timestamp: new Date(fixtureDate),
@@ -494,20 +485,24 @@ function ComposeFixture() {
 }
 function OpenComposeFixture() {
   const compose = useComposeContext()
-  onMount(() => compose.openComposeModal())
+  onSettled(() => {
+    compose.openComposeModal()
+  })
   return null
 }
 function SubjectFixture() {
-  setActiveSubject({
-    id: "sim-subject-launch",
-    name: "Launch planning",
-    description: "Launch decisions, milestones, and next steps.",
+  onSettled(() => {
+    setActiveSubject({
+      id: "sim-subject-launch",
+      name: "Launch planning",
+      description: "Launch decisions, milestones, and next steps.",
+    })
   })
   onCleanup(() => setActiveSubject(null))
   return (
     <ThreadProvider directoryOnly>
       <Panel>
-        <SubjectBrowser v2 onBack={noop} />
+        <SubjectBrowser onBack={noop} />
       </Panel>
     </ThreadProvider>
   )
@@ -626,10 +621,12 @@ function ArtifactFixture(props: {
     metadata: {},
     contentIndex: null,
   }
-  updateSimulatorArtifacts((rows) => [
-    ...rows.filter((item) => item.id !== artifact.id),
-    row,
-  ])
+  onSettled(() => {
+    updateSimulatorArtifacts((rows) => [
+      ...rows.filter((item) => item.id !== artifact.id),
+      row,
+    ])
+  })
   onCleanup(() => {
     updateSimulatorArtifacts((rows) =>
       rows.filter((item) => item.id !== artifact.id)
@@ -638,13 +635,13 @@ function ArtifactFixture(props: {
   })
   return (
     <ThreadProvider directoryOnly>
-      <div class="v2-files-surface h-screen min-h-0 w-full">
+      <div class="files-surface h-screen min-h-0 w-full">
         {kind === "docx" ? (
           <Panel>
             <DocxArtifactViewer artifact={artifact} />
           </Panel>
         ) : (
-          <V2FilePreview
+          <FilePreview
             target={{ artifactId: artifact.id, agentId: "main", artifact }}
             onBack={noop}
           />
@@ -704,51 +701,23 @@ function RunFixture(props: { recipe?: boolean }) {
   )
 }
 function OrganizationReviewFixture() {
-  onMount(() =>
+  onSettled(() => {
     requestFileSuggestionReview({
       kgID: "",
-      workspaceName: "Main Memory",
+      workspaceName: "Personal Space",
       canWrite: false,
       accessState: "available",
     })
-  )
-  onCleanup(clearFileSuggestionReviewRequest)
-  return <V2FileSuggestionsReviewDialog />
-}
-function AppMetadataFixture() {
-  const [root, setRoot] = createSignal<HTMLDivElement>()
-  onMount(() =>
-    root()
-      ?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')
-      ?.click()
-  )
-  const app = AppResponseSchema.parse({
-    appID: "catalog-app",
-    name: "Workspace assistant",
-    enabled: true,
-    metadata: {
-      description:
-        "A shared workspace for team documents, conversations, and decisions.",
-      landingURL: "https://example.com",
-      appURL: "https://app.example.com",
-    },
   })
-  return (
-    <Panel>
-      <div ref={setRoot}>
-        <AppMetadataEditor app={app} />
-      </div>
-    </Panel>
-  )
+  onCleanup(clearFileSuggestionReviewRequest)
+  return <FileSuggestionsReviewDialog />
 }
-
 export const fixtureIds: string[] = [
   "workflow-run",
   "recipe-run",
   "model-picker",
   "region-blocked",
   "file-organize-review",
-  "app-metadata",
   "artifacts-hub",
 
   "task-detail",
@@ -767,8 +736,6 @@ export const fixtureIds: string[] = [
   "document-docx",
   "text-attachment",
   "google-workspace",
-  "graph-keys",
-  "endpoint-health",
 
   "keyboard-help",
   "whats-new",
@@ -832,9 +799,6 @@ export default function ScreenFixtures(props: { id: string }) {
       </Match>
       <Match when={props.id === "file-organize-review"}>
         <OrganizationReviewFixture />
-      </Match>
-      <Match when={props.id === "app-metadata"}>
-        <AppMetadataFixture />
       </Match>
       <Match when={props.id === "artifacts-hub"}>
         <ThreadProvider directoryOnly>
@@ -917,16 +881,6 @@ export default function ScreenFixtures(props: { id: string }) {
       <Match when={props.id === "google-workspace"}>
         <Panel>
           <GoogleWorkspacePanel />
-        </Panel>
-      </Match>
-      <Match when={props.id === "graph-keys"}>
-        <Panel>
-          <GraphKeysList appId="sim-research" />
-        </Panel>
-      </Match>
-      <Match when={props.id === "endpoint-health"}>
-        <Panel>
-          <EndpointHealthPanel endpointId="sim-endpoint-coding" open />
         </Panel>
       </Match>
       <Match when={props.id === "keyboard-help"}>

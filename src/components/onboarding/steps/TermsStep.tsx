@@ -1,4 +1,3 @@
-import { useNavigate } from "@solidjs/router"
 import {
   Ban,
   ChevronDown,
@@ -8,8 +7,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-solid"
-import { createSignal, For, type JSX, Show } from "solid-js"
-import { toast } from "@/lib/toast"
+import { createSignal, For, Show } from "solid-js"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDialog"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -17,14 +15,10 @@ import StepFrame from "@/components/onboarding/StepFrame"
 import SignupEmailChoices, {
   initialSignupEmailChoices,
 } from "@/components/onboarding/SignupEmailChoices"
-import { useAIDataConsent } from "@/hooks/useAIDataConsent"
-import { useAuth } from "@/hooks/useAuth"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { useTermsOfService } from "@/hooks/useTermsOfService"
+import { useAcceptTerms } from "@/components/onboarding/useAcceptTerms"
 import { msg, T, useT } from "@/i18n"
-import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
-import { getErrorMessage } from "@/types/errors"
+import type { JSX } from "@solidjs/web"
 
 type Point = {
   icon: (props: { class?: string }) => JSX.Element
@@ -83,7 +77,7 @@ const POINTS: Point[] = [
   },
 ]
 
-function Disclosure(props: {
+export function Disclosure(props: {
   id: string
   label: JSX.Element
   open: boolean
@@ -95,7 +89,7 @@ function Disclosure(props: {
       <button
         type="button"
         class="flex min-h-12 w-full items-center justify-between gap-3 px-4 text-left text-sm font-medium hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        aria-expanded={props.open}
+        aria-expanded={props.open ? "true" : "false"}
         aria-controls={props.id}
         onClick={() => props.onToggle()}
       >
@@ -125,90 +119,38 @@ export default function TermsStep(props: {
   onAccepted: () => void
 }) {
   const t = useT()
-  const navigate = useNavigate()
-  const { signOut, user } = useAuth()
-  const { showConfirmationDialog } = useConfirmationDialog()
-  const tosService = useTermsOfService()
-  const aiDataConsent = useAIDataConsent()
+  const terms = useAcceptTerms({ updateOnly: () => props.updateOnly })
+  const tosService = terms.tos
   const [agreed, setAgreed] = createSignal(false)
   const [emailChoices, setEmailChoices] = createSignal(
     initialSignupEmailChoices()
   )
-  const [saving, setSaving] = createSignal(false)
-  const [saveError, setSaveError] = createSignal<string | null>(null)
   const [openPanel, setOpenPanel] = createSignal<"terms" | "ai" | null>(null)
-
-  const loading = () =>
-    tosService.tosLoading ||
-    tosService.statusLoading ||
-    aiDataConsent.isLoading()
+  const loading = terms.loading
+  const saving = terms.saving
+  const saveError = terms.saveError
+  const setSaveError = terms.setSaveError
+  const decline = terms.decline
 
   const toggle = (panel: "terms" | "ai") =>
     setOpenPanel((current) => (current === panel ? null : panel))
-
-  const decline = () => {
-    track("tos_declined", { new_account: props.updateOnly ? "false" : "true" })
-    showConfirmationDialog({
-      title: t(msg("Sign out?")),
-      content: t(
-        msg(
-          "Ditto needs you to accept the Terms of Service before you can use it. You can sign out instead and come back any time."
-        )
-      ),
-      confirmLabel: t(msg("Sign out")),
-      cancelLabel: t(msg("Keep reviewing")),
-      variant: "destructive",
-      onConfirm: async () => {
-        await signOut()
-        localStorage.clear()
-        navigate("/login")
-      },
-    })
-  }
+  // "We've updated our Terms" is only true while a version is still owed. Once
+  // the current one is accepted, ever_accepted is true for a brand-new account
+  // too, so revisiting this step (Back) must not read it as a re-consent.
+  const revised = () => props.updateOnly && !props.accepted
 
   const accept = async () => {
-    const tos = tosService.tos
-    if (!user()?.uid || !tos?.id) {
-      toast.error(t(msg("Unable to save consent. Please try again.")))
-      return
-    }
-    setSaving(true)
-    setSaveError(null)
-    try {
-      const ok = await tosService.acceptTOS(
-        tos.id,
-        true,
-        props.updateOnly ? undefined : emailChoices()
-      )
-      if (!ok) throw new Error("Failed to record terms acceptance")
-      track("tos_accepted", {
-        new_account: props.updateOnly ? "false" : "true",
-      })
-      if (!aiDataConsent.hasAccepted()) {
-        await aiDataConsent.acceptAIDataConsent("post_tos", { passive: true })
-      }
-      props.onAccepted()
-    } catch (error) {
-      const message = getErrorMessage(error)
-      setSaveError(message)
-      toast.error(message)
-    } finally {
-      setSaving(false)
-    }
+    if (await terms.accept(emailChoices())) props.onAccepted()
   }
 
   return (
     <StepFrame
       eyebrow={props.eyebrow}
       title={
-        props.updateOnly ? (
-          <T>We've updated our Terms</T>
-        ) : (
-          <T>Welcome to Ditto</T>
-        )
+        revised() ? <T>We've updated our Terms</T> : <T>Welcome to Ditto</T>
       }
       lede={
-        props.updateOnly ? (
+        revised() ? (
           <T>
             Here's what they mean in plain words. Agree to keep using Ditto.
           </T>

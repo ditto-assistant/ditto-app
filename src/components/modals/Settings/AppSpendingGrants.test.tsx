@@ -35,14 +35,16 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 afterEach(cleanup)
 describe("App spending settings", () => {
-  it("shows spending usage and revokes the exact active grant", () => {
+  it("shows spending usage and revokes the exact active grant", async () => {
     render(() => <AppSpendingGrants />)
     expect(screen.getByText("Example app")).toBeInTheDocument()
     expect(screen.getByText(/Spent today/).textContent).toContain("$1.25")
     expect(screen.getByText(/Spent today/).textContent).toContain("$5.00")
     expect(screen.queryByText("Memory app")).toBeNull()
     expect(screen.queryByText("Revoked app")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Revoke Example app" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Revoke Example app" })
+    )
     expect(mocks.revoke).toHaveBeenCalledWith("paid")
   })
 })

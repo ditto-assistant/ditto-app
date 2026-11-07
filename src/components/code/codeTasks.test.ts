@@ -3,7 +3,9 @@ import type { AgentJob } from "@/api/agentJobs"
 import type { GitHubStatus } from "@/api/github"
 import { codeGateAllowsStart, codeGateState } from "./codeGate"
 import {
+  codeTaskTitle,
   groupCodeTasksByRepo,
+  groupWorkflowTasks,
   latestRunPerTask,
   loadCodeTaskPrefs,
   moveRepoInOrder,
@@ -81,6 +83,85 @@ describe("repoRefFromUrl", () => {
     const b = repoRefFromUrl("https://gitlab.com/team/proj")
     expect(a.key).toBe(b.key)
     expect(a.fullName).toBe("team/proj")
+  })
+})
+
+describe("workflow task organization", () => {
+  const source = {
+    recipeId: "daily-audit",
+    recipeName: "Daily data-exfiltration audit",
+    runId: "run-one",
+    stepId: "scan",
+    stepName: "Scan",
+  }
+  it("groups separate daily runs by trusted source while preserving manual tasks", () => {
+    const jobs = [
+      job({ id: "old", workflowId: "fanout-one", workflowSource: source }),
+      job({
+        id: "new",
+        workflowId: "fanout-two",
+        workflowSource: { ...source, runId: "run-two" },
+      }),
+      job({ id: "manual", title: "My custom title" }),
+    ]
+    const entries = groupWorkflowTasks(jobs)
+    expect(entries).toHaveLength(2)
+    expect(entries.find((entry) => entry.kind === "workflow")).toMatchObject({
+      key: "recipe:daily-audit",
+      name: source.recipeName,
+      tasks: expect.arrayContaining([
+        expect.objectContaining({ id: "old" }),
+        expect.objectContaining({ id: "new" }),
+      ]),
+    })
+    expect(entries.find((entry) => entry.kind === "task")).toMatchObject({
+      job: { id: "manual" },
+    })
+  })
+  it("groups native workflow jobs that have no fanout workflow ID", () => {
+    expect(groupWorkflowTasks([job({ workflowSource: source })])).toMatchObject(
+      [{ kind: "workflow", key: "recipe:daily-audit", name: source.recipeName }]
+    )
+  })
+  it("does not infer recurring origins from identical prompts or labels", () => {
+    const groups = groupWorkflowTasks([
+      job({ workflowId: "one", prompt: "## Daily audit" }),
+      job({ workflowId: "two", prompt: "## Daily audit" }),
+    ])
+    expect(groups).toHaveLength(2)
+    expect(
+      groups.map((entry) => entry.kind === "workflow" && entry.key)
+    ).toEqual(["run:one", "run:two"])
+  })
+  it("uses the prompt when a worker label is only whitespace", () => {
+    expect(
+      codeTaskTitle(
+        job({ subjobLabel: " \n \t", prompt: "## Audit repositories" })
+      )
+    ).toBe("Audit repositories")
+  })
+  it("accepts a translated empty-title fallback without changing custom titles", () => {
+    expect(codeTaskTitle(job({ prompt: " ", subjobLabel: " " }), "Tâche")).toBe(
+      "Tâche"
+    )
+    expect(codeTaskTitle(job({ title: "Task", prompt: " " }), "Tâche")).toBe(
+      "Task"
+    )
+  })
+  it("shows plain worker and prompt fallbacks but leaves custom titles intact", () => {
+    expect(
+      codeTaskTitle(job({ prompt: "## **Audit backend**\nFull instructions" }))
+    ).toBe("Audit backend")
+    expect(
+      codeTaskTitle(
+        job({ prompt: "## Workflow goal", subjobLabel: "- `Audit app`" })
+      )
+    ).toBe("Audit app")
+    expect(
+      codeTaskTitle(
+        job({ title: "# My chosen title", prompt: "something else" })
+      )
+    ).toBe("# My chosen title")
   })
 })
 

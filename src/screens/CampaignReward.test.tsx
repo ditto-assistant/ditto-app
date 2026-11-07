@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import type { User } from "firebase/auth"
 import { createSignal } from "solid-js"
 import {
@@ -92,9 +93,11 @@ describe("campaign reward confirmation", () => {
     )
     render(() => <CampaignReward />)
     fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    flush()
     expect(mocks.redeem).toHaveBeenCalledWith("private-token", recipient)
     mocks.token = "next-private-token"
     setHash("#next")
+    flush()
     await waitFor(() =>
       expect(mocks.preview).toHaveBeenCalledWith(
         "next-private-token",
@@ -110,8 +113,10 @@ describe("campaign reward confirmation", () => {
     expect(mocks.invalidate).not.toHaveBeenCalled()
     // Fragment scrubbing/auth redirects retain the captured tab token.
     setHash("")
+    flush()
     expect(screen.getByRole("button", { name: "Claim reward" })).toBeEnabled()
     fireEvent.click(screen.getByRole("button", { name: "Claim reward" }))
+    flush()
     await screen.findByText("Reward claimed")
     expect(mocks.redeem).toHaveBeenLastCalledWith(
       "next-private-token",
@@ -130,11 +135,14 @@ describe("campaign reward confirmation", () => {
     )
     render(() => <CampaignReward />)
     fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    flush()
     mocks.token = "another-token"
     setHash("#another")
+    flush()
     await screen.findByRole("button", { name: "Claim reward" })
     mocks.token = "private-token"
     setHash("#original")
+    flush()
     await screen.findByRole("button", { name: "Claim reward" })
     finish!({ ok: { reward: { ...offer, status: "redeemed" } } })
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -162,6 +170,7 @@ describe("campaign reward confirmation", () => {
       screen.getByText(/No card, automatic renewal or charge/)
     ).toBeInTheDocument()
     fireEvent.click(claim)
+    flush()
     await screen.findByText("Reward claimed")
     expect(mocks.redeem).toHaveBeenCalledExactlyOnceWith(
       "private-token",
@@ -185,6 +194,7 @@ describe("campaign reward confirmation", () => {
   it("fetches the redeemed receipt when returning to the reward page", async () => {
     const first = render(() => <CampaignReward />)
     fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    flush()
     await screen.findByText("Reward claimed")
     first.unmount()
     mocks.preview.mockResolvedValue({
@@ -252,6 +262,7 @@ describe("campaign reward confirmation", () => {
     expect(screen.queryByText(/paid subscription/)).toBeNull()
     expect(screen.queryByText(/Plus/)).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Claim reward" }))
+    flush()
     await screen.findByText("Reward claimed")
     expect(screen.getByText(/^Pro ends/)).toBeInTheDocument()
     expect(screen.queryByText(/Plus ends/)).toBeNull()
@@ -259,6 +270,7 @@ describe("campaign reward confirmation", () => {
   it("names Plus as ending only for the Plus month", async () => {
     render(() => <CampaignReward />)
     fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    flush()
     await screen.findByText("Reward claimed")
     expect(screen.getByText(/^Plus ends/)).toBeInTheDocument()
     expect(screen.queryByText(/Pro ends/)).toBeNull()
@@ -296,6 +308,7 @@ describe("campaign reward confirmation", () => {
     )
     expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Retry preview" }))
+    flush()
     expect(
       await screen.findByRole("button", { name: "Claim reward" })
     ).toBeTruthy()
@@ -313,8 +326,10 @@ describe("campaign reward confirmation", () => {
       name: "Retry preview",
     })
     mocks.setSwitching!(true)
+    flush()
     expect(refresh).toBeDisabled()
     fireEvent.click(refresh)
+    flush()
     expect(reload).not.toHaveBeenCalled()
   })
   it("ignores an outgoing account's failed refresh after switching", async () => {
@@ -335,6 +350,7 @@ describe("campaign reward confirmation", () => {
         name: "Retry preview",
       })
     )
+    flush()
     setAccount({ uid: "incoming", email: "incoming@example.test" } as User)
     rejectReload(new Error("Outgoing account failed"))
     await screen.findByRole("button", { name: "Claim reward" })
@@ -344,6 +360,7 @@ describe("campaign reward confirmation", () => {
     mocks.redeem.mockRejectedValueOnce(new Error("Please sign in again"))
     render(() => <CampaignReward />)
     fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    flush()
     await screen.findByRole("alert")
     expect(screen.getByRole("alert")).toHaveTextContent("Please sign in again")
     await waitFor(() =>
@@ -353,6 +370,7 @@ describe("campaign reward confirmation", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
     expect(screen.queryByRole("button", { name: "Retry preview" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Claim reward" }))
+    flush()
     await screen.findByText("Reward claimed")
   })
   it("refreshes a rejected claim before offering redemption again", async () => {
@@ -368,6 +386,7 @@ describe("campaign reward confirmation", () => {
     mocks.redeem.mockResolvedValueOnce({ err: new Error("Already claimed") })
     render(() => <CampaignReward />)
     fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    flush()
     await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
     expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull()
     finishPreview({ ok: { reward: { ...offer, status: "redeemed" } } })
@@ -391,10 +410,12 @@ describe("campaign reward confirmation", () => {
     mocks.redeem.mockResolvedValueOnce({ err: new Error("Claim rejected") })
     render(() => <CampaignReward />)
     fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    flush()
     const retry = await screen.findByRole("button", { name: "Retry preview" })
     expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull()
     await waitFor(() => expect(retry).toBeEnabled())
     fireEvent.click(retry)
+    flush()
     await screen.findByText("Reward claimed")
     expect(mocks.preview).toHaveBeenCalledTimes(3)
     expect(mocks.redeem).toHaveBeenCalledTimes(1)
@@ -415,9 +436,11 @@ describe("campaign reward confirmation", () => {
     mocks.redeem.mockResolvedValueOnce({ err: new Error("Old claim rejected") })
     render(() => <CampaignReward />)
     fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    flush()
     await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(2))
     mocks.token = "next-private-token"
     setHash("#next")
+    flush()
     expect(
       await screen.findByRole("button", { name: "Claim reward" })
     ).toBeEnabled()
@@ -438,6 +461,7 @@ describe("campaign reward confirmation", () => {
     )
     render(() => <CampaignReward />)
     fireEvent.click(await screen.findByRole("button", { name: "Claim reward" }))
+    flush()
     setAccount({ uid: "other", email: "other@example.test" } as User)
     finish({ ok: { reward: { ...offer, status: "redeemed" } } })
     await waitFor(() =>

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { renderHook, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -35,10 +36,7 @@ import {
   setRightPaneTab,
   useArtifactViewer,
 } from "./useArtifactViewer"
-import {
-  resetV2FilePreviewRequests,
-  v2FilePreviewRequest,
-} from "@/lib/v2FilePreview"
+import { resetFilePreviewRequests, filePreviewRequest } from "@/lib/filePreview"
 
 describe("useArtifactViewer", () => {
   beforeEach(() => {
@@ -49,7 +47,7 @@ describe("useArtifactViewer", () => {
     openFiles.mockClear()
     setRightSidebarOpen(false)
     setRightPaneTab("agent-tasks")
-    resetV2FilePreviewRequests()
+    resetFilePreviewRequests()
   })
 
   // Every entry point (chat feed, composer, markdown link, agent task, subject
@@ -64,14 +62,20 @@ describe("useArtifactViewer", () => {
 
     result.viewArtifact("artifact-1", "agent-1")
 
-    expect(v2FilePreviewRequest()).toMatchObject({
+    flush()
+    expect(filePreviewRequest()).toMatchObject({
       artifactId: "artifact-1",
       agentId: "agent-1",
     })
+    flush()
     expect(openModal).not.toHaveBeenCalled()
+    flush()
     expect(createOpenHandler).not.toHaveBeenCalled()
+    flush()
     expect(rightSidebarOpen()).toBe(true)
+    flush()
     expect(openFiles).not.toHaveBeenCalled()
+    flush()
     expect(rightPaneTab()).toBe("files")
   })
 
@@ -80,9 +84,12 @@ describe("useArtifactViewer", () => {
 
     result.viewArtifact(" nested/artifact-2 ", " agent-2 ")
 
+    flush()
     expect(selectedArtifactViewerId()).toBe("nested/artifact-2")
+    flush()
     expect(selectedArtifactViewerAgentId()).toBe("agent-2")
-    expect(v2FilePreviewRequest()).toMatchObject({
+    flush()
+    expect(filePreviewRequest()).toMatchObject({
       artifactId: "nested/artifact-2",
       agentId: "agent-2",
     })
@@ -93,7 +100,8 @@ describe("useArtifactViewer", () => {
 
     result.viewArtifact("artifact-3")
 
-    expect(v2FilePreviewRequest()).toMatchObject({
+    flush()
+    expect(filePreviewRequest()).toMatchObject({
       artifactId: "artifact-3",
       agentId: null,
     })
@@ -103,10 +111,12 @@ describe("useArtifactViewer", () => {
     const { result } = renderHook(() => useArtifactViewer())
 
     result.viewArtifact("artifact-1", "agent-1")
-    const first = v2FilePreviewRequest()?.requestId
+    flush()
+    const first = filePreviewRequest()?.requestId
     result.viewArtifact("artifact-1", "agent-1")
 
-    expect(v2FilePreviewRequest()?.requestId).not.toBe(first)
+    flush()
+    expect(filePreviewRequest()?.requestId).not.toBe(first)
   })
 
   it("opens the Folders surface, not a file, when no artifact id is given", () => {
@@ -114,8 +124,11 @@ describe("useArtifactViewer", () => {
 
     result.viewArtifact()
 
+    flush()
     expect(openFiles).toHaveBeenCalledWith({ workspaceId: null })
-    expect(v2FilePreviewRequest()).toBeNull()
+    flush()
+    expect(filePreviewRequest()).toBeNull()
+    flush()
     expect(openModal).not.toHaveBeenCalled()
   })
 
@@ -127,6 +140,7 @@ describe("useArtifactViewer", () => {
 
     result.viewArtifact("artifact-1", "agent-1")
 
+    flush()
     expect(document.activeElement).toBe(trigger)
     trigger.remove()
   })
@@ -141,6 +155,7 @@ describe("useArtifactViewer", () => {
 
     result.viewArtifact("artifact-1", "agent-1")
 
+    flush()
     expect(document.activeElement).not.toBe(trigger)
     trigger.remove()
   })
@@ -156,13 +171,18 @@ describe("useArtifactViewer", () => {
     })
     try {
       result.viewArtifact("deferred-file", "main")
+      flush()
       expect(rightSidebarOpen()).toBe(false)
+      flush()
       expect(rightPaneTab()).toBe("agent-tasks")
-      expect(v2FilePreviewRequest()).toBeNull()
+      flush()
+      expect(filePreviewRequest()).toBeNull()
       resolve(true)
-      await waitFor(() =>
-        expect(v2FilePreviewRequest()?.artifactId).toBe("deferred-file")
-      )
+      await waitFor(() => {
+        flush()
+        expect(filePreviewRequest()?.artifactId).toBe("deferred-file")
+      })
+      flush()
       expect(rightSidebarOpen()).toBe(true)
     } finally {
       release()

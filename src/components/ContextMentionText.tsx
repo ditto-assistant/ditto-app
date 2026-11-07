@@ -1,10 +1,11 @@
+import { queryData } from "@/lib/queryData"
 import { For, Show, untrack } from "solid-js"
 import { artifactMentionId } from "@/lib/contextMentions"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import type { JSX } from "solid-js"
+
 import AppIcon from "@/components/apps/AppIcon"
 import { SiGithub } from "@/lib/brand-icons"
 import {
@@ -13,6 +14,7 @@ import {
   resolveContextMentionDisplay,
   serializedContextMentionPattern,
 } from "@/lib/contextMentionPresentation"
+import type { JSX } from "@solidjs/web"
 
 interface ContextMentionTextProps {
   text: string
@@ -86,7 +88,7 @@ function MemoryMentionChip(props: { shareId: string }) {
   const data = () => {
     if (!share.isSuccess) return undefined
     void share.dataUpdatedAt
-    return untrack(() => share.data)
+    return untrack(() => queryData(share))
   }
   const unavailable = () => share.isError || data() === null
   // Only a share the viewer can read gets a destination: none while it is
@@ -125,6 +127,44 @@ function MemoryMentionChip(props: { shareId: string }) {
   )
 }
 
+/** A mention's 12px icon: the picked item's own image, else its kind's glyph. */
+export function ContextMentionIcon(props: {
+  kind: ContextMentionKind
+  id: string
+  iconUrl?: string
+}) {
+  return (
+    <Show
+      when={props.iconUrl}
+      fallback={
+        <span
+          class="h-3 w-3 [&>svg]:h-full [&>svg]:w-full"
+          innerHTML={
+            resolveContextMentionDisplay(props.kind, props.id).iconMarkup
+          }
+        />
+      }
+    >
+      {(url) => (
+        <Show
+          when={props.kind === "github_repo"}
+          fallback={
+            <AppIcon url={url()} alt="" class="h-3 w-3 rounded-[3px]" />
+          }
+        >
+          <span class="relative h-3 w-3">
+            <AppIcon url={url()} alt="" class="h-3 w-3 rounded-[3px]" />
+            <SiGithub
+              class="absolute -bottom-px -right-px h-1.5 w-1.5 rounded-full bg-background"
+              aria-hidden="true"
+            />
+          </span>
+        </Show>
+      )}
+    </Show>
+  )
+}
+
 export function ContextMentionBadge(props: {
   kind: ContextMentionKind
   id: string
@@ -133,36 +173,16 @@ export function ContextMentionBadge(props: {
 }) {
   const display = () =>
     resolveContextMentionDisplay(props.kind, props.id, props.label)
-  const icon = () => {
-    if (props.iconUrl && props.kind === "github_repo") {
-      return (
-        <span class="relative h-3 w-3">
-          <AppIcon url={props.iconUrl} alt="" class="h-3 w-3 rounded-[3px]" />
-          <SiGithub
-            class="absolute -bottom-px -right-px h-1.5 w-1.5 rounded-full bg-background"
-            aria-hidden="true"
-          />
-        </span>
-      )
-    }
-    if (props.iconUrl) {
-      return (
-        <AppIcon url={props.iconUrl} alt="" class="h-3 w-3 rounded-[3px]" />
-      )
-    }
-    return (
-      <span
-        class="h-3 w-3 [&>svg]:h-full [&>svg]:w-full"
-        innerHTML={display().iconMarkup}
-      />
-    )
-  }
   const contents = () => (
     <>
       <span class="relative inline-block" aria-hidden="true">
         <span class="invisible">@</span>
         <span class="absolute inset-0 flex items-center justify-center">
-          {icon()}
+          <ContextMentionIcon
+            kind={props.kind}
+            id={props.id}
+            iconUrl={props.iconUrl}
+          />
         </span>
       </span>
       <span>{display().label}</span>

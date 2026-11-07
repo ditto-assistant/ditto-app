@@ -1,9 +1,11 @@
-import { activeCodeThreadId } from "@/lib/codeThreads"
-import { type Accessor, batch, createSignal } from "solid-js"
 import {
-  showV2Chat,
-  v2CardSurfaceView,
-} from "@/components/v2/v2CardSurfaceState"
+  clearLocalSelection,
+  isLocalSessionID,
+  openLocalSession,
+} from "@/desktop/local-chat-state"
+import { activeCodeThreadId } from "@/lib/codeThreads"
+import { type Accessor, createSignal } from "solid-js"
+import { cardSurfaceView, showChat } from "@/components/files/cardSurfaceState"
 import {
   getLastNavigationSpaceTab,
   mainSurface,
@@ -55,7 +57,6 @@ export type PrimarySurfaceDestination =
   | "studio"
   | "temporary"
   | "ai"
-  | "connections"
 type OpenTemporaryChatsOptions = {
   /** Put the caret in the composer once the surface is up. */
   focus?: boolean
@@ -87,6 +88,11 @@ export interface SurfaceCoordinator {
   setFriendsSearchQuery: (value: string) => void
   openPrimary: (destination: PrimarySurfaceDestination) => void
   openNewChat: (agent?: PendingAgentThread) => void
+  /**
+   * Ditto, the main agent, as the agents pane opens it: the empty Home screen
+   * whose first send continues Main's one conversation. Creates no thread.
+   */
+  openMainChat: () => void
   /**
    * The pending draft was opened as Main and that Main has nothing in it yet,
    * so its first send writes Main itself rather than a child thread.
@@ -142,8 +148,8 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const leaveCardSurface = (): void => {
     closeFriendSearch()
     clearPendingAgentThread()
-    if (v2CardSurfaceView() !== "cards") return
-    const target = showV2Chat()
+    if (cardSurfaceView() !== "cards") return
+    const target = showChat()
     if (target && target.threadId !== activeThreadId()) {
       setActiveThreadId(target.threadId)
     }
@@ -154,14 +160,24 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     // Read the safe, already-loaded directory only on this action; no new
     // query or render-time dependency is needed to label a Main draft.
     const main = agent ? undefined : mainIdentity()
-    batch(() => {
+    {
       closeFriendSearch()
-      showV2Chat()
+      showChat()
       setActiveThreadId(null)
       startNewAgentThread(
         agent ?? { agentId: main!.agentId, agentName: main!.name, main: true }
       )
       requestNewChat()
+    }
+  }
+
+  const openMainChat = (): void => {
+    const main = mainIdentity()
+    openNewChat({
+      agentId: main.agentId,
+      agentName: main.name,
+      main: true,
+      continueMain: true,
     })
   }
 
@@ -186,13 +202,13 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openChatDirectory = (): void => {
-    batch(() => {
+    {
       closeFriendSearch()
-      showV2Chat()
+      showChat()
       setActiveThreadId(null)
       clearPendingAgentThread()
       requestNewChat()
-    })
+    }
   }
 
   const openMainAgent = (): void => {
@@ -204,16 +220,21 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       return
     }
     clearPendingAgentThread()
-    showV2Chat()
+    showChat()
     setActiveThreadId(main.mainThreadId === "main" ? null : main.mainThreadId)
     requestMainAgent()
   }
 
   const openThread = (threadId: string): void => {
+    if (isLocalSessionID(threadId)) {
+      openChatDirectory()
+      openLocalSession(threadId)
+      return
+    }
     // Historical Search-card sessions open as ordinary conversations now —
     // the Cards surface hosts notifications, not threads (Aug 28 redesign).
     closeFriendSearch()
-    showV2Chat()
+    showChat()
     setActiveThreadId(threadId)
     requestMainAgent()
   }
@@ -235,12 +256,12 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openFriendSearch = (): void => {
-    batch(() => {
+    {
       leaveCardSurface()
       setSelectedFriendshipId(null)
       requestFriends()
       setFriendSearchOpen(true)
-    })
+    }
   }
 
   const openFriend = (friendshipId: number): void => {
@@ -333,17 +354,13 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "ai":
         openAI()
         break
-      case "connections":
-        openConnections()
-        break
     }
   }
 
   const applyView = (view: ParsedView): void => {
     switch (view.surface) {
       case "new-chat":
-        // Navigating home returns to the directory. ViewUrlSync handles the
-        // one-time ordinary app launch separately through openNewChat().
+        // Home does not create a draft. Chat actions select a pending agent.
         openChatDirectory()
         break
       case "chat":
@@ -403,7 +420,10 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const guarded =
     <Args extends unknown[]>(action: (...args: Args) => void) =>
     (...args: Args): void =>
-      runAfterSurfaceLeave(() => batch(() => action(...args)))
+      runAfterSurfaceLeave(() => {
+        clearLocalSelection()
+        action(...args)
+      })
 
   return {
     surface: mainSurface,
@@ -419,6 +439,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     setFriendsSearchQuery,
     openPrimary: guarded(openPrimary),
     openNewChat: guarded(openNewChat),
+    openMainChat: guarded(openMainChat),
     mainDraftWritesMain,
     mainDraftMainThread,
     openChatDirectory: guarded(openChatDirectory),

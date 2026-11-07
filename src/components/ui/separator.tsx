@@ -1,9 +1,11 @@
 import { Separator as SeparatorPrimitive } from "@kobalte/core/separator"
-import { ComponentProps, splitProps } from "solid-js"
+import { omit } from "solid-js"
 import { cn } from "@/lib/utils"
+import type { ComponentProps } from "@solidjs/web"
 
 function Separator(props: ComponentProps<typeof SeparatorPrimitive>) {
-  const [local, rest] = splitProps(props, ["class", "orientation"])
+  const local = props
+  const rest = omit(props, "class", "orientation")
   const orientation = local.orientation ?? "horizontal"
   return (
     <SeparatorPrimitive

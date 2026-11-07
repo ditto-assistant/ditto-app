@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
+import { getErrorCode } from "@/types/errors"
 import { SlackInstallSchema, SlackStatusSchema } from "@/api/slack"
-import { DiscordInstallSchema, DiscordStatusSchema } from "@/api/discord"
+import {
+  DiscordBYOBGuildsSchema,
+  DiscordInstallSchema,
+  DiscordStatusSchema,
+} from "@/api/discord"
 import { GoogleStatusSchema } from "@/api/apps"
 import { ComposioAppsResponseSchema } from "@/api/composio"
 import {
@@ -18,6 +23,8 @@ import {
   BrowserLoginSchema,
   GrantSchema,
   KeyringSchema,
+  RecoverPassphraseResponseSchema,
+  RotatePassphraseResponseSchema,
   SecretMetadataSchema,
   SecretsVocabularySchema,
   SetupKeyringResponseSchema,
@@ -332,6 +339,36 @@ describe("simulator app connections", () => {
 describe("simulator secrets vault", () => {
   beforeEach(() => resetSimulatorVault())
 
+  it("returns the real rename collision code and preserves the existing secrets", async () => {
+    const collision = await fetchDittoAPI(
+      "/api/v5/secrets/rename",
+      SecretMetadataSchema,
+      {
+        method: "POST",
+        body: {
+          name: "FIGMA_API_TOKEN",
+          newName: "LINEAR_API_KEY",
+          passphrase: "synthetic-passphrase",
+        },
+      }
+    )
+    expect(getErrorCode(collision.err)).toBe("secret_name_taken")
+    const renamed = await fetchDittoAPI(
+      "/api/v5/secrets/rename",
+      SecretMetadataSchema,
+      {
+        method: "POST",
+        body: {
+          name: "FIGMA_API_TOKEN",
+          newName: "RENAMED_FIGMA",
+          passphrase: "synthetic-passphrase",
+        },
+      }
+    )
+    expect(renamed.ok?.name).toBe("RENAMED_FIGMA")
+    expect(renamed.ok?.allowedHosts).toEqual(["api.figma.com"])
+  })
+
   it("serves Maya's vault and round-trips a secret", async () => {
     const vocabulary = await fetchDittoAPI(
       "/api/v5/secrets/vocabulary",
@@ -388,7 +425,7 @@ describe("simulator secrets vault", () => {
   it("enforces a rotated passphrase and logs the failed unlock", async () => {
     const rotated = await fetchDittoAPI(
       "/api/v5/secrets/keyring/rotate",
-      KeyringSchema,
+      RotatePassphraseResponseSchema,
       {
         method: "POST",
         body: {
@@ -398,6 +435,7 @@ describe("simulator secrets vault", () => {
       }
     )
     expect(rotated.err).toBeFalsy()
+    expect(rotated.ok).toEqual({ status: "rotated" })
     const grants = await fetchDittoAPI(
       "/api/v5/secrets/grants",
       z.object({ grants: z.array(GrantSchema) })
@@ -505,7 +543,7 @@ describe("simulator secrets vault", () => {
     expect(setup.ok?.keyring.configured).toBe(true)
     const recovered = await fetchDittoAPI(
       "/api/v5/secrets/keyring/recover",
-      KeyringSchema,
+      RecoverPassphraseResponseSchema,
       {
         method: "POST",
         body: {
@@ -515,6 +553,7 @@ describe("simulator secrets vault", () => {
       }
     )
     expect(recovered.err).toBeFalsy()
+    expect(recovered.ok).toEqual({ status: "recovered" })
   })
 })
 
@@ -617,5 +656,45 @@ describe("simulator onboarding journeys and account", () => {
       { method: "DELETE" }
     )
     expect(result.err?.message).toContain("turned off in the demo")
+  })
+})
+
+describe("simulated Discord own bot", () => {
+  beforeEach(() => resetSimulatorVault())
+
+  it("walks token → invite → connect with the token never on the wire again", async () => {
+    const put = await fetchDittoAPI("/api/v5/secrets", SecretMetadataSchema, {
+      method: "PUT",
+      body: {
+        passphrase: "any",
+        name: "MY_DISCORD_BOT",
+        value: "synthetic.discord.bot-token-for-simulator-only",
+        provider: "discord",
+      },
+    })
+    expect(put.ok?.provider).toBe("discord")
+
+    const guilds = (path: string) => raw(path)
+    const url = `/api/v2/users/${USER}/discord/byob/guilds?secret=MY_DISCORD_BOT`
+    const first = DiscordBYOBGuildsSchema.parse((await guilds(url)).json)
+    expect(first.guilds).toEqual([])
+    expect(first.inviteUrl).toContain("client_id=")
+    const again = DiscordBYOBGuildsSchema.parse((await guilds(url)).json)
+    expect(again.guilds).toHaveLength(1)
+
+    const missing = await raw(
+      `/api/v2/users/${USER}/discord/byob/guilds?secret=NOPE`
+    )
+    expect(missing.status).toBe(404)
+
+    const install = await raw(`/api/v2/users/${USER}/discord/byob/installs`, {
+      method: "POST",
+      body: JSON.stringify({
+        secret: "MY_DISCORD_BOT",
+        guildId: again.guilds[0].id,
+      }),
+    })
+    expect(DiscordInstallSchema.parse(install.json).botIdentity).toBe("byob")
+    expect(JSON.stringify(install.json)).not.toContain("bot-token")
   })
 })

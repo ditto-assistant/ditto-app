@@ -1,13 +1,46 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { flush } from "solid-js"
 import { ContentV2Schema } from "@/api/memories"
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render as renderWithoutClient,
+  screen,
+  within,
+} from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import type { ContentV2 } from "@/api/getMemories"
+import { ThinkingAgentNameContext } from "./thinkingAgentContext"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
 } from "@/lib/androidModeration"
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
+}))
+vi.mock("@/hooks/useComposioApps", () => ({
+  useComposioApps: () => ({ isPending: true }),
+  useConnectComposioApp: () => ({ mutate: vi.fn() }),
+}))
+const render: typeof renderWithoutClient = (ui, options) =>
+  renderWithoutClient(ui, {
+    ...options,
+    wrapper: (props) => (
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        {props.children}
+      </QueryClientProvider>
+    ),
+  })
 
 const mockViewArtifact = vi.fn()
 vi.mock("./GenUIBillingControl", () => ({
@@ -72,29 +105,29 @@ vi.mock("@/api/composio", async (importOriginal) => {
 
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
-  useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateAutomation: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateAutomation: () => ({ isPending: false, mutate: vi.fn() }),
+  useDeleteAutomation: () => ({ isPending: false, mutate: vi.fn() }),
   useSetAutomationEnabled: () => ({
     isPending: false,
-    mutateAsync: vi.fn(),
+    mutate: vi.fn(),
   }),
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
-  useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
-  useRunRecipeNow: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
   useRecordChatCardDecision: () => vi.fn(),
 }))
 
 vi.mock("@/hooks/useFeedbackReports", () => ({
   useCreateFeedbackReport: () => ({
     isPending: false,
-    mutateAsync: vi.fn(),
+    mutate: vi.fn(),
   }),
-  useSubmitFeedbackDraft: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useSubmitFeedbackDraft: () => ({ isPending: false, mutate: vi.fn() }),
   useDeleteFeedbackDraft: () => ({ isPending: false, mutate: vi.fn() }),
   useFeedbackReport: () => ({
     data: undefined,
@@ -103,7 +136,7 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
     isPending: true,
   }),
   useFeedbackMessages: () => ({ data: [], isSuccess: true, isPending: false }),
-  useSendFeedbackFollowUp: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useSendFeedbackFollowUp: () => ({ isPending: false, mutate: vi.fn() }),
   useAddFeedbackAttachment: () => ({ isPending: false, mutate: vi.fn() }),
   useSetFeedbackAttachmentIncluded: () => ({
     isPending: false,
@@ -226,6 +259,7 @@ const openActivity = () => {
   })
   if (activityToggle.getAttribute("aria-expanded") === "false") {
     fireEvent.click(activityToggle)
+    flush()
   }
   expect(activityToggle).toHaveAttribute("aria-expanded", "true")
   return activityToggle
@@ -321,18 +355,22 @@ describe("MessagePartsRenderer activity grouping", () => {
         "Plan reference details remain inspectable"
       )
       fireEvent.click(details)
+      flush()
       const result = screen.getByRole("button", {
         name: /^Looked up Ditto features/i,
       })
       fireEvent.click(result)
+      flush()
       expect(container).toHaveTextContent(
         "Plan reference details remain inspectable"
       )
       const ranCode = screen.getByRole("button", { name: /^Ran code/i })
       fireEvent.click(ranCode)
+      flush()
       const output = screen.getByRole("button", { name: "Output" })
       expect(output).toHaveAttribute("aria-expanded", "false")
       fireEvent.click(output)
+      flush()
       expect(container.querySelectorAll("pre").length).toBeGreaterThan(1)
       expect(
         container.querySelector(
@@ -387,11 +425,14 @@ describe("MessagePartsRenderer activity grouping", () => {
         name: /Working context compacted/,
       })
       fireEvent.click(buttons[0])
+      flush()
       expect(screen.getByText("First immutable summary")).toBeVisible()
       fireEvent.click(buttons[1])
+      flush()
       expect(screen.getByText("Second immutable summary")).toBeVisible()
       expect(screen.getByText("First immutable summary")).toBeVisible()
       setLiveParts([...parts, { type: "text", content: "New streamed text" }])
+      flush()
       expect(screen.getByText("First immutable summary")).toBeVisible()
       expect(screen.getByText("Second immutable summary")).toBeVisible()
       view.unmount()
@@ -499,6 +540,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       screen.queryByText("Create an event on the connected calendar.")
     ).not.toBeInTheDocument()
     fireEvent.click(toggle)
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(
       screen.getByText(
@@ -544,6 +586,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     )
     expect(screen.queryByText("No matching tools")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: /0 tools found/ }))
+    flush()
     expect(screen.getByText("No matching tools")).toBeInTheDocument()
     expect(screen.getByText("“teleport”")).toBeInTheDocument()
   })
@@ -652,7 +695,7 @@ describe("MessagePartsRenderer activity grouping", () => {
           '[data-generative-card-kind="billing_control"]'
         )
       ).toBe(trusted)
-      expect(container.querySelector(".v2-gen-ui-minimized")).toBeNull()
+      expect(container.querySelector(".gen-ui-minimized")).toBeNull()
     }
   )
 
@@ -822,7 +865,7 @@ describe("MessagePartsRenderer activity grouping", () => {
 
     // Compact cards render fully interactive inside the bubble — the user
     // answers right in the transcript, no detour through a receipt.
-    expect(document.querySelector(".v2-gen-ui-inline")).toBeInTheDocument()
+    expect(document.querySelector(".gen-ui-inline")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument()
     expect(screen.queryByText('"kind":"gen_ui"')).not.toBeInTheDocument()
   })
@@ -931,6 +974,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("Answer stays visible.")).toBeInTheDocument()
 
     fireEvent.click(activityToggle)
+    flush()
 
     expect(activityToggle).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Recalled Memories (2)")).toBeInTheDocument()
@@ -938,6 +982,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getAllByText("Searched the web").length).toBeGreaterThan(0)
 
     fireEvent.click(activityToggle)
+    flush()
 
     expect(activityToggle).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByText("Thought process")).toBeInTheDocument()
@@ -1026,6 +1071,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText(`{"query":"dit`)).toBeInTheDocument()
 
     setStreamingArgs(new Map([["call-search", `{"query":"ditto"}`]]))
+    flush()
     expect(screen.getByText(`{"query":"ditto"}`)).toBeInTheDocument()
   })
 
@@ -1055,6 +1101,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     for (let i = 0; i < 3; i++) {
       setParts((previous) => [...previous, result(`search-${i}`)])
+      flush()
       expect(screen.getByRole("button", { name: /Working|Details/ })).toBe(
         toggle
       )
@@ -1064,17 +1111,73 @@ describe("MessagePartsRenderer activity grouping", () => {
         content.querySelector('[aria-label="Tool search results"]')
       ).not.toBeNull()
       setParts((previous) => [...previous, call(`search-${i + 1}`)])
+      flush()
       expect(screen.getByRole("button", { name: /Working/ })).toBe(toggle)
     }
     fireEvent.click(toggle)
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     setParts((previous) => [...previous, result("search-3"), call("search-4")])
+    flush()
     expect(screen.getByRole("button", { name: /Working/ })).toBe(toggle)
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(document.getElementById(contentId)).toBe(content)
     setStreaming(false)
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByRole("button", { name: /Details/ })).toBe(toggle)
+  })
+
+  // Reasoning is model-written like the reply, so its TeX keeps its
+  // delimiters instead of losing the backslashes (DITTO-1496).
+  it("renders math in reasoning", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "reasoning",
+            content: "The area is \\(\\pi r^2\\).",
+            isStreaming: true,
+          },
+        ]}
+        keyPrefix="reasoning-math"
+        isMessageStreaming
+      />
+    ))
+    const math = document.querySelector<HTMLElement>(".math-tex")
+    expect(math?.dataset.tex).toBe("\\(\\pi r^2\\)")
+  })
+
+  it("names the agent thinking while reasoning streams (DITTO-1996)", () => {
+    const reasoning: ContentV2[] = [
+      { type: "reasoning", content: "Weighing it up", isStreaming: true },
+    ]
+    render(() => (
+      <ThinkingAgentNameContext value={() => "Research Bot"}>
+        <MessagePartsRenderer
+          parts={reasoning}
+          keyPrefix="thinking-name"
+          isMessageStreaming
+          compactAssistant
+        />
+      </ThinkingAgentNameContext>
+    ))
+    const toggle = screen.getByRole("button", { name: /Working/ })
+    expect(toggle).toHaveTextContent("Research Bot is thinking…")
+    expect(toggle).not.toHaveTextContent("Thinking...")
+  })
+
+  it("falls back to Ditto outside a chat feed", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[{ type: "reasoning", content: "Hmm", isStreaming: true }]}
+        keyPrefix="thinking-default"
+        isMessageStreaming
+      />
+    ))
+    expect(screen.getByRole("button", { name: /Working/ })).toHaveTextContent(
+      "Ditto is thinking…"
+    )
   })
 
   it("collapses automatic activity only when the response finishes", () => {
@@ -1101,8 +1204,10 @@ describe("MessagePartsRenderer activity grouping", () => {
         isStreaming: false,
       },
     ])
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     setStreaming(false)
+    flush()
     expect(screen.getByRole("button", { name: /Details/ })).toBe(toggle)
     expect(toggle).toHaveAttribute("aria-expanded", "false")
   })
@@ -1483,6 +1588,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(activityToggle).toHaveAttribute("aria-expanded", "false")
 
     fireEvent.click(activityToggle)
+    flush()
 
     // The unified row's accessible name includes its status label
     // (e.g. "Create Automation Completed"), so match on the prefix.
@@ -1493,6 +1599,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       proposalButtons.every((button) => button.hasAttribute("aria-expanded"))
     ).toBe(true)
     fireEvent.click(proposalButtons[proposalButtons.length - 1])
+    flush()
 
     expect(
       screen.getByText("automation proposal unavailable")
@@ -1559,6 +1666,34 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
         "Medical guidance discussing suicide prevention resources."
       )
     ).toBeInTheDocument()
+  })
+
+  it("keeps the reply's header when Android hides its content", () => {
+    platformMock.info.isAndroid = true
+    platformMock.isNativePlatform = true
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "text",
+            content: "Unsafe stored response",
+            safety: {
+              flagged: true,
+              explicit: true,
+              androidDisplayBlocked: true,
+              code: "moderation_blocked",
+            },
+          },
+        ]}
+        keyPrefix="android-explicit-header"
+        compactAssistant
+        header={<div data-testid="reply-header">GPT-6 Luna</div>}
+      />
+    ))
+    expect(
+      screen.getByTestId("android-explicit-message-placeholder")
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("reply-header")).toBeInTheDocument()
   })
 
   it("hides backend-flagged stored content on native Android while preserving message actions", async () => {
@@ -1798,6 +1933,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
 
     expect(screen.getAllByText("Presented artifact").length).toBeGreaterThan(0)
     fireEvent.click(screen.getByText("Open"))
+    flush()
     expect(mockViewArtifact).toHaveBeenCalledWith("artifact-1")
   })
 
@@ -1838,6 +1974,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Toggle artifact result details" })
     )
+    flush()
 
     const itemButton = screen
       .getByText("docs/uri-artifact.md")
@@ -1845,6 +1982,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     expect(itemButton).not.toBeNull()
     expect(itemButton).not.toBeDisabled()
     fireEvent.click(itemButton!)
+    flush()
 
     expect(mockViewArtifact).toHaveBeenCalledWith("artifact-uri", "agent-1")
   })
@@ -2009,6 +2147,7 @@ describe("MessagePartsRenderer attachments", () => {
         />
       ))
       fireEvent.click(screen.getByLabelText("Open " + kind + ": " + filename))
+      flush()
       expect(mockHandleImageClick).toHaveBeenCalledWith(
         "https://storage.example/download?id=123",
         { contentType: type, filename }
@@ -2052,6 +2191,7 @@ describe("MessagePartsRenderer attachments", () => {
     ))
 
     fireEvent.click(screen.getByLabelText("Open Markdown file: notes.md"))
+    flush()
     expect(mockViewArtifact).toHaveBeenCalledWith("art-123")
   })
 
@@ -2173,205 +2313,6 @@ it.each([
   }
 )
 
-it.each(["unchanged", "before-load", "between-frames", "detached"])(
-  "respects %s reading intent when a delayed generated image loads",
-  (intent) => {
-    const callbacks: FrameRequestCallback[] = []
-    const frame = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((callback) => {
-        callbacks.push(callback)
-        return callbacks.length
-      })
-    const scroll = document.createElement("div")
-    const unrelatedScroll = document.createElement("div")
-    unrelatedScroll.className = "messages-scroll-view"
-    unrelatedScroll.scrollTop = 200
-    document.body.appendChild(unrelatedScroll)
-    scroll.className = "messages-scroll-view"
-    scroll.scrollTop = 500
-    Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
-    Object.defineProperty(scroll, "clientHeight", { value: 600 })
-    scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
-    const anchor = document.createElement("div")
-    anchor.className = "message-pair"
-    anchor.dataset.messageId = "reading-anchor"
-    let layoutShift = 0
-    anchor.getBoundingClientRect = () =>
-      ({
-        top: 520 + layoutShift - scroll.scrollTop,
-        bottom: 700 + layoutShift - scroll.scrollTop,
-      }) as DOMRect
-    scroll.appendChild(anchor)
-    document.body.appendChild(scroll)
-    const host = document.createElement("div")
-    scroll.appendChild(host)
-    const rendered = render(
-      () => (
-        <MessagePartsRenderer
-          compactAssistant
-          keyPrefix={`delayed-image-${intent}`}
-          parts={[
-            {
-              type: "tool_result_image",
-              content: "https://images.example/delayed.png",
-              toolCallResponse: {
-                id: "delayed-image",
-                output: JSON.stringify({ title: "Delayed image" }),
-              },
-            },
-          ]}
-        />
-      ),
-      { container: host }
-    )
-    const image = screen.getByAltText("Delayed image")
-    layoutShift = 300
-    if (intent === "before-load") {
-      scroll.scrollTop = 700
-      fireEvent.scroll(scroll)
-    }
-    if (intent === "detached") host.remove()
-    fireEvent.load(image)
-    if (intent === "between-frames") scroll.scrollTop = 700
-    while (callbacks.length) callbacks.shift()!(0)
-    expect(scroll.scrollTop).toBe(
-      intent === "unchanged" ? 800 : intent === "detached" ? 500 : 700
-    )
-    rendered.unmount()
-    scroll.remove()
-    unrelatedScroll.remove()
-    frame.mockRestore()
-  }
-)
-
-it("keeps the reading anchor when a collapsed generated image loads after reopening", () => {
-  const callbacks: FrameRequestCallback[] = []
-  const frame = vi
-    .spyOn(window, "requestAnimationFrame")
-    .mockImplementation((callback) => {
-      callbacks.push(callback)
-      return callbacks.length
-    })
-  const runFrames = () => {
-    while (callbacks.length) callbacks.shift()!(0)
-  }
-  const scroll = document.createElement("div")
-  scroll.className = "messages-scroll-view"
-  scroll.scrollTop = 500
-  Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
-  Object.defineProperty(scroll, "clientHeight", { value: 600 })
-  scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
-  const anchor = document.createElement("div")
-  anchor.className = "message-pair"
-  anchor.dataset.messageId = "collapsed-image-anchor"
-  let layoutShift = 0
-  anchor.getBoundingClientRect = () =>
-    ({
-      top: 520 + layoutShift - scroll.scrollTop,
-      bottom: 700 + layoutShift - scroll.scrollTop,
-    }) as DOMRect
-  scroll.appendChild(anchor)
-  document.body.appendChild(scroll)
-  const host = document.createElement("div")
-  scroll.appendChild(host)
-  const rendered = render(
-    () => (
-      <MessagePartsRenderer
-        compactAssistant
-        keyPrefix="collapsed-generated-image"
-        parts={[
-          {
-            type: "tool_result_image",
-            content: "https://images.example/collapsed.png",
-            toolCallResponse: {
-              id: "collapsed-image",
-              output: JSON.stringify({ title: "Collapsed image" }),
-            },
-          },
-        ]}
-      />
-    ),
-    { container: host }
-  )
-
-  fireEvent.click(host.querySelector(".chat-generated-image-toggle")!)
-  runFrames()
-  scroll.scrollTop = 650
-  fireEvent.click(host.querySelector(".chat-generated-image-toggle")!)
-  runFrames()
-  const image = screen.getByAltText("Collapsed image")
-  layoutShift = 300
-  fireEvent.load(image)
-  runFrames()
-
-  expect(scroll.scrollTop).toBe(950)
-  rendered.unmount()
-  scroll.remove()
-  frame.mockRestore()
-})
-
-it("uses the latest reader anchor when a generated image loads after scrolling", () => {
-  const scroll = document.createElement("div")
-  scroll.className = "messages-scroll-view"
-  scroll.scrollTop = 500
-  Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
-  Object.defineProperty(scroll, "clientHeight", { value: 600 })
-  scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
-  let layoutShift = 0
-  const imageRow = document.createElement("div")
-  imageRow.className = "message-pair"
-  imageRow.dataset.messageId = "image-row"
-  imageRow.getBoundingClientRect = () =>
-    ({
-      top: 520 - scroll.scrollTop,
-      bottom: 950 + layoutShift - scroll.scrollTop,
-    }) as DOMRect
-  scroll.appendChild(imageRow)
-  const readerRow = document.createElement("div")
-  readerRow.className = "message-pair"
-  readerRow.dataset.messageId = "later-anchor"
-  readerRow.getBoundingClientRect = () =>
-    ({
-      top: 950 + layoutShift - scroll.scrollTop,
-      bottom: 1130 + layoutShift - scroll.scrollTop,
-    }) as DOMRect
-  scroll.appendChild(readerRow)
-  document.body.appendChild(scroll)
-  const host = document.createElement("div")
-  imageRow.appendChild(host)
-  const rendered = render(
-    () => (
-      <MessagePartsRenderer
-        compactAssistant
-        keyPrefix="reader-moved-before-image-load"
-        parts={[
-          {
-            type: "tool_result_image",
-            content: "https://images.example/delayed-reader.png",
-            toolCallResponse: {
-              id: "delayed-reader-image",
-              output: JSON.stringify({ title: "Delayed reader image" }),
-            },
-          },
-        ]}
-      />
-    ),
-    { container: host }
-  )
-  const image = screen.getByAltText("Delayed reader image")
-  Object.defineProperty(image, "complete", { value: false, configurable: true })
-
-  scroll.scrollTop = 800
-  scroll.dispatchEvent(new Event("scroll"))
-  layoutShift = 300
-  fireEvent.load(image)
-
-  expect(scroll.scrollTop).toBe(1100)
-  rendered.unmount()
-  scroll.remove()
-})
-
 it("places generated-image artifact actions in the message utility row", () => {
   const artifactId = "11111111-1111-4111-8111-111111111111"
   const { container } = render(() => (
@@ -2408,6 +2349,7 @@ it("places generated-image artifact actions in the message utility row", () => {
   expect(container.querySelector("[data-chat-image-frame]")).toBeNull()
 
   fireEvent.click(openArtifact)
+  flush()
   expect(mockViewArtifact).toHaveBeenCalledWith(artifactId)
 })
 
@@ -2436,8 +2378,10 @@ it("uses metadata agent scope for generated-image navigation", () => {
   fireEvent.click(
     screen.getByRole("button", { name: "Open artifact Scoped image" })
   )
+  flush()
   expect(mockViewArtifact).toHaveBeenLastCalledWith(artifactId, "agent-42")
   fireEvent.click(screen.getByAltText("Scoped image"))
+  flush()
   expect(mockViewArtifact).toHaveBeenLastCalledWith(artifactId, "agent-42")
 })
 
@@ -2487,6 +2431,7 @@ it("keeps the generated-image footer mounted as artifact metadata arrives and di
   expect(container.querySelector(".chat-response-utility-row")).toBeNull()
 
   setParts([imagePart(artifactId)])
+  flush()
   const utilityRow = container.querySelector(".chat-response-utility-row")
   expect(utilityRow).toContainElement(footer)
   expect(utilityRow).toContainElement(
@@ -2495,6 +2440,7 @@ it("keeps the generated-image footer mounted as artifact metadata arrives and di
   expect(screen.getByRole("button", { name: "Copy answer" })).toBe(footer)
 
   setParts([imagePart()])
+  flush()
   expect(container.querySelector(".chat-response-utility-row")).toBeNull()
   expect(screen.getByRole("button", { name: "Copy answer" })).toBe(footer)
   expect(
@@ -2544,6 +2490,7 @@ it("keeps the keyboard-accessible artifact card outside compact assistant mode",
   ))
   openActivity()
   fireEvent.click(screen.getByText("Open"))
+  flush()
   expect(mockViewArtifact).toHaveBeenCalledWith(artifactId)
 })
 
@@ -2580,6 +2527,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
     const ranCodeButtons = screen.getAllByRole("button", { name: /Ran code/i })
     // Click the inner run_code call toggle (not the outer activity row).
     fireEvent.click(ranCodeButtons[ranCodeButtons.length - 1])
+    flush()
 
     // The call renders the JS source under a "Code" label (not raw JSON args).
     expect(await screen.findByText("Code")).toBeInTheDocument()
@@ -2590,6 +2538,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
     expect(outputToggle).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByText("hello from console")).not.toBeInTheDocument()
     fireEvent.click(outputToggle)
+    flush()
     expect(outputToggle).toHaveAttribute("aria-expanded", "true")
     // Opening the result distinguishes Output / Result / Console.
     expect(screen.getByText("Output")).toBeInTheDocument()
@@ -2690,6 +2639,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
     ).toBeInTheDocument()
     expect(screen.getAllByText("DittoBench")).toHaveLength(1)
     fireEvent.click(screen.getByRole("button", { name: "Output" }))
+    flush()
     // Twice: the card names the page, and the envelope below still shows what
     // the script actually returned.
     expect(screen.getAllByText("DittoBench")).toHaveLength(2)
@@ -2729,6 +2679,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
       screen.queryByText(/partial log before timeout/)
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Output" }))
+    flush()
     // run_code owns its error rendering, so the console output of a failed run
     // is preserved (the generic error box would have dropped it).
     expect(
@@ -2808,6 +2759,7 @@ describe("MessagePartsRenderer AskUserQuestion", () => {
     openActivity()
     expect(screen.queryByTestId("ask-user-question")).toBeNull()
     fireEvent.click(screen.getAllByText("Read").at(-1)!)
+    flush()
     expect(
       screen.getByText('{"file_path":"src/auth/callback.ts"}')
     ).toBeInTheDocument()
@@ -2821,6 +2773,20 @@ describe("compact assistant transcript", () => {
       memories: [{ pairID: "memory-1", preview: "Source text" }],
     }),
   }
+  // One finished agent step, so Details has something to hold: recalled
+  // memories are not a step and stay out of it.
+  const step: ContentV2[] = [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id: "step-1", name: "run_code", args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "step-1", output: "{}" },
+    },
+  ]
   const usage: ContentV2 = {
     type: "token_usage",
     content: JSON.stringify({
@@ -2886,6 +2852,7 @@ describe("compact assistant transcript", () => {
       expect(details).toHaveAttribute("aria-expanded", "false")
       expect(screen.queryByRole("button", { name: "Output" })).toBeNull()
       fireEvent.click(details)
+      flush()
       const outputs = screen.getAllByRole("button", { name: "Output" })
       expect(outputs).toHaveLength(2)
       for (const output of outputs) {
@@ -2897,7 +2864,12 @@ describe("compact assistant transcript", () => {
   it("puts closed execution Details before the answer and pricing after it", async () => {
     const { container } = render(() => (
       <MessagePartsRenderer
-        parts={[recall, { type: "text", content: "The useful answer." }, usage]}
+        parts={[
+          recall,
+          ...step,
+          { type: "text", content: "The useful answer." },
+          usage,
+        ]}
         keyPrefix="compact-answer"
         compactAssistant
       />
@@ -2927,18 +2899,284 @@ describe("compact assistant transcript", () => {
     expect(pricing.closest(".chat-response-details")).toBeNull()
     expect(screen.queryByText("Worked")).not.toBeInTheDocument()
     await fireEvent.click(details)
-    expect(screen.getByText("Recalled Memories (1)")).toBeInTheDocument()
+    // A chat reply shows what it recalled at its head, not as a step.
+    expect(screen.queryByText("Recalled Memories (1)")).toBeNull()
     expect(container.querySelectorAll(".chat-token-usage")).toHaveLength(1)
     expect(
       screen.getAllByRole("button", { name: /^Details(?:\s|$)/ })
     ).toHaveLength(1)
   })
 
+  // DITTO-1510. The persisted shape of a Claude agent loop (backend
+  // stream_claude.go appends each turn's text, then its tool_use blocks, then
+  // the executor's results) and the simulator's `tools` stream: prose between
+  // tool calls. Sonnet 5.5 narrates every step this way.
+  const narratedTurn = (finalAnswer: boolean): ContentV2[] => [
+    { type: "text", content: "I'll start with memory." },
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id: "toolu_memory",
+        name: "search_memories",
+        args: '{"query":"hub planning"}',
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "toolu_memory", output: '{"results":[]}' },
+    },
+    { type: "text", content: "The skill text was cut off." },
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id: "toolu_code",
+        name: "run_code",
+        args: '{"code":"return 1"}',
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "toolu_code", output: '{"result":1}' },
+    },
+    ...(finalAnswer
+      ? [{ type: "text" as const, content: "Here is the plan." }]
+      : []),
+  ]
+  const follows = (a: Node, b: Node) =>
+    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it.each([false, true])(
+    "keeps inter-tool prose in stream order inside Details (streaming=%s)",
+    async (isMessageStreaming) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={narratedTurn(true)}
+          keyPrefix={`narrated-${isMessageStreaming}`}
+          compactAssistant
+          isMessageStreaming={isMessageStreaming}
+        />
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^(Details|Working)(?:\s|$)/ })
+      )
+      flush()
+      const details = screen.getByTestId("details-scroll")
+      const first = screen.getByText("I'll start with memory.")
+      const memory = screen.getByText(/Searched memories|Searching memories/)
+      const second = screen.getByText("The skill text was cut off.")
+      const code = screen.getByText(/Ran code|Running code/)
+      const answer = screen.getByText("Here is the plan.")
+      for (const narration of [first, second, memory, code]) {
+        expect(details.contains(narration)).toBe(true)
+      }
+      expect(follows(first, memory)).toBe(true)
+      expect(follows(memory, second)).toBe(true)
+      expect(follows(second, code)).toBe(true)
+      // Only the prose after the last step is the answer, below Details.
+      expect(details.contains(answer)).toBe(false)
+      expect(follows(details, answer)).toBe(true)
+    }
+  )
+
+  it.each([
+    ["ended on a step", [] as ContentV2[]],
+    ["ended on blank text", [{ type: "text", content: "  " }] as ContentV2[]],
+  ])(
+    "keeps a finished turn's last prose as the answer when it %s",
+    (_, tail) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={[...narratedTurn(false), ...tail]}
+          keyPrefix="narrated-no-answer"
+          compactAssistant
+        />
+      ))
+      const kept = screen.getByText("The skill text was cut off.")
+      expect(kept.closest(".chat-response-details")).toBeNull()
+      expect(screen.queryByText("I'll start with memory.")).toBeNull()
+    }
+  )
+
+  it("opens Details into a bounded box of its own", async () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[...step, { type: "text", content: "Answer" }]}
+        keyPrefix="bounded"
+        compactAssistant
+      />
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Details(?:\s|$)/ })
+    )
+    expect(screen.getByTestId("details-scroll")).toHaveClass(
+      "chat-details-scroll"
+    )
+    expect(screen.getByTestId("details-scroll")).toHaveAttribute(
+      "tabindex",
+      "0"
+    )
+    expect(screen.getByRole("region", { name: "Details" })).toBe(
+      screen.getByTestId("details-scroll")
+    )
+  })
+
+  it("follows the newest step while streaming, until the reader scrolls up", async () => {
+    let resized: (() => void) | undefined
+    const observed = new Set<Element>()
+    const original = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      constructor(callback: () => void) {
+        resized = callback
+      }
+      observe(target: Element) {
+        observed.add(target)
+      }
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver
+    try {
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={[...step]}
+          keyPrefix="follow"
+          compactAssistant
+          isMessageStreaming
+        />
+      ))
+      await fireEvent.click(
+        container.querySelector<HTMLElement>(".chat-activity-group-trigger")!
+      )
+      const box = screen.getByTestId("details-scroll")
+      let height = 900
+      let boxHeight = 300
+      Object.defineProperty(box, "scrollHeight", { get: () => height })
+      Object.defineProperty(box, "clientHeight", { get: () => boxHeight })
+      resized?.()
+      expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+
+      // The follower's own scroll event, delivered after more content landed,
+      // does not stop following.
+      height = 950
+      await fireEvent.scroll(box)
+      height = 1000
+      resized?.()
+      expect(box.scrollTop).toBe(700)
+
+      // A reader scroll that lands before its scroll event still wins.
+      box.scrollTop = 200
+      height = 1000
+      resized?.()
+      expect(box.scrollTop).toBe(200)
+      // Back at the tail, the box follows again.
+      box.scrollTop = 700
+      await fireEvent.scroll(box)
+      height = 1100
+      resized?.()
+      expect(box.scrollTop).toBe(800)
+
+      // The box itself shortens while the content stays put: it re-pins.
+      expect(observed.has(box)).toBe(true)
+      boxHeight = 200
+      resized?.()
+      expect(box.scrollTop).toBe(900)
+      boxHeight = 300
+      box.scrollTop = 800
+
+      // A shrink clamps the box to its new tail; growth after it still follows.
+      height = 500
+      box.scrollTop = 200
+      await fireEvent.scroll(box)
+      height = 1300
+      resized?.()
+      expect(box.scrollTop).toBe(1000)
+
+      // The reader scrolls up to an earlier step: new steps leave them there.
+      box.scrollTop = 100
+      await fireEvent.scroll(box)
+      height = 1200
+      resized?.()
+      expect(box.scrollTop).toBe(100)
+
+      // Once opened, Details stays mounted: closing and reopening it keeps
+      // the same box, so the reader comes back to the step they were on.
+      const trigger = container.querySelector<HTMLElement>(
+        ".chat-activity-group-trigger"
+      )!
+      await fireEvent.click(trigger)
+      await fireEvent.click(trigger)
+      expect(screen.getByTestId("details-scroll")).toBe(box)
+      height = 1500
+      resized?.()
+      expect(box.scrollTop).toBe(100)
+    } finally {
+      globalThis.ResizeObserver = original
+    }
+  })
+
+  it("keeps recalled memories out of Details and the answer", async () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[recall, { type: "text", content: "Answer" }]}
+        keyPrefix="recall-only"
+        compactAssistant
+      />
+    ))
+    expect(screen.getByText("Answer")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /^Details(?:\s|$)/ })
+    ).toBeNull()
+    expect(screen.queryByText(/Recalled Memories/)).toBeNull()
+  })
+
+  it("draws its header above Details and the answer", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[recall, ...step, { type: "text", content: "Answer" }]}
+        keyPrefix="header-order"
+        compactAssistant
+        header={<div data-testid="reply-header">Auto</div>}
+      />
+    ))
+    const header = screen.getByTestId("reply-header")
+    const details = container.querySelector(".chat-response-details")!
+    expect(details).not.toBeNull()
+    expect(
+      header.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      header.compareDocumentPosition(screen.getByText("Answer")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it.each([true, false])(
+    "leaves pricing to the reply's menu while streaming=%s",
+    (streaming) => {
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={[recall, { type: "text", content: "Answer" }, usage]}
+          keyPrefix="menu-owned-usage"
+          compactAssistant
+          usageInMenu
+          isMessageStreaming={streaming}
+          footer={streaming ? undefined : <button>Copy answer</button>}
+        />
+      ))
+      expect(container.querySelector(".chat-response-billing-row")).toBeNull()
+      expect(container.querySelector(".chat-token-usage")).toBeNull()
+      expect(screen.getByText("Answer")).toBeVisible()
+    }
+  )
+
   it("keeps message actions after the answer and outside expanded Details", async () => {
     const onCopy = vi.fn()
     render(() => (
       <MessagePartsRenderer
-        parts={[recall, { type: "text", content: "Answer" }, usage]}
+        parts={[recall, ...step, { type: "text", content: "Answer" }, usage]}
         keyPrefix="utility-row"
         compactAssistant
         footer={<button onClick={onCopy}>Copy answer</button>}
@@ -3103,6 +3341,7 @@ describe("compact assistant transcript", () => {
     })
     expect(open.closest(".chat-response-details")).toBeNull()
     fireEvent.click(open)
+    flush()
     expect(mockViewArtifact).toHaveBeenCalledWith("report-1")
   })
 
@@ -3128,6 +3367,7 @@ describe("compact assistant transcript", () => {
     const result = screen.getByText("Tool result")
     expect(result.closest(".chat-response-details")).toBeNull()
     fireEvent.click(result)
+    flush()
     expect(screen.getByText("Found three useful records.")).toBeVisible()
   })
 
@@ -3203,6 +3443,7 @@ describe("compact assistant transcript", () => {
       ...current,
       { type: "text", content: "Please review the proposed action." },
     ])
+    flush()
     expect(screen.getByRole("button", { name: /^approve$/i })).toBe(approve)
     expect(document.activeElement).toBe(approve)
     expect(approve.closest(".chat-response-details")).toBeNull()
@@ -3235,6 +3476,7 @@ describe("Save as workflow", () => {
 
   it("is not offered with workflow_from_chat off", () => {
     setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+    flush()
     render(() => (
       <MessagePartsRenderer
         parts={twoCalls}
@@ -3323,6 +3565,7 @@ describe("Save as workflow", () => {
       />
     ))
     fireEvent.click(saveButton()!)
+    flush()
     expect(
       await screen.findByRole("button", { name: /Drafting/i })
     ).toHaveAttribute("aria-busy", "true")
@@ -3360,6 +3603,7 @@ describe("Save as workflow", () => {
       />
     ))
     fireEvent.click(saveButton()!)
+    flush()
     await vi.waitFor(() =>
       expect(saveAsWorkflowMock.notifyError).toHaveBeenCalledOnce()
     )
@@ -3441,7 +3685,134 @@ describe("MessagePartsRenderer view rows", () => {
 
     expect(screen.queryByTestId("view-card")).not.toBeInTheDocument()
     openActivity()
-    expect(screen.getAllByText("Laid out a table").length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText("Couldn't show this as a card").length
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText("Laid out a table")).not.toBeInTheDocument()
+  })
+
+  // DITTO-1229: the backend's refusal, with the turn's error reference.
+  const refusal = {
+    error:
+      "show_table was not shown: a table needs at least one column. Fix it and call show_table again, or answer in prose.",
+    ref: "d4f1refused0000000000",
+  }
+
+  it("gives a reply that ends on a refused view a fallback with its reference", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={viewParts(refusal)}
+        keyPrefix="view-refused"
+        compactAssistant
+      />
+    ))
+
+    const fallback = screen.getByTestId("view-refused-fallback")
+    expect(fallback).toHaveTextContent(
+      "Ditto couldn't show this answer as a card"
+    )
+    expect(fallback).toHaveTextContent("Reference: d4f1refused0000000000")
+    // The model-facing repair text is not the user's copy: the refused call
+    // stays in the collapsed Details log instead of standing as the reply.
+    expect(fallback).not.toHaveTextContent("call show_table again")
+    expect(screen.queryByText(/call show_table again/)).not.toBeInTheDocument()
+    expect(screen.queryByText("Laid out a table")).not.toBeInTheDocument()
+  })
+
+  it("sends feedback carrying the refused view's reference", () => {
+    const prompts: string[] = []
+    const listener = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ prompt: string; handled: boolean }>
+      ).detail
+      detail.handled = true
+      prompts.push(detail.prompt)
+    }
+    window.addEventListener("ditto:error-feedback", listener)
+    try {
+      render(() => (
+        <MessagePartsRenderer
+          parts={viewParts(refusal)}
+          keyPrefix="view-refused-feedback"
+          compactAssistant
+        />
+      ))
+      fireEvent.click(
+        within(screen.getByTestId("view-refused-fallback")).getByRole(
+          "button",
+          { name: "Send feedback" }
+        )
+      )
+    } finally {
+      window.removeEventListener("ditto:error-feedback", listener)
+    }
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain("Reference: d4f1refused0000000000")
+  })
+
+  it("needs no fallback when the model answered in prose after the refusal", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ...viewParts(refusal),
+          { type: "text", content: "Here are the flights in prose." },
+        ]}
+        keyPrefix="view-refused-prose"
+        compactAssistant
+      />
+    ))
+
+    expect(
+      screen.getByText("Here are the flights in prose.")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByTestId("view-refused-fallback")
+    ).not.toBeInTheDocument()
+  })
+
+  it("needs no fallback when the model repaired the card", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ...viewParts(refusal),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: { id: "view-2", name: "show_table", args: "{}" },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "view-2",
+              output: JSON.stringify(servedViews[1]),
+            },
+          },
+        ]}
+        keyPrefix="view-refused-repaired"
+        compactAssistant
+      />
+    ))
+
+    expect(screen.getByTestId("view-card")).toBeInTheDocument()
+    expect(
+      screen.queryByTestId("view-refused-fallback")
+    ).not.toBeInTheDocument()
+  })
+
+  it("waits for the turn to finish before falling back", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={viewParts(refusal)}
+        keyPrefix="view-refused-streaming"
+        compactAssistant
+        isMessageStreaming
+      />
+    ))
+
+    expect(
+      screen.queryByTestId("view-refused-fallback")
+    ).not.toBeInTheDocument()
   })
 })
 
@@ -3470,6 +3841,7 @@ it.each(["Enter", " "])(
     image.focus()
     expect(image).toHaveFocus()
     fireEvent.keyDown(image, { key })
+    flush()
     expect(mockViewArtifact).toHaveBeenCalledWith(artifactId, undefined)
   }
 )
@@ -3524,6 +3896,7 @@ it.each([false, true])(
     })
     if (activity.getAttribute("aria-expanded") === "false")
       fireEvent.click(activity)
+    flush()
     expect(activity).toHaveAttribute("aria-expanded", "true")
     const expand = screen.queryByRole("button", {
       name: "Toggle artifact result details",
@@ -3536,8 +3909,562 @@ it.each([false, true])(
     } else {
       expect(expand).not.toBeNull()
       fireEvent.click(expand!)
+      flush()
       fireEvent.click(screen.getByRole("button", { name: /Other document/ }))
+      flush()
       expect(mockViewArtifact).toHaveBeenCalledWith(otherId)
     }
   }
 )
+
+describe("chat app connection actions", () => {
+  const offer = {
+    slug: "outlook",
+    name: "Outlook",
+    source: "composio",
+    connectionStatus: "available",
+    connectUrl: "/connections/apps?connect=outlook&connectSource=composio",
+  }
+  const result = (app = offer) => ({
+    kind: "chat_discovery",
+    showConnectActions: true,
+    apps: [app],
+  })
+  const parts = (
+    tool = "search_tools",
+    output: unknown = result()
+  ): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id: "discovery", name: tool, args: '{"query":"outlook"}' },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "discovery", output: JSON.stringify(output) },
+    },
+    {
+      type: "text",
+      content: "Outlook is available. Use the button to connect.",
+    },
+  ]
+  beforeEach(() => setTestFlags({ chat_app_discovery: true }))
+  afterEach(() => setTestFlags({}))
+
+  it.each(["search_tools", "discover_apps"])(
+    "shows Connect Outlook outside collapsed details for %s",
+    (tool) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(tool)}
+          keyPrefix="connect"
+          compactAssistant
+        />
+      ))
+      const link = screen.getByRole("button", { name: "Connect Outlook" })
+      expect(link).toBeVisible()
+      expect(link).not.toHaveAttribute("href")
+      expect(link.closest('[data-testid="chat-app-connections"]')).toBeTruthy()
+      const details = screen.getByRole("button", { name: /Details/i })
+      expect(details).toHaveAttribute("aria-expanded", "false")
+    }
+  )
+
+  it.each([
+    (value: unknown) => ({ result: value }),
+    (value: unknown) => ({
+      content: [{ type: "text", text: JSON.stringify(value) }],
+    }),
+    (value: unknown) => JSON.stringify(value),
+  ])("renders verified offers through supported transport wrappers", (wrap) => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", wrap(result()))}
+        keyPrefix="wrapped"
+        compactAssistant
+      />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
+  })
+
+  it.each(["search_tools", "mcp__other__search_tools"])(
+    "retains generic result details when no card is admitted for %s",
+    (tool) => {
+      setTestFlags({ chat_app_discovery: tool !== "search_tools" })
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(tool)}
+          keyPrefix="fallback"
+          compactAssistant
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: /Details/i }))
+      flush()
+      fireEvent.click(screen.getByRole("button", { expanded: false }))
+      flush()
+      expect(screen.getByText(/showConnectActions/)).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Connect Outlook" })
+      ).toBeNull()
+    }
+  )
+
+  it("hides a replayed action immediately when the flag turns off", () => {
+    render(() => (
+      <MessagePartsRenderer parts={parts()} keyPrefix="flag" compactAssistant />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
+    setTestFlags({})
+    flush()
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("does not show the action with the flag off initially", () => {
+    setTestFlags({})
+    render(() => (
+      <MessagePartsRenderer parts={parts()} keyPrefix="off" compactAssistant />
+    ))
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("does not trust a lookalike tool or its claimed origin", () => {
+    const forged = parts("mcp__other__search_tools")
+    forged[1].toolCallResponse!.originToolName = "search_tools"
+    render(() => (
+      <MessagePartsRenderer
+        parts={forged}
+        keyPrefix="forged"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it.each(["connected", "unknown", "connecting", "needs_attention"])(
+    "never offers a connection for %s",
+    (status) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(
+            "search_tools",
+            result({ ...offer, connectionStatus: status })
+          )}
+          keyPrefix="state"
+          compactAssistant
+        />
+      ))
+      expect(
+        screen.queryByRole("button", { name: "Connect Outlook" })
+      ).toBeNull()
+    }
+  )
+
+  it("renders a verified mixed-state lookup with a connected receipt and one connection action", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", {
+          kind: "chat_discovery",
+          showConnectActions: true,
+          apps: [
+            offer,
+            {
+              slug: "notion",
+              name: "Notion",
+              source: "composio",
+              connectionStatus: "connected",
+            },
+          ],
+        })}
+        keyPrefix="mixed-states"
+        compactAssistant
+      />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
+    const connected = screen.getByRole("group", { name: "Notion, connected" })
+    expect(connected).toBeVisible()
+    expect(
+      connected.closest('[data-testid="chat-app-connections"]')
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Connect Notion" })).toBeNull()
+    expect(screen.getByRole("button", { name: /Details/i })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+  })
+
+  const notion = {
+    slug: "notion",
+    name: "Notion",
+    source: "composio",
+    connectionStatus: "connected",
+  }
+  const lookup = (
+    id: string,
+    apps: unknown[],
+    tool = "search_tools",
+    show = true
+  ): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: tool, args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id,
+        output: JSON.stringify({
+          kind:
+            tool === "present_connector_panel"
+              ? "connector_panel"
+              : "chat_discovery",
+          showConnectActions: show,
+          apps,
+        }),
+      },
+    },
+  ]
+
+  it("combines overlapping lookups into one heading and one tile per app", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="dedupe"
+        compactAssistant
+        parts={[
+          ...lookup("first", [notion, offer]),
+          ...lookup("second", [notion]),
+          ...lookup("third", [offer, offer], "discover_apps"),
+          {
+            type: "text",
+            content: "Notion is connected; Outlook can be connected.",
+          },
+        ]}
+      />
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(screen.getAllByText("Apps for this request")).toHaveLength(1)
+    expect(
+      screen.getAllByRole("group", { name: "Notion, connected" })
+    ).toHaveLength(1)
+    expect(
+      screen.getAllByRole("button", { name: "Connect Outlook" })
+    ).toHaveLength(1)
+  })
+
+  it("keeps new lookups silent and presents only the agent's selected apps", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="explicit"
+        compactAssistant
+        parts={[
+          ...lookup("lookup", [notion, offer], "search_tools", false),
+          ...lookup("panel", [offer], "present_connector_panel"),
+        ]}
+      />
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("group", { name: "Notion, connected" })
+    ).toBeNull()
+  })
+
+  it("does not draw a panel merely because a lookup finds an unconnected app", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="silent"
+        compactAssistant
+        parts={lookup("lookup", [offer], "search_tools", false)}
+      />
+    ))
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+  })
+
+  it("requires the presentation tool's real provenance and flag", () => {
+    const forged = lookup("forged", [offer], "present_connector_panel")
+    forged[0].toolCall!.name = "mcp__other__present_connector_panel"
+    forged[1].toolCallResponse!.originToolName = "present_connector_panel"
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="forged-panel"
+        parts={forged}
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+    cleanup()
+    setTestFlags({})
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="off-panel"
+        parts={lookup("panel", [offer], "present_connector_panel")}
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+  })
+
+  it("dedupes within each response, without hiding the app in a later response", () => {
+    render(() => (
+      <>
+        <MessagePartsRenderer
+          keyPrefix="reply-one"
+          parts={lookup("one", [notion, notion], "present_connector_panel")}
+        />
+        <MessagePartsRenderer
+          keyPrefix="reply-two"
+          parts={lookup("two", [notion], "present_connector_panel")}
+        />
+      </>
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(2)
+    expect(
+      screen.getAllByRole("group", { name: "Notion, connected" })
+    ).toHaveLength(2)
+  })
+
+  it("uses the latest verified state and prefers the native connector", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="latest"
+        parts={[
+          ...lookup("first", [offer, { ...notion, source: "ditto" }]),
+          ...lookup("second", [
+            { ...offer, connectionStatus: "connected" },
+            notion,
+          ]),
+        ]}
+      />
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(
+      screen.getByRole("group", { name: "Outlook, connected" })
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+    expect(
+      screen.getAllByRole("group", { name: "Notion, connected" })
+    ).toHaveLength(1)
+  })
+
+  it.each([false, true])(
+    "preserves a connection across duplicate sources (reverse=%s)",
+    (reverse) => {
+      const entries = [
+        {
+          ...offer,
+          source: "ditto",
+          connectUrl: "/connections/apps?connect=outlook&connectSource=ditto",
+        },
+        { ...offer, connectionStatus: "connected" },
+      ]
+      if (reverse) entries.reverse()
+      render(() => (
+        <MessagePartsRenderer
+          keyPrefix="sources"
+          parts={entries.flatMap((app, i) => lookup(`source-${i}`, [app]))}
+        />
+      ))
+      expect(
+        screen.getAllByRole("group", { name: "Outlook, connected" })
+      ).toHaveLength(1)
+      expect(
+        screen.queryByRole("button", { name: "Connect Outlook" })
+      ).toBeNull()
+    }
+  )
+
+  it.each([
+    ["unknown", false],
+    ["unknown", true],
+    ["connecting", false],
+    ["connecting", true],
+    ["needs_attention", false],
+    ["needs_attention", true],
+  ] as const)(
+    "keeps verified availability over a non-actionable duplicate (%s, reverse=%s)",
+    (connectionStatus, reverse) => {
+      const entries = [{ ...offer, source: "ditto", connectionStatus }, offer]
+      if (reverse) entries.reverse()
+      render(() => (
+        <MessagePartsRenderer
+          keyPrefix="unknown-source"
+          parts={entries.flatMap((app, i) => lookup(`unknown-${i}`, [app]))}
+        />
+      ))
+      expect(
+        screen.getAllByRole("button", { name: "Connect Outlook" })
+      ).toHaveLength(1)
+      expect(
+        screen.queryByRole("group", { name: "Outlook: Status unavailable" })
+      ).toBeNull()
+    }
+  )
+
+  it("retains an unchanged tile and its focus when a later lookup streams in", () => {
+    const [current, setCurrent] = createSignal<ContentV2[]>(
+      lookup("first", [offer])
+    )
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="stream"
+        parts={current()}
+        compactAssistant
+      />
+    ))
+    const button = screen.getByRole("button", { name: "Connect Outlook" })
+    button.focus()
+    setCurrent([
+      ...current(),
+      ...lookup("second", [offer, notion]),
+      { type: "text", content: "Ready." },
+    ])
+    flush()
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Connect Outlook" })).toBe(button)
+    expect(document.activeElement).toBe(button)
+    expect(
+      screen.getByRole("group", { name: "Notion, connected" })
+    ).toBeVisible()
+  })
+
+  it.each([
+    { ...offer, connectUrl: "https://evil.example/connect" },
+    {
+      ...offer,
+      connectUrl: "/connections/apps?connect=gmail&connectSource=composio",
+    },
+    { ...offer, source: "other" },
+    { ...offer, slug: "../outlook" },
+    { ...offer, slug: "Outlook" },
+  ])("rejects invalid connection routes and catalog identities: %j", (app) => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", result(app))}
+        keyPrefix="invalid"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("requires the backend action contract on historical discovery results", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", {
+          ...result(),
+          showConnectActions: undefined,
+        })}
+        keyPrefix="old"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+  })
+})
+
+describe("MessagePartsRenderer connected-chat read results", () => {
+  const discordRead = (id: string, output: unknown): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id,
+        name: "discord_read_messages",
+        args: `{"session_id":"chan-1"}`,
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id, output: JSON.stringify(output) },
+    },
+  ]
+
+  it("keeps the read collapsed in its tool row and shows the conversation on expand", () => {
+    const parts = discordRead("call-discord", {
+      messages: [
+        { text: "restarted it, back up", sender_name: "Sam" },
+        { text: "miner 7 is down", sender_name: "Priya" },
+      ],
+      synced_mirror_only: true,
+    })
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="discord-read" />
+    ))
+    openActivity()
+
+    // The same one-row status as any tool: no new card, nothing open yet.
+    const row = screen.getAllByText("Read Discord messages")
+    expect(row.length).toBeGreaterThan(0)
+    expect(screen.queryByText("miner 7 is down")).not.toBeInTheDocument()
+
+    const trigger = row
+      .map((el) => el.closest("button"))
+      .find((b) => b?.getAttribute("aria-expanded") === "false")
+    expect(trigger).toBeTruthy()
+    fireEvent.click(trigger!)
+    flush()
+
+    const transcript = container.querySelector(
+      '[data-tool-result-transcript="call-discord"] .connector-transcript'
+    )
+    expect(transcript).not.toBeNull()
+    expect(transcript).toHaveAttribute("data-platform", "discord")
+    // Oldest first, as a conversation reads; the JSON encoding is gone.
+    const bubbles = [...transcript!.querySelectorAll(".connector-bubble")].map(
+      (b) => b.textContent?.trim()
+    )
+    expect(bubbles).toEqual([
+      "Priya: miner 7 is down",
+      "Sam: restarted it, back up",
+    ])
+    expect(container.textContent).not.toContain("synced_mirror_only")
+  })
+
+  it("falls back to the JSON result when a connector result is not a message page", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-channels",
+          name: "discord_list_channels",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-channels",
+          output: JSON.stringify({ channels: [{ title: "#miners" }] }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="discord-channels" />
+    ))
+    openActivity()
+    const trigger = screen
+      .getAllByText("Listed Discord channels")
+      .map((el) => el.closest("button"))
+      .find((b) => b?.getAttribute("aria-expanded") === "false")
+    fireEvent.click(trigger!)
+    flush()
+
+    expect(container.querySelector("[data-tool-result-transcript]")).toBeNull()
+    expect(container.textContent).toContain('"#miners"')
+  })
+})

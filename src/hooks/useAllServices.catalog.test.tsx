@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -173,17 +174,23 @@ describe("useAllServices active catalog sources", () => {
 
       const services = renderServices()
 
+      flush()
       expect(
         services.filteredPromptModels().map((entry) => entry.name)
       ).toEqual([googleModel.id])
+      flush()
       expect(services.isLoadingPromptModels()).toBe(false)
+      flush()
       expect(services.isErrorPromptModels()).toBe(false)
+      flush()
       expect(services.filterOptions().providers).toEqual([
         { id: "google", label: "Google", count: 1 },
       ])
+      flush()
       expect(services.filterOptions().inputModalities).toEqual([
         { id: "text", label: "Text", count: 1 },
       ])
+      flush()
       expect(services.filterOptions().capabilities).toEqual([])
     }
   )
@@ -196,11 +203,16 @@ describe("useAllServices active catalog sources", () => {
     const services = renderServices()
     const original = services.filteredPromptModels()[0]
 
+    flush()
     expect(services.hasNextPromptModels()).toBe(true)
+    flush()
     expect(services.isFetchingNextPromptModels()).toBe(true)
     await services.fetchNextPromptModels()
+    flush()
     expect(query("prompt").fetchNextPage).toHaveBeenCalledOnce()
+    flush()
     expect(query("openrouter").fetchNextPage).not.toHaveBeenCalled()
+    flush()
     expect(query("gm").fetchNextPage).not.toHaveBeenCalled()
 
     settle(
@@ -208,11 +220,16 @@ describe("useAllServices active catalog sources", () => {
       providerPage([{ ...googleModel, name: "Updated Alpha" }])
     )
     query("openrouter").update({ hasNextPage: true })
+    flush()
     expect(services.filteredPromptModels()[0]).toBe(original)
+    flush()
     expect(original.displayName).toBe("Updated Alpha")
+    flush()
     expect(services.isFetchingNextPromptModels()).toBe(false)
     await services.fetchNextPromptModels()
+    flush()
     expect(query("openrouter").fetchNextPage).toHaveBeenCalledOnce()
+    flush()
     expect(query("prompt").fetchNextPage).toHaveBeenCalledOnce()
   })
 
@@ -222,12 +239,18 @@ describe("useAllServices active catalog sources", () => {
     fail("openrouter")
     const services = renderServices()
 
+    flush()
     expect(services.filteredPromptModels()).toEqual([])
+    flush()
     expect(services.isLoadingPromptModels()).toBe(false)
+    flush()
     expect(services.isErrorPromptModels()).toBe(true)
     services.refetchPromptModels()
+    flush()
     expect(query("openrouter").refetch).toHaveBeenCalledOnce()
+    flush()
     expect(query("prompt").refetch).toHaveBeenCalledOnce()
+    flush()
     expect(query("gm").refetch).not.toHaveBeenCalled()
   })
 
@@ -235,11 +258,15 @@ describe("useAllServices active catalog sources", () => {
     fail("openrouter")
     query("prompt").update({ isLoading: true })
     const services = renderServices()
+    flush()
     expect(services.isLoadingPromptModels()).toBe(true)
+    flush()
     expect(services.isErrorPromptModels()).toBe(false)
 
     fail("prompt")
+    flush()
     expect(services.isLoadingPromptModels()).toBe(false)
+    flush()
     expect(services.isErrorPromptModels()).toBe(true)
   })
 
@@ -248,10 +275,14 @@ describe("useAllServices active catalog sources", () => {
     settle("gm", providerPage([gmModel]))
     fail("openrouter")
     const services = renderServices({ openRouterOnly: true })
+    flush()
     expect(services.filteredPromptModels()).toEqual([])
+    flush()
     expect(services.isErrorPromptModels()).toBe(true)
     services.refetchPromptModels()
+    flush()
     expect(query("openrouter").refetch).toHaveBeenCalledOnce()
+    flush()
     expect(query("prompt").refetch).not.toHaveBeenCalled()
   })
 
@@ -262,10 +293,14 @@ describe("useAllServices active catalog sources", () => {
     const original = services.filteredPromptModels()[0]
 
     query("openrouter").update({ isPending: true, isLoading: true })
+    flush()
     expect(services.filteredPromptModels()[0]).toBe(original)
+    flush()
     expect(services.isLoadingPromptModels()).toBe(false)
     fail("openrouter")
+    flush()
     expect(services.filteredPromptModels()[0]).toBe(original)
+    flush()
     expect(services.isErrorPromptModels()).toBe(false)
   })
 
@@ -273,11 +308,15 @@ describe("useAllServices active catalog sources", () => {
     settle("prompt", fallbackPage())
     settle("openrouter", providerPage([]))
     const services = renderServices()
+    flush()
     expect(services.filteredPromptModels()).toEqual([])
+    flush()
     expect(services.isLoadingPromptModels()).toBe(false)
+    flush()
     expect(services.isErrorPromptModels()).toBe(false)
 
     fail("openrouter")
+    flush()
     expect(services.isErrorPromptModels()).toBe(true)
   })
 
@@ -299,31 +338,40 @@ describe("useAllServices active catalog sources", () => {
       ...services.promptFilters(),
       catalogProvider: "gm",
     })
+    flush()
     expect(services.filteredPromptModels().map((entry) => entry.name)).toEqual([
       gmModel.id,
     ])
+    flush()
     expect(services.filterOptions().providers).toEqual([
       { id: "gm", label: "GM", count: 50 },
     ])
+    flush()
     expect(services.filterOptions().inputModalities).toContainEqual({
       id: "image",
       label: "Image",
       count: 17,
     })
     await services.fetchNextPromptModels()
+    flush()
     expect(query("gm").fetchNextPage).toHaveBeenCalledOnce()
     services.refetchPromptModels()
+    flush()
     expect(query("gm").refetch).toHaveBeenCalledOnce()
+    flush()
     expect(query("prompt").refetch).not.toHaveBeenCalled()
 
     services.setPromptFilters({
       ...services.promptFilters(),
       catalogProvider: "openrouter",
     })
+    flush()
     expect(services.filteredPromptModels()[0]).toBe(fallback)
+    flush()
     expect(services.filterOptions().providers).toEqual([
       { id: "google", label: "Google", count: 1 },
     ])
+    flush()
     expect(services.filterOptions().inputModalities).not.toContainEqual(
       expect.objectContaining({ id: "image" })
     )
@@ -333,10 +381,12 @@ describe("useAllServices active catalog sources", () => {
     settle("prompt", fallbackPage())
     settle("gm", providerPage([gmModel]))
     const services = renderServices({})
+    flush()
     expect(services.promptModels().map((entry) => entry.name)).toEqual([
       googleModel.id,
       gmModel.id,
     ])
+    flush()
     expect(services.filterOptions().providers.map((entry) => entry.id)).toEqual(
       ["gm", "google"]
     )
@@ -346,9 +396,12 @@ describe("useAllServices active catalog sources", () => {
     settle("prompt", fallbackPage())
     settle("gm", providerPage([gmModel]))
     const services = renderServices()
+    flush()
     expect(services.filteredPromptModels()).toHaveLength(1)
     setAuthUID("other-user")
+    flush()
     expect(services.promptModels()).toEqual([])
+    flush()
     expect(services.filteredPromptModels()).toEqual([])
   })
 })

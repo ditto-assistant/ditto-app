@@ -14,6 +14,7 @@ import {
   renameSimulatorContextSubject,
   simulatorTopSubjects as simulatorContextSubjects,
   simulatorConversationsBySession,
+  simulatorSeedMemories,
 } from "../mockChatState"
 import {
   simulatorTopSubjects as simulatorGraphSubjects,
@@ -110,6 +111,26 @@ const pairDetailsByID = () =>
     }
   >
 
+// The memories a simulated reply recalls (`seed.memories`), so tapping one
+// of its pills opens that conversation rather than a synthesized stand-in.
+const recalledMemoryResponses: Record<string, string> = {
+  "sim-memory-garden":
+    "Two 4×8 cedar beds along the south fence get the most sun. Start peas and lettuce in early April, then move peppers and squash in after the last frost in mid-May.",
+  "sim-memory-allergy":
+    "Noted. I'll flag tomato plants in garden plans and suggest gloves for anything in the nightshade family.",
+  "sim-memory-recipes":
+    "Saved your three favorite sauces: the slow-roasted marinara, the brown-butter sage and the vodka sauce, each with your notes on what to change next time.",
+}
+const recalledMemories = (): Memory[] =>
+  simulatorSeedMemories.map((memory) =>
+    makeSimulatorMemory(
+      memory.pairID,
+      memory.preview.replace(/^User:\s*/, ""),
+      recalledMemoryResponses[memory.pairID] ?? "",
+      memory.timestamp
+    )
+  )
+
 function knownMemories(): SimulatorMemoryRecord[] {
   const conversations = [...simulatorConversationsBySession.values()].flat()
   return [
@@ -117,6 +138,7 @@ function knownMemories(): SimulatorMemoryRecord[] {
     ...simulatorTopSubjectMemories,
     ...simulatorSearchMemories,
     ...subjectOnlyMemories,
+    ...recalledMemories(),
   ]
 }
 

@@ -1,5 +1,42 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { agentDraftPath, deleteAgentDraft, saveAgentDraft } from "./userDrafts"
+import {
+  agentDraftPath,
+  AgentDraftSchema,
+  deleteAgentDraft,
+  saveAgentDraft,
+} from "./userDrafts"
+
+it("retains connector operation identity and reply metadata through server draft parsing", () => {
+  const metadata = {
+    composerMode: "thread",
+    connectorSend: {
+      actionId: "original-operation",
+      payload: "complete-payload",
+    },
+    connectorRetry: {
+      actionId: "previous-uncertain-operation",
+      payload: "previous-complete-payload",
+    },
+    replyTo: {
+      messageId: "outside-loaded-page",
+      preview: "original quote",
+      author: "Synthetic peer",
+    },
+    mentions: [{ userId: "peer", label: "@peer" }],
+    attachments: [
+      {
+        name: "diagram.png",
+        size: 3,
+        type: "image/png",
+        sha256:
+          "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+      },
+    ],
+  }
+  expect(
+    AgentDraftSchema.parse({ prompt: "draft", metadata }).metadata
+  ).toEqual(metadata)
+})
 
 // ============================================================================
 // Mock Setup
@@ -224,4 +261,32 @@ describe("deleteAgentDraft", () => {
     const result = await deleteAgentDraft("agent-9", "")
     expect(result).toEqual({ ok: undefined })
   })
+})
+
+it("retains a minimal owned editor snapshot and rejects non-owned snapshot metadata", () => {
+  const editingMessage = {
+    id: "canonical-row",
+    messageId: "canonical-message",
+    isFromSelf: true,
+    sentAt: "2026-12-01T12:00:00Z",
+    senderId: "self",
+    senderName: "Synthetic owner",
+    editedAt: "",
+  }
+  const metadata = {
+    editingMessageId: editingMessage.messageId,
+    editingMessage,
+  }
+  expect(
+    AgentDraftSchema.parse({ prompt: "Saved edit", metadata }).metadata
+  ).toEqual(metadata)
+  expect(
+    AgentDraftSchema.safeParse({
+      prompt: "Saved edit",
+      metadata: {
+        ...metadata,
+        editingMessage: { ...editingMessage, isFromSelf: false },
+      },
+    }).success
+  ).toBe(false)
 })

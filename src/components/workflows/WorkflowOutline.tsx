@@ -9,8 +9,8 @@ import {
   Send,
   Sparkles,
 } from "lucide-solid"
-import { type Component, createSignal, For, type JSX, Show } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { type Component, createSignal, For, Show } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import type {
   OutlineBlock,
   OutlineKind,
@@ -29,6 +29,7 @@ import {
   SecondaryAction,
   TextAction,
 } from "./WorkflowActions"
+import type { JSX } from "@solidjs/web"
 
 /**
  * A workflow as an outline: one sentence per thing it does, in order. A repeat
@@ -244,8 +245,8 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                       data-slot={part.slot}
                       // Not `disabled`: focus comes back here after a change
                       // is sent, and a disabled button cannot hold it.
-                      aria-disabled={props.busy ? true : undefined}
-                      aria-expanded={editing() === part}
+                      aria-disabled={props.busy ? "true" : undefined}
+                      aria-expanded={editing() === part ? "true" : "false"}
                       aria-label={t(msg("Change {{what}}"), {
                         what: part.text,
                       })}
@@ -373,7 +374,7 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                   <TextAction
                     disclosure
                     open={open()}
-                    aria-expanded={open()}
+                    aria-expanded={open() ? "true" : "false"}
                     class="text-xs!"
                     onClick={() => setOpen((v) => !v)}
                   >
@@ -391,7 +392,7 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
                 <TextAction
                   disclosure
                   open={false}
-                  aria-expanded={false}
+                  aria-expanded="false"
                   class="text-xs!"
                   disabled={props.busy}
                   onClick={(e) => begin(part(), e.currentTarget)}

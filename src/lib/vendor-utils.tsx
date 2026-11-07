@@ -1,5 +1,5 @@
 import { Bolt, Microchip } from "lucide-solid"
-import { JSXElement } from "solid-js"
+
 import {
   SiAnthropic,
   SiBytedance,
@@ -23,6 +23,7 @@ import {
 } from "@/lib/brand-icons"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
+import type { JSX } from "@solidjs/web"
 
 export const VENDOR_COLORS: Record<string, string> = {
   google: "#4285F4",
@@ -48,14 +49,15 @@ export const VENDOR_COLORS: Record<string, string> = {
 }
 
 // Icons for specific model families (checked before vendor fallback)
-const MODEL_ICONS: Record<string, (props: { class?: string }) => JSXElement> = {
-  gemini: (p) => <SiGemini {...p} />,
-  grok: (p) => <SiGrok {...p} />,
-  kimi: (p) => <SiKimi {...p} />,
-}
+const MODEL_ICONS: Record<string, (props: { class?: string }) => JSX.Element> =
+  {
+    gemini: (p) => <SiGemini {...p} />,
+    grok: (p) => <SiGrok {...p} />,
+    kimi: (p) => <SiKimi {...p} />,
+  }
 
 // Vendor icons by vendor ID
-const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
+const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSX.Element> =
   {
     google: (p) => <SiGoogle {...p} />,
     "google-ai": (p) => <SiGoogle {...p} />,
@@ -128,7 +130,7 @@ export const getModelIcon = (
   modelName: string,
   vendor?: Vendor | string,
   className?: string
-): JSXElement | null => {
+): JSX.Element | null => {
   const props = { class: cn("w-full h-full", className) }
 
   // Strip "provider/" prefix (e.g. "google/gemini-3-flash" → "gemini-3-flash")

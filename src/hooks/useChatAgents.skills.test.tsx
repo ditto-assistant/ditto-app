@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { ErrorBoundary } from "solid-js"
+import { Errored } from "solid-js"
 import { afterEach, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
@@ -39,10 +39,10 @@ it("keeps rejected owner lookups in the real query's retry UI without replacing 
   }
   render(() => (
     <QueryClientProvider client={client}>
-      <ErrorBoundary fallback={<p>Feed replaced</p>}>
+      <Errored fallback={<p>Feed replaced</p>}>
         <p>Chat feed</p>
         <Picker />
-      </ErrorBoundary>
+      </Errored>
     </QueryClientProvider>
   ))
   await screen.findByText("Lookup failed")

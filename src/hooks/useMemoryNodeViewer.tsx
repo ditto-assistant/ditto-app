@@ -1,17 +1,16 @@
 import {
   Accessor,
-  batch,
   Component,
   createContext,
   createEffect,
   createSignal,
-  JSX,
   useContext,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { Memory } from "@/api/getMemories"
 import { track } from "@/lib/analytics"
 import { ModalId, useModal } from "./useModal"
+import type { JSX } from "@solidjs/web"
 
 // Store for memory link state - shared across components
 // Using a store instead of signals for cleaner state management
@@ -28,9 +27,13 @@ const [memoryLinkStore, setMemoryLinkStore] = createStore<MemoryLinkStore>({
 // Export store accessors for use in other components
 export const getMemoryLinkStore = () => memoryLinkStore
 export const setPendingMemory = (memory: Memory | null) =>
-  setMemoryLinkStore("pendingMemory", memory)
+  setMemoryLinkStore((draft) => {
+    draft.pendingMemory = memory
+  })
 export const setNodeData = (data: Memory | null) =>
-  setMemoryLinkStore("nodeData", data)
+  setMemoryLinkStore((draft) => {
+    draft.nodeData = data
+  })
 
 interface MemoryNodeViewerContextType {
   nodeData: Accessor<Memory | null>
@@ -39,9 +42,8 @@ interface MemoryNodeViewerContextType {
   setOnDelete: (callback: ((node: Memory) => void) | undefined) => void
 }
 
-const MemoryNodeViewerContext = createContext<
-  MemoryNodeViewerContextType | undefined
->(undefined)
+const MemoryNodeViewerContext =
+  createContext<MemoryNodeViewerContextType | null>(null)
 
 export function MemoryNodeViewerProvider({
   children,
@@ -57,7 +59,7 @@ export function MemoryNodeViewerProvider({
   // which must be rendered inside ModalProvider.
 
   return (
-    <MemoryNodeViewerContext.Provider
+    <MemoryNodeViewerContext
       value={{
         nodeData,
         setNodeData,
@@ -66,7 +68,7 @@ export function MemoryNodeViewerProvider({
       }}
     >
       {children}
-    </MemoryNodeViewerContext.Provider>
+    </MemoryNodeViewerContext>
   )
 }
 
@@ -82,20 +84,24 @@ export const MemoryLinkHandler: Component = () => {
   // Watch the store for pending memory and open modal when set.
   // Guard: only open the modal if the memory has a valid id — avoids
   // opening a blank modal when the fetch result is malformed or empty.
-  createEffect(() => {
-    const pending = memoryLinkStore.pendingMemory
-    if (pending?.id) {
-      // Clear pending and set as current node data atomically
-      setMemoryLinkStore({
-        pendingMemory: null,
-        nodeData: pending,
-      })
-      openModal()
-    } else if (pending && !pending.id) {
-      // Bad data — clear pending without opening modal
-      setMemoryLinkStore("pendingMemory", null)
+  createEffect(
+    () => memoryLinkStore.pendingMemory,
+    (pending) => {
+      if (pending?.id) {
+        // Clear pending and set as current node data atomically
+        setMemoryLinkStore((draft) => {
+          draft.pendingMemory = null
+          draft.nodeData = pending
+        })
+        openModal()
+      } else if (pending && !pending.id) {
+        // Bad data — clear pending without opening modal
+        setMemoryLinkStore((draft) => {
+          draft.pendingMemory = null
+        })
+      }
     }
-  })
+  )
 
   return null
 }
@@ -107,7 +113,7 @@ export const MemoryLinkHandler: Component = () => {
 export function createMemoryNodeViewer(options?: { optional?: boolean }) {
   const context = useContext(MemoryNodeViewerContext)
 
-  if (context === undefined) {
+  if (context === null) {
     if (options?.optional) {
       // Return a no-op version for use outside the provider (e.g., in portals)
       return {
@@ -146,14 +152,12 @@ export function createMemoryNodeViewer(options?: { optional?: boolean }) {
       return // Don't reopen the same node while it's already open
     }
 
-    // If modal is closed but nodeData still has the same node, use batch for atomic updates
+    // If modal is closed but nodeData still has the same node, publish the node and open together
     if (!isModalActuallyOpen && currentNodeData?.id === node.id) {
-      batch(() => {
-        context.setNodeData(node)
-        if (deleteCallback) {
-          context.setOnDelete(() => deleteCallback)
-        }
-      })
+      context.setNodeData(node)
+      if (deleteCallback) {
+        context.setOnDelete(() => deleteCallback)
+      }
       isModalOpenRef[1](true)
       openModal()
       return

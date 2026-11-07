@@ -1,9 +1,10 @@
 /// <reference lib="dom" />
 import { render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, type JSX, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SettingsSurfaceContent } from "./Settings"
+import type { JSX } from "@solidjs/web"
 
 type Deferred<T> = {
   promise: Promise<T>
@@ -153,12 +154,6 @@ vi.mock("@/components/modals/Settings/MCPKeysTabContent", () => ({
 vi.mock("@/components/modals/Settings/MCPServersTabContent", () => ({
   default: () => null,
 }))
-vi.mock("@/components/modals/Settings/AdminTabContent", () => ({
-  default: () => null,
-}))
-vi.mock("@/components/modals/Settings/CompaniesTabContent", () => ({
-  default: () => null,
-}))
 vi.mock("@/components/modals/Settings/PassportTabContent", () => ({
   default: () => null,
 }))
@@ -180,7 +175,7 @@ vi.mock("@/components/model-preferences/ModelPreferencesModal", () => ({
 
 const enabledFeatures = {
   features: {
-    companies: true,
+    notifications: true,
     dedicated_graphs: true,
     apps: true,
     chat_connectors: true,
@@ -237,13 +232,13 @@ describe("Settings feature projection", () => {
 
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="settings-suspended">Loading</p>}>
+        <Loading fallback={<p data-testid="settings-suspended">Loading</p>}>
           <SettingsSurfaceContent />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
 
-    await screen.findByRole("tab", { name: "Companies" })
+    await screen.findByRole("tab", { name: "Notifications" })
     const draft = screen.getByRole("textbox", { name: "Settings draft" })
     draft.focus()
     const originalPanel = screen.getByRole("tabpanel")
@@ -255,7 +250,7 @@ describe("Settings feature projection", () => {
 
     await waitFor(() => {
       expect(screen.queryByTestId("settings-suspended")).toBeNull()
-      expect(screen.queryByRole("tab", { name: "Companies" })).toBeNull()
+      expect(screen.queryByRole("tab", { name: "Notifications" })).toBeNull()
       expect(screen.getByRole("tabpanel")).toBe(originalPanel)
       expect(screen.getByRole("textbox", { name: "Settings draft" })).toBe(
         draft
@@ -265,7 +260,9 @@ describe("Settings feature projection", () => {
 
     resetPending.resolve(enabledFeatures)
     await waitForSuccess(client, "feature-user-a")
-    expect(screen.getByRole("tab", { name: "Companies" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("tab", { name: "Notifications" })
+    ).toBeInTheDocument()
     expect(document.activeElement).toBe(draft)
 
     const nextUserPending = deferred<unknown>()
@@ -276,13 +273,15 @@ describe("Settings feature projection", () => {
 
     await waitFor(() => {
       expect(screen.queryByTestId("settings-suspended")).toBeNull()
-      expect(screen.queryByRole("tab", { name: "Companies" })).toBeNull()
+      expect(screen.queryByRole("tab", { name: "Notifications" })).toBeNull()
       expect(screen.getByRole("tabpanel")).toBe(originalPanel)
       expect(document.activeElement).toBe(draft)
     })
 
     nextUserPending.resolve(enabledFeatures)
     await waitForSuccess(client, "feature-user-b")
-    expect(screen.getByRole("tab", { name: "Companies" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("tab", { name: "Notifications" })
+    ).toBeInTheDocument()
   })
 })

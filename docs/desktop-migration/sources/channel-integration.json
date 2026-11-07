@@ -1,0 +1,26 @@
+{
+  "repository": "ditto-assistant/ditto-desktop",
+  "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+  "source": "apps/desktop/scripts/desktop-chat-bridge.cjs",
+  "sourceSha256": "f1f9ef7295a5ae191e674cffad5566b259a7c33ac3d7dc8e1937ea33a7f8b7fb",
+  "destinations": [
+    "src/components/ChatFeed.tsx",
+    "src/components/v2/V2ChatContactsSidebar.tsx",
+    "src/components/v2/V2ConnectorChatSurface.tsx",
+    "src/components/v2/V2Shell.tsx",
+    "src/components/v2/V2StudioSidebar.tsx",
+    "src/hooks/useSurfaceCoordinator.ts",
+    "src/lib/connectorChat.ts"
+  ],
+  "adaptations": [
+    "Ordinary reviewed source changes replace build-time overlays; no submodule or alternate product tree.",
+    "Reconcile current WhatsApp history and GroupMe autosync/typing anchors.",
+    "Use independent native state and lazy UI; web queries and normal provider gating retained.",
+    "Native drafts stay local; current composer sends retain intent identity and account capture."
+  ],
+  "remaining": [
+    "Native auth/account cutover and policy review",
+    "Real provider login/send acceptance",
+    "Current source/owner dependency reconciliation"
+  ]
+}

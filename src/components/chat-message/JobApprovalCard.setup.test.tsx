@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -76,11 +77,13 @@ describe("JobApprovalCard harness setup", () => {
           target: { value: harness },
         }
       )
+      flush()
       fireEvent.click(
         screen.getByRole("button", { name: `Configure ${label}` })
       )
-      expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
-      expect(mocks.requestSettings).toHaveBeenCalledOnce()
+      flush()
+      // Execution keys are provider keys, which live on Models (DITTO-2127).
+      expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("models")
       expect(harnessSetupRequest()).toMatchObject({
         userId: "u1",
         kgID: "graph-1",

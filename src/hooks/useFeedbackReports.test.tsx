@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import {
@@ -109,6 +110,7 @@ describe("feedback report query cache", () => {
       ["feedback-report-by-tool-call", "call-1", "u1"],
       null
     )
+    flush()
     mocks.createFeedbackReport.mockResolvedValue({ ok: report })
 
     let mutation!: ReturnType<typeof useCreateFeedbackReport>
@@ -122,7 +124,7 @@ describe("feedback report query cache", () => {
       </QueryClientProvider>
     ))
 
-    await mutation.mutateAsync(spec)
+    await mutation.mutate(spec)
 
     expect(
       queryClient.getQueryData(["feedback-report-by-tool-call", "call-1", "u1"])
@@ -134,6 +136,7 @@ describe("feedback report query cache", () => {
       ["feedback-report-by-tool-call", "call-1", "u1"],
       null
     )
+    flush()
     mocks.getFeedbackReportByToolCall.mockResolvedValue(report)
 
     let query!: ReturnType<typeof useFeedbackReportByToolCall>

@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AccessibleKnowledgeGraphSchema } from "@/api/accessibleKnowledgeGraphs"
 import { CompanyMemberSchema, CompanySchema } from "@/api/companies"
@@ -81,9 +82,9 @@ function fixture() {
   }
   const view = render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<div data-testid="feed-fallback" />}>
+      <Loading fallback={<div data-testid="feed-fallback" />}>
         <Feed />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
   return { client, view }
@@ -91,6 +92,7 @@ function fixture() {
 
 beforeEach(() => {
   setAlias("acme")
+  flush()
   transport.fetch.mockReset()
 })
 afterEach(cleanup)
@@ -135,6 +137,7 @@ describe("useSenderTagResolver", () => {
         observer.observe(view.container, { childList: true, subtree: true })
         // Not a forced write to a disabled placeholder: the real hook has a
         // valid company, is enabled, and must make an actual transport request.
+        flush()
         expect(
           client
             .getQueryCache()
@@ -147,13 +150,18 @@ describe("useSenderTagResolver", () => {
           exact: true,
           type: "active",
         })
+        flush()
         expect(
           transport.fetch.mock.calls.some(([requested]) => requested === url)
         ).toBe(true)
         await Promise.resolve()
+        flush()
         expect(screen.getByRole("textbox", { name: "Composer" })).toBe(textarea)
+        flush()
         expect(removals).toHaveLength(0)
+        flush()
         expect(document.activeElement).toBe(textarea)
+        flush()
         expect(screen.getByTestId("other")).toHaveTextContent("@alice")
       } finally {
         observer?.disconnect()
@@ -169,7 +177,9 @@ describe("useSenderTagResolver", () => {
       await waitFor(() =>
         expect(screen.getByTestId("other")).toHaveTextContent("@alice")
       )
+      flush()
       expect(screen.getByTestId("self")).toHaveTextContent("null")
+      flush()
       expect(screen.getByTestId("unknown")).toHaveTextContent(
         JSON.stringify({ uid: "unknown", label: "", resolved: false })
       )
@@ -185,6 +195,7 @@ describe("useSenderTagResolver", () => {
         )
       }
       setAlias("beta")
+      flush()
       await waitFor(() =>
         expect(screen.getByTestId("other")).toHaveTextContent("@bob")
       )
@@ -193,7 +204,10 @@ describe("useSenderTagResolver", () => {
         expect(screen.getByTestId("other").textContent).toBe("")
       )
       setAlias("main")
+      flush()
+      flush()
       expect(screen.getByTestId("other")).toHaveTextContent("no-tag")
+      flush()
       expect(screen.getByTestId("unknown")).toHaveTextContent("null")
     } finally {
       view.unmount()

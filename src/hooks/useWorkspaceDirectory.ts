@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createMemo } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import {
@@ -18,7 +19,7 @@ export type WorkspaceScope = "personal" | "shared"
 export function workspaceLabel(graph: AccessibleKnowledgeGraph): string {
   // Same vocabulary as the prod switcher, so the two shells name the same graph
   // the same way.
-  if (graph.isMain) return "Main Memory"
+  if (graph.isMain) return "Personal Space"
   return graph.name?.trim() || graph.alias
 }
 
@@ -36,14 +37,14 @@ export function workspaceScopeForGraph(
 export function useWorkspaceDirectory() {
   const accessible = useAccessibleKnowledgeGraphs()
 
-  const isPending = () => accessible.isLoading || accessible.isPending
+  const isPending = () => accessible.isPending || accessible.isLoading
 
   const workspaces = createMemo<AccessibleKnowledgeGraph[]>(() => {
     if (isPending()) return []
     // The accessible-graphs response is authoritative for access and already
     // carries company graphs and labels. Do not delay it on the independent
     // companies directory or fold it with guessed rows.
-    return [...(accessible.data?.knowledgeGraphs ?? [])]
+    return [...(queryData(accessible)?.knowledgeGraphs ?? [])]
   })
 
   const activeWorkspace = createMemo(() => {
@@ -65,7 +66,7 @@ export function useWorkspaceDirectory() {
   return {
     activeWorkspace,
     error: () => accessible.error,
-    isFetching: () => accessible.isFetching,
+    isFetching: () => !accessible.isPending && accessible.isFetching,
     isPending,
     refetch: () => accessible.refetch(),
     selectWorkspace,

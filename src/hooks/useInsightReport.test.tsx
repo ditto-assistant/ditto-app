@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useInsightReport } from "./useInsightReport"
@@ -103,7 +104,9 @@ describe("useInsightReport", () => {
 
     const report = renderReport()
 
+    flush()
     expect(report().report()).toBeNull()
+    flush()
     expect(report().isLoading()).toBe(true)
   })
 })

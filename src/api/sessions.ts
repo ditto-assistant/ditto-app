@@ -19,6 +19,7 @@ export const SessionMetadataSchema = z
     connectionId: z.string().optional(),
     connectionID: z.string().optional(),
     logoKey: z.string().optional(),
+    avatarUrl: z.string().optional(),
     connector: z.string().optional(),
     source: z.string().optional(),
     chat: z.string().optional(),
@@ -49,6 +50,16 @@ export const SessionMetadataSchema = z
       .object({ threadID: z.string().min(1), at: z.string().optional() })
       .optional()
       .catch(undefined),
+    // A chat folded into its agent's main chat (DITTO-2110): when its
+    // messages began and how many it holds, which place and gate its pill.
+    folded: z
+      .object({
+        firstAt: z.string().optional(),
+        lastAt: z.string().optional(),
+        pairs: z.number().int().optional(),
+      })
+      .optional()
+      .catch(undefined),
     // A Ditto Code task's thread: the task it records, and where it works.
     codeTask: z
       .object({
@@ -66,6 +77,15 @@ export const SessionMetadataSchema = z
     // their endpoint identity here. This — not the "inference:<slug>" default
     // title — is what identifies the thread, so renames never break it.
     kind: z.string().optional(),
+    remoteControl: z
+      .object({
+        sessionId: z.string(),
+        harness: z.string().optional(),
+        inference: z.enum(["router", "native"]),
+        transport: z.enum(["cli", "channels"]),
+      })
+      .optional()
+      .catch(undefined),
     inference: z
       .object({
         endpointId: z.string().optional(),
@@ -261,6 +281,8 @@ export type CreateSessionParams = {
   /** Client-generated idempotency key for double-click/retry-safe creation. */
   clientRequestID?: string
   allowedTools?: string[]
+  /** Ask the new agent to speak first (backend flag `agent_welcome`). */
+  welcome?: boolean
 }
 
 export type UpdateSessionParams = {

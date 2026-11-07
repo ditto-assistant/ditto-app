@@ -1,3 +1,4 @@
+import { peerMessageFixture } from "./peerMessageFixture"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
@@ -6,12 +7,42 @@ import {
   SIMULATOR_RECIPE_SEED_TIME,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
-import { isNewUserScenario } from "./simulatorScenario"
+import {
+  isEmptyAccountScenario,
+  isNewUserScenario,
+  simulatorScenario,
+} from "./simulatorScenario"
+import {
+  LARGE_ACCOUNT_SCENARIO,
+  largeAccountFixture,
+} from "./scenarios/largeAccount"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import servedViews from "@/components/chat-message/served-views.json"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
+
+/**
+ * The memories a simulated turn recalls before its prompt goes out, as the
+ * backend's `seed.memories` notice carries them.
+ */
+export const simulatorSeedMemories = [
+  {
+    pairID: "sim-memory-garden",
+    preview: "User: Planning a raised-bed garden this spring",
+    timestamp: "2026-04-12T15:04:00Z",
+  },
+  {
+    pairID: "sim-memory-allergy",
+    preview: "User: I'm allergic to tomato leaves",
+    timestamp: "2026-03-30T09:12:00Z",
+  },
+  {
+    pairID: "sim-memory-recipes",
+    preview: "User: Save my favorite pasta sauce recipes",
+    timestamp: "2026-02-02T18:40:00Z",
+  },
+]
 
 const makeText = (content: string): PromptV2Content => ({
   type: "text",
@@ -137,6 +168,65 @@ const automationProposalParts: ContentV2[] = [
     },
   },
 ]
+
+// FB-82: a follow-up drafted by send_feedback_followup on a submitted report,
+// waiting for the user's Send.
+export const SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID = "sim-feedback-followup-call"
+const feedbackFollowUpParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID,
+      name: "send_feedback_followup",
+      args: "{}",
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: SIMULATOR_FEEDBACK_FOLLOWUP_CALL_ID,
+      output: JSON.stringify({
+        kind: "feedback_followup_proposal",
+        status: "pending_approval",
+        message:
+          "Follow-up drafted but NOT sent. The user sees a card with a Send button.",
+        reportId: "sim-feedback-1",
+        ticketLabel: "FB-12",
+        title: "Voice input stops after a few seconds",
+        body: "It still stops after about three seconds on iOS 26.1, even with the screen awake.",
+      }),
+    },
+  },
+]
+
+/**
+ * Write a decision into a stored card, as the backend does (chat_card_status
+ * / the follow-up send): every surface that reads the history afterwards sees
+ * it. Applied is terminal.
+ */
+export const setSimulatorCardFields = (
+  toolCallId: string,
+  fields: Record<string, string>,
+  kind = "feedback_followup_proposal"
+) => {
+  for (const memories of simulatorConversationsBySession.values()) {
+    for (const memory of memories) {
+      for (const part of memory.output ?? []) {
+        const tcr = part.toolCallResponse
+        if (!tcr || tcr.id !== toolCallId || !tcr.output) continue
+        try {
+          const env = JSON.parse(tcr.output) as Record<string, unknown>
+          if (env.kind !== kind || env.status === "applied") continue
+          tcr.output = JSON.stringify({ ...env, ...fields })
+        } catch {
+          // not a JSON card
+        }
+      }
+    }
+  }
+}
 
 const workflowProposal = {
   kind: "recipe_proposal",
@@ -296,6 +386,37 @@ const viewTurnParts = (raw: unknown, i: number): ContentV2[] => {
     },
   ]
 }
+
+/**
+ * DITTO-1229: a reply that ends on a show_* call the backend refused, with no
+ * repaired card and no prose after it. The result is the backend's refusal
+ * (pkg/api/v2/chatv2-views.go refusedViewResult): the model-facing repair
+ * error and the turn's error reference.
+ */
+export const SIM_REFUSED_VIEW_REF = "sim1229refusedviewref"
+const refusedViewParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-view-refused-call",
+      name: "show_table",
+      args: JSON.stringify({ columns: [], rows: [] }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-view-refused-call",
+      output: JSON.stringify({
+        error:
+          "show_table was not shown: columns is empty; give at least one. Fix it and call show_table again, or answer in prose.",
+        ref: SIM_REFUSED_VIEW_REF,
+      }),
+    },
+  },
+]
 
 /** The workflow proposal card's tool call and result, under a call id. */
 export const workflowProposalPartsFor = (callId: string): ContentV2[] => [
@@ -476,6 +597,18 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:00:00.000Z",
   },
   {
+    id: "sim-agent-message-origin",
+    type: "chat",
+    title: "Agent Message QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T01:16:00.000Z",
+    updatedAt: "2026-04-30T01:19:00.000Z",
+  },
+  {
     id: "sim-usage-footer-race",
     type: "chat",
     title: "Usage Footer Race QA",
@@ -496,6 +629,16 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:20:00.000Z",
   },
   {
+    id: "sim-feedback-followup",
+    type: "chat",
+    title: "Feedback Follow-up QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:24:00.000Z",
+    updatedAt: "2026-04-30T01:24:00.000Z",
+  },
+  {
     id: "sim-workflow-proposal",
     type: "chat",
     title: "Workflow Proposal QA",
@@ -514,6 +657,16 @@ export const simulatorSessions: Session[] = [
     metadata: null,
     createdAt: "2026-04-30T01:27:00.000Z",
     updatedAt: "2026-04-30T01:27:00.000Z",
+  },
+  {
+    id: "sim-view-refused",
+    type: "chat",
+    title: "Refused View QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:28:00.000Z",
+    updatedAt: "2026-04-30T01:28:00.000Z",
   },
   {
     id: "sim-workflow-edit",
@@ -816,6 +969,13 @@ export const simulatorSessions: Session[] = [
         "09:45",
       ],
       ["placeholder", "codex 5282a1f0", "5282a1f0", "codex", "09:20"],
+      [
+        "offline",
+        "Reconnect the checkout session",
+        "deadbeef",
+        "claude-code",
+        "09:10",
+      ],
       [
         "legacy",
         "endpoint-2 · claude-code 0badf00d",
@@ -1272,6 +1432,17 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   [
+    "sim-feedback-followup",
+    [
+      makeSimulatorPartsMemory(
+        "sim-feedback-followup-memory",
+        [makeText("Tell the team the voice bug is still happening.")],
+        feedbackFollowUpParts,
+        "2026-04-30T01:24:00.000Z"
+      ),
+    ],
+  ],
+  [
     "sim-workflow-proposal",
     [
       makeSimulatorPartsMemory(
@@ -1302,6 +1473,17 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
       .reverse(),
   ],
   [
+    "sim-view-refused",
+    [
+      makeSimulatorPartsMemory(
+        "sim-view-refused-memory",
+        [makeText("Put my flight options in a table.")],
+        refusedViewParts,
+        "2026-04-30T01:28:10.000Z"
+      ),
+    ],
+  ],
+  [
     "sim-workflow-edit",
     [
       makeSimulatorPartsMemory(
@@ -1325,6 +1507,50 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         automationProposalParts,
         "2026-04-30T01:20:00.000Z"
       ),
+    ],
+  ],
+  [
+    "sim-agent-message-origin",
+    [
+      {
+        ...makeSimulatorMemory(
+          "origin-agent-long",
+          "I checked the release.\nThe provider model list now retains its last successful refresh through upstream failures.\nPlease review the remaining follow-up.",
+          "Thanks. The follow-up stays in this conversation.",
+          "2026-04-30T01:19:00Z"
+        ),
+        messageOrigin: "mcp",
+      },
+      makeSimulatorMemory(
+        "origin-human-after",
+        "Keep this in the same conversation.",
+        "Understood.",
+        "2026-04-30T01:18:00Z"
+      ),
+      {
+        ...makeSimulatorMemory(
+          "origin-agent-short",
+          "The release is ready.",
+          "I will review it.",
+          "2026-04-30T01:17:00Z"
+        ),
+        messageOrigin: "mcp",
+        messageContext: peerMessageFixture,
+      },
+      {
+        ...makeSimulatorMemory(
+          "origin-human-before",
+          "[Agent message] via MCP is just text I typed.",
+          "Text does not establish sender origin.",
+          "2026-04-30T01:16:00Z"
+        ),
+        // Intentionally forged caller metadata: only the top-level server
+        // field establishes delivery origin. This human row must stay plain.
+        metadata: {
+          sentFrom: { surface: "mcp", client: "Codex" },
+          messageOrigin: "mcp",
+        },
+      },
     ],
   ],
   [
@@ -1785,7 +2011,8 @@ export const addSimulatorConversation = (
 // ---------------------------------------------------------------------------
 
 export type SimulatorConnectorAttachment = {
-  type: "image" | "video" | "audio" | "file"
+  type: "image" | "video" | "audio" | "file" | "poll" | "event" | "album"
+  sourceId?: string
   name?: string
   url?: string
 }
@@ -2221,6 +2448,56 @@ export const simulatorConnectorThreadMessages = new Map<
 ])
 
 // ---------------------------------------------------------------------------
+// GroupMe passthrough fixture is opt-in and never contacts a provider.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+) {
+  simulatorSessions.push({
+    id: "external:groupme-synthetic-1",
+    type: "external",
+    title: "Synthetic GroupMe group",
+    status: "active",
+    pinned: false,
+    metadata: {
+      source: "groupme",
+      provider: "groupme",
+      logoKey: "groupme",
+      connector: "GroupMe",
+      chat: "Synthetic GroupMe group",
+      threadId: "personal:g1",
+      threadKind: "group",
+    },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  })
+  simulatorConnectorThreadMessages.set("external:groupme-synthetic-1", [
+    {
+      id: "groupme-row-1",
+      messageId: "groupme-message-1",
+      senderId: "synthetic-peer",
+      senderName: "Synthetic teammate",
+      text: "Synthetic availability context from GroupMe",
+      sentAt: simulatorTimestamp,
+      isFromSelf: false,
+      attachments: [
+        { type: "poll", sourceId: "101", name: "Synthetic lunch poll" },
+        { type: "event", sourceId: "201", name: "Synthetic planning event" },
+        { type: "album", sourceId: "301", name: "Synthetic photos" },
+      ],
+    },
+    {
+      id: "groupme-own-row-1",
+      messageId: "groupme-own-message-1",
+      senderId: "U-self",
+      senderName: "You",
+      text: "Your synthetic message for reply, pin and edit checks",
+      sentAt: new Date().toISOString(),
+      isFromSelf: true,
+    },
+  ])
+}
+
 // Private "silent Ditto" exchanges on connector sessions
 // ---------------------------------------------------------------------------
 // Connector threads are ordinary sessions, so private Ditto turns are plain
@@ -2298,6 +2575,99 @@ export const listSimulatorConnectorMessages = (
       ? { nextCursor: encodeSimulatorConnectorCursor(oldest.sentAt) }
       : {}),
   }
+}
+
+/** Resolve selected rows in one loaded thread, independently of history pages. */
+export const selectSimulatorConnectorMessages = (
+  sessionId: string,
+  messageIds: ReadonlySet<string>
+): SimulatorConnectorMessage[] =>
+  (simulatorConnectorThreadMessages.get(sessionId) ?? [])
+    .filter((message) => messageIds.has(message.messageId))
+    .sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt))
+
+// Opt-in GroupMe fixture: listing exposes metadata, and only an explicit page
+// action populates the normal connector-message store.
+const groupMePages = new Map<
+  string,
+  ReturnType<typeof loadGroupMeFixturePage>
+>()
+const groupMeStats = { requests: 0, providerPages: 0 }
+let groupMeHydrated = false
+let groupMeNext = ""
+const groupMeHistory = Array.from({ length: 230 }, (_, index) => ({
+  ...cm(
+    "groupme",
+    index % 2 ? "peer-a" : "peer-b",
+    index % 2 ? "Synthetic Alex" : "Synthetic Blair",
+    `Synthetic old message ${index}: a deliberately long line that wraps across a narrow phone and gives the reader a stable position while older messages prepend.`,
+    new Date(Date.UTC(2010, 0, 1) - index * 60_000).toISOString()
+  ),
+  senderAvatarUrl: `/api/v5/users/${SIMULATOR_USER_ID}/connectors/groupme/avatar?url=https%3A%2F%2Fi.groupme.com%2Fpeer-${index % 2}`,
+}))
+export const simulatorGroupMePageState = () => ({
+  hydrated: groupMeHydrated,
+  hasMore: !!groupMeNext,
+  nextBeforeId: groupMeNext,
+})
+function loadGroupMeFixturePage(before: string) {
+  const found = before
+    ? groupMeHistory.findIndex((message) => message.messageId === before)
+    : -1
+  const index = !before ? 0 : found < 0 ? groupMeHistory.length : found + 1
+  const messages = groupMeHistory.slice(index, index + 100)
+  groupMeHydrated = true
+  groupMeNext =
+    index + 100 < groupMeHistory.length ? messages.at(-1)!.messageId : ""
+  const existing =
+    simulatorConnectorThreadMessages.get("external:groupme-qa-old") ?? []
+  simulatorConnectorThreadMessages.set("external:groupme-qa-old", [
+    ...new Map(
+      [...existing, ...messages].map((message) => [message.messageId, message])
+    ).values(),
+  ])
+  groupMeStats.providerPages++
+  return { ...simulatorGroupMePageState(), messages }
+}
+export const loadSimulatorGroupMePage = (
+  session: string,
+  before: string,
+  refresh = false
+) => {
+  groupMeStats.requests++
+  if (session !== "external:groupme-qa-old")
+    return { hydrated: true, hasMore: false, nextBeforeId: "", messages: [] }
+  const cached = groupMePages.get(before)
+  if (cached && !refresh) return cached
+  const older = groupMeNext
+  const page = loadGroupMeFixturePage(before)
+  if (refresh && groupMePages.size > 1) groupMeNext = older
+  groupMePages.set(before, page)
+  return page
+}
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+) {
+  Object.assign(window, { __dittoGroupMeQA: groupMeStats })
+  simulatorSessions.unshift({
+    id: "external:groupme-qa-old",
+    type: "external",
+    title: "Synthetic old GroupMe",
+    status: "active",
+    pinned: false,
+    metadata: {
+      provider: "groupme",
+      source: "groupme",
+      logoKey: "groupme",
+      connector: "GroupMe",
+      threadKind: "group",
+      threadId: "fixture-account:fixture-group",
+      avatarUrl: `/api/v5/users/${SIMULATOR_USER_ID}/connectors/groupme/avatar?url=https%3A%2F%2Fi.groupme.com%2Fgroup`,
+    },
+    createdAt: "2010-01-01T00:00:00.000Z",
+    updatedAt: "2010-01-01T00:00:00.000Z",
+  })
 }
 
 /**
@@ -2706,4 +3076,19 @@ if (
       .get("external:telegram-sim-1")
       ?.slice(0, 2) ?? []
   )
+}
+
+// ?scenario=large-account: a heavy user's directory (scenarios/largeAccount.ts).
+if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
+  const large = largeAccountFixture()
+  simulatorChatAgentRows.push(...large.agents)
+  simulatorSessions.push(...large.sessions)
+}
+
+// ?scenario=empty: a real signup has no agents and no threads, Main included.
+// The backend writes Main on the first explicit write (the first message), so
+// until then the agent directory lists nothing (DITTO-2145).
+if (isEmptyAccountScenario()) {
+  simulatorChatAgentRows.length = 0
+  simulatorSessions.length = 0
 }

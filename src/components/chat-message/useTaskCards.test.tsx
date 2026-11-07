@@ -1,12 +1,13 @@
+import { flush } from "solid-js"
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import {
   QueryClient,
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { clearCardProviders } from "@/a2ui/providers/live"
+import { clearCardProviders, provideCard } from "@/a2ui/providers/live"
 import { AgentJobSchema } from "@/api/agentJobs"
 import { useTaskCards } from "./useTaskCards"
 
@@ -14,6 +15,12 @@ const [uid, setUID] = createSignal("user-a")
 const [kg, setKG] = createSignal("graph-a")
 const api = vi.hoisted(() => ({ list: vi.fn() }))
 const key = () => ["agent-jobs", "all", kg(), uid()]
+
+vi.mock("@/api/agentJobs", async (original) => ({
+  ...(await original<typeof import("@/api/agentJobs")>()),
+  getAgentJobArtifacts: vi.fn(async () => ({ manifest: [] })),
+  listAgentJobEvents: vi.fn(async () => ({ events: [] })),
+}))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: uid() }) }),
@@ -57,7 +64,9 @@ const list = (title: string) => ({
 
 beforeEach(() => {
   setUID("user-a")
+  flush()
   setKG("graph-a")
+  flush()
   api.list.mockReset()
   api.list.mockImplementation(async () => list("Cached task"))
 })
@@ -83,19 +92,34 @@ const mount = (client: QueryClient) => {
   }
   render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<p>Composer fallback</p>}>
+      <Loading fallback={<p>Composer fallback</p>}>
         <Composer />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
 }
 
 describe("useTaskCards", () => {
+  it("finds title-less tasks using distinctive words beyond their display label", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const rows = list("")
+    rows.jobs[0].prompt = "# Workflow context\nInspect the billing webhook"
+    rows.jobs[0].subjobLabel = "Audit backend"
+    client.setQueryData(key(), rows)
+    mount(client)
+    await screen.findByText("Audit backend")
+    const result = await provideCard("show details for task billing webhook")
+    expect(result?.card.title).toBe("Audit backend")
+  })
+
   it("keeps the composer attached and focused when a warm job query refreshes", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
     client.setQueryData(key(), list("Cached task"))
+    flush()
     mount(client)
     const input = await screen.findByRole("textbox", { name: "Message" })
     await screen.findByText("Cached task")
@@ -123,21 +147,26 @@ describe("useTaskCards", () => {
       defaultOptions: { queries: { retry: false } },
     })
     client.setQueryData(key(), list("First graph"), { updatedAt: 100 })
+    flush()
     client.setQueryData(
       ["agent-jobs", "all", "graph-b", "user-a"],
       list("Second graph"),
       { updatedAt: 100 }
     )
+    flush()
     client.setQueryData(
       ["agent-jobs", "all", "graph-b", "user-b"],
       list("Other account"),
       { updatedAt: 100 }
     )
+    flush()
     mount(client)
     await screen.findByText("First graph")
     setKG("graph-b")
+    flush()
     await screen.findByText("Second graph")
     setUID("user-b")
+    flush()
     await screen.findByText("Other account")
     client.clear()
   })
@@ -147,9 +176,11 @@ describe("useTaskCards", () => {
       defaultOptions: { queries: { retry: false } },
     })
     client.setQueryData(key(), list("Original"), { updatedAt: 100 })
+    flush()
     mount(client)
     await screen.findByText("Original")
     client.setQueryData(key(), list("Latest task"), { updatedAt: 100 })
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Latest task")).toBeInTheDocument()
     )

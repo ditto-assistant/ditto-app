@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 import {
   CHAT_COMMAND_CAPABILITY,
+  CHAT_COMPLETION_REPLAY_GRACE_MS,
   CHAT_SOCKET_SUBPROTOCOL,
   type ChatSocketEvent,
+  ChatSocketEventSchema,
   chatSocketRoutesAvailable,
   type ChatSocketStatus,
   type ChatSocketTicket,
@@ -715,6 +717,142 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
+  describe("queue completion during a stream replay (DITTO-2041)", () => {
+    const thread = threadTopic("u1", "main")
+    const turn = {
+      streamID: "stream-r",
+      graphID: "",
+      threadID: "main",
+      messageID: "turn-r",
+      turnID: "turn-r",
+    }
+    const frame = (seq: number, type: string, content = "") => ({
+      ...turn,
+      type,
+      topic: thread,
+      eventID: String(200 + seq),
+      seq,
+      content,
+    })
+    const completed = {
+      type: "message",
+      topic: "user:u1",
+      eventID: "300",
+      status: "completed",
+      id: "turn-r",
+      messageID: "turn-r",
+      turnID: "turn-r",
+      agentID: "main",
+    }
+
+    async function droppedMidAnswer() {
+      const harness = makeClient()
+      const events: ChatSocketEvent[] = []
+      harness.client.onEvent((event) => events.push(event))
+      harness.client.connect()
+      await flush()
+      harness.sockets[0].open()
+      harness.sockets[0].serverEvent(frame(1, "stream.start", "question"))
+      harness.sockets[0].serverEvent(frame(2, "chat.content", "Computing."))
+      harness.sockets[0].serverEvent(frame(3, "tool.result"))
+      harness.sockets[0].serverClose()
+      await vi.advanceTimersByTimeAsync(1000)
+      await flush()
+      harness.sockets[1].open()
+      return { ...harness, events }
+    }
+
+    it("delivers the replayed answer and stream.done before the completion", async () => {
+      const { client, sockets, events } = await droppedMidAnswer()
+      // The reconnect replays the user topic first: the queue row completed
+      // while the socket was down.
+      sockets[1].serverEvent(completed)
+      expect(events.map((event) => event.type)).not.toContain("message")
+      sockets[1].serverEvent(frame(4, "chat.content", " FINAL 391"))
+      sockets[1].serverEvent(frame(5, "pair.created"))
+      sockets[1].serverEvent(frame(6, "stream.done"))
+      // The resume reply repeats the same frames; they must not duplicate.
+      sockets[1].serverEvent({
+        ...frame(4, "chat.content", " FINAL 391"),
+        topic: "",
+      })
+      sockets[1].serverEvent({ ...frame(6, "stream.done"), topic: "" })
+      // Delivered in a later task, never with the terminal frame's updates.
+      expect(events.at(-1)?.type).toBe("stream.done")
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(
+        events.slice(3).map((event) => [event.type, event.content])
+      ).toEqual([
+        ["chat.content", " FINAL 391"],
+        ["pair.created", ""],
+        ["stream.done", ""],
+        ["message", ""],
+      ])
+      await vi.advanceTimersByTimeAsync(CHAT_COMPLETION_REPLAY_GRACE_MS)
+      expect(events.filter((event) => event.type === "message")).toHaveLength(1)
+      client.close()
+    })
+
+    it("asks for the missing frames when the completion arrives first", async () => {
+      const { client, sockets } = await droppedMidAnswer()
+      sockets[1].serverEvent(completed)
+      expect(sockets[1].sentFrames()).toContainEqual({
+        type: "resume",
+        graphID: "",
+        threadID: "main",
+        streamID: "stream-r",
+        lastSeq: 3,
+      })
+      client.close()
+    })
+
+    it("delivers the completion after a resume miss", async () => {
+      const { client, sockets, events } = await droppedMidAnswer()
+      sockets[1].serverEvent(completed)
+      sockets[1].serverEvent({
+        type: "resume.miss",
+        streamID: "stream-r",
+        threadID: "main",
+      })
+      expect(events.slice(-2).map((event) => event.type)).toEqual([
+        "resume.miss",
+        "message",
+      ])
+      client.close()
+    })
+
+    it("delivers the completion when no terminal frame follows", async () => {
+      const { client, sockets, events } = await droppedMidAnswer()
+      sockets[1].serverEvent(completed)
+      await vi.advanceTimersByTimeAsync(CHAT_COMPLETION_REPLAY_GRACE_MS - 1)
+      expect(events.map((event) => event.type)).not.toContain("message")
+      await vi.advanceTimersByTimeAsync(1)
+      expect(events.at(-1)?.type).toBe("message")
+      client.close()
+    })
+
+    it("releases a held completion on the legacy stream.chat.done", async () => {
+      const { client, sockets, events } = await droppedMidAnswer()
+      sockets[1].serverEvent(completed)
+      sockets[1].serverEvent(frame(4, "stream.chat.done"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(events.slice(-2).map((event) => event.type)).toEqual([
+        "stream.chat.done",
+        "message",
+      ])
+      client.close()
+    })
+
+    it("does not hold a completion whose stream already ended", async () => {
+      const { client, sockets, events } = await droppedMidAnswer()
+      sockets[1].serverEvent(frame(4, "stream.done"))
+      sockets[1].serverEvent(completed)
+      expect(events.at(-1)?.type).toBe("message")
+      client.close()
+    })
+  })
+
   it("restores graph scope on a resume miss", async () => {
     const { client, sockets } = makeClient()
     const events: ChatSocketEvent[] = []
@@ -1091,5 +1229,31 @@ describe("REST fallbacks", () => {
     const result = await listChatQueueSummariesREST()
 
     expect(result).toEqual({ items: [] })
+  })
+})
+
+describe("delivery origin forward compatibility", () => {
+  it.each(["future-surface", null, 42, { kind: "mcp" }])(
+    "retains chat content when origin is unrecognized: %j",
+    (messageOrigin) => {
+      const frame = ChatSocketEventSchema.parse({
+        type: "chat.content",
+        streamID: "s",
+        messageID: "turn",
+        content: "Keep this message",
+        messageOrigin,
+      })
+      expect(frame.content).toBe("Keep this message")
+      expect(frame.messageID).toBe("turn")
+      expect(frame.messageOrigin).toBeUndefined()
+    }
+  )
+  it("retains recognized MCP origin", () => {
+    expect(
+      ChatSocketEventSchema.parse({
+        type: "stream.start",
+        messageOrigin: "mcp",
+      }).messageOrigin
+    ).toBe("mcp")
   })
 })

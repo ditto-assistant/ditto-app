@@ -377,7 +377,7 @@ html.dark .ditto-paper-mark > image {
 }
 
 /* Temporary compatibility for unmigrated legacy screens. New V2 code must use
-   V2AppIcons instead. */
+   AppIcons instead. */
 
 .ditto-iconize,
 .ditto-iconize svg {

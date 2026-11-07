@@ -168,3 +168,6 @@ grep -Eq '^Result: [1-9][0-9]*/[1-9][0-9]* passed$' "$HARNESS_REPORT"
 # development CSS delivery separately.
 SIMULATOR_URL="$SIMULATOR_URL" \
   node --experimental-strip-types scripts/tests/run-browser-test.ts scripts/tests/simulator-file-preview-safe-area.ts 2>&1 | tee -a "$HARNESS_REPORT"
+# Exercise actual browser imports and downloads: Node/unit tests alone cannot
+# catch bundler interop failures in the lazily loaded PDF library.
+SIMULATOR_URL="$SIMULATOR_URL" bun scripts/tests/recovery-kit-browser-smoke.ts

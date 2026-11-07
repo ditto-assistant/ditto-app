@@ -4,12 +4,12 @@ import {
   createSignal,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
   untrack,
 } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Portal } from "@solidjs/web"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
 import { Button } from "@/components/ui/button"
@@ -216,15 +216,14 @@ export default function DocxArtifactViewer(props: Props) {
     document.addEventListener("keyup", emitSelection)
   }
 
-  const load = async () => {
+  const load = async (artifact = sourceArtifact(), kg = sourceKG()) => {
     const generation = ++loadGeneration
     parseController?.abort()
     parseController = new AbortController()
     if (updateNotice !== undefined) toast.dismiss(updateNotice)
     const notice = untrack(model)
       ? toast.loading("Updating Word preview", {
-          description:
-            sourceArtifact().originalFilename || sourceArtifact().title,
+          description: artifact.originalFilename || artifact.title,
           retention: "transient",
           duration: Infinity,
           dismissible: false,
@@ -241,10 +240,10 @@ export default function DocxArtifactViewer(props: Props) {
     props.onSelectionChange?.("")
     try {
       const response = await fetchAgentArtifactContent(
-        sourceArtifact().agentId || "main",
-        sourceArtifact().id,
+        artifact.agentId || "main",
+        artifact.id,
         {
-          kg: sourceKG(),
+          kg,
           signal: parseController.signal,
         }
       )
@@ -332,17 +331,29 @@ export default function DocxArtifactViewer(props: Props) {
     }
   }
 
-  onMount(() => void load())
-  createEffect(() => {
-    const nextRevision = props.artifact.revision
-    const nextIdentity = contentIdentity()
-    if (nextRevision <= revision() && nextIdentity === loadedIdentity()) return
-    setSourceArtifact(props.artifact)
-    setSourceKG(graph().kgID)
-    setLoadedIdentity(nextIdentity)
-    setRevision(nextRevision)
+  onSettled(() => {
     void load()
   })
+  createEffect(
+    () => ({
+      artifact: props.artifact,
+      revision: props.artifact.revision,
+      identity: contentIdentity(),
+      kg: graph().kgID,
+    }),
+    ({ artifact, revision: nextRevision, identity, kg }) => {
+      if (
+        nextRevision <= untrack(revision) &&
+        identity === untrack(loadedIdentity)
+      )
+        return
+      setSourceArtifact(artifact)
+      setSourceKG(kg)
+      setLoadedIdentity(identity)
+      setRevision(nextRevision)
+      void load(artifact, kg)
+    }
+  )
 
   const sanitizePreview = (container: HTMLElement) => {
     container
@@ -372,75 +383,84 @@ export default function DocxArtifactViewer(props: Props) {
       })
   }
 
-  createEffect(() => {
-    const bytes = savedBytes()
-    previewFrameReady()
-    if (!bytes) return
-    const generation = ++previewGeneration
-    queueMicrotask(async () => {
-      const frameDocument = previewFrame?.contentDocument
-      if (!frameDocument || generation !== previewGeneration) return
-      setPreviewError("")
-      const nextBody = frameDocument.createElement("div")
-      const nextStyleHost = frameDocument.createElement("div")
-      nextStyleHost.dataset.docxPreview = "true"
-      try {
-        if (generation !== previewGeneration || !previewFrame?.contentDocument)
-          return
-        await renderDocxPreview(
-          new Blob([bytes.slice()], { type: DOCX_CONTENT_TYPE }),
-          nextBody,
-          nextStyleHost,
-          DOCX_PREVIEW_OPTIONS
-        )
-        if (
-          generation !== previewGeneration ||
-          !previewFrame?.contentDocument
-        ) {
+  createEffect(
+    () => [savedBytes(), previewFrameReady()] as const,
+    ([bytes]) => {
+      if (!bytes) return
+      const generation = ++previewGeneration
+      queueMicrotask(async () => {
+        const frameDocument = previewFrame?.contentDocument
+        if (!frameDocument || generation !== previewGeneration) return
+        setPreviewError("")
+        const nextBody = frameDocument.createElement("div")
+        const nextStyleHost = frameDocument.createElement("div")
+        nextStyleHost.dataset.docxPreview = "true"
+        try {
+          if (
+            generation !== previewGeneration ||
+            !previewFrame?.contentDocument
+          )
+            return
+          await renderDocxPreview(
+            new Blob([bytes.slice()], { type: DOCX_CONTENT_TYPE }),
+            nextBody,
+            nextStyleHost,
+            DOCX_PREVIEW_OPTIONS
+          )
+          if (
+            generation !== previewGeneration ||
+            !previewFrame?.contentDocument
+          ) {
+            revokePreviewBlobURLs(nextBody)
+            return
+          }
+          normalizeDocxPreviewListMarkerStyles(nextStyleHost)
+          restoreDocxPreviewLinkedParagraphStyles(nextStyleHost)
+          sanitizePreview(nextBody)
+
+          // Keep the last good revision visible while the replacement renders.
+          // Swapping the completed DOM and styles together avoids blanking the
+          // iframe during DOCX parsing/rendering (Solid's stale-while-refresh
+          // pattern rather than a loading branch that destroys the subtree).
+          detachSelectionListeners()
+          revokePreviewBlobURLs(frameDocument.body)
+          frameDocument.body.replaceChildren(...nextBody.childNodes)
+          frameDocument.head
+            .querySelectorAll("[data-docx-preview]")
+            .forEach((host) => host.remove())
+          frameDocument.head.append(nextStyleHost)
+          attachSelectionListeners(frameDocument)
+          previewFrame.style.height = `${Math.max(
+            320,
+            frameDocument.documentElement.scrollHeight
+          )}px`
+        } catch (cause) {
           revokePreviewBlobURLs(nextBody)
-          return
+          if (generation !== previewGeneration) return
+          console.error("Failed to render Word preview:", cause)
+          setPreviewError(getErrorMessage(cause))
         }
-        normalizeDocxPreviewListMarkerStyles(nextStyleHost)
-        restoreDocxPreviewLinkedParagraphStyles(nextStyleHost)
-        sanitizePreview(nextBody)
+      })
+    }
+  )
 
-        // Keep the last good revision visible while the replacement renders.
-        // Swapping the completed DOM and styles together avoids blanking the
-        // iframe during DOCX parsing/rendering (Solid's stale-while-refresh
-        // pattern rather than a loading branch that destroys the subtree).
-        detachSelectionListeners()
-        revokePreviewBlobURLs(frameDocument.body)
-        frameDocument.body.replaceChildren(...nextBody.childNodes)
-        frameDocument.head
-          .querySelectorAll("[data-docx-preview]")
-          .forEach((host) => host.remove())
-        frameDocument.head.append(nextStyleHost)
-        attachSelectionListeners(frameDocument)
-        previewFrame.style.height = `${Math.max(
-          320,
-          frameDocument.documentElement.scrollHeight
-        )}px`
-      } catch (cause) {
-        revokePreviewBlobURLs(nextBody)
-        if (generation !== previewGeneration) return
-        console.error("Failed to render Word preview:", cause)
-        setPreviewError(getErrorMessage(cause))
-      }
-    })
-  })
-
-  createEffect(() => {
-    const currentModel = model()
-    if (!currentModel) return
-    const dispose = registerDocxSession(sourceArtifact().id, {
+  createEffect(
+    () => ({
+      model: model(),
+      artifactID: sourceArtifact().id,
       revision: revision(),
-      plainText: currentModel.plainText,
-      paragraphs: Object.entries(paragraphRecord(currentModel)).map(
-        ([id, text]) => ({ id, text })
-      ),
-    })
-    onCleanup(dispose)
-  })
+    }),
+    ({ model: currentModel, artifactID, revision }) => {
+      if (!currentModel) return
+      return registerDocxSession(artifactID, {
+        revision,
+        plainText: currentModel.plainText,
+        paragraphs: Object.entries(paragraphRecord(currentModel)).map(
+          ([id, text]) => ({ id, text })
+        ),
+      })
+    }
+  )
 
   onCleanup(() => {
     loadGeneration += 1

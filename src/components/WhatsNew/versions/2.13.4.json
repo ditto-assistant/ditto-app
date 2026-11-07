@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Remote sessions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep remote chat titles up to date",
+          "description": "Titles for sessions you access remotely now refresh in the session list and in open chats. Your renamed chats stay intact when session details refresh."
+        }
+      ]
+    }
+  ]
+}

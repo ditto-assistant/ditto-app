@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect an account",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Link an account to an MCP connection",
+          "description": "The account-linking flow now explains which connection you’re linking and guides you through choosing an account and confirming the link."
+        }
+      ]
+    }
+  ]
+}

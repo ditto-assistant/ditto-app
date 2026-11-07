@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "New agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Your new agent can greet you",
+          "description": "New agents can now start with a welcome message, so you can begin chatting right away."
+        }
+      ]
+    }
+  ]
+}

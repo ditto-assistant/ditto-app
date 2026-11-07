@@ -1,10 +1,14 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { toast } from "@/lib/toast"
 import NotificationsTabContent from "./NotificationsTabContent"
-import { NOTIFICATION_KINDS } from "@/hooks/useNotificationInbox"
+import {
+  NOTIFICATION_KINDS,
+  resolveNotificationPreference,
+} from "@/hooks/useNotificationInbox"
 const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   platform: "web",
@@ -64,6 +68,7 @@ describe("native notification setting visibility", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Preview notification" })
       )
+      flush()
       expect(toast.info).toHaveBeenCalledWith(
         "Notifications appear here",
         expect.objectContaining({ id: "notification-preview" })
@@ -84,11 +89,13 @@ it("updates the permission status and recovery action when access is revoked and
   expect(screen.getByRole("button", { name: "Allowed" })).toBeInTheDocument()
   expect(screen.queryByText(/This .* is connected/)).not.toBeInTheDocument()
   setPermission("denied")
+  flush()
   expect(screen.getByText("Blocked in iPhone settings")).toBeInTheDocument()
   expect(
     screen.getByRole("button", { name: "Open Settings" })
   ).toBeInTheDocument()
   setPermission("granted")
+  flush()
   expect(
     screen.queryByRole("button", { name: "Open Settings" })
   ).not.toBeInTheDocument()
@@ -103,13 +110,19 @@ it("renders every real notification kind exactly once and writes only the chosen
       <NotificationsTabContent />
     </TranslationProvider>
   ))
-  expect(NOTIFICATION_KINDS).toHaveLength(16)
+  expect(NOTIFICATION_KINDS).toHaveLength(18)
+  expect(
+    NOTIFICATION_KINDS.some(
+      (entry) => entry.kind === "connector_reconnect_required"
+    )
+  ).toBe(true)
   for (const item of NOTIFICATION_KINDS) {
     const switches = screen.getAllByRole("switch", {
       name: item.label,
     })
     expect(switches).toHaveLength(1)
     fireEvent.click(switches[0])
+    flush()
     expect(mocks.update).toHaveBeenLastCalledWith({ [item.kind]: false })
   }
   expect(mocks.update).toHaveBeenCalledTimes(NOTIFICATION_KINDS.length)
@@ -131,6 +144,7 @@ it("offers device notifications in an installed web app and explains a block", (
   ).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Enable" })).toBeInTheDocument()
   setPermission("denied")
+  flush()
   expect(
     screen.getByText(
       "Blocked. Allow notifications for Ditto in your browser or system settings."
@@ -141,4 +155,27 @@ it("offers device notifications in an installed web app and explains a block", (
     screen.queryByRole("button", { name: "Open Settings" })
   ).not.toBeInTheDocument()
   mocks.pwa = false
+})
+
+// DITTO-2251: questions from workflows started in a chat are opt-in. An absent
+// row must read as off for that preference and as on for every mute.
+it("reads the chat-question opt-in as off until it is turned on", () => {
+  expect(resolveNotificationPreference({}, "workflow_needs_you_in_chat")).toBe(
+    false
+  )
+  expect(
+    resolveNotificationPreference(
+      { workflow_needs_you_in_chat: true },
+      "workflow_needs_you_in_chat"
+    )
+  ).toBe(true)
+  expect(resolveNotificationPreference({}, "workflow_needs_you")).toBe(true)
+  expect(resolveNotificationPreference({}, "turn_completed")).toBe(true)
+  expect(
+    resolveNotificationPreference({ turn_completed: false }, "turn_completed")
+  ).toBe(false)
+  const optIns = NOTIFICATION_KINDS.filter(
+    (item) => "defaultEnabled" in item && item.defaultEnabled === false
+  ).map((item) => item.kind)
+  expect(optIns).toEqual(["workflow_needs_you_in_chat"])
 })

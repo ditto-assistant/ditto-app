@@ -1,9 +1,9 @@
 import {
   type Accessor,
   createMemo,
-  createResource,
   createSignal,
   For,
+  Loading,
   Show,
 } from "solid-js"
 import type { ContentV2 } from "@/api/getMemories"
@@ -41,18 +41,16 @@ export default function InferenceTraceTurn(props: {
             new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
         )
   )
-  const [content, { refetch }] = createResource(
-    () => (inspect() && (selectedTrace() || props.context.traceId)) || false,
-    async (id) => {
-      const result = await getInferenceTraceContent(id)
-      if (result.err || !result.ok)
-        throw result.err ?? new Error("Trace unavailable")
-      return result.ok
-    }
-  )
-  const document = createMemo(() =>
-    content.loading || content.error ? {} : object(content()?.trace)
-  )
+  const [revision, setRevision] = createSignal(0)
+  const refetch = () => {
+    setRevision((value) => value + 1)
+  }
+  const content = createMemo(() => {
+    revision()
+    const id = inspect() && (selectedTrace() || props.context.traceId)
+    return id ? getInferenceTraceContent(id) : undefined
+  })
+  const document = createMemo(() => object(content()?.ok?.trace))
   const request = () => object(document().request)
   const messages = () =>
     Array.isArray(request().messages) ? (request().messages as unknown[]) : []
@@ -85,7 +83,7 @@ export default function InferenceTraceTurn(props: {
           <button
             type="button"
             class="min-h-9 underline underline-offset-4"
-            aria-expanded={expanded()}
+            aria-expanded={expanded() ? "true" : "false"}
             onClick={() => setExpanded(!expanded())}
           >
             {expanded() ? "Hide harness request" : "Show harness request"}
@@ -107,7 +105,7 @@ export default function InferenceTraceTurn(props: {
           <button
             type="button"
             class="ml-auto min-h-9 underline underline-offset-4 focus-visible:outline focus-visible:outline-2"
-            aria-expanded={inspect()}
+            aria-expanded={inspect() ? "true" : "false"}
             onClick={() => setInspect(!inspect())}
           >
             <T>System prompt & trace</T>
@@ -201,6 +199,8 @@ export default function InferenceTraceTurn(props: {
                     class="flex min-h-10 w-full items-center gap-3 px-2 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                     aria-pressed={
                       (selectedTrace() || props.context.traceId) === trace.id
+                        ? "true"
+                        : "false"
                     }
                     onClick={() => setSelectedTrace(trace.id)}
                   >
@@ -218,8 +218,7 @@ export default function InferenceTraceTurn(props: {
               </TracePage>
             </div>
           </TraceDisclosure>
-          <Show
-            when={!content.loading}
+          <Loading
             fallback={
               <p role="status">
                 <T>Loading trace…</T>
@@ -227,7 +226,7 @@ export default function InferenceTraceTurn(props: {
             }
           >
             <Show
-              when={!content.error}
+              when={!content()?.err}
               fallback={
                 <p role="alert">
                   Could not load this trace.{" "}
@@ -245,8 +244,8 @@ export default function InferenceTraceTurn(props: {
                 <T>System prompt</T>
               </h3>
               <pre class="max-h-80 overflow-auto whitespace-pre-wrap break-words bg-muted/40 p-3 text-xs leading-relaxed">
-                {content()?.systemPrompt ||
-                  (content()?.systemPromptAvailable === false
+                {content()?.ok?.systemPrompt ||
+                  (content()?.ok?.systemPromptAvailable === false
                     ? "The saved system prompt is unavailable."
                     : "This request carried no system prompt.")}
               </pre>
@@ -296,7 +295,7 @@ export default function InferenceTraceTurn(props: {
                 )}
               </For>
             </Show>
-          </Show>
+          </Loading>
         </aside>
       </Show>
     </section>

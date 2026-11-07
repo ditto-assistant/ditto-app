@@ -125,7 +125,18 @@ const chooser = (page: Page) => page.getByTestId("acting-account-chooser")
 
 async function expectActing(page: Page, email: string): Promise<void> {
   await page.waitForURL((url) => url.pathname === "/oauth/consent")
-  await chooser(page).filter({ hasText: email }).waitFor()
+  // The expanded menu also contains the requested email while its switch is
+  // pending. Observe the active identity row, then wait for switching to finish.
+  await chooser(page)
+    .locator(":scope > div")
+    .first()
+    .filter({ hasText: email })
+    .waitFor()
+  await chooser(page)
+    .locator(
+      'button[aria-controls="oauth-consent-account-chooser"]:not(:disabled)'
+    )
+    .waitFor()
 }
 
 async function switchTo(page: Page, email: string): Promise<void> {

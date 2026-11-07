@@ -2,10 +2,10 @@ import {
   Accessor,
   createEffect,
   createMemo,
+  createProjection,
   createSignal,
-  untrack,
+  deep,
 } from "solid-js"
-import { createMutable, modifyMutable, reconcile } from "solid-js/store"
 import { useAuth } from "./useAuth"
 import { hasErrorStatus } from "@/types/errors"
 import type { OpenRouterModelFilterOption } from "@/api/openRouterModels"
@@ -124,27 +124,32 @@ function retainQueryData<TData>(
   let currentUID = uid()
   let dataUID = currentUID
   let lastData: TData | undefined
-  createEffect(() => {
-    const nextUID = uid()
-    const error = query.error
-    const data =
-      nextUID && !query.isPending && !query.isError && !query.isPlaceholderData
-        ? query.data
-        : undefined
-    if (!nextUID || nextUID !== currentUID) {
-      currentUID = nextUID
-      setValue(undefined)
+  createEffect(
+    () => ({
+      nextUID: uid(),
+      error: query.error,
+      data:
+        uid() && !query.isPending && !query.isError && !query.isPlaceholderData
+          ? deep(query.data)
+          : undefined,
+    }),
+    ({ nextUID, error, data }) => {
+      if (!nextUID || nextUID !== currentUID) {
+        currentUID = nextUID
+        setValue(undefined)
+      }
+      if (!nextUID) return
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setValue(undefined)
+        return
+      }
+      if (data === undefined || (data === lastData && nextUID !== dataUID))
+        return
+      lastData = data
+      dataUID = nextUID
+      setValue(() => data)
     }
-    if (!nextUID) return
-    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
-      setValue(undefined)
-      return
-    }
-    if (data === undefined || (data === lastData && nextUID !== dataUID)) return
-    lastData = data
-    dataUID = nextUID
-    setValue(() => data)
-  })
+  )
   return () => (uid() === dataUID ? value() : undefined)
 }
 
@@ -526,30 +531,23 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     ).map(normalizeLLMModelDisplay)
   })
 
-  const stableModels = new Map<string, LLMModel>()
-  let modelsUID = uid()
-  const allPromptModels = createMemo(() => {
-    if (uid() !== modelsUID) {
-      stableModels.clear()
-      modelsUID = uid()
-    }
-    const live = new Set<string>()
-    const models = rawPromptModels().map((model) => {
-      const key = JSON.stringify([model.catalogProvider, model.name])
-      live.add(key)
-      const cached = stableModels.get(key)
-      if (cached) {
-        untrack(() => modifyMutable(cached, reconcile(model)))
-        return cached
-      }
-      const row = createMutable({ ...model })
-      stableModels.set(key, row)
-      return row
-    })
-    for (const key of stableModels.keys())
-      if (!live.has(key)) stableModels.delete(key)
-    return models
-  })
+  const projectedModels = createProjection<LLMModel[]>(
+    () => {
+      const nextUID = uid()
+      const models = rawPromptModels().map((model) => ({
+        ...model,
+        catalogKey: JSON.stringify([
+          nextUID,
+          model.catalogProvider,
+          model.name,
+        ]),
+      }))
+      return models
+    },
+    [],
+    { key: "catalogKey" }
+  )
+  const allPromptModels = () => projectedModels
 
   // Group prompt models by family — derived from API's pre-grouped response
   const groupedPromptModels = createMemo(() => {

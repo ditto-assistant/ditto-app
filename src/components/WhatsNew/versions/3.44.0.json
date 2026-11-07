@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Discord connections",
+      "features": [
+        {
+          "type": "new",
+          "title": "Add a Discord bot token",
+          "description": "If Discord bot connections are available on your account, you can add and rotate a bot token from Settings. Ditto checks the token without displaying it again."
+        }
+      ]
+    }
+  ]
+}

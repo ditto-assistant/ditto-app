@@ -155,12 +155,11 @@ jobs:
             exit 0
           fi
           account_files="$changed_files"
-          if grep -Eq '^(src/components/(ActingAccountChooser|AccountIdentity|Login)\.tsx|src/screens/(OAuthConsent|AgentClaim|SlackLinkScreen|DiscordLinkScreen)\.tsx|src/hooks/useAuth\.tsx|src/lib/(firebase|sharedSession)\.ts|scripts/tests/account-switcher-preview-smoke\.ts)$' <<< "$account_files"; then
+          if grep -Eq '^(src/components/(ActingAccountChooser|AccountIdentity|Login)\.tsx|src/screens/(OAuthConsent|AgentClaim|SlackLinkScreen|DiscordLinkScreen)\.tsx|src/components/shell/(StudioSidebar|SidebarAccountSwitcher)\.tsx|src/hooks/useAuth\.tsx|src/lib/(firebase|sharedSession)\.ts|scripts/tests/(sidebar-)?account-switcher-preview-smoke\.ts)$' <<< "$account_files"; then
             echo "account_switcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "account_switcher=false" >> "$GITHUB_OUTPUT"
           fi
-
           if [[ -n "$DEDUPE" ]]; then
             echo "preview=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -177,7 +176,7 @@ jobs:
             exit 0
           fi
 
-          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase(\.v2)?\.json|\.firebaserc|scripts/.*\.ts|scripts/preview-test-accounts\.json|\.(github|depot)/workflows/firebase-hosting-pull-request\.yml|\.github/preview-deployer\.json)' <<< "$changed_files"; then
+          if grep -Eq '^(src/|apps/auth/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase(\.v2)?\.json|\.firebaserc|scripts/.*\.ts|scripts/preview-test-accounts\.json|\.(github|depot)/workflows/firebase-hosting-pull-request\.yml|\.github/preview-deployer\.json)' <<< "$changed_files"; then
             echo "preview=true" >> "$GITHUB_OUTPUT"
           else
             echo "preview=false" >> "$GITHUB_OUTPUT"
@@ -191,6 +190,9 @@ jobs:
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 90
     steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
@@ -253,6 +255,33 @@ jobs:
           VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
 
+      # This is a separate deployable artifact, not a Node service hosted by
+      # the Firebase PWA preview. The existing preview still mints QA accounts.
+      - name: Build auth SSR artifact
+        if: hashFiles('apps/auth/vite.config.ts') != ''
+        run: bun run build:auth
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_MICROSOFT_SIGN_IN: ${{ vars.MICROSOFT_SIGN_IN }}
+
+      - name: Upload auth SSR artifact (not hosted)
+        if: hashFiles('apps/auth/vite.config.ts') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: auth-ssr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: |
+            apps/auth/dist
+            apps/auth/package.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Record auth artifact scope
+        if: hashFiles('apps/auth/vite.config.ts') != ''
+        run: echo 'Auth SSR client/server artifact built and uploaded. This job does not host the auth service or change the consent URL.' >> "$GITHUB_STEP_SUMMARY"
+
       # PRs targeting v2 must use the same dedicated Hosting site as the V2
       # app. The default firebase.json deploys to the V1/main site instead.
       - name: Select V2 Hosting site for V2 pull requests
@@ -284,6 +313,7 @@ jobs:
           ./scripts/sync-firebase-auth-domains.sh --add "$PREVIEW_URL"
 
       - name: Link ephemeral backend to this frontend
+        id: unified_link
         if: steps.backend_alias.outputs.kind == 'branch'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -294,6 +324,15 @@ jobs:
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts link
 
+      - name: Link companion frontend without replacing its shared backend
+        if: steps.backend_alias.outputs.kind == 'preview'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          PREVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts link
       # The raw Firebase origin is not an allowed browser origin for an
       # isolated backend. Point the check and the deploy action's sticky comment
       # at the canonical origin previewctl just linked, so clicking "Preview"
@@ -349,9 +388,11 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
           API_URL: ${{ steps.backend_alias.outputs.api_url }}
           BACKEND_BRANCH: ${{ steps.backend_alias.outputs.backend_label }}
           BACKEND_SHA: ${{ steps.backend_alias.outputs.backend_sha }}
+          # Coordinator provenance for the sticky comment, not a clone selector.
           DATABASE_MODE: ${{ steps.backend_alias.outputs.database_mode }}
           PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
@@ -374,9 +415,11 @@ jobs:
       - name: QA shared session across app and consoles
         if: steps.backend_alias.outputs.kind == 'branch'
         env:
+          PREVIEW_LINKED_APP_URL: ${{ steps.unified_link.outputs.linked_app_url }}
           FIREBASE_PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           # Signs a second account in for the session-cookie scope check.
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
@@ -400,6 +443,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
           PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
           API_URL: ${{ steps.backend_alias.outputs.api_url }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
@@ -414,6 +458,26 @@ jobs:
           path: test-results/account-switcher-preview
           if-no-files-found: ignore
 
+      # The sidebar profile menu (DITTO-2482): list both accounts, switch
+      # both ways and after a reload without signing in, keep drafts and
+      # requests per account, recover an ended session, and Log out only
+      # the current account.
+      - name: QA account switcher in the sidebar profile menu
+        if: steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
+        run: bun scripts/tests/sidebar-account-switcher-preview-smoke.ts
+
+      - name: Upload sidebar account switcher QA evidence
+        if: always() && steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidebar-account-switcher-qa-${{ github.event.pull_request.number }}
+          path: test-results/sidebar-account-switcher-preview
+          if-no-files-found: ignore
       - name: Link compatibility staging backend on prod-2
         if: steps.backend_alias.outputs.kind == 'alias'
         env:

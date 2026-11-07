@@ -1,0 +1,92 @@
+[
+  {
+    "repository": "pingdotgg/t3code",
+    "revision": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+    "source": "packages/shared/src/HostProcess.ts",
+    "destination": "desktop/transport/HostProcess.ts",
+    "upstreamSha256": "d5b45fc51a8d25a7ae0b6605b8e397648422a06f26fe0a7877eeeb54aa0a119e",
+    "vendoredSha256": "d5b45fc51a8d25a7ae0b6605b8e397648422a06f26fe0a7877eeeb54aa0a119e",
+    "adaptation": "Relative HostProcess import only; no application/UI dependency.",
+    "destinationSha256": "d5b45fc51a8d25a7ae0b6605b8e397648422a06f26fe0a7877eeeb54aa0a119e"
+  },
+  {
+    "repository": "pingdotgg/t3code",
+    "revision": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+    "source": "packages/tailscale/src/tailscale.ts",
+    "destination": "desktop/transport/tailscale.ts",
+    "upstreamSha256": "67c7b98089a8300a7100b01cc60c798ba4dbcef3a498f67546d417ec3c2fc3a8",
+    "vendoredSha256": "a623bb82f32629bae27c1e679be0d19b1694208cf158eb70e40c46791c955844",
+    "adaptation": "Extract standalone transport/shared module; relative HostProcess imports and Vitest test API where needed; no UI dependency.",
+    "destinationSha256": "f2d9d4d5cd40a43a68b637b813778791e5e2140b1094f36ac8fb5f446cf9e404"
+  },
+  {
+    "repository": "pingdotgg/t3code",
+    "revision": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+    "source": "packages/tailscale/src/tailscale.test.ts",
+    "destination": "desktop/transport/tailscale.test.ts",
+    "upstreamSha256": "1c9643565e54c3f96957d97a1bdadf264ef1a01231854e5e946fe90f52073714",
+    "vendoredSha256": "8ec1b6d3377f108d09513d6f2359e1fa5ce03502c88e03ca3d76313a4465bbf6",
+    "adaptation": "Extract standalone transport/shared module; relative HostProcess imports and Vitest test API where needed; no UI dependency.",
+    "destinationSha256": "8ec1b6d3377f108d09513d6f2359e1fa5ce03502c88e03ca3d76313a4465bbf6"
+  },
+  {
+    "repository": "pingdotgg/t3code",
+    "revision": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+    "source": "packages/shared/src/remote.ts",
+    "destination": "desktop/transport/remote.ts",
+    "upstreamSha256": "de815ac7f3e17e217d4ca6345d9d0715892d669a660a3707dcd1b99c75f4fdfb",
+    "vendoredSha256": "de815ac7f3e17e217d4ca6345d9d0715892d669a660a3707dcd1b99c75f4fdfb",
+    "adaptation": "Relative HostProcess import only; no application/UI dependency.",
+    "destinationSha256": "de815ac7f3e17e217d4ca6345d9d0715892d669a660a3707dcd1b99c75f4fdfb"
+  },
+  {
+    "repository": "pingdotgg/t3code",
+    "revision": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+    "source": "packages/shared/src/remote.test.ts",
+    "destination": "desktop/transport/remote.test.ts",
+    "upstreamSha256": "55cf3442f60783b9ea983eb4a483dbae46321efca3ff1540a41de3c3f672b106",
+    "vendoredSha256": "55cf3442f60783b9ea983eb4a483dbae46321efca3ff1540a41de3c3f672b106",
+    "adaptation": "Extract standalone transport/shared module; relative HostProcess imports and Vitest test API where needed; no UI dependency.",
+    "destinationSha256": "32eb84fd3cba4b806a2f8ad88ec88da3a9946a5c5fdc6347fe8b43e3e83f1f30"
+  },
+  {
+    "repository": "pingdotgg/t3code",
+    "revision": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+    "source": "packages/shared/src/relayUrl.ts",
+    "destination": "desktop/transport/relayUrl.ts",
+    "upstreamSha256": "6e56814e67b0ff4dffcbb5a0ac8201a5d2e153ceba72d4bb0acc9c9dc555cea9",
+    "vendoredSha256": "6e56814e67b0ff4dffcbb5a0ac8201a5d2e153ceba72d4bb0acc9c9dc555cea9",
+    "adaptation": "Relative HostProcess import only; no application/UI dependency.",
+    "destinationSha256": "6e56814e67b0ff4dffcbb5a0ac8201a5d2e153ceba72d4bb0acc9c9dc555cea9"
+  },
+  {
+    "repository": "pingdotgg/t3code",
+    "revision": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+    "source": "packages/shared/src/relayUrl.test.ts",
+    "destination": "desktop/transport/relayUrl.test.ts",
+    "upstreamSha256": "13151b12327ebde0ed7f78667533d76f6e9181ff5fe1b69c8327600279e2da21",
+    "vendoredSha256": "13151b12327ebde0ed7f78667533d76f6e9181ff5fe1b69c8327600279e2da21",
+    "adaptation": "Extract standalone transport/shared module; relative HostProcess imports and Vitest test API where needed; no UI dependency.",
+    "destinationSha256": "f6d220e5ea8d5a74a4cad40843d8acae9676fd44997f9cf9ad6d919eac9adb53"
+  },
+  {
+    "repository": "pingdotgg/t3code",
+    "revision": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+    "source": "packages/shared/src/connectAuth.ts",
+    "destination": "desktop/transport/connectAuth.ts",
+    "upstreamSha256": "287baca5ab6ca54e9dac18fb357e66a41d5031f795d925fa0033a35f4be985a6",
+    "vendoredSha256": "287baca5ab6ca54e9dac18fb357e66a41d5031f795d925fa0033a35f4be985a6",
+    "adaptation": "Relative HostProcess import only; no application/UI dependency.",
+    "destinationSha256": "287baca5ab6ca54e9dac18fb357e66a41d5031f795d925fa0033a35f4be985a6"
+  },
+  {
+    "repository": "pingdotgg/t3code",
+    "revision": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+    "source": "packages/shared/src/connectAuth.test.ts",
+    "destination": "desktop/transport/connectAuth.test.ts",
+    "upstreamSha256": "c6a7ff0168a695a3a6a2012a107b4371ee03e728ab0e665322151525190c0638",
+    "vendoredSha256": "c6a7ff0168a695a3a6a2012a107b4371ee03e728ab0e665322151525190c0638",
+    "adaptation": "Extract standalone transport/shared module; relative HostProcess imports and Vitest test API where needed; no UI dependency.",
+    "destinationSha256": "af6f58634166bbd3c63aed63593904756427bf2718cf423b980dcd451f3e260b"
+  }
+]

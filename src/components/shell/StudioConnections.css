@@ -1,0 +1,291 @@
+.studio-shell .studio-catalog[data-directory] {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.connection-category-chips {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 3px 2px 9px;
+  scrollbar-width: thin;
+}
+.connection-category-chips button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  color: var(--app-muted);
+  font-size: 12px;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.connection-category-chips button[aria-pressed="true"] {
+  background: var(--app-raised);
+  color: var(--app-ink);
+  border-color: var(--app-muted);
+}
+.connection-category-chips button:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
+}
+.connection-capability-preview {
+  padding: 20px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-surface);
+}
+.connection-capability-preview:focus {
+  outline: none;
+}
+.connection-capability-preview:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 3px;
+}
+.connection-preview-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.connection-preview-heading > .connection-preview-copy {
+  flex: 1;
+  min-width: 0;
+}
+.connection-preview-heading h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.connection-preview-heading p {
+  margin: 3px 0 0;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.connection-preview-description {
+  max-width: 65ch;
+  margin-block: 15px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.connection-preview-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.connection-preview-access {
+  margin-block: 18px 10px;
+  max-width: 65ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--app-muted);
+}
+.studio-shell .my-card-section {
+  margin-block-end: 20px;
+  padding-block-end: 15px;
+  border-bottom: 1px solid var(--app-line);
+}
+.studio-shell .my-card-section .person-row {
+  padding-block: 10px;
+}
+@media (max-width: 767px) {
+  .connection-category-chips button {
+    min-height: 44px;
+  }
+  .connection-capability-preview {
+    padding: 16px;
+  }
+}
+@media (max-width: 559px) {
+  .studio-shell
+    .studio-catalog:not([data-directory]):not([data-view="browse"])
+    .connection-row[data-has-icon="true"] {
+    grid-template-columns: max-content minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 12px;
+    padding-block: 16px;
+  }
+  .studio-shell
+    .studio-catalog:not([data-directory]):not([data-view="browse"])
+    .connection-row[data-has-icon="true"]
+    > .settings-row-meta {
+    grid-column: 3;
+    grid-row: 1;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    margin: 0;
+    align-self: center;
+  }
+  .studio-shell .studio-catalog .connection-row > .settings-row-icon {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+  }
+  .studio-shell .studio-catalog .connection-row > .settings-row-copy {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .studio-shell .studio-catalog .settings-row-trailing {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+@media (max-width: 479px) {
+  .studio-shell
+    .studio-catalog
+    .settings-action-row
+    .settings-row-meta
+    > .settings-row-action {
+    display: none;
+  }
+  /* Give names and translated account details the full row on phones. */
+  .studio-shell
+    .studio-catalog:not([data-directory]):not([data-view="browse"])
+    .connection-row[data-has-icon="true"] {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+  .studio-shell
+    .studio-catalog:not([data-directory]):not([data-view="browse"])
+    .connection-row[data-has-icon="true"]
+    > .settings-row-meta {
+    grid-column: 2;
+    grid-row: 2;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .connection-category-chips button {
+    transition: none;
+  }
+}
+
+/* The connector directory uses the same compact row in every status scope. */
+.studio-shell .studio-catalog[data-directory] .connection-row.settings-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 72px;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.studio-shell
+  .studio-catalog[data-directory]
+  .connection-row
+  > .settings-row-icon {
+  width: 32px;
+  height: 32px;
+  align-self: center;
+}
+.studio-shell .studio-catalog[data-directory] .connection-logo {
+  width: 32px;
+  height: 32px;
+}
+.studio-shell .studio-catalog[data-directory] .settings-row-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.studio-shell .studio-catalog[data-directory] .settings-row-description {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-height: 20px;
+  line-height: 20px;
+}
+.studio-shell
+  .studio-catalog[data-directory]
+  .connection-row
+  > .settings-row-meta {
+  grid-column: 3;
+  grid-row: 1;
+  margin: 0;
+  flex-wrap: nowrap;
+  align-self: center;
+}
+.studio-shell .studio-catalog[data-directory] .settings-row-action {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+.studio-shell .studio-catalog[data-directory] .connection-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.studio-shell .studio-catalog[data-directory] .connection-summary-copy {
+  min-width: 0;
+  max-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.studio-shell .studio-catalog[data-directory] .connection-action-label {
+  display: inline;
+  font-size: 12px;
+  white-space: nowrap;
+}
+@media (max-width: 479px) {
+  .studio-shell .studio-catalog[data-directory] .connection-row.settings-row {
+    padding-inline: 12px;
+    gap: 10px;
+  }
+}
+.studio-shell .studio-catalog[data-directory] .connector-status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.studio-shell .studio-catalog[data-directory] .connector-status-pills > button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 14px;
+  background: var(--app-raised) !important;
+  color: var(--app-ink);
+}
+.studio-shell
+  .studio-catalog[data-directory]
+  .connector-status-pills
+  > button:not([aria-pressed="true"]):hover {
+  background: var(--app-control-hover) !important;
+}
+.studio-shell
+  .studio-catalog[data-directory]
+  .connector-status-pills
+  > button[aria-pressed="true"] {
+  background: var(--app-ink) !important;
+  color: var(--app-surface) !important;
+}
+/* Keep the action visible on phones; the shared Settings skin hides it there. */
+.studio-shell
+  .studio-catalog[data-directory]
+  .settings-row-meta
+  > .settings-row-action {
+  display: inline-flex !important;
+}
+/* Decorative labels belong to the stretched row's hit target. Real action
+   buttons keep the shared primitive's independent pointer target. */
+.studio-shell
+  .studio-catalog[data-directory]
+  .settings-row-meta
+  > .settings-row-action:has(> .connection-action-label) {
+  pointer-events: none;
+}
+
+.studio-shell
+  .studio-catalog[data-directory]
+  .connection-row
+  > .settings-row-action {
+  grid-column: 3;
+  grid-row: 1;
+}

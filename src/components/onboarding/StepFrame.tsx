@@ -1,7 +1,9 @@
 import { Loader2 } from "lucide-solid"
-import { type JSX, Show } from "solid-js"
+import { Show } from "solid-js"
+import GateUpdateNotice from "@/components/onboarding/GateUpdateNotice"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 export type StepAction = {
   label: JSX.Element
@@ -35,6 +37,9 @@ export default function StepFrame(props: {
       class={cn("onboarding-step flex min-h-full flex-col", props.class)}
       aria-labelledby="onboarding-step-title"
     >
+      {/* /onboarding renders without the shell, so its notification bell and
+          the Update button in it are not on screen here (DITTO-2140). */}
+      <GateUpdateNotice class="mb-6" />
       <header class="mb-8">
         <Show when={props.eyebrow}>
           <p class="mb-3 text-sm font-medium text-muted-foreground">
@@ -43,7 +48,7 @@ export default function StepFrame(props: {
         </Show>
         <h1
           id="onboarding-step-title"
-          tabIndex={-1}
+          tabindex={-1}
           class="text-balance text-3xl font-semibold tracking-tight outline-none sm:text-4xl"
         >
           {props.title}
@@ -100,7 +105,7 @@ export default function StepFrame(props: {
                     class="min-h-11 w-full sm:w-auto sm:min-w-40"
                     onClick={() => action().onClick()}
                     disabled={action().disabled || action().busy}
-                    aria-busy={action().busy}
+                    aria-busy={action().busy ? "true" : "false"}
                     data-testid={action().testId}
                   >
                     <Show when={action().busy}>

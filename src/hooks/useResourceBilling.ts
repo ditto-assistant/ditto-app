@@ -1,5 +1,6 @@
+import { queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
-import { type Accessor, createEffect, createSignal } from "solid-js"
+import { type Accessor, createEffect, createSignal, deep } from "solid-js"
 import {
   type BillingResources,
   getBillingResources,
@@ -19,20 +20,30 @@ export function useResourceBilling(
   }))
   const [snapshot, setSnapshot] = createSignal<BillingResources>()
   let identity = ""
-  createEffect(() => {
-    const next = `${user()?.uid ?? ""}:${companyId() || "personal"}`
-    if (next !== identity) {
-      identity = next
-      setSnapshot(undefined)
+  createEffect(
+    () => `${user()?.uid ?? ""}:${companyId() || "personal"}`,
+    (next) => {
+      if (next !== identity) {
+        identity = next
+        setSnapshot(undefined)
+      }
     }
-  })
+  )
   // A failed background refetch keeps the last successful data (TanStack
   // retains it alongside isError), so only an error with nothing to show
-  // clears the snapshot. Effects never suspend, so reading .data here is safe.
-  createEffect(() => {
-    const data = query.data
-    if (data) setSnapshot(data)
-    else if (query.isError) setSnapshot(undefined)
-  })
+  // clears the snapshot. Copy the reconciled store so same-identity refetches
+  // notify snapshot consumers and a reset cannot mutate the retained value.
+  createEffect(
+    () => {
+      // `deep` walks a store and throws on undefined, which is every read
+      // before the first answer (and every read while signed out).
+      const data = queryData(query)
+      return { data: data ? deep(data) : undefined, isError: query.isError }
+    },
+    ({ data, isError }) => {
+      if (data) setSnapshot(data)
+      else if (isError) setSnapshot(undefined)
+    }
+  )
   return { query, snapshot }
 }

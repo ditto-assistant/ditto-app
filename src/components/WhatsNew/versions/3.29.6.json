@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Mention chips stay aligned as you type",
+          "description": "Mentions in the composer now wrap with your text, keeping each chip aligned with the caret. This also works in long drafts and when the text field has a scrollbar."
+        }
+      ]
+    }
+  ]
+}

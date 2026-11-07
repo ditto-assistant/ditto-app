@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from "solid-js"
+import { createSignal, onSettled } from "solid-js"
 
 const STORAGE_KEY = "ditto-interface-motion"
 function readPreference(): boolean {
@@ -17,15 +17,15 @@ export function setInterfaceMotionEnabled(enabled: boolean): void {
   } catch {
     /* Session preference still works when storage is unavailable. */
   }
-  syncInterfaceMotion()
+  syncInterfaceMotion(enabled)
 }
-function syncInterfaceMotion(): void {
+function syncInterfaceMotion(enabled = interfaceMotionEnabled()): void {
   if (typeof document === "undefined") return
   const reduced =
     typeof matchMedia !== "undefined" &&
     matchMedia("(prefers-reduced-motion: reduce)").matches
   document.documentElement.dataset.interfaceMotion =
-    !interfaceMotionEnabled() || reduced ? "reduced" : "full"
+    !enabled || reduced ? "reduced" : "full"
 }
 export function interfaceSpatialMotionAllowed(): boolean {
   return (
@@ -37,7 +37,7 @@ export function interfaceSpatialMotionAllowed(): boolean {
 }
 /** Mount once with the shell; the user's choice can reduce, never override OS reduction. */
 export function useInterfaceMotionPolicy(): void {
-  onMount(() => {
+  onSettled(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)")
     const pointer = () => {
       document.documentElement.dataset.interfaceInput = "pointer"
@@ -48,18 +48,19 @@ export function useInterfaceMotionPolicy(): void {
     const storage = (event: StorageEvent) => {
       if (event.key !== STORAGE_KEY) return
       setInterfaceMotionSignal(event.newValue !== "reduced")
-      syncInterfaceMotion()
+      syncInterfaceMotion(event.newValue !== "reduced")
     }
-    syncInterfaceMotion()
-    media.addEventListener("change", syncInterfaceMotion)
+    const sync = () => syncInterfaceMotion()
+    sync()
+    media.addEventListener("change", sync)
     document.addEventListener("pointerdown", pointer, true)
     document.addEventListener("keydown", keyboard, true)
     window.addEventListener("storage", storage)
-    onCleanup(() => {
-      media.removeEventListener("change", syncInterfaceMotion)
+    return () => {
+      media.removeEventListener("change", sync)
       document.removeEventListener("pointerdown", pointer, true)
       document.removeEventListener("keydown", keyboard, true)
       window.removeEventListener("storage", storage)
-    })
+    }
   })
 }

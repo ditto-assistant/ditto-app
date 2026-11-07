@@ -1,0 +1,16 @@
+diff --git a/dist/_event-target.js b/dist/_event-target.js
+index 99317ccd79c1a97fa5e963b11cd565d1db398865..f64c7a92000d5fc382da42e394e3b525bb4b6717 100644
+--- a/dist/_event-target.js
++++ b/dist/_event-target.js
+@@ -197,7 +197,10 @@ function isTypingEvent(event, target) {
+ */
+ function isEventForTarget(event, target) {
+ 	if (event.currentTarget === target) return true;
+-	if (isWindow(target) || target.nodeType === 9) return event.currentTarget === getTargetDocument(target).documentElement;
++	// Solid 2's delegated handler leaves currentTarget pointing at its render root.
++	// This native listener still receives the event at document/window; use the
++	// propagation path rather than the framework-overridden property.
++	if (isWindow(target) || target.nodeType === 9) return event.composedPath().includes(getTargetDocument(target)) || event.currentTarget === getTargetDocument(target).documentElement;
+ 	return isNode(event.target) && target.contains(event.target);
+ }
+ 

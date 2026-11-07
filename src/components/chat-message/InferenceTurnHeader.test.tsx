@@ -1,8 +1,10 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { describe, expect, it, vi } from "vitest"
 import InferenceTurnHeader from "./InferenceTurnHeader"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({ getContent: vi.fn() }))
 
@@ -52,6 +54,7 @@ describe("InferenceTurnHeader", () => {
       screen.getByText("claude-haiku-4-5 → z-ai/glm-5.3-flash")
     ).toBeTruthy()
     fireEvent.click(screen.getByText("System prompt"))
+    flush()
     await waitFor(() =>
       expect(screen.getByText("You are Claude Code.")).toBeTruthy()
     )

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -5,12 +6,13 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RecipeRehearsal, RehearsalStep } from "@/api/recipeRehearsals"
 import type { RehearsalPhase } from "@/hooks/useWorkflowRehearsal"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { WorkflowEditor } from "./WorkflowEditor"
+import type { JSX } from "@solidjs/web"
 
 const rh = vi.hoisted(() => ({
   start: vi.fn(),
@@ -35,7 +37,9 @@ vi.mock("@/hooks/useWorkflowRehearsal", async () => {
       rh.ctl = {
         settle: (next, r) => {
           setResult(() => r)
+          flush()
           setPhase(next)
+          flush()
         },
       }
       return {
@@ -45,14 +49,19 @@ vi.mock("@/hooks/useWorkflowRehearsal", async () => {
         start: (req: unknown, key: string) => {
           rh.start(req, key)
           setTried(key)
+          flush()
           setResult(undefined)
+          flush()
           setPhase("trying")
+          flush()
         },
         adopt: (key: string) => setTried(key),
         cancel: () => {
           rh.cancel()
           setTried(null)
+          flush()
           setPhase("idle")
+          flush()
         },
       }
     },
@@ -82,11 +91,11 @@ vi.mock("@/api/recipes", async (importOriginal) => ({
   synthesizeRecipeFromThread: vi.fn(),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
-  useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 vi.mock("@/hooks/useAutomations", () => {
-  const mutation = () => ({ isPending: false, mutateAsync: vi.fn() })
+  const mutation = () => ({ isPending: false, mutate: vi.fn() })
   return {
     useCreateAutomation: mutation,
     useUpdateAutomation: mutation,
@@ -121,6 +130,7 @@ beforeEach(() => {
   rh.ctl = null
   rh.reducedMotion = false
   setTestFlags(WORKFLOW_FLAGS_ON)
+  flush()
 })
 afterEach(cleanup)
 
@@ -202,6 +212,7 @@ const tryIt = () =>
   screen.getByRole("button", { name: "Try it" })
 const startTry = () => {
   fireEvent.click(tryIt())
+  flush()
   expect(rh.start).toHaveBeenCalled()
 }
 
@@ -279,9 +290,11 @@ describe("a try only ever starts from a tap", () => {
     expect(tryIt()).not.toHaveClass("bg-primary")
     expect(screen.getByText(TRY_HELP)).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Edit step 2" }))
+    flush()
     fireEvent.input(screen.getByLabelText("Goal for step 2"), {
       target: { value: "Compare gathered.pages!" },
     })
+    flush()
     await new Promise((done) => setTimeout(done, 50))
     expect(rh.start).not.toHaveBeenCalled()
     // Create never needed a try.
@@ -322,6 +335,7 @@ describe("a try only ever starts from a tap", () => {
     fireEvent.click(
       document.querySelector<HTMLElement>('[data-rehearsal="trying"] button')!
     )
+    flush()
     expect(rh.cancel).toHaveBeenCalledOnce()
     expect(screen.queryByText(TRYING)).toBeNull()
     expect(tryIt()).toBeEnabled()
@@ -340,6 +354,7 @@ describe("a try only ever starts from a tap", () => {
 
   it("offers a try with every workflow flag off", () => {
     setTestFlags({})
+    flush()
     renderDraft()
     expect(
       screen.getByRole("button", { name: "Try it once" })
@@ -351,6 +366,7 @@ describe("a try only ever starts from a tap", () => {
     renderDraft()
     startTry()
     rh.ctl!.settle("unavailable")
+    flush()
     await waitFor(() => expect(screen.queryByText(TRYING)).toBeNull())
     expect(document.querySelector("[data-rehearsal]")).toBeNull()
   })
@@ -370,6 +386,7 @@ describe("a needed input with no usual value", () => {
     ) as HTMLElement
     const field = needs.querySelector("input") as HTMLInputElement
     fireEvent.input(field, { target: { value: "Pinecone, Qdrant" } })
+    flush()
     // Typing keeps the field (and focus) in place.
     expect(needs.querySelector("input")).toBe(field)
     expect(tryIt()).toBeEnabled()
@@ -392,6 +409,7 @@ describe("what a try reports", () => {
     renderDraft()
     startTry()
     rh.ctl!.settle("done", settled({}))
+    flush()
     expect(
       await screen.findByText("Tried it: Found all 4 providers")
     ).toBeVisible()
@@ -417,11 +435,13 @@ describe("what a try reports", () => {
         ],
       })
     )
+    flush()
     await screen.findByText("Tried it: Found all 4 providers")
     const see = screen.getByRole("button", { name: /Show what happened/ })
     expect(see).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByText("A table of 4 plans")).toBeNull()
     fireEvent.click(see)
+    flush()
     expect(see).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("4 pricing pages, one per provider")).toBeVisible()
     expect(screen.getByText("A table of 4 plans")).toBeVisible()
@@ -449,9 +469,11 @@ describe("what a try reports", () => {
         ],
       })
     )
+    flush()
     fireEvent.click(
       await screen.findByRole("button", { name: /Show what happened/ })
     )
+    flush()
     expect(
       screen.getByText(
         "Ditto finished the work but couldn't format the result. Run it again."
@@ -473,9 +495,11 @@ describe("what a try reports", () => {
         ],
       })
     )
+    flush()
     fireEvent.click(
       await screen.findByRole("button", { name: /Show what happened/ })
     )
+    flush()
     expect(screen.getByText("The page didn't open in time.")).toBeVisible()
   })
 
@@ -504,6 +528,7 @@ describe("what a try reports", () => {
         ],
       })
     )
+    flush()
     expect(
       await screen.findByText("Tried it: Only found 1 of 4 providers")
     ).toBeVisible()
@@ -520,6 +545,7 @@ describe("what a try reports", () => {
     const see = screen.getByRole("button", { name: /Show what happened/ })
     expect(see).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(see)
+    flush()
     expect(screen.getByText("Pinecone: $70 a month")).toBeVisible()
     expect(
       screen.getByText(
@@ -573,6 +599,7 @@ describe("what a try reports", () => {
     renderDraft()
     startTry()
     rh.ctl!.settle("limit")
+    flush()
     expect(
       await screen.findByText(
         "You've used today's tries. You can still create it."
@@ -592,12 +619,14 @@ describe("what a try reports", () => {
     renderDraft()
     startTry()
     rh.ctl!.settle("busy")
+    flush()
     expect(
       await screen.findByText(
         "Two tries are already running. Wait for one to finish, then try again."
       )
     ).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
     expect(rh.start).toHaveBeenCalledTimes(2)
   })
 
@@ -605,6 +634,7 @@ describe("what a try reports", () => {
     renderDraft()
     startTry()
     rh.ctl!.settle("timeout")
+    flush()
     expect(
       await screen.findByText(
         "The try took more than 2 minutes, so we stopped waiting. You can still create it."
@@ -618,16 +648,21 @@ describe("what a try reports", () => {
     renderDraft()
     startTry()
     rh.ctl!.settle("done", settled({}))
+    flush()
     await screen.findByText("Tried it: Found all 4 providers")
     fireEvent.click(screen.getByRole("button", { name: "Edit step 2" }))
+    flush()
     const goal = screen.getByLabelText("Goal for step 2")
     fireEvent.input(goal, { target: { value: "Compare gathered.pages." } })
+    flush()
     fireEvent.input(goal, { target: { value: "Compare gathered.pages!" } })
+    flush()
     expect(rh.start).toHaveBeenCalledTimes(1)
     expect(
       screen.getByText("Tried it before your changes: Found all 4 providers")
     ).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
     expect(rh.start).toHaveBeenCalledTimes(2)
     expect(screen.getByText(TRYING)).toBeVisible()
   })
@@ -638,6 +673,7 @@ describe("a fix Ditto has is an offer", () => {
     renderDraft()
     startTry()
     rh.ctl!.settle("done", withFix())
+    flush()
     expect(
       await screen.findByText(
         "Ditto has a fix: Made the first step an AI step so it reads every page."
@@ -670,6 +706,7 @@ describe("a fix Ditto has is an offer", () => {
     renderDraft()
     startTry()
     rh.ctl!.settle("done", withFix())
+    flush()
     await screen.findByRole("button", { name: "Use fix" })
     // The line reports the first try, and it can be opened.
     expect(
@@ -677,6 +714,7 @@ describe("a fix Ditto has is an offer", () => {
     ).toBeVisible()
     const see = screen.getByRole("button", { name: /Show what happened/ })
     fireEvent.click(see)
+    flush()
     // What Ditto's changed draft did when it was tried, named as that.
     expect(
       screen.getByText("With Ditto's fix: Found all 4 providers")
@@ -707,9 +745,11 @@ describe("a fix Ditto has is an offer", () => {
         }),
       ])
     )
+    flush()
     fireEvent.click(
       await screen.findByRole("button", { name: /Show what happened/ })
     )
+    flush()
     const tries = [...document.querySelectorAll("[data-rehearsal-try]")].map(
       (el) => el.textContent ?? ""
     )
@@ -732,11 +772,14 @@ describe("a fix Ditto has is an offer", () => {
       "done",
       withFix(undefined, [tried({ outputPreview: "Pinecone: $70 a month" })])
     )
+    flush()
     fireEvent.click(await screen.findByRole("button", { name: "Use fix" }))
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Tried it: Found all 4 providers")).toBeVisible()
     )
     fireEvent.click(screen.getByRole("button", { name: /Show what happened/ }))
+    flush()
     const tries = [...document.querySelectorAll("[data-rehearsal-try]")].map(
       (el) => el.textContent ?? ""
     )
@@ -751,7 +794,9 @@ describe("a fix Ditto has is an offer", () => {
     renderDraft()
     startTry()
     rh.ctl!.settle("done", withFix())
+    flush()
     fireEvent.click(await screen.findByRole("button", { name: "Use fix" }))
+    flush()
     await waitFor(() =>
       expect(stepCard(1).textContent).toContain("Find and read pricing pages")
     )
@@ -776,6 +821,7 @@ describe("a fix Ditto has is an offer", () => {
     })
 
     fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
     await waitFor(() =>
       expect(stepCard(1).textContent).toContain("Gather pricing pages")
     )
@@ -799,11 +845,14 @@ describe("a fix Ditto has is an offer", () => {
     renderDraft()
     startTry()
     rh.ctl!.settle("done", withFix())
+    flush()
     await screen.findByRole("button", { name: "Use fix" })
     fireEvent.click(screen.getByRole("button", { name: "Edit step 2" }))
+    flush()
     fireEvent.input(screen.getByLabelText("Goal for step 2"), {
       target: { value: "Compare gathered.pages!" },
     })
+    flush()
     expect(screen.queryByRole("button", { name: "Use fix" })).toBeNull()
     expect(screen.queryByText(/Ditto has a fix/)).toBeNull()
   })
@@ -816,6 +865,7 @@ describe("a fix Ditto has is an offer", () => {
       renderDraft()
       startTry()
       rh.ctl!.settle("done", withFix(widened))
+      flush()
       await screen.findByText("Tried it: Only found 1 of 4 providers")
       expect(screen.queryByRole("button", { name: "Use fix" })).toBeNull()
       expect(screen.queryByText(/Ditto has a fix/)).toBeNull()
@@ -836,6 +886,7 @@ describe("a fix Ditto has is an offer", () => {
         repairNote: "Couldn't fix it automatically.",
       })
     )
+    flush()
     const note = await screen.findByText("Couldn't fix it automatically.")
     expect(note.querySelector("button")).toBeNull()
     expect(screen.queryByRole("button", { name: "Use fix" })).toBeNull()
@@ -865,6 +916,7 @@ describe("trying comes first on a new workflow", () => {
     renderDraft()
     expect(rh.start).not.toHaveBeenCalled()
     fireEvent.click(tryFirstButton()!)
+    flush()
     expect(rh.start).toHaveBeenCalledTimes(1)
     expect(screen.getByText(TRYING)).toBeVisible()
   })
@@ -875,6 +927,7 @@ describe("trying comes first on a new workflow", () => {
     button.focus()
     expect(document.activeElement).toBe(button)
     fireEvent.click(button)
+    flush()
     // Starting the try removes the button; focus must not fall to the page.
     expect(tryFirstButton()).toBeNull()
     const report = screen.getByRole("group", { name: "Trying it once" })
@@ -891,6 +944,7 @@ describe("trying comes first on a new workflow", () => {
     try {
       renderDraft()
       fireEvent.click(tryFirstButton()!)
+      flush()
       expect(scrolled).toHaveBeenLastCalledWith({
         behavior: "smooth",
         block: "center",
@@ -900,6 +954,7 @@ describe("trying comes first on a new workflow", () => {
       rh.reducedMotion = true
       renderDraft()
       fireEvent.click(tryFirstButton()!)
+      flush()
       expect(scrolled).toHaveBeenLastCalledWith({
         behavior: "auto",
         block: "center",
@@ -940,7 +995,9 @@ describe("trying comes first on a new workflow", () => {
     renderDraft(false)
     const name = screen.getByDisplayValue("Vector DB pricing")
     fireEvent.click(tryFirstButton()!)
+    flush()
     rh.ctl!.settle("done", settled({}))
+    flush()
     expect(
       await screen.findByText("Tried it: Found all 4 providers")
     ).toBeVisible()
@@ -951,7 +1008,9 @@ describe("trying comes first on a new workflow", () => {
   it("hands the lead back to Create once this draft has been tried", async () => {
     renderDraft()
     fireEvent.click(tryFirstButton()!)
+    flush()
     rh.ctl!.settle("done", settled({}))
+    flush()
     expect(
       await screen.findByText("Tried it: Found all 4 providers")
     ).toBeVisible()

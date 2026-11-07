@@ -1,5 +1,5 @@
 import { AlertCircle, CheckCircle2, ChevronRight, Loader2 } from "lucide-solid"
-import { Component, type JSX, Match, Show, Switch } from "solid-js"
+import { Component, Match, Show, Switch } from "solid-js"
 import {
   Dialog,
   DialogContent,
@@ -10,9 +10,10 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
-  V2SettingsActionRow,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsActionRow,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
+import type { JSX } from "@solidjs/web"
 
 /**
  * How one app reads at a glance.
@@ -38,11 +39,11 @@ export const SettingsAppStatusPill: Component<{
   const foreground = (): string => {
     switch (props.status) {
       case "attention":
-        return "var(--v2-danger, var(--status-danger))"
+        return "var(--app-danger, var(--status-danger))"
       case "connected":
-        return "var(--v2-positive, var(--status-positive))"
+        return "var(--app-positive, var(--status-positive))"
       default:
-        return "var(--v2-muted, var(--muted-foreground))"
+        return "var(--app-muted, var(--muted-foreground))"
     }
   }
   return (
@@ -57,7 +58,7 @@ export const SettingsAppStatusPill: Component<{
         "border-color": `color-mix(in oklch, ${foreground()} 30%, transparent)`,
         "background-color": props.compact
           ? "transparent"
-          : `color-mix(in oklch, ${foreground()} 8%, var(--v2-surface, var(--card)))`,
+          : `color-mix(in oklch, ${foreground()} 8%, var(--app-surface, var(--card)))`,
       }}
     >
       <Show when={props.status === "connected"}>
@@ -101,6 +102,8 @@ export const SettingsAppRow: Component<{
   summary: JSX.Element
   status: SettingsAppStatus
   availableLabel?: JSX.Element
+  /** Keep connection state in the copy column for compact directory rows. */
+  statusInSummary?: boolean
   /** Inline control shown before the pill. Must carry `relative z-10`. */
   action?: JSX.Element
   onOpen?: () => void
@@ -113,8 +116,8 @@ export const SettingsAppRow: Component<{
     <Show
       when={props.onOpen}
       fallback={
-        <V2SettingsRow
-          class="v2-connection-row"
+        <SettingsRow
+          class="connection-row"
           icon={props.icon}
           iconStyle="bare"
           title={props.name}
@@ -129,24 +132,43 @@ export const SettingsAppRow: Component<{
       }
     >
       {(onOpen) => (
-        <V2SettingsActionRow
-          class="v2-connection-row"
+        <SettingsActionRow
+          class="connection-row"
           icon={props.icon}
           iconStyle="bare"
           title={props.name}
-          description={props.summary}
+          description={
+            props.statusInSummary ? (
+              <span class="connection-summary">
+                <Show
+                  when={props.availableLabel || props.status !== "available"}
+                >
+                  <SettingsAppStatusPill
+                    status={props.status}
+                    availableLabel={props.availableLabel}
+                    compact
+                  />
+                </Show>
+                <span class="connection-summary-copy">{props.summary}</span>
+              </span>
+            ) : (
+              props.summary
+            )
+          }
           action={props.action}
           trailing={
-            <>
-              <SettingsAppStatusPill
-                status={props.status}
-                availableLabel={props.availableLabel}
-              />
-              <ChevronRight
-                class="h-4 w-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-            </>
+            !props.statusInSummary ? (
+              <>
+                <SettingsAppStatusPill
+                  status={props.status}
+                  availableLabel={props.availableLabel}
+                />
+                <ChevronRight
+                  class="h-4 w-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </>
+            ) : undefined
           }
           ariaLabel={
             props.ariaLabel ?? t(msg("Open {{name}}"), { name: props.name })
@@ -191,6 +213,7 @@ export const SettingsAppDialog: Component<{
   name: string
   description?: JSX.Element
   status: SettingsAppStatus
+  showStatus?: boolean
   children: JSX.Element
 }> = (props) => (
   <Dialog open={props.open} onOpenChange={props.onOpenChange}>
@@ -200,7 +223,9 @@ export const SettingsAppDialog: Component<{
         <div class="min-w-0 flex-1">
           <DialogTitle class="flex items-center gap-2">
             {props.name}
-            <SettingsAppStatusPill status={props.status} />
+            <Show when={props.showStatus !== false}>
+              <SettingsAppStatusPill status={props.status} />
+            </Show>
           </DialogTitle>
           <Show when={props.description}>
             <DialogDescription class="mt-1">

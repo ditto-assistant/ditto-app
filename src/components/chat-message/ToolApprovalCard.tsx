@@ -1,12 +1,13 @@
+import { queryData } from "@/lib/queryData"
 import { useQueryClient } from "@tanstack/solid-query"
-import { Check, Loader2, ShieldAlert, X } from "lucide-solid"
+import { Check, Copy, Loader2, RotateCcw, ShieldAlert, X } from "lucide-solid"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
-  on,
   onCleanup,
   Show,
 } from "solid-js"
@@ -18,12 +19,17 @@ import {
 } from "@/api/chatToolApprovals"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
+import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import {
   isToolApprovalUnavailable,
   toolApprovalQueryKey,
   useToolApproval,
 } from "@/hooks/useToolApproval"
 import { msg, T, useT } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { toUserFacingError } from "@/lib/errors"
+import { requestRetryReply } from "@/lib/retryReply"
+import { toast } from "@/lib/toast"
 import { getErrorStatus } from "@/types/errors"
 
 /**
@@ -93,6 +99,7 @@ const HIGHLIGHT_FIELDS = [
   "location",
   "attendees",
   "body",
+  "text",
   "content",
   "description",
 ] as const
@@ -110,6 +117,7 @@ const FIELD_LABELS: Record<(typeof HIGHLIGHT_FIELDS)[number], string> = {
   location: msg("Location"),
   attendees: msg("Attendees"),
   body: msg("Message"),
+  text: msg("Message"),
   content: msg("Content"),
   description: msg("Description"),
 }
@@ -145,6 +153,31 @@ function stateFromRow(row: ToolApproval): CardState {
   }
 }
 
+// Approved sends whose provider outcome the server resolves from a durable
+// receipt (row.delivery). The name decides only the copy shown while the send
+// runs; the outcome itself always comes from the server.
+const GROUPME_SENDS = new Set([
+  "groupme_send_message",
+  "groupme_send_composed_message",
+  "groupme_send_availability_reminder",
+])
+
+/**
+ * What "Try again" asks the agent. A failed delivery never reached GroupMe
+ * (the server reports failed only for a rejected receipt or a call that never
+ * claimed one), so a fresh send under a new operation is safe — and it still
+ * comes back here for approval.
+ */
+export function groupMeRetryPrompt(ref: string | undefined): string {
+  return [
+    "My approved GroupMe message was not delivered. GroupMe rejected it before anything was sent.",
+    "Please prepare the same message again with a new operation ID so I can approve it.",
+    ref ? `Reference: ${ref}` : undefined,
+  ]
+    .filter(Boolean)
+    .join("\n")
+}
+
 const hasLapsed = (expiresAt: string | null | undefined, now: number) => {
   if (!expiresAt) return false
   const at = Date.parse(expiresAt)
@@ -165,8 +198,31 @@ export const ToolApprovalCard: Component<{
   )
   const [decisionError, setDecisionError] = createSignal("")
   const [decidedHere, setDecidedHere] = createSignal(false)
+  // The reference the approve call answered with, until the row carries one.
+  const [responseRef, setResponseRef] = createSignal<string | undefined>()
+  const [retrying, setRetrying] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let statusRef!: HTMLSpanElement
+  let statusRef!: HTMLElement
+
+  let decisionInFlight = false
+  const [confirmed, setConfirmed] = createSignal<ToolApproval | undefined>()
+  let decisionGeneration = 0
+  createEffect(
+    () => `${auth.user()?.uid ?? ""}:${approvalId()}`,
+    () => {
+      decisionGeneration += 1
+      decisionInFlight = false
+      setConfirmed(undefined)
+      setDeciding(null)
+      setDecisionError("")
+      setDecidedHere(false)
+      setResponseRef(undefined)
+      setRetrying(false)
+    }
+  )
+  onCleanup(() => {
+    decisionGeneration += 1
+  })
 
   // A card left open past the TTL must stop offering Approve even if nothing
   // refetches it; the server refuses a lapsed row either way.
@@ -176,8 +232,14 @@ export const ToolApprovalCard: Component<{
 
   // Guarded read: a pending query never suspends the message list, and a
   // failed background refetch keeps the last row on screen.
-  const row = (): ToolApproval | undefined =>
-    query.isPending ? undefined : query.data
+  const row = (): ToolApproval | undefined => {
+    const local = confirmed()
+    const current = queryData(query)
+    // Approval can return before execution finishes; adopt later poll outcomes.
+    if (local?.status === "applying" && current?.status !== "pending")
+      return current ?? local
+    return local ?? current
+  }
 
   const state = createMemo<CardState>(() => {
     const local = deciding()
@@ -220,6 +282,56 @@ export const ToolApprovalCard: Component<{
   )
 
   const argumentsJSON = createMemo(() => JSON.stringify(args(), null, 2))
+  const isWhatsAppSend = () => row()?.toolName === "whatsapp_send_message"
+  const whatsAppSendConfirmed = () => {
+    const result = row()?.result
+    return (
+      !!result &&
+      typeof result === "object" &&
+      "status" in result &&
+      result.status === "succeeded" &&
+      "is_from_self" in result &&
+      result.is_from_self === true
+    )
+  }
+
+  const isGroupMeSend = () =>
+    GROUPME_SENDS.has(row()?.toolName ?? props.proposal.spec.toolName)
+  const delivery = () => row()?.delivery ?? undefined
+  // A send with a delivery outcome reads as approved whatever GroupMe said:
+  // the person did approve it, and the outcome line below says what happened.
+  const deliveryApproved = () =>
+    isGroupMeSend() && (row()?.status === "applying" || !!delivery())
+
+  const whatsAppApproved = () =>
+    (isWhatsAppSend() &&
+      (row()?.status === "applying" || state() === "applied")) ||
+    deliveryApproved()
+
+  const deliveryRef = () => row()?.errorRef || responseRef()
+
+  const copyReference = async () => {
+    const ref = deliveryRef()
+    if (!ref) return
+    if (await copyTextToClipboard(ref))
+      toast.success(t(msg("Reference copied")))
+  }
+
+  const retryDelivery = async () => {
+    if (retrying()) return
+    setRetrying(true)
+    const receipt = await requestRetryReply({
+      prompt: groupMeRetryPrompt(deliveryRef()),
+    })
+    if (
+      receipt.status !== "started" &&
+      receipt.status !== "queued" &&
+      receipt.status !== "completed"
+    ) {
+      setRetrying(false)
+      toast.error(t(msg("Couldn't reach Ditto. Try again from the chat.")))
+    }
+  }
 
   const decisionErrorText = (error: unknown): string => {
     switch (getErrorStatus(error)) {
@@ -233,26 +345,52 @@ export const ToolApprovalCard: Component<{
   }
 
   const decide = async (decision: "approve" | "reject") => {
-    if (deciding() || state() !== "pending") return
+    if (decisionInFlight || deciding() || state() !== "pending") return
+    const id = approvalId()
+    const uid = auth.user()?.uid
+    if (!uid) return
+    decisionInFlight = true
+    const generation = decisionGeneration
     setDecisionError("")
     setDeciding(decision)
-    const id = approvalId()
     const response = await (decision === "approve"
       ? approveToolApproval(id)
       : rejectToolApproval(id))
-    const uid = auth.user()?.uid
-    if (!response.err && uid) {
+    // Whatever the outcome, the server row moved (or was already settled), so
+    // the agent pane's "needs you" badge is re-read.
+    void refreshAgentDirectoryHeads(queryClient)
+    if (
+      generation !== decisionGeneration ||
+      approvalId() !== id ||
+      auth.user()?.uid !== uid
+    )
+      return
+    decisionInFlight = false
+    if (!response.err) {
+      setConfirmed(response.ok)
       queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
+      // The response already contains the authoritative outcome. Settling it
+      // must not wait for a second request on a slow or offline connection.
+      setDecidedHere(true)
+      setDeciding(null)
+      // Publish the confirmed outcome before the refresh opens a transition.
+      flush()
+      void queryClient
+        .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
+        .catch(() => {})
+      return
     }
     if (response.err) {
+      setResponseRef(toUserFacingError(response.err, t).referenceId)
       // The server records a failed approved call on the row, so re-reading it
       // below is what decides the card; this line covers everything else.
       setDecisionError(decisionErrorText(response.err))
     }
     // Every card showing this id, here or in another thread, re-reads the row.
     await queryClient
-      .invalidateQueries({ queryKey: toolApprovalQueryKey(id) })
+      .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
       .catch(() => {})
+    if (generation !== decisionGeneration) return
     setDecidedHere(true)
     setDeciding(null)
   }
@@ -260,11 +398,14 @@ export const ToolApprovalCard: Component<{
   // The buttons disappear once a decision lands; keep keyboard and screen
   // reader users on the outcome instead of dropping focus to the page.
   createEffect(
-    on(state, (current) => {
-      if (decidedHere() && TERMINAL_STATES.has(current)) {
-        queueMicrotask(() => statusRef?.focus())
+    () => [state(), decidedHere()] as const,
+    ([current, decided]) => {
+      if (decided && TERMINAL_STATES.has(current)) {
+        // The status replaces the buttons in place, so it is already in
+        // view; focusing must not scroll the feed (one scroll writer).
+        queueMicrotask(() => statusRef?.focus({ preventScroll: true }))
       }
-    })
+    }
   )
 
   const showButtons = () =>
@@ -275,22 +416,45 @@ export const ToolApprovalCard: Component<{
 
   return (
     <div
-      class="my-2 rounded-lg border border-destructive/30 bg-card p-4"
+      class={`my-2 rounded-lg border bg-card p-4 ${whatsAppApproved() ? "border-border" : "border-destructive/30"}`}
       data-tool-approval={approvalId()}
     >
       <div class="flex items-start gap-3">
-        <ShieldAlert
-          size={18}
-          class="mt-0.5 shrink-0 text-destructive"
-          aria-hidden="true"
-        />
+        <Show
+          when={
+            whatsAppApproved() &&
+            (whatsAppSendConfirmed() || delivery()?.status === "delivered")
+          }
+          fallback={
+            <ShieldAlert
+              size={18}
+              class={`mt-0.5 shrink-0 ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
+              aria-hidden="true"
+            />
+          }
+        >
+          <Check
+            size={18}
+            class="mt-0.5 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+        </Show>
         <div class="min-w-0 flex-1">
-          <p class="text-xs font-medium text-destructive">
-            <T>Approval required</T>
+          <p
+            class={`text-xs font-medium ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
+          >
+            <Show when={whatsAppApproved()} fallback={<T>Approval required</T>}>
+              <T>Approved</T>
+            </Show>
           </p>
           <h3 class="mt-0.5 font-medium">{title()}</h3>
           <p class="mt-1 text-sm text-muted-foreground">
-            <T>Ditto wants to do this on your behalf.</T>
+            <Show
+              when={whatsAppApproved()}
+              fallback={<T>Ditto wants to do this on your behalf.</T>}
+            >
+              <T>Approved for this message.</T>
+            </Show>
           </p>
 
           <Show when={rows().length > 0}>
@@ -331,7 +495,7 @@ export const ToolApprovalCard: Component<{
             </p>
           </Show>
 
-          <Show when={state() === "failed"}>
+          <Show when={state() === "failed" && !delivery()}>
             <p class="mt-2 text-xs text-destructive" role="alert">
               <T>The approved action could not be completed.</T>
             </p>
@@ -355,7 +519,16 @@ export const ToolApprovalCard: Component<{
               >
                 <Show when={state() === "approving"} fallback={<T>Approve</T>}>
                   <Loader2 size={14} class="animate-spin" aria-hidden="true" />{" "}
-                  <T>Running…</T>
+                  <Show
+                    when={isWhatsAppSend()}
+                    fallback={
+                      <Show when={isGroupMeSend()} fallback={<T>Running…</T>}>
+                        <T>Sending GroupMe message…</T>
+                      </Show>
+                    }
+                  >
+                    <T>Sending WhatsApp message…</T>
+                  </Show>
                 </Show>
               </Button>
               <Button
@@ -401,9 +574,114 @@ export const ToolApprovalCard: Component<{
               </span>
             </Show>
 
-            <Show when={TERMINAL_STATES.has(state())}>
+            <Show when={TERMINAL_STATES.has(state()) && delivery()}>
+              {(outcome) => (
+                <div
+                  ref={(el: HTMLElement) => (statusRef = el)}
+                  tabindex="-1"
+                  data-delivery={outcome().status}
+                  class="flex w-full flex-col gap-2 rounded-sm text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Show when={outcome().status === "delivered"}>
+                    <span class="flex items-center gap-1 text-muted-foreground">
+                      <Check size={14} aria-hidden="true" />
+                      <T>GroupMe message delivered</T>
+                    </span>
+                  </Show>
+                  <Show when={outcome().status === "pending"}>
+                    <span class="flex items-start gap-1 text-muted-foreground">
+                      <ShieldAlert
+                        size={14}
+                        class="mt-0.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <T>
+                        Delivery not confirmed yet. Check the GroupMe
+                        conversation before sending again.
+                      </T>
+                    </span>
+                    <div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        class="min-h-11 sm:min-h-9"
+                        disabled={query.isFetching}
+                        onClick={() => void query.refetch()}
+                      >
+                        <Show
+                          when={query.isFetching}
+                          fallback={<T>Check again</T>}
+                        >
+                          <Loader2
+                            size={14}
+                            class="animate-spin"
+                            aria-hidden="true"
+                          />{" "}
+                          <T>Checking…</T>
+                        </Show>
+                      </Button>
+                    </div>
+                  </Show>
+                  <Show when={outcome().status === "failed"}>
+                    <span
+                      class="flex items-start gap-1 text-destructive"
+                      role="alert"
+                    >
+                      <X size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
+                      <T>
+                        GroupMe didn't deliver this message. Nothing was sent.
+                      </T>
+                    </span>
+                    <Show when={deliveryRef()}>
+                      {(ref) => (
+                        <span class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                          <T>Reference</T>{" "}
+                          <code class="break-all font-mono">{ref()}</code>
+                          <button
+                            type="button"
+                            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6 sm:min-w-6"
+                            aria-label={t(msg("Copy reference"))}
+                            onClick={() => void copyReference()}
+                          >
+                            <Copy size={12} aria-hidden="true" />
+                          </button>
+                        </span>
+                      )}
+                    </Show>
+                    <div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        class="min-h-11 sm:min-h-9"
+                        disabled={retrying()}
+                        onClick={() => void retryDelivery()}
+                      >
+                        <Show
+                          when={retrying()}
+                          fallback={
+                            <>
+                              <RotateCcw size={14} aria-hidden="true" />{" "}
+                              <T>Try again</T>
+                            </>
+                          }
+                        >
+                          <Loader2
+                            size={14}
+                            class="animate-spin"
+                            aria-hidden="true"
+                          />{" "}
+                          <T>Asking Ditto…</T>
+                        </Show>
+                      </Button>
+                    </div>
+                  </Show>
+                </div>
+              )}
+            </Show>
+
+            <Show when={TERMINAL_STATES.has(state()) && !delivery()}>
               <span
-                ref={statusRef}
+                ref={(el: HTMLElement) => (statusRef = el)}
                 tabindex="-1"
                 class="flex items-center gap-1 rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
@@ -422,8 +700,28 @@ export const ToolApprovalCard: Component<{
                     </>
                   }
                 >
-                  <Check size={14} aria-hidden="true" />
-                  <T>Approved and done</T>
+                  <Show
+                    when={!isWhatsAppSend() || whatsAppSendConfirmed()}
+                    fallback={<ShieldAlert size={14} aria-hidden="true" />}
+                  >
+                    <Check size={14} aria-hidden="true" />
+                  </Show>
+                  <Show
+                    when={isWhatsAppSend()}
+                    fallback={<T>Approved and done</T>}
+                  >
+                    <Show
+                      when={whatsAppSendConfirmed()}
+                      fallback={
+                        <T>
+                          Delivery not confirmed. Check the conversation before
+                          sending again.
+                        </T>
+                      }
+                    >
+                      <T>WhatsApp message sent</T>
+                    </Show>
+                  </Show>
                 </Show>
               </span>
             </Show>

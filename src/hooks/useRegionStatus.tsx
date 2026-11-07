@@ -1,7 +1,8 @@
+import { queryData } from "@/lib/queryData"
 import { untrack } from "solid-js"
 import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
-import { createQuery } from "@tanstack/solid-query"
+import { useQuery } from "@tanstack/solid-query"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { ProblemDetailError } from "@/types/errors"
 
@@ -37,7 +38,7 @@ const REGION_BLOCKED_TYPE = "https://heyditto.ai/problems/region-blocked"
 export function useRegionStatus() {
   const { user: authUser } = useAuth()
 
-  const query = createQuery(() => {
+  const query = useQuery(() => {
     const userId = authUser()?.uid
     return {
       queryKey: ["regionStatus", userId],
@@ -88,7 +89,7 @@ export function useRegionStatus() {
   const data = () => {
     if (query.isPending) return undefined
     void query.dataUpdatedAt
-    return untrack(() => query.data)
+    return untrack(() => queryData(query))
   }
   return {
     /** True if user is in a Tier 1 blocked region */

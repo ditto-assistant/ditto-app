@@ -1,6 +1,6 @@
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it } from "vitest"
-import ConnectorLogo, { presentationalSvg } from "./ConnectorLogo"
+import ConnectorLogo, { presentationalSvg, swayableSvg } from "./ConnectorLogo"
 
 describe("presentationalSvg", () => {
   it("drops the vendored role=img so the glyph is not a second unnamed image", () => {
@@ -41,6 +41,26 @@ describe("presentationalSvg", () => {
   })
 })
 
+describe("swayableSvg", () => {
+  it("wraps the whole drawing in one sway group inside the root", () => {
+    expect(
+      swayableSvg('<svg viewBox="0 0 24 24"><defs/><path d="M0 0"/></svg>')
+    ).toBe(
+      '<svg viewBox="0 0 24 24"><g data-sway=""><defs/><path d="M0 0"/></g></svg>'
+    )
+    expect(swayableSvg("<svg><path/></svg>")).toBe(
+      '<svg><g data-sway=""><path/></g></svg>'
+    )
+  })
+
+  it("leaves a self-closing root or non-SVG markup alone", () => {
+    expect(swayableSvg('<svg aria-hidden="true"/>')).toBe(
+      '<svg aria-hidden="true"/>'
+    )
+    expect(swayableSvg("<span>x</span>")).toBe("<span>x</span>")
+  })
+})
+
 afterEach(cleanup)
 it.each(["constructor", "__proto__", "toString"])(
   "uses a neutral glyph for unsupported brand %s",
@@ -51,6 +71,7 @@ it.each(["constructor", "__proto__", "toString"])(
 )
 
 it.each([
+  "grok",
   "codex",
   "claude",
   "cursor",
@@ -73,4 +94,27 @@ it.each([
     enabled.container.querySelector("span[aria-hidden='true'] svg")
   ).not.toBeNull()
   expect(enabled.container.querySelector('[role="img"]')).toBeNull()
+})
+
+it.each(["", " ", "unknown-brand"])(
+  "uses the provider image when logoKey is %s",
+  (logoKey) => {
+    const { container } = render(() =>
+      ConnectorLogo({ logoKey, provider: "groupme" })
+    )
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "/assets/integrations/groupme.png"
+    )
+  }
+)
+
+it.each([
+  [{ logoKey: "highlevel", provider: "mcp-highlevel" }],
+  [{ provider: "mcp-highlevel" }],
+])("shows HighLevel's official mark for %o", (props) => {
+  const { container } = render(() => ConnectorLogo(props))
+  expect(container.querySelector("img")?.getAttribute("src")).toBe(
+    "/assets/integrations/highlevel-mark.svg"
+  )
+  expect(container.querySelector("svg.text-muted-foreground")).toBeNull()
 })

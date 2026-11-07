@@ -5,7 +5,7 @@ import {
   Paperclip,
   Send,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import {
@@ -193,12 +193,12 @@ export const FeedbackApprovalCard: Component<{
     setOverride("sending")
     try {
       if (draftId()) {
-        await submit.mutateAsync({
+        await submit.mutate({
           reportId: draftId()!,
           toolCallId: idempotencyKey(),
         })
       } else {
-        await create.mutateAsync(props.proposal.spec as FeedbackReportSpec)
+        await create.mutate(props.proposal.spec as FeedbackReportSpec)
       }
       setOverride("sent")
       setOpen(false)

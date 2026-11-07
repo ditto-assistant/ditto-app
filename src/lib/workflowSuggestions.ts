@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/solid-query"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import type {
   WorkflowSuggestion,
   WorkflowSuggestionEvent,
@@ -166,7 +166,10 @@ const [asked, setAsked] = createStore<Record<string, true>>({})
 
 /** The chip for this pair is on screen. */
 export function markWorkflowSuggestionAsked(pairId: string): void {
-  if (!asked[pairId]) setAsked(pairId, true)
+  if (!asked[pairId])
+    setAsked((state) => {
+      state[pairId] = true
+    })
 }
 
 // Chips already reported seen, so a remount (a thread switch, a refetch)
@@ -260,7 +263,9 @@ export function applyWorkflowSuggestion(
   queryClient: QueryClient | undefined,
   { pairId, suggestion }: WorkflowSuggestionEvent
 ): void {
-  setSuggestions(pairId, reconcile(suggestion))
+  setSuggestions((state) => {
+    state[pairId] = suggestion
+  })
   rememberAnswer(pairId, suggestion.status)
   queryClient?.setQueriesData<unknown>(
     { queryKey: ["conversations"] },

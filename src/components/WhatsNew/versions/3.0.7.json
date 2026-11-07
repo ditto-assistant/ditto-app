@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer handle setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand handle restrictions",
+          "description": "If your handle is reserved, already in use, invalid, or still in its change cooldown, Settings and onboarding explain why you can’t use it. The profile field also limits handles to 20 characters."
+        }
+      ]
+    }
+  ]
+}

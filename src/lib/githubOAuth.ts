@@ -14,6 +14,7 @@ export const GITHUB_NATIVE_CALLBACK_PATH = "/callback"
 const GITHUB_HOSTED_WEB_ORIGINS = new Set([
   GITHUB_NATIVE_HTTPS_CALLBACK_ORIGIN,
   "https://staging-assistant.heyditto.ai",
+  "https://staging-app.heyditto.ai",
   // V2 is the production shell at app.heyditto.ai; v2.heyditto.ai stays as
   // the alias it launched on.
   "https://app.heyditto.ai",
@@ -37,6 +38,12 @@ function normalizeGitHubReturnOrigin(rawOrigin: string): string | null {
 
     if (url.protocol !== "https:") return null
     if (GITHUB_HOSTED_WEB_ORIGINS.has(url.origin)) return url.origin
+
+    // Canonical per-PR app origins are isolated by the preview coordinator.
+    // They must receive the callback from the registered production endpoint.
+    if (/^pr-[1-9][0-9]*-app\.heyditto\.ai$/.test(url.hostname) && !url.port) {
+      return url.origin
+    }
 
     const isDittoFirebaseHost =
       /^ditto-app-dev(?:--[a-z0-9-]+)?\.(?:web\.app|firebaseapp\.com)$/.test(

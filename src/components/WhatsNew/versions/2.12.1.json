@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "GroupMe chats",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep reaction choices visible on mobile",
+          "description": "The GroupMe reaction picker now stays within the screen on mobile, so you can choose a reaction without it extending beyond the visible area."
+        }
+      ]
+    }
+  ]
+}

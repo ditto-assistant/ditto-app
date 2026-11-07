@@ -1,7 +1,8 @@
 import { Popover as PopoverPrimitive } from "@kobalte/core/popover"
-import { ComponentProps, splitProps } from "solid-js"
+import { omit } from "solid-js"
 
 import { cn } from "@/lib/utils"
+import type { ComponentProps } from "@solidjs/web"
 
 function Popover(props: ComponentProps<typeof PopoverPrimitive>) {
   return <PopoverPrimitive data-slot="popover" {...props} />
@@ -20,7 +21,8 @@ function PopoverPortal(props: ComponentProps<typeof PopoverPrimitive.Portal>) {
 function PopoverContent(
   props: ComponentProps<typeof PopoverPrimitive.Content> & { gapSize?: number }
 ) {
-  const [local, rest] = splitProps(props, ["class", "gapSize"])
+  const local = props
+  const rest = omit(props, "class", "gapSize")
   return (
     <PopoverPrimitive.Content
       data-slot="popover-content"

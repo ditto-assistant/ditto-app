@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "MCP servers",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reconnect from a sign-in notice",
+          "description": "When an MCP server needs you to sign in again, its notice takes you to that server in Settings and focuses its Reconnect button. Tap it to start signing in."
+        }
+      ]
+    }
+  ]
+}

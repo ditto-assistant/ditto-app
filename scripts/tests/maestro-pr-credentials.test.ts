@@ -1,0 +1,76 @@
+import { expect, test } from "bun:test"
+import {
+  parseCredentials,
+  parsePrRef,
+  shellQuote,
+} from "./maestro-pr-credentials"
+import { COMMENT_MARKER, encodeCommentState } from "../preview-test-accounts"
+
+const outcome = (handle: string, status = "ready") => ({
+  handle,
+  email: `pr42-${handle}@preview-test.heyditto.ai`,
+  uid: `preview-pr42-${handle}`,
+  planTier: "hero",
+  status,
+})
+
+function comment(opts: { login?: string; password?: string } = {}): string {
+  return [
+    COMMENT_MARKER,
+    encodeCommentState({
+      pr: 42,
+      uids: [],
+      outcomes: [outcome("hero"), outcome("free")] as never,
+    }),
+    "## Preview test accounts",
+    "",
+    `Sign in at ${opts.login ?? "https://pr-42-app.heyditto.ai/login"} with any email below and this password:`,
+    "",
+    "```",
+    opts.password ?? "Pv-example_pass",
+    "```",
+    "",
+  ].join("\n")
+}
+
+test("parsePrRef accepts numbers and PR URLs", () => {
+  expect(parsePrRef("3419")).toEqual({
+    repo: "ditto-assistant/ditto-app",
+    pr: 3419,
+  })
+  expect(parsePrRef("#7")).toEqual({ repo: "ditto-assistant/ditto-app", pr: 7 })
+  expect(
+    parsePrRef("https://github.com/ditto-assistant/console/pull/12/files")
+  ).toEqual({ repo: "ditto-assistant/console", pr: 12 })
+  expect(() => parsePrRef("not-a-pr")).toThrow()
+})
+
+test("parseCredentials reads the URL, the handle's email and the password", () => {
+  expect(parseCredentials(comment(), "hero")).toEqual({
+    appURL: "https://pr-42-app.heyditto.ai",
+    email: "pr42-hero@preview-test.heyditto.ai",
+    password: "Pv-example_pass",
+  })
+})
+
+test("parseCredentials keeps an apiBase query on the app URL", () => {
+  const login =
+    "https://staging-app.heyditto.ai/login?apiBase=https://be-9-api.heyditto.ai"
+  expect(parseCredentials(comment({ login }), "free").appURL).toBe(
+    "https://staging-app.heyditto.ai?apiBase=https://be-9-api.heyditto.ai"
+  )
+})
+
+test("parseCredentials fails closed", () => {
+  expect(() => parseCredentials(comment(), "nobody")).toThrow(
+    /ready: hero, free/
+  )
+  expect(() => parseCredentials("hello", "hero")).toThrow(/Not a preview/)
+  expect(() =>
+    parseCredentials(comment().replace(/```[\s\S]*```/, ""), "hero")
+  ).toThrow(/password/)
+})
+
+test("shellQuote survives single quotes", () => {
+  expect(shellQuote("a'b")).toBe("'a'\\''b'")
+})

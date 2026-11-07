@@ -137,7 +137,7 @@
       "source": "pbakaus/impeccable",
       "sourceType": "github",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": "aac6a8636095cc169ec2841b5b72704bc9414e4b44374dce6e860979ee883800"
+      "computedHash": "2b16bd26632e294094da7e6d2352dce4c1efec66d3b90c88f0e059b28e2d6e04"
     },
     "improve-codebase-architecture": {
       "source": "mattpocock/skills",

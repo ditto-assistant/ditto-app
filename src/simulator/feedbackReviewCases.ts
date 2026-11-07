@@ -2,6 +2,36 @@
  * These are named presentation scenarios, not a claim about every payload. */
 const cases = [
   [
+    "whatsapp-approval",
+    "WhatsApp reply approval",
+    "permissions",
+    "Synthetic send; slow background refresh after a confirmed response.",
+  ],
+  [
+    "whatsapp-uncertain",
+    "WhatsApp delivery uncertain",
+    "permissions",
+    "Synthetic uncertain receipt; never claims delivery or resends.",
+  ],
+  [
+    "groupme-delivered",
+    "GroupMe send delivered",
+    "permissions",
+    "Synthetic GroupMe send; receipt confirms delivery.",
+  ],
+  [
+    "groupme-failed",
+    "GroupMe send failed",
+    "permissions",
+    "Synthetic rejected GroupMe send; shows the reference and Try again.",
+  ],
+  [
+    "groupme-uncertain",
+    "GroupMe delivery uncertain",
+    "permissions",
+    "Synthetic uncertain GroupMe receipt; reads pending, never failed.",
+  ],
+  [
     "dialog-feedback-flag",
     "Report response",
     "general",
@@ -351,7 +381,7 @@ export const feedbackReviewCases = cases.map(([id, label, group, caption]) => ({
   ].includes(id),
   source:
     id === "card-receipt"
-      ? "src/components/v2/v2CardSurfaceState.ts"
+      ? "src/components/files/cardSurfaceState.ts"
       : id === "dialog-feedback-flag"
         ? "src/components/chat-message/FeedbackFlagDialog.tsx"
         : id === "dialog-personality-info"
@@ -365,7 +395,7 @@ export const feedbackReviewCases = cases.map(([id, label, group, caption]) => ({
                 : id.startsWith("live-consent")
                   ? "src/components/LiveModeApprovalDialog.tsx"
                   : group === "approvals"
-                    ? "src/components/v2/V2NotificationsPanel.tsx"
+                    ? "src/components/notifications/NotificationsPanel.tsx"
                     : group === "updates"
                       ? "src/components/UpdateNotification.tsx"
                       : "src/simulator/feedbackReview.ts",

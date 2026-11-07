@@ -8,7 +8,6 @@ import {
   destroyVault,
   type Grant,
   GrantSchema,
-  type Keyring,
   KeyringSchema,
   patchSecret,
   type PatchSecretInput,
@@ -17,9 +16,11 @@ import {
   putSecret,
   type PutSecretInput,
   recoverPassphrase,
+  type RecoverPassphraseResponse,
   revokeGrant,
   type RevokeGrantInput,
   rotatePassphrase,
+  type RotatePassphraseResponse,
   type SecretMetadata,
   SecretMetadataSchema,
   SecretsVocabularySchema,
@@ -32,6 +33,8 @@ import { toast } from "@/lib/toast"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { notifyError } from "@/lib/errors"
+import { getErrorCode } from "@/types/errors"
 import { z } from "zod"
 
 /**
@@ -45,11 +48,12 @@ import { z } from "zod"
  * longer true about their own credentials.
  *
  * Following the repo convention, the mutation hooks own their toasts and
- * components swallow the rejection. The error toast surfaces the server's own
- * message rather than a generic one: the vault's failures are specific and
- * actionable ("incorrect secrets passphrase", "this secret is sealed", "a
- * secret of a different kind already uses that name"), and flattening them to
- * "Something went wrong" would strip exactly the part the user needs.
+ * components swallow the rejection, except saving a secret: put and patch
+ * fail inside a modal dialog, which shows the failure itself. The remaining
+ * hooks' error toasts surface the server's own message rather than a generic
+ * one: the vault's failures are specific and actionable ("incorrect secrets
+ * passphrase", "this secret is sealed"), and flattening them to "Something
+ * went wrong" would strip exactly the part the user needs.
  */
 
 const SECRETS_KEY = "secrets"
@@ -153,7 +157,7 @@ export function useRotatePassphrase() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
   return useMutation<
-    Keyring,
+    RotatePassphraseResponse,
     Error,
     { currentPassphrase: string; newPassphrase: string }
   >(() => ({
@@ -171,7 +175,10 @@ export function useRotatePassphrase() {
       )
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't change your passphrase"))),
+      notifyError(error, t, {
+        operation: t(msg("Couldn't change your passphrase")),
+        where: "Secrets › change passphrase",
+      }),
   }))
 }
 
@@ -179,7 +186,7 @@ export function useRecoverPassphrase() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
   return useMutation<
-    Keyring,
+    RecoverPassphraseResponse,
     Error,
     { recoveryCode: string; newPassphrase: string }
   >(() => ({
@@ -193,7 +200,10 @@ export function useRecoverPassphrase() {
       toast.success(t(msg("Passphrase reset")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't reset your passphrase"))),
+      notifyError(error, t, {
+        operation: t(msg("Couldn't reset your passphrase")),
+        where: "Secrets › recover passphrase",
+      }),
   }))
 }
 
@@ -210,8 +220,19 @@ export function useDestroyVault() {
       invalidate()
       toast.success(t(msg("Vault destroyed")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't destroy the vault"))),
+    onError: (error: Error) => {
+      // The dialog explains these policy refusals without requesting another passphrase.
+      const code = getErrorCode(error)
+      if (
+        code === "vault_has_encrypted_graphs" ||
+        code === "vault_has_retained_traffic"
+      )
+        return
+      notifyError(error, t, {
+        operation: t(msg("Couldn't destroy the vault")),
+        where: "Secrets › destroy vault",
+      })
+    },
   }))
 }
 
@@ -230,8 +251,9 @@ export function usePutSecret() {
       invalidate()
       toast.success(t(msg("Secret saved")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't save that secret"))),
+    // No error toast: SecretFormDialog, the only caller, shows the failure
+    // inline. A toast lands in the notification drawer, which the open modal
+    // makes unreachable, so it read as "nothing happened" (DITTO-2321).
   }))
 }
 
@@ -248,8 +270,7 @@ export function usePatchSecret() {
       invalidate()
       toast.success(t(msg("Secret updated")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't update that secret"))),
+    // No error toast: SecretFormDialog shows the failure inline (DITTO-2321).
   }))
 }
 

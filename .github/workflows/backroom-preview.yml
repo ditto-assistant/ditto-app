@@ -1,13 +1,5 @@
-# Backroom-only ephemeral preview: provision a `br-<Backroom PR>` lane on prod-2
-# for a ditto-assistant/backroom PR, route that PR's immutable Cloudflare Worker
-# version at https://br-N-backroom.heyditto.ai, mint staff-capable QA logins and
-# prove one of them can sign in to Backroom. See AGENTS.md "Backroom-only previews".
-#
-# Triggers:
-#   - workflow_dispatch from this repo (gh workflow run backroom-preview.yml ...)
-#   - repository_dispatch type `backroom-preview` with client_payload
-#     {action, backroom_pr, backroom_sha, backend_branch, backend_sha} sent by
-#     the backroom repository's preview workflow.
+# Compatibility ingress for existing Actions-write cross-repository callers.
+# Only forwards data: actual provisioning lives in .depot/workflows/backroom-preview.yml.
 name: Backroom-only preview
 on:
   workflow_dispatch:
@@ -37,12 +29,7 @@ on:
   repository_dispatch:
     types: [backroom-preview]
 
-concurrency:
-  group: backroom-preview-${{ inputs.backroom_pr || github.event.client_payload.backroom_pr }}
-  cancel-in-progress: false
-
-permissions:
-  contents: read
+permissions: {}
 
 env:
   PREVIEW_ACTION: ${{ inputs.action || github.event.client_payload.action || 'deploy' }}
@@ -52,130 +39,42 @@ env:
   BACKEND_SHA: ${{ inputs.backend_sha || github.event.client_payload.backend_sha }}
 
 jobs:
-  preview:
-    runs-on: [self-hosted]
+  reject-non-main:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Validate inputs
+      - name: Reject an unsupported dispatch ref
         run: |
-          if ! [[ "$BACKROOM_PR" =~ ^[1-9][0-9]*$ ]]; then
-            echo "backroom_pr must be a positive integer (got '$BACKROOM_PR')" >&2
-            exit 1
-          fi
-          if [[ "$PREVIEW_ACTION" == "deploy" && ! "$BACKROOM_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "backroom_sha must be the full 40-hex Backroom head commit for deploy" >&2
-            exit 1
-          fi
-          if [[ "$PREVIEW_ACTION" == "deploy" && -z "$BACKEND_BRANCH" ]]; then
-            echo "backend_branch is required for deploy" >&2
-            exit 1
-          fi
-
-      # ---- deploy -----------------------------------------------------------
-      - name: Deploy backend lane for the Backroom preview
-        id: backend
-        if: env.PREVIEW_ACTION == 'deploy'
-        env:
-          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
-        run: bun scripts/manage-preview-backend.ts deploy --kind backroom
-
-      - name: Mint read-only token for the Backroom build check
-        if: env.PREVIEW_ACTION == 'deploy'
-        id: preview_sources_token
-        uses: actions/create-github-app-token@v2
+          echo "Dispatch this preview workflow from main; no request was forwarded." >&2
+          exit 1
+  relay:
+    # Dispatch callers select main. No checkout or candidate code gets this token.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # GitHub requires this for repository_dispatch to this repo.
+    steps:
+      - name: Forward the request to Depot CI
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
-          app-id: ${{ secrets.PREVIEW_SOURCES_APP_ID }}
-          private-key: ${{ secrets.PREVIEW_SOURCES_APP_PRIVATE_KEY }}
-          owner: ditto-assistant
-          repositories: |
-            backroom
-          permission-contents: read
-          permission-checks: read
-
-      - name: Resolve the exact Backroom Worker version
-        if: env.PREVIEW_ACTION == 'deploy'
-        env:
-          PREVIEW_SERVICE_SELECTION: '{"backroom":"${{ env.BACKROOM_SHA }}"}'
-          PREVIEW_SERVICES_GITHUB_TOKEN: ${{ steps.preview_sources_token.outputs.token }}
-          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
-        run: bun scripts/resolve-preview-services.ts
-
-      - name: Route the Backroom version at br-N-backroom.heyditto.ai
-        id: link
-        if: env.PREVIEW_ACTION == 'deploy'
-        env:
-          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
-          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
-        run: bun scripts/manage-preview-backend.ts link --kind backroom
-
-      - name: Seed preview test accounts
-        if: env.PREVIEW_ACTION == 'deploy'
-        env:
-          PR_NUMBER: ${{ env.BACKROOM_PR }}
-          PREVIEW_SCOPE: ${{ steps.backend.outputs.scope }}
-          API_BASE_URL: ${{ steps.backend.outputs.api_url }}
-          LOGIN_URL: ${{ steps.link.outputs.login_url }}
-          PREVIEW_URL: ${{ steps.link.outputs.backroom_url }}
-          BACKEND_BRANCH: ${{ steps.backend.outputs.backend_branch }}
-          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
-          FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
-          # Sticky comment on the *Backroom* PR. BACKROOM_REPO_COMMENT_TOKEN is a
-          # fine-grained PAT (or GitHub App token) on ditto-assistant/backroom
-          # with "Pull requests: write". Without it the same markdown goes to
-          # the job summary (password redacted) and the artifact below.
-          COMMENT_REPO: ditto-assistant/backroom
-          COMMENT_PR: ${{ env.BACKROOM_PR }}
-          COMMENT_TOKEN: ${{ secrets.BACKROOM_REPO_COMMENT_TOKEN }}
-          PREVIEW_ACCOUNTS_COMMENT_FILE: ${{ runner.temp }}/preview-test-accounts.md
-        run: bun scripts/manage-preview-test-accounts.ts seed
-      - name: Upload test-account comment artifact
-        if: env.PREVIEW_ACTION == 'deploy' && !cancelled()
-        uses: actions/upload-artifact@v4
-        with:
-          name: preview-test-accounts-br-${{ env.BACKROOM_PR }}
-          path: ${{ runner.temp }}/preview-test-accounts.md
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Install browser for Backroom preview QA
-        if: env.PREVIEW_ACTION == 'deploy'
-        run: bunx playwright install chromium
-      - name: QA staff sign-in on the Backroom preview
-        if: env.PREVIEW_ACTION == 'deploy'
-        env:
-          PR_NUMBER: ${{ env.BACKROOM_PR }}
-          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
-        run: bun scripts/tests/backroom-preview-smoke.ts
-      - name: Upload Backroom preview QA evidence
-        if: always() && env.PREVIEW_ACTION == 'deploy'
-        uses: actions/upload-artifact@v4
-        with:
-          name: backroom-preview-qa-${{ env.BACKROOM_PR }}
-          path: test-results/backroom-preview
-          if-no-files-found: ignore
-
-      # ---- destroy ----------------------------------------------------------
-      - name: Destroy preview test accounts
-        if: env.PREVIEW_ACTION == 'destroy'
-        env:
-          PR_NUMBER: ${{ env.BACKROOM_PR }}
-          PREVIEW_SCOPE: br${{ env.BACKROOM_PR }}
-          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
-          COMMENT_REPO: ditto-assistant/backroom
-          COMMENT_PR: ${{ env.BACKROOM_PR }}
-          COMMENT_TOKEN: ${{ secrets.BACKROOM_REPO_COMMENT_TOKEN }}
-        run: bun scripts/manage-preview-test-accounts.ts destroy
-      - name: Destroy the Backroom preview lane
-        if: env.PREVIEW_ACTION == 'destroy' && !cancelled()
-        env:
-          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
-        run: bun scripts/manage-preview-backend.ts destroy --kind backroom
+          script: |
+            const action = process.env.PREVIEW_ACTION;
+            const kind = "backroom";
+            const pr = process.env.BACKROOM_PR;
+            if (!['deploy', 'destroy'].includes(action)) throw new Error('action must be deploy or destroy');
+            if (!/^[1-9][0-9]*$/.test(pr)) throw new Error(`${kind}_pr must be a positive integer`);
+            const backroom_sha = process.env.BACKROOM_SHA || '';
+            const backend_branch = process.env.BACKEND_BRANCH || 'main';
+            const backend_sha = process.env.BACKEND_SHA || '';
+            if (action === 'deploy' && !/^[0-9a-f]{40}$/.test(backroom_sha)) throw new Error('backroom_sha must be a full commit id');
+            if (action === 'deploy' && backend_sha && !/^[0-9a-f]{7,40}$/.test(backend_sha)) throw new Error('backend_sha must be a hex commit id');
+            const payload = { action, backroom_pr: pr, ...(action === 'deploy' ? { backroom_sha, backend_branch, backend_sha } : {}) };
+            await github.rest.repos.createDispatchEvent({
+              ...context.repo,
+              event_type: `${kind}-preview-depot`,
+              client_payload: payload,
+            });
+            await core.summary.addRaw(`Queued ${action} for ${kind} PR #${pr}. Follow Depot CI on the ditto-app default branch; this relay does not prove deployment.`).write();

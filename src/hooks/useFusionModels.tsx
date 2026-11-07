@@ -1,3 +1,5 @@
+import { optimisticMutate } from "@/lib/optimisticMutate"
+import { queryData } from "@/lib/queryData"
 import { type Accessor } from "solid-js"
 import type { User } from "firebase/auth"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
@@ -39,9 +41,7 @@ export function useFusionModels(
 
   const selection = createQueryProjection(
     (): FusionSelection =>
-      query.isLoading || query.isPending
-        ? EMPTY_SELECTION
-        : (query.data ?? EMPTY_SELECTION)
+      query.isPending ? EMPTY_SELECTION : (queryData(query) ?? EMPTY_SELECTION)
   )
 
   const models = (): string[] => selection().models
@@ -57,34 +57,33 @@ export function useFusionModels(
         next.billingKGID,
         next.actor
       ),
-    onMutate: async (next: FusionMutation) => {
-      const key = ["fusion-models", next.actor.uid]
-      await queryClient.cancelQueries({ queryKey: key })
-      const previous = queryClient.getQueryData<FusionSelection>(key)
-      queryClient.setQueryData<FusionSelection>(key, {
-        models: next.models,
-        enabled: next.enabled,
-      })
-      return { previous, key }
-    },
-    onError: (error, _next, context) => {
-      if (context?.previous)
-        queryClient.setQueryData(context.key, context.previous)
-      else if (context)
-        void queryClient.resetQueries({ queryKey: context.key, exact: true })
-      console.error("Fusion selection update error:", error)
-    },
-    onSettled: (_result, _error, next) => {
-      queryClient.invalidateQueries({
-        queryKey: ["fusion-models", next.actor.uid],
-      })
-    },
   }))
 
   const persist = (next: FusionSelection) => {
     const actor = user()
     if (!actor || !canWrite()) return false
-    mutation.mutate({ ...next, billingKGID: kgId?.(), actor })
+    const input = { ...next, billingKGID: kgId?.(), actor }
+    const key = ["fusion-models", actor.uid]
+    void (async () => {
+      await queryClient.cancelQueries({ queryKey: key })
+      try {
+        await optimisticMutate(
+          () => {
+            const previous = queryClient.getQueryData<FusionSelection>(key)
+            queryClient.setQueryData<FusionSelection>(key, next)
+            return () => {
+              if (previous) queryClient.setQueryData(key, previous)
+              else void queryClient.resetQueries({ queryKey: key, exact: true })
+            }
+          },
+          () => mutation.mutate(input)
+        )
+      } catch (error) {
+        console.error("Fusion selection update error:", error)
+      } finally {
+        void queryClient.invalidateQueries({ queryKey: key })
+      }
+    })()
     return true
   }
 

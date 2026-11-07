@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep installed app updates reliable",
+          "description": "Installed app updates now wait for the new version to activate before switching over, helping preserve the running app and its cached files during an update."
+        }
+      ]
+    }
+  ]
+}

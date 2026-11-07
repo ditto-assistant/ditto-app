@@ -1,0 +1,1195 @@
+[
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/package.json",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/package.json",
+    "sourceSha256": "6d0815899db84a2fcd177655b6b8cfe11da0adef90ef35230bfda10b3b261578",
+    "destinationSha256": "6d0815899db84a2fcd177655b6b8cfe11da0adef90ef35230bfda10b3b261578"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/scripts/acp-mock-agent.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/scripts/acp-mock-agent.ts",
+    "sourceSha256": "94a95016917b76c457debada248f24ffac1d4e62d92581edc68f6a6ec28b3ebc",
+    "destinationSha256": "94a95016917b76c457debada248f24ffac1d4e62d92581edc68f6a6ec28b3ebc"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/atomicWrite.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/atomicWrite.ts",
+    "sourceSha256": "44b1314bcc515048c91de261d2d0374a5cac7f6f6c2d01da4ae9167e344155bf",
+    "destinationSha256": "44b1314bcc515048c91de261d2d0374a5cac7f6f6c2d01da4ae9167e344155bf"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/attachmentPaths.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/attachmentPaths.ts",
+    "sourceSha256": "64711380def8de87f612b44388be65ac86b3658082300e0cff2b673ecad7bea1",
+    "destinationSha256": "64711380def8de87f612b44388be65ac86b3658082300e0cff2b673ecad7bea1"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/attachmentStore.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/attachmentStore.ts",
+    "sourceSha256": "e92c1f6fa39504ed0f73e5271fbfd535a3d99e80bca9482fdf3d5a714a89948b",
+    "destinationSha256": "e92c1f6fa39504ed0f73e5271fbfd535a3d99e80bca9482fdf3d5a714a89948b"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/auth/ServerSecretStore.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/auth/ServerSecretStore.ts",
+    "sourceSha256": "ee13f3391299828afbb00c79638f2f0780fda09ab8be4b006c1db33b9dcbfc9c",
+    "destinationSha256": "ee13f3391299828afbb00c79638f2f0780fda09ab8be4b006c1db33b9dcbfc9c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/codexModelOptions.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/codexModelOptions.ts",
+    "sourceSha256": "76951ad559670f19253065f58ce4f8fc0e283a88b239aacbd4a7124d962bfab9",
+    "destinationSha256": "76951ad559670f19253065f58ce4f8fc0e283a88b239aacbd4a7124d962bfab9"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/config.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/config.ts",
+    "sourceSha256": "0d2552e33a807d392d92844e9f2fb5688c9b89812a21b8b45175f460a6e03e89",
+    "destinationSha256": "0d2552e33a807d392d92844e9f2fb5688c9b89812a21b8b45175f460a6e03e89"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/desktop-provider-worker.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/desktop-provider-worker.ts",
+    "sourceSha256": "89ad27e438723522aa3d8fbb840e04339237c9ef588af027bdd4a7817d27ab0f",
+    "destinationSha256": "89ad27e438723522aa3d8fbb840e04339237c9ef588af027bdd4a7817d27ab0f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/desktopProviderRuntime.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/desktopProviderRuntime.ts",
+    "sourceSha256": "d21829caa2e1fc8dcae351d3f78acdd7f871be4129ca553d894ca29f58bb89c2",
+    "destinationSha256": "d21829caa2e1fc8dcae351d3f78acdd7f871be4129ca553d894ca29f58bb89c2"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/imageMime.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/imageMime.ts",
+    "sourceSha256": "161ff7dda6b3c01855f90980cd4191149ab47f8a7323d300e5d7f1a304bba946",
+    "destinationSha256": "161ff7dda6b3c01855f90980cd4191149ab47f8a7323d300e5d7f1a304bba946"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/mcp/McpProviderSession.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/mcp/McpProviderSession.ts",
+    "sourceSha256": "e6be34ff2f947538418908923138c6605e7ff077a38849a4f6fd9954e698b4fd",
+    "destinationSha256": "e6be34ff2f947538418908923138c6605e7ff077a38849a4f6fd9954e698b4fd"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/pathExpansion.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/pathExpansion.ts",
+    "sourceSha256": "bb2b737d976d1bd47787727f4f61a5c26a004b7827bf5dcab4ec4c820bc1fc67",
+    "destinationSha256": "bb2b737d976d1bd47787727f4f61a5c26a004b7827bf5dcab4ec4c820bc1fc67"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/processRunner.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/processRunner.ts",
+    "sourceSha256": "209e2539683eb1d035925fcd50114fd0bc57fa3c0f385bdbcdebe0eb01aaf1d9",
+    "destinationSha256": "209e2539683eb1d035925fcd50114fd0bc57fa3c0f385bdbcdebe0eb01aaf1d9"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/ClaudeModelCatalog.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/ClaudeModelCatalog.ts",
+    "sourceSha256": "d52e1046c6bb107eba472d81073356e343c8e2337438c1e594cbe3871b112d04",
+    "destinationSha256": "d52e1046c6bb107eba472d81073356e343c8e2337438c1e594cbe3871b112d04"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/ClaudeModelManifest.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/ClaudeModelManifest.ts",
+    "sourceSha256": "89f889fedf8e7bf6671d6091d1ddbfddb077caf6ee7074777401973637832480",
+    "destinationSha256": "89f889fedf8e7bf6671d6091d1ddbfddb077caf6ee7074777401973637832480"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/CodexDeveloperInstructions.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/CodexDeveloperInstructions.ts",
+    "sourceSha256": "e63be2525de8687347779263b7d779bd793f7f33599490c35783e7091eb906f9",
+    "destinationSha256": "e63be2525de8687347779263b7d779bd793f7f33599490c35783e7091eb906f9"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Drivers/ClaudeExecutable.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Drivers/ClaudeExecutable.ts",
+    "sourceSha256": "ab98e2d3112e0d4ddcc49fdc57349e965c7713887f7b7de7ed81485bee41efeb",
+    "destinationSha256": "ab98e2d3112e0d4ddcc49fdc57349e965c7713887f7b7de7ed81485bee41efeb"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Drivers/ClaudeHome.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Drivers/ClaudeHome.ts",
+    "sourceSha256": "ab19745d1d294a89aed66bc9ae18190b491108afe46bb26f8d612a6dc631aac5",
+    "destinationSha256": "ab19745d1d294a89aed66bc9ae18190b491108afe46bb26f8d612a6dc631aac5"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Drivers/ClaudeSkillDispatch.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Drivers/ClaudeSkillDispatch.ts",
+    "sourceSha256": "cd9b80f5c588ebe8878bb2ce2d330ef2c17292c7c2bb1f09f727156ecdfcfa2c",
+    "destinationSha256": "cd9b80f5c588ebe8878bb2ce2d330ef2c17292c7c2bb1f09f727156ecdfcfa2c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Drivers/ClaudeSkills.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Drivers/ClaudeSkills.ts",
+    "sourceSha256": "f095ba60d2231cce4ae39d6e554f2273dd42addb837778bdcabd7085720e337c",
+    "destinationSha256": "f095ba60d2231cce4ae39d6e554f2273dd42addb837778bdcabd7085720e337c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Drivers/CursorSkills.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Drivers/CursorSkills.ts",
+    "sourceSha256": "12ffe96f14c61c67ebd23cac840a2744a8a80858afbcf12c98b16d4d90cc583d",
+    "destinationSha256": "12ffe96f14c61c67ebd23cac840a2744a8a80858afbcf12c98b16d4d90cc583d"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Errors.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Errors.ts",
+    "sourceSha256": "0a6d527fa8853fa634d8d176bdc2fef5ffa8e3ea8be7d6635229ca7162388141",
+    "destinationSha256": "0a6d527fa8853fa634d8d176bdc2fef5ffa8e3ea8be7d6635229ca7162388141"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Layers/ClaudeAdapter.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Layers/ClaudeAdapter.ts",
+    "sourceSha256": "a1f66ade6e0ed3218f1abe6c774b6cc0c49d5f292c10ac421266d8d8f4ba4625",
+    "destinationSha256": "a1f66ade6e0ed3218f1abe6c774b6cc0c49d5f292c10ac421266d8d8f4ba4625"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Layers/CodexAdapter.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Layers/CodexAdapter.ts",
+    "sourceSha256": "62bae4c7f4750efe8a1fac94cda8d838b572cb19b91df786db483f450ac4e5d4",
+    "destinationSha256": "62bae4c7f4750efe8a1fac94cda8d838b572cb19b91df786db483f450ac4e5d4"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Layers/CodexProvider.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Layers/CodexProvider.ts",
+    "sourceSha256": "fe9c3a5556e0c44d10c790fc9c1ff66e23045677d286e9af5abde48d9124f420",
+    "destinationSha256": "fe9c3a5556e0c44d10c790fc9c1ff66e23045677d286e9af5abde48d9124f420"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Layers/CodexSessionRuntime.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Layers/CodexSessionRuntime.ts",
+    "sourceSha256": "6fa97b4e704eaaa2596b0fcad3254ac89f65380357c6d4bd55a1250714894310",
+    "destinationSha256": "6fa97b4e704eaaa2596b0fcad3254ac89f65380357c6d4bd55a1250714894310"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Layers/CursorAdapter.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Layers/CursorAdapter.ts",
+    "sourceSha256": "46d46e1fa2158c2450c2becce634ba532350406747a1a6936ca369b697e8792d",
+    "destinationSha256": "46d46e1fa2158c2450c2becce634ba532350406747a1a6936ca369b697e8792d"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Layers/CursorProvider.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Layers/CursorProvider.ts",
+    "sourceSha256": "33c73ff21a665e1ef2cfccb94c803ed2d687cd9b9b06472ba22de8f67ab0de64",
+    "destinationSha256": "33c73ff21a665e1ef2cfccb94c803ed2d687cd9b9b06472ba22de8f67ab0de64"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Layers/EventNdjsonLogger.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Layers/EventNdjsonLogger.ts",
+    "sourceSha256": "4c2c96e5c779054da124068a27508679403bda048f280c639ebf5b56848f8983",
+    "destinationSha256": "4c2c96e5c779054da124068a27508679403bda048f280c639ebf5b56848f8983"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Layers/GrokAdapter.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Layers/GrokAdapter.ts",
+    "sourceSha256": "3f064e3d60d253849b4ea6f808bc1baeb088e0350e53c56393cf809476e4d218",
+    "destinationSha256": "3f064e3d60d253849b4ea6f808bc1baeb088e0350e53c56393cf809476e4d218"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Layers/claudeUsageLimits.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Layers/claudeUsageLimits.ts",
+    "sourceSha256": "d6a8cd906ef9737c033534f42399f97b90b7882a330dfd3c7ca2741484ef3c2b",
+    "destinationSha256": "d6a8cd906ef9737c033534f42399f97b90b7882a330dfd3c7ca2741484ef3c2b"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Layers/codexLaunchArgs.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Layers/codexLaunchArgs.ts",
+    "sourceSha256": "5cfea2df370b3a7404b1a66c6219930f1915a605dc6e4d56c275fda649942cd2",
+    "destinationSha256": "5cfea2df370b3a7404b1a66c6219930f1915a605dc6e4d56c275fda649942cd2"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/Layers/codexUsageLimits.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/Layers/codexUsageLimits.ts",
+    "sourceSha256": "ef1dc283b126d8bb0af29d4648c44df79ae80eac9fdbc668a6919af2bb039ccd",
+    "destinationSha256": "ef1dc283b126d8bb0af29d4648c44df79ae80eac9fdbc668a6919af2bb039ccd"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/ModelManifest.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/ModelManifest.ts",
+    "sourceSha256": "7f6f04f06f559b7cea7f9e3289f06ab4368c3fa37f51aef529dd7fc7e1c7925e",
+    "destinationSha256": "7f6f04f06f559b7cea7f9e3289f06ab4368c3fa37f51aef529dd7fc7e1c7925e"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/RuntimeInstructions.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/RuntimeInstructions.ts",
+    "sourceSha256": "f1b490421e9afe3a54921b66ce80ca0d5d49aeddf38a733ba4a42d4e788b6b60",
+    "destinationSha256": "f1b490421e9afe3a54921b66ce80ca0d5d49aeddf38a733ba4a42d4e788b6b60"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/AcpAdapterSupport.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/AcpAdapterSupport.ts",
+    "sourceSha256": "4dfd7dafc1caae031ddaf3abbf37887d2fd4b80a3414568a2a2026c4314ce2aa",
+    "destinationSha256": "4dfd7dafc1caae031ddaf3abbf37887d2fd4b80a3414568a2a2026c4314ce2aa"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/AcpCoreRuntimeEvents.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/AcpCoreRuntimeEvents.ts",
+    "sourceSha256": "2a09b5a10c1cc2be7de4cc07bd8b650fa141bdc50ec669cee4086898f7f57f3f",
+    "destinationSha256": "2a09b5a10c1cc2be7de4cc07bd8b650fa141bdc50ec669cee4086898f7f57f3f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/AcpNativeLogging.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/AcpNativeLogging.ts",
+    "sourceSha256": "61a3daf91e9fea575e3035cc1fad92c7c87b8d39c4bdc7572e8f2f955ed8ef38",
+    "destinationSha256": "61a3daf91e9fea575e3035cc1fad92c7c87b8d39c4bdc7572e8f2f955ed8ef38"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/AcpRuntimeModel.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/AcpRuntimeModel.ts",
+    "sourceSha256": "7a97010ebf5d2745f78183d2f0468d3598b632edfae83d95390dda2ee6016490",
+    "destinationSha256": "7a97010ebf5d2745f78183d2f0468d3598b632edfae83d95390dda2ee6016490"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/AcpSessionRuntime.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/AcpSessionRuntime.ts",
+    "sourceSha256": "cf7e255eff6ce6a2718977ee13f04cc6d3fa38e49d09b60211c76a674e4f791b",
+    "destinationSha256": "cf7e255eff6ce6a2718977ee13f04cc6d3fa38e49d09b60211c76a674e4f791b"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/AcpStderr.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/AcpStderr.ts",
+    "sourceSha256": "16aeceb7b17eaea0b716887e5e89e18dad3011717fe599b99b987df03372d2a0",
+    "destinationSha256": "16aeceb7b17eaea0b716887e5e89e18dad3011717fe599b99b987df03372d2a0"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/CursorAcpExtension.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/CursorAcpExtension.ts",
+    "sourceSha256": "397162c2aaebf34c58ee343ba4c99fe5d801da9d6607d82ad5e6034fe2d70451",
+    "destinationSha256": "397162c2aaebf34c58ee343ba4c99fe5d801da9d6607d82ad5e6034fe2d70451"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/CursorAcpSupport.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/CursorAcpSupport.ts",
+    "sourceSha256": "8e27c798399b5bd37a550cd99b4ac4c63b868838446628765952e9c04f75fb4c",
+    "destinationSha256": "8e27c798399b5bd37a550cd99b4ac4c63b868838446628765952e9c04f75fb4c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/CursorTransportFailure.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/CursorTransportFailure.ts",
+    "sourceSha256": "e9e3a3614bc1d3989e0e11ed40ff15af54d43b4fc5a3ce9e53b4eb711fc5130d",
+    "destinationSha256": "e9e3a3614bc1d3989e0e11ed40ff15af54d43b4fc5a3ce9e53b4eb711fc5130d"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/GrokAcpSupport.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/GrokAcpSupport.ts",
+    "sourceSha256": "60f7f497b8e42007d4ce0636f03f363856bcda9491205a121995b44401ec9a6f",
+    "destinationSha256": "60f7f497b8e42007d4ce0636f03f363856bcda9491205a121995b44401ec9a6f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/XAiAcpExtension.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/XAiAcpExtension.ts",
+    "sourceSha256": "97e4c1f2213ca521b5116f660025b31b5e3c189d5c55aaf76bc6512912ae8b5c",
+    "destinationSha256": "97e4c1f2213ca521b5116f660025b31b5e3c189d5c55aaf76bc6512912ae8b5c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/acp/XAiBackgroundTasks.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/acp/XAiBackgroundTasks.ts",
+    "sourceSha256": "0d1564ceae024e08002146b676cf9ea1df43265d1d28006288351e78f850fff0",
+    "destinationSha256": "0d1564ceae024e08002146b676cf9ea1df43265d1d28006288351e78f850fff0"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/model-manifest.json",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/model-manifest.json",
+    "sourceSha256": "064830528de16c51c5862f0484939995c065c436558a273a5e2d3c6cf2d00a98",
+    "destinationSha256": "064830528de16c51c5862f0484939995c065c436558a273a5e2d3c6cf2d00a98"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/providerMaintenance.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/providerMaintenance.ts",
+    "sourceSha256": "02681417d73384d95e055703b84156d44a1ed2c9808a7696c2197c07626abf2f",
+    "destinationSha256": "02681417d73384d95e055703b84156d44a1ed2c9808a7696c2197c07626abf2f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/providerSnapshot.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/providerSnapshot.ts",
+    "sourceSha256": "73ec920499b5a0d80e3a2c8cdd011ee46849de5125d61898fc688294717e35ad",
+    "destinationSha256": "73ec920499b5a0d80e3a2c8cdd011ee46849de5125d61898fc688294717e35ad"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/provider/providerUsageLimits.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/provider/providerUsageLimits.ts",
+    "sourceSha256": "1135f005acb8f4bfdde11b50f223f8f1ab8896d84eba14db1c18fb0ef6ebcab7",
+    "destinationSha256": "1135f005acb8f4bfdde11b50f223f8f1ab8896d84eba14db1c18fb0ef6ebcab7"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/serverSettings.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/serverSettings.ts",
+    "sourceSha256": "72f9c5868436e51f61b16c67f1f72c2e87b7c5b538a63d35d0fc9bcb0a894dfc",
+    "destinationSha256": "72f9c5868436e51f61b16c67f1f72c2e87b7c5b538a63d35d0fc9bcb0a894dfc"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/server/src/stream/collectUint8StreamText.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/apps/server/src/stream/collectUint8StreamText.ts",
+    "sourceSha256": "d5577d97e69800c1995f0b8da177ebeb2ff96334c1180217eb4b72dbceeac113",
+    "destinationSha256": "d5577d97e69800c1995f0b8da177ebeb2ff96334c1180217eb4b72dbceeac113"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/agentSessions.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/agentSessions.ts",
+    "sourceSha256": "463018104bdd2948c019515cddb7651a1da4fe0c71585628fb7bca9adfd4cc9e",
+    "destinationSha256": "463018104bdd2948c019515cddb7651a1da4fe0c71585628fb7bca9adfd4cc9e"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/assets.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/assets.ts",
+    "sourceSha256": "6756ce5d66079fe2425c76145cb3c7ad7de7df36bac31a4ca823ca57393f8bb0",
+    "destinationSha256": "6756ce5d66079fe2425c76145cb3c7ad7de7df36bac31a4ca823ca57393f8bb0"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/assistantCitations.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/assistantCitations.ts",
+    "sourceSha256": "63204dd2ad07973f1e674e1ff8f98733fa0aa858f771d68c57855c11fbb59b50",
+    "destinationSha256": "63204dd2ad07973f1e674e1ff8f98733fa0aa858f771d68c57855c11fbb59b50"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/auth.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/auth.ts",
+    "sourceSha256": "a569801f30dd01dc02889d28553fdd99e38aa9eeccf8e06075b4196daf357cdb",
+    "destinationSha256": "a569801f30dd01dc02889d28553fdd99e38aa9eeccf8e06075b4196daf357cdb"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/background.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/background.ts",
+    "sourceSha256": "1412caa5a611d7998f484e02810ab8144f5232916825f0818c25b1e27686149c",
+    "destinationSha256": "1412caa5a611d7998f484e02810ab8144f5232916825f0818c25b1e27686149c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/baseSchemas.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/baseSchemas.ts",
+    "sourceSha256": "25eb73528c2833f97483430b08fbb9ba85fc80147c97f8aa4e8064125f1f156b",
+    "destinationSha256": "25eb73528c2833f97483430b08fbb9ba85fc80147c97f8aa4e8064125f1f156b"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/browserImport.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/browserImport.ts",
+    "sourceSha256": "7862af8409d264006b1687b0fc85f31ca6c0bc95e77c16934bc59b89652832e9",
+    "destinationSha256": "7862af8409d264006b1687b0fc85f31ca6c0bc95e77c16934bc59b89652832e9"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/browserProfile.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/browserProfile.ts",
+    "sourceSha256": "8a7641b2103183e8d1ae09b1213562e9706c9a2c482ead92465e5fe70fd67126",
+    "destinationSha256": "8a7641b2103183e8d1ae09b1213562e9706c9a2c482ead92465e5fe70fd67126"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/channels.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/channels.ts",
+    "sourceSha256": "f2d0582c53fa34c9279ccdcbb36b1419099fa28ffbea6aa713f5e8780e597cf0",
+    "destinationSha256": "f2d0582c53fa34c9279ccdcbb36b1419099fa28ffbea6aa713f5e8780e597cf0"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/composerContext.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/composerContext.ts",
+    "sourceSha256": "ad0b4963b6dd09d64f745fb2127bfe75a43d59f87a1b0e77c56524a76a839cb0",
+    "destinationSha256": "ad0b4963b6dd09d64f745fb2127bfe75a43d59f87a1b0e77c56524a76a839cb0"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/composerContextClipboard.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/composerContextClipboard.ts",
+    "sourceSha256": "fc671702a7d68f79f5b842b019b0b4325b43a7680af2cfc420cf1ad279c29571",
+    "destinationSha256": "fc671702a7d68f79f5b842b019b0b4325b43a7680af2cfc420cf1ad279c29571"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/desktopAppActivation.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/desktopAppActivation.ts",
+    "sourceSha256": "3a2125f6b4e2ca3faea3ec9e696a51febdc8319251064d653fed688f823cac19",
+    "destinationSha256": "3a2125f6b4e2ca3faea3ec9e696a51febdc8319251064d653fed688f823cac19"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/desktopBootstrap.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/desktopBootstrap.ts",
+    "sourceSha256": "9d387ca7716c206a8d2c047e6d61ca11292aae1d86d9c958dc48c6a6549628ed",
+    "destinationSha256": "9d387ca7716c206a8d2c047e6d61ca11292aae1d86d9c958dc48c6a6549628ed"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/device.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/device.ts",
+    "sourceSha256": "0daa07277708557784b1787d1b2d02c0ebb251414bacfc6aef697927ea228185",
+    "destinationSha256": "0daa07277708557784b1787d1b2d02c0ebb251414bacfc6aef697927ea228185"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/dittoHarness.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/dittoHarness.ts",
+    "sourceSha256": "6be43a71ef2b8febf9b2588ffa64d63b76b62a1c9373d8bb7f03230cf91fa983",
+    "destinationSha256": "6be43a71ef2b8febf9b2588ffa64d63b76b62a1c9373d8bb7f03230cf91fa983"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/editor.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/editor.ts",
+    "sourceSha256": "8fba89e6d2fd2a4a13b1cc33ba5c9001ac46d5c0e2d4ed33b8bcb8c682c59927",
+    "destinationSha256": "8fba89e6d2fd2a4a13b1cc33ba5c9001ac46d5c0e2d4ed33b8bcb8c682c59927"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/environment.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/environment.ts",
+    "sourceSha256": "2e3b59b47170b95fb71c514407ed77153ff79dba5c5783e5aa652753f59a13d3",
+    "destinationSha256": "2e3b59b47170b95fb71c514407ed77153ff79dba5c5783e5aa652753f59a13d3"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/environmentHttp.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/environmentHttp.ts",
+    "sourceSha256": "607621d8e421db1a8c2c0dff49a061f52673bc3bf77ed0a395e2f8bff9f56ba7",
+    "destinationSha256": "607621d8e421db1a8c2c0dff49a061f52673bc3bf77ed0a395e2f8bff9f56ba7"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/filesystem.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/filesystem.ts",
+    "sourceSha256": "c250d07f5367b8f5f253396adbddcef6dab83ac577afdbe1999d4d1bdb29288f",
+    "destinationSha256": "c250d07f5367b8f5f253396adbddcef6dab83ac577afdbe1999d4d1bdb29288f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/git.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/git.ts",
+    "sourceSha256": "ba8d6e067f4e2bbca0c5df80e9b57faf2a562767aa2f02c898f5cfb3dc348b15",
+    "destinationSha256": "ba8d6e067f4e2bbca0c5df80e9b57faf2a562767aa2f02c898f5cfb3dc348b15"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/hostBridge.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/hostBridge.ts",
+    "sourceSha256": "b37f434ffdbcc0fc2f09470c3128fe6499d24c31af24a89d1c76839581e23181",
+    "destinationSha256": "b37f434ffdbcc0fc2f09470c3128fe6499d24c31af24a89d1c76839581e23181"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/index.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/index.ts",
+    "sourceSha256": "4228d94de068d857aadaba2a6e9cc712e8f2a1cbb120bd82910c6e47b5d9bfba",
+    "destinationSha256": "4228d94de068d857aadaba2a6e9cc712e8f2a1cbb120bd82910c6e47b5d9bfba"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/ipc.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/ipc.ts",
+    "sourceSha256": "acb7bcf0481ec8c036f2f767e01ac15556a9d329e5a74c6dfede7e99739ec4ce",
+    "destinationSha256": "acb7bcf0481ec8c036f2f767e01ac15556a9d329e5a74c6dfede7e99739ec4ce"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/keybindings.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/keybindings.ts",
+    "sourceSha256": "50fe123a43dd29604341b137670624e7c5bc84bffafea9411cb705f42344e2a6",
+    "destinationSha256": "50fe123a43dd29604341b137670624e7c5bc84bffafea9411cb705f42344e2a6"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/model.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/model.ts",
+    "sourceSha256": "2fd1caea5bcea7c1ec15622c5693eb43d89bb021d5e78170763981b0d6ed74b0",
+    "destinationSha256": "2fd1caea5bcea7c1ec15622c5693eb43d89bb021d5e78170763981b0d6ed74b0"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/orchestration.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/orchestration.ts",
+    "sourceSha256": "39d21f21822f54fc2c1f548f5da3e1abf3a4685e9bded6bf951550ba81d1098a",
+    "destinationSha256": "39d21f21822f54fc2c1f548f5da3e1abf3a4685e9bded6bf951550ba81d1098a"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/preview.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/preview.ts",
+    "sourceSha256": "e5b47d3df2f8ffb683e3696bb6db8028856cbd0af20c55164ce281b4b1bdf57b",
+    "destinationSha256": "e5b47d3df2f8ffb683e3696bb6db8028856cbd0af20c55164ce281b4b1bdf57b"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/previewAutomation.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/previewAutomation.ts",
+    "sourceSha256": "732f460a50273111622ada01c0bc3eed077456463529c5bbdbf9f48f4781b9aa",
+    "destinationSha256": "732f460a50273111622ada01c0bc3eed077456463529c5bbdbf9f48f4781b9aa"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/project.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/project.ts",
+    "sourceSha256": "5362694d4c38005945d08ab09ad51575330eaa2c67106ba52b709f8f3c8f88dc",
+    "destinationSha256": "5362694d4c38005945d08ab09ad51575330eaa2c67106ba52b709f8f3c8f88dc"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/projectClone.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/projectClone.ts",
+    "sourceSha256": "132f7b19e704f713559f42e1d7c3d1ba36f5547176ac494a2e7532c38f082d0b",
+    "destinationSha256": "132f7b19e704f713559f42e1d7c3d1ba36f5547176ac494a2e7532c38f082d0b"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/provider.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/provider.ts",
+    "sourceSha256": "9ed89b4d2c1fe09af944c15382f934348e7f7b2df9fa6a065ec4a933f122a3e0",
+    "destinationSha256": "9ed89b4d2c1fe09af944c15382f934348e7f7b2df9fa6a065ec4a933f122a3e0"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/providerInstance.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/providerInstance.ts",
+    "sourceSha256": "0a1fea758707473021ff0e340015a464ff1af785a4bb842b8976a574acb0afaf",
+    "destinationSha256": "0a1fea758707473021ff0e340015a464ff1af785a4bb842b8976a574acb0afaf"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/providerRuntime.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/providerRuntime.ts",
+    "sourceSha256": "e71f22a1408477569c198a62ccddefdad184a5853bdf90d7844f318d2f3eb8c4",
+    "destinationSha256": "e71f22a1408477569c198a62ccddefdad184a5853bdf90d7844f318d2f3eb8c4"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/providerSetup.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/providerSetup.ts",
+    "sourceSha256": "5917f35b5d499d2c863f1f442f5efe01eb2ad3998748fe8c374645f6ac9f3d2e",
+    "destinationSha256": "5917f35b5d499d2c863f1f442f5efe01eb2ad3998748fe8c374645f6ac9f3d2e"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/providerUsageLimits.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/providerUsageLimits.ts",
+    "sourceSha256": "adac951c3e5cbf832f687d746d821dafb63fdd0c1985360c3f7412a2e81e0725",
+    "destinationSha256": "adac951c3e5cbf832f687d746d821dafb63fdd0c1985360c3f7412a2e81e0725"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/pullRequest.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/pullRequest.ts",
+    "sourceSha256": "8dee074753dcf64c28dd6050b80c17b1af0c6e8ec05f5fccdd28256aef73111e",
+    "destinationSha256": "8dee074753dcf64c28dd6050b80c17b1af0c6e8ec05f5fccdd28256aef73111e"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/relay.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/relay.ts",
+    "sourceSha256": "b36fd672e2a964a9a6c134bc58581ed1b373f72586444c9008e33931a199ee63",
+    "destinationSha256": "b36fd672e2a964a9a6c134bc58581ed1b373f72586444c9008e33931a199ee63"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/relayClient.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/relayClient.ts",
+    "sourceSha256": "d4dd944ca9e604aa2161b5b1cdf37a4f0f35884191272d53ea0bb82cf7e8181a",
+    "destinationSha256": "d4dd944ca9e604aa2161b5b1cdf37a4f0f35884191272d53ea0bb82cf7e8181a"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/remoteAccess.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/remoteAccess.ts",
+    "sourceSha256": "58fd3de36dbc88de20acefb8146c9b4444e5f87b7b1062a0eb6814b766fcbc58",
+    "destinationSha256": "58fd3de36dbc88de20acefb8146c9b4444e5f87b7b1062a0eb6814b766fcbc58"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/resourceTelemetry.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/resourceTelemetry.ts",
+    "sourceSha256": "dd058516cd712e4c6f7f89c0806097bc48898fa6345753ed11a683e7f29e5c9c",
+    "destinationSha256": "dd058516cd712e4c6f7f89c0806097bc48898fa6345753ed11a683e7f29e5c9c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/review.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/review.ts",
+    "sourceSha256": "79b4e1e3cce2be88ddf2925f7c99f6ce416d8e7bcde1f5abed15755085032b64",
+    "destinationSha256": "79b4e1e3cce2be88ddf2925f7c99f6ce416d8e7bcde1f5abed15755085032b64"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/rpc.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/rpc.ts",
+    "sourceSha256": "c2e3eeb6346acd8d33c381dbe0afe2e230cfc271346032c095a320941f7eaad7",
+    "destinationSha256": "c2e3eeb6346acd8d33c381dbe0afe2e230cfc271346032c095a320941f7eaad7"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/server.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/server.ts",
+    "sourceSha256": "e11e3160ea5520497b1b19662832915404ef4f209979a8796d1da3e6c5a2cb2a",
+    "destinationSha256": "e11e3160ea5520497b1b19662832915404ef4f209979a8796d1da3e6c5a2cb2a"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/settings.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/settings.ts",
+    "sourceSha256": "0b62d139b2bc2cc2c1f2442735eb322f8176542d40bfbf23857203d4f5e4240f",
+    "destinationSha256": "0b62d139b2bc2cc2c1f2442735eb322f8176542d40bfbf23857203d4f5e4240f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/sourceControl.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/sourceControl.ts",
+    "sourceSha256": "4258d6a8cd0fcc8013bf035f69649ff17e99fef44a813372a6b508aae31dc013",
+    "destinationSha256": "4258d6a8cd0fcc8013bf035f69649ff17e99fef44a813372a6b508aae31dc013"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/t3ProjectFile.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/t3ProjectFile.ts",
+    "sourceSha256": "1905fb563b991e9ddcc696e5af19f025fe655d63b7786dc784d80f1c022d81a7",
+    "destinationSha256": "1905fb563b991e9ddcc696e5af19f025fe655d63b7786dc784d80f1c022d81a7"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/teleport.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/teleport.ts",
+    "sourceSha256": "d969d11bbc8c39551068cf0f4dc31cb10ad169e0610407cdf8e6bd2757c58a31",
+    "destinationSha256": "d969d11bbc8c39551068cf0f4dc31cb10ad169e0610407cdf8e6bd2757c58a31"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/terminal.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/terminal.ts",
+    "sourceSha256": "aaba7988cbfff585d448f8e067123f22297b886dc1e01460155f6370699ae383",
+    "destinationSha256": "aaba7988cbfff585d448f8e067123f22297b886dc1e01460155f6370699ae383"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/usage.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/usage.ts",
+    "sourceSha256": "250881a4b16493c87c37e002122b93e3275aa632d1ef7d0c8096288ba0f3e798",
+    "destinationSha256": "250881a4b16493c87c37e002122b93e3275aa632d1ef7d0c8096288ba0f3e798"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/usageLimitSourceId.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/usageLimitSourceId.ts",
+    "sourceSha256": "bde1b1042a49cd4e409defcb0358aabec5442522f07f14f41c0acc895c16d80c",
+    "destinationSha256": "bde1b1042a49cd4e409defcb0358aabec5442522f07f14f41c0acc895c16d80c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/vcs.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/vcs.ts",
+    "sourceSha256": "8bf0651da82b7541fbdae3d2eaaa7be812d7379f4d4139c88000c1c3fcd3bb77",
+    "destinationSha256": "8bf0651da82b7541fbdae3d2eaaa7be812d7379f4d4139c88000c1c3fcd3bb77"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/contracts/src/worktreeSetup.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/contracts/src/worktreeSetup.ts",
+    "sourceSha256": "9ae6a2e8ffb1ca8ea3427fb522f6263449294d60789f418f8201944126429542",
+    "destinationSha256": "9ae6a2e8ffb1ca8ea3427fb522f6263449294d60789f418f8201944126429542"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-acp/src/_generated/meta.gen.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-acp/src/_generated/meta.gen.ts",
+    "sourceSha256": "6763064ae06192a2da6bf70fba6e847320e3286fb1bd761069df6b4ff10eb071",
+    "destinationSha256": "6763064ae06192a2da6bf70fba6e847320e3286fb1bd761069df6b4ff10eb071"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-acp/src/_generated/schema.gen.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-acp/src/_generated/schema.gen.ts",
+    "sourceSha256": "d8ddb1b57b1214897b4951a4dd55c9363b065d08029d0d4f32f4f692ab9624d8",
+    "destinationSha256": "d8ddb1b57b1214897b4951a4dd55c9363b065d08029d0d4f32f4f692ab9624d8"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-acp/src/_internal/shared.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-acp/src/_internal/shared.ts",
+    "sourceSha256": "0b2c8150a40fba1d6f80b6552e7d1fcb666d8745f4a0289946cfc317bd62d825",
+    "destinationSha256": "0b2c8150a40fba1d6f80b6552e7d1fcb666d8745f4a0289946cfc317bd62d825"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-acp/src/_internal/stdio.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-acp/src/_internal/stdio.ts",
+    "sourceSha256": "a782d470748c19d70ac836fa23563ba5659aa8e406113bef1a09d7ea9d62325c",
+    "destinationSha256": "a782d470748c19d70ac836fa23563ba5659aa8e406113bef1a09d7ea9d62325c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-acp/src/agent.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-acp/src/agent.ts",
+    "sourceSha256": "daa72604d00972c3be2f3ae51fe40053bc6382d369995f21b4d62db3628ff614",
+    "destinationSha256": "daa72604d00972c3be2f3ae51fe40053bc6382d369995f21b4d62db3628ff614"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-acp/src/client.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-acp/src/client.ts",
+    "sourceSha256": "212674c7d2c74fcdf6fff8c0d1c51bd4d8001ff798c41ed7ec259e0f9698e760",
+    "destinationSha256": "212674c7d2c74fcdf6fff8c0d1c51bd4d8001ff798c41ed7ec259e0f9698e760"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-acp/src/errors.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-acp/src/errors.ts",
+    "sourceSha256": "d790e6c88efcf43fbe5913a9cbc187cf17923211cadf4a87e174d030aec09ad8",
+    "destinationSha256": "d790e6c88efcf43fbe5913a9cbc187cf17923211cadf4a87e174d030aec09ad8"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-acp/src/protocol.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-acp/src/protocol.ts",
+    "sourceSha256": "d0afa2d8fe038b72bb3c82e9290f25b09b572245166359c4a7ab4f0387bc73f8",
+    "destinationSha256": "d0afa2d8fe038b72bb3c82e9290f25b09b572245166359c4a7ab4f0387bc73f8"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-acp/src/rpc.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-acp/src/rpc.ts",
+    "sourceSha256": "e7c37b6e16b44cb6ccdc1add4a3f1a4adb0f7116b5bdc0cb37190830119335c4",
+    "destinationSha256": "e7c37b6e16b44cb6ccdc1add4a3f1a4adb0f7116b5bdc0cb37190830119335c4"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-acp/src/schema.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-acp/src/schema.ts",
+    "sourceSha256": "fe3cd30b9baf37fc0405576a49ba50d14eaf29eae6e34cc33382f039eb2f2173",
+    "destinationSha256": "fe3cd30b9baf37fc0405576a49ba50d14eaf29eae6e34cc33382f039eb2f2173"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-codex-app-server/src/_generated/meta.gen.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-codex-app-server/src/_generated/meta.gen.ts",
+    "sourceSha256": "803adb954d5e7bae55c49d9b54f1ddfa239373665ccd3d1d8b76acf2a06f0073",
+    "destinationSha256": "803adb954d5e7bae55c49d9b54f1ddfa239373665ccd3d1d8b76acf2a06f0073"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-codex-app-server/src/_generated/namespaces.gen.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-codex-app-server/src/_generated/namespaces.gen.ts",
+    "sourceSha256": "d7d801d6fb3c9a7bd56a44dd3b0a179d0d8a068a94066cfec309d50d5d65e863",
+    "destinationSha256": "d7d801d6fb3c9a7bd56a44dd3b0a179d0d8a068a94066cfec309d50d5d65e863"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-codex-app-server/src/_generated/schema.gen.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-codex-app-server/src/_generated/schema.gen.ts",
+    "sourceSha256": "ba91cde98c77caf3c1e8ba8da919d76d0e9da78de7e64223a86af32ad76f4597",
+    "destinationSha256": "ba91cde98c77caf3c1e8ba8da919d76d0e9da78de7e64223a86af32ad76f4597"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-codex-app-server/src/_internal/shared.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-codex-app-server/src/_internal/shared.ts",
+    "sourceSha256": "ca2863c884b5d29b2228fa09bfcdd0e59c63a557df4e397762d7705985243d80",
+    "destinationSha256": "ca2863c884b5d29b2228fa09bfcdd0e59c63a557df4e397762d7705985243d80"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-codex-app-server/src/_internal/stdio.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-codex-app-server/src/_internal/stdio.ts",
+    "sourceSha256": "491c7d64d97fa87b42b1bfdf411156ab34cc80a2cf51a1bb5b236f5a3a3d0967",
+    "destinationSha256": "491c7d64d97fa87b42b1bfdf411156ab34cc80a2cf51a1bb5b236f5a3a3d0967"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-codex-app-server/src/client.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-codex-app-server/src/client.ts",
+    "sourceSha256": "b403918cbc0116f59bb4b6bfa08643359cf485a038b707b7ba143f0716a0f282",
+    "destinationSha256": "b403918cbc0116f59bb4b6bfa08643359cf485a038b707b7ba143f0716a0f282"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-codex-app-server/src/errors.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-codex-app-server/src/errors.ts",
+    "sourceSha256": "da009cb3c6a75eff143bde062f313d53bd2f345f249a4c7b3fbe0289eacd6db3",
+    "destinationSha256": "da009cb3c6a75eff143bde062f313d53bd2f345f249a4c7b3fbe0289eacd6db3"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-codex-app-server/src/protocol.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-codex-app-server/src/protocol.ts",
+    "sourceSha256": "1095d256be8be351862a5cc86280bbb0512c4f576e4a324d818a5fe52c72da4a",
+    "destinationSha256": "1095d256be8be351862a5cc86280bbb0512c4f576e4a324d818a5fe52c72da4a"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-codex-app-server/src/rpc.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-codex-app-server/src/rpc.ts",
+    "sourceSha256": "dbdf0b0b97382f9021643304c6a02bfa1e8c3b27b543155d32a2e1803b1bb526",
+    "destinationSha256": "dbdf0b0b97382f9021643304c6a02bfa1e8c3b27b543155d32a2e1803b1bb526"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/effect-codex-app-server/src/schema.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/effect-codex-app-server/src/schema.ts",
+    "sourceSha256": "d648c1ab3be1cb0ecce22ab5f3caa79db50d0ba8b575c5788416a9bc767db6c5",
+    "destinationSha256": "d648c1ab3be1cb0ecce22ab5f3caa79db50d0ba8b575c5788416a9bc767db6c5"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/Struct.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/Struct.ts",
+    "sourceSha256": "102b756d9104e40afe8cd12d2f7993af679abf6b0f464f46ffd5960c829173b0",
+    "destinationSha256": "102b756d9104e40afe8cd12d2f7993af679abf6b0f464f46ffd5960c829173b0"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/backgroundActivitySettings.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/backgroundActivitySettings.ts",
+    "sourceSha256": "e0b2ca568d5235ebc0535ba14cee3b2f6068560793f7e15b2654911afe1b1896",
+    "destinationSha256": "e0b2ca568d5235ebc0535ba14cee3b2f6068560793f7e15b2654911afe1b1896"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/claudeCompaction.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/claudeCompaction.ts",
+    "sourceSha256": "7cfa22ddf41c411ce9e9435f9bac8f8e14965a6484133a47a4b8fd50a0be14b7",
+    "destinationSha256": "7cfa22ddf41c411ce9e9435f9bac8f8e14965a6484133a47a4b8fd50a0be14b7"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/cliArgs.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/cliArgs.ts",
+    "sourceSha256": "95b4728af8ead10571e1e22a3afd8dd4a37bef5aac9456f6d5fb20b285bfed1f",
+    "destinationSha256": "95b4728af8ead10571e1e22a3afd8dd4a37bef5aac9456f6d5fb20b285bfed1f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/filePreview.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/filePreview.ts",
+    "sourceSha256": "ffda73eddc45277fbabe0b2d0ba0686375a9974e545ae9a9ead529d63b5604be",
+    "destinationSha256": "ffda73eddc45277fbabe0b2d0ba0686375a9974e545ae9a9ead529d63b5604be"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/hostProcess.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/hostProcess.ts",
+    "sourceSha256": "7083abb0210f717a174da1c1cff7bee4b1f0bd96241d68784e13154dcddcf576",
+    "destinationSha256": "7083abb0210f717a174da1c1cff7bee4b1f0bd96241d68784e13154dcddcf576"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/image.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/image.ts",
+    "sourceSha256": "c4b5cbedd7c78e1a14e99b8a75848fc584744d9d03490d5677a7edc03026b3da",
+    "destinationSha256": "c4b5cbedd7c78e1a14e99b8a75848fc584744d9d03490d5677a7edc03026b3da"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/logging.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/logging.ts",
+    "sourceSha256": "78f665e7f065a56b5f13a1c17ca04580b2b2585f7a2777a2317881fe3ceb85c9",
+    "destinationSha256": "78f665e7f065a56b5f13a1c17ca04580b2b2585f7a2777a2317881fe3ceb85c9"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/model.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/model.ts",
+    "sourceSha256": "dbe4c6fdfcdbf429e4992d84fb1fdde070b4299cecb9a4b475ec67120abf7244",
+    "destinationSha256": "dbe4c6fdfcdbf429e4992d84fb1fdde070b4299cecb9a4b475ec67120abf7244"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/observability.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/observability.ts",
+    "sourceSha256": "fedbe640c3882984986a857c733be6878b881d67ee23eb161873b2056972124f",
+    "destinationSha256": "fedbe640c3882984986a857c733be6878b881d67ee23eb161873b2056972124f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/relaySigning.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/relaySigning.ts",
+    "sourceSha256": "08071ef56b2cb5509b1210c34ca9ec02cfe0fc32e3cd1caf869e8c6e9d6ba2ee",
+    "destinationSha256": "08071ef56b2cb5509b1210c34ca9ec02cfe0fc32e3cd1caf869e8c6e9d6ba2ee"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/schemaJson.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/schemaJson.ts",
+    "sourceSha256": "a857476c776acb0c7573e6f239962da738ade40299cbbf716be5b021e2885d4f",
+    "destinationSha256": "a857476c776acb0c7573e6f239962da738ade40299cbbf716be5b021e2885d4f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/semver.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/semver.ts",
+    "sourceSha256": "a71176e884b4d51cf66a29214564490311b741becf963a75bf674850b5771dc5",
+    "destinationSha256": "a71176e884b4d51cf66a29214564490311b741becf963a75bf674850b5771dc5"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/serverSettings.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/serverSettings.ts",
+    "sourceSha256": "b1ffe4af916578dd4c9bf0bf2d70a5e85ef3495204d30d4531298bda0fe31059",
+    "destinationSha256": "b1ffe4af916578dd4c9bf0bf2d70a5e85ef3495204d30d4531298bda0fe31059"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/shell.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/shell.ts",
+    "sourceSha256": "f1a23714bcb1e8ffc18baca89af52398f237c3bdc353d586751969a229fcf7f6",
+    "destinationSha256": "f1a23714bcb1e8ffc18baca89af52398f237c3bdc353d586751969a229fcf7f6"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/toolActivity.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/toolActivity.ts",
+    "sourceSha256": "b7ed97a7fcb5a4251d7cd8c3b62abf1ac852aecaa18d0e0776f924eddca49a6f",
+    "destinationSha256": "b7ed97a7fcb5a4251d7cd8c3b62abf1ac852aecaa18d0e0776f924eddca49a6f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "packages/shared/src/video.ts",
+    "destination": "desktop/runtime/vendor/provider-t3/packages/shared/src/video.ts",
+    "sourceSha256": "7f493a50838711a3949d35f2104a4464413a6d64a26f768a263272eea1cec219",
+    "destinationSha256": "7f493a50838711a3949d35f2104a4464413a6d64a26f768a263272eea1cec219"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/desktop/src/code-providers.cjs",
+    "destination": "desktop/runtime/src/code-providers.cjs",
+    "sourceSha256": "e7ebb460d8fd191c398e4bdb567570aa3447b34b77e2612058794809aeb1a521",
+    "destinationSha256": "e7ebb460d8fd191c398e4bdb567570aa3447b34b77e2612058794809aeb1a521"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/desktop/tests/code-providers.node-test.cjs",
+    "destination": "desktop/runtime/tests/code-providers.node-test.cjs",
+    "sourceSha256": "045a847dabd7b0b92e978503c7ea9dd19285464750df024c8f822831e4e99466",
+    "destinationSha256": "045a847dabd7b0b92e978503c7ea9dd19285464750df024c8f822831e4e99466"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/desktop/tests/provider-runtime.node-test.cjs",
+    "destination": "desktop/runtime/tests/provider-runtime.node-test.cjs",
+    "sourceSha256": "406515b47ebf70a722e2b80cee7c296d30b41cfbe853fd25bd43ffb5541b6587",
+    "destinationSha256": "ef9bd657c1378b224cb4e14dbd00f3ea8f0a031be82e926514243368d4e5b752",
+    "adaptation": "Resolve locally bundled ACP fixture instead of original upstream server path."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/desktop/tests/fixtures/codex-app-server.cjs",
+    "destination": "desktop/runtime/tests/fixtures/codex-app-server.cjs",
+    "sourceSha256": "5f6a0498608753dd2db7225fbfba9611dc8576d2005cb3d50cdfcb1df3e60c9d",
+    "destinationSha256": "5f6a0498608753dd2db7225fbfba9611dc8576d2005cb3d50cdfcb1df3e60c9d"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "apps/desktop/tests/fixtures/claude-agent.cjs",
+    "destination": "desktop/runtime/tests/fixtures/claude-agent.cjs",
+    "sourceSha256": "3de40bce32bc07a03042cb1b1053ecb2449b30181a18f399ae7132c6f97f5660",
+    "destinationSha256": "3de40bce32bc07a03042cb1b1053ecb2449b30181a18f399ae7132c6f97f5660"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+    "source": "LICENSE",
+    "destination": "desktop/runtime/vendor/provider-t3/LICENSE",
+    "sourceSha256": "935d8f2af0c703f9c39517ee57cc4930b19d02d533be930b63f0e82f93614b43",
+    "destinationSha256": "935d8f2af0c703f9c39517ee57cc4930b19d02d533be930b63f0e82f93614b43"
+  }
+]

@@ -7,7 +7,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import type { Editor } from "@tiptap/core"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import DocumentEditorToolbar from "./DocumentEditorToolbar"
 import { createDocumentEditor } from "./documentEditorEngine"
@@ -32,7 +32,7 @@ const mount = (markdown = "A document", pane: number | boolean = 1100) => {
     class {
       constructor(private callback: ResizeObserverCallback) {}
       observe(element: Element) {
-        if (element.matches(".v2-doc-toolbar"))
+        if (element.matches(".doc-toolbar"))
           notifyResize = () =>
             this.callback([], this as unknown as ResizeObserver)
       }
@@ -66,6 +66,7 @@ const mount = (markdown = "A document", pane: number | boolean = 1100) => {
       viewSlot={<button type="button">Page appearance</button>}
     />
   ))
+  flush()
   return {
     editor,
     setCanEdit,
@@ -74,13 +75,17 @@ const mount = (markdown = "A document", pane: number | boolean = 1100) => {
     resize: (next: number) => {
       width = next
       notifyResize()
+      flush()
     },
   }
 }
 const press = (element: HTMLElement) => {
   fireEvent.pointerDown(element, { button: 0, pointerType: "mouse" })
+  flush()
   fireEvent.pointerUp(element, { button: 0, pointerType: "mouse" })
+  flush()
   fireEvent.click(element)
+  flush()
 }
 const select = (editor: Editor, text: string) => {
   let from = -1
@@ -89,6 +94,7 @@ const select = (editor: Editor, text: string) => {
       from = pos + node.text.indexOf(text)
   })
   editor.commands.setTextSelection({ from, to: from + text.length })
+  flush()
 }
 afterEach(() => {
   cleanup()
@@ -109,8 +115,10 @@ describe("document formatting toolbar", () => {
     select(editor, "document")
 
     fireEvent.keyDown(editor.view.dom, { key: "b", ctrlKey: true })
+    flush()
     expect(editor.isActive("bold")).toBe(true)
     fireEvent.keyDown(editor.view.dom, { key: "u", ctrlKey: true })
+    flush()
     expect(editor.isActive("underline")).toBe(true)
 
     press(screen.getByRole("button", { name: "Keyboard shortcuts" }))
@@ -154,6 +162,7 @@ describe("document formatting toolbar", () => {
     ).toHaveAttribute("aria-checked", "true")
     const sixth = screen.getByRole("menuitemradio", { name: "Heading 6" })
     fireEvent.keyDown(sixth, { key: "Enter" })
+    flush()
     expect(editor.getAttributes("heading").level).toBe(6)
   })
   it("shows mixed state rather than a guessed font or size", () => {
@@ -161,6 +170,7 @@ describe("document formatting toolbar", () => {
       '<p><span style="font-family:Arial;font-size:16px">First</span> <strong><span style="font-family:Georgia;font-size:24px">Second</span></strong></p>'
     )
     editor.commands.selectAll()
+    flush()
     expect(
       screen.getByRole("button", { name: "Font family" })
     ).toHaveTextContent("Mixed")
@@ -210,6 +220,7 @@ describe("document formatting toolbar", () => {
       await screen.findByRole("menuitemradio", { name: "Heading 2" }),
       { key: "Enter" }
     )
+    flush()
     expect(editor.isActive("heading", { level: 2 })).toBe(true)
     press(within(toolbar).getByRole("button", { name: "Bulleted list" }))
     expect(editor.isActive("bulletList")).toBe(true)
@@ -231,6 +242,7 @@ describe("document formatting toolbar", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Find in document" })
     )
+    flush()
     expect(onFind).toHaveBeenCalledOnce()
     await waitFor(() => expect(findInput).toHaveFocus())
     expect(editor.getJSON()).toEqual(source)
@@ -243,17 +255,20 @@ describe("document formatting toolbar", () => {
       await screen.findByRole("menuitemradio", { name: "Georgia" }),
       { key: "Enter" }
     )
+    flush()
     expect(editor.getAttributes("textStyle").fontFamily).toBe("Georgia")
     press(screen.getByRole("button", { name: "Line spacing" }))
     fireEvent.keyDown(await screen.findByRole("menuitemradio", { name: "2" }), {
       key: "Enter",
     })
+    flush()
     expect(editor.getAttributes("paragraph").lineHeight).toBe("2")
   })
   it("keeps view controls available when editing is disabled", async () => {
     const { editor, setCanEdit, zoom } = mount()
     editor.setEditable(false)
     setCanEdit(false)
+    flush()
     expect(screen.getByRole("button", { name: "Bold" })).toBeDisabled()
     expect(
       screen.getByRole("button", { name: "Find in document" })
@@ -265,23 +280,29 @@ describe("document formatting toolbar", () => {
       await screen.findByRole("menuitemradio", { name: "125%" }),
       { key: "Enter" }
     )
+    flush()
     expect(zoom()).toBe(125)
   })
   it("opens the phone link shortcut from the toolbar and applies to the retained selection", async () => {
     const { editor } = mount("A document", true)
     select(editor, "document")
     fireEvent.keyDown(editor.view.dom, { key: "k", ctrlKey: true })
+    flush()
     const link = await screen.findByRole("dialog", {
       name: "Insert or edit link",
     })
     const url = within(link).getByRole("textbox", { name: "Link" })
     fireEvent.input(url, { target: { value: "javascript:alert(1)" } })
+    flush()
     fireEvent.submit(link.querySelector("form")!)
+    flush()
     expect(await within(link).findByRole("alert")).toHaveTextContent(
       "Enter a valid link"
     )
     fireEvent.input(url, { target: { value: "https://example.com/notes" } })
+    flush()
     fireEvent.submit(link.querySelector("form")!)
+    flush()
     expect(editor.getAttributes("link").href).toBe("https://example.com/notes")
     expect(editor.state.doc.textContent).toBe("A document")
     await waitFor(() =>
@@ -313,8 +334,10 @@ describe("document formatting toolbar", () => {
     const bold = screen.getByRole("button", { name: "Bold" })
     bold.focus()
     fireEvent.keyDown(bold, { key: "ArrowRight" })
+    flush()
     expect(screen.getByRole("button", { name: "Italic" })).toHaveFocus()
     fireEvent.keyDown(document.activeElement!, { key: "End" })
+    flush()
     expect(lastTool).toHaveFocus()
     expect(toolbar.scrollLeft).toBe(400)
   })

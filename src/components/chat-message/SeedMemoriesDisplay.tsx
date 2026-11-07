@@ -1,4 +1,4 @@
-import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
+import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
   ArrowDown,
   ArrowUp,
@@ -17,7 +17,7 @@ import {
   Search,
   Sparkles,
   Target,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createMemo,
@@ -27,7 +27,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import {
   Collapsible,
   CollapsibleContent,
@@ -40,7 +40,7 @@ import {
   formatMemoryDate,
 } from "./memory-result-preview"
 
-interface SeedMemory {
+export interface SeedMemory {
   pairID: string
   parent?: string
   preview?: string
@@ -77,7 +77,7 @@ interface SeedMemory {
   lexicalTerms?: number
 }
 
-interface RetrievalInfo {
+export interface RetrievalInfo {
   w1Similarity: number
   w2Recency: number
   w3Frequency: number
@@ -507,7 +507,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     ? t(msg("Collapse children"))
                     : t(msg("Expand children"))
                 }
-                aria-expanded={isNodeExpanded()}
+                aria-expanded={isNodeExpanded() ? "true" : "false"}
               >
                 <Show
                   when={isNodeExpanded()}
@@ -776,7 +776,9 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   })
 
   const toggleNodeExpansion = (pairID: string) => {
-    setExpandedNodes(pairID, (prev) => !prev)
+    setExpandedNodes((nodes) => {
+      nodes[pairID] = !nodes[pairID]
+    })
   }
 
   // Create accessor for memoryMap to pass to child components

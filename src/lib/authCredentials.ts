@@ -5,6 +5,7 @@ import {
   reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCustomToken,
   updatePassword,
   type User,
   verifyBeforeUpdateEmail,
@@ -20,10 +21,13 @@ import {
   acquireNativeOAuthCredential,
   type FederatedProviderID,
   isFederatedProviderID,
+  nativeMicrosoftIdToken,
+  PROVIDER_MICROSOFT,
   providerLabel,
   resetNativeAuthBridge,
   webProviderFor,
 } from "@/lib/authProviders"
+import { exchangeMicrosoftSignIn } from "@/lib/microsoftSignIn"
 import { getActiveAccountID, getActiveAuth } from "@/lib/firebase"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
 import { remintActiveSession } from "@/lib/sharedSession"
@@ -49,9 +53,9 @@ export class ReauthCancelledError extends Error {
  * Thrown when there is no way to re-authenticate this account: it has no
  * password, and none of its providers is one we can drive.
  *
- * `describeProviders` only recognises google/apple/github/twitter, so an
- * account on some other provider (microsoft.com, a generic OIDC tenant, phone)
- * lands here. Distinct from a cancellation so the UI reports it instead of
+ * `describeProviders` only recognises google/apple/github/twitter/microsoft,
+ * so an account on some other provider (a generic OIDC tenant, phone) lands
+ * here. Distinct from a cancellation so the UI reports it instead of
  * silently doing nothing.
  */
 export class ReauthUnavailableError extends Error {
@@ -122,11 +126,50 @@ async function reauthenticate(user: User, input: ReauthInput): Promise<void> {
   // session behind.
   await resetNativeAuthBridge()
   try {
+    if (input.providerID === PROVIDER_MICROSOFT) {
+      await reauthenticateNativeMicrosoft(user)
+      return
+    }
     const credential = await acquireNativeOAuthCredential(input.providerID)
     await reauthenticateWithCredential(user, credential)
   } finally {
     await resetNativeAuthBridge()
   }
+}
+
+/**
+ * Firebase has no native Microsoft credential to re-authenticate with, so this
+ * signs the same account in again with a custom token from a fresh Microsoft
+ * sign-in. That gives the active account a recent sign-in, which is all
+ * re-authentication proves; `withReauth` re-reads the current user afterwards.
+ * A Microsoft account that belongs to another Ditto user is refused before
+ * anything is signed in. Until the custom-token sign-in, only the native
+ * plugin's own session holds the Microsoft account (reset by the caller); the
+ * app's Firebase JS session is untouched.
+ *
+ * The native prompt and the exchange both await, so the active account can
+ * change meanwhile: the sign-in goes to the auth instance captured up front,
+ * and only while it is still the active one for the same user.
+ */
+async function reauthenticateNativeMicrosoft(user: User): Promise<void> {
+  const auth = getActiveAuth()
+  const accountID = getActiveAccountID()
+  const idToken = await nativeMicrosoftIdToken()
+  const { userID, customToken } = await exchangeMicrosoftSignIn(idToken)
+  if (
+    getActiveAuth() !== auth ||
+    getActiveAccountID() !== accountID ||
+    auth.currentUser?.uid !== user.uid
+  ) {
+    throw new ActiveAccountChangedError()
+  }
+  if (userID !== user.uid) {
+    throw Object.assign(
+      new Error("That Microsoft account belongs to a different user"),
+      { code: "auth/user-mismatch" }
+    )
+  }
+  await signInWithCustomToken(auth, customToken)
 }
 
 /**

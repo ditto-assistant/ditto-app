@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
@@ -38,16 +39,21 @@ describe("bounded trace activity", () => {
       screen.getByRole("navigation", { name: "Activity pages" })
     )
     fireEvent.click(pages.getByText("Latest"))
+    flush()
     expect(screen.getAllByTestId("trace-activity-row")).toHaveLength(25)
     fireEvent.click(screen.getAllByTestId("trace-activity-row")[24])
+    flush()
     expect(screen.getByText("argument-999")).toBeTruthy()
     expect(screen.getByText("result-999")).toBeTruthy()
     fireEvent.click(pages.getByText("First"))
+    flush()
     fireEvent.click(screen.getAllByTestId("trace-activity-row")[0])
+    flush()
     expect(screen.queryByText("result-999")).toBeNull()
     expect(screen.getByText("result-0")).toBeTruthy()
     expect(container.querySelectorAll("pre")).toHaveLength(2)
     fireEvent.input(screen.getByRole("textbox"), { target: { value: "Read" } })
+    flush()
     expect(screen.getByText("1–25 of 500")).toBeTruthy()
   })
   it("updates the selected call while streaming without changing the reader's page", () => {
@@ -58,11 +64,15 @@ describe("bounded trace activity", () => {
       <InferenceActivity parts={output()} streaming streamingArgs={args} />
     ))
     fireEvent.click(screen.getByText("Latest"))
+    flush()
     fireEvent.click(screen.getAllByTestId("trace-activity-row")[4])
+    flush()
     expect(screen.getByText("Waiting for result…")).toBeTruthy()
     setArgs(new Map([["call-29", "live argument"]]))
+    flush()
     expect(screen.getByText("live argument")).toBeTruthy()
     setOutput(parts(31))
+    flush()
     expect(screen.getByText("result-29")).toBeTruthy()
     expect(screen.getByText("26–31 of 31")).toBeTruthy()
   })
@@ -85,9 +95,11 @@ describe("bounded trace activity", () => {
     const details = container.querySelector("details")!
     details.open = true
     fireEvent(details, new Event("toggle"))
+    flush()
     expect(serialize).toHaveBeenCalledTimes(1)
     details.open = false
     fireEvent(details, new Event("toggle"))
+    flush()
     expect(container.querySelector("pre")).toBeNull()
   })
   it("bounds a multi-megabyte result while allowing access to every section", () => {
@@ -96,7 +108,9 @@ describe("bounded trace activity", () => {
     ))
     expect(container.querySelector("pre")!.textContent!.length).toBe(16000)
     fireEvent.click(screen.getByText("Next section"))
+    flush()
     fireEvent.click(screen.getByText("Next section"))
+    flush()
     expect(screen.getByText("last section")).toBeTruthy()
   })
 })

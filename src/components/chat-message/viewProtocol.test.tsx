@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import catalog from "@/a2ui/catalog/ditto.catalog.json"
@@ -210,6 +211,7 @@ describe("view rendering", () => {
     const view = byType("compare")
     const { getByText } = mount(view, fill)
     fireEvent.click(getByText(view.next?.[0] ?? ""))
+    flush()
     expect(fill).toHaveBeenCalledWith({ text: view.next?.[0] })
   })
 })

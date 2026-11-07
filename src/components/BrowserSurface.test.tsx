@@ -5,7 +5,8 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { ErrorBoundary } from "solid-js"
+import { Errored, flush, omit } from "solid-js"
+import type { ComponentProps } from "@solidjs/web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import BrowserSurface from "./BrowserSurface"
 import {
@@ -14,10 +15,21 @@ import {
   transferBrowserClipboard,
 } from "@/api/browserSessions"
 
-const feedback = vi.hoisted(() => ({ info: vi.fn(), scope: 0 }))
-vi.mock("@/lib/toast", () => ({ toast: { info: feedback.info } }))
-vi.mock("@/components/v2/v2Notifications", () => ({
-  getV2NotificationScopeRevision: () => feedback.scope,
+const feedback = vi.hoisted(() => ({
+  info: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+  scope: 0,
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    info: feedback.info,
+    success: feedback.success,
+    error: feedback.error,
+  },
+}))
+vi.mock("@/components/notifications/notificationList", () => ({
+  getNotificationScopeRevision: () => feedback.scope,
 }))
 
 vi.mock("@/api/browserSessions", () => ({
@@ -28,6 +40,15 @@ vi.mock("@/api/browserSessions", () => ({
   transferBrowserClipboard: vi.fn(),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({ closeBrowser: vi.fn() }))
+// Keep these window tests independent of the separately migrated UI primitives.
+vi.mock("@/components/ui/button", () => ({
+  Button: (
+    props: ComponentProps<"button"> & { variant?: string; size?: string }
+  ) => <button {...omit(props, "variant", "size")} />,
+}))
+vi.mock("@/lib/liveDockObstacles", () => ({
+  registerComposerOccluder: vi.fn(),
+}))
 
 const disconnectLiveView = () =>
   fireEvent(
@@ -44,6 +65,52 @@ afterEach(() => {
 })
 
 describe("BrowserSurface connection failures", () => {
+  it("keeps chat mounted while the browser session is pending", async () => {
+    let resolve!: (
+      session: Awaited<ReturnType<typeof createBrowserSession>>
+    ) => void
+    vi.mocked(createBrowserSession).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    render(() => (
+      <>
+        <textarea aria-label="Chat draft" />
+        <BrowserSurface />
+      </>
+    ))
+    const draft = screen.getByRole("textbox", { name: "Chat draft" })
+    draft.focus()
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Close browser" })
+    ).toBeInTheDocument()
+    expect(document.activeElement).toBe(draft)
+    resolve({
+      id: "qa",
+      viewUrl: "/view",
+      page: { url: "about:blank", title: "" },
+    })
+    await screen.findByTitle("Remote browser control")
+    expect(screen.getByRole("textbox", { name: "Chat draft" })).toBe(draft)
+    expect(document.activeElement).toBe(draft)
+  })
+
+  it("stops polling tabs when the browser window unmounts", async () => {
+    const clearInterval = vi.spyOn(window, "clearInterval")
+    vi.mocked(createBrowserSession).mockResolvedValueOnce({
+      id: "qa",
+      viewUrl: "/view",
+      page: { url: "about:blank", title: "" },
+    })
+    const view = render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote browser control")
+    view.unmount()
+    expect(clearInterval).toHaveBeenCalled()
+    clearInterval.mockRestore()
+  })
+
   it("preserves the single-use-ticket iframe across minimize and restore", async () => {
     vi.mocked(createBrowserSession).mockResolvedValueOnce({
       id: "qa",
@@ -53,9 +120,11 @@ describe("BrowserSurface connection failures", () => {
     render(() => <BrowserSurface />)
     const iframe = await screen.findByTitle("Remote browser control")
     fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+    flush()
     expect(screen.getByTitle("Remote browser control")).toBe(iframe)
     expect(iframe.parentElement).toHaveStyle({ display: "none" })
     fireEvent.click(screen.getByRole("button", { name: "Restore browser" }))
+    flush()
     expect(screen.getByTitle("Remote browser control")).toBe(iframe)
     expect(iframe.parentElement).not.toHaveStyle({ display: "none" })
     expect(createBrowserSession).toHaveBeenCalledTimes(1)
@@ -70,9 +139,9 @@ describe("BrowserSurface connection failures", () => {
         page: { url: "about:blank", title: "" },
       })
     render(() => (
-      <ErrorBoundary fallback={<div>Chat crashed</div>}>
+      <Errored fallback={<div>Chat crashed</div>}>
         <BrowserSurface />
-      </ErrorBoundary>
+      </Errored>
     ))
     await screen.findByText("Couldn’t open the remote browser")
     expect(screen.queryByText("Chat crashed")).toBeNull()
@@ -130,11 +199,14 @@ describe("BrowserSurface chrome", () => {
     )
     expect(document.body.textContent).not.toContain("private-password")
     await waitFor(() =>
-      expect(feedback.info).toHaveBeenCalledWith("Pasted into remote browser", {
-        id: "remote-browser-clipboard",
-        duration: 3000,
-        retention: "transient",
-      })
+      expect(feedback.success).toHaveBeenCalledWith(
+        "Pasted into remote browser",
+        {
+          id: "remote-browser-clipboard",
+          duration: 3000,
+          retention: "transient",
+        }
+      )
     )
     expect(screen.queryByText("Pasted into remote browser")).toBeNull()
   })
@@ -178,6 +250,7 @@ describe("BrowserSurface chrome", () => {
     expect(screen.queryByText("Ditto")).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+    flush()
     expect(screen.getByText("Ditto")).toBeInTheDocument()
     // Maximizing a collapsed window is meaningless, so that control is gone.
     expect(
@@ -220,11 +293,11 @@ describe("BrowserSurface clipboard drawer feedback", () => {
   })
 
   it.each([
-    ["selected text", "Copied from remote browser"],
-    ["", "Select text in the remote browser first"],
-  ])(
+    ["selected text", "success", "Copied from remote browser", 3000],
+    ["", "info", "No text selected", 6000],
+  ] as const)(
     "routes copy outcome %s through the shared receipt",
-    async (text, message) => {
+    async (text, kind, message, duration) => {
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.defineProperty(navigator, "clipboard", {
         configurable: true,
@@ -238,11 +311,12 @@ describe("BrowserSurface clipboard drawer feedback", () => {
         })
       )
       await waitFor(() =>
-        expect(feedback.info).toHaveBeenCalledWith(
+        expect(feedback[kind]).toHaveBeenCalledWith(
           message,
           expect.objectContaining({
             id: "remote-browser-clipboard",
             retention: "transient",
+            duration,
           })
         )
       )
@@ -261,9 +335,12 @@ describe("BrowserSurface clipboard drawer feedback", () => {
       screen.getByRole("button", { name: "Copy selected remote browser text" })
     )
     await waitFor(() =>
-      expect(feedback.info).toHaveBeenCalledWith(
-        "Couldn’t copy. Check clipboard permission.",
-        expect.objectContaining({ duration: 3000 })
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Couldn’t copy",
+        expect.objectContaining({
+          description: "Check clipboard permission.",
+          duration: 6000,
+        })
       )
     )
     expect(screen.queryByRole("status")).toBeNull()
@@ -297,6 +374,8 @@ describe("BrowserSurface clipboard drawer feedback", () => {
       await Promise.resolve()
       await Promise.resolve()
       expect(feedback.info).not.toHaveBeenCalled()
+      expect(feedback.success).not.toHaveBeenCalled()
+      expect(feedback.error).not.toHaveBeenCalled()
     }
   )
 })

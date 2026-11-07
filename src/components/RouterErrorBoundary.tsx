@@ -1,5 +1,5 @@
 import { AlertTriangle, Copy, Home } from "lucide-solid"
-import { createSignal, ErrorBoundary, For, JSX, onMount, Show } from "solid-js"
+import { createSignal, Errored, For, onSettled, Show } from "solid-js"
 import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -13,9 +13,28 @@ import {
   recoverFromBrokenBuild,
 } from "@/lib/updateService"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 interface RouterErrorBoundaryProps {
   children: JSX.Element
+  /**
+   * Called once the routes inside this boundary have rendered and settled
+   * WITHOUT reaching it. Never called for a render this boundary caught, so it
+   * is the app's evidence that the running build works (DITTO-1788).
+   */
+  onRendered?: () => void
+}
+
+// Lives INSIDE the boundary: a child that throws while rendering or settling
+// replaces this subtree with the fallback, which disposes it before its
+// onSettled can run. A sibling outside the boundary would report success for
+// a crash.
+function RenderedSignal(props: {
+  onRendered?: () => void
+  children: JSX.Element
+}) {
+  onSettled(() => props.onRendered?.())
+  return props.children
 }
 
 // Guards the auto-update reload against a loop: if a fresh load STILL throws a
@@ -39,7 +58,7 @@ function recentlyAutoReloaded(): boolean {
 // stranding the user on a dead-end "Something Went Wrong" page.
 function AppUpdatingScreen() {
   const t = useT()
-  onMount(() => {
+  onSettled(() => {
     // A stale-chunk auto-update is a RECOVERY, not a crash, and it is invisible
     // to the user (a flash, then the app works). Counting it separately is what
     // tells deploy churn apart from a real fault — without it, a rise in router
@@ -69,7 +88,7 @@ function AppUpdatingScreen() {
 
 export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
   const t = useT()
-  const fallback = (error: Error) => {
+  const fallback = (error: unknown) => {
     // A deploy rotates content-hashed chunk filenames, so a browser still on the
     // old shell can't fetch a lazy route chunk ("Failed to fetch dynamically
     // imported module"). There is nothing to retry — the chunk is gone — so pull
@@ -280,7 +299,13 @@ export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
     )
   }
 
-  return <ErrorBoundary fallback={fallback}>{props.children}</ErrorBoundary>
+  return (
+    <Errored fallback={(error) => fallback(error())}>
+      <RenderedSignal onRendered={props.onRendered}>
+        {props.children}
+      </RenderedSignal>
+    </Errored>
+  )
 }
 
 /** @public - Used by App.tsx router */

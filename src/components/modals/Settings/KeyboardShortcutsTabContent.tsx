@@ -1,14 +1,14 @@
-import { createHotkeyRecorder } from "@tanstack/solid-hotkeys"
+import { createHotkeyRecorder } from "@/lib/hotkeys"
 import { RotateCcw } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { msg, useT } from "@/i18n"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { getPlatformInfo } from "@/lib/platform"
 import {
   findKeyboardShortcutConflict,
@@ -57,6 +57,10 @@ const shortcutCopy = {
   "focus-chat-input": [
     msg("Focus chat input"),
     msg("Move focus back to the message composer."),
+  ],
+  "toggle-live-mode": [
+    msg("Start or end live mode"),
+    msg("Talk to Ditto by voice from anywhere in the app."),
   ],
 } as const satisfies Record<KeyboardShortcutAction, readonly [string, string]>
 const groupLabels = {
@@ -170,8 +174,8 @@ const KeyboardShortcutsTabContent: Component = () => {
   }
 
   return (
-    <V2SettingsPage>
-      <V2SettingsIntro
+    <SettingsPage>
+      <SettingsIntro
         title={t(msg("Shortcut bindings"))}
         description={t(
           msg(
@@ -191,10 +195,10 @@ const KeyboardShortcutsTabContent: Component = () => {
         }
       />
 
-      <div class="v2-settings-stack">
+      <div class="settings-stack">
         <For each={shortcutGroups}>
           {(group) => (
-            <V2SettingsGroup
+            <SettingsGroup
               title={t(groupLabels[group])}
               labelledBy={`keyboard-shortcut-group-${group}`}
             >
@@ -206,7 +210,7 @@ const KeyboardShortcutsTabContent: Component = () => {
                 {(shortcut) => {
                   const isEditing = () => editingAction() === shortcut.id
                   return (
-                    <div class="v2-settings-shortcut-item">
+                    <div class="settings-shortcut-item">
                       <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1">
                         <div class="contents">
                           <div class="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2">
@@ -314,7 +318,7 @@ const KeyboardShortcutsTabContent: Component = () => {
                   )
                 }}
               </For>
-            </V2SettingsGroup>
+            </SettingsGroup>
           )}
         </For>
       </div>
@@ -326,7 +330,7 @@ const KeyboardShortcutsTabContent: Component = () => {
           )
         )}
       </p>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

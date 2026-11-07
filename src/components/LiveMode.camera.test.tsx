@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type LiveModeFaceState } from "./LiveModeFace"
 
@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/components/LiveModeFace", () => ({ default: () => null }))
+vi.mock("@/components/live/LiveModeDock", () => ({
+  useLiveAgentLabel: () => () => "Codex",
+}))
 vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({
     isActive: () => true,
@@ -45,6 +48,9 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     flipCamera: vi.fn(),
     toggleCamera: mocks.toggleCamera,
     getVideoElement: () => null,
+    // These suites cover the full-screen view; the orb is LiveModeDock.
+    liveView: () => "expanded",
+    setLiveView: vi.fn(),
     stopLiveMode: mocks.stopLiveMode,
   }),
 }))
@@ -102,11 +108,14 @@ describe("Live Mode camera controls", () => {
     mocks.toggleCamera.mockImplementation(() => setCameraOn(false))
     render(() => <LiveMode />)
     setState("reconnecting")
+    flush()
     setAvailable(false)
+    flush()
     expect(screen.getByText("Sharing paused while reconnecting")).toBeVisible()
     const off = screen.getByRole("button", { name: "Turn off camera" })
     expect(off).not.toBeDisabled()
     fireEvent.click(off)
+    flush()
     expect(mocks.toggleCamera).toHaveBeenCalledOnce()
     expect(
       screen.queryByRole("region", { name: "Live camera preview" })

@@ -3,7 +3,7 @@
  *
  * The v5 connector-threads API returns per-message rows (newest-first pages).
  * This module turns those pages into the flat, decorated list the
- * V2ConnectorChatSurface renders: oldest→newest order, same-sender
+ * ConnectorChatSurface renders: oldest→newest order, same-sender
  * continuation grouping, day separators, run-boundary timestamps, plus the
  * composer gating matrix and the native-vs-legacy surface decision. Pure so
  * every branch is unit-testable without mounting the surface.
@@ -27,6 +27,8 @@ import {
   parseTranscriptHeader,
 } from "@/lib/connectorTranscript"
 import type { Memory } from "@/api/memories"
+import { parseGroupMeReactionKey } from "./connectorReactionIdentity"
+import { msg, type TranslateFn } from "@/i18n"
 
 /** Imported transcript batches are context, not private prompt/response turns. */
 export function isConnectorBatchPair(
@@ -39,9 +41,20 @@ export function isConnectorBatchPair(
     .join("\n")
   const firstLine = text.split("\n", 1)[0]?.trim() ?? ""
   if (parseTranscriptHeader(firstLine)?.channel) return true
-  return /^(?:Telegram|Slack|Discord|WhatsApp) Conversation="[^"\n]*"\s+\d{4}-\d{2}-\d{2}/i.test(
+  return /^(?:Telegram|Slack|Discord|WhatsApp|GroupMe) Conversation="[^"\n]*"\s+\d{4}-\d{2}-\d{2}/i.test(
     firstLine
   )
+}
+
+/**
+ * The native view requests server-filtered private history. Retain a source-only
+ * guard for optimistic/cache updates; quoted transcript headers are user text,
+ * not proof of an imported batch. Device attribution is filtered by the server.
+ */
+export function connectorPrivateHistoryMessages<
+  T extends Pick<Memory, "source">,
+>(messages: readonly T[]): T[] {
+  return messages.filter((message) => !message.source?.startsWith("chat:"))
 }
 
 /** Same sender within this window renders as a continuation (no name/avatar). */
@@ -55,6 +68,7 @@ const PLATFORMS: readonly ConnectorPlatform[] = [
   "telegram",
   "discord",
   "whatsapp",
+  "groupme",
 ]
 
 export function connectorPlatformForProvider(
@@ -263,6 +277,8 @@ export interface ConnectorComposerState {
 export function connectorComposerState(opts: {
   connectorsEnabled: boolean
   sendEnabled: boolean
+  provider?: string
+  threadKind?: string
   connection: Pick<Connection, "capabilities"> | null | undefined
 }): ConnectorComposerState {
   if (!opts.connectorsEnabled) {
@@ -413,7 +429,12 @@ export function connectorMessageWasEdited(
  * everyone is likewise the author's; anyone can remove their own copy.
  */
 export function connectorMessageActions(
-  message: Partial<Pick<ConnectorMessage, "isFromSelf" | "messageId" | "text">>
+  message: Partial<
+    Pick<ConnectorMessage, "isFromSelf" | "messageId" | "text" | "sentAt">
+  >,
+  provider?: string,
+  now = Date.now(),
+  threadKind?: string
 ): {
   canReply: boolean
   canReact: boolean
@@ -423,13 +444,23 @@ export function connectorMessageActions(
 } {
   // A message with no provider id has not landed yet (an optimistic bubble
   // mid-send): nothing can act on it until it exists remotely.
-  const exists = (message.messageId ?? "").trim().length > 0
+  const exists =
+    (message.messageId ?? "").trim().length > 0 &&
+    !(message.messageId ?? "").startsWith("desktop-local:")
+  const groupMe = provider?.trim().toLowerCase() === "groupme"
+  const age = now - Date.parse(message.sentAt ?? "")
   const mine = message.isFromSelf === true
   return {
     canReply: exists,
     canReact: exists,
-    canEdit: exists && mine && (message.text ?? "").trim().length > 0,
-    canDelete: exists,
+    canEdit:
+      exists &&
+      (!groupMe || threadKind?.trim().toLowerCase() !== "dm") &&
+      (!groupMe ||
+        (Number.isFinite(age) && age >= 0 && age < 15 * 60 * 1000)) &&
+      mine &&
+      (message.text ?? "").trim().length > 0,
+    canDelete: exists && !groupMe,
     canDeleteForEveryone: exists && mine,
   }
 }
@@ -454,8 +485,14 @@ export function connectorVisibleReactions(
 }
 
 /** The label on a reaction pill; a custom emoji has no glyph to show. */
-export function connectorReactionLabel(reaction: ConnectorReaction): string {
-  return reaction.emoji || "⭐"
+export function connectorReactionLabel(
+  reaction: ConnectorReaction,
+  t: TranslateFn = (key) => key
+): string {
+  if (reaction.emoji) return reaction.emoji
+  if (parseGroupMeReactionKey(reaction.customEmojiId))
+    return t(msg("GroupMe emoji"))
+  return "⭐"
 }
 
 /**
@@ -639,8 +676,24 @@ export function connectorPastedFileName(
 export interface ConnectorFileSelection {
   /** The files to keep — the existing ones plus everything that fit. */
   files: File[]
-  /** Why some files were dropped, ready to show as a toast. "" when all fit. */
-  rejection: string
+  /** Stable reason for rejected files; the UI translates it. */
+  rejection: "" | "too-large" | "too-many"
+  /** The exact caps that admitted this selection, for actionable feedback. */
+  limits: { maxFiles: number; maxBytes: number }
+}
+
+export function connectorFileRejectionMessage(
+  selection: ConnectorFileSelection,
+  t: TranslateFn
+): string {
+  const { rejection: reason, limits } = selection
+  return reason === "too-large"
+    ? `${t(msg("Files are too large to upload."))} (${t(msg("max {{value}}"), { value: `${limits.maxBytes / (1024 * 1024)} MB` })})`
+    : reason === "too-many"
+      ? t(msg("You can attach up to {{count}} files per message."), {
+          count: limits.maxFiles,
+        })
+      : ""
 }
 
 /**
@@ -671,15 +724,13 @@ export function addConnectorFiles(
     bytes += file.size
   }
 
-  let rejection = ""
+  let rejection: ConnectorFileSelection["rejection"] = ""
   if (overSize) {
-    rejection = `Files are too large to send together (max ${Math.round(
-      limits.maxBytes / (1024 * 1024)
-    )} MB per message)`
+    rejection = "too-large"
   } else if (overCount) {
-    rejection = `You can attach up to ${limits.maxFiles} files per message`
+    rejection = "too-many"
   }
-  return { files, rejection }
+  return { files, rejection, limits: { ...limits } }
 }
 
 /**

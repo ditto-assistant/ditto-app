@@ -1,0 +1,68 @@
+[
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/local-chats.tsx",
+    "destination": "src/desktop/local-chats.tsx",
+    "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
+    "destinationSha256": "92e73b346d1a9af158486340ee6d18fae7a900f77e274bfb99edae8a30791617",
+    "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
+    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697). Use the shell ConnectorChatSurface after main dropped V2 naming (#3584). ChatFeed passes the connector chat surface in, so this lazy chunk never imports it and Rollup keeps ConnectorChat.css in the app stylesheet (pre-merge scroll gate on ditto-app#3594). Uses main's unprefixed shell classes and --app-* tokens after DITTO-1756 (#3610)."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/local-chat-model.ts",
+    "destination": "src/desktop/local-chat-model.ts",
+    "sourceSha256": "bf6f0791fd5be76ac1da7f78249c5ca22b8ee285ab2f4f8d2f69b17f2442b63a",
+    "destinationSha256": "62928eb67352c5b2fb412dcee19a4bff462d4b0440744ff4ffa69491e88cef1c",
+    "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
+    "adaptation": "Enable visible native services only when bridge is present; preserve stable send intent and captured local account ID. DITTO-1606: offer Google Messages, and iMessage on macOS, as local services. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/chat-sync.tsx",
+    "destination": "src/desktop/chat-sync.tsx",
+    "sourceSha256": "146c41b8b83d6fabec0b4afa38ef7a9a18f313ed936dda5c45188e3f6cf73e1e",
+    "destinationSha256": "ba95960a2620a3d69265299af4f79f169ccae05527c162f99dbbf3ed640cb05b",
+    "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
+    "adaptation": "Use typed bounded bridge; guard initialization on native presence; retain captured Firebase principal/consent and exact receipt handling. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697). Exports a DesktopChatSync component the shell mounts lazily inside Electron, instead of a static shell import (pre-merge scroll gate on ditto-app#3594)."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/local-chats.tsx",
+    "destination": "src/desktop/local-chat-state.ts",
+    "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
+    "adaptation": "Extract native channel state and session projections without importing UI/query hooks into shared web navigation. Current app formatting and explicit native-account access retained. Own the module-lifetime session memos with createRoot.",
+    "destinationSha256": "f284769513064e14a2f9452688ef18fac6a68206b510a1614570e1fc6718809d"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/local-chats.tsx",
+    "destination": "src/desktop/local-chat-transport.ts",
+    "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
+    "adaptation": "Extract local transcript/composer transport; capture principal, account and retry identity; adapt current result types. Current app formatting and explicit native-account access retained. Solid 2 port (bf661ccd).",
+    "destinationSha256": "7f8931ab58a9cad481a4d61b962f8dc387d537acb1a620c39ee316e48a07e554"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/desktop-shell.css",
+    "destination": "src/desktop/local-chats.css",
+    "sourceSha256": "bd8991a1a15b56597ea7cc264b347583a526c345291b3cfbf3db38af61ed614b",
+    "adaptation": "Extract 24 native chat rules only; use existing app role tokens rather than copying old shell styling. Uses main's unprefixed shell classes and --app-* tokens after DITTO-1756 (#3610).",
+    "destinationSha256": "923c9d939bbd9852b16c4ffa1b962bf1cc562aeae5f6b6e8f92554fa20bf0ed7"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/local-chats.node-test.cjs",
+    "destination": "desktop/runtime/tests/local-chats.node-test.cjs",
+    "sourceSha256": "be0e9b2487c7f6d25d2dc64d34f7ade28279b8a937a29db63da1050c0bb3a8f0",
+    "adaptation": "Resolve extracted model/current built preload, preserve independent IPC listener checks, and check generated send intent argument.",
+    "destinationSha256": "11379090f39a77f32771631b88f035fc75c1cb6b651ec02ae9edfa2838e2807e"
+  }
+]

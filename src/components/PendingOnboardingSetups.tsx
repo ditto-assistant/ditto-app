@@ -1,9 +1,8 @@
-import { A } from "@solidjs/router"
 import { ArrowRight, CircleDashed } from "lucide-solid"
 import { For, Show } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { useOnboardingJourneys } from "@/hooks/useOnboarding"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { queryData } from "@/lib/queryData"
 
 /** Saved setup is a durable destination, visible until the agent is ready. */
 export default function PendingOnboardingSetups(props: {
@@ -14,7 +13,7 @@ export default function PendingOnboardingSetups(props: {
   const query = useOnboardingJourneys()
   const pending = () => {
     void user()?.uid
-    return (untrackedQueryData(query)?.journeys ?? []).filter(
+    return (queryData(query)?.journeys ?? []).filter(
       (j) => j.stage === "setting_up"
     )
   }
@@ -54,7 +53,7 @@ export default function PendingOnboardingSetups(props: {
         <h2 class="mb-2 text-sm font-semibold">Finish setting up</h2>
         <For each={shown()}>
           {(journey) => (
-            <A
+            <a
               href={`/onboarding?journey=${encodeURIComponent(journey.id)}`}
               class="flex items-center gap-3 rounded-md p-2 text-sm hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               data-testid="unfinished-agent"
@@ -83,16 +82,16 @@ export default function PendingOnboardingSetups(props: {
                 class="size-4 shrink-0 text-primary"
                 aria-hidden="true"
               />
-            </A>
+            </a>
           )}
         </For>
         <Show when={!props.all && pending().length > shown().length}>
-          <A
+          <a
             href="/onboarding?view=saved"
             class="mt-2 block px-2 text-xs font-medium text-primary"
           >
             View all {pending().length} unfinished agents
-          </A>
+          </a>
         </Show>
       </section>
     </Show>

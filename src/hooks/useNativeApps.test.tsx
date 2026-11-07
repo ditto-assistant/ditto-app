@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
@@ -101,6 +102,7 @@ describe("native app OAuth completion", () => {
     const hook = mount()
     const intent = { connectionId: "account-a", access: "read_write" as const }
     await hook.connect("teamsnap", "teamsnap-native", intent)
+    flush()
     expect(mocks.connect.mock.calls[0][2]).toMatchObject(intent)
     intent.connectionId = "mutated-caller-value"
     await vi.advanceTimersByTimeAsync(120000)
@@ -108,13 +110,16 @@ describe("native app OAuth completion", () => {
       connectionId: "account-a",
       access: "read_write" as const,
     }
+    flush()
     expect(hook.isChecking("teamsnap", "teamsnap-native", original)).toBe(true)
+    flush()
     expect(
       hook.isChecking("teamsnap", "teamsnap-native", {
         connectionId: "account-b",
         access: "read_write",
       })
     ).toBe(false)
+    flush()
     expect(
       hook.isChecking("teamsnap", "teamsnap-native", {
         connectionId: "account-a",
@@ -122,7 +127,9 @@ describe("native app OAuth completion", () => {
       })
     ).toBe(false)
     await hook.connect("teamsnap", "teamsnap-native", original)
+    flush()
     expect(mocks.connect).toHaveBeenCalledTimes(1)
+    flush()
     expect(hook.isConnecting("teamsnap", "teamsnap-native", original)).toBe(
       true
     )
@@ -141,8 +148,11 @@ describe("native app OAuth completion", () => {
       connectionId: "account-b",
       access: "read_write",
     })
+    flush()
     expect(mocks.status).toHaveBeenCalledTimes(before)
+    flush()
     expect(mocks.connect).toHaveBeenCalledTimes(1)
+    flush()
     expect(hook.busyApp()).toBe("")
     popup.closed = true
     mocks.connect.mockResolvedValue({
@@ -153,10 +163,12 @@ describe("native app OAuth completion", () => {
       connectionId: "account-b",
       access: "read_write",
     })
+    flush()
     expect(mocks.connect.mock.calls[1][2]).toMatchObject({
       connectionId: "account-b",
       access: "read_write",
     })
+    flush()
     expect(mocks.status.mock.calls.at(-1)?.[2]).toBe("attempt-b")
   })
 
@@ -170,10 +182,13 @@ describe("native app OAuth completion", () => {
       connectionId: "account-a",
       access: "read_write",
     })
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(mocks.toast).toHaveBeenCalledWith(
       "Authorization did not match this account. Try again."
     )
+    flush()
     expect(
       hook.isChecking("teamsnap", "teamsnap-native", {
         connectionId: "account-a",
@@ -187,8 +202,11 @@ describe("native app OAuth completion", () => {
     const invalidate = vi.spyOn(client, "invalidateQueries"),
       hook = mount()
     await hook.connect("teamsnap", "teamsnap-native")
+    flush()
     expect(hook.busyApp()).toBe("teamsnap")
+    flush()
     expect(popup.location.href).toBe("https://provider.example/authorize")
+    flush()
     expect(mocks.status).toHaveBeenCalledWith(
       "teamsnap",
       "teamsnap-native",
@@ -199,18 +217,25 @@ describe("native app OAuth completion", () => {
       })
     )
     await vi.advanceTimersByTimeAsync(5000)
+    flush()
     expect(invalidate).not.toHaveBeenCalled()
+    flush()
     expect(popup.close).not.toHaveBeenCalled()
     mocks.status.mockResolvedValue({
       status: "connected",
       connectionId: "new-account",
     })
     await vi.advanceTimersByTimeAsync(2500)
+    flush()
     expect(popup.closed).toBe(false) // Window never notified or closed itself.
+    flush()
     expect(popup.close).toHaveBeenCalledTimes(1)
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(invalidate).toHaveBeenCalledTimes(4)
     await vi.advanceTimersByTimeAsync(10000)
+    flush()
     expect(invalidate).toHaveBeenCalledTimes(4)
   })
 
@@ -220,19 +245,25 @@ describe("native app OAuth completion", () => {
       invalidate = vi.spyOn(client, "invalidateQueries")
     await hook.connect("teamsnap", "teamsnap-native")
     await vi.advanceTimersByTimeAsync(5000)
+    flush()
     expect(mocks.freshTemplates).not.toHaveBeenCalled()
+    flush()
     expect(invalidate).not.toHaveBeenCalled()
     mocks.status.mockResolvedValue({
       status: "connected",
       connectionId: "account",
     })
     await vi.advanceTimersByTimeAsync(2500)
+    flush()
     expect(mocks.freshTemplates).toHaveBeenCalledTimes(1)
+    flush()
     expect(mocks.freshTemplates).toHaveBeenCalledWith("owner")
+    flush()
     expect(
       invalidate.mock.calls.map(([value]) => value?.queryKey)
     ).toContainEqual(["workflow-templates"])
     await vi.advanceTimersByTimeAsync(10000)
+    flush()
     expect(mocks.freshTemplates).toHaveBeenCalledTimes(1)
   })
 
@@ -247,9 +278,12 @@ describe("native app OAuth completion", () => {
     const hook = mount(),
       invalidate = vi.spyOn(client, "invalidateQueries")
     await hook.connect("teamsnap", "teamsnap-native")
+    flush()
     expect(hook.busyApp()).toBe("")
     await flushCatalogRefresh()
+    flush()
     expect(invalidate).toHaveBeenCalledTimes(4)
+    flush()
     expect(mocks.toast).not.toHaveBeenCalled()
   })
 
@@ -266,15 +300,20 @@ describe("native app OAuth completion", () => {
     const hook = mount()
     await hook.connect("teamsnap", "teamsnap-native")
     await vi.advanceTimersByTimeAsync(5000)
+    flush()
     expect(hook.busyApp()).toBe("teamsnap")
+    flush()
     expect(popup.close).not.toHaveBeenCalled()
+    flush()
     expect(mocks.list).not.toHaveBeenCalled()
     mocks.status.mockResolvedValue({
       status: "connected",
       connectionId: "existing",
     })
     await vi.advanceTimersByTimeAsync(2500)
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(popup.close).toHaveBeenCalledTimes(1)
   })
 
@@ -286,11 +325,15 @@ describe("native app OAuth completion", () => {
     signal("https://attacker.example")
     signal("https://api.example.com", window)
     signal("https://api.example.com", popup as unknown as Window, "other")
+    flush()
     expect(mocks.status).not.toHaveBeenCalled()
     signal()
     await waitFor(() => expect(mocks.status).toHaveBeenCalledTimes(1))
+    flush()
     expect(hook.busyApp()).toBe("teamsnap")
+    flush()
     expect(popup.close).not.toHaveBeenCalled()
+    flush()
     expect(invalidate).not.toHaveBeenCalled()
     mocks.status.mockResolvedValue({
       status: "connected",
@@ -298,6 +341,7 @@ describe("native app OAuth completion", () => {
     })
     signal()
     await waitFor(() => expect(hook.busyApp()).toBe(""))
+    flush()
     expect(invalidate).toHaveBeenCalledTimes(4)
   })
 
@@ -307,12 +351,14 @@ describe("native app OAuth completion", () => {
     await hook.connect("teamsnap", "teamsnap-native")
     popup.closed = true
     await vi.advanceTimersByTimeAsync(2500)
+    flush()
     expect(hook.busyApp()).toBe("teamsnap")
     mocks.status.mockResolvedValue({
       status: "connected",
       connectionId: "account",
     })
     await vi.advanceTimersByTimeAsync(2500)
+    flush()
     expect(hook.busyApp()).toBe("")
   })
 
@@ -322,14 +368,20 @@ describe("native app OAuth completion", () => {
       invalidate = vi.spyOn(client, "invalidateQueries")
     await hook.connect("teamsnap", "teamsnap-native")
     await vi.advanceTimersByTimeAsync(120000)
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(hook.checkApp()).toBe("teamsnap")
+    flush()
     expect(popup.close).not.toHaveBeenCalled()
+    flush()
     expect(invalidate).not.toHaveBeenCalled()
     const count = mocks.status.mock.calls.length
     await vi.advanceTimersByTimeAsync(10000)
+    flush()
     expect(mocks.status).toHaveBeenCalledTimes(count)
     await hook.connect("other", "other-native")
+    flush()
     expect(mocks.toast).toHaveBeenLastCalledWith(
       "Finish or close the open connection window first."
     )
@@ -338,11 +390,17 @@ describe("native app OAuth completion", () => {
       connectionId: "account",
     })
     await hook.connect("teamsnap", "teamsnap-native")
+    flush()
     expect(mocks.connect).toHaveBeenCalledTimes(1)
+    flush()
     expect(window.open).toHaveBeenCalledTimes(1)
+    flush()
     expect(popup.focus).toHaveBeenCalled()
+    flush()
     expect(hook.checkApp()).toBe("")
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(popup.close).toHaveBeenCalledTimes(1)
   })
 
@@ -352,8 +410,11 @@ describe("native app OAuth completion", () => {
     await hook.connect("teamsnap", "teamsnap-native")
     popup.closed = true
     await vi.advanceTimersByTimeAsync(120000)
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(hook.checkApp()).toBe("teamsnap")
+    flush()
     expect(mocks.toast).toHaveBeenCalledWith(
       "The connection window is closed. Choose Check connection to see whether authorization finished."
     )
@@ -362,7 +423,9 @@ describe("native app OAuth completion", () => {
       connectionId: "account",
     })
     await hook.connect("teamsnap", "teamsnap-native")
+    flush()
     expect(mocks.connect).toHaveBeenCalledTimes(1)
+    flush()
     expect(hook.checkApp()).toBe("")
   })
 
@@ -375,13 +438,18 @@ describe("native app OAuth completion", () => {
       invalidate = vi.spyOn(client, "invalidateQueries")
     await hook.connect("legacy", "native-legacy")
     await vi.advanceTimersByTimeAsync(120000)
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(invalidate).toHaveBeenCalledTimes(4)
     signal("https://attacker.example", popup as unknown as Window, "legacy")
+    flush()
     expect(invalidate).toHaveBeenCalledTimes(4)
     signal("https://api.example.com", popup as unknown as Window, "legacy")
     await flushCatalogRefresh()
+    flush()
     expect(invalidate).toHaveBeenCalledTimes(8)
+    flush()
     expect(mocks.status).not.toHaveBeenCalled()
   })
 
@@ -398,14 +466,19 @@ describe("native app OAuth completion", () => {
       invalidate = vi.spyOn(client, "invalidateQueries")
     await hook.connect("teamsnap", "teamsnap-native")
     const options = mocks.status.mock.calls[0][3]
+    flush()
     expect(options.user.uid).toBe("owner")
     setUser({ uid: "other" })
     await waitFor(() => expect(options.signal.aborted).toBe(true))
+    flush()
     expect(popup.close).toHaveBeenCalledTimes(1)
     resolve({ status: "connected", connectionId: "owners-account" })
     await Promise.resolve()
+    flush()
     expect(invalidate).not.toHaveBeenCalled()
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(hook.checkApp()).toBe("")
   })
 
@@ -421,9 +494,11 @@ describe("native app OAuth completion", () => {
     await hook.connect("teamsnap", "teamsnap-native")
     const options = mocks.status.mock.calls[0][3]
     hook.dispose()
+    flush()
     expect(options.signal.aborted).toBe(true)
     resolve({ status: "connected", connectionId: "account" })
     await Promise.resolve()
+    flush()
     expect(invalidate).not.toHaveBeenCalled()
   })
 
@@ -442,13 +517,16 @@ describe("native app OAuth completion", () => {
     await hook.connect("teamsnap", "teamsnap-native")
     resolve({ status: "connected", connectionId: "stale" })
     await Promise.resolve()
+    flush()
     expect(hook.busyApp()).toBe("teamsnap")
+    flush()
     expect(invalidate).not.toHaveBeenCalled()
     mocks.status.mockResolvedValue({
       status: "connected",
       connectionId: "fresh",
     })
     await vi.advanceTimersByTimeAsync(2500)
+    flush()
     expect(hook.busyApp()).toBe("")
   })
 
@@ -459,10 +537,15 @@ describe("native app OAuth completion", () => {
       const hook = mount(),
         invalidate = vi.spyOn(client, "invalidateQueries")
       await hook.connect("teamsnap", "teamsnap-native")
+      flush()
       expect(hook.busyApp()).toBe("")
+      flush()
       expect(hook.checkApp()).toBe("")
+      flush()
       expect(popup.close).not.toHaveBeenCalled()
+      flush()
       expect(invalidate).not.toHaveBeenCalled()
+      flush()
       expect(mocks.toast).toHaveBeenCalled()
     }
   )
@@ -478,23 +561,32 @@ describe("native app OAuth completion", () => {
       const hook = mount(),
         invalidate = vi.spyOn(client, "invalidateQueries")
       await hook.connect("teamsnap", "teamsnap-native")
+      flush()
       expect(hook.busyApp()).toBe("")
+      flush()
       expect(hook.checkApp()).toBe("teamsnap")
+      flush()
       expect(mocks.notify).toHaveBeenCalledWith(error, expect.any(Function), {
         operation: "Could not check the connection",
         where: "Apps › authorization",
       })
+      flush()
       expect(mocks.toast).not.toHaveBeenCalled()
+      flush()
       expect(popup.close).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(120000)
+      flush()
       expect(mocks.status).toHaveBeenCalledTimes(1)
+      flush()
       expect(invalidate).not.toHaveBeenCalled()
       mocks.status.mockResolvedValue({
         status: "connected",
         connectionId: "account",
       })
       await hook.connect("teamsnap", "teamsnap-native")
+      flush()
       expect(mocks.connect).toHaveBeenCalledTimes(1)
+      flush()
       expect(hook.checkApp()).toBe("")
     }
   )
@@ -507,29 +599,39 @@ describe("native app OAuth completion", () => {
     const hook = mount(),
       invalidate = vi.spyOn(client, "invalidateQueries")
     await hook.connect("teamsnap", "teamsnap-native")
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(hook.checkApp()).toBe("")
+    flush()
     expect(popup.close).toHaveBeenCalledTimes(1)
+    flush()
     expect(mocks.toast).toHaveBeenCalledWith(
       "This connection check expired. Review your connected accounts or connect again."
     )
     await flushCatalogRefresh()
+    flush()
     expect(invalidate).toHaveBeenCalledTimes(4)
     await vi.advanceTimersByTimeAsync(120000)
+    flush()
     expect(mocks.status).toHaveBeenCalledTimes(1)
+    flush()
     expect(mocks.connect).toHaveBeenCalledTimes(1)
     mocks.connect.mockResolvedValue({
       authorizationUrl: "https://provider.example/fresh",
       attemptId: "fresh-attempt",
     })
     await hook.connect("teamsnap", "teamsnap-native")
+    flush()
     expect(mocks.connect).toHaveBeenCalledTimes(2)
+    flush()
     expect(mocks.status).toHaveBeenLastCalledWith(
       "teamsnap",
       "teamsnap-native",
       "fresh-attempt",
       expect.any(Object)
     )
+    flush()
     expect(hook.busyApp()).toBe("teamsnap")
   })
 
@@ -539,11 +641,15 @@ describe("native app OAuth completion", () => {
     mocks.status.mockRejectedValueOnce(new AuthRequiredError())
     const hook = mount()
     await hook.connect("teamsnap", "teamsnap-native")
+    flush()
     expect(hook.checkApp()).toBe("teamsnap")
     const freshUser = { uid: "owner", session: "fresh" }
     setUser(freshUser)
+    flush()
     await hook.connect("teamsnap", "teamsnap-native")
+    flush()
     expect(mocks.status.mock.lastCall![3].user).toBe(freshUser)
+    flush()
     expect(mocks.connect).toHaveBeenCalledTimes(1)
   })
 
@@ -562,7 +668,9 @@ describe("native app OAuth completion", () => {
     await waitFor(() => expect(hook.busyApp()).toBe(""))
     reject(new AuthRequiredError())
     await Promise.resolve()
+    flush()
     expect(mocks.notify).not.toHaveBeenCalled()
+    flush()
     expect(hook.checkApp()).toBe("")
   })
 
@@ -571,13 +679,16 @@ describe("native app OAuth completion", () => {
     mocks.status.mockRejectedValueOnce(new Error("raw provider secret"))
     const hook = mount()
     await hook.connect("teamsnap", "teamsnap-native")
+    flush()
     expect(mocks.toast).not.toHaveBeenCalled()
     mocks.status.mockResolvedValue({
       status: "connected",
       connectionId: "account",
     })
     await vi.advanceTimersByTimeAsync(2500)
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(mocks.connect).toHaveBeenCalledTimes(1)
   })
 
@@ -600,7 +711,9 @@ describe("native app OAuth completion", () => {
       attemptId: "old",
     })
     await pending
+    flush()
     expect(popup.location.href).toBe("")
+    flush()
     expect(mocks.status).not.toHaveBeenCalled()
   })
 
@@ -634,12 +747,14 @@ describe("native app OAuth completion", () => {
       second = mount()
     await first.connect("teamsnap", "teamsnap-native")
     await second.connect("teamsnap", "teamsnap-native")
+    flush()
     expect(window.open).toHaveBeenNthCalledWith(
       1,
       "",
       "_blank",
       "popup,width=560,height=760"
     )
+    flush()
     expect(window.open).toHaveBeenNthCalledWith(
       2,
       "",
@@ -648,9 +763,13 @@ describe("native app OAuth completion", () => {
     )
     firstConnected = true
     await vi.advanceTimersByTimeAsync(2500)
+    flush()
     expect(first.busyApp()).toBe("")
+    flush()
     expect(second.busyApp()).toBe("teamsnap")
+    flush()
     expect(popup.close).toHaveBeenCalledTimes(1)
+    flush()
     expect(other.close).not.toHaveBeenCalled()
   })
 
@@ -666,11 +785,16 @@ describe("native app OAuth completion", () => {
       invalidate = vi.spyOn(client, "invalidateQueries")
     const pending = hook.connect("teamsnap", "teamsnap-native")
     const options = mocks.connect.mock.calls[0][2]
+    flush()
     expect(hook.busyApp()).toBe("teamsnap")
     await vi.advanceTimersByTimeAsync(30_000)
+    flush()
     expect(options.signal.aborted).toBe(true)
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(popup.close).toHaveBeenCalledTimes(1)
+    flush()
     expect(mocks.toast).toHaveBeenCalledWith(
       "Could not start the connection. Try again."
     )
@@ -679,8 +803,11 @@ describe("native app OAuth completion", () => {
       attemptId: "late",
     })
     await pending
+    flush()
     expect(popup.location.href).toBe("")
+    flush()
     expect(mocks.status).not.toHaveBeenCalled()
+    flush()
     expect(invalidate).not.toHaveBeenCalled()
   })
 
@@ -688,8 +815,11 @@ describe("native app OAuth completion", () => {
     vi.mocked(window.open).mockReturnValue(null)
     const hook = mount()
     await hook.connect("teamsnap", "teamsnap-native")
+    flush()
     expect(mocks.connect).not.toHaveBeenCalled()
+    flush()
     expect(mocks.toast).toHaveBeenCalled()
+    flush()
     expect(hook.busyApp()).toBe("")
   })
 
@@ -701,11 +831,15 @@ describe("native app OAuth completion", () => {
       invalidate = vi.spyOn(client, "invalidateQueries")
     await hook.connect("legacy", "native-legacy")
     signal("https://attacker.example", popup as unknown as Window, "legacy")
+    flush()
     expect(invalidate).not.toHaveBeenCalled()
     signal("https://api.example.com", popup as unknown as Window, "legacy")
+    flush()
     expect(hook.busyApp()).toBe("")
+    flush()
     expect(mocks.status).not.toHaveBeenCalled()
     await flushCatalogRefresh()
+    flush()
     expect(invalidate).toHaveBeenCalledTimes(4)
   })
 })

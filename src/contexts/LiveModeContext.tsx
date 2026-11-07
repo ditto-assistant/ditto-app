@@ -4,15 +4,15 @@ import {
   createContext,
   createEffect,
   createSignal,
-  type JSX,
-  on,
+  flush,
   onCleanup,
-  onMount,
+  onSettled,
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
+import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, useT } from "@/i18n"
@@ -27,6 +27,16 @@ import { useUser } from "@/hooks/useUser"
 import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
+import {
+  createLiveClientActions,
+  liveActionDriver,
+} from "@/lib/liveClientActions"
+import type { JSX } from "@solidjs/web"
+import { computerLiveBridge } from "@/desktop/desktopComputerLive"
+import {
+  desktopLiveRouted,
+  toggleDesktopLive,
+} from "@/desktop/liveLauncherState"
 
 type LiveModeState =
   | "idle"
@@ -38,6 +48,10 @@ type LiveModeState =
   | "resume_unavailable"
 
 export type LiveSessionMode = "live" | "meeting"
+
+/** How a live (not meeting) session is presented: the floating orb in the
+ * chat feed, or the full-screen view. Switching never touches the socket. */
+export type LiveView = "orb" | "expanded"
 
 interface Transcript {
   role: "user" | "assistant"
@@ -61,6 +75,7 @@ export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
 export const MAX_PENDING_CLIENT_MESSAGES = 240
 export const LIVE_MODE_MIN_RECONNECT_DELAY_MS = 250
 export const LIVE_MODE_MAX_RECONNECT_DELAY_MS = 30_000
+export const LIVE_MODE_MAX_RECONNECT_ATTEMPTS = 5
 export const LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS = 3000
 const LIVE_MODE_STOP_ACK_TIMEOUT_MS = 60_000
 
@@ -268,11 +283,15 @@ interface LiveModeContextValue {
   flipCamera: () => void
   toggleCamera: () => void
   getVideoElement: () => HTMLVideoElement | null
+  liveView: Accessor<LiveView>
+  setLiveView: (view: LiveView) => void
+  /** Short spoken-safe line for the orb's caption chip, e.g. "Opening Memory
+   * settings…". Owned by whoever performs the action; cleared on session end. */
+  actionCaption: Accessor<string | null>
+  setActionCaption: (caption: string | null) => void
 }
 
-const LiveModeContext = createContext<LiveModeContextValue | undefined>(
-  undefined
-)
+const LiveModeContext = createContext<LiveModeContextValue | null>(null)
 
 export function useLiveMode(): LiveModeContextValue {
   const context = useContext(LiveModeContext)
@@ -280,6 +299,11 @@ export function useLiveMode(): LiveModeContextValue {
     throw new Error("useLiveMode must be used within a LiveModeProvider")
   }
   return context
+}
+
+/** For chrome that may render outside the provider (tests, embeds). */
+export function useOptionalLiveMode(): LiveModeContextValue | undefined {
+  return useContext(LiveModeContext) ?? undefined
 }
 
 interface LiveModeProviderProps {
@@ -307,6 +331,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   const [isActive, setIsActive] = createSignal(false)
+  const [liveView, setLiveView] = createSignal<LiveView>("orb")
+  const [actionCaption, setActionCaption] = createSignal<string | null>(null)
+  // Every session opens as the orb; presentation never outlives its session.
+  createEffect(isActive, (active, previous) => {
+    if (previous === undefined || active) return
+    setLiveView("orb")
+    setActionCaption(null)
+  })
   const [mode, setMode] = createSignal<LiveSessionMode>("live")
   const [state, setState] = createSignal<LiveModeState>("idle")
   const [transcripts, setTranscripts] = createSignal<Transcript[]>([])
@@ -360,62 +392,62 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
-  createEffect(
-    on(approvalResolution, (resolution) => {
-      if (!resolution) {
-        dismissPendingApprovalFeedback()
-        return
-      }
+  createEffect(approvalResolution, (resolution) => {
+    if (!resolution) {
+      dismissPendingApprovalFeedback()
+      return
+    }
 
-      const id = `live-approval:${resolution.id}`
-      const terminal = TERMINAL_APPROVAL_STATUSES.has(resolution.status)
-      // Brief success receipts settle quickly; explanations need reading time.
-      // Use the same lifetime for the drawer and its resolution bookkeeping.
-      const duration = !terminal
-        ? Infinity
+    const id = `live-approval:${resolution.id}`
+    const terminal = TERMINAL_APPROVAL_STATUSES.has(resolution.status)
+    // Brief success receipts settle quickly; explanations need reading time.
+    // Use the same lifetime for the drawer and its resolution bookkeeping.
+    const duration = !terminal
+      ? Infinity
+      : resolution.status === "sent"
+        ? LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS
+        : resolution.status === "interrupted"
+          ? 8000
+          : 6000
+    if (lastApprovalFeedback?.id !== id) dismissPendingApprovalFeedback()
+    if (
+      lastApprovalFeedback?.id !== id ||
+      lastApprovalFeedback.status !== resolution.status
+    ) {
+      const publish = !terminal
+        ? toast.loading
         : resolution.status === "sent"
-          ? LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS
-          : resolution.status === "interrupted"
-            ? 8000
-            : 6000
-      if (lastApprovalFeedback?.id !== id) dismissPendingApprovalFeedback()
-      if (
-        lastApprovalFeedback?.id !== id ||
-        lastApprovalFeedback.status !== resolution.status
-      ) {
-        const publish = !terminal
-          ? toast.loading
-          : resolution.status === "sent"
-            ? toast.success
-            : resolution.status === "failed"
-              ? toast.error
-              : resolution.status === "interrupted"
-                ? toast.warning
-                : toast.info
-        publish(resolutionHeading(resolution, t), {
-          id,
-          description: resolutionDescription(resolution, t),
-          retention: "transient",
-          duration,
-        })
-        lastApprovalFeedback = { id, status: resolution.status }
-      }
-      if (!terminal) return
+          ? toast.success
+          : resolution.status === "failed"
+            ? toast.error
+            : resolution.status === "interrupted"
+              ? toast.warning
+              : toast.info
+      publish(resolutionHeading(resolution, t), {
+        id,
+        description: resolutionDescription(resolution, t),
+        retention: "transient",
+        duration,
+      })
+      lastApprovalFeedback = { id, status: resolution.status }
+    }
+    if (!terminal) return
 
-      const { status } = resolution
-      const dismissTimer = setTimeout(() => {
-        setApprovalResolution((current) =>
-          current?.id === resolution.id && current.status === status
-            ? null
-            : current
-        )
-      }, duration)
+    const { status } = resolution
+    const dismissTimer = setTimeout(() => {
+      setApprovalResolution((current) =>
+        current !== null &&
+        current.id === resolution.id &&
+        current.status === status
+          ? null
+          : current
+      )
+    }, duration)
 
-      // The shared drawer owns visible expiry, including time queued behind a
-      // decision. Clearing bookkeeping must not discard an unseen result.
-      onCleanup(() => clearTimeout(dismissTimer))
-    })
-  )
+    // The shared drawer owns visible expiry, including time queued behind a
+    // decision. Clearing bookkeeping must not discard an unseen result.
+    return () => clearTimeout(dismissTimer)
+  })
   onCleanup(dismissPendingApprovalFeedback)
 
   let ws: WebSocket | null = null
@@ -451,6 +483,36 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let summaryPollTimer: ReturnType<typeof setInterval> | null = null
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
   const endingSockets = new Map<WebSocket, ReturnType<typeof setTimeout>>()
+
+  // Voice orchestration (lib/liveClientActions.ts): `client_action` frames run
+  // against the app through the in-router bridge, and `client_context` keeps
+  // the server's view of the route and active agent current. Context only goes
+  // to a socket whose session has started.
+  let contextSocket: WebSocket | null = null
+  const clientActions = createLiveClientActions({
+    driver: liveActionDriver,
+    setLiveView: () => setLiveView,
+    sessionReady: () =>
+      !!ws && ws === contextSocket && ws.readyState === WebSocket.OPEN,
+    sendContext: (message) => ws?.send(JSON.stringify(message)),
+  })
+
+  // In-app navigation never ends a call: the provider sits above the Router.
+  // Leaving the document does — browser Back past the first page this
+  // document loaded, a reload, closing the tab — so ask first while a call
+  // is active instead of ending it silently. Simulator sessions are scripted,
+  // with no call to lose, and harnesses reload them freely.
+  const confirmLeavingCall = (event: BeforeUnloadEvent): void => {
+    if (!isActive() || import.meta.env.VITE_SIMULATOR) return
+    event.preventDefault()
+    event.returnValue = ""
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("beforeunload", confirmLeavingCall)
+    onCleanup(() =>
+      window.removeEventListener("beforeunload", confirmLeavingCall)
+    )
+  }
 
   // Simulator builds (the heyditto.ai demo) have no microphone pipeline or
   // realtime backend, so a session shows a scripted transcript instead of
@@ -497,7 +559,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     })
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (!import.meta.env.VITE_SIMULATOR) return
     if (typeof window === "undefined") return
     const params = new URL(window.location.href).searchParams
@@ -654,6 +716,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function scheduleLiveModeReconnect(): void {
     if (!currentConnection || !isActive()) return
+    if (reconnectAttempts >= LIVE_MODE_MAX_RECONNECT_ATTEMPTS) {
+      failConnection({ code: "live_connection_failed" }, "retry_limit")
+      return
+    }
 
     resetInterruptedPlayback()
     setState("reconnecting")
@@ -665,7 +731,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
     const attempt = reconnectAttempts
     const delayMs = liveModeReconnectDelayMs(attempt)
-    reconnectAttempts += 1
 
     clearReconnectTimer()
     reconnectTimer = setTimeout(() => {
@@ -674,7 +739,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       void connectLiveModeWebSocket(true)
     }, delayMs)
     track("Live Mode Reconnect Scheduled", {
-      attempt: reconnectAttempts,
+      attempt: reconnectAttempts + 1,
       delayMs,
     })
   }
@@ -693,6 +758,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       connectingGeneration === generation
     ) {
       return
+    }
+    // Count dials here so online/foreground events cannot bypass the limit.
+    // Only session_started resets it; opening a socket is not admission.
+    if (isReconnect) {
+      if (reconnectAttempts >= LIVE_MODE_MAX_RECONNECT_ATTEMPTS) {
+        failConnection({ code: "live_connection_failed" }, "retry_limit")
+        return
+      }
+      reconnectAttempts += 1
     }
     connectingGeneration = generation
 
@@ -774,6 +848,57 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         connectingGeneration = null
       }
     }
+  }
+
+  function failConnection(
+    error: Record<string, unknown>,
+    reason: "server_error" | "retry_limit"
+  ): void {
+    const retryMode = mode()
+    const retryUser = auth.user()?.uid
+    const retryThread = activeThreadId()
+    track("Live Mode Connection Failed", {
+      reason,
+      attempt: reconnectAttempts,
+      sessionEstablished,
+      mode: retryMode,
+    })
+    // A server error is a failed session, including on older backends that
+    // send only message text. Detach close handlers before releasing capture
+    // so a following close cannot start a new admission attempt.
+    cleanupSession()
+    flush()
+    notifyError(
+      {
+        ...error,
+        code:
+          typeof error.code === "string"
+            ? error.code
+            : "live_connection_failed",
+      },
+      t,
+      {
+        // A setup refusal never connected, so keep its own "couldn't
+        // start" title rather than "disconnected" (FB-75).
+        operation:
+          error.code === "live_setup_too_large"
+            ? undefined
+            : retryMode === "meeting"
+              ? t(msg("Meeting mode disconnected"))
+              : t(msg("Live Mode disconnected")),
+        where: retryMode === "meeting" ? "Meeting mode" : "Live Mode",
+        onRetry: () => {
+          // Drawer actions can outlive the call or its account/thread.
+          if (
+            providerDisposed ||
+            auth.user()?.uid !== retryUser ||
+            activeThreadId() !== retryThread
+          )
+            return
+          void startSession(retryMode)
+        },
+      }
+    )
   }
 
   function markResumeUnavailable(message: string): void {
@@ -887,6 +1012,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           flushPendingClientMessages(socket)
         if (!restoredRecovery) setState("listening")
         reconnectAttempts = 0
+        contextSocket = socket
+        clientActions.sessionStarted()
         if (isReconnect) {
           track(
             currentConnection?.mode === "meeting"
@@ -1117,15 +1244,18 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "error": {
-        const errorMsg =
-          (data.message as string) ?? t(msg("An error occurred in live mode"))
-        toast.error(errorMsg)
-        // Auto-end session if balance depleted
-        if (errorMsg.includes("balance") || errorMsg.includes("depleted")) {
-          cleanupSession()
-        }
+        failConnection(data, "server_error")
         break
       }
+
+      case "client_action":
+        // Results go only to the socket that asked; the server times out
+        // actions whose socket dropped.
+        clientActions.handle(data, (result) => {
+          if (ws === socket && socket.readyState === WebSocket.OPEN)
+            socket.send(JSON.stringify(result))
+        })
+        break
 
       default:
         break
@@ -1184,12 +1314,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       if (import.meta.env.VITE_SIMULATOR) {
         showSimulatorLiveSession(nextMode)
+        flush()
         return
       }
 
       setMode(nextMode)
       setState("connecting")
       setIsActive(true)
+      flush()
       sessionStartedAt = Date.now()
       setTranscripts([])
       setMeetingSummary("")
@@ -1318,14 +1450,24 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       cleanupSession()
     } finally {
       if (activeStartup === generation) activeStartup = null
+      flush()
     }
   }
 
-  function startLiveMode(): Promise<void> {
+  async function startLiveMode(): Promise<void> {
+    // Ditto Desktop with `desktop_live_mode`: Live runs in the native aura,
+    // which sees the screen and can use the computer once consented. Meeting
+    // mode keeps the in-app session.
+    if (desktopLiveRouted()) {
+      await toggleDesktopLive(computerLiveBridge())
+      return
+    }
+    flush()
     return startSession("live")
   }
 
   function startMeetingMode(): Promise<void> {
+    flush()
     return startSession("meeting")
   }
 
@@ -1384,6 +1526,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   async function restartLiveMode(): Promise<void> {
     const currentMode = mode()
     cleanupSession()
+    flush()
     await startSession(currentMode)
   }
 
@@ -1465,6 +1608,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function cleanupSession(options: { preserveSocket?: boolean } = {}) {
+    clientActions.sessionEnded()
     startupGeneration += 1
     activeStartup = null
     wakeLockRequest = null
@@ -1733,11 +1877,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     flipCamera,
     toggleCamera,
     getVideoElement: camera.getVideoElement,
+    liveView,
+    setLiveView,
+    actionCaption,
+    setActionCaption,
   }
 
-  return (
-    <LiveModeContext.Provider value={value}>
-      {props.children}
-    </LiveModeContext.Provider>
-  )
+  return <LiveModeContext value={value}>{props.children}</LiveModeContext>
 }

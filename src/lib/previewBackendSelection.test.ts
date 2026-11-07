@@ -21,6 +21,20 @@ import {
 } from "../../scripts/preview-backend"
 
 describe("PR backend selection", () => {
+  it("shares an existing frontend preview without selecting a backend branch", () => {
+    expect(parseBackendSelection("test [backend:preview/pr-3244]")).toEqual({
+      kind: "preview",
+      value: "preview/pr-3244",
+    })
+  })
+  it.each([
+    "preview/pr-0",
+    "preview/pr--1",
+    "preview/pr-3244/extra",
+    "preview/main",
+  ])("rejects malformed companion target %s", (value) => {
+    expect(() => parseBackendSelection("[backend:" + value + "]")).toThrow()
+  })
   it("preserves branch case and slash names", () => {
     expect(
       parseBackendSelection("feat: test [backend:codex/My-Feature]")

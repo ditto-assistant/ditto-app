@@ -5,8 +5,6 @@ import {
   Bell,
   BrainCircuit,
   CalendarClock,
-  CompaniesSettings,
-  ConnectionsSettings,
   DangerZoneSettings,
   DeveloperSettings,
   DevSettings,
@@ -22,14 +20,13 @@ import {
   McpSettings,
   Megaphone,
   Models,
-  Rocket,
   UsageSettings,
   UserPlus,
   Users,
   VoiceSettings,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
-import { JSX } from "solid-js"
+
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
@@ -37,13 +34,16 @@ import {
   NAVIGATION_SPACE_TABS,
   type NavigationSpace,
 } from "@/lib/navigationSpaces"
+import type { JSX } from "@solidjs/web"
 
 // Shared searchable registry. Each primary destination selects its own pages
 // with visibleNavigationSpaceItems; QuickSearch may search the complete registry.
 export const SETTINGS_SECTION_ORDER = [
   "Account",
   "Preferences",
-  "Agents & AI",
+  // Customize's two groups (DITTO-2122): what Ditto says and does, then what
+  // it can reach. Headings inside one destination, not destinations.
+  "Ditto",
   "Connections",
   "Data & Privacy",
   "Advanced",
@@ -103,16 +103,23 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "instructions",
-    label: msg("Instructions"),
-    pageTitle: msg("Instructions"),
+    label: msg("Instructions & style"),
+    pageTitle: msg("Instructions & style"),
     icon: <BrainCircuit size={16} />,
-    section: "Agents & AI",
+    section: "Ditto",
     aliases: [
       "custom instructions",
       "response preferences",
       "instruction keeper",
       "personality",
       "writing style",
+      "instructions",
+      "style",
+      "tone",
+      "response length",
+      "headers",
+      "lists",
+      "emoji",
     ],
   },
   {
@@ -155,10 +162,13 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "groups",
-    label: msg("Memory settings"),
+    label: msg("Spaces & sharing"),
     icon: <BrainCircuit size={16} />,
-    section: "Agents & AI",
+    section: "Ditto",
     aliases: [
+      "memory settings",
+      "sharing",
+      "personal space",
       "spaces",
       "dittos",
       "groups",
@@ -174,16 +184,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Plans & usage"),
     icon: <UsageSettings size={16} />,
     section: "Account",
-    aliases: [
-      "credits",
-      "tokens",
-      "billing",
-      "subscription",
-      "plan",
-      "byok",
-      "provider key",
-      "markup",
-    ],
+    aliases: ["credits", "tokens", "billing", "subscription", "plan", "markup"],
   },
   {
     id: "referrals",
@@ -222,10 +223,12 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     // separate "Connections" tab folded into this one, so its aliases have to
     // keep resolving or search stops finding Slack/Telegram/etc.
     id: "apps",
-    label: msg("Apps & services"),
+    label: msg("Connectors"),
     icon: <LayoutGrid size={16} />,
     section: "Connections",
     aliases: [
+      "Apps & services",
+      "connectors",
       "applications",
       "extensions",
       "integrations",
@@ -248,14 +251,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "agents",
     label: msg("Agent integrations"),
     icon: <AgentsSettings size={16} />,
-    section: "Agents & AI",
+    section: "Ditto",
     aliases: ["agents", "bots", "assistants", "integrations"],
   },
   {
     id: "workflows",
     label: msg("Workflows"),
     icon: <CalendarClock size={16} />,
-    section: "Agents & AI",
+    section: "Ditto",
     // Merged from the retired Automations + Recipes tabs; keep every old alias so
     // Quick Search never regresses.
     aliases: [
@@ -275,14 +278,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
-    id: "companies",
-    label: msg("Companies"),
-    pageTitle: msg("Companies"),
-    icon: <CompaniesSettings size={16} />,
-    section: "Account",
-    aliases: ["company", "team", "organization", "org", "members", "invite"],
-  },
-  {
     id: "archived",
     label: msg("Archived"),
     icon: <ArchivedSettings size={16} />,
@@ -294,15 +289,38 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Ditto Code"),
     pageTitle: msg("Ditto Code"),
     icon: <DittoCodeSettings size={16} />,
-    section: "Connections",
-    aliases: ["code", "developer"],
+    section: "Ditto",
+    // Teleport is a section of this page now (DITTO-2124); keep its terms.
+    aliases: [
+      "code",
+      "developer",
+      "teleport",
+      "capsule",
+      "offload",
+      "cloud session",
+      "backup my repo",
+      "move my project",
+    ],
   },
   {
     id: "models",
     label: msg("Models"),
     icon: <Models size={16} />,
-    section: "Agents & AI",
-    aliases: ["ai", "llm", "claude", "openai", "gpt", "gemini"],
+    section: "Ditto",
+    aliases: [
+      "ai",
+      "llm",
+      "claude",
+      "openai",
+      "gpt",
+      "gemini",
+      // Provider keys live on Models (DITTO-2127).
+      "byok",
+      "provider key",
+      "provider keys",
+      "api keys",
+      "own key",
+    ],
   },
   {
     id: "voice",
@@ -326,7 +344,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Private storage"),
     pageTitle: msg("Private Storage"),
     icon: <HardDrive size={16} />,
-    section: "Connections",
+    section: "Data & Privacy",
     aliases: [
       "hippius",
       "bucket",
@@ -336,22 +354,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "byo storage",
       "uploads",
       "files",
-    ],
-  },
-  {
-    id: "teleport",
-    label: msg("Teleport"),
-    pageTitle: msg("Teleport"),
-    icon: <Rocket size={16} />,
-    section: "Connections",
-    aliases: [
-      "teleport",
-      "capsule",
-      "offload",
-      "cloud session",
-      "ditto code",
-      "backup my repo",
-      "move my project",
     ],
   },
   {
@@ -367,7 +369,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Secrets"),
     pageTitle: msg("Secrets"),
     icon: <Lock size={16} />,
-    section: "Connections",
+    section: "Data & Privacy",
     aliases: [
       "secrets",
       "vault",
@@ -385,14 +387,36 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
-    id: "endpoints",
-    label: msg("Model routing"),
-    pageTitle: msg("Model routing"),
-    icon: <ConnectionsSettings size={16} />,
-    section: "Agents & AI",
+    // Organization administration and developer tooling live in the consoles
+    // (admin.heyditto.ai, developer.heyditto.ai). This page only links out;
+    // the aliases keep Quick Search finding what used to live here.
+    id: "consoles",
+    label: msg("Admin & developer"),
+    pageTitle: msg("Admin & developer consoles"),
+    icon: <DeveloperSettings size={16} />,
+    section: "Advanced",
     aliases: [
+      "console",
+      "consoles",
+      "admin",
+      "admin console",
+      "developer",
+      "developer console",
+      "company",
+      "companies",
+      "team",
+      "organization",
+      "org",
+      "members",
+      "invite",
+      "app development",
+      "apps",
+      "publish",
+      "api keys",
+      "admin keys",
       "router",
       "ditto router",
+      "model routing",
       "endpoints",
       "inference",
       "inference endpoints",
@@ -400,14 +424,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "cost savings",
       "savings",
     ],
-  },
-  {
-    id: "developer",
-    label: msg("App development"),
-    pageTitle: msg("App development"),
-    icon: <DeveloperSettings size={16} />,
-    section: "Advanced",
-    aliases: ["api keys", "apps", "publish", "developer"],
   },
   {
     id: "import",
@@ -464,14 +480,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
  * known.
  *
  * Both production callers pass a cache-backed predicate: `Settings.tsx` and
- * `V2SidebarContext.tsx` each read `getQueryData` at the uid-scoped key, which
+ * `SidebarContext.tsx` each read `getQueryData` at the uid-scoped key, which
  * never touches the query resource and so cannot suspend.
  */
 export const visibleSettingsNavItems = (
   featureOn: (flag: string) => boolean
 ): SettingsNavItem[] =>
   settingsNavItems().filter((item) => {
-    // Memory settings owns everyday memory sharing. Dedicated graph tooling is
+    // Spaces & sharing owns everyday memory sharing. Dedicated graph tooling is
     // gated inside that page so a disabled developer feature never strands the
     // Privacy → Manage sharing shortcut.
     if (item.id === "groups") return true
@@ -502,8 +518,8 @@ export const settingsSectionLabel = (section: SettingsSection): string => {
       return msg("Account")
     case "Preferences":
       return msg("Preferences")
-    case "Agents & AI":
-      return msg("Agents & AI")
+    case "Ditto":
+      return msg("Ditto")
     case "Connections":
       return msg("Connections")
     case "Data & Privacy":

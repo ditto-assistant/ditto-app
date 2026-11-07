@@ -262,7 +262,7 @@ export function connectorGestureTargetIsInteractive(
  * set, and the allowed list is the provider's.
  *
  * This function does NOT decide take-backs. Toggling off a reaction the
- * account already made is `quickReact`'s job in V2ConnectorChatSurface: it
+ * account already made is `quickReact`'s job in ConnectorChatSurface: it
  * checks `mine` itself and sends "" to remove. Wire a new caller through that
  * same check before trusting this helper alone, or a message the user already
  * reacted to gets a duplicate 👍 instead of a removal.

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { msg, type TranslateFn } from "@/i18n"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 const HandleAvailableBackendSchema = z.object({
@@ -19,13 +20,52 @@ export type HandleResponse = {
   handle: string
 }
 
-export const handlePattern = /^[a-zA-Z0-9_]{3,20}$/
+// The backend's handle rule (usernameRegex in backend pkg/api/v4/username.go):
+// 3-20 ASCII letters, digits or underscores. Every handle input reads these, so
+// the field's maxlength, the inline message and the check agree with the server.
+export const HANDLE_MIN_LENGTH = 3
+export const HANDLE_MAX_LENGTH = 20
+const HANDLE_CHARACTERS = /^[a-zA-Z0-9_]*$/
+export const handlePattern = new RegExp(
+  `^[a-zA-Z0-9_]{${HANDLE_MIN_LENGTH},${HANDLE_MAX_LENGTH}}$`
+)
 
-export function validateDittoHandle(handle: string) {
+const identity: TranslateFn = (key, params) =>
+  params
+    ? key.replace(/\{\{(\w+)\}\}/g, (match, name: string) =>
+        name in params ? String(params[name]) : match
+      )
+    : key
+
+/**
+ * What a handle input holds once the "@" a person types out of habit is gone.
+ * The field already shows the @, and a leading one must not count against the
+ * 20-character cap.
+ */
+export function handleFromInput(value: string) {
+  return value.replace(/^\s*@/, "")
+}
+
+/**
+ * Why `handle` would be refused, in the app's words, or "" when the backend
+ * would accept its format. Reserved and taken handles are the server's call
+ * and arrive as username_* refusal codes (handleRefusalMessage).
+ */
+export function validateDittoHandle(handle: string, t: TranslateFn = identity) {
   const trimmed = handle.trim()
-  if (!trimmed) return "Choose a handle first"
-  if (!handlePattern.test(trimmed)) {
-    return "Use 3-20 letters, numbers, or underscores"
+  if (!trimmed) return t(msg("Choose a handle first"))
+  if (!HANDLE_CHARACTERS.test(trimmed)) {
+    return t(msg("Use only letters, numbers, or underscores."))
+  }
+  if (trimmed.length < HANDLE_MIN_LENGTH) {
+    return t(msg("Use at least {{min}} characters."), {
+      min: HANDLE_MIN_LENGTH,
+    })
+  }
+  if (trimmed.length > HANDLE_MAX_LENGTH) {
+    return t(msg("Use {{max}} characters or fewer."), {
+      max: HANDLE_MAX_LENGTH,
+    })
   }
   return ""
 }

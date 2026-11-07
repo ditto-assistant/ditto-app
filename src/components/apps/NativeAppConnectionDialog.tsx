@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
 import type { NativeApp, NativeAppConnection } from "@/api/nativeApps"
 import {
   disconnectNativeApp,
@@ -26,6 +26,7 @@ import {
 import { SettingsAppStatusPill } from "@/components/modals/Settings/SettingsAppShell"
 import AppIcon from "./AppIcon"
 import { nativeAppIconURL } from "./nativeAppBranding"
+import type { JSX } from "@solidjs/web"
 
 export default function NativeAppConnectionDialog(props: {
   app?: NativeApp
@@ -33,6 +34,7 @@ export default function NativeAppConnectionDialog(props: {
   onOpenChange: (open: boolean) => void
   onRetry: () => void
   onManageChat?: (appId: string) => void
+  children?: JSX.Element
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -40,9 +42,11 @@ export default function NativeAppConnectionDialog(props: {
   const connect = useConnectNativeApp()
   const refresh = useRefreshNativeApps()
   const sharedChat = () =>
-    props.app?.providers.some(
+    props.app?.id === "groupme" ||
+    (props.app?.providers.some(
       (provider) => provider.authModel === "chat_connection"
-    ) ?? false
+    ) ??
+      false)
   const sharedChatOnly = () =>
     !!props.app?.providers.length &&
     props.app.providers.every(
@@ -67,15 +71,17 @@ export default function NativeAppConnectionDialog(props: {
   const initialIntent = (provider: NativeApp["providers"][number]) =>
     nativeAppConnectAccess(provider, writeAccess(provider.id))
 
+  let initialOwner = true
   createEffect(
-    on(
-      () => user()?.uid,
-      () => {
-        setPending("")
-        props.onOpenChange(false)
-      },
-      { defer: true }
-    )
+    () => user()?.uid,
+    () => {
+      if (initialOwner) {
+        initialOwner = false
+        return
+      }
+      setPending("")
+      props.onOpenChange(false)
+    }
   )
 
   const mutate = async (
@@ -366,12 +372,22 @@ export default function NativeAppConnectionDialog(props: {
                   </T>
                 </p>
               </Show>
-              <Show when={sharedChat()}>
+              <Show when={sharedChat() && app().id !== "groupme"}>
                 <p class="text-sm text-muted-foreground">
-                  <T>
-                    This uses your existing chat connection. Manage sign-in and
-                    disconnection in Chat apps.
-                  </T>
+                  <Show
+                    when={app().id === "groupme"}
+                    fallback={
+                      <T>
+                        This uses your existing chat connection. Manage sign-in
+                        and disconnection in Chat apps.
+                      </T>
+                    }
+                  >
+                    <T>
+                      This personal account is shared with GroupMe chat and
+                      memory import. Choose it in Chat history after connecting.
+                    </T>
+                  </Show>
                 </p>
                 <Button
                   class="min-h-11 w-full"
@@ -497,6 +513,7 @@ export default function NativeAppConnectionDialog(props: {
                   </div>
                 )}
               </For>
+              {props.children}
               <p class="text-xs leading-5 text-muted-foreground">
                 <T>
                   Ditto uses your selected account by default. Disconnecting

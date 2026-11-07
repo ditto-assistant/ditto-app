@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  completeComposioConnection,
   ComposioAppsResponseSchema,
   ComposioConnectResponseSchema,
   ComposioDisconnectResponseSchema,
@@ -16,6 +17,18 @@ vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPI }))
 vi.mock("@/lib/apiBase", () => ({
   getAPIBaseURL: () => "https://staging-api-5.heyditto.ai",
 }))
+
+it("pins app completion to the initiating chat and explicit personal graph", async () => {
+  await completeComposioConnection("u1", "googledocs", "ca-origin", {
+    threadId: "romanee/child",
+    kgID: "",
+  })
+  expect(fetchDittoAPI).toHaveBeenCalledWith(
+    "/api/v2/users/u1/composio/apps/googledocs/connections/ca-origin/complete?replyThreadId=romanee%2Fchild&replyKG=",
+    expect.anything(),
+    { method: "POST" }
+  )
+})
 
 const catalogResponse = {
   apps: [
@@ -49,6 +62,16 @@ const catalogResponse = {
 }
 
 describe("Composio response schemas", () => {
+  it("keeps the catalog usable when a recommendation reason is unknown", () => {
+    const parsed = ComposioAppsResponseSchema.parse({
+      ...catalogResponse,
+      apps: [
+        { ...catalogResponse.apps[0], recommendationReason: "future-reason" },
+      ],
+    })
+    expect(parsed.apps[0].recommendationReason).toBeUndefined()
+    expect(parsed.apps[0].slug).toBe("google-calendar")
+  })
   it("validates the catalog and connection lifecycle responses", () => {
     expect(ComposioAppsResponseSchema.parse(catalogResponse)).toEqual({
       ...catalogResponse,

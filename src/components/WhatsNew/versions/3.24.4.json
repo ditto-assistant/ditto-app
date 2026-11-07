@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your place when loading older messages",
+          "description": "Loading an older page of messages no longer shifts the chat you’re reading. The oldest message also stays clear of the loading indicator."
+        }
+      ]
+    }
+  ]
+}

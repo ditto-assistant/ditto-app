@@ -135,7 +135,12 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       }
     }
 
-    if (response.status === 204 || contentLength === "0" || !text) {
+    if (
+      response.status === 204 ||
+      response.status === 205 ||
+      contentLength === "0" ||
+      !text.trim()
+    ) {
       return { ok: undefined as z.infer<TSchema> }
     }
 

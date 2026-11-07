@@ -7,7 +7,14 @@ import {
   Play as Run,
   Trash2,
 } from "lucide-solid"
-import { Component, createEffect, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import {
@@ -17,6 +24,7 @@ import {
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { autoModelLabel } from "@/lib/autoModel"
 import { AutomationForm } from "./AutomationForm"
 import {
@@ -26,6 +34,11 @@ import {
   StatusBadge,
 } from "./automationsShared"
 import { triggerLabel } from "@/components/recipes/recipeLabels"
+import {
+  type RunSortOrder,
+  sortRuns,
+} from "@/components/recipes/runPresentation"
+import { RunHistorySort } from "@/components/workflows/RunHistorySort"
 import { formatCron } from "./cronFormat"
 import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
 import { attentionFor } from "@/components/workflows/workflowAttention"
@@ -52,14 +65,29 @@ export const AutomationDetail: Component<{
   const a = () => props.automation
   const { showConfirmationDialog } = useConfirmationDialog()
   const runs = useAutomationRuns(() => props.automation.id)
+  // Newest first unless the person picks another order. The list shows when
+  // each run was queued, so that is what it sorts by.
+  const [runOrder, setRunOrder] = createSignal<RunSortOrder>("newest")
+  // Check isPending before reading data: a cold or re-keyed query read here
+  // would suspend the whole page, not just the run history below.
+  const sortedRuns = createMemo(() =>
+    sortRuns(
+      runs.isPending ? [] : (queryData(runs)?.runs ?? []),
+      runOrder(),
+      (r) => r.createdAt
+    )
+  )
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
   const [editing, setEditing] = createSignal(false)
 
-  createEffect(() => {
-    if (!props.writable) setEditing(false)
-  })
+  createEffect(
+    () => props.writable,
+    (writable) => {
+      if (!writable) setEditing(false)
+    }
+  )
 
   // The model a run uses: the picked one, else Auto, which is what a run with
   // no model chosen gets.
@@ -203,13 +231,14 @@ export const AutomationDetail: Component<{
                 size="sm"
                 title={t(msg("Run now"))}
                 disabled={runNow.isPending}
-                onClick={() =>
-                  runNow.mutate(a().id, {
-                    // Land on the live run; its view follows a multi-step
-                    // workflow's dispatch to the run doing the work.
-                    onSuccess: (run) => props.onSelectRun(run.id),
-                  })
-                }
+                onClick={() => {
+                  // Land on the live run; its view follows a multi-step
+                  // workflow's dispatch to the run doing the work.
+                  void runNow.mutate(a().id).then(
+                    (run) => props.onSelectRun(run.id),
+                    () => undefined
+                  )
+                }}
               >
                 <Run size={15} /> <T>Run now</T>
               </Button>
@@ -258,7 +287,7 @@ export const AutomationDetail: Component<{
                     confirmLabel: t(msg("Delete")),
                     variant: "destructive",
                     onConfirm: async () => {
-                      await del.mutateAsync(id)
+                      await del.mutate(id)
                       props.onDeleted()
                     },
                   })
@@ -320,14 +349,17 @@ export const AutomationDetail: Component<{
 
         {/* Run history */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">
-            <T>Run history</T>
-          </h4>
-          {/* isPending must be checked BEFORE reading runs.data: a cold or
-              re-keyed query suspends on the .data read and blanks the whole
-              Settings surface to its LazyShow skeleton (scroll reset). */}
+          <div class="mb-1 flex items-center justify-between gap-3">
+            <h4 class="text-sm font-medium">
+              <T>Run history</T>
+            </h4>
+            <Show when={!runs.isPending && sortedRuns().length > 1}>
+              <RunHistorySort value={runOrder()} onChange={setRunOrder} />
+            </Show>
+          </div>
+          {/* Guard cold/re-keyed query reads so loading stays local to run history. */}
           <Show
-            when={!runs.isPending && (runs.data?.runs ?? []).length > 0}
+            when={!runs.isPending && (queryData(runs)?.runs ?? []).length > 0}
             fallback={
               <Show
                 when={runs.isError}
@@ -352,12 +384,13 @@ export const AutomationDetail: Component<{
               </Show>
             }
           >
-            <div class="flex flex-col gap-1">
-              <For each={runs.data?.runs ?? []}>
+            <div class="flex flex-col gap-1" data-testid="run-history-list">
+              <For each={sortedRuns()}>
                 {(r) => (
                   <button
                     type="button"
                     class="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-left hover:bg-accent"
+                    data-run-id={r.id}
                     onClick={() => props.onSelectRun(r.id)}
                   >
                     <div class="flex min-w-0 items-center gap-2">
@@ -365,7 +398,7 @@ export const AutomationDetail: Component<{
                       <span class="truncate text-xs text-muted-foreground">
                         {t(triggerLabel(r.trigger))} ·{" "}
                         <time
-                          dateTime={r.createdAt}
+                          datetime={r.createdAt}
                           title={fmtDateTime(r.createdAt)}
                         >
                           {fmtShortDateTime(r.createdAt)}

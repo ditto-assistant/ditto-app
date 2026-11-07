@@ -59,7 +59,7 @@ async function show(
       .waitFor({ state: "visible" })
   else if (state === "release-notes")
     await page.locator(".whats-new-drawer").waitFor({ state: "visible" })
-  else await page.locator(".v2-top-drawer-peek").waitFor({ state: "visible" })
+  else await page.locator(".top-drawer-peek").waitFor({ state: "visible" })
   await page.waitForTimeout(220)
 }
 
@@ -104,13 +104,13 @@ async function beginProbe(page: Page): Promise<void> {
 async function inspect(page: Page, automatic: boolean) {
   const result = await page.evaluate((keepFocus) => {
     const header = document
-      .querySelector(".v2-shell-header")!
+      .querySelector(".shell-header")!
       .getBoundingClientRect()
     const drawer = document.querySelector<HTMLElement>(
-      '.v2-top-drawer-peek, .v2-top-drawer-dialog[data-expanded], .whats-new-drawer, #v2-top-drawer-root [role="dialog"]'
+      '.top-drawer-peek, .top-drawer-dialog[data-expanded], .whats-new-drawer, #v2-top-drawer-root [role="dialog"]'
     )
     const rect = drawer?.getBoundingClientRect()
-    const peek = document.querySelector<HTMLElement>(".v2-top-drawer-peek")
+    const peek = document.querySelector<HTMLElement>(".top-drawer-peek")
     let peekSurface: {
       backgroundColor: string
       expectedSurface: string
@@ -264,7 +264,7 @@ try {
           !!window.__dittoFeedbackReview &&
           !!document.getElementById("main-content")
       )
-      await page.locator(".v2-top-drawer-peek").waitFor({ state: "visible" })
+      await page.locator(".top-drawer-peek").waitFor({ state: "visible" })
       // Use the devtools' public teardown/feature APIs. Source: initDevtools.ts
       // and the installed solid-pulse/solid-grab type declarations. Screenshots
       // show the app itself without development instrumentation overlays.
@@ -325,7 +325,7 @@ try {
       )
       await show(page, "success")
       await page
-        .locator(".v2-top-drawer-peek")
+        .locator(".top-drawer-peek")
         .getByRole("button", { name: "Undo", exact: true })
         .click()
       assert.deepEqual(
@@ -336,7 +336,7 @@ try {
       )
       await show(page, "error")
       await page
-        .locator(".v2-top-drawer-peek")
+        .locator(".top-drawer-peek")
         .getByRole("button", { name: "Try again", exact: true })
         .click()
       assert.deepEqual(

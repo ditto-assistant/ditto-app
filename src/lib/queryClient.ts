@@ -12,8 +12,8 @@ const TWENTY_FOUR_HOURS_MS = 1000 * 60 * 60 * 24
 // accountScopedStateVersion to query keys + reshaped useThreads/useConversationHistory
 // without a bump → stuck skeleton screen surviving hard refresh). The self-healing
 // boundary below is the backstop; this is the deterministic per-deploy fix.
-// v5 restores inference provenance previously stripped from cached memories.
-const CACHE_BUSTER = "v5"
+// v6 discards legacy snapshots that could include plaintext mutation variables.
+const CACHE_BUSTER = "v6"
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"
@@ -206,6 +206,11 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   // thread list instantly, revalidate in the background.
   maxAge: TWENTY_FOUR_HOURS_MS,
   buster: CACHE_BUSTER,
+  // TanStack persists PAUSED (offline) mutations by default, variables and
+  // all — which here means a vault passphrase, recovery code or secret value
+  // written to IndexedDB in plaintext. No mutation defaults are registered, so
+  // a restored mutation has no mutationFn and could never resume anyway.
+  dehydrateOptions: { shouldDehydrateMutation: () => false },
 }
 
 /**

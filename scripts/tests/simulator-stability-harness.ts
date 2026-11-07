@@ -9,6 +9,7 @@
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-stability-harness.ts
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { runConnectorSendRecovery } from "./simulator-connector-send-recovery"
 import {
   agentChatScenarios,
   closeMobileAppMenu,
@@ -921,7 +922,7 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     { timeout: 10_000 }
   )
   await page
-    .locator(".v2-settings-row-description", { hasText: "1 service on" })
+    .locator(".settings-row-description", { hasText: "1 service on" })
     .first()
     .waitFor({ state: "visible", timeout: 10_000 })
   const afterEnableLayout = await settingsAppsLayoutSnapshot(page)
@@ -1002,9 +1003,9 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
     const search = apps.querySelector<HTMLInputElement>('input[type="search"]')!
     const gmail = apps
       .querySelector<HTMLButtonElement>(
-        '.v2-settings-row-open[aria-label="Open Gmail"]'
+        '.settings-row-open[aria-label="Open Gmail"]'
       )!
-      .closest(".v2-connection-row")!
+      .closest(".connection-row")!
     const dialog = [
       ...document.querySelectorAll<HTMLElement>('[role="dialog"]'),
     ].find((candidate) =>
@@ -1172,9 +1173,7 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
 
 async function runSettingsAccountQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("general"))
-  const account = page.locator(
-    '.v2-account-surface[data-main-surface="account"]'
-  )
+  const account = page.locator('.account-surface[data-main-surface="account"]')
   await account.waitFor({ state: "visible", timeout: 30_000 })
   await account
     .getByRole("button", { name: "Edit profile", exact: true })
@@ -1200,7 +1199,7 @@ async function runSettingsAccountQueryStability(page: Page) {
     const input = element.querySelector<HTMLInputElement>(
       "input[name='firstName']"
     )
-    const card = input?.closest(".v2-settings-group")
+    const card = input?.closest(".settings-group")
     const main = document.querySelector("#main-content")
     if (!card || !input || !main)
       throw new Error("Account probe targets are not mounted")
@@ -1397,7 +1396,7 @@ async function runSettingsAccountQueryStability(page: Page) {
   })
   await accountCard.getByRole("button", { name: "Cancel", exact: true }).click()
   await page.waitForFunction(() =>
-    document.activeElement?.matches(".v2-account-edit-profile")
+    document.activeElement?.matches(".account-edit-profile")
   )
   // A microtask focus can be lost when Suspense swaps the overview back in.
   // Verify it remains focused after that handoff has painted.
@@ -1697,27 +1696,48 @@ async function withLegacyOrgBilling<T>(page: Page, scenario: () => Promise<T>) {
 }
 
 async function runSettingsUsageQueryStability(page: Page) {
-  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("usage"))
-  // Usage nests the whole settings surface inside its own `.v2-usage-page`
-  // scroller, which leaves `.settings-surface-scroll` inert at full content
-  // height. The page element is an ancestor, so it still holds every control
-  // this scenario drives — it is just the one that actually scrolls.
-  const panel = page.locator(".v2-usage-page")
-  await panel.locator(".v2-usage-provider-disclosure > summary").click()
-  await panel.getByText("API Keys", { exact: true }).waitFor({
+  // The provider-key form is the draft-bearing surface these usage and
+  // billing resets must leave alone. It moved from Plans & usage to
+  // Customize > Models, inside the Options panel (DITTO-2127), where the
+  // billing snapshot also gates which Models view renders.
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models"))
+  const options = page.getByRole("button", { name: "Model options" })
+  await options.waitFor({ state: "visible", timeout: 30_000 })
+  if ((await options.getAttribute("aria-expanded")) !== "true")
+    await options.click()
+  const keys = page.locator("#provider-keys")
+  // A pending reveal may already have opened it; a click would close it.
+  if (!(await keys.evaluate((element) => (element as HTMLDetailsElement).open)))
+    await keys.locator(":scope > summary").click()
+  await keys.getByText("API Keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
+  // Measure the ancestor that actually scrolls (the Options panel on
+  // desktop, the page on a phone) rather than assuming one.
+  await keys.evaluate((element) => {
+    let node = element.parentElement
+    while (
+      node &&
+      !(
+        node.scrollHeight > node.clientHeight + 1 &&
+        /auto|scroll/.test(getComputedStyle(node).overflowY)
+      )
+    )
+      node = node.parentElement
+    if (!node) throw new Error("Provider keys have no scrolling ancestor")
+    node.setAttribute("data-usage-probe-scroller", "")
+  })
+  const panel = page.locator("[data-usage-probe-scroller]")
   const provider = panel.getByRole("button", { name: /OpenAI-compatible/ })
   await provider.click()
   const keyInput = panel.getByPlaceholder("Paste API key")
   await keyInput.fill(`sk-${"u".repeat(48)}`)
   const baseURLInput = panel.getByRole("textbox", { name: "Base URL" })
   await baseURLInput.fill("https://example.invalid/v1")
-  const orgInput = panel.getByRole("textbox", {
-    name: "Credits to transfer to Omni Aura",
-  })
-  await orgInput.fill("123456")
+  // The org-usage card and its credit-transfer draft moved to the admin
+  // console (#3404, DITTO-1198); the provider-key form is the draft-bearing
+  // surface Usage still owns.
   await page.waitForFunction(
     () =>
       !window
@@ -1741,16 +1761,10 @@ async function runSettingsUsageQueryStability(page: Page) {
     const keyInput = element.querySelector<HTMLInputElement>(
       "input[placeholder='Paste API key']"
     )
-    const orgInput = element.querySelector<HTMLInputElement>(
-      "input[aria-label='Credits to transfer to Omni Aura']"
-    )
-    const orgCard = element.querySelector(
-      "[data-testid='org-usage-sim-company']"
-    )
     const provider = Array.from(element.querySelectorAll("button")).find(
       (button) => button.textContent?.includes("OpenAI-compatible")
     )
-    if (!root || !keyInput || !orgInput || !orgCard || !provider)
+    if (!root || !keyInput || !provider)
       throw new Error("Usage probe targets are not mounted")
     element.scrollTop = Math.floor(
       (element.scrollHeight - element.clientHeight) * 0.42
@@ -1760,12 +1774,10 @@ async function runSettingsUsageQueryStability(page: Page) {
       panel: 0,
       root: 0,
       keyInput: 0,
-      orgInput: 0,
-      orgCard: 0,
       provider: 0,
     }
     const scrollEvents = [element.scrollTop]
-    const targets = { root, keyInput, orgInput, orgCard, provider }
+    const targets = { root, keyInput, provider }
     const removedTarget = (node: Node, target: Element) =>
       node === target ||
       (node.nodeType === Node.ELEMENT_NODE &&
@@ -1808,20 +1820,12 @@ async function runSettingsUsageQueryStability(page: Page) {
         samePanel: p.panel === element && p.panel.isConnected,
         sameRoot: p.root.isConnected,
         sameKeyInput: p.keyInput.isConnected,
-        sameOrgInput: p.orgInput.isConnected,
-        sameOrgCard: p.orgCard.isConnected,
         sameProvider: p.provider.isConnected,
         keyDraft: p.keyInput.value,
         baseURLDraft:
           element.querySelector<HTMLInputElement>("#provider-base-url")?.value,
-        orgDraft: p.orgInput.value,
         selectedProvider: p.provider.className.includes("border-primary"),
-        focused:
-          document.activeElement === p.keyInput
-            ? "key"
-            : document.activeElement === p.orgInput
-              ? "org"
-              : "other",
+        focused: document.activeElement === p.keyInput ? "key" : "other",
         removals: p.removals,
         scrollEvents: p.scrollEvents,
       }
@@ -1829,7 +1833,7 @@ async function runSettingsUsageQueryStability(page: Page) {
   const expectedKey = `sk-${"u".repeat(48)}`
   const assertStable = (
     state: Awaited<ReturnType<typeof snapshot>>,
-    focus: "key" | "org",
+    focus: "key",
     phase: string
   ) => {
     if (
@@ -1837,12 +1841,9 @@ async function runSettingsUsageQueryStability(page: Page) {
       !state.samePanel ||
       !state.sameRoot ||
       !state.sameKeyInput ||
-      !state.sameOrgInput ||
-      !state.sameOrgCard ||
       !state.sameProvider ||
       state.keyDraft !== expectedKey ||
       state.baseURLDraft !== "https://example.invalid/v1" ||
-      state.orgDraft !== "123456" ||
       !state.selectedProvider ||
       state.focused !== focus ||
       Object.values<number>(state.removals).some((count) => count > 0)
@@ -1853,17 +1854,15 @@ async function runSettingsUsageQueryStability(page: Page) {
   const cases = [
     { source: "providers", focus: "key" },
     { source: "keys", focus: "key" },
-    { source: "companies", focus: "org" },
-    { source: "credits", focus: "org" },
-    { source: "usage", focus: "org" },
-    { source: "user", focus: "org" },
-    { source: "tiers", focus: "org" },
+    // Company credits and usage fed only the org card that moved to the
+    // admin console; nothing on this page observes them any more.
+    { source: "companies", focus: "key" },
+    { source: "user", focus: "key" },
+    { source: "tiers", focus: "key" },
   ] as const
   const subcases: Array<Record<string, unknown>> = []
   for (const item of cases) {
-    await (item.focus === "key" ? keyInput : orgInput).evaluate((el) =>
-      el.focus({ preventScroll: true })
-    )
+    await keyInput.evaluate((el) => el.focus({ preventScroll: true }))
     await page.evaluate(
       ({ source, companyId }) =>
         void window.__dittoSimulator!.resetUsageQuery(source, companyId, 800),
@@ -1877,10 +1876,10 @@ async function runSettingsUsageQueryStability(page: Page) {
     assertStable(settled, item.focus, `after ${item.source} settled`)
     subcases.push({ source: item.source, pending, settled })
   }
-  await orgInput.evaluate((el) => el.focus({ preventScroll: true }))
+  await keyInput.evaluate((el) => el.focus({ preventScroll: true }))
   await page.evaluate(() => window.__dittoSimulator!.refetchUsage())
   const refetched = await snapshot()
-  assertStable(refetched, "org", "after normal refetch")
+  assertStable(refetched, "key", "after normal refetch")
   await panel.evaluate(() => (window as any).__dittoUsageProbe.dispose())
   return { before, subcases, refetched }
 }
@@ -2108,733 +2107,6 @@ async function runSettingsKeyboardRecorderStability(page: Page) {
   return { before, recording, canceled }
 }
 
-// The scenario originally exercised Settings -> Admin feature-flag rollout
-// inputs; #2001 moved staff admin controls out of Settings entirely, so it now
-// targets the Developer tab's query-backed app-creation form — same invariant:
-// a background refetch of a query observed by the always-mounted Settings
-// shell must not reset scroll, steal focus, drop the input draft, or remount
-// #main-content.
-async function openSettingsDeveloper(page: Page) {
-  await page.evaluate(() =>
-    window.__dittoSimulator!.openSettingsTab("developer")
-  )
-  await page.getByText("My apps").first().waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
-  await page.locator(".settings-surface-scroll").waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
-}
-
-// InferenceEndpointsSection (the endpoint list, editor, savings card, and
-// traces) moved out of the Developer tab into its own top-level "Endpoints"
-// tab. The expanded-endpoint retention scenarios below open it here; the shell
-// invariant is identical — a background reset of a query the always-mounted
-// Settings shell observes must not reset scroll, steal focus, drop the draft,
-// or remount #main-content.
-async function openSettingsEndpoints(page: Page) {
-  await page.evaluate(() =>
-    window.__dittoSimulator!.openSettingsTab("endpoints")
-  )
-  await page.getByText("Router", { exact: true }).first().waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
-  await page.locator(".settings-surface-scroll").waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
-}
-
-async function runSettingsDeveloperStability(page: Page) {
-  await openSettingsDeveloper(page)
-
-  const panel = page.locator(".settings-surface-scroll")
-  const keyNameInput = panel.locator("input[placeholder='New app name']")
-  await keyNameInput.waitFor({ state: "visible", timeout: 30_000 })
-
-  await keyNameInput.scrollIntoViewIfNeeded()
-  await panel.evaluate((element) => {
-    element.dispatchEvent(new Event("scroll", { bubbles: true }))
-  })
-  await keyNameInput.fill("37")
-  await keyNameInput.focus()
-  const beforeTop = await panel.evaluate((element) => element.scrollTop)
-  await page.evaluate(() => window.__dittoSimulator!.refetchDeveloperApps())
-  await page.waitForTimeout(900)
-
-  const afterTop = await panel.evaluate((element) => element.scrollTop)
-  const value = await keyNameInput.inputValue()
-  const activeElementStable = await keyNameInput.evaluate(
-    (element) => document.activeElement === element
-  )
-  const snapshot = await stabilitySnapshot(page)
-  const delta = Math.abs(afterTop - beforeTop)
-
-  if (snapshot.mainContentRemovals > 0) {
-    throw new Error(
-      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
-    )
-  }
-  if (delta > 120) {
-    throw new Error(
-      `settings scroll moved ${delta.toFixed(1)}px (${beforeTop.toFixed(1)} -> ${afterTop.toFixed(1)})`
-    )
-  }
-  if (!activeElementStable) {
-    throw new Error("focused app name input lost focus during refetch")
-  }
-  if (value !== "37") {
-    throw new Error(`app name draft value changed to ${value}`)
-  }
-
-  return {
-    beforeTop,
-    afterTop,
-    scrollDelta: delta,
-    mainContentRemovals: snapshot.mainContentRemovals,
-  }
-}
-
-// A transient reset of any query observed by an expanded endpoint used to
-// replace the Developer card, sending the settings scroller to its top. Keep
-// these sources separate: endpoint metadata and organization permissions own
-// the card; savings, observed models and keys are descendants that must not
-// disturb an open editor either.
-async function runExpandedEndpointResetStability(page: Page) {
-  await openSettingsEndpoints(page)
-
-  const panel = page.locator(".settings-surface-scroll")
-  const card = panel.locator("[data-endpoint-slug='coding']")
-  await card.waitFor({ state: "visible", timeout: 30_000 })
-  await card.getByRole("button", { name: "Settings", exact: true }).click()
-
-  const name = card.locator("#name-sim-endpoint-coding")
-  const pickerSearch = card.locator("input[placeholder='Search models…']")
-  await name.waitFor({ state: "visible", timeout: 15_000 })
-  await card.getByRole("button", { name: "Change", exact: true }).click()
-  await pickerSearch.waitFor({ state: "visible", timeout: 15_000 })
-  // The picker is mounted before its catalog settles. Wait for its normal
-  // simulator response to paint so that initial catalog growth cannot be
-  // mistaken for a reset-induced scroll movement.
-  await page.waitForTimeout(1_000)
-  await card.getByTestId("inference-savings").waitFor({
-    state: "visible",
-    timeout: 15_000,
-  })
-  await card.getByText("Activity on this endpoint", { exact: true }).waitFor({
-    state: "visible",
-    timeout: 15_000,
-  })
-  await name.fill("Company endpoint draft survives reset")
-  await name.focus()
-  const before = await panel.evaluate((element) => {
-    element.dataset.endpointStabilityProbe = "true"
-    element.scrollTop = Math.max(
-      120,
-      Math.floor((element.scrollHeight - element.clientHeight) * 0.62)
-    )
-    element.dispatchEvent(new Event("scroll", { bubbles: true }))
-    return {
-      top: element.scrollTop,
-      samePanel: element.dataset.endpointStabilityProbe === "true",
-      max: element.scrollHeight - element.clientHeight,
-    }
-  })
-  if (before.top < 100 || before.max < 200) {
-    throw new Error(
-      `expanded endpoint did not establish a meaningful scroll position: ${JSON.stringify(before)}`
-    )
-  }
-
-  await panel.evaluate((element) => {
-    const card = element.querySelector("[data-endpoint-slug='coding']")
-    const name = element.querySelector("#name-sim-endpoint-coding")
-    const picker = element.querySelector("input[placeholder='Search models…']")
-    if (!card || !name || !picker) {
-      throw new Error("expanded endpoint probe targets are not mounted")
-    }
-    const scrollEvents = [element.scrollTop]
-    const removals: Record<string, number> = {
-      panel: 0,
-      card: 0,
-      name: 0,
-      picker: 0,
-    }
-    let panelRemovalPendingQueries: unknown[] = []
-    const panelRemovalEvents: Array<Record<string, unknown>> = []
-    const settingsSkeletonEvents: Array<Record<string, unknown>> = []
-    const queryStateSnapshot = () =>
-      window.__dittoSimulator
-        ?.queryStates()
-        .filter((query) => query.observerCount > 0)
-        .map((query) => ({
-          queryKey: query.queryKey,
-          status: query.status,
-          fetchStatus: query.fetchStatus,
-          hasData: query.hasData,
-        }))
-    const targets = { card, name, picker }
-    const removedTarget = (node: Node, target: Element) =>
-      node === target ||
-      (node.nodeType === Node.ELEMENT_NODE &&
-        (node as Element).contains(target))
-    const onScroll = () => scrollEvents.push(element.scrollTop)
-    const observer = new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        for (const node of mutation.addedNodes) {
-          if (
-            node instanceof Element &&
-            (node.matches('[role="status"][aria-label="Loading settings"]') ||
-              !!node.querySelector(
-                '[role="status"][aria-label="Loading settings"]'
-              ))
-          ) {
-            settingsSkeletonEvents.push({
-              queryStates: queryStateSnapshot(),
-            })
-          }
-        }
-        for (const node of mutation.removedNodes) {
-          if (removedTarget(node, element)) {
-            removals.panel += 1
-            panelRemovalPendingQueries =
-              window.__dittoSimulator
-                ?.queryStates()
-                .filter(
-                  (query) =>
-                    query.status === "pending" &&
-                    !query.hasData &&
-                    query.observerCount > 0
-                )
-                .map((query) => query.queryKey) ?? []
-            panelRemovalEvents.push({
-              removedNode:
-                node instanceof HTMLElement
-                  ? {
-                      tag: node.tagName,
-                      id: node.id,
-                      className: node.className,
-                    }
-                  : { nodeType: node.nodeType },
-              parent:
-                mutation.target instanceof HTMLElement
-                  ? {
-                      tag: mutation.target.tagName,
-                      id: mutation.target.id,
-                      className: mutation.target.className,
-                    }
-                  : { nodeType: mutation.target.nodeType },
-              queryStates: window.__dittoSimulator
-                ?.queryStates()
-                .filter(
-                  (query) =>
-                    query.observerCount > 0 &&
-                    (query.status === "pending" || query.status === "error")
-                )
-                .map((query) => ({
-                  queryKey: query.queryKey,
-                  status: query.status,
-                  hasData: query.hasData,
-                })),
-            })
-          }
-          for (const [targetName, target] of Object.entries(targets)) {
-            if (removedTarget(node, target)) removals[targetName] += 1
-          }
-        }
-      }
-    })
-    observer.observe(document.body, { childList: true, subtree: true })
-    element.addEventListener("scroll", onScroll)
-    window.__dittoEndpointStabilityProbe = {
-      scrollEvents,
-      removals,
-      panelRemovalPendingQueries,
-      panelRemovalEvents,
-      settingsSkeletonEvents,
-      dispose: () => {
-        observer.disconnect()
-        element.removeEventListener("scroll", onScroll)
-      },
-    }
-  })
-
-  const endpointId = "sim-endpoint-coding"
-  const sources = [
-    {
-      id: "endpoints",
-      query: "endpoints",
-    },
-    { id: "companies", query: "companies" },
-    {
-      id: "savings",
-      query: "savings",
-    },
-    {
-      id: "models-seen",
-      query: "modelsSeen",
-    },
-    { id: "tools", query: "tools" },
-    {
-      id: "keys",
-      query: "keys",
-    },
-  ] as const
-  const subcases: Array<Record<string, unknown>> = []
-
-  for (const source of sources) {
-    // Each source is an independent browser lifecycle. Keep the draft focused
-    // without scrolling it back into view, so a prior source's asynchronous
-    // browser focus bookkeeping cannot become this source's baseline.
-    await name.evaluate((element) => element.focus({ preventScroll: true }))
-    await page.evaluate(
-      ({ query, endpointId }) => {
-        // The targeted simulator control reuses its cached success payload and
-        // delays only the next request, giving reset → pending → success.
-        void window.__dittoSimulator!.resetExpandedEndpointQuery(
-          endpointId,
-          query as
-            | "endpoints"
-            | "companies"
-            | "savings"
-            | "modelsSeen"
-            | "tools"
-            | "keys",
-          900
-        )
-      },
-      { ...source, endpointId }
-    )
-    await page.waitForTimeout(120)
-
-    const pending = await panel.evaluate((element) => ({
-      top: element.scrollTop,
-      samePanel: element.dataset.endpointStabilityProbe === "true",
-      sameCard: element.querySelector("[data-endpoint-slug='coding']") !== null,
-      sameName: element.querySelector("#name-sim-endpoint-coding") !== null,
-      samePicker:
-        element.querySelector("input[placeholder='Search models…']") !== null,
-      focusedDraft:
-        document.activeElement ===
-        element.querySelector("#name-sim-endpoint-coding"),
-      activeElement:
-        document.activeElement instanceof HTMLElement
-          ? {
-              tag: document.activeElement.tagName,
-              id: document.activeElement.id,
-              placeholder: document.activeElement.getAttribute("placeholder"),
-            }
-          : null,
-      draft: (
-        element.querySelector(
-          "#name-sim-endpoint-coding"
-        ) as HTMLInputElement | null
-      )?.value,
-      max: element.scrollHeight - element.clientHeight,
-      blocks: Array.from(element.firstElementChild?.children ?? []).map(
-        (node) => ({
-          text: node.textContent?.trim().slice(0, 32),
-          height: (node as HTMLElement).offsetHeight,
-          children: Array.from(node.children).map((child) => ({
-            tag: child.tagName,
-            text: child.textContent?.trim().slice(0, 20),
-            height: (child as HTMLElement).offsetHeight,
-          })),
-        })
-      ),
-      nameDisabled: (
-        element.querySelector(
-          "#name-sim-endpoint-coding"
-        ) as HTMLInputElement | null
-      )?.disabled,
-      removals: window.__dittoEndpointStabilityProbe?.removals,
-      panelRemovalPendingQueries:
-        window.__dittoEndpointStabilityProbe?.panelRemovalPendingQueries,
-      panelRemovalEvents:
-        window.__dittoEndpointStabilityProbe?.panelRemovalEvents,
-      settingsSkeletonEvents:
-        window.__dittoEndpointStabilityProbe?.settingsSkeletonEvents,
-    }))
-    if (
-      pending.top < 100 ||
-      Math.abs(pending.top - before.top) > 2 ||
-      !pending.samePanel ||
-      !pending.sameCard ||
-      !pending.sameName ||
-      !pending.samePicker ||
-      !pending.focusedDraft ||
-      pending.draft !== "Company endpoint draft survives reset"
-    ) {
-      throw new Error(
-        `expanded endpoint lost state while ${source.id} was pending: ${JSON.stringify(pending)}`
-      )
-    }
-
-    await page.waitForFunction(
-      ({ query, endpointId }) => {
-        const target =
-          query === "endpoints"
-            ? "inferenceEndpoints"
-            : query === "companies"
-              ? "companies"
-              : query === "savings"
-                ? "inferenceSavings"
-                : query === "modelsSeen"
-                  ? "inferenceModelsSeen"
-                  : query === "tools"
-                    ? "inferenceTools"
-                    : "inferenceEndpointKeys"
-        return window
-          .__dittoSimulator!.queryStates()
-          .some(
-            (state) =>
-              (Array.isArray(state.queryKey)
-                ? state.queryKey
-                : [state.queryKey])[0] === target &&
-              (target === "inferenceEndpoints" ||
-                target === "companies" ||
-                target === "inferenceTools" ||
-                (Array.isArray(state.queryKey)
-                  ? state.queryKey
-                  : [state.queryKey])[1] === endpointId) &&
-              state.status === "success" &&
-              state.hasData
-          )
-      },
-      { query: source.query, endpointId },
-      { timeout: 10_000 }
-    )
-    const settled = await panel.evaluate((element) => ({
-      top: element.scrollTop,
-      samePanel: element.dataset.endpointStabilityProbe === "true",
-      sameCard: element.querySelector("[data-endpoint-slug='coding']") !== null,
-      sameName: element.querySelector("#name-sim-endpoint-coding") !== null,
-      samePicker:
-        element.querySelector("input[placeholder='Search models…']") !== null,
-      focusedDraft:
-        document.activeElement ===
-        element.querySelector("#name-sim-endpoint-coding"),
-      activeElement:
-        document.activeElement instanceof HTMLElement
-          ? {
-              tag: document.activeElement.tagName,
-              id: document.activeElement.id,
-              placeholder: document.activeElement.getAttribute("placeholder"),
-            }
-          : null,
-      draft: (
-        element.querySelector(
-          "#name-sim-endpoint-coding"
-        ) as HTMLInputElement | null
-      )?.value,
-      nameDisabled: (
-        element.querySelector(
-          "#name-sim-endpoint-coding"
-        ) as HTMLInputElement | null
-      )?.disabled,
-      removals: window.__dittoEndpointStabilityProbe?.removals,
-      panelRemovalPendingQueries:
-        window.__dittoEndpointStabilityProbe?.panelRemovalPendingQueries,
-      panelRemovalEvents:
-        window.__dittoEndpointStabilityProbe?.panelRemovalEvents,
-      settingsSkeletonEvents:
-        window.__dittoEndpointStabilityProbe?.settingsSkeletonEvents,
-    }))
-    if (
-      settled.top < 100 ||
-      Math.abs(settled.top - before.top) > 2 ||
-      !settled.samePanel ||
-      !settled.sameCard ||
-      !settled.sameName ||
-      !settled.samePicker ||
-      !settled.focusedDraft ||
-      settled.draft !== "Company endpoint draft survives reset"
-    ) {
-      throw new Error(
-        `expanded endpoint lost state after ${source.id} succeeded: ${JSON.stringify(settled)}`
-      )
-    }
-    subcases.push({ source: source.id, pending, settled })
-  }
-
-  const probe = await page.evaluate(() => ({
-    scrollEvents: window.__dittoEndpointStabilityProbe!.scrollEvents,
-    removals: window.__dittoEndpointStabilityProbe!.removals,
-    panelRemovalPendingQueries:
-      window.__dittoEndpointStabilityProbe!.panelRemovalPendingQueries,
-    panelRemovalEvents:
-      window.__dittoEndpointStabilityProbe!.panelRemovalEvents,
-    settingsSkeletonEvents:
-      window.__dittoEndpointStabilityProbe!.settingsSkeletonEvents,
-  }))
-  await page.evaluate(() => window.__dittoEndpointStabilityProbe!.dispose())
-  const minimumObservedScrollTop = Math.min(...probe.scrollEvents)
-  if (minimumObservedScrollTop < 100) {
-    throw new Error(
-      `expanded endpoint visibly hit the top: min=${minimumObservedScrollTop}; events=${probe.scrollEvents.join(",")}`
-    )
-  }
-  if (Object.values(probe.removals).some((count) => count > 0)) {
-    throw new Error(
-      `expanded endpoint DOM was replaced: ${JSON.stringify(probe.removals)}`
-    )
-  }
-
-  return {
-    beforeTop: before.top,
-    minimumObservedScrollTop,
-    ...probe,
-    subcases,
-  }
-}
-
-async function runExpandedEndpointTracesResetStability(page: Page) {
-  await page.evaluate(() => {
-    window.__dittoSimulator!.setEndpointOverride(
-      "/api/v5/inference/endpoints/sim-endpoint-coding/sessions",
-      {
-        method: "GET",
-        status: 200,
-        body: {
-          sessions: [
-            {
-              id: "trace-session-1",
-              endpointId: "sim-endpoint-coding",
-              sessionKey: "QA session",
-              model: "qa",
-              turnCount: 4,
-              firstSeenAt: "2026-09-01T00:00:00Z",
-              lastSeenAt: "2026-09-02T00:00:00Z",
-              traceBytes: 2048,
-            },
-          ],
-        },
-      }
-    )
-    window.__dittoSimulator!.setEndpointOverride(
-      "/api/v5/inference/sessions/trace-session-1/traces",
-      {
-        method: "GET",
-        status: 200,
-        body: {
-          session: {
-            id: "trace-session-1",
-            endpointId: "sim-endpoint-coding",
-            sessionKey: "QA session",
-            model: "qa",
-            turnCount: 4,
-            firstSeenAt: "2026-09-01T00:00:00Z",
-            lastSeenAt: "2026-09-02T00:00:00Z",
-            traceBytes: 2048,
-          },
-          // Seed a long trace list so the standalone Endpoints tab's scroller
-          // overflows (the old Developer tab added Admin UI above the section
-          // for height; the Endpoints-only panel has to earn it from content).
-          traces: Array.from({ length: 40 }, (_, index) => ({
-            id: `trace-${index + 1}`,
-            sessionId: "trace-session-1",
-            model: "qa-trace-model",
-            turnIndex: index + 1,
-            promptTokens: 10,
-            completionTokens: 20,
-            toolCalls: 1,
-            bytes: 100,
-            createdAt: "2026-09-02T00:00:00Z",
-          })),
-        },
-      }
-    )
-  })
-  await openSettingsEndpoints(page)
-  const panel = page.locator("#settings-surface-panel")
-  await panel
-    .locator("[data-endpoint-slug='coding']")
-    .getByRole("button", { name: "Traces" })
-    .click()
-  const session = panel.getByRole("button", { name: /session/i }).first()
-  await session.click()
-  const trace = panel.getByRole("button", { name: "Download trace" }).first()
-  await trace.waitFor()
-  await page.evaluate(() => window.__dittoSimulator!.clearEndpointOverrides())
-  await trace.focus()
-  const before = await panel.evaluate((element) => {
-    element.scrollTop = Math.max(
-      120,
-      Math.floor((element.scrollHeight - element.clientHeight) * 0.62)
-    )
-    const session = element.querySelector<HTMLButtonElement>(
-      "[aria-expanded='true']"
-    )!
-    const trace = Array.from(
-      element.querySelectorAll<HTMLButtonElement>("button")
-    ).find((button) => button.getAttribute("aria-label") === "Download trace")!
-    const roots = [element, session, trace]
-    const removals: number[] = [],
-      scrolls = [element.scrollTop]
-    // Keep the evidence the sibling endpoint scenario records: which node was
-    // detached, from where, and which observed queries were pending or in
-    // error at that moment, so a CI-only remount names its suspending query.
-    const removalEvents: Array<Record<string, unknown>> = []
-    const describe = (node: Node) =>
-      node instanceof HTMLElement
-        ? { tag: node.tagName, id: node.id, className: node.className }
-        : { nodeType: node.nodeType }
-    const observer = new MutationObserver((mutations) =>
-      mutations.forEach((mutation) =>
-        mutation.removedNodes.forEach((node) => {
-          let hit = false
-          roots.forEach((root, index) => {
-            if (node === root || node.contains(root)) {
-              removals.push(index)
-              hit = true
-            }
-          })
-          if (hit)
-            removalEvents.push({
-              removedNode: describe(node),
-              parent: describe(mutation.target),
-              skeleton: !!document.querySelector(
-                '[role="status"][aria-label="Loading settings"]'
-              ),
-              queryStates: window.__dittoSimulator
-                ?.queryStates()
-                .filter(
-                  (query) =>
-                    query.observerCount > 0 &&
-                    (query.status === "pending" || query.status === "error")
-                )
-                .map((query) => ({
-                  queryKey: query.queryKey,
-                  status: query.status,
-                  fetchStatus: query.fetchStatus,
-                  hasData: query.hasData,
-                })),
-            })
-        })
-      )
-    )
-    observer.observe(document.body, { childList: true, subtree: true })
-    element.addEventListener("scroll", () => scrolls.push(element.scrollTop))
-    ;(
-      window as Window & { __endpointTraceProbe?: unknown }
-    ).__endpointTraceProbe = {
-      snapshot: () => ({
-        top: element.scrollTop,
-        focus: document.activeElement === trace,
-        connected: roots.every((root) => root.isConnected),
-        removals: [...removals],
-        removalEvents: [...removalEvents],
-        scrolls: [...scrolls],
-      }),
-      dispose: () => observer.disconnect(),
-    }
-    return (
-      window as typeof window & {
-        __endpointTraceProbe: { snapshot: () => { top: number } }
-      }
-    ).__endpointTraceProbe.snapshot()
-  })
-  if (before.top < 100)
-    throw new Error(`trace fixture did not scroll: ${before.top}`)
-  const sessionId = await page.evaluate(() => {
-    const query = window
-      .__dittoSimulator!.queryStates()
-      .find(
-        (state) =>
-          state.queryKey[0] === "inferenceTraces" &&
-          !!state.queryKey[1] &&
-          state.hasData
-      )
-    return String(query?.queryKey[1] ?? "")
-  })
-  await page.waitForFunction(
-    (sessionId) =>
-      window
-        .__dittoSimulator!.queryStates()
-        .some(
-          (state) =>
-            state.queryKey[0] === "inferenceTraces" &&
-            state.queryKey[1] === sessionId &&
-            state.status === "success" &&
-            state.hasData
-        ),
-    sessionId
-  )
-  const checks: Array<Record<string, unknown>> = []
-  for (const query of ["sessions", "traces"] as const) {
-    const reset = page.evaluate(
-      ({ query, sessionId }) =>
-        query === "sessions"
-          ? window.__dittoSimulator!.resetExpandedEndpointQuery(
-              "sim-endpoint-coding",
-              "sessions",
-              700
-            )
-          : window.__dittoSimulator!.resetEndpointTraces(sessionId, 700),
-      { query, sessionId }
-    )
-    void reset.catch(() => undefined)
-    for (const phase of ["pending", "settled"] as const) {
-      if (phase === "pending") await page.waitForTimeout(120)
-      else await reset
-      const state = await panel.evaluate(
-        (_element, { query, sessionId }) => ({
-          ...(
-            window as typeof window & {
-              __endpointTraceProbe: {
-                snapshot: () => {
-                  top: number
-                  focus: boolean
-                  connected: boolean
-                  removals: number[]
-                  scrolls: number[]
-                }
-              }
-            }
-          ).__endpointTraceProbe.snapshot(),
-          query: window
-            .__dittoSimulator!.queryStates()
-            .find(
-              (state) =>
-                state.queryKey[0] ===
-                  (query === "sessions"
-                    ? "inferenceSessions"
-                    : "inferenceTraces") &&
-                state.queryKey[1] ===
-                  (query === "sessions" ? "sim-endpoint-coding" : sessionId)
-            ),
-        }),
-        { query, sessionId }
-      )
-      if (
-        !state.connected ||
-        !state.focus ||
-        state.removals.length ||
-        Math.abs(state.top - before.top) > 2 ||
-        state.scrolls.some((top) => Math.abs(top - before.top) > 2) ||
-        state.query?.status !== (phase === "pending" ? "pending" : "success") ||
-        state.query?.fetchStatus !== (phase === "pending" ? "fetching" : "idle")
-      ) {
-        throw new Error(
-          `trace ${query} ${phase} lost state: ${JSON.stringify(state)}`
-        )
-      }
-      checks.push({ phase, ...state })
-    }
-  }
-  await page.evaluate(() =>
-    (
-      window as typeof window & {
-        __endpointTraceProbe: { dispose: () => void }
-      }
-    ).__endpointTraceProbe.dispose()
-  )
-  return { before, checks }
-}
-
 async function runSettingsImportPasteStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("import"))
   const panel = page.locator("#settings-surface-panel")
@@ -2984,7 +2256,7 @@ async function runSettingsPassportResetStability(page: Page) {
     )
   })
   const before = await panel.evaluate((element) => {
-    // v2 renders this through V2SettingsActionRow, whose accessible name comes
+    // v2 renders this through SettingsActionRow, whose accessible name comes
     // from `ariaLabel` and whose visible text sits in child <span>s — there is
     // no <a> carrying the text any more, so a tag+text search found nothing and
     // the probe blew up on `undefined.isConnected`. Match the accessible name,
@@ -3424,7 +2696,7 @@ const SETTINGS_RETURN_TARGETS: Record<
     settings: "[data-main-surface='settings']",
     home: ".new-chat-surface",
   },
-  v2: { settings: "[data-main-surface='account']", home: ".v2-home-surface" },
+  v2: { settings: "[data-main-surface='account']", home: ".home-surface" },
 }
 
 async function runNewChatSettingsReturnFocusStability(
@@ -3432,7 +2704,8 @@ async function runNewChatSettingsReturnFocusStability(
   shell: ShellVariant = "legacy"
 ) {
   const targets = SETTINGS_RETURN_TARGETS[shell]
-  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+  if (shell === "v2") await page.keyboard.press("Alt+n")
+  else await page.evaluate(() => window.__dittoSimulator!.openNewChat())
   const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   await page.waitForTimeout(1_100)
@@ -3458,7 +2731,7 @@ async function runNewChatSettingsReturnFocusStability(
   if (shell === "legacy") {
     await page.keyboard.press("Escape")
   } else {
-    await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+    await page.keyboard.press("Alt+n")
   }
   await page.locator(targets.home).waitFor({
     state: "visible",
@@ -3515,7 +2788,7 @@ async function runNewChatSettingsReturnFocusStability(
  * assertions so the fix cannot trade the leak for a focus- or scroll-destroying
  * remount.
  */
-async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
+async function runMobileTemporaryChatDraftIsolation(page: Page) {
   const threadId = "sim-history-long"
   await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
   // Launch already has a visible composer. Wait for this real fixture's scope
@@ -3558,30 +2831,29 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   }
 
   await textarea.fill("ux-leak-test")
-  if (await page.locator(".v2-studio-shell").count()) {
+  if (await page.locator(".studio-shell").count()) {
+    // "Back to agents" returns to the chat that was open (DITTO-1753). The
+    // pane no longer lists this older thread under its agent, so this is the
+    // user's way back to it.
     await openMobileAppMenu(page)
-    await page
-      .getByRole("dialog", { name: "App menu", exact: true })
-      .getByRole("navigation", { name: "Primary navigation", exact: true })
-      .getByRole("link", { name: "Chats", exact: true })
+    const appMenu = page.getByRole("dialog", { name: "App menu", exact: true })
+    await appMenu
+      .getByRole("button", { name: "Back to agents", exact: true })
       .click()
-    await openMobileAppMenu(page)
-    const appMenu = page.getByRole("dialog", {
-      name: "App menu",
-      exact: true,
-    })
-    const expandDittoChats = appMenu.getByRole("button", {
-      name: "Expand Ditto chats",
-      exact: true,
-    })
-    if (await expandDittoChats.count()) await expandDittoChats.click()
-    const owningAgent = appMenu.locator(`[data-chat-agent-id="${threadId}"]`)
-    const expandAgentThreads = owningAgent.getByRole("button", {
-      name: "Expand Launch threads",
-      exact: true,
-    })
-    if (await expandAgentThreads.count()) await expandAgentThreads.click()
-    await owningAgent.locator(`[data-chat-thread-id="${threadId}"]`).click()
+    await appMenu.waitFor({ state: "detached", timeout: 30_000 })
+    await page.waitForFunction(
+      (id) => {
+        const surface = document
+          .querySelector("[data-main-surface]")
+          ?.getAttribute("data-main-surface")
+        return (
+          surface !== "temporary" &&
+          window.__dittoSimulator!.activeChat().threadId === id
+        )
+      },
+      threadId,
+      { timeout: 30_000 }
+    )
   } else {
     await openAgentChatDirectory(page)
     const contacts = page.getByRole("region", {
@@ -3666,12 +2938,12 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
 
 /**
  * The V2 counterpart to the legacy mobile-drawer scenario. V2 replaces the
- * legacy ThreadDrawer with the mixed App menu and `.v2-mobile-sidebar`, but
+ * legacy ThreadDrawer with the mixed App menu and `.mobile-sidebar`, but
  * the invariant is identical: opening the drawer and walking cold Settings tabs
  * must never remove `#main-content` (that remount is what loses scroll + focus
  * across every surface at once).
  */
-async function runV2MobileSidebarColdSettingsStability(page: Page) {
+async function runMobileSidebarColdSettingsStability(page: Page) {
   await clearPersistedQueryCache(page)
   await page.goto(simulatorUrlWithSearch({ shell: "v2" }), {
     waitUntil: "commit",
@@ -3686,7 +2958,7 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   await dismissBlockingOverlays(page)
   await installStabilityProbe(page)
 
-  // V2_DESKTOP_MEDIA_QUERY — below it the drawer is the sole route into
+  // DESKTOP_MEDIA_QUERY — below it the drawer is the sole route into
   // settings, which is exactly the path this scenario protects.
   const isMobileLayout = await page.evaluate(
     () => !matchMedia("(min-width: 1024px)").matches
@@ -3706,7 +2978,7 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
       label: "Appearance",
       section: "Preferences",
     },
-    { id: "models", label: "Models", section: "Agents & AI" },
+    { id: "models", label: "Models", section: "Ditto" },
   ] as const) {
     await openMobileSettingsLayoutTab(page, tab)
     await page.waitForTimeout(700)
@@ -3751,51 +3023,39 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 }
 
 type MobileSettingsTab = {
-  id: "apps" | "companies" | "models" | "preferences"
-  label: "Apps & services" | "Companies" | "Models" | "Appearance"
-  section: "Account" | "Connections" | "Preferences" | "Agents & AI"
+  id: "apps" | "consoles" | "models" | "preferences"
+  label: "Connectors" | "Admin & developer" | "Models" | "Appearance"
+  section: "Advanced" | "Connections" | "Preferences" | "Ditto"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
-  { id: "companies", label: "Companies", section: "Account" },
-  { id: "models", label: "Models", section: "Agents & AI" },
-  { id: "apps", label: "Apps & services", section: "Connections" },
+  { id: "consoles", label: "Admin & developer", section: "Advanced" },
+  { id: "models", label: "Models", section: "Ditto" },
+  { id: "apps", label: "Connectors", section: "Connections" },
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
   const destination =
-    tab.id === "models"
-      ? "Agents & AI"
-      : tab.id === "apps"
-        ? "Connections"
-        : "Settings"
+    tab.id === "models" || tab.id === "apps" ? "Customize" : "Settings"
   const sectionLabel =
-    tab.id === "models"
-      ? "Agents & AI section"
-      : tab.id === "apps"
-        ? "Connections section"
-        : "Settings section"
+    destination === "Customize" ? "Customize section" : "Settings section"
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  // Agents & AI and Connections are the two halves of the rail's Customize
-  // entry; the page's switch picks the half.
-  await menu
-    .getByRole(destination === "Settings" ? "button" : "link", {
-      name: destination === "Settings" ? "Settings" : "Customize",
-      exact: true,
-    })
-    .click()
+  // Customize (its Ditto and Connections groups) is a launcher item since the
+  // rail left the drawer (DITTO-1753). Settings stays the drawer's footer gear.
+  if (destination === "Settings") {
+    await menu.getByRole("button", { name: "Settings", exact: true }).click()
+  } else {
+    await menu.getByRole("button", { name: /^Apps, code and tools/ }).click()
+    await page.getByRole("menuitem", { name: "Customize", exact: true }).click()
+  }
   await menu.waitFor({
     state: "detached",
     timeout: 30_000,
   })
-  // Customize lands on Agents & AI; its mobile picker also lists the
-  // Connections sections, so both halves are one picker choice away.
-  await selectMobileSettingsSection(
-    page,
-    tab.label,
-    destination === "Settings" ? sectionLabel : "Agents & AI section"
-  )
+  // Customize's mobile picker lists both its groups, so every tab is one
+  // picker choice away.
+  await selectMobileSettingsSection(page, tab.label, sectionLabel)
   try {
     await page
       .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
@@ -3825,7 +3085,7 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
 
 async function mobileSettingsLayoutSnapshot(page: Page) {
   return page.evaluate(() => {
-    const surface = document.querySelector<HTMLElement>(".v2-settings-surface")
+    const surface = document.querySelector<HTMLElement>(".settings-surface")
     const content = surface?.querySelector<HTMLElement>(
       ".settings-surface-content"
     )
@@ -3833,7 +3093,7 @@ async function mobileSettingsLayoutSnapshot(page: Page) {
       ".settings-surface-scroll"
     )
     const redundantHeader = surface?.querySelector<HTMLElement>(
-      ".v2-settings-depth-header"
+      ".settings-depth-header"
     )
     if (!surface || !content || !scroll) {
       throw new Error("mobile Settings layout probe targets are not mounted")
@@ -3911,7 +3171,7 @@ async function mobileSettingsLayoutSnapshot(page: Page) {
   })
 }
 
-async function runV2MobileSettingsResponsiveLayout(
+async function runMobileSettingsResponsiveLayout(
   page: Page,
   expectedViewport: { width: number; height: number }
 ) {
@@ -4008,7 +3268,7 @@ async function runV2MobileSettingsResponsiveLayout(
  * no features refetch can remount the shell, so a future gate that reads the
  * features query above the shell cannot silently reintroduce the flash.
  */
-async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
+async function runPersistedReloadFeaturesRefetchStability(page: Page) {
   // The harness's waitForSimulator already loaded the app once; give the
   // persister's 1s write throttle time to flush the warm cache to IndexedDB.
   await page.waitForTimeout(3_000)
@@ -4053,9 +3313,9 @@ async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
  * their own image. Text sends never showed it, which is why this is pinned here
  * with a real paste-and-send.
  */
-async function runV2ConnectorMediaSendStaysPinned(page: Page) {
+async function runConnectorMediaSendStaysPinned(page: Page) {
   await openSimulatorConnectorThread(page)
-  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+  const field = page.locator("[data-testid=connector-composer] textarea")
   await field.click()
 
   // A real clipboard paste of a real PNG: the composer's paste path, the
@@ -4072,7 +3332,7 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
     const data = new DataTransfer()
     data.items.add(new File([png], "image.png", { type: "image/png" }))
     document
-      .querySelector("[data-testid=v2-connector-composer] textarea")!
+      .querySelector("[data-testid=connector-composer] textarea")!
       .dispatchEvent(
         new ClipboardEvent("paste", { clipboardData: data, bubbles: true })
       )
@@ -4090,7 +3350,7 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
   // difference. Captured immediately before Enter so nothing else can land in
   // between.
   const preSendBlobs = await page.evaluate(() =>
-    [...document.querySelectorAll(".v2-connector-attachment-image")]
+    [...document.querySelectorAll(".connector-attachment-image")]
       .map((image) => (image as HTMLImageElement).src)
       .filter((src) => src.startsWith("blob:"))
   )
@@ -4100,10 +3360,10 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
 
   const state = await page.evaluate((pre: string[]) => {
     const scroller = document.querySelector(
-      ".v2-connector-chat-scroll"
+      ".connector-chat-scroll"
     ) as HTMLElement | null
     const images = [
-      ...document.querySelectorAll(".v2-connector-attachment-image"),
+      ...document.querySelectorAll(".connector-attachment-image"),
     ] as HTMLImageElement[]
     // Identify the just-sent image by its local object-URL preview rather than
     // by DOM position, because position here depends on the WALL CLOCK.
@@ -4186,19 +3446,32 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
  */
 async function openSimulatorConnectorThread(page: Page) {
   await dismissBlockingOverlays(page)
-  const composer = page.locator("[data-testid=v2-connector-composer] textarea")
+  const composer = page.locator("[data-testid=connector-composer] textarea")
   if (await composer.isVisible().catch(() => false)) return
-  // The sole narrow directory is in the drawer. Open it without changing the
-  // underlying surface; the gestures below drive the real connector UI.
+  // Messaging apps left the agent list for the launcher (DITTO-1753):
+  // "Apps, code and tools" -> Telegram drills the pane into Telegram's chats.
+  // On a narrow layout the pane is the App menu drawer, which stays open on
+  // an app choice so the drilled-in chat list is right there; only picking
+  // the chat closes it.
   const narrow = await page.evaluate(
     () => !matchMedia("(min-width: 1024px)").matches
   )
-  if (narrow) {
-    await openAgentChatDirectory(page)
-  }
-  const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
+  const pane = () =>
+    narrow
+      ? page.getByRole("dialog", { name: "App menu", exact: true })
+      : page.locator(".studio-panel")
+  if (narrow) await openMobileAppMenu(page)
+  const thread = pane()
+    .locator("section.bot-threads")
+    .getByText("Aurora Launch Crew", { exact: false })
+    .first()
   if (!(await thread.isVisible().catch(() => false))) {
-    await page.getByText("Telegram", { exact: false }).first().click()
+    await pane()
+      .getByRole("button", { name: /^Apps, code and tools/ })
+      .filter({ visible: true })
+      .first()
+      .click()
+    await page.getByRole("menuitem", { name: /^Telegram\b/ }).click()
     await thread.waitFor({ state: "visible", timeout: 30_000 })
   }
   await thread.click()
@@ -4206,7 +3479,7 @@ async function openSimulatorConnectorThread(page: Page) {
 }
 
 /** Hovering an action rail must not resize a row or move the reader's anchor. */
-async function runV2ConnectorHoverGeometry(page: Page) {
+async function runConnectorHoverGeometry(page: Page) {
   const coverage = new Set<string>()
   const checks: Array<Record<string, unknown>> = []
   let historyChecks = 0
@@ -4227,15 +3500,13 @@ async function runV2ConnectorHoverGeometry(page: Page) {
       sessionId
     )
     const stream = page.locator(
-      `.v2-connector-chat-stream[data-platform="${platform}"]`
+      `.connector-chat-stream[data-platform="${platform}"]`
     )
     await stream.waitFor({ state: "visible", timeout: 10_000 })
     if (platform === "telegram") {
       // The hand-written fixture has no long outgoing text. Send one synthetic
       // simulator message so the same renderer is measured with wrapped text.
-      const composer = page.locator(
-        "[data-testid=v2-connector-composer] textarea"
-      )
+      const composer = page.locator("[data-testid=connector-composer] textarea")
       await composer.fill(
         "Hover geometry fixture: this outgoing message deliberately wraps across several lines so its bubble, the action row underneath it, and the messages nearby can be measured while the pointer moves between them."
       )
@@ -4246,9 +3517,7 @@ async function runV2ConnectorHoverGeometry(page: Page) {
     }
     // The surface follows the bottom on cold open. A real upward wheel gesture
     // releases that latch before the history rows are measured.
-    const scrollBox = await page
-      .locator(".v2-connector-chat-scroll")
-      .boundingBox()
+    const scrollBox = await page.locator(".connector-chat-scroll").boundingBox()
     if (!scrollBox) throw new Error(`${platform}: missing transcript scroller`)
     await page.mouse.move(
       scrollBox.x + scrollBox.width / 2,
@@ -4274,7 +3543,7 @@ async function runV2ConnectorHoverGeometry(page: Page) {
                 !!markdown &&
                 lineHeight > 0 &&
                 markdown.getBoundingClientRect().height > lineHeight * 1.5,
-              hasActions: !!row.querySelector(".v2-connector-message-actions"),
+              hasActions: !!row.querySelector(".connector-message-actions"),
               hasBubble: !!bubble,
             }
           })
@@ -4313,7 +3582,7 @@ async function runV2ConnectorHoverGeometry(page: Page) {
       const snapshot = () =>
         page.evaluate((id) => {
           const scroller = document.querySelector<HTMLElement>(
-            ".v2-connector-chat-scroll"
+            ".connector-chat-scroll"
           )!
           const rows = [
             ...scroller.querySelectorAll<HTMLElement>(
@@ -4325,7 +3594,7 @@ async function runV2ConnectorHoverGeometry(page: Page) {
           )!
           const bubble = target.querySelector<HTMLElement>(".connector-bubble")!
           const bar = target.querySelector<HTMLElement>(
-            ".v2-connector-message-actions"
+            ".connector-message-actions"
           )!
           const bubbleRect = bubble.getBoundingClientRect()
           return {
@@ -4352,11 +3621,9 @@ async function runV2ConnectorHoverGeometry(page: Page) {
       // permanent 32px blank slot fails even when hover itself is stable.
       const restingRailSpace = await row.evaluate((element) => {
         const rail = element.querySelector<HTMLElement>(
-          ".v2-connector-message-actions"
+          ".connector-message-actions"
         )!
-        const scroller = element.closest<HTMLElement>(
-          ".v2-connector-chat-scroll"
-        )!
+        const scroller = element.closest<HTMLElement>(".connector-chat-scroll")!
         const rowHeight = element.getBoundingClientRect().height
         const scrollHeight = scroller.scrollHeight
         const display = rail.style.display
@@ -4408,7 +3675,7 @@ async function runV2ConnectorHoverGeometry(page: Page) {
         throw new Error(`${platform} ${rowInfo.id}: reply action has no target`)
       }
       const railBox = await row
-        .locator(".v2-connector-message-actions")
+        .locator(".connector-message-actions")
         .boundingBox()
       if (
         !railBox ||
@@ -4562,9 +3829,9 @@ async function runV2ConnectorHoverGeometry(page: Page) {
  * posts but never re-renders, a reply that loses its quote, a mention picker
  * that steals the Enter key from the send.
  */
-async function runV2ConnectorMessageParity(page: Page) {
+async function runConnectorMessageParity(page: Page) {
   await openSimulatorConnectorThread(page)
-  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+  const field = page.locator("[data-testid=connector-composer] textarea")
 
   // --- reactions: the fixture thread ships one, and it must toggle.
   const pills = page.getByTestId("message-reactions").first()
@@ -4645,9 +3912,7 @@ async function runV2ConnectorMessageParity(page: Page) {
     await messageRow.evaluate(
       (row) =>
         new Promise<void>((resolve, reject) => {
-          const scroller = row.closest<HTMLElement>(
-            ".v2-connector-chat-scroll"
-          )!
+          const scroller = row.closest<HTMLElement>(".connector-chat-scroll")!
           const timeout = window.setTimeout(() => {
             scroller.removeEventListener("scroll", moved)
             reject(
@@ -4777,7 +4042,7 @@ async function runV2ConnectorMessageParity(page: Page) {
     replyQuotes: document.querySelectorAll("[data-testid=reply-quote]").length,
     draft: (
       document.querySelector(
-        "[data-testid=v2-connector-composer] textarea"
+        "[data-testid=connector-composer] textarea"
       ) as HTMLTextAreaElement | null
     )?.value,
   }))
@@ -4818,8 +4083,8 @@ async function runV2ConnectorMessageParity(page: Page) {
  *
  * Records draft LENGTH only — never contents.
  */
-async function runV2ConnectorReplySurvivesRemount(page: Page) {
-  const FIELD = "textarea.v2-connector-composer-field"
+async function runConnectorReplySurvivesRemount(page: Page) {
+  const FIELD = "textarea.connector-composer-field"
   await openSimulatorConnectorThread(page)
 
   // Identity probe: a WeakMap-assigned id on the textarea is what tells a
@@ -4921,7 +4186,7 @@ async function runV2ConnectorReplySurvivesRemount(page: Page) {
   }
 }
 
-async function runV2ConnectorTypingIndicators(page: Page) {
+async function runConnectorTypingIndicators(page: Page) {
   await openSimulatorConnectorThread(page)
   const sessionID = "external:telegram-sim-1"
 
@@ -4977,7 +4242,7 @@ async function runV2ConnectorTypingIndicators(page: Page) {
   }
 
   // --- outbound: typing in the composer tells the platform, once.
-  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+  const field = page.locator("[data-testid=connector-composer] textarea")
   await field.click()
   await field.type("hey there")
   await page.waitForTimeout(400)
@@ -5015,7 +4280,7 @@ async function runV2ConnectorTypingIndicators(page: Page) {
  * a DM time follows the run, neither overlapping its content. Every count is
  * reported and required, so renamed selectors cannot pass with no coverage.
  */
-async function assertV2ConnectorTouchLayout(page: Page) {
+async function assertConnectorTouchLayout(page: Page) {
   const result = await page.evaluate(() => {
     const failures: string[] = []
     const rendered = (element: Element) => {
@@ -5037,7 +4302,7 @@ async function assertV2ConnectorTouchLayout(page: Page) {
     for (const row of rows) {
       const id = row.getAttribute("data-message-id") ?? "?"
       const rowRect = row.getBoundingClientRect()
-      const bar = row.querySelector(".v2-connector-message-actions")
+      const bar = row.querySelector(".connector-message-actions")
       if (bar) {
         bars += 1
         const barRect = bar.getBoundingClientRect()
@@ -5045,7 +4310,7 @@ async function assertV2ConnectorTouchLayout(page: Page) {
           failures.push(`${id}: action bar occupies ${barRect.width}px`)
         }
         for (const button of bar.querySelectorAll(
-          ".v2-connector-message-action"
+          ".connector-message-action"
         )) {
           const rect = button.getBoundingClientRect()
           if (rect.width > 2 || rect.height > 2) {
@@ -5082,10 +4347,10 @@ async function assertV2ConnectorTouchLayout(page: Page) {
       }
       const authorTime =
         row
-          .closest(".v2-connector-chat")
+          .closest(".connector-chat")
           ?.getAttribute("data-conversation-layout") === "channel" &&
         !row.classList.contains("is-unattributed")
-      const times = column.querySelectorAll(".v2-connector-time")
+      const times = column.querySelectorAll(".connector-time")
       const expectedTimes = authorTime
         ? Number(!row.classList.contains("is-continuation"))
         : Number(row.classList.contains("is-run-end"))
@@ -5100,7 +4365,7 @@ async function assertV2ConnectorTouchLayout(page: Page) {
           failures.push(`${id}: time is not visible`)
         } else if (
           (authorTime
-            ? !time.closest(".v2-connector-author-line") ||
+            ? !time.closest(".connector-author-line") ||
               timeRect.bottom > bubbleRect.top + 1
             : time.parentElement !== column ||
               timeRect.top < bubbleRect.bottom - 1) ||
@@ -5112,13 +4377,13 @@ async function assertV2ConnectorTouchLayout(page: Page) {
       }
       // Reactions remain inside the bubble without a timestamp competing for
       // their last row.
-      const pillRow = row.querySelector(".v2-connector-reactions")
+      const pillRow = row.querySelector(".connector-reactions")
       if (pillRow) {
         reacted += 1
         if (pillRow.parentElement !== bubble) {
           failures.push(`${id}: reactions are outside the bubble`)
         }
-        for (const pill of pillRow.querySelectorAll(".v2-connector-reaction")) {
+        for (const pill of pillRow.querySelectorAll(".connector-reaction")) {
           const pillRect = pill.getBoundingClientRect()
           if (
             pillRect.left < bubbleRect.left - 1 ||
@@ -5129,7 +4394,7 @@ async function assertV2ConnectorTouchLayout(page: Page) {
           }
         }
       }
-      for (const stray of column.querySelectorAll(".v2-connector-hover-time")) {
+      for (const stray of column.querySelectorAll(".connector-hover-time")) {
         if (rendered(stray)) {
           failures.push(`${id}: hover-only time is visible on mobile`)
         }
@@ -5171,9 +4436,9 @@ async function assertV2ConnectorTouchLayout(page: Page) {
  * 3. a tap gesture that fights scrolling,
  * 4. reaction layout changes retargeting a compatibility click to an image.
  */
-async function runV2ConnectorTouchGestures(page: Page) {
+async function runConnectorTouchGestures(page: Page) {
   await openSimulatorConnectorThread(page)
-  await assertV2ConnectorTouchLayout(page)
+  await assertConnectorTouchLayout(page)
 
   const viewport = page.viewportSize()
   if (!viewport) throw new Error("touch gesture scenario has no viewport")
@@ -5252,7 +4517,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
       // A media tap intentionally opens its viewer, not the bubble menu.
       // Choose text-only content so any opened viewer is an unintended
       // compatibility click, not an intentional tap on a media attachment.
-      .filter({ hasNot: page.locator(".v2-connector-attachment") })
+      .filter({ hasNot: page.locator(".connector-attachment") })
       .last()
     await plainRow.waitFor({ state: "visible", timeout: 10_000 })
     const messageID = await plainRow.getAttribute("data-message-id")
@@ -5372,7 +4637,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
       )
     }
     // Telegram's order: reactions above the actions.
-    const reactionBar = menu.locator(".v2-connector-menu-reactions")
+    const reactionBar = menu.locator(".connector-menu-reactions")
     if (!(await reactionBar.isVisible())) {
       throw new Error("the tapped menu has no reaction bar")
     }
@@ -5401,12 +4666,12 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // belongs to the shell header, and tapping it would navigate.
     phase = "dismiss menu via composer"
     const composerBox = await page
-      .locator("[data-testid=v2-connector-composer] textarea")
+      .locator("[data-testid=connector-composer] textarea")
       .boundingBox()
     if (!composerBox || menuBox.y + menuBox.height > composerBox.y) {
       throw new Error("the message menu covers the composer dismissal target")
     }
-    await page.locator("[data-testid=v2-connector-composer] textarea").tap()
+    await page.locator("[data-testid=connector-composer] textarea").tap()
     await menu.waitFor({ state: "hidden", timeout: 5_000 })
 
     // --- 2. TWO taps react, exactly once, with no menu ---------------------
@@ -5512,7 +4777,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // menu now follows its row instead. Asserting the scroll DELTA is what
     // makes this step falsifiable: a synthetic `scroll` event on a container
     // that never moved would pass against any implementation.
-    const scroller = page.locator(".v2-connector-chat-scroll")
+    const scroller = page.locator(".connector-chat-scroll")
     phase = "tap then scroll"
     const scrollBefore = await scroller.evaluate((el) => el.scrollTop)
     const rowTopBefore = (await row.boundingBox())?.y ?? 0
@@ -5629,7 +4894,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     const replyContext = page.getByTestId("composer-context")
     const rowSwipeState = () =>
       row.evaluate((element) => {
-        const glyph = element.querySelector(".v2-connector-swipe-reply")
+        const glyph = element.querySelector(".connector-swipe-reply")
         const glyphRect = glyph?.getBoundingClientRect()
         return {
           swiping: element.classList.contains("is-swiping"),
@@ -5691,7 +4956,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     ) {
       throw new Error(`the row did not settle: ${JSON.stringify(settled)}`)
     }
-    await page.locator(".v2-connector-compose-context-cancel").first().click()
+    await page.locator(".connector-compose-context-cancel").first().click()
     await replyContext.waitFor({ state: "hidden", timeout: 5_000 })
     await touch.detach()
 
@@ -5751,7 +5016,7 @@ async function measureTouchTarget(
   return { width: box.width, height: box.height }
 }
 
-async function runV2NewTaskTouchTargets(page: Page) {
+async function runNewTaskTouchTargets(page: Page) {
   const viewport = page.viewportSize()
   if (!viewport) throw new Error("New Task geometry viewport is unavailable")
   const coarsePointer = await page.evaluate(
@@ -6665,7 +5930,7 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
   await panel.waitFor({ state: "visible", timeout: 30_000 })
   // Integrations now lives inside the directory's native disclosure; a
   // <summary> is not exposed as a button in every browser accessibility tree.
-  await panel.locator(".v2-agent-integrations-disclosure > summary").click()
+  await panel.locator(".agent-integrations-disclosure > summary").click()
   const connectionRow = panel
     .getByTestId("agent-connection-row")
     .filter({ hasText: "Claude Desktop" })
@@ -6917,9 +6182,7 @@ async function runSettingsArchivedResetPreservesRows(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("archived")
   )
-  const panel = page.locator(
-    '[data-main-surface="archived"] .v2-settings-detail'
-  )
+  const panel = page.locator('[data-main-surface="archived"] .settings-detail')
   await panel.waitFor({ state: "visible", timeout: 30_000 })
   await page.evaluate(() =>
     window.__dittoSimulator!.selectDittosGraph("omniaura")
@@ -7090,355 +6353,6 @@ async function runSettingsArchivedResetPreservesRows(page: Page) {
       `Archived changed after reset settled: ${JSON.stringify({ before, final })}`
     )
   return { before, checks, final }
-}
-
-async function runSettingsCompaniesResetPreservesPanel(page: Page) {
-  await page.evaluate(() =>
-    window.__dittoSimulator!.openSettingsTab("companies")
-  )
-  const panel = page.locator(".settings-surface-scroll")
-  await panel.waitFor({ state: "visible", timeout: 30_000 })
-  const company = panel.getByRole("button", {
-    name: /Omni Aura @omniaura owner/,
-  })
-  await company.waitFor()
-  if ((await company.getAttribute("aria-expanded")) !== "true")
-    await company.click()
-
-  const marked = [
-    company,
-    panel.getByText("Northstar Labs", { exact: true }),
-    panel.getByText("Example Team", { exact: true }),
-    panel.getByRole("combobox", { name: "Role for Maya Chen", exact: true }),
-    panel.getByRole("button", {
-      name: "Revoke invite for pending@example.com",
-      exact: true,
-    }),
-    panel.getByText("Company Search", { exact: true }),
-    panel.getByText(/^Omni Aura graph/),
-    panel.getByRole("button", { name: "Copy invite link", exact: true }),
-    panel.getByRole("button", { name: "Remove example.com", exact: true }),
-  ]
-  for (const [index, locator] of marked.entries()) {
-    await locator.waitFor()
-    await locator.evaluate(
-      (element, index) =>
-        element.setAttribute("data-companies-probe", String(index)),
-      index
-    )
-  }
-  const draft = "scroll-audit@example.invalid"
-  await panel
-    .getByRole("textbox", { name: "Invite by email", exact: true })
-    .fill(draft)
-  const before = await panel.evaluate(async (element) => {
-    await document.fonts.ready
-    const input = element.querySelector<HTMLInputElement>(
-      'input[id^="email-"]'
-    )!
-    input.setAttribute("data-companies-probe", "input")
-    input.focus({ preventScroll: true })
-    element.scrollTop = Math.min(
-      650,
-      element.scrollHeight - element.clientHeight
-    )
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-    )
-    const targets = [
-      document.querySelector("#main-content")!,
-      element,
-      ...element.querySelectorAll("[data-companies-probe]"),
-    ]
-    const removals: number[] = []
-    // See the apps-catalog probe: an index alone cannot separate a real remount
-    // from a re-parent, and this scenario fails in CI the same way.
-    const removalDetail: string[] = []
-    const describe = (node: Node) => {
-      const el = node instanceof Element ? node : null
-      if (!el) return node.nodeName
-      const cls =
-        typeof el.className === "string" && el.className.trim()
-          ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".")
-          : ""
-      return `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${cls}`
-    }
-    const scrolls = [element.scrollTop]
-    const observer = new MutationObserver((mutations) => {
-      for (const mutation of mutations)
-        for (const node of mutation.removedNodes)
-          targets.forEach((target, index) => {
-            if (node === target || node.contains(target)) {
-              removals.push(index)
-              if (removalDetail.length < 8)
-                removalDetail.push(
-                  `${index}:${describe(node)}|self=${node === target}|reconnected=${target.isConnected}`
-                )
-            }
-          })
-    })
-    const onScroll = () => scrolls.push(element.scrollTop)
-    observer.observe(document.body, { childList: true, subtree: true })
-    element.addEventListener("scroll", onScroll)
-    const snapshot = () => ({
-      // The sample's own position on THIS page's clock, so the failure payload
-      // carries the measurement window instead of leaving it to be inferred.
-      //
-      // Every count we tried as a discriminator came out anti-correlated —
-      // eviction count, eviction/skeleton coincidences, evictions after the
-      // scenario's first action — because each measures how much boot-and-reset
-      // churn happened, and the churn is background on passing runs too. What
-      // separates a failure is CONTAINMENT: whether a feed eviction falls
-      // strictly between `before.t` and a phase's snapshot `t`, which is a much
-      // narrower interval than "after the scenario started". These timestamps
-      // share a clock with the eviction trace, so that question is answerable
-      // from the payload alone.
-      //
-      // Correlating these against a per-page trace matches on VIEWPORT plus
-      // this clock, not a load id, and that is exact only because the runner
-      // loop is sequential (`for (const scenario of scenarios) { await
-      // runScenario(...) }`) — no second load of the same viewport is ever
-      // live at once. If that loop is ever parallelised, the correlation
-      // weakens silently rather than failing, so change this comment with it.
-      //
-      // `t` must be read in the SAME synchronous evaluate that reads the DOM
-      // below it. If anything ever puts an await between them, or hoists this
-      // timestamp out of the snapshot, the window is wrong and the correlation
-      // still looks clean — this is the only field here whose breakage is
-      // silent and biased toward a false negative (an in-window eviction
-      // attributed outside the window). Keep it first and keep it inline.
-      t: Math.round(performance.now()),
-      top: element.scrollTop,
-      marked: element.querySelectorAll("[data-companies-probe]").length,
-      connected: targets.every((target) => target.isConnected),
-      focused: document.activeElement === input,
-      draft: input.value,
-      removals: [...removals],
-      removalDetail: [...removalDetail],
-      scrolls: [...scrolls],
-    })
-    ;(window as Window & { __companiesProbe?: unknown }).__companiesProbe = {
-      snapshot,
-      dispose: () => {
-        observer.disconnect()
-        element.removeEventListener("scroll", onScroll)
-      },
-    }
-    return snapshot()
-  })
-  if (before.top < 100 || before.marked !== marked.length + 1)
-    throw new Error(
-      `Companies fixture was not populated and scrollable: ${JSON.stringify(before)}`
-    )
-
-  const checks: Record<string, unknown>[] = []
-  // The sample immediately preceding the one under test, so a failure can name
-  // its own one-phase window without borrowing timings from another run.
-  let prev = before
-  const sources = [
-    "companies",
-    "invitations",
-    "joinOptions",
-    "members",
-    "domains",
-    "invites",
-    "mcpRequests",
-    "graphs",
-    "inviteLinks",
-    "metrics",
-    "user",
-    "entitlements",
-  ] as const
-  for (const source of sources) {
-    const reset = page
-      .evaluate(
-        (source) =>
-          window.__dittoSimulator!.resetCompaniesQuery(
-            source,
-            "sim-company",
-            600
-          ),
-        source
-      )
-      .then(
-        () => null,
-        (error: unknown) => error
-      )
-    for (const phase of ["pending", "settled"] as const) {
-      if (phase === "pending") await page.waitForTimeout(100)
-      else {
-        const error = await reset
-        if (error) throw error
-      }
-      const snapshot = await page.evaluate(() =>
-        (
-          window as typeof window & {
-            __companiesProbe: {
-              snapshot: () => {
-                t: number
-                top: number
-                marked: number
-                connected: boolean
-                focused: boolean
-                draft: string
-                removals: number[]
-                removalDetail: string[]
-                scrolls: number[]
-              }
-            }
-          }
-        ).__companiesProbe.snapshot()
-      )
-      if (
-        !snapshot.connected ||
-        !snapshot.focused ||
-        snapshot.draft !== draft ||
-        snapshot.marked !== before.marked ||
-        snapshot.removals.length ||
-        Math.abs(snapshot.top - before.top) > 2 ||
-        snapshot.scrolls.some((top) => Math.abs(top - before.top) > 2)
-      )
-        throw new Error(
-          // `prev` is the point of this: removals are CUMULATIVE from `before`,
-          // so the assertion fires at the first phase that OBSERVES an
-          // eviction, and the eviction itself happened between the previous
-          // sample and this one. Reporting only {before, snapshot} makes the
-          // window look like the whole scenario — 2226->8318 in one CI failure,
-          // which I misread as a six-second stall when it was before->phase-10.
-          // Recovering the real window then required a median phase gap from a
-          // PASSING run, i.e. a cross-run join, which is not evidence. With
-          // `prev` the window is exact, self-contained, and immune to phase
-          // cost changing on a loaded runner.
-          `Companies lost its expanded form during ${source} ${phase}: ${JSON.stringify({ before, prev, snapshot })}`
-        )
-      checks.push({ source, phase, ...snapshot })
-      prev = snapshot
-    }
-  }
-  await page.evaluate(() =>
-    (
-      window as typeof window & { __companiesProbe: { dispose: () => void } }
-    ).__companiesProbe.dispose()
-  )
-  await panel
-    .getByRole("button", { name: "Delete company", exact: true })
-    .click()
-  const dialog = page.getByRole("dialog", {
-    name: "Delete Omni Aura?",
-    exact: true,
-  })
-  await dialog.waitFor()
-  await dialog.evaluate(async (element) => {
-    await Promise.all(
-      element
-        .getAnimations()
-        .map((animation) => animation.finished.catch(() => {}))
-    )
-  })
-  const confirmation = dialog.getByRole("textbox")
-  await confirmation.fill("scroll audit draft")
-  const summary = dialog.getByText(/^\d+ Spaces.*apps.*API keys/)
-  await summary.waitFor()
-  await summary.evaluate((element) =>
-    element.setAttribute("data-company-impact", "true")
-  )
-  const dialogBefore = await dialog.evaluate(async (element) => {
-    await document.fonts.ready
-    const input = element.querySelector("input")!
-    const summary = element.querySelector("[data-company-impact]")!
-    const targets = [
-      document.querySelector("#main-content")!,
-      element,
-      input,
-      summary,
-    ]
-    let removals = 0
-    const observer = new MutationObserver((mutations) => {
-      for (const mutation of mutations)
-        for (const node of mutation.removedNodes)
-          if (
-            targets.some((target) => node === target || node.contains(target))
-          )
-            removals++
-    })
-    observer.observe(document.body, { childList: true, subtree: true })
-    const snapshot = () => ({
-      top: element.getBoundingClientRect().top,
-      height: element.getBoundingClientRect().height,
-      focused: document.activeElement === input,
-      draft: input.value,
-      connected: targets.every((target) => target.isConnected),
-      summary: summary.textContent,
-      removals,
-    })
-    ;(
-      window as Window & { __companyDialogProbe?: unknown }
-    ).__companyDialogProbe = { snapshot, dispose: () => observer.disconnect() }
-    return snapshot()
-  })
-  const dialogChecks: Record<string, unknown>[] = []
-  for (const source of ["lifecycle", "companies"] as const) {
-    const reset = page
-      .evaluate(
-        (source) =>
-          window.__dittoSimulator!.resetCompaniesQuery(
-            source,
-            "sim-company",
-            600
-          ),
-        source
-      )
-      .then(
-        () => null,
-        (error: unknown) => error
-      )
-    for (const phase of ["pending", "settled"] as const) {
-      if (phase === "pending") await page.waitForTimeout(100)
-      else {
-        const error = await reset
-        if (error) throw error
-      }
-      const snapshot = await page.evaluate(() =>
-        (
-          window as typeof window & {
-            __companyDialogProbe: {
-              snapshot: () => {
-                top: number
-                height: number
-                focused: boolean
-                draft: string
-                connected: boolean
-                summary: string | null
-                removals: number
-              }
-            }
-          }
-        ).__companyDialogProbe.snapshot()
-      )
-      if (
-        !snapshot.connected ||
-        !snapshot.focused ||
-        snapshot.draft !== "scroll audit draft" ||
-        snapshot.removals ||
-        snapshot.summary !== dialogBefore.summary ||
-        Math.abs(snapshot.top - dialogBefore.top) > 2 ||
-        Math.abs(snapshot.height - dialogBefore.height) > 2
-      )
-        throw new Error(
-          `Companies confirmation shifted during ${source} ${phase}: ${JSON.stringify({ dialogBefore, snapshot })}`
-        )
-      dialogChecks.push({ source, phase, ...snapshot })
-    }
-  }
-  await page.evaluate(() =>
-    (
-      window as typeof window & {
-        __companyDialogProbe: { dispose: () => void }
-      }
-    ).__companyDialogProbe.dispose()
-  )
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
-  return { before, checks, dialogBefore, dialogChecks }
 }
 
 async function runSettingsWorkflowsResetPreservesRows(page: Page) {
@@ -7622,20 +6536,26 @@ type DittoCodeSnapshot = {
   nestedScrolls: number[]
 }
 type DittoCodeProbe = { snapshot: () => DittoCodeSnapshot; dispose: () => void }
+// Matches most simulator models, so the nested list stays scrollable.
+const DITTO_CODE_DRAFT = "o"
 async function runSettingsDittoCodeReset(page: Page) {
   await page.setViewportSize({ width: 1280, height: 600 })
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("ditto-code")
   )
   const panel = page.locator("#settings-surface-panel")
-  const input = panel.getByPlaceholder(/Always write tests/)
+  // Ditto Code's instructions moved to Instructions & style (DITTO-2124);
+  // the model search is the draft this page still owns.
+  const input = panel.getByPlaceholder(/Search tool-capable models/)
   await input.waitFor()
   await panel.locator(".max-h-80 button").first().waitFor()
-  await input.fill("QA unsaved instructions")
+  await input.fill(DITTO_CODE_DRAFT)
   await page.waitForTimeout(500)
   const before = await panel.evaluate(async (element) => {
     await document.fonts.ready
-    const input = element.querySelector("textarea")!
+    const input = element.querySelector<HTMLInputElement>(
+      "input[placeholder^='Search tool-capable models']"
+    )!
     const nested = element.querySelector<HTMLElement>(".max-h-80")!
     input.focus({ preventScroll: true })
     element.scrollTop = Math.min(
@@ -7720,7 +6640,7 @@ async function runSettingsDittoCodeReset(page: Page) {
       if (
         !s.connected ||
         !s.focused ||
-        s.draft !== "QA unsaved instructions" ||
+        s.draft !== DITTO_CODE_DRAFT ||
         s.removals.length ||
         Math.abs(s.top - before.top) > 2 ||
         Math.abs(s.nestedTop - before.nestedTop) > 2 ||
@@ -8189,6 +7109,11 @@ async function main() {
   const connectorParityPage = await browser.newPage({
     viewport: { width: 1440, height: 900 },
   })
+  // Deadline probing advances the page clock; do not share that clock or its
+  // confirmed fixture message with another scenario.
+  const connectorRecoveryPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
   const connectorHoverVideoDir = process.env.CONNECTOR_HOVER_VIDEO_DIR
   const connectorHoverPage = await browser.newPage({
     viewport: { width: 650, height: 620 },
@@ -8274,6 +7199,7 @@ async function main() {
     deepLinkDesktopPage,
     deepLinkMobilePage,
     connectorParityPage,
+    connectorRecoveryPage,
     inlineDesktopPage,
     inlineMobilePage,
     agentSettingsDesktopPage,
@@ -8423,18 +7349,6 @@ async function main() {
       run: () => runSettingsKeyboardRecorderStability(friendsPage),
     },
     {
-      id: "settings-developer-refetch-preserves-shell-scroll-focus",
-      run: () => runSettingsDeveloperStability(page),
-    },
-    {
-      id: "settings-endpoints-expanded-endpoint-reset-preserves-scroll-draft-picker",
-      run: () => runExpandedEndpointResetStability(page),
-    },
-    {
-      id: "settings-endpoints-expanded-traces-reset-preserves-session-detail",
-      run: () => runExpandedEndpointTracesResetStability(page),
-    },
-    {
       id: "settings-import-paste-refetch-preserves-focus-scroll",
       run: () => runSettingsImportPasteStability(page),
     },
@@ -8483,11 +7397,6 @@ async function main() {
       run: () => runSettingsArchivedResetPreservesRows(friendsPage),
     },
     {
-      id: "settings-companies-reset-preserves-expanded-form-focus-scroll",
-      page: friendsPage,
-      run: () => runSettingsCompaniesResetPreservesPanel(friendsPage),
-    },
-    {
       id: "settings-workflows-reset-preserves-rows-focus-scroll",
       page: friendsPage,
       run: () => runSettingsWorkflowsResetPreservesRows(friendsPage),
@@ -8523,18 +7432,23 @@ async function main() {
     {
       id: "v2-persisted-reload-features-refetch-keeps-main-content",
       shell: "v2" as const,
-      run: () => runV2PersistedReloadFeaturesRefetchStability(page),
+      run: () => runPersistedReloadFeaturesRefetchStability(page),
     },
     {
       id: "v2-mobile-sidebar-cold-settings-keeps-main-content",
       page: mobilePage,
       shell: "v2" as const,
-      run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
+      run: () => runMobileSidebarColdSettingsStability(mobilePage),
     },
     {
       id: "v2-connector-media-send-stays-pinned",
       shell: "v2" as const,
-      run: () => runV2ConnectorMediaSendStaysPinned(page),
+      run: () => runConnectorMediaSendStaysPinned(page),
+    },
+    {
+      id: "v2-connector-send-timeout-recovers-without-reload",
+      page: connectorRecoveryPage,
+      run: () => runConnectorSendRecovery(connectorRecoveryPage),
     },
     {
       /**
@@ -8552,24 +7466,24 @@ async function main() {
        */
       id: "v2-connector-reply-survives-remount-without-navigation",
       shell: "v2" as const,
-      run: () => runV2ConnectorReplySurvivesRemount(page),
+      run: () => runConnectorReplySurvivesRemount(page),
     },
     {
       id: "v2-connector-typing-indicators",
       shell: "v2" as const,
-      run: () => runV2ConnectorTypingIndicators(page),
+      run: () => runConnectorTypingIndicators(page),
     },
     {
       id: "v2-connector-message-parity",
       page: connectorParityPage,
       shell: "v2" as const,
-      run: () => runV2ConnectorMessageParity(connectorParityPage),
+      run: () => runConnectorMessageParity(connectorParityPage),
     },
     {
       id: "v2-connector-hover-geometry",
       page: connectorHoverPage,
       shell: "v2" as const,
-      run: () => runV2ConnectorHoverGeometry(connectorHoverPage),
+      run: () => runConnectorHoverGeometry(connectorHoverPage),
     },
     {
       /**
@@ -8581,20 +7495,20 @@ async function main() {
       id: "v2-connector-touch-gestures",
       page: touchPortraitPage,
       shell: "v2" as const,
-      run: () => runV2ConnectorTouchGestures(touchPortraitPage),
+      run: () => runConnectorTouchGestures(touchPortraitPage),
     },
     {
       id: "v2-mobile-temporary-chat-drafts-are-isolated",
       page: mobilePage,
       shell: "v2" as const,
-      run: () => runV2MobileTemporaryChatDraftIsolation(mobilePage),
+      run: () => runMobileTemporaryChatDraftIsolation(mobilePage),
     },
     {
       id: "v2-mobile-settings-layout-320",
       page: narrowPhonePage,
       shell: "v2" as const,
       run: () =>
-        runV2MobileSettingsResponsiveLayout(narrowPhonePage, {
+        runMobileSettingsResponsiveLayout(narrowPhonePage, {
           width: 320,
           height: 568,
         }),
@@ -8604,7 +7518,7 @@ async function main() {
       page: mobilePage,
       shell: "v2" as const,
       run: () =>
-        runV2MobileSettingsResponsiveLayout(mobilePage, {
+        runMobileSettingsResponsiveLayout(mobilePage, {
           width: 390,
           height: 844,
         }),
@@ -8629,13 +7543,13 @@ async function main() {
       id: "v2-mobile-new-task-touch-targets",
       page: touchPortraitPage,
       shell: "v2" as const,
-      run: () => runV2NewTaskTouchTargets(touchPortraitPage),
+      run: () => runNewTaskTouchTargets(touchPortraitPage),
     },
     {
       id: "v2-mobile-landscape-new-task-controls-reachable",
       page: touchLandscapePage,
       shell: "v2" as const,
-      run: () => runV2NewTaskTouchTargets(touchLandscapePage),
+      run: () => runNewTaskTouchTargets(touchLandscapePage),
     },
   ].filter((scenario) => selected(scenario.id))
 

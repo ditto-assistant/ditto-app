@@ -124,6 +124,11 @@ export const billingRoutes: SimulatorRoute[] = [
     },
     features: { review: false, customDomains: false, remoteControl: false },
   })),
+  // Billing is unavailable in the simulator, so the estimate is too.
+  route("GET", "/api/v5/billing/usage-forecast", () => ({
+    status: "usage_history_unavailable",
+    range_available: false,
+  })),
   route("PATCH", "/api/v5/billing/resources/settings", unavailablePayment),
   route(
     "GET",

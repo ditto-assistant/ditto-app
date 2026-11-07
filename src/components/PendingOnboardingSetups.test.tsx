@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, expect, it, vi } from "vitest"
 import PendingOnboardingSetups from "./PendingOnboardingSetups"
 const mocks = vi.hoisted(() => ({
@@ -54,6 +54,7 @@ it("removes the pinned setup once activation is acknowledged", () => {
     screen.getByRole("region", { name: "Unfinished agents" })
   ).toBeInTheDocument()
   setData({ journeys: [draft("saved-1", "ready")] })
+  flush()
   expect(screen.queryByTestId("unfinished-agent")).not.toBeInTheDocument()
 })
 it("keeps additional unfinished agents discoverable from home", () => {

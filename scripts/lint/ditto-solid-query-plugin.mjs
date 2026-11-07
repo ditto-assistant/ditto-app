@@ -6,7 +6,12 @@ const QUERY_HOOK_NAMES = new Set([
   "useQuery",
 ])
 
-const SOLID_DERIVED_CALLS = new Set(["createMemo", "createSelector"])
+const SOLID_DERIVED_CALLS = new Set([
+  "createMemo",
+  "createSelector",
+  "createEffect",
+  "createRenderEffect",
+])
 const IGNORED_ACCESSOR_PREFIX =
   /^(act|add|close|delete|focus|handle|loadMore$|on|open|parse|persist|reconcile|remove|save|start|stop|submit|toggle)/
 const QUERY_RESULT_NAME =
@@ -485,9 +490,9 @@ const requireGuardedJsxQueryDataRule = {
     },
     messages: {
       missingJsxGuard:
-        'JSX reads "{{name}}.data" without a dominating {{name}}.isPending / {{name}}.isSuccess / {{name}}.status === "success" guard (the read must sit in the guarded branch of a ternary/logical/<Show when>/<Match when>, not merely near a guard). A cold query suspends the nearest <Suspense> (usually the app-wide AppSkeleton) and remounts the shell. Guard the read or isolate it under an inner <Suspense>.',
+        'JSX reads "{{name}}.data" without a dominating {{name}}.isPending / {{name}}.isSuccess / {{name}}.status === "success" guard (the read must sit in the guarded branch of a ternary/logical/<Show when>/<Match when>, not merely near a guard). A cold query suspends the nearest <Loading> (usually the app-wide AppSkeleton) and remounts the shell. Guard the read or isolate it under an inner <Loading>.',
       missingBodyGuard:
-        'Component body reads "{{name}}.data" without a dominating {{name}}.isPending / {{name}}.isSuccess guard. Component bodies are render-tracked, so a cold query suspends the nearest <Suspense> (usually the app-wide AppSkeleton) and remounts the shell. Guard the read ({{name}}.isPending ? fallback : {{name}}.data) or return early on {{name}}.isPending.',
+        'Component body reads "{{name}}.data" without a dominating {{name}}.isPending / {{name}}.isSuccess guard. Component bodies are render-tracked, so a cold query suspends the nearest <Loading> (usually the app-wide AppSkeleton) and remounts the shell. Guard the read ({{name}}.isPending ? fallback : {{name}}.data) or return early on {{name}}.isPending.',
       isLoadingIsNotAGuard:
         '{{name}}.isLoading is not a data-availability guard for "{{name}}.data": persist-rehydrated queries are pending+idle, so isLoading stays false while .data is still undefined and the read suspends (root cause of the #1845 app-wide remount cascade). Guard with {{name}}.isPending or {{name}}.isSuccess instead.',
     },
@@ -553,12 +558,12 @@ const requireGuardedJsxQueryDataRule = {
 
         let isBodyRead = false
         if (containerIdx !== -1) {
-          // An intentional inner <Suspense> isolates the region; the read
+          // An intentional inner <Loading> isolates the region; the read
           // cannot reach the app-wide boundary.
           for (let i = 0; i <= containerIdx; i++) {
             if (
               ancestors[i].type === "JSXElement" &&
-              jsxElementName(ancestors[i]) === "Suspense"
+              jsxElementName(ancestors[i]) === "Loading"
             ) {
               return
             }
@@ -579,7 +584,7 @@ const requireGuardedJsxQueryDataRule = {
           // plain initializer like `const rows = query.data?.rows ?? []`
           // suspends just like a JSX read. Only fires when the innermost
           // enclosing function is itself a component — which exempts reads in
-          // event handlers, createEffect/onMount/onCleanup callbacks, derived
+          // event handlers, createEffect/onSettled/onCleanup callbacks, derived
           // accessors (covered by require-guarded-query-data), and any other
           // nested non-render function. Async functions never suspend render.
           isBodyRead = true
@@ -701,7 +706,7 @@ const requireGuardedQueryDataRule = {
     },
     messages: {
       missingGuard:
-        'Guard query.data in derived Solid accessors with isPending or isSuccess/status === "success". isLoading alone is not enough; local Suspense ownership belongs in component JSX, not hidden accessors.',
+        'Guard query.data in derived Solid accessors with isPending or isSuccess/status === "success". isLoading alone is not enough; local Loading ownership belongs in component JSX, not hidden accessors.',
     },
   },
   create(context) {

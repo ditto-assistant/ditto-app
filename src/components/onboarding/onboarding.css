@@ -30,3 +30,16 @@
     animation-duration: 0ms !important;
   }
 }
+
+/* The welcome modal's Ditto mark: the brand symbol, inked in the text colour
+   so it reads on both themes (same mask as the empty chat's home mark). */
+.welcome-modal-mark {
+  display: block;
+  width: 52px;
+  height: 58px;
+  background: currentColor;
+  mask: url("/assets/brand-kit/svg/ditto-symbol-ink.svg") center / contain
+    no-repeat;
+  -webkit-mask: url("/assets/brand-kit/svg/ditto-symbol-ink.svg") center /
+    contain no-repeat;
+}

@@ -75,6 +75,7 @@ import { transcribeAudio } from "@/api/transcription"
 import { updateUserName } from "@/api/updateUserName"
 import { deleteConversation, uploadFile } from "@/api/userContent"
 import { requestVoicePreview } from "@/api/voicePreview"
+import { simulatorSeedMemories } from "../mockChatState"
 import * as simulatorFetch from "../mockFetch"
 import * as simulatorFetchDittoAPI from "../mockFetchDittoAPI"
 import { SIMULATOR_UPLOAD_ORIGIN } from "../mockUploads"
@@ -156,6 +157,14 @@ describe("simulator memory routes", () => {
       false
     )
     await expect(fetchMemoryByPairID("sim-main-1")).rejects.toThrow()
+  })
+
+  it("opens each memory a simulated reply recalls", async () => {
+    for (const recalled of simulatorSeedMemories) {
+      const memory = await fetchMemoryByPairID(recalled.pairID)
+      expect(memory.id).toBe(recalled.pairID)
+      expect(`User: ${textOf(memory.input)}`).toBe(recalled.preview)
+    }
   })
 
   it("resolves every listed subject and keeps edits in step with the map", async () => {

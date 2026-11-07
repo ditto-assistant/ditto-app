@@ -31,6 +31,7 @@ const PLATFORM_LABEL: Record<ConnectorPlatform, string> = {
   telegram: "Telegram",
   discord: "Discord",
   whatsapp: "WhatsApp",
+  groupme: "GroupMe",
   unknown: "Chat",
 }
 
@@ -85,12 +86,14 @@ const ConnectorTranscript: Component<ConnectorTranscriptProps> = (props) => {
             const own = isOwn(message, props.ownerName)
             return (
               <div
-                class="connector-message"
-                classList={{
-                  "is-own": own,
-                  "is-continuation": message.continuation,
-                  "is-unattributed": !message.speaker,
-                }}
+                class={[
+                  "connector-message",
+                  {
+                    "is-own": own,
+                    "is-continuation": message.continuation,
+                    "is-unattributed": !message.speaker,
+                  },
+                ]}
               >
                 <Show when={message.speaker && !message.continuation && !own}>
                   <div

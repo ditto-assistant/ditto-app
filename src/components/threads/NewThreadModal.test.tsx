@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import { toast } from "@/lib/toast"
@@ -139,10 +140,18 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mockKgID,
 }))
 
+vi.mock("@/components/threads/AgentModelField", () => ({
+  AgentModelField: (props: { threadId: string; kgId: string }) => (
+    <div data-testid="agent-model-field">
+      {props.threadId}|{props.kgId}
+    </div>
+  ),
+}))
+
 vi.mock("@/hooks/useAgentTools", () => ({
   useRequestCompanyMCPConnectionAccess: () => ({
     isPending: false,
-    mutateAsync: vi.fn(),
+    mutate: vi.fn(),
   }),
   useAgentTools: (enabled: () => boolean) => {
     mockToolsEnabled(enabled())
@@ -365,6 +374,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
 }))
 
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
+import type { JSX } from "@solidjs/web"
 
 describe("NewThreadModal", () => {
   beforeEach(() => {
@@ -389,6 +399,7 @@ describe("NewThreadModal", () => {
 
   afterEach(() => {
     vi.runOnlyPendingTimers()
+    flush()
     vi.useRealTimers()
   })
 
@@ -440,8 +451,11 @@ describe("NewThreadModal", () => {
         screen.queryByPlaceholderText("Search subjects or memories...")
       ).not.toBeInTheDocument()
       expect(screen.queryByText("Notes")).not.toBeInTheDocument()
+      expect(screen.queryByTestId("agent-model-field")).not.toBeInTheDocument()
       fireEvent.input(input, { target: { value: "Investigate latency" } })
+      flush()
       fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+      flush()
       await Promise.resolve()
       expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith("child-chat", {
         title: "Investigate latency",
@@ -482,6 +496,7 @@ describe("NewThreadModal", () => {
         screen.getByPlaceholderText("Search subjects or memories...")
       ).toBeInTheDocument()
       fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+      flush()
       await Promise.resolve()
       expect(mockUpdateThread).toHaveBeenCalledWith("agent-main", {
         title: "Coding agent",
@@ -495,10 +510,12 @@ describe("NewThreadModal", () => {
 
     const input = screen.getByPlaceholderText("Search subjects or memories...")
     fireEvent.input(input, { target: { value: "rea" } })
+    flush()
 
     expect(screen.getByRole("button", { name: "React" })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "React" }))
+    flush()
 
     expect(input).toHaveValue("rea")
     expect(screen.getByLabelText("Remove subject React")).toBeInTheDocument()
@@ -515,6 +532,26 @@ describe("NewThreadModal", () => {
     metadata,
     createdAt: "2026-09-16T12:00:00Z",
     updatedAt: "2026-09-16T12:00:00Z",
+  })
+
+  it("shows the agent's model and space only when editing an existing agent", () => {
+    mockOpeningContext = "agent"
+    mockKgID = "app_1_owner"
+    const created = render(() => <NewThreadModal />)
+    expect(screen.queryByTestId("agent-model-field")).not.toBeInTheDocument()
+    created.unmount()
+
+    mockEditingSession = editableAgent()
+    const edited = render(() => <NewThreadModal />)
+    expect(screen.getByTestId("agent-model-field")).toHaveTextContent(
+      "research-main|app_1_owner"
+    )
+    edited.unmount()
+
+    // An unresolved space must not fall back to Main's agent.
+    mockKgID = undefined
+    render(() => <NewThreadModal />)
+    expect(screen.queryByTestId("agent-model-field")).not.toBeInTheDocument()
   })
 
   it("loads agent details and existing context without rewriting unchanged items", async () => {
@@ -562,7 +599,9 @@ describe("NewThreadModal", () => {
     fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
       target: { value: "Review primary sources" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
     await vi.waitFor(() =>
       expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
         "research-main",
@@ -604,6 +643,7 @@ describe("NewThreadModal", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Retry loading context" })
     )
+    flush()
     await vi.waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Save Changes" })
@@ -632,8 +672,10 @@ describe("NewThreadModal", () => {
     fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
       target: { value: "Unsaved research details" },
     })
+    flush()
     mockKgID = "app_other_space"
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(mockFetch).not.toHaveBeenCalled()
     expect(mockUpdateThread).not.toHaveBeenCalled()
@@ -656,7 +698,9 @@ describe("NewThreadModal", () => {
     fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
       target: { value: "Shared research" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
     await vi.waitFor(() =>
       expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
         "research-main",
@@ -685,6 +729,7 @@ describe("NewThreadModal", () => {
     )
     render(() => <NewThreadModal />)
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
     expect(screen.getByRole("textbox", { name: "Ditto name" })).toBeDisabled()
     expect(screen.getByRole("textbox", { name: "Description" })).toBeDisabled()
     expect(
@@ -714,13 +759,17 @@ describe("NewThreadModal", () => {
       screen.getByPlaceholderText("e.g. Focus on my work experience in SF..."),
       { target: { value: "Use primary sources" } }
     )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(mockUpdateThread).not.toHaveBeenCalled()
     expect(toast.success).not.toHaveBeenCalled()
     expect(mockCreateCloseHandler).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
     await vi.waitFor(() =>
       expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
         "research-main",
@@ -749,10 +798,12 @@ describe("NewThreadModal", () => {
 
     const input = screen.getByPlaceholderText("Search subjects or memories...")
     fireEvent.input(input, { target: { value: "bud" } })
+    flush()
 
     expect(screen.getByRole("button", { name: /Budget/i })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Budget/i }))
+    flush()
 
     expect(input).toHaveValue("bud")
     expect(screen.getByLabelText("Remove memory Budget")).toBeInTheDocument()
@@ -764,11 +815,12 @@ describe("NewThreadModal", () => {
     render(() => <NewThreadModal />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create Ditto" }))
+    flush()
     await Promise.resolve()
 
     expect(mockCreateThread).toHaveBeenCalledOnce()
     expect(mockCreateThread).toHaveBeenCalledWith(
-      expect.objectContaining({ allowedTools: [] })
+      expect.objectContaining({ allowedTools: [], welcome: true })
     )
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-123")
     expect(mockFocusMainInput).toHaveBeenCalledOnce()
@@ -784,6 +836,7 @@ describe("NewThreadModal", () => {
     ).not.toBeVisible()
 
     fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
 
     expect(screen.getByRole("radio", { name: /All tools/i })).toHaveAttribute(
       "aria-checked",
@@ -802,7 +855,9 @@ describe("NewThreadModal", () => {
       "Cite original sources.\nSeparate facts from assumptions."
 
     fireEvent.input(input, { target: { value: instructions } })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     expect(input).toHaveValue(instructions)
     expect(
       screen.queryByRole("button", { name: /Remove note/i })
@@ -810,10 +865,12 @@ describe("NewThreadModal", () => {
     expect(mockCreateThread).not.toHaveBeenCalled()
 
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true })
+    flush()
     expect(input).toHaveValue("")
     expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled()
 
     fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
     await vi.waitFor(() =>
       expect(mockCreateThread).toHaveBeenCalledExactlyOnceWith({
         title: undefined,
@@ -826,6 +883,7 @@ describe("NewThreadModal", () => {
           },
         ],
         allowedTools: [],
+        welcome: true,
       })
     )
   })
@@ -835,19 +893,25 @@ describe("NewThreadModal", () => {
     render(() => <NewThreadModal />)
 
     fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /GitHub/i }))
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: /Disable Get File Contents/i })
     )
+    flush()
     const limitedAccess = screen.getByRole("radio", {
       name: /Limited access/i,
     })
     fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
     expect(
       screen.getByRole("radio", { name: /Limited access/i })
     ).not.toBeVisible()
     fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
     expect(screen.getByRole("radio", { name: /Limited access/i })).toBe(
       limitedAccess
     )
@@ -855,6 +919,7 @@ describe("NewThreadModal", () => {
       screen.getByRole("button", { name: /Enable Get File Contents/i })
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Create Ditto" }))
+    flush()
     await Promise.resolve()
 
     expect(mockCreateThread).toHaveBeenCalledWith(
@@ -885,7 +950,9 @@ describe("NewThreadModal", () => {
     render(() => <NewThreadModal />)
 
     fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    flush()
 
     expect(
       screen.queryByRole("button", { name: /Disable Get File Contents/i })
@@ -893,6 +960,7 @@ describe("NewThreadModal", () => {
     expect(screen.getByRole("switch", { name: "GitHub tools" })).toBeChecked()
 
     fireEvent.click(screen.getByRole("button", { name: /GitHub/i }))
+    flush()
 
     expect(
       screen.getByRole("button", { name: /Disable Get File Contents/i })
@@ -904,8 +972,11 @@ describe("NewThreadModal", () => {
     render(() => <NewThreadModal />)
 
     fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Ditto tools/i }))
+    flush()
 
     expect(
       screen.getByRole("switch", { name: "Browser category" })
@@ -934,6 +1005,7 @@ describe("NewThreadModal", () => {
     ).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /^Browser/ }))
+    flush()
 
     expect(
       screen.getByRole("button", { name: "Disable Browser Navigate" })
@@ -943,12 +1015,14 @@ describe("NewThreadModal", () => {
     ).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("switch", { name: "Browser category" }))
+    flush()
 
     expect(
       screen.getByRole("button", { name: "Enable Browser Navigate" })
     ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /^Memory/ }))
+    flush()
 
     expect(
       screen.queryByRole("button", { name: "Enable Browser Navigate" })
@@ -962,13 +1036,16 @@ describe("NewThreadModal", () => {
     render(() => <NewThreadModal />)
 
     fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    flush()
     expect(
       screen.getByRole("switch", { name: "Connected apps tools" })
     ).toBeChecked()
     expect(screen.queryByText("Notion")).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Connected apps/i }))
+    flush()
 
     expect(
       screen.getByRole("switch", {
@@ -994,8 +1071,10 @@ describe("NewThreadModal", () => {
         name: "Destructive connected app tools",
       })
     )
+    flush()
 
     fireEvent.click(screen.getByRole("button", { name: /Notion/ }))
+    flush()
 
     expect(
       screen.getByRole("switch", { name: "Notion Read-only actions" })
@@ -1013,6 +1092,7 @@ describe("NewThreadModal", () => {
     fireEvent.click(
       screen.getByRole("switch", { name: "Notion Write actions" })
     )
+    flush()
     expect(
       screen.getByRole("button", { name: "Enable Create Page" })
     ).toBeInTheDocument()
@@ -1025,10 +1105,14 @@ describe("NewThreadModal", () => {
     render(() => <NewThreadModal />)
 
     fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Connected apps/i }))
+    flush()
 
     fireEvent.click(screen.getByRole("switch", { name: "Jira actions" }))
+    flush()
     expect(
       screen.getByRole("switch", { name: "Jira actions" })
     ).not.toBeChecked()
@@ -1038,6 +1122,7 @@ describe("NewThreadModal", () => {
         name: "Destructive connected app tools",
       })
     )
+    flush()
     expect(
       screen.getByRole("switch", {
         name: "Destructive connected app tools",
@@ -1049,6 +1134,7 @@ describe("NewThreadModal", () => {
         name: "Destructive connected app tools",
       })
     )
+    flush()
     expect(
       screen.getByRole("switch", {
         name: "Destructive connected app tools",
@@ -1060,6 +1146,7 @@ describe("NewThreadModal", () => {
     ).not.toBeChecked()
 
     fireEvent.click(screen.getByRole("button", { name: /Jira/ }))
+    flush()
     expect(
       screen.getByRole("switch", { name: "Jira Read-only actions" })
     ).not.toBeChecked()

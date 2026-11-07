@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connected chats",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Only show typing status when supported",
+          "description": "Ditto now announces that you’re typing only when the connected chat explicitly supports typing indicators. You can still compose and send messages in chats that don’t offer that feature."
+        }
+      ]
+    }
+  ]
+}

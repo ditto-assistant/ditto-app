@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Mobile layout",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open a document without a loading stall",
+          "description": "New documents no longer get stuck on “Opening file…” when you open them from Files."
+        },
+        {
+          "type": "improved",
+          "title": "Keep chat controls readable on narrow screens",
+          "description": "On small phones, the chat title stays visible in the header. The temporary-chat control moves out of the way until you need it, and the summary drawer keeps your draft above the keyboard while you type."
+        }
+      ]
+    }
+  ]
+}

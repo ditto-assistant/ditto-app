@@ -1,4 +1,4 @@
-import { createSignal, onMount } from "solid-js"
+import { createSignal, onSettled } from "solid-js"
 import { getNativeStorefrontCountryCode } from "@/lib/nativeSubscriptionManagement"
 import { isNativeIOSPlatform } from "@/lib/platform"
 
@@ -10,7 +10,7 @@ export function useAppStorefront() {
   const [isLoading, setIsLoading] = createSignal(isNativeIOS)
   const [isUnavailable, setIsUnavailable] = createSignal(!isNativeIOS)
 
-  onMount(() => {
+  onSettled(() => {
     if (!isNativeIOS) return
 
     void getNativeStorefrontCountryCode()

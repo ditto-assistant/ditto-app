@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agent sidebar improvements",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse large agent lists faster",
+          "description": "The agent pane opens more quickly, and large agent directories load in fewer steps so you can get to the agent you need sooner."
+        }
+      ]
+    }
+  ]
+}

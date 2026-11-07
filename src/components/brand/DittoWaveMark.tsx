@@ -1,5 +1,6 @@
-import { createUniqueId, type JSX, mergeProps, splitProps } from "solid-js"
+import { createUniqueId, merge, omit } from "solid-js"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 const GLYPH_EYE_TOP =
   "M 0 25.401a 6.356 6.356 0 1 0 12.712 0a 6.356 6.356 0 1 0 -12.712 0ZM 2.165 23.115a 1.905 1.905 0 1 0 3.81 0a 1.905 1.905 0 1 0 -3.81 0Z"
@@ -28,8 +29,9 @@ export interface DittoWaveGlyphProps
 
 /** The rounded, avatar-eyed mark reserved for the wave-grid identity assets. */
 export const DittoWaveGlyph = (props: DittoWaveGlyphProps) => {
-  const merged = mergeProps({ size: 192, label: "Ditto" }, props)
-  const [local, rest] = splitProps(merged, ["size", "typeIn", "label", "class"])
+  const merged = merge({ size: 192, label: "Ditto" }, props)
+  const local = merged
+  const rest = omit(merged, "size", "typeIn", "label", "class")
 
   return (
     <svg
@@ -43,7 +45,7 @@ export const DittoWaveGlyph = (props: DittoWaveGlyphProps) => {
       )}
       role={local.label ? "img" : undefined}
       aria-label={local.label || undefined}
-      aria-hidden={local.label ? undefined : true}
+      aria-hidden={local.label ? undefined : "true"}
       {...rest}
     >
       <g class="ditto-wave-eye ditto-wave-eye-1">
@@ -78,16 +80,12 @@ export interface DittoWaveWordmarkProps
 
 /** Rounded launch wordmark with optically enlarged eyes and one-piece t forms. */
 export const DittoWaveWordmark = (props: DittoWaveWordmarkProps) => {
-  const merged = mergeProps({ height: 48, label: "Ditto" }, props)
+  const merged = merge({ height: 48, label: "Ditto" }, props)
   const maskId = createUniqueId()
   const t1MaskId = `${maskId}-t1`
   const t2MaskId = `${maskId}-t2`
-  const [local, rest] = splitProps(merged, [
-    "animateIn",
-    "height",
-    "label",
-    "class",
-  ])
+  const local = merged
+  const rest = omit(merged, "animateIn", "height", "label", "class")
 
   return (
     <svg
@@ -101,7 +99,7 @@ export const DittoWaveWordmark = (props: DittoWaveWordmarkProps) => {
       )}
       role={local.label ? "img" : undefined}
       aria-label={local.label || undefined}
-      aria-hidden={local.label ? undefined : true}
+      aria-hidden={local.label ? undefined : "true"}
       {...rest}
     >
       <defs>

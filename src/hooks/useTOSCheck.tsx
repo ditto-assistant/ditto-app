@@ -26,24 +26,26 @@ export function useTOSCheck(): UseTOSCheckResult {
   const tosService = useTermsOfService()
   const skipTOS = shouldSkipTOSForLocalTesting()
 
-  createEffect(() => {
-    if (skipTOS) return
-    const userId = user()?.uid
-    const status = tosService.status
-    const tos = tosService.tos
-
-    if (
-      userId &&
-      !tosService.tosLoading &&
-      !tosService.statusLoading &&
-      status &&
-      tos &&
-      !hasAcceptedCurrentTOS(status, tos, userId) &&
-      !showTOS()
-    ) {
-      setShowTOS(true)
+  createEffect(
+    () => {
+      const userId = user()?.uid
+      const status = tosService.status
+      const tos = tosService.tos
+      return (
+        !skipTOS &&
+        userId &&
+        !tosService.tosLoading &&
+        !tosService.statusLoading &&
+        status &&
+        tos &&
+        !hasAcceptedCurrentTOS(status, tos, userId) &&
+        !showTOS()
+      )
+    },
+    (shouldShow) => {
+      if (shouldShow) setShowTOS(true)
     }
-  })
+  )
 
   return {
     showTOS,

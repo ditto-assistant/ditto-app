@@ -53,7 +53,8 @@ describe("NoticeCard", () => {
   it("springs back from a short drag, and leaves a vertical one to Sonner", () => {
     const dismiss = vi.fn()
     const { card } = mount(dismiss)
-    vi.spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValue(1000)
+    let time = 0
+    vi.spyOn(performance, "now").mockImplementation(() => (time += 1000))
     swipe(card, 30)
     swipe(card, 5, 120)
     expect(dismiss).not.toHaveBeenCalled()

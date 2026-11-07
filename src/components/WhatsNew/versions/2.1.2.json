@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer Reply Costs",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See reply costs at a glance",
+          "description": "The cost line is easier to read on mobile, keeping the price visible even in a narrow layout. Expand it for a cleaner breakdown that names the model once and shows retry or failure details when they matter."
+        }
+      ]
+    }
+  ]
+}

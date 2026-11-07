@@ -14,6 +14,14 @@ describe("MCP harness identity", () => {
     ).toEqual({ name: "Codex", logoKey: "codex" })
   })
 
+  it("recognizes server-attributed Grok", () => {
+    expect(
+      mcpHarnessIdentity({
+        mcpHarness: { id: "grok", evidence: "oauth_redirect" },
+      })
+    ).toEqual({ name: "Grok", logoKey: "grok" })
+  })
+
   it.each(["constructor", "__proto__", "toString", "unknown"])(
     "rejects unsupported id %s",
     (id) => {

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer Slack connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review Slack permissions before connecting",
+          "description": "Before connecting Slack, you can now see that Ditto may read your conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before you authorize access."
+        }
+      ]
+    }
+  ]
+}

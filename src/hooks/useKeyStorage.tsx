@@ -13,6 +13,7 @@ import {
   upsertUserKeys,
 } from "@/api/keyStorage"
 import { useAuth } from "@/hooks/useAuth"
+import { queryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /**
@@ -24,11 +25,13 @@ export function useSavedKeys(): Accessor<KeyStorageStatus[] | undefined> {
   const [keys, setKeys] = createSignal<KeyStorageStatus[]>()
   // The query key carries the user id, so an account switch starts empty. A
   // failed background refetch keeps the last keys; effects never suspend.
-  createEffect(() => {
-    const data = query.data
-    if (data) setKeys(data.keys)
-    else if (query.isError) setKeys(undefined)
-  })
+  createEffect(
+    () => ({ data: queryData(query), isError: query.isError }),
+    ({ data, isError }) => {
+      if (data) setKeys(data.keys)
+      else if (isError) setKeys(undefined)
+    }
+  )
   return keys
 }
 

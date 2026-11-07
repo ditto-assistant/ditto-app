@@ -72,6 +72,25 @@ export const simulatorNotificationSeed = (): SimulatorNotification[] => {
       },
     },
     {
+      // A reply preview that quotes TeX: the panel and toast must read it as
+      // text, not show the source (DITTO-1792).
+      id: "sim-notif-turn-math",
+      type: "turn_completed",
+      title: "Ditto replied",
+      body: "Render this: $$\\int_0^1 x^2 dx = \\frac{1}{3}$$ and inline \\(e^{i\\pi}+1=0\\)",
+      resourceType: "agent_chat_message",
+      resourceId: "sim-msg-2",
+      agentId: "main",
+      kgId: "",
+      readAt: "",
+      createdAt: at(2),
+      read: false,
+      metadata: {
+        kind: "turn_completed",
+        severity: "info",
+      },
+    },
+    {
       id: "sim-notif-2",
       type: "friend_request",
       title: "alex sent you a friend request",

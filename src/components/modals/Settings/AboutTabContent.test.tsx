@@ -57,7 +57,7 @@ describe("AboutTabContent", () => {
     cleanup()
   })
 
-  it("shows the Ditto version without native app details on web", () => {
+  it("shows the Ditto version without native app details on web", async () => {
     render(() => <AboutTabContent />)
 
     expect(screen.getByText("Ditto version")).toBeInTheDocument()

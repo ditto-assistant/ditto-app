@@ -2,14 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   beginComposioBundleRun,
   cancelComposioBundleRun,
+  clearComposioCallbackParam,
   clearComposioConnectParam,
   composioBundleStepStates,
   type ComposioLinkNavigator,
+  finishComposioCallbackEarly,
   isComposioCallbackPage,
   matchesComposioConnectSlug,
   newComposioBundleRun,
-  readComposioConnectParam,
+  onComposioConnectionComplete,
   readComposioBundleRun,
+  readComposioConnectParam,
   resumeComposioBundleRun,
   signalComposioConnectionComplete,
   writeComposioBundleRun,
@@ -200,6 +203,30 @@ describe("callback signalling", () => {
     ).toBe(true)
   })
 
+  it("carries the selected reconnect ID through callback storage and clears it from the URL", () => {
+    const target = callbackWindow(
+      "?composio_connection=complete&composio_reconnect_id=ca-selected"
+    )
+    const listener = vi.fn()
+    const stop = onComposioConnectionComplete(listener)
+    signalComposioConnectionComplete(target)
+    const value = localStorage.getItem("apps:composio-connection-complete")!
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "apps:composio-connection-complete",
+        newValue: value,
+      })
+    )
+    expect(listener).toHaveBeenCalledWith("ca-selected")
+    clearComposioCallbackParam(target)
+    expect(target.history.replaceState).toHaveBeenCalledWith(
+      null,
+      "",
+      "/settings/apps"
+    )
+    stop()
+  })
+
   it("writes a different value each time, or the opener never hears the second one", () => {
     signalComposioConnectionComplete()
     const first = localStorage.getItem("apps:composio-connection-complete")
@@ -208,6 +235,70 @@ describe("callback signalling", () => {
     expect(localStorage.getItem("apps:composio-connection-complete")).not.toBe(
       first
     )
+  })
+})
+
+// DITTO-1818: the popup only closed once Settings › Apps had mounted inside
+// it, signed in, at the right route. A single connection needs none of that.
+describe("finishComposioCallbackEarly", () => {
+  const popupAt = (search: string) =>
+    ({
+      location: { href: `https://app.heyditto.ai/settings/apps${search}` },
+      history: { state: null, replaceState: vi.fn() },
+      close: vi.fn(),
+      closed: false,
+      setTimeout: vi.fn(),
+    }) as unknown as Window & { close: ReturnType<typeof vi.fn> }
+
+  it("signals the opener and closes a single connection's window before the app renders", () => {
+    const target = popupAt("?composio_connection=complete")
+    const listener = vi.fn()
+    const stop = onComposioConnectionComplete(listener)
+
+    expect(finishComposioCallbackEarly(target)).toBe(true)
+
+    const value = localStorage.getItem("apps:composio-connection-complete")
+    expect(value).not.toBeNull()
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "apps:composio-connection-complete",
+        newValue: value,
+      })
+    )
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(target.close).toHaveBeenCalledTimes(1)
+    expect(target.history.replaceState).toHaveBeenCalledWith(
+      null,
+      "",
+      "/settings/apps"
+    )
+    stop()
+  })
+
+  it("does nothing on an ordinary page load", () => {
+    const target = popupAt("")
+    expect(finishComposioCallbackEarly(target)).toBe(false)
+    expect(target.close).not.toHaveBeenCalled()
+    expect(localStorage.getItem("apps:composio-connection-complete")).toBeNull()
+  })
+
+  it("leaves a multi-app run in progress to the Apps surface that mints its next link", () => {
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googledrive"]))
+    const target = popupAt("?composio_connection=complete")
+
+    expect(finishComposioCallbackEarly(target)).toBe(false)
+    expect(target.close).not.toHaveBeenCalled()
+    expect(readComposioBundleRun()?.status).toBe("running")
+  })
+
+  it("ends a run that was stopped from the dialog along with its window", () => {
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googledrive"]))
+    cancelComposioBundleRun()
+    const target = popupAt("?composio_connection=complete")
+
+    expect(finishComposioCallbackEarly(target)).toBe(true)
+    expect(target.close).toHaveBeenCalledTimes(1)
+    expect(readComposioBundleRun()).toBeNull()
   })
 })
 

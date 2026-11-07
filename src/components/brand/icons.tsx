@@ -1,6 +1,7 @@
-import { type JSX, mergeProps, splitProps } from "solid-js"
+import { merge, omit } from "solid-js"
 import { cn } from "@/lib/utils"
 import "./brand.css"
+import type { JSX } from "@solidjs/web"
 
 /**
  * Ditto icon set, drawn from the wordmark's DNA: flat butt-cut strokes,
@@ -18,13 +19,9 @@ export interface DittoIconProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
 }
 
 const IconBase = (props: DittoIconProps & { children: JSX.Element }) => {
-  const merged = mergeProps({ size: 20 }, props)
-  const [local, rest] = splitProps(merged, [
-    "size",
-    "label",
-    "class",
-    "children",
-  ])
+  const merged = merge({ size: 20 }, props)
+  const local = merged
+  const rest = omit(merged, "size", "label", "class", "children")
   return (
     <svg
       viewBox="0 0 24 24"
@@ -33,7 +30,7 @@ const IconBase = (props: DittoIconProps & { children: JSX.Element }) => {
       class={cn("ditto-icon", local.class)}
       role={local.label ? "img" : undefined}
       aria-label={local.label || undefined}
-      aria-hidden={local.label ? undefined : true}
+      aria-hidden={local.label ? undefined : "true"}
       {...rest}
     >
       {local.children}

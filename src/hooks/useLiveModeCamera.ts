@@ -283,7 +283,7 @@ export function useLiveModeCamera() {
 
   function startCamera(opts: LiveModeCameraOptions): Promise<void> {
     if (operation) return operation
-    if (cameraOn()) return Promise.resolve()
+    if (stream) return Promise.resolve()
     if (!navigator.mediaDevices?.getUserMedia) {
       return Promise.reject(
         new DOMException("Camera is unavailable", "NotFoundError")

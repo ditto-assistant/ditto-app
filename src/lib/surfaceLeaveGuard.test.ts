@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   registerSurfaceLeaveGuard,
@@ -5,7 +6,9 @@ import {
 } from "./surfaceLeaveGuard"
 import * as home from "@/hooks/useHomeScreen"
 
-vi.mock("@/lib/chat-scroll", () => ({ rememberChatSurfaceDeparture: vi.fn() }))
+vi.mock("@/lib/chat/scrollController", () => ({
+  rememberChatSurfaceDeparture: vi.fn(),
+}))
 
 let unregister = () => {}
 afterEach(() => unregister())
@@ -19,17 +22,20 @@ function deferred<T>() {
 }
 
 describe("surface leave guard", () => {
-  it("keeps ordinary navigation synchronous without a guard", () => {
+  it("commits ordinary navigation on the next flush without a guard", () => {
     home.requestFiles({ view: "projects", workspaceId: "workspace-a" })
+    flush()
     expect(home.mainSurface()).toBe("files")
     expect(home.requestedFilesWorkspaceId()).toBe("workspace-a")
     home.requestAI("workflows")
+    flush()
     expect(home.mainSurface()).toBe("ai")
     expect(home.settingsSurfaceTab()).toBe("workflows")
   })
 
   it("defers the entire destination and uses only the latest request", async () => {
     home.requestAI("workflows")
+    flush()
     const before = home.requestedFilesWorkspaceId()
     const pending = deferred<boolean>()
     const save = vi.fn(() => pending.promise)
@@ -38,12 +44,15 @@ describe("surface leave guard", () => {
       beforeLeave: save,
     })
     home.requestFiles({ workspaceId: "first" })
+    flush()
     home.requestFiles({ workspaceId: "latest", view: "projects" })
+    flush()
     expect(home.mainSurface()).toBe("ai")
     expect(home.requestedFilesWorkspaceId()).toBe(before)
     expect(save).toHaveBeenCalledTimes(1)
     pending.resolve(true)
     await pending.promise
+    flush()
     expect(home.mainSurface()).toBe("files")
     expect(home.requestedFilesWorkspaceId()).toBe("latest")
     expect(home.requestedFilesNavigation()?.view).toBe("projects")
@@ -94,11 +103,13 @@ describe("surface leave guard", () => {
 describe("same surface navigation", () => {
   it("does not change an open Files destination when Stay is selected", async () => {
     home.requestFiles({ workspaceId: "original", view: "list" })
+    flush()
     unregister = registerSurfaceLeaveGuard({
       shouldBlock: () => true,
       beforeLeave: async () => false,
     })
     home.requestFiles({ workspaceId: "other", view: "projects" })
+    flush()
     await Promise.resolve()
     expect(home.requestedFilesWorkspaceId()).toBe("original")
     expect(home.requestedFilesNavigation()?.view).toBe("list")
@@ -106,6 +117,7 @@ describe("same surface navigation", () => {
 
   it("does not queue another thread in the same Chat surface when save fails", async () => {
     home.requestThread({ graphId: "main", sessionId: "original" })
+    flush()
     unregister = registerSurfaceLeaveGuard({
       shouldBlock: () => true,
       beforeLeave: async () => {
@@ -113,6 +125,7 @@ describe("same surface navigation", () => {
       },
     })
     home.requestThread({ graphId: "other", sessionId: "other" })
+    flush()
     await Promise.resolve()
     expect(home.requestedThread()).toEqual({
       graphId: "main",

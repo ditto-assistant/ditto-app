@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confluence connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Check and restore Confluence access",
+          "description": "Check whether a connected Confluence account is still ready to use. If access was rejected, Ditto identifies the affected account and lets you sign in again, subject to your available connection capacity."
+        }
+      ]
+    }
+  ]
+}

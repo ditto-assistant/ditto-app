@@ -1,4 +1,9 @@
-import type { QueryClient } from "@tanstack/solid-query"
+import type { InfiniteData, QueryClient } from "@tanstack/solid-query"
+import {
+  ConnectorMessageSchema,
+  type ConnectorMessagesPage,
+} from "@/api/connectors"
+import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import {
   type RehearsalOutcome,
   setSimulatorRehearsalScript,
@@ -12,6 +17,10 @@ import {
 } from "./routes/chatToWorkflow"
 import { failNextSimulatorScheduleSaves } from "./routes/agentsAutomations"
 import {
+  failNextSimulatorTermsAccepts,
+  simulatorTermsAcceptFailuresLeft,
+} from "./mockFetchDittoAPI"
+import {
   failNextSimulatorRun,
   setSimulatorFirstRunCheck,
   type SimulatorRunFailure,
@@ -21,11 +30,13 @@ import { setSimulatorFlags } from "./simulatorFlags"
 import { chatSidebarListUrl } from "@/api/chatSidebar"
 import type { ConnectorTypingAction } from "@/api/connectors"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
-import { forgetConnectorScrollAnchors } from "@/components/v2/v2ConnectorScrollMemory"
+import { forgetConnectorScrollAnchors } from "@/components/shell/connectorScrollMemory"
 import { cancelDraftWrites, clearAllLocalDrafts } from "@/lib/composerDrafts"
 import {
+  loadSimulatorGroupMePage,
   seedSimulatorConnectorThread,
   simulatorConnectorReactionsFor,
+  simulatorGroupMePageState,
   simulatorTypingPingsFor,
 } from "@/simulator/mockChatState"
 import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
@@ -35,6 +46,7 @@ import {
   requestFiles,
   requestFriends,
   requestMainAgent,
+  requestMemories,
   requestNewChat,
   requestSettings,
   setSettingsSurfaceTab,
@@ -44,15 +56,18 @@ import type { useThreads } from "@/hooks/useThreads"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
-import { requestV2FilePreview } from "@/lib/v2FilePreview"
+import { requestFilePreview } from "@/lib/filePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
 import {
   emitSimulatorChatFrame,
   publishConnectorProjectionUpdated,
 } from "@/api/chatSocket"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
-import { simulatorConversationsBySession } from "./mockChatState"
+import {
+  createSimulatorSession,
+  simulatorConversationsBySession,
+} from "./mockChatState"
+import type { Memory } from "@/types/memory"
 import { getDittoScenarioSim } from "./scenarioSim"
 import { persistSocketNotification } from "./scenarios/notifications"
 import {
@@ -69,7 +84,11 @@ import {
 } from "./simulatorOverrides"
 import { configureSimulatorGitHub } from "./simulatorGitHub"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
-import { simulatorSidebarRequests } from "./mockChatSidebar"
+import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
+import {
+  setSimulatorAgentPendingApprovals,
+  simulatorSidebarRequests,
+} from "./mockChatSidebar"
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
@@ -140,12 +159,11 @@ declare global {
       openMainThread: () => void
       openNewChat: () => void
       openFilesSurface: () => void
+      openMemoriesSurface: () => void
       openFilesSurfacePreservingThread: () => void
       openFriendsSurface: () => void
       openFilesPreview: (artifactId?: string, agentId?: string) => void
       openSettingsTab: (tab: SettingsSurfaceTab) => void
-      /** Hold the real scroll-preservation window while exercising Tab reveal. */
-      holdScrollPreservationForTabReveal: (durationMs?: number) => void
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
       refetchConversations: () => Promise<void>
@@ -275,6 +293,8 @@ declare global {
        * stay on screen while the request is in flight.
        */
       refetchConnectorMessages: (sessionId: string) => Promise<void>
+      /** GroupMe fixture's durable rows arriving before its HTTP reply. */
+      publishGroupMeOlderPage: () => void
       /**
        * Forget every mirrored composer draft AND every remembered reading
        * position.
@@ -383,7 +403,10 @@ declare global {
       /** Snapshot query cache state for simulator stability diagnostics. */
       queryStates: () => SimulatorQueryState[]
       sidebarRequests: typeof simulatorSidebarRequests
-      activeChat: () => { threadId: string | null; agentId: string | undefined }
+      activeChat: () => {
+        threadId: string | null
+        agentId: string | undefined
+      }
       /** Exercise a real no-data reset of the currently mounted directory or agent lane. */
       resetChatSidebarLane: (
         lane: "directory" | "agent",
@@ -392,12 +415,29 @@ declare global {
       ) => Promise<void>
       refetchChatSidebar: () => Promise<void>
       /**
+       * Park (count > 0) or settle (0) tool calls for one agent, then refresh
+       * the agent pane, to exercise its "needs you" row (DITTO-1900).
+       */
+      setAgentPendingApprovals: (
+        agentId: string,
+        count: number
+      ) => Promise<void>
+      /**
        * Inject a server frame into the stub chat socket (e.g. a
        * `compaction.status` with status pending/running/completed) so the
        * realtime handlers run without a backend. Returns false when no stub
        * client is connected yet.
        */
       emitChatFrame: (frame: Record<string, unknown>) => boolean
+      /**
+       * Create a chat whose history is exactly `items`, served as the
+       * conversations endpoint's raw JSON (so the app's own schema parses
+       * it, malformed rows included). Returns the new thread id; open it with
+       * `openThread`. Used by the feed render-coverage fixtures.
+       */
+      seedFeedFixture: (title: string, items: unknown[]) => string
+      /** Put raw `items` at the newest end of a seeded thread's history. */
+      appendFeedFixture: (threadId: string, items: unknown[]) => void
       /**
        * Run a named action of the in-page scenario engine (`?simWs=1`), e.g.
        * `routerTurn` to stream a Ditto Router turn on a code task's thread.
@@ -429,6 +469,10 @@ declare global {
       setDisconnectedApps: (apps: string[]) => Promise<void>
       /** Make the next `count` schedule saves fail (the workflow is created). */
       failNextScheduleSave: (count?: number) => void
+      /** Make the next `count` Terms acceptances fail, for the consent error. */
+      failNextTermsAccept: (count?: number) => void
+      /** How many of those failures are still to come. */
+      termsAcceptFailuresLeft: () => number
       /** The first-run check a chat workflow's first run gets (null: none). */
       setFirstRunCheck: (
         check: {
@@ -516,6 +560,9 @@ export function installSimulatorControls(
       requestFiles()
       threads.setActiveThreadId(null, { invalidateConversations: false })
     },
+    openMemoriesSurface: () => {
+      requestMemories()
+    },
     openFriendsSurface: () => {
       requestFriends()
       threads.setActiveThreadId(null, { invalidateConversations: false })
@@ -528,18 +575,15 @@ export function installSimulatorControls(
       // markdown ditto:// link, agent-task output and share notification
       // takes: publish the request and let the Folders surface open it.
       if (artifactId) {
-        requestV2FilePreview(artifactId, agentId ?? null)
+        requestFilePreview(artifactId, agentId ?? null)
         return
       }
       requestArtifactWorkspaceMode("artifacts")
-      withScrollPreservationSync(() => requestFiles())
+      requestFiles()
     },
     openSettingsTab: (tab) => {
       setSettingsSurfaceTab(tab)
       requestSettings()
-    },
-    holdScrollPreservationForTabReveal: (durationMs = 800) => {
-      withScrollPreservationSync(() => {}, { durationMs })
     },
     invalidateConversations: async () => {
       await queryClient.invalidateQueries({
@@ -569,6 +613,10 @@ export function installSimulatorControls(
         queryKey: ["sessions"],
         type: "active",
       })
+    },
+    setAgentPendingApprovals: async (agentId, count) => {
+      setSimulatorAgentPendingApprovals(agentId, count)
+      await refreshAgentDirectoryHeads(queryClient)
     },
     resetChatSidebarLane: async (lane, agentId = "", delayMs = 600) => {
       const query = queryClient
@@ -1414,6 +1462,26 @@ export function installSimulatorControls(
         queryKey: ["connector-messages", SIMULATOR_USER_ID, sessionId],
       })
     },
+    publishGroupMeOlderPage: () => {
+      if (!new URLSearchParams(window.location.search).has("groupmeQA"))
+        throw new Error("GroupMe QA fixture is not enabled")
+      const sessionId = "external:groupme-qa-old"
+      const key = ["connector-messages", SIMULATOR_USER_ID, sessionId]
+      const cached =
+        queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
+      if (!cached) throw new Error("GroupMe fixture message cache is cold")
+      const page = loadSimulatorGroupMePage(
+        sessionId,
+        simulatorGroupMePageState().nextBeforeId
+      )
+      queryClient.setQueryData(
+        key,
+        mergeConnectorMessagePages(
+          cached,
+          page.messages.map((message) => ConnectorMessageSchema.parse(message))
+        )
+      )
+    },
     connectorTypingPings: (sessionId: string) =>
       simulatorTypingPingsFor(sessionId),
     connectorReactionCalls: (sessionId: string) =>
@@ -1507,6 +1575,22 @@ export function installSimulatorControls(
         queryClient.resetQueries({ queryKey: ["agent-workflows"] }),
       ])
     },
+    seedFeedFixture: (title, items) => {
+      const session = createSimulatorSession({ title })
+      // Raw on purpose: the fixture may be malformed, and the endpoint hands
+      // the app exactly what a backend would.
+      simulatorConversationsBySession.set(
+        session.id,
+        structuredClone(items) as Memory[]
+      )
+      return session.id
+    },
+    appendFeedFixture: (threadId, items) => {
+      simulatorConversationsBySession.set(threadId, [
+        ...(structuredClone(items) as Memory[]),
+        ...(simulatorConversationsBySession.get(threadId) ?? []),
+      ])
+    },
     emitChatFrame: (frame) => {
       const emitted = emitSimulatorChatFrame(frame)
       if (!emitted) return false
@@ -1546,6 +1630,8 @@ export function installSimulatorControls(
       await queryClient.invalidateQueries({ queryKey: ["automation-tools"] })
     },
     failNextScheduleSave: (count = 1) => failNextSimulatorScheduleSaves(count),
+    failNextTermsAccept: (count = 1) => failNextSimulatorTermsAccepts(count),
+    termsAcceptFailuresLeft: () => simulatorTermsAcceptFailuresLeft(),
     setFirstRunCheck: (check) => setSimulatorFirstRunCheck(check),
     failNextRun: (kind = "output_format") => failNextSimulatorRun(kind),
     workflowRequestLog: () => ({

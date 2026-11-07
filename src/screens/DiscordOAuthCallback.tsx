@@ -1,4 +1,4 @@
-import { createSignal, onMount } from "solid-js"
+import { createSignal, onSettled } from "solid-js"
 import { msg, useT } from "@/i18n"
 import {
   createDiscordNativeCallbackURL,
@@ -14,7 +14,7 @@ export default function DiscordOAuthCallback() {
   const t = useT()
   const [message, setMessage] = createSignal(t(msg("Connecting Discord...")))
 
-  onMount(() => {
+  onSettled(() => {
     const params = new URLSearchParams(window.location.search)
     const code = params.get("code")
     const state = params.get("state")

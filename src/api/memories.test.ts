@@ -101,6 +101,30 @@ function makeExternalMemory(overrides: Record<string, unknown> = {}) {
 // ============================================================================
 
 describe("MemorySchema", () => {
+  it("preserves app-event provenance alongside MCP provenance", () => {
+    for (const messageOrigin of [
+      "mcp",
+      "app_connected",
+      "agent_welcome",
+      "chat_platform",
+    ]) {
+      expect(
+        MemorySchema.parse({ ...makeMemory(), messageOrigin }).messageOrigin
+      ).toBe(messageOrigin)
+    }
+  })
+  it("retains history content while ignoring unknown delivery origins", () => {
+    const sample = {
+      ...makeMemory(),
+      input: [{ type: "text", content: "Keep the history text" }],
+      messageOrigin: "future-surface",
+    }
+    const parsed = MemorySchema.parse(sample)
+    expect(parsed.id).toBe(sample.id)
+    expect(parsed.input).toEqual(sample.input)
+    expect(parsed.messageOrigin).toBeUndefined()
+  })
+
   it("preserves inference provenance through conversation validation", () => {
     const sourceContext = JSON.stringify({
       v: 1,
@@ -207,6 +231,18 @@ describe("MemorySchema", () => {
       reason: "",
       decisionMs: 0,
     })
+    // Auto's saved choice survives the parse, so the finished reply's header
+    // matches the live one.
+    expect(
+      MemorySchema.parse(
+        usage({
+          mode: "auto",
+          level: "quick",
+          model: "openai/gpt-6-luna",
+          effort: "none",
+        })
+      ).tokenUsage?.execution?.routing
+    ).toMatchObject({ model: "openai/gpt-6-luna", effort: "none" })
     // A routing block of the wrong shape is dropped; the memory still parses.
     const odd = MemorySchema.parse(usage({ mode: 7, level: ["quick"] }))
     expect(odd.tokenUsage?.execution?.routing).toBeUndefined()

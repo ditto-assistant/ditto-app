@@ -32,7 +32,7 @@ No purchases, account deletion, role changes, API-key writes, profile saves, imp
 
 The three-column row switches on according to viewport width, although the two navigation columns have consumed much of that width. Its minimum tracks cannot shrink enough.
 
-**Owners:** `src/components/v2/v2.css:19917–19929`, `V2StudioSettings.css:552–626`, `V2StudioSettingsLayout.tsx:159–172`.
+**Owners:** `src/components/shell/app.css:19917–19929`, `V2StudioSettings.css:552–626`, `V2StudioSettingsLayout.tsx:159–172`.
 
 **Fix direction:** choose the row layout using the actual content container width; stack the controls before their minimum tracks stop fitting. Do not hide the Settings navigation to compensate. Verify expanded/collapsed shell states at 760, 1024, and 1280px and with enlarged text.
 
@@ -64,7 +64,7 @@ The three-column row switches on according to viewport width, although the two n
 
 **Evidence: Source.** Successful embedded saves do not refresh the editing snapshot. Saving again can repeat mutations, and the editor's “current handle” can stay stale until reset or re-entry.
 
-**Owners:** `AccountTabContent.tsx:249–255,693–702,750–766`; `src/components/v2/V2AccountSurface.tsx:960–962`.
+**Owners:** `AccountTabContent.tsx:249–255,693–702,750–766`; `src/components/shell/AccountSurface.tsx:960–962`.
 
 **Fix direction:** replace the baseline after success without remounting the form or losing focus. Test save → save again and handle change → displayed current handle. **Reset changes itself is implemented correctly; this is not a broken-reset finding.**
 
@@ -88,7 +88,7 @@ The three-column row switches on according to viewport width, although the two n
 
 **Evidence: Live + Source.** The nested identity photo is 22 × 40px and the saved-account photo 22 × 36px instead of square. Shared Settings icon CSS forces their wrapper to 22px wide, including bare/avatar wrappers, while image heights remain 40/36px.
 
-**Owners:** `AccountTabContent.tsx:910–914,967–981`; `src/components/v2/V2SettingsPrimitives.tsx:99–107`; `V2StudioSettings.css:316–324`; `v2.css:12667–12689`.
+**Owners:** `AccountTabContent.tsx:910–914,967–981`; `src/components/shell/SettingsPrimitives.tsx:99–107`; `V2StudioSettings.css:316–324`; `v2.css:12667–12689`.
 
 **Fix direction:** scope icon dimensions to actual icons and give avatar slots an explicit non-shrinking square size. Verify identity, saved accounts, and ordinary settings icons together.
 

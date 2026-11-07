@@ -12,7 +12,7 @@ import {
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
-import { toggleV2NotificationsPopover } from "@/components/v2/v2Notifications"
+import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
 import { getUpdateState, UPDATE_READY } from "@/lib/updateService"
 
 function markSnapshotReady() {
@@ -47,7 +47,7 @@ export function installSimulatorSnapshotController(threads: ThreadsContext) {
             detail: { ...state, status: "update-ready", needsRefresh: true },
           })
         )
-        toggleV2NotificationsPopover(true)
+        toggleNotificationsPopover(true)
       }, 300)
     }
 

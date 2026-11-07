@@ -186,6 +186,7 @@ export const WorkflowInputsSection: Component<{
               // A scheduled run can't ask: this input keeps Create waiting.
               const needsUsual = () =>
                 props.scheduled && input.required && noUsual()
+              onCleanup(() => nameFields.delete(input.id))
               return (
                 <li class={cardBox}>
                   <fieldset class="flex flex-col gap-3">
@@ -203,15 +204,13 @@ export const WorkflowInputsSection: Component<{
                             nameFields.set(input.id, el)
                             // A row removed by the parent (a reset, a loaded
                             // draft) leaves no element behind.
-                            onCleanup(() => {
-                              if (nameFields.get(input.id) === el)
-                                nameFields.delete(input.id)
-                            })
                           }}
                           value={input.label}
                           placeholder={t(msg("e.g. Topic"))}
                           class="min-h-11 md:min-h-9"
-                          aria-invalid={!!(duplicate() || unnamed())}
+                          aria-invalid={
+                            duplicate() || unnamed() ? "true" : "false"
+                          }
                           aria-describedby={
                             duplicate() || unnamed() ? nameErrorId : undefined
                           }
@@ -292,7 +291,7 @@ export const WorkflowInputsSection: Component<{
                                 id={usualId}
                                 type={kind() === "date" ? "date" : "text"}
                                 value={input.defaultText}
-                                inputMode={
+                                inputmode={
                                   kind() === "number" ? "decimal" : undefined
                                 }
                                 placeholder={
@@ -303,6 +302,8 @@ export const WorkflowInputsSection: Component<{
                                 class="min-h-11 md:min-h-9"
                                 aria-invalid={
                                   !!badDefault() || needsUsual() || undefined
+                                    ? "true"
+                                    : "false"
                                 }
                                 aria-describedby={
                                   needsUsual()
@@ -325,7 +326,7 @@ export const WorkflowInputsSection: Component<{
                               id={usualId}
                               class={fieldControl}
                               value={input.defaultText.trim()}
-                              aria-invalid={!!badDefault()}
+                              aria-invalid={badDefault() ? "true" : "false"}
                               onChange={(e) =>
                                 props.onDefault(input.id, e.currentTarget.value)
                               }
@@ -353,11 +354,13 @@ export const WorkflowInputsSection: Component<{
                           <Show when={kind() === "list" || badDefault()}>
                             <p
                               id={usualHintId}
-                              class="text-xs"
-                              classList={{
-                                "text-destructive": !!badDefault(),
-                                "text-muted-foreground": !badDefault(),
-                              }}
+                              class={[
+                                "text-xs",
+                                {
+                                  "text-destructive": !!badDefault(),
+                                  "text-muted-foreground": !badDefault(),
+                                },
+                              ]}
                             >
                               {defaultMessage(input)}
                             </p>
@@ -376,7 +379,9 @@ export const WorkflowInputsSection: Component<{
                           value={input.optionsText}
                           placeholder={t(msg("e.g. Warm, Brief, Formal"))}
                           class="min-h-11 md:min-h-9"
-                          aria-invalid={!!noChoices() || undefined}
+                          aria-invalid={
+                            !!noChoices() || undefined ? "true" : "false"
+                          }
                           aria-describedby={optionsHintId}
                           onInput={(e) =>
                             props.onOptions(input.id, e.currentTarget.value)
@@ -384,11 +389,13 @@ export const WorkflowInputsSection: Component<{
                         />
                         <p
                           id={optionsHintId}
-                          class="text-xs"
-                          classList={{
-                            "text-destructive": !!noChoices(),
-                            "text-muted-foreground": !noChoices(),
-                          }}
+                          class={[
+                            "text-xs",
+                            {
+                              "text-destructive": !!noChoices(),
+                              "text-muted-foreground": !noChoices(),
+                            },
+                          ]}
                         >
                           <Show
                             when={noChoices()}
@@ -456,7 +463,7 @@ export const WorkflowInputsSection: Component<{
                           props.scheduled ? "" : undefined
                         }
                         role={props.scheduled ? "alert" : undefined}
-                        classList={{
+                        class={{
                           "text-sm text-destructive": props.scheduled,
                           "text-xs text-muted-foreground": !props.scheduled,
                         }}

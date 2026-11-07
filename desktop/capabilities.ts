@@ -1,0 +1,199 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron"
+import type { IpcMainInvokeEvent, WebContents } from "electron"
+import { createRequire } from "node:module"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+
+// Local capabilities from ditto-desktop (memory index, Ditto Code/Pi, browser
+// panel, terminal, engine maintenance and sign-in, OmniSynth). Kept in its own
+// module so main.ts only registers it.
+const desktopMainDir = dirname(fileURLToPath(import.meta.url))
+const nativeRequire = createRequire(import.meta.url)
+
+// Renderer-callable verbs. Anything that names a filesystem path goes through a
+// native chooser here instead, so the renderer can never pick a path itself.
+const RENDERER_METHODS = new Set([
+  "memory.status",
+  "memory.scan",
+  "memory.search",
+  "memory.remove-root",
+  "pi.status",
+  "pi.run",
+  "pi.cancel",
+  "engines.status",
+  "engines.update",
+  "terminal.open",
+  "terminal.write",
+  "terminal.resize",
+  "terminal.close",
+  "browser.status",
+  "browser.show",
+  "browser.hide",
+  "browser.navigate",
+  "browser.back",
+  "browser.forward",
+  "browser.reload",
+  "omnisynth.status",
+  "omnisynth.set-access",
+  "omnisynth.launch",
+])
+
+interface CapabilityRuntime {
+  call(method: string, uid: unknown, ...args: unknown[]): Promise<unknown>
+  close(): Promise<void>
+}
+
+interface Registration {
+  trustedSender(event: IpcMainInvokeEvent): boolean
+  isAppContents(contents: WebContents): boolean
+  logError(message: string, error?: unknown): void
+  busy?: () => boolean
+}
+
+function runtimePath(file: string): string {
+  return app.isPackaged
+    ? join(app.getAppPath(), "desktop/runtime", file)
+    : resolve(desktopMainDir, "../../desktop/runtime", file)
+}
+
+function appWindow(isAppContents: Registration["isAppContents"]) {
+  return BrowserWindow.getAllWindows().find(
+    (window) => !window.isDestroyed() && isAppContents(window.webContents)
+  )
+}
+
+export function registerDesktopCapabilities(options: Registration): void {
+  let runtime: CapabilityRuntime | undefined
+  let quitting = false
+  let drained = false
+  const emit = (event: unknown) => {
+    for (const window of BrowserWindow.getAllWindows())
+      if (options.isAppContents(window.webContents))
+        window.webContents.send("desktop:capability-event", event)
+  }
+  const getRuntime = () => {
+    if (!runtime) {
+      const { CapabilityRuntime } = nativeRequire(
+        runtimePath("capability-host.cjs")
+      )
+      const { DesktopBrowser } = nativeRequire(runtimePath("src/browser.cjs"))
+      runtime = new CapabilityRuntime({
+        home: join(app.getPath("userData"), "local-capabilities"),
+        piScript: app.isPackaged
+          ? join(
+              app.getAppPath(),
+              "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
+            )
+          : resolve(
+              desktopMainDir,
+              "../../node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
+            ),
+        harnessBinding: app.isPackaged
+          ? join(
+              process.resourcesPath,
+              "channel-sidecars",
+              "ditto-harness.node"
+            )
+          : resolve(
+              desktopMainDir,
+              "../../desktop/runtime/native/bin/ditto-harness.node"
+            ),
+        emit,
+        externalBusy: options.busy,
+        createBrowser: (partition: string, onState: (s: unknown) => void) => {
+          const window = appWindow(options.isAppContents)
+          return window ? new DesktopBrowser(window, onState, partition) : null
+        },
+      }) as CapabilityRuntime
+    }
+    return runtime!
+  }
+  const choose = async (title: string) => {
+    const window = appWindow(options.isAppContents)
+    const dialogOptions = {
+      title,
+      properties: ["openDirectory" as const],
+    }
+    const selection = window
+      ? await dialog.showOpenDialog(window, dialogOptions)
+      : await dialog.showOpenDialog(dialogOptions)
+    return selection.canceled ? null : (selection.filePaths[0] ?? null)
+  }
+
+  ipcMain.handle(
+    "desktop:capabilities",
+    async (event, method: unknown, uid: unknown, ...args: unknown[]) => {
+      if (
+        quitting ||
+        !options.trustedSender(event) ||
+        typeof method !== "string"
+      )
+        return { ok: false, code: "unauthorized" }
+      try {
+        const local = getRuntime()
+        switch (method) {
+          case "memory.choose-root": {
+            const folder = await choose("Choose a folder to index")
+            return {
+              ok: true,
+              value: folder
+                ? await local.call("memory.add-root", uid, folder)
+                : null,
+            }
+          }
+          case "memory.export": {
+            const result = (await local.call("memory.export", uid)) as {
+              folder: string
+            }
+            await shell.openPath(result.folder)
+            return { ok: true, value: result }
+          }
+          case "pi.choose-workspace": {
+            const folder = await choose("Choose a project folder")
+            return {
+              ok: true,
+              value: folder
+                ? await local.call("pi.set-workspace", uid, folder)
+                : null,
+            }
+          }
+          case "pi.default-workspace":
+            return {
+              ok: true,
+              value: await local.call("pi.set-workspace", uid, null),
+            }
+          case "pi.login":
+          case "engines.login": {
+            // The engine's own sign-in runs in Terminal; Ditto never handles
+            // the provider credential.
+            const { command } = (await local.call(method, uid, ...args)) as {
+              command: string
+            }
+            const failure = await shell.openPath(command)
+            if (failure) throw new Error(failure)
+            return { ok: true, value: true }
+          }
+        }
+        if (!RENDERER_METHODS.has(method))
+          return { ok: false, code: "invalid-operation" }
+        return { ok: true, value: await local.call(method, uid, ...args) }
+      } catch (error) {
+        options.logError("Local capability operation failed", error)
+        // Detail stays in the desktop log; the renderer shows its own copy.
+        return { ok: false, code: "local-operation-failed" }
+      }
+    }
+  )
+
+  app.on("before-quit", (event) => {
+    if (!runtime || drained) return
+    event.preventDefault()
+    quitting = true
+    const closing = runtime
+    runtime = undefined
+    void closing.close().finally(() => {
+      drained = true
+      app.quit()
+    })
+  })
+}

@@ -2,7 +2,7 @@ import type { Session } from "@/api/sessions"
 
 /**
  * Connector-thread folder grouping, shared by the legacy thread sidebar
- * (ThreadSidebarContent) and the V2 sidebar chats pane (V2ThreadList).
+ * (ThreadSidebarContent) and the V2 sidebar chats pane (ThreadList).
  *
  * Connector-backed threads (Telegram, Slack, …) group into a folder per
  * service: one connector can contribute dozens of conversations, which would
@@ -90,7 +90,7 @@ export function ungroupedConnectorSessions(sessions: Session[]): Session[] {
 
 /**
  * Explicit per-folder open/closed choices, persisted across reloads and
- * shared by both sidebars (legacy ThreadSidebarContent and V2ThreadList).
+ * shared by both sidebars (legacy ThreadSidebarContent and ThreadList).
  *
  * Only folders the user has actually toggled appear here. Anything absent
  * follows the size-based default (`connectorFolderDefaultOpen`), so a newly

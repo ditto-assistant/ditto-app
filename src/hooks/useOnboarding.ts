@@ -1,4 +1,4 @@
-import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import {
   activateJourney,
@@ -46,19 +46,19 @@ export function useOnboardingMutations() {
     return journey
   }
   return {
-    create: createMutation(() => ({
+    create: useMutation(() => ({
       mutationFn: createJourney,
       onSuccess: update,
     })),
-    patch: createMutation(() => ({
+    patch: useMutation(() => ({
       mutationFn: patchJourney,
       onSuccess: update,
     })),
-    resolve: createMutation(() => ({
+    resolve: useMutation(() => ({
       mutationFn: resolveRequirement,
       onSuccess: update,
     })),
-    activate: createMutation(() => ({
+    activate: useMutation(() => ({
       mutationFn: activateJourney,
       onSuccess: update,
     })),

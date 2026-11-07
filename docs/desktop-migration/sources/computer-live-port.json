@@ -1,0 +1,376 @@
+[
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/aura.html",
+    "destination": "desktop/runtime/src/live/aura.html",
+    "sha256": "0fe86d1996f95b554e881490dd76b5b333511c730b8c1867b22cabbef7710177",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "0fe86d1996f95b554e881490dd76b5b333511c730b8c1867b22cabbef7710177"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/aura-shell.js",
+    "destination": "desktop/runtime/src/live/aura-shell.js",
+    "sha256": "4094a481a373caba04e51118d9b154cf629202175481c5d227972c397074edc2",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "4094a481a373caba04e51118d9b154cf629202175481c5d227972c397074edc2"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/actions.js",
+    "destination": "desktop/runtime/src/live/client/actions.js",
+    "sha256": "1b20f08c16b05460a48cb052b02d2d5efc121bcb8c487290c3a1063203dd1f20",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "1b20f08c16b05460a48cb052b02d2d5efc121bcb8c487290c3a1063203dd1f20"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/audio.js",
+    "destination": "desktop/runtime/src/live/client/audio.js",
+    "sha256": "8c028cdf441d1cba24221c79ef93978f9d1deffcb76096cec828bdd8f1eb420d",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "8c028cdf441d1cba24221c79ef93978f9d1deffcb76096cec828bdd8f1eb420d"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/aura.css",
+    "destination": "desktop/runtime/src/live/client/aura.css",
+    "sha256": "ca9249f20d28b271793bbe2fc96aa5ca45ddc9192d181c6d30f725c07268e77f",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "ca9249f20d28b271793bbe2fc96aa5ca45ddc9192d181c6d30f725c07268e77f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/context.js",
+    "destination": "desktop/runtime/src/live/client/context.js",
+    "sha256": "935e839f8301a36cb4f46a339609ae94ed3c643206dfed12424c60ce32d3a24c",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "935e839f8301a36cb4f46a339609ae94ed3c643206dfed12424c60ce32d3a24c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/dev.html",
+    "destination": "desktop/runtime/src/live/client/dev.html",
+    "sha256": "0b1564f7515e497bdefa3887f5a230a29ceefaf921b201804ccb2ac849f40692",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "0b1564f7515e497bdefa3887f5a230a29ceefaf921b201804ccb2ac849f40692"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/frames.js",
+    "destination": "desktop/runtime/src/live/client/frames.js",
+    "sha256": "a7fdf3817ebc21f9cacd0e6ca88ad0b0589669b80e08bc31e6b92f922776071e",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "a7fdf3817ebc21f9cacd0e6ca88ad0b0589669b80e08bc31e6b92f922776071e"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/index.js",
+    "destination": "desktop/runtime/src/live/client/index.js",
+    "sha256": "3749867cc64c717f5031ec72d824b5bb8a9de023db3262a2106dd77a0e7edd34",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "3749867cc64c717f5031ec72d824b5bb8a9de023db3262a2106dd77a0e7edd34"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/mock.js",
+    "destination": "desktop/runtime/src/live/client/mock.js",
+    "sha256": "ff1dfb9f0e9b0a0d654984a5c867c06807f0182d479219863e64ed14cd29ff4c",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "ff1dfb9f0e9b0a0d654984a5c867c06807f0182d479219863e64ed14cd29ff4c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/orb.js",
+    "destination": "desktop/runtime/src/live/client/orb.js",
+    "sha256": "2ac144dde4f671d71e0e724983d099fc16f18eeb3abbd6a5d508da997536ec57",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "2ac144dde4f671d71e0e724983d099fc16f18eeb3abbd6a5d508da997536ec57"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/pcm-worklet.js",
+    "destination": "desktop/runtime/src/live/client/pcm-worklet.js",
+    "sha256": "0366e8dce81c128f913c298377b0ebafeb47b48c83c9db3cfa0c797273bb42dd",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "0366e8dce81c128f913c298377b0ebafeb47b48c83c9db3cfa0c797273bb42dd"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/pcm.js",
+    "destination": "desktop/runtime/src/live/client/pcm.js",
+    "sha256": "ef52777c8ca51ec297060d633f5345769e6cd5de25e625f1dfa431c244db0c61",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "ef52777c8ca51ec297060d633f5345769e6cd5de25e625f1dfa431c244db0c61"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/protocol.js",
+    "destination": "desktop/runtime/src/live/client/protocol.js",
+    "sha256": "2fdbe748e496b0d31ae40945a469ae5da4125535eae707a2858eddfbbb6b4d84",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "2fdbe748e496b0d31ae40945a469ae5da4125535eae707a2858eddfbbb6b4d84"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/session.js",
+    "destination": "desktop/runtime/src/live/client/session.js",
+    "sha256": "76373f545eababb53b453ad8cc0ac83e14da68f82bc7f9e7ec106e76da618021",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "eb0a1925dfd4fe414489291fbcaf92c63b204c2f52b5b9d36bbcbaee1afe4960",
+    "adaptation": "flashError clears the previous error timer, so a repeated server error keeps the full flash (Ditto Review on ditto-app#3594)."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/client/tools.js",
+    "destination": "desktop/runtime/src/live/client/tools.js",
+    "sha256": "c6ef9274486d512e10d1cbc621c4e4c37a2563f6a1f7e471a014b8f7dcf585df",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "c6ef9274486d512e10d1cbc621c4e4c37a2563f6a1f7e471a014b8f7dcf585df"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/computer-setup.cjs",
+    "destination": "desktop/runtime/src/computer-setup.cjs",
+    "sha256": "36f1c2e1289370a71392661ea3c946f8bb507728f73f7b929af49da031dda80b",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "36f1c2e1289370a71392661ea3c946f8bb507728f73f7b929af49da031dda80b"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/computer-setup-preload.cjs",
+    "destination": "desktop/runtime/src/computer-setup-preload.cjs",
+    "sha256": "0d0bf97ec97b2728ee61113d8f3dee683a24f34a745ebed35e3a0bca46cbdf45",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "0d0bf97ec97b2728ee61113d8f3dee683a24f34a745ebed35e3a0bca46cbdf45"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/computer-setup.css",
+    "destination": "desktop/runtime/src/computer-setup.css",
+    "sha256": "f16209c18335ef1dabff6e67e10219f03962fe364720a48a0ade9f2bb77c20d0",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "f16209c18335ef1dabff6e67e10219f03962fe364720a48a0ade9f2bb77c20d0"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/computer-setup.html",
+    "destination": "desktop/runtime/src/computer-setup.html",
+    "sha256": "a39dc7d64a2a41f67aaa80105151bfb3a07af27f562ecc4a74c13484c98c98d1",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "4d74199dff90bcefecd7d204297c99f1180ad01c4dfd8a66dfd962d404ed8c49",
+    "adaptation": "Intro names Ditto Live: the cloud agent relay (backend#3477) is not activated."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/computer-setup.js",
+    "destination": "desktop/runtime/src/computer-setup.js",
+    "sha256": "1836a4d4b12c4d9ac208556e0770aa4371c67f930b0f22655fb9d491e863b16b",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "6f861d2fa550c0422c956c0762e951927b8f6f2add2338fd4a4a952c90a3fc28",
+    "adaptation": "Enabled status names Ditto Live only; the cloud-agent and local Ditto Code variants are not wired in ditto-app."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/computer-use/main.swift",
+    "destination": "desktop/runtime/native-src/computer-use/main.swift",
+    "sha256": "048583633c5a941ff8ae96f644b01c608bf0733d6c429d2cf37075e798fb9529",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "048583633c5a941ff8ae96f644b01c608bf0733d6c429d2cf37075e798fb9529"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/computer-use/launch.swift",
+    "destination": "desktop/runtime/native-src/computer-use/launch.swift",
+    "sha256": "9a3bdaccd9f9739af8479b0ce10f8c9f4937de61291b4413a4550b0472a4fa5d",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "9a3bdaccd9f9739af8479b0ce10f8c9f4937de61291b4413a4550b0472a4fa5d"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/computer-use/ENGINE-LICENSE",
+    "destination": "desktop/runtime/native-src/computer-use/ENGINE-LICENSE",
+    "sha256": "c0779290c1d4783169aa3dbfb55feb505e563ef8a004bbf55298ceffcfbda8d9",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "c0779290c1d4783169aa3dbfb55feb505e563ef8a004bbf55298ceffcfbda8d9"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/scripts/build-computer-sidecar.cjs",
+    "destination": "scripts/desktop/build-computer-sidecar.mjs",
+    "sha256": "0396b6404e92ab6ca34db90484bdfab7b9a5e461d1f1d41a80eeb4bae75e1400",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "a4290fa1263cfa908a8a1be931af65df81856dd6e62a1cc9ea7c7b8aec3cdfcc",
+    "adaptation": "Merged with build-computer.cjs; ESM; paths follow desktop/runtime and the canonical desktop icon; the third-party engine download is opt-in (--with-engine). Output stays unsigned/ad-hoc."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/main.cjs",
+    "destination": "desktop/runtime/computer-live-host.cjs",
+    "sha256": "eea12ab399c5710d22009918e1b7557100b88f8163cb526750bbea142a38254d",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "ace7111103d4122a4db3a7e42a5dc7d610d298d45a94c2529df1045e8c46176a",
+    "adaptation": "setupLive/toggleLive and the ditto:computer-*/ditto:live-* handlers rebuilt as one enumerated host: per-user desktop_live_mode availability gate, consent only from the setup window, revoke on sign-out/flag-off/quit; ComputerRelay not activated (backend#3477 unserved)."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/main.cjs",
+    "destination": "desktop/computerLive.ts",
+    "sha256": "eea12ab399c5710d22009918e1b7557100b88f8163cb526750bbea142a38254d",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "f17bfd7d0db6aee09884f0f5e3fba06cf8745a98e7445acf35c6b12978e18983",
+    "adaptation": "Electron binding for computer-live-host.cjs: one trusted-sender IPC channel, notices, suspend/lock stop, quit drain. Registered with one call in desktop/main.ts."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/preload.cjs",
+    "destination": "desktop/preloadComputerLive.ts",
+    "sha256": "fb358bf075c69b734dc7251e3551bb39bf467bd2ec4f7f0805364bef85fc4dfe",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "9ecbeb6861008cf888ba3c0b5ed45b3dd9a7ce26ab6bf5964687d602396a35a5",
+    "adaptation": "Computer/Live preload members rebuilt as a frozen enumerated object under dittoDesktop.computerLive; cloud link/lease members omitted."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/DesktopComputerController.tsx",
+    "destination": "src/desktop/DesktopComputerController.tsx",
+    "sha256": "54ead6e3ff92bf283f4e028a8b52b27b25cacf1a4a0eab2e6ba1ec0889e2975c",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "36650a0229d712f72e76a3d3c733e52e7cf41ffa2eb01af7bb1581bb70ff64d9",
+    "adaptation": "Reports the desktop_live_mode flag as availability; no cloud computer link (backend#3477 unserved). Solid 2 port (bb79a97b). Connect live client actions from the component body (Solid 2 forbids primitives under an onSettled owner)."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/desktopLive.ts",
+    "destination": "src/desktop/desktopLive.ts",
+    "sha256": "83f7b7c5eb3fbff15fd07cf5a0b1bdf9649860755b916e29ad980538074364e3",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "48b2175f12d003bc0dd6c207e40d79d209a6f122e2af747e862db34807c00af8",
+    "adaptation": "Uses dittoDesktop.computerLive events; injectable bridge for tests."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/desktopLiveActions.ts",
+    "destination": "src/desktop/desktopLiveActions.ts",
+    "sha256": "c5a9f55c8c73fa5b14667eed238d32e9b325a5e7f35f5cceff7eba78a4aab7ac",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "c8a1a547a3e36f45c705ade2be08efe5b570dd77915fa23e1e0b0f8a8dbdd975",
+    "adaptation": "Imports ditto-app's own liveClientActions directly instead of an optional glob; calls sessionEnded when the aura session ends."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/liveLauncherState.ts",
+    "destination": "src/desktop/liveLauncherState.ts",
+    "sha256": "1ee094a82f645e3b9a096277c5fb031e3d9dbebac400290ea2dee785a05321b4",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "e723d585f994e84b67bd708e08de43b4921d18fa7c9709629b188e5e522b9cb2",
+    "adaptation": "followLiveActive kept; launcher routing signals added so ditto-app's own LiveModeButton/startLiveMode drive the aura (replaces DesktopLiveLauncher.tsx overlay)."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/desktopComputer.ts",
+    "destination": "src/desktop/desktopComputerLive.ts",
+    "sha256": "51e9fa9e9d233a169897fee2a98db5b403bbdd9aa5894cf01279f14af43521b8",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "d083068c269f77bf79e9bb452e167391c199078d5a26013a7f6d2f99379127c8",
+    "adaptation": "Bridge accessor only. The cloud computer lease/link is not ported until backend#3477 is served."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/computer.node-test.cjs",
+    "destination": "desktop/runtime/tests/computer.node-test.cjs",
+    "sha256": "22b1938065e5354d4375f6e33f747fa51177371d5841589816c7f7cc2c9833e9",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "22b1938065e5354d4375f6e33f747fa51177371d5841589816c7f7cc2c9833e9"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/live-bridge.node-test.cjs",
+    "destination": "desktop/runtime/tests/live-bridge.node-test.cjs",
+    "sha256": "b80e38e6d4ce003e5e2a9bb848213d94c8f6d5a4490e006a27aab45f00071bf4",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "b80e38e6d4ce003e5e2a9bb848213d94c8f6d5a4490e006a27aab45f00071bf4"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/live-client.node-test.cjs",
+    "destination": "desktop/runtime/tests/live-client.node-test.cjs",
+    "sha256": "fed7ccc7fbdb1a33dde4d2cc5755f6ba8e2d6d927f57dea94717aa9802174acc",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "fed7ccc7fbdb1a33dde4d2cc5755f6ba8e2d6d927f57dea94717aa9802174acc"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/live-contract.node-test.cjs",
+    "destination": "desktop/runtime/tests/live-contract.node-test.cjs",
+    "sha256": "5f2d8a95d10d8916e6576e7bb76bd9dc75947bf20b86141ecc1447d0eaf47504",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "5f2d8a95d10d8916e6576e7bb76bd9dc75947bf20b86141ecc1447d0eaf47504"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/live-diagnostics.node-test.cjs",
+    "destination": "desktop/runtime/tests/live-diagnostics.node-test.cjs",
+    "sha256": "7b3be0e64cd0a9a3d347d34e5283424fe59fd6372fd8e50ea80d9d4a4da78e39",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "7b3be0e64cd0a9a3d347d34e5283424fe59fd6372fd8e50ea80d9d4a4da78e39"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/live-aura.node-test.cjs",
+    "destination": "desktop/runtime/tests/live-aura.node-test.cjs",
+    "sha256": "3bdb0814f603dc3ed22225663e5b7d9ae7bebb40127cdf7ea12485af8cde15b9",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "500508513d12d3ec53e6273cf20567cf43c0a9f9349e234c1b4a67557bea9342",
+    "adaptation": "Renderer token test moved to src/desktop/desktopComputerLive.test.ts (vitest). Use EventEmitter semantics and cover stop request versus acknowledgement."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/live-launcher.node-test.cjs",
+    "destination": "src/desktop/desktopComputerLive.test.ts",
+    "sha256": "e4187c23d9d6eb1477b32245b8f98a034bcc3eb3cb82641727126169234c8d14",
+    "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
+    "destinationSha256": "c09363ad3e88f1c6d4fe6f86452b882244f9227e4fbe84bcfcaf94911916799a",
+    "adaptation": "Launcher-state and renderer token tests ported to vitest; overlay tests dropped with the build-time overlay."
+  }
+]

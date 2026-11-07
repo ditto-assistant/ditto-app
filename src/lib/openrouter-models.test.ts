@@ -89,6 +89,24 @@ describe("OpenRouter model helpers", () => {
     expect(model.hasCatalogPricing).toBe(true)
   })
 
+  it("converts current Luna prices without model-specific handling", () => {
+    const model = openRouterModelToLLMModel({
+      id: "openai/gpt-5.6-luna",
+      canonicalSlug: "openai/gpt-5.6-luna-20260709",
+      name: "OpenAI: GPT-5.6 Luna",
+      pricing: {
+        prompt: "0.0000001",
+        completion: "0.0000006",
+      },
+      free: false,
+      recommended: true,
+      zeroDataRetentionSupported: true,
+    })
+
+    expect(model.costPerMillionInputTokens).toBeCloseTo(0.1)
+    expect(model.costPerMillionOutputTokens).toBeCloseTo(0.6)
+  })
+
   it("strips provider prefixes from OpenRouter display names", () => {
     const model = openRouterModelToLLMModel({
       id: "google/gemini-3-pro-image",

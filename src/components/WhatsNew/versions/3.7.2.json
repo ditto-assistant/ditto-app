@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Live",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when to retry or add credits",
+          "description": "If work in progress is using your available credits, wait for it to finish before trying to connect again. If your balance is empty, add credits to connect."
+        }
+      ]
+    }
+  ]
+}

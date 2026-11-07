@@ -1,8 +1,9 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import AgentIntegrationsTabContent from "./AgentIntegrationsTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   closeSettingsModal: vi.fn(),
@@ -74,11 +75,11 @@ describe("AgentIntegrationsTabContent", () => {
     mocks.setSettingsSurfaceTab.mockClear()
   })
 
-  it("closes the settings modal before opening a connector route", () => {
+  it("closes the settings modal before opening a connector route", async () => {
     mocks.state.settingsModalOpen = true
     render(() => <AgentIntegrationsTabContent />)
 
-    fireEvent.click(screen.getByRole("link", { name: /openclaw/i }))
+    await fireEvent.click(screen.getByRole("link", { name: /openclaw/i }))
 
     expect(mocks.closeSettingsModal).toHaveBeenCalledTimes(1)
     expect(mocks.returnFromSettings).not.toHaveBeenCalled()
@@ -88,22 +89,22 @@ describe("AgentIntegrationsTabContent", () => {
     })
   })
 
-  it("leaves the mobile settings surface before opening a connector route", () => {
+  it("leaves the mobile settings surface before opening a connector route", async () => {
     mocks.state.mainSurface = "settings"
     render(() => <AgentIntegrationsTabContent />)
 
-    fireEvent.click(screen.getByRole("link", { name: /openclaw/i }))
+    await fireEvent.click(screen.getByRole("link", { name: /openclaw/i }))
 
     expect(mocks.closeSettingsModal).not.toHaveBeenCalled()
     expect(mocks.returnFromSettings).toHaveBeenCalledTimes(1)
   })
 
-  it("uses the shared navigation command to reach Connections MCP", () => {
+  it("uses the shared navigation command to reach Connections MCP", async () => {
     mocks.state.settingsModalOpen = true
     mocks.state.mainSurface = "settings"
     render(() => <AgentIntegrationsTabContent />)
 
-    fireEvent.click(screen.getByRole("link", { name: /mcp server/i }))
+    await fireEvent.click(screen.getByRole("link", { name: /mcp server/i }))
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("mcp")
     expect(mocks.closeSettingsModal).not.toHaveBeenCalled()

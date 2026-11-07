@@ -156,6 +156,22 @@ type Verdict = Omit<
   "code" | "status" | "referenceId" | "technical"
 >
 
+const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
+  "connection_sync_running",
+  "connection_busy",
+  "send_in_progress",
+  "send_receipt_pending",
+])
+
+/**
+ * A connected-chat refusal the backend sends on purpose while a connection is
+ * syncing, reconnecting or still settling a send. It clears on its own, so a
+ * surface shows its own copy instead of a generic failure (DITTO-1228).
+ */
+export function isExpectedConnectorConflict(code: string | undefined): boolean {
+  return !!code && EXPECTED_CONNECTOR_CONFLICTS.has(code)
+}
+
 /**
  * Turn anything thrown into copy a person can act on. Classification reads the
  * backend's machine fields (`code`, `action`, `retryable`, status) — never its
@@ -166,11 +182,22 @@ export function toUserFacingError(
   t: TranslateFn = identity,
   options: UserFacingErrorOptions = {}
 ): UserFacingError {
-  const status = getErrorStatus(error)
+  // WebSocket errors carry the same machine fields without an HTTP wrapper.
+  const payload = payloadOf(error)
+  const status =
+    getErrorStatus(error) ??
+    (typeof payload?.status === "number" ? payload.status : undefined)
   const code = getErrorCode(error)
   const verdict = classify(error, status, code, t)
-  const action = backendAction(error) ?? verdict.action
-  const retryable = backendRetryable(error) ?? verdict.retryable
+  // Held funds are never a reason to buy credits, and always worth retrying,
+  // whatever action or retryable flag rode along.
+  const heldFunds = code === "wallet_funds_reserved"
+  const action = heldFunds
+    ? verdict.action
+    : (backendAction(error) ?? verdict.action)
+  const retryable = heldFunds
+    ? verdict.retryable
+    : (backendRetryable(error) ?? verdict.retryable)
   return {
     ...verdict,
     title: options.operation ?? verdict.title,
@@ -211,7 +238,76 @@ function classify(
       reportable: false,
     }
   }
+
+  if (code === "organization_uses_owner_funding") {
+    return {
+      title: t(msg("This org uses its owner's funding")),
+      message: t(
+        msg("Review automatic refills in the owner's billing settings.")
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_limit_reached") {
+    return {
+      title: t(msg("Your Pro org slot is in use")),
+      message: t(
+        msg(
+          "Review the org already funded by your Pro plan before switching funding."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_reconciliation_required") {
+    return {
+      title: t(msg("Review org billing before switching")),
+      message: t(
+        msg(
+          "Your org's existing billing needs attention before it can use your Pro plan. Your credits have not changed."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_required") {
+    return {
+      title: t(msg("Pro is required to fund this org")),
+      message: t(
+        msg(
+          "Choose an active Pro plan before sharing its credits with your org."
+        )
+      ),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+
+  // Funds held by in-flight work are not spent: waiting releases them, and
+  // telling the person to buy credits would be wrong (DITTO-1912).
+  if (code === "wallet_funds_reserved") {
+    return {
+      title: t(msg("Credits are in use")),
+      message: t(
+        msg(
+          "Some of your credits are held for work that's still finishing. Try again in a moment."
+        )
+      ),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
   if (
+    status === 402 ||
+    code === "wallet_funds_exhausted" ||
     isUsageAccessError(error) ||
     code === "payment_required" ||
     code === "provider_insufficient_credits"
@@ -276,6 +372,88 @@ function classify(
       reportable: false,
     }
   }
+  // Handle refusals (PUT /api/v4/users/{uid}/username). The message is a full
+  // sentence so the handle field can show it inline (handleRefusalMessage).
+  if (code === "username_reserved") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is reserved. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "username_taken") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is already taken. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "username_invalid") {
+    return {
+      title: t(msg("Check your handle")),
+      message: t(msg("Use 3-20 letters, numbers, or underscores.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "username_cooldown") {
+    return {
+      title: t(msg("You can't change your handle yet")),
+      message: t(msg("You can change your handle once every 30 days.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // A Space's public handle (PUT /api/v5/agents/{agent}/artifacts/{id}/share
+  // with a handle, DITTO-2028). Same inline contract as the username codes.
+  if (code === "public_handle_reserved") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is reserved. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_taken") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is already taken. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_invalid") {
+    return {
+      title: t(msg("Check the handle")),
+      message: t(msg("Use 3-30 lowercase letters, numbers, or hyphens.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_denied") {
+    return {
+      title: t(msg("You can't change this handle")),
+      message: t(
+        msg(
+          "Only a Space owner or company manager can change its public handle."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  const vault = vaultRefusal(code, t)
+  if (vault) return vault
+  const connect = connectRefusal(error, code, t)
+  if (connect) return connect
   if (code === "generation_failed" || code === "response_not_saved") {
     return {
       title: t(msg("Ditto couldn't respond")),
@@ -340,6 +518,79 @@ function classify(
       action: "retry",
       retryable: true,
       reportable: true,
+    }
+  }
+  // A teammate's queued message in a shared chat: only its sender may change
+  // it, and only the sender or a workspace admin may move or cancel it.
+  if (code === "turn_not_owned") {
+    return {
+      title: t(msg("That message isn't yours to change")),
+      message: t(
+        msg(
+          "A teammate sent it. Only they can edit it; they or a workspace admin can move or cancel it."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // A connected chat app mid-lifecycle (DITTO-1228). These 409s protect the
+  // connection on purpose; each clears on its own, so the copy says to wait
+  // rather than "something changed" (the generic 409 below).
+  if (code === "connection_sync_running") {
+    return {
+      title: t(msg("This connection is already syncing")),
+      message: t(msg("Try again in a moment, once the sync finishes.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connection_busy") {
+    return {
+      title: t(msg("This connection is reconnecting or disconnecting")),
+      message: t(msg("Wait for it to finish, then try again in a moment.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "send_in_progress") {
+    return {
+      title: t(msg("Still sending your message")),
+      message: t(msg("Wait a moment before sending it again.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "send_receipt_pending") {
+    return {
+      title: t(msg("Your message may already be sent")),
+      message: t(
+        msg(
+          "Its confirmation hasn't arrived yet. Wait a moment before sending it again."
+        )
+      ),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connector_send_rejected") {
+    return {
+      title: t(msg("Nothing was sent")),
+      message: t(msg("The chat app didn't accept the message. Try again.")),
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connector_delete_rejected") {
+    return {
+      title: t(msg("The delete didn't go through")),
+      message: t(msg("The chat app didn't accept it. Try again.")),
+      retryable: true,
+      reportable: false,
     }
   }
   // Moving a conversation to a new chat. Each refusal says why and, where
@@ -522,10 +773,39 @@ function classify(
       reportable: true,
     }
   }
+  // FB-75: Live setup did not fit even after the backend left out overflow
+  // connected-app tools. Retrying unchanged fails the same way, so say what
+  // to shorten; the ref finds the logged sizes.
+  if (code === "live_setup_too_large") {
+    return {
+      title: t(msg("Live Mode couldn't start")),
+      message: t(
+        msg(
+          "Your instructions are too long for a voice call. Shorten your custom instructions or turn off some connected apps, then try again."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
   if (status !== undefined && status >= 400 && status < 500) {
     return {
       title: t(msg("That request didn't go through")),
       message: t(msg("Try again. If it keeps happening, send feedback.")),
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "live_connection_failed") {
+    return {
+      title: t(msg("Live Mode disconnected")),
+      message: t(
+        msg(
+          "The connection couldn’t continue. Automatic retries have stopped. Try again when you’re ready."
+        )
+      ),
+      action: "retry",
       retryable: true,
       reportable: true,
     }
@@ -541,6 +821,291 @@ function classify(
     retryable: true,
     reportable: true,
   }
+}
+
+/**
+ * The secrets vault and provider credentials (PUT /api/v5/secrets,
+ * DITTO-2321). Each is something the person fixes by retyping, waiting or
+ * renaming, so none of them is reportable. None echoes the token: the copy is
+ * fixed per code.
+ */
+function vaultRefusal(
+  code: string | undefined,
+  t: TranslateFn
+): Verdict | null {
+  switch (code) {
+    case "bad_passphrase":
+      return {
+        title: t(msg("Check your vault passphrase")),
+        message: t(
+          msg("That isn't your vault passphrase. Check it and try again.")
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "vault_locked":
+      return {
+        title: t(msg("Your vault is locked for now")),
+        message: t(
+          msg(
+            "Too many wrong passphrases. Wait before trying again, or reset your passphrase with your recovery kit."
+          )
+        ),
+        action: "wait",
+        retryable: true,
+        reportable: false,
+      }
+    case "secret_name_taken":
+      return {
+        title: t(msg("Choose another secret name")),
+        message: t(
+          msg(
+            "A secret in this project already uses that name. Your saved secrets are unchanged."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "discord_token_rejected":
+      return {
+        title: t(msg("Discord rejected this bot token")),
+        message: t(
+          msg("Discord rejected this bot token — check it and try again.")
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "discord_token_format":
+      return {
+        title: t(msg("Check the bot token")),
+        message: t(
+          msg(
+            "That doesn't look like a Discord bot token. Copy it from the Discord Developer Portal: your application, then Bot, then Reset Token."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "discord_token_not_bot":
+      return {
+        title: t(msg("That isn't a bot token")),
+        message: t(
+          msg(
+            "That token belongs to a Discord user account, not a bot. Use the token from your application's Bot page."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "discord_bot_mismatch":
+      return {
+        title: t(msg("That token is for a different bot")),
+        message: t(
+          msg(
+            "Rotating keeps the same bot. Add the new bot under its own name instead."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "secret_provider_conflict":
+      return {
+        title: t(msg("That name is already in use")),
+        message: t(
+          msg(
+            "A different kind of secret already uses that name. Pick another name, or delete the existing secret first."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "discord_rate_limited":
+      return {
+        title: t(msg("Discord is busy checking tokens")),
+        message: t(msg("Wait a minute, then try again. Nothing was saved.")),
+        action: "wait",
+        retryable: true,
+        reportable: false,
+      }
+    case "discord_unavailable":
+      return {
+        title: t(msg("Couldn't reach Discord")),
+        message: t(
+          msg(
+            "Nothing was saved. Try again shortly, or send feedback if it keeps happening."
+          )
+        ),
+        action: "retry",
+        retryable: true,
+        reportable: true,
+      }
+    default:
+      return null
+  }
+}
+
+/** Connecting a chat app: refusals the person can act on (DITTO-1965). */
+function connectRefusal(
+  error: unknown,
+  code: string | undefined,
+  t: TranslateFn
+): Verdict | undefined {
+  switch (code) {
+    case "telegram_phone_invalid":
+      return {
+        title: t(msg("Check the phone number")),
+        message: t(
+          msg(
+            "Telegram didn't accept that number. Check it, including the country code."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_phone_banned":
+      return {
+        title: t(msg("Telegram won't sign in this number")),
+        message: t(
+          msg(
+            "Contact Telegram support about this number, or connect a different one."
+          )
+        ),
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_rate_limited": {
+      const minutes = retryAfterMinutes(error)
+      return {
+        title: t(msg("Telegram is limiting login attempts")),
+        message:
+          minutes === undefined
+            ? t(msg("Wait a while, then try again."))
+            : minutes === 1
+              ? t(msg("Try again in 1 minute."))
+              : t(msg("Try again in {{minutes}} minutes."), { minutes }),
+        action: "wait",
+        retryable: true,
+        reportable: false,
+      }
+    }
+    case "telegram_code_invalid":
+      return {
+        title: t(msg("That code didn't work")),
+        message: t(msg("Check the code Telegram sent and enter it again.")),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_code_expired":
+      return {
+        title: t(msg("That code expired")),
+        message: t(msg("Start connecting again to get a new code.")),
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_password_invalid":
+      return {
+        title: t(msg("That password didn't work")),
+        message: t(
+          msg(
+            "Check your Telegram two-step verification password and try again."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_no_account":
+      return {
+        title: t(msg("No Telegram account for this number")),
+        message: t(
+          msg("Create an account in the Telegram app, then connect it here.")
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "connect_session_expired":
+      return {
+        title: t(msg("This sign-in expired")),
+        message: t(msg("Start connecting again.")),
+        retryable: false,
+        reportable: false,
+      }
+    case CONNECTOR_ACTION_REQUIRED_CODE: {
+      // The backend writes this message for the person (chatconnect's
+      // user-actionable errors, e.g. "add a login email in Telegram first"),
+      // so it is shown as-is when it reads like one sentence.
+      const reason = connectorActionReason(error)
+      return {
+        title: t(msg("This connection needs a change")),
+        message:
+          reason ?? t(msg("Check the details you entered and try again.")),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    }
+    default:
+      return undefined
+  }
+}
+
+const CONNECTOR_ACTION_REQUIRED_CODE = "connector_action_required"
+
+function retryAfterMinutes(error: unknown): number | undefined {
+  const ms = payloadOf(error)?.retryAfterMs
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) {
+    return undefined
+  }
+  return Math.max(1, Math.ceil(ms / 60_000))
+}
+
+/**
+ * The backend's own copy for a `connector_action_required` error. Like
+ * workflowInvalidReason, it is one of the few backend messages rendered as-is:
+ * the backend only sends it for errors marked safe for people to read.
+ */
+export function connectorActionReason(error: unknown): string | undefined {
+  if (getErrorCode(error) !== CONNECTOR_ACTION_REQUIRED_CODE) return undefined
+  const message = payloadOf(error)?.message
+  if (typeof message !== "string") return undefined
+  const reason = message.trim()
+  if (!reason || reason.length > 400 || /[\r\n]/.test(reason)) return undefined
+  return reason
+}
+
+const HANDLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "username_reserved",
+  "username_taken",
+  "username_invalid",
+  "username_cooldown",
+  "public_handle_reserved",
+  "public_handle_taken",
+  "public_handle_invalid",
+  "public_handle_denied",
+])
+
+/**
+ * The app's copy for a handle the backend refused, for the handle field to
+ * show inline. Picked from the error's `code`, never its text. Anything else
+ * (network, server fault) returns undefined and goes through notifyError.
+ */
+export function handleRefusalMessage(
+  error: unknown,
+  t: TranslateFn = identity
+): string | undefined {
+  const code = getErrorCode(error)
+  if (!code || !HANDLE_REFUSAL_CODES.has(code)) return undefined
+  return toUserFacingError(error, t).message
 }
 
 /**

@@ -19,6 +19,8 @@
  * permitted, and a window may always close itself.
  */
 
+import { closeConnectionWindow } from "@/lib/connectionWindow"
+
 export const COMPOSIO_CONNECTION_COMPLETE_KEY =
   "apps:composio-connection-complete"
 export const COMPOSIO_CALLBACK_PARAM = "composio_connection"
@@ -148,15 +150,31 @@ export const composioBundleCurrentSlug = (
  * value it already had, and two steps of one run can finish in the same
  * millisecond.
  */
-export function signalComposioConnectionComplete(): void {
-  writeStorage(
-    COMPOSIO_CONNECTION_COMPLETE_KEY,
-    `${new Date().toISOString()}:${Math.random().toString(36).slice(2)}`
+export function signalComposioConnectionComplete(
+  target: Window = window
+): void {
+  const connectionId = new URL(target.location.href).searchParams.get(
+    "composio_reconnect_id"
   )
+  const completed = {
+    completedAt: Date.now(),
+    nonce: `${new Date().toISOString()}:${Math.random().toString(36).slice(2)}`,
+    ...(connectionId ? { connectionId } : {}),
+  }
+  writeStorage(COMPOSIO_CONNECTION_COMPLETE_KEY, JSON.stringify(completed))
+  try {
+    const channel = new BroadcastChannel(COMPOSIO_CONNECTION_COMPLETE_KEY)
+    channel.postMessage(completed)
+    channel.close()
+  } catch {
+    /* Storage remains the fallback on older browsers. */
+  }
 }
 
 /** Subscribes to connection completions and bundle-run progress. */
-export function onComposioConnectionComplete(listener: () => void): () => void {
+export function onComposioConnectionComplete(
+  listener: (connectionId?: string) => void
+): () => void {
   const handle = (event: StorageEvent) => {
     if (
       event.key !== COMPOSIO_CONNECTION_COMPLETE_KEY &&
@@ -164,7 +182,22 @@ export function onComposioConnectionComplete(listener: () => void): () => void {
     ) {
       return
     }
-    listener()
+    let connectionId: string | undefined
+    if (event.key === COMPOSIO_CONNECTION_COMPLETE_KEY && event.newValue) {
+      try {
+        const value: unknown = JSON.parse(event.newValue)
+        if (
+          value &&
+          typeof value === "object" &&
+          "connectionId" in value &&
+          typeof value.connectionId === "string"
+        )
+          connectionId = value.connectionId
+      } catch {
+        /* Legacy callbacks carry only a timestamp. */
+      }
+    }
+    listener(connectionId)
   }
   window.addEventListener("storage", handle)
   return () => window.removeEventListener("storage", handle)
@@ -316,12 +349,42 @@ export function isComposioCallbackPage(target: Window = window): boolean {
 }
 
 /**
+ * Finishes a single-app hosted flow the moment its callback page loads, before
+ * sign-in, routing or Settings have rendered.
+ *
+ * Nothing about one app's completion needs the signed-in app: the opener only
+ * needs the completion signal, and the window only needs to close. Waiting for
+ * Settings › Apps to mount inside the popup made both depend on everything in
+ * between — a narrow cold load once routed the popup to a new chat instead, so
+ * it never signalled and never closed (DITTO-1937, DITTO-1818).
+ *
+ * A multi-app run still in progress is left to the Apps surface: minting its
+ * next link needs the signed-in client. Returns true when it handled the page.
+ */
+export function finishComposioCallbackEarly(
+  target: Window = window,
+  now = Date.now()
+): boolean {
+  if (!isComposioCallbackPage(target)) return false
+  const run = readComposioBundleRun(now)
+  if (run?.status === "running") return false
+  // A run the person stopped from the dialog ends with this window, as
+  // resumeComposioBundleRun would have ended it.
+  if (run) clearComposioBundleRun()
+  signalComposioConnectionComplete(target)
+  clearComposioCallbackParam(target)
+  closeConnectionWindow(target)
+  return true
+}
+
+/**
  * Clears the callback marker so a refresh does not replay completion logic. A
  * popup closes instead; a normal tab cannot close itself and stays on Apps.
  */
 export function clearComposioCallbackParam(target: Window = window): void {
   const cleanURL = new URL(target.location.href)
   cleanURL.searchParams.delete(COMPOSIO_CALLBACK_PARAM)
+  cleanURL.searchParams.delete("composio_reconnect_id")
   target.history.replaceState(
     target.history.state,
     "",
@@ -346,6 +409,10 @@ export function readComposioConnectParam(target: Window = window): string {
   const raw = new URL(target.location.href).searchParams.get(
     COMPOSIO_CONNECT_PARAM
   )
+  return normalizeConnectSlug(raw)
+}
+
+export function normalizeConnectSlug(raw: string | null | undefined): string {
   const slug = (raw ?? "").trim().toLowerCase()
   return slug.length <= 64 && CONNECT_SLUG.test(slug) ? slug : ""
 }

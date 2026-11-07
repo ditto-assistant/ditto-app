@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import { onGenUIResponse } from "@/lib/genUIEvents"
@@ -199,7 +200,7 @@ describe("GenerativeCardRuntime", () => {
   it("renders a validated gen_ui object through the fixed adapter", () => {
     render(() => renderGenerativeCard(genUICard(), { placement: "deck" }))
 
-    const card = document.querySelector(".v2-gen-ui-card")
+    const card = document.querySelector(".gen-ui-card")
     expect(card).toHaveAttribute("data-gen-ui-presentation", "review")
     expect(card).toHaveAttribute("aria-label", "Review the brief")
     expect(document.body).toHaveTextContent("Final deck")
@@ -316,9 +317,9 @@ describe("GenerativeCardRuntime", () => {
       })
     )
 
-    expect(document.querySelector(".v2-gen-ui-inline")).toBeInTheDocument()
-    expect(document.querySelector(".v2-gen-ui-card")).toBeInTheDocument()
-    expect(document.querySelector(".v2-gen-ui-minimized")).toBeNull()
+    expect(document.querySelector(".gen-ui-inline")).toBeInTheDocument()
+    expect(document.querySelector(".gen-ui-card")).toBeInTheDocument()
+    expect(document.querySelector(".gen-ui-minimized")).toBeNull()
   })
 
   it("renders a compact actionless card inline too", () => {
@@ -329,8 +330,8 @@ describe("GenerativeCardRuntime", () => {
         attentionDeckEnabled: true,
       })
     )
-    expect(document.querySelector(".v2-gen-ui-card")).toBeInTheDocument()
-    expect(document.querySelector(".v2-gen-ui-minimized")).toBeNull()
+    expect(document.querySelector(".gen-ui-card")).toBeInTheDocument()
+    expect(document.querySelector(".gen-ui-minimized")).toBeNull()
   })
 
   // A long card minimizes in chat: summary + Open, full card in the modal.
@@ -343,9 +344,9 @@ describe("GenerativeCardRuntime", () => {
         attentionDeckEnabled: true,
       })
     )
-    const minimized = document.querySelector(".v2-gen-ui-minimized")
+    const minimized = document.querySelector(".gen-ui-minimized")
     expect(minimized).toBeInTheDocument()
-    expect(document.querySelector(".v2-gen-ui-card")).toBeNull()
+    expect(document.querySelector(".gen-ui-card")).toBeNull()
     expect(minimized).toHaveTextContent("Open")
   })
 
@@ -362,7 +363,7 @@ describe("GenerativeCardRuntime", () => {
       })
     )
 
-    expect(document.querySelector(".v2-gen-ui-card")).toBeInTheDocument()
+    expect(document.querySelector(".gen-ui-card")).toBeInTheDocument()
     expect(document.querySelector(".v2-card-chat-receipt")).toBeNull()
   })
 
@@ -410,6 +411,7 @@ describe("GenerativeCardRuntime", () => {
     )
 
     await fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+    flush()
     await waitFor(() => expect(receivedSessionID).toBe("search-session-42"))
     stop()
   })
@@ -439,7 +441,7 @@ describe("minimized state signalling", () => {
       })
     )
 
-    const minimized = document.querySelector(".v2-gen-ui-minimized")
+    const minimized = document.querySelector(".gen-ui-minimized")
     expect(minimized).toHaveAttribute("data-state", "attention")
     expect(document.body).toHaveTextContent("Needs you")
   })
@@ -452,7 +454,7 @@ describe("minimized state signalling", () => {
       )
     )
 
-    const minimized = document.querySelector(".v2-gen-ui-minimized")
+    const minimized = document.querySelector(".gen-ui-minimized")
     expect(minimized).toHaveAttribute("data-state", "complete")
     expect(document.body).not.toHaveTextContent("Needs you")
   })
@@ -475,7 +477,7 @@ describe("minimized copy matches what the card wants", () => {
     )
 
     expect(document.body).not.toHaveTextContent("Needs you")
-    expect(document.querySelector(".v2-gen-ui-minimized")).toHaveAttribute(
+    expect(document.querySelector(".gen-ui-minimized")).toHaveAttribute(
       "data-state",
       "working"
     )

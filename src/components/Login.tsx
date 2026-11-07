@@ -8,11 +8,13 @@ import {
   GithubAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
-  type OAuthCredential,
+  linkWithPopup,
+  OAuthCredential,
   OAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithCredential,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   signInWithPopup,
   TwitterAuthProvider,
@@ -29,18 +31,17 @@ import {
 import {
   createEffect,
   createMemo,
-  createResource,
   createSignal,
   For,
-  type JSX,
+  Loading,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
   untrack,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { createUser } from "@/api/createUser"
@@ -51,15 +52,21 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import { V2Wordmark } from "@/components/v2/V2Brand"
-import "@/components/v2/v2-auth.css"
+import { Wordmark } from "@/components/shell/Brand"
+import "@/components/shell/auth.css"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
-import { deviceFunnelLabel } from "@/lib/deviceFunnel"
+import { deviceFunnelIntent, deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
-import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
+import {
+  SiApple,
+  SiGithub,
+  SiGoogle,
+  SiMicrosoft,
+  SiTwitter,
+} from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { emailInboxLinks } from "@/lib/emailInboxProviders"
 import { auth, listAccountSessions } from "@/lib/firebase"
@@ -75,7 +82,18 @@ import {
   getPendingRedirect,
   setPendingRedirect,
 } from "@/lib/pendingRedirect"
+import {
+  exchangeMicrosoftSignIn,
+  isMicrosoftSignInEnabled,
+  microsoftProvider,
+  parseMicrosoftHandoffPayload,
+} from "@/lib/microsoftSignIn"
+import {
+  nativeMicrosoftIdToken,
+  resetNativeAuthBridge,
+} from "@/lib/authProviders"
 import { getPlatformInfo } from "@/lib/platform"
+import { previewEnvironmentID } from "@/lib/previewEnvironment"
 import { cn } from "@/lib/utils"
 import { makePopupOriginValidationRetryable } from "@/lib/popupOriginValidation"
 import {
@@ -83,6 +101,20 @@ import {
   lastNameFromDisplayName,
 } from "@/lib/displayName"
 import { isGoogleDocsNotionDestination } from "@/lib/onboardingIntent"
+import type { JSX } from "@solidjs/web"
+import type { DittoDesktopBrowserSignInProvider } from "@/types/desktop"
+
+type DesktopSignInMethod = DittoDesktopBrowserSignInProvider
+
+/**
+ * What the desktop browser sign-in hands back: an OAuth credential for most
+ * providers, or for Microsoft the Firebase ID token of the browser's sign-in
+ * (see parseMicrosoftHandoffPayload).
+ */
+type BrowserSignInOutcome =
+  | { ok: true; credential: OAuthCredential | null }
+  | { ok: true; microsoftIdToken: string | null }
+  | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
@@ -117,6 +149,10 @@ const credentialFromProviderError = (error: FirebaseError, method: string) => {
       return GithubAuthProvider.credentialFromError(error)
     case "twitter":
       return TwitterAuthProvider.credentialFromError(error)
+    // Firebase refuses Microsoft credentials in linkWithCredential, so a
+    // Microsoft conflict is linked with a popup after sign-in instead.
+    case "microsoft":
+      return null
     default:
       return OAuthProvider.credentialFromError(error)
   }
@@ -153,6 +189,7 @@ const Login = () => {
   const { user: authUser, signOut } = useAuth()
   const pendingGoogleRedirect = hasPendingGoogleRedirect()
   const [email, setEmail] = createSignal("")
+  const previewID = previewEnvironmentID(window.location.hostname)
   const [password, setPassword] = createSignal("")
   const [retypePassword, setRetypePassword] = createSignal("")
   const [firstName, setFirstName] = createSignal("")
@@ -192,6 +229,9 @@ const Login = () => {
   const [pendingCred, setPendingCred] = createSignal<OAuthCredential | null>(
     null
   )
+  // A Microsoft sign-in hit an existing account; offer to link Microsoft once
+  // the person signs in with their original method.
+  const [pendingMicrosoftLink, setPendingMicrosoftLink] = createSignal(false)
   const [authReasonShown, setAuthReasonShown] = createSignal(false)
   const [searchParams, setSearchParams] = useSearchParams<{
     redirect?: string
@@ -218,13 +258,11 @@ const Login = () => {
   const paramDestination = searchParams.redirect ?? searchParams.next ?? ""
   if (paramDestination) setPendingRedirect(paramDestination)
   const postLoginDestination = paramDestination || getPendingRedirect() || "/"
-  // A brand-new account headed nowhere in particular goes straight to setup,
-  // rather than painting the app shell and being redirected a beat later.
-  // Deep links (templates, invites, device claims) keep their destination;
-  // /onboarding's own gate still asks for the terms there if needed.
-  let freshAccountDestination = ""
-  const redirectTo = (): string =>
-    freshAccountDestination || postLoginDestination
+  // A brand-new account lands in the app itself: HomeScreen's gate opens the
+  // one welcome modal (which also collects the Terms). Deep links (templates,
+  // invites, device claims) keep their destination and are asked for the terms
+  // there if needed.
+  const redirectTo = (): string => postLoginDestination
 
   // When the post-login destination is a company invite link, surface the
   // company name so the page reads "Create an account to join {company}". Public
@@ -233,10 +271,13 @@ const Login = () => {
     const m = postLoginDestination.match(/\/companies\/join\/([^/?#]+)/)
     return m ? decodeURIComponent(m[1]) : ""
   })
-  const [joinCompanyInfo] = createResource(joinToken, async (t) => {
-    if (!t) return null
-    const r = await getCompanyInviteLinkInfo(t)
-    return r.ok ?? null
+  const joinCompanyInfo = createMemo(() => {
+    const token = joinToken()
+    if (!token) return null
+    return getCompanyInviteLinkInfo(token).then(
+      (result) => result.ok ?? null,
+      () => null
+    )
   })
   const joinCompanyName = createMemo(() => {
     const i = joinCompanyInfo()
@@ -250,6 +291,10 @@ const Login = () => {
   // the device code itself is only looked up once they are signed in.
   const cliConnectLabel = createMemo(() =>
     deviceFunnelLabel(postLoginDestination)
+  )
+  // An MCP connection's link_account sends the account to add here first.
+  const accountLink = createMemo(
+    () => deviceFunnelIntent(postLoginDestination) === "mcp_link"
   )
   const templateSignup = createMemo(() =>
     isGoogleDocsNotionDestination(postLoginDestination)
@@ -315,11 +360,13 @@ const Login = () => {
   // and /signup flips the form. Both paths resolve to this same route entry
   // (path={["/login", "/signup"]}), so the component stays mounted and only
   // the mode changes.
-  createEffect(() => {
-    const creating = location.pathname.endsWith("/signup")
-    if (creating === untrack(isCreatingAccount)) return
-    swapInstantly(() => setIsCreatingAccount(creating))
-  })
+  createEffect(
+    () => location.pathname.endsWith("/signup"),
+    (creating) => {
+      if (creating === untrack(isCreatingAccount)) return
+      swapInstantly(() => setIsCreatingAccount(creating))
+    }
+  )
 
   // Create-account leads with the one-tap providers; the email form hides
   // behind an "Email" option so the card stays short. The choice lives in
@@ -328,9 +375,12 @@ const Login = () => {
   const [emailSignupMode, setEmailSignupMode] = createSignal(
     searchParams.method === "email"
   )
-  createEffect(() => {
-    setEmailSignupMode(searchParams.method === "email")
-  })
+  createEffect(
+    () => searchParams.method === "email",
+    (emailMode) => {
+      setEmailSignupMode(emailMode)
+    }
+  )
   const enterEmailSignup = () => {
     setEmailSignupMode(true)
     setSearchParams({ method: "email" })
@@ -357,31 +407,36 @@ const Login = () => {
     )
   }
 
-  // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
-  createEffect(() => {
-    const currentUser = authUser()
-    if (
-      isResolvingGoogleRedirect() ||
-      isSubmitting() ||
-      socialProviderLoading() !== null ||
-      showTOS()
-    ) {
-      return
+  createEffect(
+    () => ({
+      user: authUser(),
+      busy:
+        isResolvingGoogleRedirect() ||
+        isSubmitting() ||
+        socialProviderLoading() !== null ||
+        showTOS(),
+      redirect: redirectTo(),
+    }),
+    ({ user, busy, redirect }) => {
+      if (busy) return
+      if (canAccessAuthenticatedRoutes(user)) {
+        // Intent is being honored now — drop the stashed copy so it can't hijack a
+        // later unrelated sign-in.
+        clearPendingRedirect()
+        navigate(redirect)
+      }
     }
-    if (canAccessAuthenticatedRoutes(currentUser)) {
-      // Intent is being honored now — drop the stashed copy so it can't hijack a
-      // later unrelated sign-in.
-      clearPendingRedirect()
-      navigate(redirectTo())
-    }
-  })
+  )
 
-  createEffect(() => {
-    if (authReasonShown()) return
-    if (searchParams.authReason !== "email-verification-required") return
-    setAuthReasonShown(true)
-    setVerificationMessage(VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED)
-  })
+  createEffect(
+    () => searchParams.authReason,
+    (reason) => {
+      if (authReasonShown()) return
+      if (reason !== "email-verification-required") return
+      setAuthReasonShown(true)
+      setVerificationMessage(VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED)
+    }
+  )
 
   const handleSignIn = async (e?: Event) => {
     if (e) e.preventDefault()
@@ -398,6 +453,10 @@ const Login = () => {
       if (!user.emailVerified) {
         setVerificationMessage(VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED)
         return
+      }
+      if (pendingMicrosoftLink()) {
+        setPendingMicrosoftLink(false)
+        offerMicrosoftLink(user)
       }
 
       track("login", { method: "email" })
@@ -471,6 +530,10 @@ const Login = () => {
       }
       setPendingCred(null)
     }
+    if (pendingMicrosoftLink() && method !== "microsoft") {
+      setPendingMicrosoftLink(false)
+      offerMicrosoftLink(user)
+    }
 
     const userResult = await getUser()
     const isNewUser = userResult.err || !userResult.ok
@@ -494,9 +557,7 @@ const Login = () => {
 
     if (isNewUser) {
       track("signup_completed", { method })
-      // Terms, the handle and first-run setup are steps of /onboarding now;
-      // no Terms pop-up here before the account reaches it.
-      if (postLoginDestination === "/") freshAccountDestination = "/onboarding"
+      // No Terms pop-up here: the welcome modal in the app asks for them.
       navigate(redirectTo())
       return
     }
@@ -635,6 +696,44 @@ const Login = () => {
     })
   }
 
+  /**
+   * Linking needs its own popup, and browsers only open one from a click, so
+   * the link is a toast action rather than a step of the sign-in. Native and
+   * desktop shells have no Microsoft link flow yet, so there the person is
+   * only told to use their original method.
+   */
+  const offerMicrosoftLink = (user: User) => {
+    if (Capacitor.isNativePlatform() || window.dittoDesktop) return
+    toast(t(msg("Link your Microsoft account?")), {
+      description: t(
+        msg("Next time you can sign in to this account with Microsoft too.")
+      ),
+      duration: 20000,
+      action: {
+        label: t(msg("Link Microsoft")),
+        onClick: () => {
+          // The offer outlives the sign-in by a while; link only the account
+          // that is still signed in here.
+          const currentUser = auth.currentUser
+          if (!currentUser || currentUser.uid !== user.uid) return
+          void linkWithPopup(currentUser, microsoftProvider()).then(
+            () => toast.success(t(msg("Microsoft account linked."))),
+            (error: unknown) => {
+              if (
+                error instanceof FirebaseError &&
+                error.code === "auth/provider-already-linked"
+              ) {
+                return
+              }
+              console.error("Error linking Microsoft:", error)
+              toast.error(t(msg("Couldn't link your Microsoft account.")))
+            }
+          )
+        },
+      },
+    })
+  }
+
   const handleSocialSignInError = (error: unknown, method: string) => {
     // Handle account-exists-with-different-credential:
     // User tried to sign in with Provider B but already has an account
@@ -645,8 +744,9 @@ const Login = () => {
       error.code === "auth/account-exists-with-different-credential"
     ) {
       const credential = credentialFromProviderError(error, method)
-      if (credential) {
-        setPendingCred(credential)
+      if (method === "microsoft") setPendingMicrosoftLink(true)
+      if (credential || method === "microsoft") {
+        if (credential) setPendingCred(credential)
         const conflictEmail =
           (error.customData?.email as string | undefined) ?? ""
         const title = conflictEmail
@@ -699,7 +799,7 @@ const Login = () => {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (!pendingGoogleRedirect) return
 
     void (async () => {
@@ -731,8 +831,113 @@ const Login = () => {
     return provider
   }
 
+  // Shown on the provider button and on the browser page so the person can
+  // tell the page really belongs to this sign-in.
+  const [desktopPairingCode, setDesktopPairingCode] = createSignal("")
+
+  /**
+   * In the desktop app, social sign-in runs in the default browser, where the
+   * person's provider session already is, rather than an embedded window that
+   * starts with no cookies. The browser hands back the provider credential.
+   * Desktop 3.5.3 only has the Google bridge, so other providers there keep
+   * the popup. Returns false when this shell cannot do it.
+   */
+  const startDesktopBrowserSignIn = (method: DesktopSignInMethod): boolean => {
+    const bridge = window.dittoDesktop?.auth
+    // Only take over the button when the shell can also cancel the attempt;
+    // otherwise a closed browser tab would leave sign-in stuck until timeout.
+    const run: ((pairingCode: string) => Promise<BrowserSignInOutcome>) | null =
+      bridge?.browserSignIn && bridge.cancelBrowserSignIn
+        ? async (pairingCode: string) => {
+            const result = await bridge.browserSignIn!({
+              provider: method,
+              pairingCode,
+            })
+            if (!result.ok) return result
+            if (method === "microsoft") {
+              return {
+                ok: true as const,
+                microsoftIdToken: parseMicrosoftHandoffPayload(
+                  result.credential
+                ),
+              }
+            }
+            return {
+              ok: true as const,
+              credential: OAuthCredential.fromJSON(result.credential),
+            }
+          }
+        : method === "google" &&
+            bridge?.googleSignIn &&
+            bridge.cancelGoogleSignIn
+          ? async (pairingCode: string) => {
+              const result = await bridge.googleSignIn!({ pairingCode })
+              if (!result.ok) return result
+              return {
+                ok: true as const,
+                credential: GoogleAuthProvider.credential(
+                  result.idToken ?? null,
+                  result.accessToken ?? null
+                ),
+              }
+            }
+          : null
+    if (!run) return false
+
+    void (async () => {
+      const pairingCode = String(
+        crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000
+      ).padStart(6, "0")
+      setDesktopPairingCode(pairingCode)
+      setSocialProviderLoading(`${method}-browser`)
+      try {
+        const result = await run(pairingCode)
+        if (!result.ok) {
+          if (result.code === "cancelled") return
+          throw new Error(
+            result.code === "timeout"
+              ? "Sign-in in the browser timed out."
+              : "Sign-in in the browser did not finish."
+          )
+        }
+        if ("microsoftIdToken" in result) {
+          if (!result.microsoftIdToken) {
+            throw new Error("The browser returned an unreadable credential.")
+          }
+          const { customToken } = await exchangeMicrosoftSignIn(
+            result.microsoftIdToken
+          )
+          const { user } = await signInWithCustomToken(auth, customToken)
+          await handlePostSocialSignIn(user, method)
+          return
+        }
+        if (!result.credential) {
+          throw new Error("The browser returned an unreadable credential.")
+        }
+        const { user } = await signInWithCredential(auth, result.credential)
+        await handlePostSocialSignIn(user, method)
+      } catch (error) {
+        handleSocialSignInError(error, method)
+      } finally {
+        setSocialProviderLoading(null)
+        setDesktopPairingCode("")
+      }
+    })()
+    return true
+  }
+
+  /** A second click while waiting on the browser cancels that attempt. */
+  const cancelDesktopBrowserSignIn = (method: DesktopSignInMethod): boolean => {
+    if (socialProviderLoading() !== `${method}-browser`) return false
+    const bridge = window.dittoDesktop?.auth
+    void (bridge?.cancelBrowserSignIn ?? bridge?.cancelGoogleSignIn)?.()
+    return true
+  }
+
   const handleGoogleSignIn = async () => {
+    if (cancelDesktopBrowserSignIn("google")) return
     if (isAuthBusy()) return
+    if (startDesktopBrowserSignIn("google")) return
     setSocialProviderLoading("google")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -789,7 +994,9 @@ const Login = () => {
   }
 
   const handleGithubSignIn = async () => {
+    if (cancelDesktopBrowserSignIn("github")) return
     if (isAuthBusy()) return
+    if (startDesktopBrowserSignIn("github")) return
     setSocialProviderLoading("github")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -831,7 +1038,9 @@ const Login = () => {
   }
 
   const handleTwitterSignIn = async () => {
+    if (cancelDesktopBrowserSignIn("twitter")) return
     if (isAuthBusy()) return
+    if (startDesktopBrowserSignIn("twitter")) return
     setSocialProviderLoading("twitter")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -860,7 +1069,9 @@ const Login = () => {
   }
 
   const handleAppleSignIn = async () => {
+    if (cancelDesktopBrowserSignIn("apple")) return
     if (isAuthBusy()) return
+    if (startDesktopBrowserSignIn("apple")) return
     setSocialProviderLoading("apple")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -894,10 +1105,51 @@ const Login = () => {
     }
   }
 
+  /**
+   * Firebase cannot take a Microsoft credential from another SDK, so the
+   * native plugin signs in natively and its ID token is exchanged with the
+   * backend for a custom token this app's Firebase instance signs in with.
+   * The desktop shell does the same with the default browser (see
+   * startDesktopBrowserSignIn); the web signs in with a popup.
+   */
+  const handleMicrosoftSignIn = async () => {
+    if (cancelDesktopBrowserSignIn("microsoft")) return
+    if (isAuthBusy()) return
+    if (startDesktopBrowserSignIn("microsoft")) return
+    if (!Capacitor.isNativePlatform()) {
+      await handleSocialSignIn(microsoftProvider(), "microsoft")
+      return
+    }
+    setSocialProviderLoading("microsoft")
+    try {
+      await resetNativeAuthBridge()
+      const token = await nativeMicrosoftIdToken()
+      const { customToken } = await exchangeMicrosoftSignIn(token)
+      const { user } = await signInWithCustomToken(auth, customToken)
+      await handlePostSocialSignIn(user, "microsoft")
+    } catch (error) {
+      handleSocialSignInError(error, "microsoft")
+    } finally {
+      // The native session was only a means to the ID token.
+      await resetNativeAuthBridge()
+      setSocialProviderLoading(null)
+    }
+  }
+
+  // Older desktop shells reject providers they do not know, so Microsoft only
+  // appears in a shell that lists it.
+  const microsoftSignInAvailable = () => {
+    if (!isMicrosoftSignInEnabled()) return false
+    const desktopAuth = window.dittoDesktop?.auth
+    if (!desktopAuth?.browserSignIn) return true
+    return desktopAuth.browserSignInProviders?.includes("microsoft") ?? false
+  }
+
   // Sign-in provider order by platform:
   // - Mac OS / iOS: Apple first (native platform ecosystem)
   // - Android / default: Google first
   // - X and GitHub always come after the primary pair, with X above GitHub
+  // - Microsoft comes last while it is behind its flag (DITTO-2113)
   // Platform info is cached for the session, so compute once at render time.
   const { isIOS, isMac } = getPlatformInfo()
   // The "or continue with" divider above already provides that context,
@@ -931,10 +1183,22 @@ const Login = () => {
     loadingKey: "github",
     onClick: handleGithubSignIn,
   }
-  const signInOptions =
-    isIOS || isMac
+  const microsoftOption = {
+    icon: SiMicrosoft,
+    label: "Microsoft",
+    ariaLabel: t(msg("Continue with Microsoft")),
+    loadingKey: "microsoft",
+    onClick: handleMicrosoftSignIn,
+  }
+  const signInOptions = [
+    ...(isIOS || isMac
       ? [appleOption, googleOption, twitterOption, githubOption]
-      : [googleOption, appleOption, twitterOption, githubOption]
+      : [googleOption, appleOption, twitterOption, githubOption]),
+    ...(microsoftSignInAvailable() ? [microsoftOption] : []),
+  ]
+
+  const isWaitingOnBrowser = (loadingKey: string) =>
+    socialProviderLoading() === `${loadingKey}-browser`
 
   // Shared renderer for the social provider buttons — used below the sign-in
   // form and at the top of the create-account picker.
@@ -945,13 +1209,29 @@ const Login = () => {
           variant="outline"
           class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
           onClick={option.onClick}
-          aria-label={option.ariaLabel}
-          disabled={isAuthBusy()}
+          aria-label={
+            isWaitingOnBrowser(option.loadingKey)
+              ? t(
+                  msg(
+                    "Pairing code {{code}}. Finish signing in with {{label}} in your browser, or press to cancel."
+                  ),
+                  {
+                    code: desktopPairingCode().split("").join(" "),
+                    label: option.label,
+                  }
+                )
+              : option.ariaLabel
+          }
+          disabled={isAuthBusy() && !isWaitingOnBrowser(option.loadingKey)}
         >
           <Dynamic component={option.icon} class="h-4 w-4" />
-          {socialProviderLoading() === option.loadingKey
-            ? t(msg("Opening {{label}}..."), { label: option.label })
-            : option.label}
+          {isWaitingOnBrowser(option.loadingKey)
+            ? t(msg("Code {{code}} · finish in your browser · Cancel"), {
+                code: desktopPairingCode(),
+              })
+            : socialProviderLoading() === option.loadingKey
+              ? t(msg("Opening {{label}}..."), { label: option.label })
+              : option.label}
         </Button>
       )}
     </For>
@@ -963,16 +1243,18 @@ const Login = () => {
   // hidden and form state survives the round trip.
   const Collapsible = (props: { open: boolean; children: JSX.Element }) => (
     <div
-      class="grid"
-      classList={{
-        // Dropped during mode swaps so both collapsibles snap to their new
-        // default states instead of sliding (see swapInstantly).
-        "transition-all duration-300 ease-in-out": !suppressAnimation(),
-        "[grid-template-rows:1fr] translate-y-0 opacity-100": props.open,
-        "pointer-events-none [grid-template-rows:0fr] -translate-y-2 opacity-0":
-          !props.open,
-      }}
-      aria-hidden={!props.open}
+      class={[
+        "grid",
+        {
+          // Dropped during mode swaps so both collapsibles snap to their new
+          // default states instead of sliding (see swapInstantly).
+          "transition-all duration-300 ease-in-out": !suppressAnimation(),
+          "[grid-template-rows:1fr] translate-y-0 opacity-100": props.open,
+          "pointer-events-none [grid-template-rows:0fr] -translate-y-2 opacity-0":
+            !props.open,
+        },
+      ]}
+      aria-hidden={props.open ? "false" : "true"}
       inert={!props.open}
     >
       <div class="min-h-0 overflow-hidden">{props.children}</div>
@@ -1172,70 +1454,95 @@ const Login = () => {
   return (
     <div
       data-login-scroll-root
-      class="v2-auth-shell v2-portal-scope flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
+      class="auth-shell portal-scope flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
     >
-      <div class="v2-auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-surface">
-        <div class="v2-auth-header relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
+      <div class="auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-surface">
+        <div class="auth-header relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
           {/* Settings is unreachable before sign-in, so the language switcher
               has to live on this screen for anyone who lands in the wrong one. */}
           <div class="absolute right-2 top-2 sm:right-3 sm:top-3">
             <LanguageMenu placement="bottom-end" context="login" />
           </div>
           <div class="mb-5 flex justify-center text-foreground">
-            <V2Wordmark label="Ditto" />
+            <Wordmark label="Ditto" />
           </div>
-          <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-            {createdAccountEmail() ? (
-              <T>Verify your email</T>
-            ) : isPasswordReset() ? (
-              <T>Reset password</T>
-            ) : joinCompanyName() ? (
-              <T>
-                Join <Var>{joinCompanyName()}</Var>
-              </T>
-            ) : cliConnectLabel() ? (
-              <T>
-                Connect <Var>{cliConnectLabel()}</Var>
-              </T>
-            ) : templateSignup() ? (
-              <T>Set up your Docs to Notion agent</T>
-            ) : isCreatingAccount() ? (
-              <T>Create account</T>
-            ) : (
-              <T>Sign in to Ditto</T>
-            )}
-          </h1>
-          <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
-            {createdAccountEmail() ? (
-              <T>Check your inbox and verify your email before signing in.</T>
-            ) : isPasswordReset() ? (
-              <T>Enter your email and we will send a reset link.</T>
-            ) : joinCompanyName() ? (
-              <T>
-                Create an account or sign in to join{" "}
-                <Var>{joinCompanyName()}</Var> on Ditto.
-              </T>
-            ) : cliConnectLabel() && isCreatingAccount() ? (
-              <T>
-                Create an account to connect <Var>{cliConnectLabel()}</Var> to
-                Ditto, then finish in your terminal.
-              </T>
-            ) : cliConnectLabel() ? (
-              <T>
-                Sign in to connect <Var>{cliConnectLabel()}</Var> to Ditto, then
-                finish in your terminal.
-              </T>
-            ) : templateSignup() ? (
-              <T>
-                Sign in or create an account, then review the agent and connect
-                the exact Google Docs and Notion accounts it may use.
-              </T>
-            ) : isCreatingAccount() ? (
-              <T>Create your account to start building memory with Ditto.</T>
-            ) : (
-              <T>Continue to your memories.</T>
-            )}
-          </p>
+          <Loading
+            fallback={
+              <>
+                <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                  <T>Sign in to Ditto</T>
+                </h1>
+                <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
+                  <T>Continue to your memories.</T>
+                </p>
+              </>
+            }
+          >
+            <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+              {createdAccountEmail() ? (
+                <T>Verify your email</T>
+              ) : isPasswordReset() ? (
+                <T>Reset password</T>
+              ) : joinCompanyName() ? (
+                <T>
+                  Join <Var>{joinCompanyName()}</Var>
+                </T>
+              ) : accountLink() ? (
+                <T>Link a Ditto account</T>
+              ) : cliConnectLabel() ? (
+                <T>
+                  Connect <Var>{cliConnectLabel()}</Var>
+                </T>
+              ) : templateSignup() ? (
+                <T>Set up your Docs to Notion agent</T>
+              ) : isCreatingAccount() ? (
+                <T>Create account</T>
+              ) : (
+                <T>Sign in to Ditto</T>
+              )}
+            </h1>
+            <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
+              {createdAccountEmail() ? (
+                <T>Check your inbox and verify your email before signing in.</T>
+              ) : isPasswordReset() ? (
+                <T>Enter your email and we will send a reset link.</T>
+              ) : joinCompanyName() ? (
+                <T>
+                  Create an account or sign in to join{" "}
+                  <Var>{joinCompanyName()}</Var> on Ditto.
+                </T>
+              ) : accountLink() && isCreatingAccount() ? (
+                <T>
+                  Create the account you want to add to your Ditto MCP
+                  connection, then approve the link.
+                </T>
+              ) : accountLink() ? (
+                <T>
+                  Sign in to the account you want to add to your Ditto MCP
+                  connection, then approve the link.
+                </T>
+              ) : cliConnectLabel() && isCreatingAccount() ? (
+                <T>
+                  Create an account to connect <Var>{cliConnectLabel()}</Var> to
+                  Ditto, then finish in your terminal.
+                </T>
+              ) : cliConnectLabel() ? (
+                <T>
+                  Sign in to connect <Var>{cliConnectLabel()}</Var> to Ditto,
+                  then finish in your terminal.
+                </T>
+              ) : templateSignup() ? (
+                <T>
+                  Sign in or create an account, then review the agent and
+                  connect the exact Google Docs and Notion accounts it may use.
+                </T>
+              ) : isCreatingAccount() ? (
+                <T>Create your account to start building memory with Ditto.</T>
+              ) : (
+                <T>Continue to your memories.</T>
+              )}
+            </p>
+          </Loading>
           <Show when={!createdAccountEmail() && !isPasswordReset()}>
             <p class="mx-auto mt-2 max-w-xs text-center text-xs leading-5 text-muted-foreground/80">
               <T>The AI assistant that remembers you across every chat.</T>
@@ -1244,6 +1551,46 @@ const Login = () => {
         </div>
 
         <div class="space-y-[clamp(0.75rem,2dvh,1.5rem)] px-5 py-[clamp(1rem,2.6dvh,2rem)] sm:px-8 sm:py-8">
+          <Show
+            when={previewID && !createdAccountEmail() && !isPasswordReset()}
+          >
+            <aside
+              class="rounded-md border border-border bg-muted/35 p-3 text-sm"
+              aria-label={t(msg("Preview test account"))}
+            >
+              <p>
+                <T>
+                  Test this preview with synthetic encrypted memories and
+                  agents. Your production-encrypted memories cannot open here.
+                </T>
+              </p>
+              <button
+                type="button"
+                class="mt-2 underline"
+                onClick={() => {
+                  setEmail(`pr${previewID}-encrypted@preview-test.heyditto.ai`)
+                  if (isCreatingAccount()) switchMode("signin")
+                  setEmailSignupMode(true)
+                }}
+              >
+                <T>Use encrypted test account</T>
+              </button>
+              <p class="mt-1 text-xs text-muted-foreground">
+                <T>
+                  Get the shared test password and account readiness from{" "}
+                  <a
+                    class="underline"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={`https://github.com/ditto-assistant/ditto-app/pull/${previewID}#discussion_bucket`}
+                  >
+                    this preview's PR comments
+                  </a>
+                  .
+                </T>
+              </p>
+            </aside>
+          </Show>
           <Show when={!createdAccountEmail() && !isPasswordReset()}>
             <SignedInAccountsList
               disabled={isSubmitting() || socialProviderLoading() !== null}
