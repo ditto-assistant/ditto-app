@@ -32,7 +32,7 @@ export interface CascadeChartInput {
   band?: { low: Values; high: Values }
   /** A horizontal reference, drawn as a quiet dashed Pele line. */
   reference?: { value: number; label: string }
-  /** Label at the end of the expected line (or of the band). */
+  /** Label at the end of the expected line (the central estimate). */
   endLabel?: string
   /** Label at the last recorded point. */
   actualLabel?: string
@@ -261,7 +261,10 @@ export function renderCascadeChart(input: CascadeChartInput): string {
     root.appendChild(node)
   }
   label(input.actualLabel ?? "", last, "cascade-label cascade-label-actual")
-  const end = (high.length ? high : points(ID.expected)).at(-1)
+  // The end label names the central estimate, so it sits on the expected
+  // line, not on the top of the band.
+  const expectedEnd = points(ID.expected).at(-1)
+  const end = expectedEnd ?? high.at(-1)
   label(input.endLabel ?? "", end, "cascade-label cascade-label-end")
   const ref = points(ID.reference)
   if (input.reference && ref.length) {

@@ -1,4 +1,4 @@
-import type { UsageForecast } from "@/api/usageForecast"
+import type { UsageForecast, UsagePlanFit } from "@/api/usageForecast"
 import { showForecastRange } from "@/components/modals/Settings/UsageForecast"
 import type { CascadeChartInput } from "./cascadeChart"
 
@@ -26,6 +26,8 @@ export type SpendView =
       recorded: number
       total: { q10: number; q50: number; q90: number }
       range: boolean
+      /** Why there is no range, when there is none. */
+      noRange?: "short_history" | "variable_usage" | "single_value"
       chart?: ChartSpec
       weeks: number | undefined
       method: "recent_pace" | "cascade"
@@ -58,6 +60,7 @@ export function spendView(f: UsageForecast | undefined): SpendView {
     recorded: month.recorded_so_far_usd,
     total,
     range,
+    noRange: range ? undefined : noRangeReason(f),
     chart: spendChart(f, range),
     weeks: historyWeeks(f.history_days),
     method:
@@ -65,6 +68,18 @@ export function spendView(f: UsageForecast | undefined): SpendView {
         ? "recent_pace"
         : "cascade",
   }
+}
+
+/** Why a ready estimate has no range. A server without range_reason that
+ *  still had a range we hid (low and high round to one value) gets
+ *  "single_value", which needs no explanation. */
+function noRangeReason(
+  f: UsageForecast
+): "short_history" | "variable_usage" | "single_value" {
+  if (f.range_reason === "variable_usage") return "variable_usage"
+  if (f.range_reason === "short_history" || !f.range_available)
+    return "short_history"
+  return "single_value"
 }
 
 /**
@@ -143,8 +158,33 @@ export function niceMax(v: number): number {
 
 export type FitTone = "good" | "warn" | "neutral"
 
+/**
+ * The plan-fit verdict the card shows, judged on the CENTRAL estimate. Older
+ * servers warn when the upper scenario crosses the allowance, which tells a
+ * high-variance account it will run out every month; with consumption until
+ * reset present, "could use up" needs q50 over what is left and "likely to
+ * use up" needs q10 over it.
+ */
+export function fitVerdict(
+  fit: UsagePlanFit | undefined
+): UsagePlanFit["verdict"] | undefined {
+  if (!fit) return undefined
+  const until = fit.consumption_until_reset_usd
+  if (
+    !until ||
+    (fit.verdict !== "fits" &&
+      fit.verdict !== "may_run_out" &&
+      fit.verdict !== "runs_out")
+  )
+    return fit.verdict
+  const left = fit.included_remaining_usd
+  if (until.q10 > left) return "runs_out"
+  if (until.q50 > left) return "may_run_out"
+  return "fits"
+}
+
 export function fitTone(f: UsageForecast | undefined): FitTone {
-  switch (f?.plan_fit?.verdict) {
+  switch (fitVerdict(f?.plan_fit)) {
     case "fits":
       return "good"
     case "may_run_out":
