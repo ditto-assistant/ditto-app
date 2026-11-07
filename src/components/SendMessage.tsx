@@ -1581,6 +1581,7 @@ export default function SendMessage(props: SendMessageProps) {
   const activeComposerAccountScope = () =>
     `${accountScopedStateVersion()}:${authUser()?.uid ?? ""}`
   const composerFieldBelongsToActiveAccount = () =>
+    appliedAccountScope() === activeComposerAccountScope() &&
     composerFieldAccountScope === activeComposerAccountScope()
   // Only assign ownership once the provider has applied that account and
   // its text has reached the field. Composition can postpone that write.
@@ -6141,12 +6142,18 @@ export default function SendMessage(props: SendMessageProps) {
     options: { targetThreadID?: string } = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
-    if (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+    if (
+      appliedAccountScope() !== activeComposerAccountScope() ||
+      (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+    )
       return { status: "blocked", reason: "The account is still switching." }
     // Composing + Send: commit the open word first, so it is part of what is
     // sent and the keyboard no longer holds a copy of it to type back later.
     if (composerField.composing()) await composerField.commitComposition()
-    if (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+    if (
+      appliedAccountScope() !== activeComposerAccountScope() ||
+      (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+    )
       return { status: "blocked", reason: "The account is still switching." }
     if (codeComposerActive()) return submitCodeTask()
     const codeReplyBlocked = codeThreadReplyBlockedReason()

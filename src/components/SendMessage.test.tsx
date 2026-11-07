@@ -2276,16 +2276,16 @@ describe("prompt autocomplete in the real composer", () => {
 describe("SendMessage", () => {
   it("does not submit the previous account's still-visible field after auth changes", async () => {
     mockMessage[1]("previous account draft")
-    mockAppliedAccountScope[1](
-      `${mockAccountStateVersion[0]()}:test-user-123`
-    )
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
     renderSendMessage()
     flush()
     const textarea = screen.getByTestId(
       "chat-composer-textarea"
     ) as HTMLTextAreaElement
     expect(textarea.value).toBe("previous account draft")
-    const submit = mockRegisterSubmitCallback.mock.calls.at(-1)![0] as () => Promise<{
+    const submit = mockRegisterSubmitCallback.mock.calls.at(
+      -1
+    )![0] as () => Promise<{
       status: string
       reason?: string
     }>
@@ -2304,9 +2304,7 @@ describe("SendMessage", () => {
     expect(mockPrompt).not.toHaveBeenCalled()
 
     mockMessage[1]("")
-    mockAppliedAccountScope[1](
-      `${mockAccountStateVersion[0]()}:other-account`
-    )
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
     flush()
     fireEvent.input(textarea, { target: { value: "new account draft" } })
     fireEvent.click(screen.getByLabelText("Send message"))
