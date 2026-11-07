@@ -9,7 +9,11 @@
 // These tests run the REAL useDittoQuery -> fetchDittoAPI -> fetchWithDittoHeaders
 // stack; only firebase auth, useAuth, and global fetch are mocked.
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/solid-query"
 import { createSignal, Loading, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
@@ -368,6 +372,73 @@ describe("useDittoQuery authenticated function URL (requiresAuth default)", () =
       queryClient.getQueryData(["graph", "graph-b", "user-1"])
     ).toBeUndefined()
   })
+
+  it.each([
+    { label: "account", nextUid: "user-b", nextGraph: "graph-a" },
+    { label: "graph", nextUid: "user-a", nextGraph: "graph-b" },
+  ])(
+    "keeps a late old $label response out of the active query",
+    async ({ nextUid, nextGraph }) => {
+      const makeUser = (uid: string): MockUser => ({
+        uid,
+        email: `${uid}@test.com`,
+        getIdToken: vi.fn().mockResolvedValue(`token-${uid}`),
+      })
+      const [authUser, setAuthUser] = createSignal<MockUser | null>(
+        makeUser("user-a")
+      )
+      const [graph, setGraph] = createSignal("graph-a")
+      mocks.authHookUserAccessor = authUser
+      mocks.auth.currentUser = authUser()
+
+      let finishOld!: (response: Response) => void
+      const oldResponse = new Promise<Response>((resolve) => {
+        finishOld = resolve
+      })
+      const response = (value: string) =>
+        new Response(JSON.stringify({ graph: value }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      mocks.mockFetch
+        .mockImplementationOnce(() => oldResponse)
+        .mockImplementationOnce(() => Promise.resolve(response("new-scope")))
+
+      const query = renderQueryHook(() =>
+        useDittoQuery({
+          queryKey: () => ["late-switch", graph()],
+          url: () => `/api/v5/chat-agents?kg=${graph()}`,
+          schema: GraphSchema,
+          staleTime: 30_000,
+        })
+      )
+      await waitFor(() => expect(mocks.mockFetch).toHaveBeenCalledTimes(1))
+
+      // Keep A observed so its response really completes after the switch,
+      // instead of having the final observer's removal cancel the request.
+      const pinnedOld = new QueryObserver(queryClient, {
+        queryKey: ["late-switch", "graph-a", "user-a"],
+        enabled: false,
+      })
+      const unpin = pinnedOld.subscribe(() => {})
+      setAuthUser(makeUser(nextUid))
+      setGraph(nextGraph)
+      await waitFor(() => expect(queryData(query)?.graph).toBe("new-scope"))
+      finishOld(response("old-scope"))
+      await waitFor(() => {
+        expect(
+          queryClient.getQueryData(["late-switch", "graph-a", "user-a"])
+        ).toEqual({ graph: "old-scope" })
+      })
+      expect(queryData(query)?.graph).toBe("new-scope")
+      expect(
+        queryClient.getQueryData(["late-switch", nextGraph, nextUid])
+      ).toEqual({
+        graph: "new-scope",
+      })
+      unpin()
+    }
+  )
 })
 
 it.each(["orgSpendControls", "companyCredits"])(
