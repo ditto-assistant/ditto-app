@@ -138,9 +138,9 @@ export const DiscordBYOBPanel: Component<{
 
   // The token field is open for a new bot (undefined secret) or to replace a
   // saved bot's token; null when closed.
-  const [pasting, setPasting] = createSignal<{ secret?: SecretMetadata } | null>(
-    null
-  )
+  const [pasting, setPasting] = createSignal<{
+    secret?: SecretMetadata
+  } | null>(null)
   // Set only when Secrets was set up here, so the token save does not ask for
   // the passphrase twice. Memory only; gone with the panel.
   const [vaultPass, setVaultPass] = createSignal("")
@@ -275,7 +275,9 @@ export const DiscordBYOBPanel: Component<{
   // A new bot gets the first free DISCORD_BOT name; a replaced token keeps
   // its secret's name (the server only rotates within the same bot).
   const newBotName = () => {
-    const taken = new Set((queryData(secrets)?.secrets ?? []).map((x) => x.name))
+    const taken = new Set(
+      (queryData(secrets)?.secrets ?? []).map((x) => x.name)
+    )
     if (!taken.has("DISCORD_BOT")) return "DISCORD_BOT"
     let n = 2
     while (taken.has(`DISCORD_BOT_${n}`)) n++
@@ -547,7 +549,17 @@ export const DiscordBYOBPanel: Component<{
                         passphrase first. Set one here; the token field follows.
                       </T>
                     </p>
-                    <Errored fallback={<ErrorNote message={t(msg("Couldn't load Secrets setup. Reload and try again."))} />}>
+                    <Errored
+                      fallback={
+                        <ErrorNote
+                          message={t(
+                            msg(
+                              "Couldn't load Secrets setup. Reload and try again."
+                            )
+                          )}
+                        />
+                      }
+                    >
                       <Loading>
                         <VaultSetupCard
                           onCreatedWithPassphrase={(p) => setVaultPass(p)}
