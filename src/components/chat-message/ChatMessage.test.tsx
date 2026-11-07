@@ -372,6 +372,27 @@ describe("ChatMessage", () => {
     )
   })
 
+  it("names the connection a save came through over the client it reported (DITTO-2489)", () => {
+    render(() => (
+      <ChatMessage
+        content="Reviewer roundtrip."
+        timestamp={new Date("2026-11-07T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="grok-reviewer-qa"
+        memoryMetadata={{
+          _dittoMCPSession: true,
+          _dittoMCPHarness: { id: "cursor", evidence: "initialize" },
+          _dittoMCPConnection: { name: "Grok Bot" },
+        }}
+        menuProps={{ id: "mcp-connection" }}
+      />
+    ))
+    expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
+      "Saved to memory by Grok Bot"
+    )
+  })
+
   it("preserves the reported source on legacy MCP records without client metadata", () => {
     render(() => (
       <ChatMessage

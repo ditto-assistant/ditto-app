@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { mcpHarnessIdentity } from "./mcpHarness"
+import { mcpConnectionName, mcpHarnessIdentity } from "./mcpHarness"
 
 describe("MCP harness identity", () => {
   it("uses the canonical product name and bundled logo", () => {
@@ -39,5 +39,35 @@ describe("MCP harness identity", () => {
     { mcpHarness: { id: "codex", evidence: {} } },
   ])("requires recorded evidence", (metadata) => {
     expect(mcpHarnessIdentity(metadata)).toBeUndefined()
+  })
+})
+
+describe("MCP connection name", () => {
+  it("reads only the server-recorded connection, trimmed and bounded", () => {
+    expect(
+      mcpConnectionName({
+        _dittoMCPConnection: { name: "  Claude  (personal) " },
+      })
+    ).toBe("Claude (personal)")
+    expect(
+      mcpConnectionName({ _dittoMCPConnection: { name: "x".repeat(300) } })
+    ).toHaveLength(120)
+    // Cut by code point: an emoji straddling the limit is kept whole or
+    // dropped, never halved into a lone surrogate.
+    const cut = mcpConnectionName({
+      _dittoMCPConnection: { name: "x".repeat(119) + "🦊🦊" },
+    })!
+    expect(Array.from(cut)).toHaveLength(120)
+    expect(cut.endsWith("🦊")).toBe(true)
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(cut)).toBe(false)
+    for (const metadata of [
+      undefined,
+      {},
+      { _dittoMCPConnection: "Claude" },
+      { _dittoMCPConnection: { name: "   " } },
+      { _dittoMCPConnection: { name: 7 } },
+      { connection: { name: "Claude" } },
+    ])
+      expect(mcpConnectionName(metadata)).toBeUndefined()
   })
 })
