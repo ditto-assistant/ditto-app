@@ -41,7 +41,8 @@ export const SETTINGS_TAB_LAYOUTS = {
   // with Teleport as a section of its page (DITTO-2124).
   ai: ["instructions", "groups", "models", "workflows", "ditto-code", "agents"],
   // What Ditto can reach.
-  connections: ["apps", "mcp"],
+  // What Ditto can reach, then where Ditto can be reached from (DITTO-2524).
+  connections: ["apps", "mcp", "ditto-mcp"],
 } as const satisfies Record<SettingsTabLayout, readonly SettingsSurfaceTab[]>
 
 /** Every Settings page, in registry order. Friends and Archive live elsewhere. */

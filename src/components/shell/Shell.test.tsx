@@ -3329,7 +3329,8 @@ describe("Shell desktop sidebar", () => {
   })
 
   it.each([
-    ["models", "MCP servers & tools", "mcp"],
+    ["models", "MCP servers", "mcp"],
+    ["mcp", "Use Ditto in other apps", "ditto-mcp"],
     ["mcp", "Models", "models"],
     ["preferences", "Workflows", "workflows"],
   ] as const)(

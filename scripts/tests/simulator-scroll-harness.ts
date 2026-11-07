@@ -2032,7 +2032,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       sectionLabel: "Settings section",
       tabs: [
         ["apps", "Connectors"],
-        ["mcp", "MCP servers & tools"],
+        ["mcp", "MCP servers"],
+        ["ditto-mcp", "Use Ditto in other apps"],
       ],
     },
     {

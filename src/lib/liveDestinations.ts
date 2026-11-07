@@ -174,9 +174,15 @@ const TAB_DESTINATIONS: Record<
     aliases: ["apps", "connected apps", "integrations", "services"],
   },
   mcp: {
-    label: "MCP servers and tools",
-    description: "MCP servers, tools and API keys.",
+    label: "MCP servers",
+    description: "Third-party MCP servers whose tools Ditto can use.",
     aliases: ["mcp", "tools", "mcp servers"],
+  },
+  "ditto-mcp": {
+    label: "Use Ditto in other apps",
+    description:
+      "Connect Claude, Codex, Cursor and other MCP clients to Ditto, and manage personal MCP keys.",
+    aliases: ["mcp keys", "mcp url", "connect claude", "connect cursor"],
   },
   "ditto-code": {
     label: "Ditto Code settings",

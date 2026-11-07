@@ -2635,7 +2635,7 @@
     {
       "id": "settings.consoles",
       "title": "Admin & developer consoles",
-      "summary": "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → MCP servers & tools. These consoles replaced the app's Companies, App development and Model routing pages.",
+      "summary": "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → Use Ditto in other apps. These consoles replaced the app's Companies, App development and Model routing pages.",
       "availability": "conditional",
       "constraints": [],
       "category": "account",
@@ -2651,7 +2651,7 @@
       "howTo": [
         "Open Settings → Admin & developer",
         "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps, and organization and endpoint keys",
-        "Create or revoke your personal MCP keys in Settings → MCP servers & tools",
+        "Create or revoke your personal MCP keys in Settings → Use Ditto in other apps",
         "The console opens in a new tab, signed in with the same account"
       ],
       "keywords": [
@@ -2796,6 +2796,61 @@
         "cloud session",
         "backup my repo",
         "move my project"
+      ],
+      "requires": [],
+      "requiresAny": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
+      "id": "settings.ditto-mcp",
+      "title": "Use Ditto in other apps",
+      "summary": "Use Ditto from Claude, Codex, Grok, OpenCode, Cursor, Antigravity and other MCP clients: step-by-step setup for each, the Ditto MCP URL, and your personal MCP API keys. This is the one place to create and revoke personal MCP keys; the Developer console links here.",
+      "availability": "shipped",
+      "constraints": [],
+      "category": "integrations",
+      "kind": "settings-tab",
+      "deepLink": "/settings/ditto-mcp",
+      "exampleQueries": [
+        "connect Cursor",
+        "connect Claude Code to Ditto",
+        "walk me through MCP connection",
+        "how do I set up MCP",
+        "create an MCP API key"
+      ],
+      "howTo": [
+        "Open Settings → Connections → Use Ditto in other apps",
+        "Pick your app (Claude, Codex, Grok, OpenCode, Cursor or Antigravity) and the surface you use",
+        "Follow its steps: most sign in with OAuth using the Ditto MCP URL; others take an API key",
+        "To revoke a key or create a custom-named one, open Manage API Keys"
+      ],
+      "keywords": [
+        "use ditto in other apps",
+        "ditto-mcp",
+        "mcp",
+        "ditto mcp",
+        "mcp url",
+        "mcp keys",
+        "mcp api keys",
+        "api keys",
+        "claude",
+        "claude code",
+        "claude desktop",
+        "codex",
+        "cursor",
+        "grok",
+        "opencode",
+        "antigravity",
+        "connect claude",
+        "connect cursor",
+        "connections",
+        "model context protocol",
+        "client",
+        "connect"
       ],
       "requires": [],
       "requiresAny": [],
@@ -3084,8 +3139,8 @@
     },
     {
       "id": "settings.mcp",
-      "title": "MCP servers & tools",
-      "summary": "Connect Ditto to MCP clients like Codex, Cursor, and Claude, and add custom MCP servers with per-key tool permissions. This is the one place to create and revoke your personal MCP keys; the Developer console links here.",
+      "title": "MCP servers",
+      "summary": "Add third-party MCP servers whose tools Ditto can use in chats. Each server can be signed in with OAuth, turned off, edited or removed, and its tools reviewed. Connecting Ditto itself to Claude, Codex or Cursor is on the Use Ditto in other apps page.",
       "availability": "shipped",
       "constraints": [],
       "category": "integrations",
@@ -3093,32 +3148,29 @@
       "deepLink": "/settings/mcp",
       "exampleQueries": [
         "add an MCP server",
+        "connect a custom MCP server",
         "manage MCP tools",
-        "connect Cursor",
-        "walk me through MCP connection",
-        "how do I set up MCP"
+        "reconnect an MCP server"
       ],
       "howTo": [
-        "Open Settings → MCP servers & tools",
-        "Create an MCP API key (or pick an existing one)",
-        "Choose which tools that key is allowed to use",
-        "To add your own server, enter its name and URL/command under MCP Servers",
-        "Copy the API key into your MCP client (Cursor, Codex, or Claude) to finish connecting"
+        "Open Settings → Connections → MCP servers",
+        "Choose Add Server and enter its name and URL",
+        "If the server uses OAuth, choose Connect and finish signing in",
+        "Expand a server to review its tools, or turn it off without removing it"
       ],
       "keywords": [
-        "mcp servers & tools",
+        "mcp servers",
         "mcp",
-        "api keys",
+        "add server",
+        "custom server",
         "agent tools",
         "tools",
-        "connections",
+        "tool permissions",
+        "oauth",
         "model context protocol",
-        "cursor",
-        "codex",
-        "connection",
-        "connect",
-        "server",
-        "client"
+        "mcp server",
+        "third-party tools",
+        "server"
       ],
       "requires": [],
       "requiresAny": [],

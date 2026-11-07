@@ -24658,10 +24658,6 @@
       "hash": "c63f857752a7f349",
       "source": "MCP key"
     },
-    "MCP servers & tools": {
-      "hash": "47d29085841b0cc6",
-      "source": "MCP servers & tools"
-    },
     "Member invite role": {
       "hash": "f04108ad9deeb0b2",
       "source": "Member invite role"
@@ -30330,10 +30326,6 @@
       "hash": "b3ff5cf146c0581c",
       "source": "A refunded or disputed payment needs reconciliation before new paid work or plan purchases. Existing data remains available for reading, export and deletion. You can still manage or cancel existing subscriptions through billing management."
     },
-    "A session changed or is busy. Retry when it is idle, or dismiss this suggestion and review MCP history again.": {
-      "hash": "bdb03519ab1231c8",
-      "source": "A session changed or is busy. Retry when it is idle, or dismiss this suggestion and review MCP history again."
-    },
     "a short answer": {
       "hash": "5d10030bf3ee4cee",
       "source": "a short answer"
@@ -30497,10 +30489,6 @@
     "Approval timed out. No feedback was sent.": {
       "hash": "816357f0a4863b72",
       "source": "Approval timed out. No feedback was sent."
-    },
-    "Approving…": {
-      "hash": "e99dcb0a97a2320d",
-      "source": "Approving…"
     },
     "As a skill, AI re-reads the whole skill on every turn.": {
       "hash": "d7852f9684cc3849",
@@ -30702,14 +30690,6 @@
       "hash": "345ee1d9e594a9e1",
       "source": "Claim reward"
     },
-    "Cleanup applied": {
-      "hash": "3fa1e7fd7a8d3df7",
-      "source": "Cleanup applied"
-    },
-    "Cleanup suggestions couldn't be loaded.": {
-      "hash": "eb1604751e189ae4",
-      "source": "Cleanup suggestions couldn't be loaded."
-    },
     "Close document assistant": {
       "hash": "ce2f649d1c6c789a",
       "source": "Close document assistant"
@@ -30798,10 +30778,6 @@
       "hash": "251dcc685d5dac71",
       "source": "Connection recovered. Unmute to continue."
     },
-    "Consolidate MCP sessions": {
-      "hash": "b744154b7fd77d19",
-      "source": "Consolidate MCP sessions"
-    },
     "Contents": {
       "hash": "437aea62a5bd6ad4",
       "source": "Contents"
@@ -30809,10 +30785,6 @@
     "Continue on Stripe in your browser": {
       "hash": "be927e3383145c46",
       "source": "Continue on Stripe in your browser"
-    },
-    "Continue reviewing history": {
-      "hash": "ea244516e66b962f",
-      "source": "Continue reviewing history"
     },
     "Continue to Flex Checkout": {
       "hash": "46808de4a75f242f",
@@ -30865,10 +30837,6 @@
     "Couldn't change the default account.": {
       "hash": "a599332366ce7b57",
       "source": "Couldn't change the default account."
-    },
-    "Couldn't change the MCP session": {
-      "hash": "32c3117c445ee233",
-      "source": "Couldn't change the MCP session"
     },
     "Couldn't check the provider URL": {
       "hash": "b07ea73f09bdae84",
@@ -30929,10 +30897,6 @@
     "Couldn't save the provider key": {
       "hash": "5cdb917f047271c1",
       "source": "Couldn't save the provider key"
-    },
-    "Couldn't scan MCP history": {
-      "hash": "3b3cac29a94647c7",
-      "source": "Couldn't scan MCP history"
     },
     "Couldn’t send feedback": {
       "hash": "cfe976d4329da616",
@@ -31542,10 +31506,6 @@
       "hash": "746e71d496ff1fdf",
       "source": "Loading images…"
     },
-    "Loading MCP cleanup…": {
-      "hash": "fb3c3d00669aebde",
-      "source": "Loading MCP cleanup…"
-    },
     "Loading notifications…": {
       "hash": "eae12e0d3bab022d",
       "source": "Loading notifications…"
@@ -31610,10 +31570,6 @@
       "hash": "91754e861dbce975",
       "source": "Markdown only. Scripts and companion files aren't imported or run. App requirements don't connect apps or grant permissions."
     },
-    "MCP thread cleanup": {
-      "hash": "c6a6cf3ef39fe083",
-      "source": "MCP thread cleanup"
-    },
     "Me (or: my daughter, my dog, coffee)": {
       "hash": "b94a96c8f8003733",
       "source": "Me (or: my daughter, my dog, coffee)"
@@ -31674,10 +31630,6 @@
       "hash": "b227eb8d9f369b64",
       "source": "Move focus back to the message composer."
     },
-    "Move session to agent": {
-      "hash": "a99f60cdfda65eff",
-      "source": "Move session to agent"
-    },
     "Names": {
       "hash": "c3b29e6eef2cc49b",
       "source": "Names"
@@ -31701,10 +31653,6 @@
     "No card, automatic renewal or charge. Purchased credits remain after the reward ends.": {
       "hash": "e02c060001a78e67",
       "source": "No card, automatic renewal or charge. Purchased credits remain after the reward ends."
-    },
-    "No cleanup suggestions are waiting for approval.": {
-      "hash": "a802278c80366b2b",
-      "source": "No cleanup suggestions are waiting for approval."
     },
     "No feedback reports yet": {
       "hash": "eeb75011fc3b162c",
@@ -31865,10 +31813,6 @@
     "Organize MCP memories automatically": {
       "hash": "4e6b1b9435950622",
       "source": "Organize MCP memories automatically"
-    },
-    "Organize selected memories": {
-      "hash": "c27b603505bb2b14",
-      "source": "Organize selected memories"
     },
     "Orgs": {
       "hash": "ff9e49b5d59f9ff2",
@@ -32094,10 +32038,6 @@
       "hash": "ea456dcf3d908b4e",
       "source": "Reloading…"
     },
-    "Remove empty session": {
-      "hash": "258a5e4467d3ea79",
-      "source": "Remove empty session"
-    },
     "Remove skill": {
       "hash": "a8597db6f24b4ea1",
       "source": "Remove skill"
@@ -32109,10 +32049,6 @@
     "Removed. Ditto won't use this any more.": {
       "hash": "359f9c1d4248afed",
       "source": "Removed. Ditto won't use this any more."
-    },
-    "Rename session": {
-      "hash": "2cad0766accc2d3f",
-      "source": "Rename session"
     },
     "Required apps (comma separated)": {
       "hash": "ab9a62b8490f236e",
@@ -32189,18 +32125,6 @@
     "Review it": {
       "hash": "b51f98f0333438dd",
       "source": "Review it"
-    },
-    "Review MCP history": {
-      "hash": "d8cf64e868efa398",
-      "source": "Review MCP history"
-    },
-    "Review suggestions to organize saved memories, combine related sessions, and remove empty sessions. Changes wait for your approval and can be undone until the affected sessions change.": {
-      "hash": "13f1eab48b4ce37e",
-      "source": "Review suggestions to organize saved memories, combine related sessions, and remove empty sessions. Changes wait for your approval and can be undone until the affected sessions change."
-    },
-    "Reviewing history…": {
-      "hash": "d22cdd18afbf0b85",
-      "source": "Reviewing history…"
     },
     "Reward claimed": {
       "hash": "534bcaeec2abcdda",
@@ -32506,10 +32430,6 @@
       "hash": "77e889b3915a885d",
       "source": "The connection changed during the action. We can’t confirm whether feedback was sent."
     },
-    "The current pass is complete. Review again after applying changes to continue organizing mixed history.": {
-      "hash": "3a4110f9093ae831",
-      "source": "The current pass is complete. Review again after applying changes to continue organizing mixed history."
-    },
     "The document changed after this proposal. Ask again using the latest version.": {
       "hash": "059fe94af7502123",
       "source": "The document changed after this proposal. Ask again using the latest version."
@@ -32642,10 +32562,6 @@
       "hash": "0454e7a692b3c501",
       "source": "This subscription needs a separate plan review before the offer can be applied. Contact support for help."
     },
-    "This suggestion is out of date and was removed. Review MCP history again to see current suggestions.": {
-      "hash": "2b12d153a22018f5",
-      "source": "This suggestion is out of date and was removed. Review MCP history again to see current suggestions."
-    },
     "This usage allowance period ends: {0}.": {
       "hash": "741e6cef13158627",
       "source": "This usage allowance period ends: {0}."
@@ -32753,10 +32669,6 @@
     "Undid the edit. The previous document content was restored.": {
       "hash": "4ac99250d9ce42d0",
       "source": "Undid the edit. The previous document content was restored."
-    },
-    "Undo is available only while the affected sessions are idle and unchanged.": {
-      "hash": "95e8967c82215f03",
-      "source": "Undo is available only while the affected sessions are idle and unchanged."
     },
     "Undoing…": {
       "hash": "62daa93abbe81f32",
@@ -45837,10 +45749,6 @@
     "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows.": {
       "hash": "2f825eb49ebd1d38",
       "source": "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows."
-    },
-    "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under MCP servers & tools.": {
-      "hash": "ac457caf2481b5b8",
-      "source": "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under MCP servers & tools."
     },
     "Customize is now part of Settings": {
       "hash": "854baa8eea383ddb",
