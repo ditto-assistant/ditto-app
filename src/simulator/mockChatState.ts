@@ -616,6 +616,20 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:19:00.000Z",
   },
   {
+    // DITTO-2489: a long run of agent traffic and compaction markers between
+    // two human turns, which the feed collapses into one group row.
+    id: "sim-agent-activity-run",
+    type: "chat",
+    title: "Agent Activity Run QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T02:00:00.000Z",
+    updatedAt: "2026-04-30T02:30:00.000Z",
+  },
+  {
     id: "sim-usage-footer-race",
     type: "chat",
     title: "Usage Footer Race QA",
@@ -1560,6 +1574,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
       },
     ],
   ],
+  ["sim-agent-activity-run", simulatorAgentActivityRun()],
   [
     "sim-usage-footer-race",
     [
@@ -3119,4 +3134,138 @@ if (simulatorScenario() === HEAVY_ACCOUNT_SCENARIO) {
 if (isEmptyAccountScenario()) {
   simulatorChatAgentRows.length = 0
   simulatorSessions.length = 0
+}
+
+/**
+ * DITTO-2489 fixture, newest first: a trailing saved memory (the latest turn,
+ * which stays outside any group), a human turn, then twelve agent rows
+ * (connection-named saves, client-named MCP exchanges and one peer message)
+ * that the compaction history interleaves with three markers, then the human
+ * turn that opened the thread.
+ */
+function simulatorAgentActivityRun(): Memory[] {
+  const at = (minute: number) =>
+    `2026-04-30T02:${String(minute).padStart(2, "0")}:00.000Z`
+  const saved = (
+    id: string,
+    minute: number,
+    connection: string,
+    text: string
+  ): Memory => ({
+    id,
+    score: 1,
+    timestamp: new Date(at(minute)),
+    vector_distance: 0.82,
+    depth: 0,
+    source: "mcp",
+    agentSaved: true,
+    metadata: { _dittoMCPConnection: { name: connection } },
+    input: [makeText(text)],
+    output: [],
+  })
+  const exchange = (
+    id: string,
+    minute: number,
+    harness: string,
+    ask: string
+  ): Memory => ({
+    ...makeSimulatorMemory(id, ask, "Done.", at(minute)),
+    messageOrigin: "mcp",
+    metadata: { _dittoMCPSender: { harness } },
+  })
+  const run: Memory[] = [
+    saved(
+      "run-12",
+      25,
+      "Claude",
+      "Decided to ship the consent change after QA."
+    ),
+    exchange("run-11", 24, "codex", "Which PRs are still waiting on review?"),
+    saved(
+      "run-10",
+      22,
+      "Gmail Desk",
+      "Filed the vendor invoice thread under finance."
+    ),
+    exchange("run-09", 21, "cursor", "Summarize the auth refactor plan."),
+    saved(
+      "run-08",
+      19,
+      "Claude",
+      "The lifetime doc now covers upstream expiry."
+    ),
+    {
+      ...makeSimulatorMemory(
+        "run-07",
+        "The release is ready.",
+        "I will review it.",
+        at(18)
+      ),
+      messageOrigin: "mcp",
+      messageContext: peerMessageFixture,
+    },
+    saved("run-06", 16, "Codex", "Completed hourly GitHub triage."),
+    exchange(
+      "run-05",
+      15,
+      "claude-code",
+      "What did we decide about forever grants?"
+    ),
+    saved("run-04", 13, "Grok Bot", "Reviewer roundtrip marker recorded."),
+    saved("run-03", 12, "Gmail Desk", "Archived three newsletters."),
+    exchange("run-02", 11, "codex", "List the open DITTO-2489 PRs."),
+    saved("run-01", 9, "Claude", "Started the named-connection work."),
+  ]
+  return [
+    saved(
+      "run-latest",
+      29,
+      "Claude",
+      "Latest save stays visible below the group."
+    ),
+    makeSimulatorMemory(
+      "run-human-after",
+      "Thanks, what is left?",
+      "Browser QA and the article.",
+      at(27)
+    ),
+    ...run,
+    makeSimulatorMemory(
+      "run-human-before",
+      "Track agent activity here.",
+      "Will do.",
+      at(5)
+    ),
+  ]
+}
+
+/** Compaction markers interleaved with the run above (anchored by pair). */
+export const simulatorAgentActivityCompactions = [
+  {
+    id: 901,
+    createdAt: at26("10"),
+    foldedPairs: 4,
+    anchorPairID: "run-01",
+    compactedState: { summary: "Agent activity folded (pass 1)." },
+    anchorTimestamp: at26("09"),
+  },
+  {
+    id: 902,
+    createdAt: at26("17"),
+    foldedPairs: 5,
+    anchorPairID: "run-06",
+    compactedState: { summary: "Agent activity folded (pass 2)." },
+    anchorTimestamp: at26("16"),
+  },
+  {
+    id: 903,
+    createdAt: at26("23"),
+    foldedPairs: 4,
+    anchorPairID: "run-10",
+    compactedState: { summary: "Agent activity folded (pass 3)." },
+    anchorTimestamp: at26("22"),
+  },
+]
+function at26(minute: string) {
+  return `2026-04-30T02:${minute}:00.000Z`
 }

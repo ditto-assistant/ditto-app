@@ -608,16 +608,118 @@ body.kb-open
   display: none;
 }
 
-.agent-activity-note-action {
-  display: inline-flex;
+/* DITTO-2489: the whole row is the control, no link or eye icon. A pointer,
+   a hover highlight, a pressed state and a focus ring say so on every input;
+   the chevron says where it goes (opens, or turns when a group is open). */
+.agent-activity-row {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.agent-activity-row:hover {
+  color: var(--foreground);
+}
+
+.agent-activity-row:active {
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+
+.agent-activity-row-chevron {
   flex: none;
+  margin-left: auto;
+  opacity: 0.55;
+  transition:
+    opacity 120ms ease,
+    transform 150ms ease;
+}
+
+.agent-activity-row:hover .agent-activity-row-chevron,
+.agent-activity-row:focus-visible .agent-activity-row-chevron {
+  opacity: 1;
+}
+
+.agent-activity-group[data-expanded="true"] .agent-activity-row-chevron {
+  transform: rotate(90deg);
+}
+
+/* Touch screens have no hover: keep the chevron at full strength so the row
+   reads as tappable before it is touched. */
+@media (hover: none) {
+  .agent-activity-row-chevron {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-activity-row,
+  .agent-activity-row-chevron {
+    transition: none;
+  }
+}
+
+.agent-activity-group {
+  display: flex;
+  min-width: 0;
+  margin: 2px 0;
+}
+
+.agent-activity-group-trigger {
+  display: flex;
   align-items: center;
-  gap: 4px;
-  color: var(--ditto-action, var(--primary));
-  font-weight: 500;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+}
+
+.agent-activity-group-trigger:hover {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.agent-activity-group-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* The counts are the point of a group row, so unlike a note's preview they
+   stay visible on a phone; the sender names give way first. */
+/* Two classes outrank the phone rule that lets a note's label fill the row:
+   in a group row the names shrink first and the counts take the space. */
+.agent-activity-group-trigger .agent-activity-note-label {
+  flex: 0 1 auto;
+  max-width: 50%;
+}
+
+.agent-activity-group-counts {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-activity-group-counts::before {
+  content: "· ";
+}
+
+/* The members of an open group sit under a quiet rule, so it is clear where
+   the run begins and ends. */
+.agent-activity-group-members {
+  border-left: 2px solid color-mix(in srgb, var(--border) 80%, transparent);
+  margin-left: 12px;
+  padding-left: 6px;
 }
 
 @media (max-width: 480px) {
