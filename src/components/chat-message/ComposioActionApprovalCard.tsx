@@ -179,7 +179,7 @@ export const ComposioActionApprovalCard: Component<{
       )
     ) {
       case "executing":
-        return serverQuery.isRefetchError ? "unconfirmed" : "approving"
+        return serverQuery.isError ? "unconfirmed" : "approving"
       case "approved":
         return "approved"
       case "denied":

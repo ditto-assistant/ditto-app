@@ -268,6 +268,21 @@ describe("ComposioActionApprovalCard decision durability", () => {
     }
   })
 
+  it("shows the manual check when the first status check of an executing card fails", async () => {
+    const client = newClient()
+    mocks.get.mockResolvedValue({ err: new Error("session expired") })
+    mount(client, () => (
+      <ComposioActionApprovalCard proposal={envelope("executing")} />
+    ))
+    await waitFor(() =>
+      expect(
+        screen.getByText(/couldn't check whether it finished/i)
+      ).toBeTruthy()
+    )
+    expect(screen.getByRole("button", { name: /check again/i })).toBeTruthy()
+    expect(approveButton()).toBeNull()
+  })
+
   it("keeps a rejection decided across a remount", async () => {
     const client = newClient()
     mocks.get.mockResolvedValue({ ok: row("pending") })
