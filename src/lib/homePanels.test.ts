@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import {
   buildHomePanelsPrompt,
   HOME_PANELS_SYSTEM_PROMPT,
+  HOME_SOURCE_LIMIT,
+  HomeSourcesSchema,
   HomePanelSchema,
   type HomePlan,
   type HomeSource,
@@ -217,4 +219,20 @@ it("includes the supplied clock for date-qualified personal answers", () => {
     })
   )
   expect(prompt.now).toBe("2026-11-07T00:00:00Z")
+})
+
+describe("HOME_SOURCE_LIMIT", () => {
+  it("is the snapshot schema's cap, so the Home link budget matches validation", () => {
+    const source = (i: number) => ({
+      id: `link:${i}`,
+      kind: "link",
+      title: `t${i}`,
+      excerpt: "",
+    })
+    const at = Array.from({ length: HOME_SOURCE_LIMIT }, (_, i) => source(i))
+    expect(HomeSourcesSchema.safeParse(at).success).toBe(true)
+    expect(
+      HomeSourcesSchema.safeParse([...at, source(HOME_SOURCE_LIMIT)]).success
+    ).toBe(false)
+  })
 })

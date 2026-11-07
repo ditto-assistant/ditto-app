@@ -10,6 +10,7 @@ import {
   homeLinkTitle,
   PREVIEW_POLL_BUDGET_MS,
   truncate,
+  uniqueHomeLinks,
   withLinkDismissed,
   withLinkOpened,
 } from "@/lib/homeLinks"
@@ -153,5 +154,18 @@ describe("link write tracker", () => {
     writes.end("graph-a")
     writes.begin("graph-a")
     expect(writes.active("graph-a")).toBe(true)
+  })
+})
+
+describe("uniqueHomeLinks", () => {
+  it("keeps recent first and drops a link that also appears in missed", () => {
+    const a = link({ id: "a" })
+    const b = link({ id: "b" })
+    expect(
+      uniqueHomeLinks({ sealed: false, recent: [a], missed: [a, b] }).map(
+        (l) => l.id
+      )
+    ).toEqual(["a", "b"])
+    expect(uniqueHomeLinks(undefined)).toEqual([])
   })
 })

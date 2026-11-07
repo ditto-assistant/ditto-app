@@ -31,6 +31,7 @@ import {
   homeLinkProviderName,
   homeLinkSourceName,
   homeLinkTitle,
+  uniqueHomeLinks,
 } from "@/lib/homeLinks"
 import { queryData } from "@/lib/queryData"
 import { useAuth } from "@/hooks/useAuth"
@@ -49,6 +50,7 @@ import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { HomeChatWorkspace, type HomeVisualSource } from "./HomeChatWorkspace"
 import type { HomeSection } from "@/lib/homeLayout"
+import { HOME_SOURCE_LIMIT } from "@/lib/homePanels"
 
 import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 
@@ -252,10 +254,9 @@ export function ContinueHomeContent() {
       rawHome.documents().filter((item) => includes("document", item.id)),
   }
   const homeLinks = useHomeLinks()
-  const allLinks = () => {
-    const data = queryData(homeLinks.query)
-    return [...(data?.recent ?? []), ...(data?.missed ?? [])]
-  }
+  // Recent and missed are disjoint by construction on the server; dedupe
+  // anyway, since a duplicate source id fails the whole Home snapshot.
+  const allLinks = () => uniqueHomeLinks(queryData(homeLinks.query))
   const linkCount = () =>
     allLinks().filter((link) => includes("link", link.id)).length
   const visible = (kind: HomeSection, count: number) =>
@@ -288,88 +289,104 @@ export function ContinueHomeContent() {
   const recent = () => home.threads()[0]
   const openFile = (file: RecentArtifact) =>
     viewer.viewArtifact(file.id, file.agentId)
-  const sources = createMemo<HomeVisualSource[]>(() => [
-    ...rawHome.threads().map((item) => ({
-      id: `conversation:${item.id}`,
-      kind: "conversation" as const,
-      title: homeExcerpt(item.title ?? "", 159),
-      excerpt: "Recent conversation",
-      open: () => surfaces.openThread(item.id),
-    })),
-    ...rawHome.worlds().map((item) => ({
-      id: `world:${item.id}`,
-      kind: "world" as const,
-      title: homeExcerpt(item.subjectText, 159),
-      excerpt: homeExcerpt(item.description ?? "", 1000),
-      open: () =>
-        requestSubjectView({
-          id: item.id,
-          name: item.subjectText,
-          description: item.description,
-          pairCount: item.pairCount,
-        }),
-    })),
-    ...rawHome.images().map((item) => ({
-      id: `image:${item.id}`,
-      kind: "image" as const,
-      title: homeExcerpt(item.title || item.originalFilename || item.path, 159),
-      excerpt: `Saved image · ${item.updatedAt || item.createdAt}`,
-      imageURL: item.previewURL || item.fileURL || item.downloadURL,
-      open: () => openFile(item),
-    })),
-    // Links an answer can cite and filter to. Opening one behaves like the
-    // row's anchor: a new tab, no referrer, and the open is recorded.
-    ...allLinks().flatMap((item) => {
-      const href = homeLinkHref(item)
-      if (!href) return []
-      const who =
-        !item.fromSelf && item.senderName
-          ? ` · from ${item.senderName} in ${homeLinkSourceName(item.source)}`
-          : ` · in ${homeLinkSourceName(item.source)}`
-      return [
-        {
-          id: `link:${item.id}`,
-          kind: "link" as const,
-          title: homeExcerpt(homeLinkTitle(item), 159),
-          excerpt: homeExcerpt(
-            `Link · ${homeLinkProviderName(item)}${who} · ${item.lastSeenAt}${item.ref ? ` · ${item.ref}` : ""}`,
-            1000
-          ),
-          imageURL: homeLinkImage(item),
-          open: () => {
-            window.open(href, "_blank", "noopener,noreferrer")
-            homeLinks.opened(item.id)
-          },
-        },
-      ]
-    }),
-    ...rawHome.documents().map((item) => ({
-      id: `document:${item.id}`,
-      kind: "document" as const,
-      title: homeExcerpt(item.title || item.originalFilename || item.path, 159),
-      excerpt: `Saved file · ${item.updatedAt || item.createdAt}`,
-      open: () => openFile(item),
-    })),
-    ...rawHome
-      .jobs()
-      .slice(0, 30)
-      .map((item) => ({
-        id: `activity:${item.id}`,
-        kind: "activity" as const,
-        title: homeExcerpt(item.prompt, 159),
-        excerpt: homeExcerpt(item.output || item.prompt, 1000),
-        status: homeActivity(item.status)!,
-        open: () => {
-          const user = auth.user()
-          if (!user) return
-          requestAgentTask({
-            jobId: item.id,
-            userId: user.uid,
-            kgID: home.graph().kgID,
+  // Links an answer can cite and filter to. Opening one behaves like the
+  // row's anchor: a new tab, no referrer, and the open is recorded. They are
+  // the lowest-priority sources: a Home snapshot holds at most
+  // HOME_SOURCE_LIMIT, so links only fill the room the others leave.
+  const linkSources = (budget: number): HomeVisualSource[] =>
+    budget <= 0
+      ? []
+      : allLinks()
+          .flatMap((item): HomeVisualSource[] => {
+            const href = homeLinkHref(item)
+            if (!href) return []
+            const who =
+              !item.fromSelf && item.senderName
+                ? ` · from ${item.senderName} in ${homeLinkSourceName(item.source)}`
+                : ` · in ${homeLinkSourceName(item.source)}`
+            return [
+              {
+                id: `link:${item.id}`,
+                kind: "link" as const,
+                title: homeExcerpt(homeLinkTitle(item), 159),
+                excerpt: homeExcerpt(
+                  `Link · ${homeLinkProviderName(item)}${who} · ${item.lastSeenAt}${item.ref ? ` · ${item.ref}` : ""}`,
+                  1000
+                ),
+                imageURL: homeLinkImage(item),
+                open: () => {
+                  window.open(href, "_blank", "noopener,noreferrer")
+                  homeLinks.opened(item.id)
+                },
+              },
+            ]
           })
-        },
+          .slice(0, budget)
+  const sources = createMemo<HomeVisualSource[]>(() => {
+    const base: HomeVisualSource[] = [
+      ...rawHome.threads().map((item) => ({
+        id: `conversation:${item.id}`,
+        kind: "conversation" as const,
+        title: homeExcerpt(item.title ?? "", 159),
+        excerpt: "Recent conversation",
+        open: () => surfaces.openThread(item.id),
       })),
-  ])
+      ...rawHome.worlds().map((item) => ({
+        id: `world:${item.id}`,
+        kind: "world" as const,
+        title: homeExcerpt(item.subjectText, 159),
+        excerpt: homeExcerpt(item.description ?? "", 1000),
+        open: () =>
+          requestSubjectView({
+            id: item.id,
+            name: item.subjectText,
+            description: item.description,
+            pairCount: item.pairCount,
+          }),
+      })),
+      ...rawHome.images().map((item) => ({
+        id: `image:${item.id}`,
+        kind: "image" as const,
+        title: homeExcerpt(
+          item.title || item.originalFilename || item.path,
+          159
+        ),
+        excerpt: `Saved image · ${item.updatedAt || item.createdAt}`,
+        imageURL: item.previewURL || item.fileURL || item.downloadURL,
+        open: () => openFile(item),
+      })),
+      ...rawHome.documents().map((item) => ({
+        id: `document:${item.id}`,
+        kind: "document" as const,
+        title: homeExcerpt(
+          item.title || item.originalFilename || item.path,
+          159
+        ),
+        excerpt: `Saved file · ${item.updatedAt || item.createdAt}`,
+        open: () => openFile(item),
+      })),
+      ...rawHome
+        .jobs()
+        .slice(0, 30)
+        .map((item) => ({
+          id: `activity:${item.id}`,
+          kind: "activity" as const,
+          title: homeExcerpt(item.prompt, 159),
+          excerpt: homeExcerpt(item.output || item.prompt, 1000),
+          status: homeActivity(item.status)!,
+          open: () => {
+            const user = auth.user()
+            if (!user) return
+            requestAgentTask({
+              jobId: item.id,
+              userId: user.uid,
+              kgID: home.graph().kgID,
+            })
+          },
+        })),
+    ]
+    return [...base, ...linkSources(HOME_SOURCE_LIMIT - base.length)]
+  })
   const refresh = async () => {
     if (refreshing()) return
     setRefreshing(true)

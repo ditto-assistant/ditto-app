@@ -58,6 +58,16 @@ export function createLinkWriteTracker() {
 
 export const linkWrites = createLinkWriteTracker()
 
+/** Recent then missed, each link once (a duplicate source id fails a Home snapshot). */
+export function uniqueHomeLinks(data: HomeLinks | undefined): HomeLink[] {
+  const seen = new Set<string>()
+  return [...(data?.recent ?? []), ...(data?.missed ?? [])].filter((link) => {
+    if (seen.has(link.id)) return false
+    seen.add(link.id)
+    return true
+  })
+}
+
 /** Cache state after opening a link: it leaves "missed" and is no longer unread. */
 export function withLinkOpened(data: HomeLinks, id: string): HomeLinks {
   return {
