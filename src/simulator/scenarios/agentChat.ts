@@ -776,7 +776,27 @@ function reply(
             // The backend's stream.done carries the persisted pair id.
             ...(pairID ? { data: { pairID } } : {}),
           })
-          if (turn) publishPromptStatus(ctx.streams, topic, threadID, false)
+          if (turn) {
+            // The worker completes the user's queue row too (a preview's
+            // frames: message:user:completed after stream.done). Rows match
+            // by id, not turn id, so without it the row stays `running`.
+            const completed = {
+              type: "message",
+              id: turn.messageID,
+              messageID: turn.messageID,
+              turnID: turn.messageID,
+              threadID,
+              graphID: "",
+              role: "user",
+              status: "completed",
+              content: turn.content,
+              authorUID: SIMULATOR_USER_ID,
+              createdAt: ctx.clock.iso(),
+            }
+            ctx.streams.publish(userTopic(SIMULATOR_USER_ID), completed)
+            ctx.streams.publish(topic, completed)
+            publishPromptStatus(ctx.streams, topic, threadID, false)
+          }
           ctx.streams.publish(topic, {
             type: "message",
             id: messageID,

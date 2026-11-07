@@ -101,10 +101,8 @@ export async function listSignedInUsers(): Promise<
   return []
 }
 
-// Mirrors lib/firebase's account-switcher profile cache (DITTO-2482). The
-// simulator has one fake account and no switcher registry, so there is no
-// other account's profile to remember. Without this export the simulator
-// build fails on SidebarAccountSwitcher's import.
+// Mirrors lib/firebase: the single fake account has no other account's
+// profile to remember for the switcher.
 export function rememberAccountProfile(_uid: string, _profile: unknown): void {}
 
 // Mirrors lib/firebase: the single fake account is the only one that restores.
