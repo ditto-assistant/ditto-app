@@ -44997,6 +44997,34 @@
     "Show photos embedded in memory text": {
       "hash": "afed4b65f13a7829",
       "source": "Show photos embedded in memory text"
+    },
+    "After subscribing, you can choose limits for automatic credit top-ups when your balance runs low. Auto-top-up stays off until you add a payment method, set your limits, and authorize it; it remains separate from your subscription.": {
+      "hash": "a37e7e97d650ce84",
+      "source": "After subscribing, you can choose limits for automatic credit top-ups when your balance runs low. Auto-top-up stays off until you add a payment method, set your limits, and authorize it; it remains separate from your subscription."
+    },
+    "Avoid future disruptions": {
+      "hash": "87d62edfcfabec0e",
+      "source": "Avoid future disruptions"
+    },
+    "Choose auto-top-up limits": {
+      "hash": "4f75fc29040adf03",
+      "source": "Choose auto-top-up limits"
+    },
+    "Keep your work going": {
+      "hash": "c4231f3b0bc5be5b",
+      "source": "Keep your work going"
+    },
+    "Set up automatic credit top-ups after subscribing": {
+      "hash": "ed6ceb120e6944bd",
+      "source": "Set up automatic credit top-ups after subscribing"
+    },
+    "Turn on auto-top-up so Ditto adds credits when your balance runs low and your work keeps going. It stays off unless you choose your limits and authorize it. Your subscription is not changed.": {
+      "hash": "bae519633f350e2f",
+      "source": "Turn on auto-top-up so Ditto adds credits when your balance runs low and your work keeps going. It stays off unless you choose your limits and authorize it. Your subscription is not changed."
+    },
+    "Your subscription is active.": {
+      "hash": "9a17e1608a3e8f48",
+      "source": "Your subscription is active."
     }
   }
 }
