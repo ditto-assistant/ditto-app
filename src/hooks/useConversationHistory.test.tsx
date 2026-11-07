@@ -2571,6 +2571,119 @@ describe("cached conversation startup", () => {
   })
 })
 
+// ditto-app#2636: opening or rehydrating a chat must never show another chat's
+// messages, even for a frame, while its own first page is still in flight.
+describe("thread rehydration never shows another thread's messages", () => {
+  const pair = (id: string) => ({
+    id,
+    input: [{ type: "text", content: `request ${id}` }],
+    output: [{ type: "text", content: `reply ${id}` }],
+    timestamp: new Date(1_800_000_000_000),
+    score: 0,
+    vector_distance: 0,
+    depth: 0,
+  })
+  const page = (ids: string[]) => ({ items: ids.map(pair), nextCursor: "" })
+  const feedKey = (session: string) => ["conversations", "user-1", "", session]
+
+  /** Serve the older thread at once; hold the new thread's first page. */
+  const holdNewThread = () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const session =
+        new URL(url(), "https://example.test").searchParams.get("session_id") ??
+        "main"
+      if (session === "new-thread") {
+        await held
+        return page(["new-1"])
+      }
+      return page(session === "main" ? ["main-1", "main-2"] : ["old-1"])
+    })
+    return () => release()
+  }
+
+  /** Record every committed value of messages() over a few macrotask turns. */
+  const sample = async (ctx: () => ConversationContext, seen: string[]) => {
+    for (let turn = 0; turn < 8; turn++) {
+      flush()
+      seen.push(
+        ...ctx()
+          .messages()
+          .map((m) => m.id)
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+  }
+
+  it.each([
+    ["an older thread", "old-thread", ["old-1"]],
+    ["Main", null, ["main-1", "main-2"]],
+  ])(
+    "switching from %s to an uncached thread shows none of its rows",
+    async (_label, from, fromIds) => {
+      const release = holdNewThread()
+      const [thread, setThread] = createSignal<string | null>(from)
+      activeThreadIdAccessor = thread
+      const ctx = renderProvider()
+      await waitFor(() =>
+        expect(
+          ctx()
+            .messages()
+            .map((m) => m.id)
+        ).toEqual(fromIds)
+      )
+      // Solid 2 commits the write on flush; sample() flushes before each read.
+      setThread("new-thread")
+      const seen: string[] = []
+      await sample(ctx, seen)
+      expect(seen).toEqual([])
+      release()
+      await waitFor(() =>
+        expect(
+          ctx()
+            .messages()
+            .map((m) => m.id)
+        ).toEqual(["new-1"])
+      )
+    }
+  )
+
+  it("a cold start on a new thread ignores a restored cache of other threads", async () => {
+    // What a relaunch rehydrates from IndexedDB: the threads seen last time,
+    // but not the one the user just created.
+    queryClient.setQueryData(
+      feedKey("old-thread"),
+      { pages: [page(["old-1"])], pageParams: [""] },
+      { updatedAt: Date.now() }
+    )
+    queryClient.setQueryData(
+      feedKey("main"),
+      { pages: [page(["main-1", "main-2"])], pageParams: [""] },
+      { updatedAt: Date.now() }
+    )
+    const release = holdNewThread()
+    // The launch route restores the new thread right after the first paint.
+    const [thread, setThread] = createSignal<string | null>(null)
+    activeThreadIdAccessor = thread
+    const ctx = renderProvider()
+    const seen: string[] = []
+    flush()
+    setThread("new-thread")
+    await sample(ctx, seen)
+    expect(seen.filter((id) => id === "old-1")).toEqual([])
+    expect(seen.filter((id) => id.startsWith("main-"))).toEqual([])
+    release()
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["new-1"])
+    )
+  })
+})
+
 describe("personal Main emptiness", () => {
   const memory = {
     id: "pair-1",
