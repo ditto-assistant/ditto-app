@@ -52,7 +52,11 @@ function derivedGroups(): Group[] {
   const mpr = read(MPR)
   const renderPart = between(mpr, "switch (part.type) {", "\n  const render")
   const gcr = read("src/components/chat-message/GenerativeCardRuntime.tsx")
-  const interactive = between(mpr, "const INTERACTIVE_TOOL_RESULT_KINDS", "])")
+  const interactive = between(
+    read("src/lib/interactiveToolResults.ts"),
+    "export const INTERACTIVE_TOOL_RESULT_KINDS",
+    "])"
+  )
   const timeline = between(
     read("src/lib/chatTimeline.ts"),
     "export type ChatTimelineEntry",
@@ -92,7 +96,7 @@ function derivedGroups(): Group[] {
     },
     {
       name: "generative + approval card kinds",
-      source: "GenerativeCardRuntime.tsx, MessagePartsRenderer.tsx",
+      source: "GenerativeCardRuntime.tsx, interactiveToolResults.ts",
       keys: unique([
         ...all(gcr, /defineCardAdapter\(\s*"([^"]+)"/g),
         ...all(interactive, /"([a-z_]+)"/g),

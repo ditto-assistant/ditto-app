@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.57.0",
+  "version": "3.58.0",
   "private": true,
   "type": "module",
   "main": "dist-electron/main/main.js",
@@ -201,6 +201,7 @@
     "onnxruntime-web": "^1.26.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^5.7.284",
+    "pele": "1.13.0",
     "perfect-debounce": "^2.1.0",
     "prettier": "3.9.8",
     "qrcode": "^1.5.4",
