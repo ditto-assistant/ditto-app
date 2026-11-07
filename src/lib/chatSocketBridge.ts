@@ -730,7 +730,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  */
 export interface StreamEventIdentity {
   messageContext?: MessageContext
-  messageOrigin?: "mcp"
+  messageOrigin?: "mcp" | "approval_outcome"
   streamID?: string
   turnID?: string
   sourceContext?: string

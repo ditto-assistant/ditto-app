@@ -24,6 +24,7 @@ import {
   useFeedbackReportByToolCall,
   useSubmitFeedbackDraft,
 } from "@/hooks/useFeedbackReports"
+import { useCardOutcome } from "./cardOutcome"
 import { FeedbackReportDialog } from "./FeedbackReportDialog"
 
 /**
@@ -139,6 +140,8 @@ export const FeedbackApprovalCard: Component<{
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [sendError, setSendError] = createSignal<UserFacingError | null>(null)
   const [open, setOpen] = createSignal(false)
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
 
   const idempotencyKey = () =>
     props.proposal.spec.sourceToolCallId || props.idempotencyKey
@@ -204,6 +207,7 @@ export const FeedbackApprovalCard: Component<{
       }
       setOverride("sent")
       setOpen(false)
+      reportOutcome("submitted", report().title)
     } catch (e) {
       setOverride("error")
       // Never render the raw error text (AGENTS.md "User-facing errors").
@@ -213,9 +217,20 @@ export const FeedbackApprovalCard: Component<{
     }
   }
   const onDismiss = () => {
+    const title = report().title
     setOverride("cancelled")
     setOpen(false)
-    if (draftId()) discard.mutate({ reportId: draftId()! })
+    // Dismissing is final the moment it is clicked (nothing was sent), so the
+    // agent hears it now.
+    reportOutcome("dismissed", title)
+    const reportId = draftId()
+    if (!reportId) return
+    // Deleting the draft is best-effort and must not hold the agent. The
+    // executor runs in this click, so a synchronous throw settles the promise
+    // instead of escaping.
+    void new Promise((resolve) => resolve(discard.mutate({ reportId }))).catch(
+      () => undefined
+    )
   }
 
   // Shared by the card and the Review dialog, so a failed Send is explained
