@@ -209,3 +209,16 @@ describe("Home request context", () => {
     ).toThrow()
   })
 })
+
+it("includes the supplied clock for date-qualified personal answers", () => {
+  const prompt = JSON.parse(
+    buildHomePanelsPrompt({
+      sources: [],
+      previousPlan: null,
+      messages: [],
+      instruction: "What happened lately?",
+      now: "2026-11-07T00:00:00Z",
+    })
+  )
+  expect(prompt.now).toBe("2026-11-07T00:00:00Z")
+})

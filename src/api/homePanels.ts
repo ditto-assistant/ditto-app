@@ -368,6 +368,7 @@ export async function requestHomePanels(input: {
     ...input,
     messages,
     includeConversation: followup,
+    now: now.toISOString(),
     retrievalStatus,
     answerIntent,
     previousPlan,
@@ -456,6 +457,37 @@ export async function requestHomePanels(input: {
         })
         plan.message =
           "The search returned these memories, but I couldn’t confirm an exact answer. Open them to check the details."
+      }
+      const timestamps = [
+        ...memorySearch.memories.map((memory) => memory.timestamp?.getTime()),
+        ...(memorySearch.externalMemories ?? []).map((memory) =>
+          Date.parse(memory.timestamp)
+        ),
+      ].filter(
+        (value): value is number =>
+          typeof value === "number" && Number.isFinite(value)
+      )
+      if (
+        /\b(recent(?:ly)?|latest|lately|these days|this (?:week|month)|today)\b/i.test(
+          input.instruction
+        ) &&
+        timestamps.length &&
+        Math.max(...timestamps) < now.getTime() - 30 * 24 * 60 * 60 * 1000
+      ) {
+        // Recency is evidence metadata, not a claim to delegate to the model.
+        const first = new Date(Math.min(...timestamps))
+          .toISOString()
+          .slice(0, 10)
+        const last = new Date(Math.max(...timestamps))
+          .toISOString()
+          .slice(0, 10)
+        plan.message = `The matching memories are from ${first === last ? first : `${first} to ${last}`}. They may not reflect your latest activity. Here are themes from those results.`
+        plan.panels = plan.panels.map((panel) => ({
+          ...panel,
+          title: /\b(recent|latest|current)\b/i.test(panel.title)
+            ? "From earlier memories"
+            : panel.title,
+        }))
       }
     }
     return {
