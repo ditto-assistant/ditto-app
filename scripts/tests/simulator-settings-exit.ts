@@ -124,16 +124,21 @@ async function openPage(page: Page, target: PageStep, where: string) {
   // SETTINGS_EXIT_ANY_SURFACE=1 accepts any configuration surface, so the
   // same script can run against a build from before DITTO-2472 (where these
   // pages were the separate "ai"/"connections" surfaces) as a negative control.
+  // Wait for the requested page itself: on a hop the shared Settings
+  // surface is already visible, so waiting for it would pass even if the tab
+  // never switched. Account (general) is its own landing surface.
   const selector = process.env.SETTINGS_EXIT_ANY_SURFACE
     ? [...CONFIG_SURFACES].map((s) => `[data-main-surface="${s}"]`).join(", ")
-    : `[data-main-surface="${target.surface}"]`
+    : target.tab === "general"
+      ? '[data-main-surface="account"]'
+      : `.settings-surface-scroll[data-settings-tab="${target.tab}"]`
   await page
     .locator(selector)
     .first()
     .waitFor({ state: "visible", timeout: 10_000 })
     .catch(async () => {
       throw new Error(
-        `${where}: ${target.surface} never opened; ${JSON.stringify(await snapshot(page))}`
+        `${where}: ${target.surface} tab ${target.tab} never opened; ${JSON.stringify(await snapshot(page))}`
       )
     })
   await page.waitForTimeout(300)

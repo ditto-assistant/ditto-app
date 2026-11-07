@@ -323,6 +323,39 @@ describe("Settings is one history entry", () => {
     }
   })
 
+  it("a Memory space switch inside Settings keeps one entry and Back never reopens Settings", async () => {
+    mount("/chat/demo-thread?graph=team-a")
+    await waitFor(() => expect(thread()).toBe("demo-thread"))
+    const chatDepth = depth()
+    fireEvent.click(screen.getByText("Models"))
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/settings/models")
+    )
+    expect(depth()).toBe(chatDepth + 1)
+    // Switch space from the Settings top bar.
+    fireEvent.click(screen.getByText("Memory B"))
+    await waitFor(() => expect(window.location.search).toBe("?graph=team-b"))
+    expect(window.location.pathname).toBe("/settings/models")
+    // Rewritten, not stacked, and still knows where it returns to.
+    expect(depth()).toBe(chatDepth + 1)
+    expect(window.history.state?.dittoSettingsReturn).toBe(
+      "/chat/demo-thread?graph=team-a"
+    )
+    fireEvent.click(screen.getByText("Back from Settings"))
+    await waitFor(() => expect(mainSurface()).not.toBe("settings"))
+    await waitFor(() =>
+      expect(window.location.pathname).not.toMatch(/^\/settings/)
+    )
+    expect(window.location.search).toBe("?graph=team-b")
+    // Written over the Settings entry: one Back reaches the opener.
+    expect(depth()).toBe(chatDepth + 1)
+    window.history.back()
+    await waitFor(() => expect(depth()).toBe(chatDepth))
+    expect(window.location.pathname).toBe("/chat/demo-thread")
+    expect(window.location.search).toBe("?graph=team-a")
+    expect(mainSurface()).not.toBe("settings")
+  })
+
   it("a direct link to Settings has nothing to pop and pushes the way out", async () => {
     mount("/settings/models")
     await waitFor(() => expect(mainSurface()).toBe("settings"))

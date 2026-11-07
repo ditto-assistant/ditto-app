@@ -33,6 +33,19 @@ export function settingsReturnFromState(state: unknown): string | undefined {
   return typeof value === "string" && !isSettingsPath(value) ? value : undefined
 }
 
+/** The Memory space a path is in (`?graph=`; absent or `main` is Main). */
+export function graphOfPath(path: string): string {
+  const graph = new URL(path, "https://ditto.invalid").searchParams.get("graph")
+  return graph && graph !== "main" ? graph : "main"
+}
+
+/** History state for a Settings entry that returns to `returnPath`. */
+export function settingsReturnState(
+  returnPath: string | undefined
+): SettingsHistoryState | undefined {
+  return returnPath ? { [SETTINGS_RETURN_STATE_KEY]: returnPath } : undefined
+}
+
 export type SettingsHistoryStep =
   /** Pop the Settings entry; the previous entry is `desired`. */
   | { kind: "back" }
@@ -52,9 +65,7 @@ export function planSettingsHistoryStep(args: {
   const fromSettings = isSettingsPath(args.current)
   const toSettings = isSettingsPath(args.desired)
   const returnPath = settingsReturnFromState(args.entryState)
-  const keep = returnPath
-    ? { [SETTINGS_RETURN_STATE_KEY]: returnPath }
-    : undefined
+  const keep = settingsReturnState(returnPath)
 
   // Moving between Settings pages rewrites the one Settings entry and keeps
   // where it returns to.
@@ -64,6 +75,20 @@ export function planSettingsHistoryStep(args: {
   // Leaving Settings for the page it was opened from goes back to that entry.
   if (fromSettings && !args.normalize && returnPath === args.desired)
     return { kind: "back" }
+
+  // The Memory space changed while in Settings. Popping would land on the
+  // old space's entry and switch back to it, and the switch may also have
+  // moved the exit off the opener's thread, so write over the Settings entry
+  // instead. Back then reaches the page Settings was opened from, never
+  // Settings itself.
+  if (
+    fromSettings &&
+    !toSettings &&
+    !args.normalize &&
+    returnPath !== undefined &&
+    graphOfPath(returnPath) !== graphOfPath(args.desired)
+  )
+    return { kind: "navigate", replace: true }
 
   // Entering Settings remembers where from. A redirect into Settings (an old
   // /ai or /customize link) replaces the entry it landed on and so cannot

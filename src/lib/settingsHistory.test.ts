@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  graphOfPath,
   isSettingsPath,
   planSettingsHistoryStep,
   SETTINGS_RETURN_STATE_KEY,
@@ -122,6 +123,46 @@ describe("planSettingsHistoryStep", () => {
     ).toEqual({ kind: "navigate", replace: true })
   })
 
+  // A Memory space switch inside Settings (review on #3934): popping would
+  // land on the old space's entry and switch back, so the exit writes over
+  // the Settings entry and Back reaches the opener instead of Settings.
+  it.each([
+    ["/chat/t1?graph=b"],
+    ["/?graph=b"],
+    ["/chat?graph=b"],
+  ])("leaving after a space switch replaces the entry (%s)", (desired) => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/settings/models?graph=b",
+        desired,
+        normalize: false,
+        entryState: from("/chat/t1?graph=a"),
+      })
+    ).toEqual({ kind: "navigate", replace: true })
+  })
+
+  it("leaving after switching back to Main replaces too", () => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/settings/models",
+        desired: "/chat/t1",
+        normalize: false,
+        entryState: from("/chat/t1?graph=a"),
+      })
+    ).toEqual({ kind: "navigate", replace: true })
+  })
+
+  it("a different page in the same space still pushes", () => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/settings/apps?graph=a",
+        desired: "/files?graph=a",
+        normalize: false,
+        entryState: from("/chat/t1?graph=a"),
+      })
+    ).toEqual({ kind: "navigate", replace: false })
+  })
+
   it("leaves non-Settings navigation alone", () => {
     expect(
       planSettingsHistoryStep({
@@ -139,5 +180,16 @@ describe("planSettingsHistoryStep", () => {
         entryState: null,
       })
     ).toEqual({ kind: "navigate", replace: true })
+  })
+})
+
+describe("graphOfPath", () => {
+  it.each([
+    ["/chat", "main"],
+    ["/chat?graph=main", "main"],
+    ["/chat?graph=team-a", "team-a"],
+    ["/settings/models?x=1&graph=b", "b"],
+  ])("%s → %s", (path, graph) => {
+    expect(graphOfPath(path)).toBe(graph)
   })
 })

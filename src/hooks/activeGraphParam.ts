@@ -5,6 +5,11 @@ import {
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
 import { createEffect, createSignal, onCleanup } from "solid-js"
 import type { JSX } from "@solidjs/web"
+import {
+  isSettingsPath,
+  settingsReturnFromState,
+  settingsReturnState,
+} from "@/lib/settingsHistory"
 
 // The active knowledge graph alias lives in the URL as `?graph=` (absent or
 // `?graph=main` = the user's main KG, for backward compat). The URL is the SINGLE
@@ -153,6 +158,13 @@ export function GraphParamProvider(props: {
     if (deferSurfaceLeave(() => writeParam(alias))) return
     // The accepted URL is projected with the destination as one transaction.
     // Do not clear state before Router has accepted the navigation.
+    // A visit to Settings is one history entry that Back leaves in one step
+    // (DITTO-2472), so a space switch there rewrites that entry and keeps
+    // where it returns to instead of stacking another Settings entry.
+    const inSettings = isSettingsPath(location.pathname)
+    const returnState = inSettings
+      ? settingsReturnState(settingsReturnFromState(window.history.state))
+      : undefined
     navigate(
       buildGraphSwitchLocation({
         pathname: location.pathname,
@@ -160,7 +172,9 @@ export function GraphParamProvider(props: {
         hash: location.hash,
         alias,
       }),
-      { replace: false }
+      returnState
+        ? { replace: true, state: returnState }
+        : { replace: inSettings }
     )
   }
   return props.children
