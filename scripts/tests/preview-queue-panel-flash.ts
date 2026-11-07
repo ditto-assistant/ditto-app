@@ -62,7 +62,9 @@ async function signIn(page: Page): Promise<void> {
 async function openMainChat(page: Page): Promise<void> {
   const composer = page.locator(TEXTAREA).first()
   if (await composer.isVisible().catch(() => false)) return
-  const chat = page.getByRole("button", { name: "Chat with Ditto" }).first()
+  const chat = page
+    .getByRole("button", { name: /^(Chat with Ditto|Open a full chat)$/ })
+    .first()
   const offered = await chat
     .waitFor({ state: "visible", timeout: 15_000 })
     .then(() => true)
