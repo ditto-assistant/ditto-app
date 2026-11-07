@@ -1917,7 +1917,10 @@ export const deleteSimulatorSession = (sessionId: string) => {
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   if (idx === -1) return false
   simulatorSessions.splice(idx, 1)
-  simulatorConversationsBySession.delete(sessionId)
+  const store = isNewUserScenario()
+    ? newUserConversations
+    : simulatorConversationsBySession
+  store.delete(sessionId)
   return true
 }
 
@@ -1945,16 +1948,33 @@ export const listSimulatorConversations = (
 }
 
 export const deleteSimulatorConversation = (pairID: string) => {
-  for (const [sessionID, conversations] of simulatorConversationsBySession) {
+  const store = isNewUserScenario()
+    ? newUserConversations
+    : simulatorConversationsBySession
+  for (const [sessionID, conversations] of store) {
     const next = conversations.filter(
       (conversation) => conversation.id !== pairID
     )
     if (next.length === conversations.length) continue
-    simulatorConversationsBySession.set(sessionID, next)
+    store.set(sessionID, next)
     updateSimulatorSession(sessionID, {})
     return true
   }
   return false
+}
+
+/** Simulator-only probe for a saved exchange, independent of the query cache. */
+export const hasSimulatorStoredExchange = (prompt: string, reply: string) => {
+  const store = isNewUserScenario()
+    ? newUserConversations
+    : simulatorConversationsBySession
+  return [...store.values()].some((conversations) =>
+    conversations.some(
+      (conversation) =>
+        conversation.input?.some((part) => part.content === prompt) &&
+        conversation.output?.some((part) => part.content === reply)
+    )
+  )
 }
 
 let simulatorPairCounter = 0

@@ -3,6 +3,9 @@ import {
   addSimulatorConversation,
   addSimulatorPartsConversation,
   createSimulatorSession,
+  deleteSimulatorConversation,
+  deleteSimulatorSession,
+  hasSimulatorStoredExchange,
   listSimulatorConversations,
 } from "./mockChatState"
 import { resetSimulatorScenarioCache } from "./simulatorScenario"
@@ -59,6 +62,9 @@ describe("structured simulator conversation history", () => {
       expect(first.items[0]?.output).toEqual(output)
       expect(first.nextCursor).toBe("1")
       expect(
+        hasSimulatorStoredExchange("Structured prompt", "After the tool")
+      ).toBe(true)
+      expect(
         listSimulatorConversations(
           session.id,
           new URLSearchParams({ limit: "1", cursor: first.nextCursor })
@@ -68,6 +74,18 @@ describe("structured simulator conversation history", () => {
       expect(
         listSimulatorConversations(`${session.id}-other`, new URLSearchParams())
           .items
+      ).toEqual([])
+      expect(deleteSimulatorConversation(parts.id)).toBe(true)
+      expect(
+        hasSimulatorStoredExchange("Structured prompt", "After the tool")
+      ).toBe(false)
+      expect(
+        listSimulatorConversations(session.id, new URLSearchParams()).items
+      ).toEqual([plain])
+      expect(deleteSimulatorConversation(parts.id)).toBe(false)
+      expect(deleteSimulatorSession(session.id)).toBe(true)
+      expect(
+        listSimulatorConversations(session.id, new URLSearchParams()).items
       ).toEqual([])
     })
   }
