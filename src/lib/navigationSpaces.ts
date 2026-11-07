@@ -40,7 +40,6 @@ export const SETTINGS_TAB_LAYOUTS = {
   // What Ditto says and does. Ditto Code is how Ditto behaves when it codes,
   // with Teleport as a section of its page (DITTO-2124).
   ai: ["instructions", "groups", "models", "workflows", "ditto-code", "agents"],
-  // What Ditto can reach.
   // What Ditto can reach, then where Ditto can be reached from (DITTO-2524).
   connections: ["apps", "mcp", "ditto-mcp"],
 } as const satisfies Record<SettingsTabLayout, readonly SettingsSurfaceTab[]>
