@@ -13,10 +13,6 @@ import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, useT } from "@/i18n"
 import {
-  getSettingsTabSpace,
-  type NavigationSpace,
-} from "@/lib/navigationSpaces"
-import {
   SETTINGS_SECTION_ORDER,
   settingsSectionLabel,
 } from "@/components/modals/Settings/settingsNav"
@@ -24,38 +20,27 @@ import { BrandIcon } from "./Brand"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 
 /**
- * Desktop configuration spaces name their section in the top bar, and that
- * name is the section switcher. It renders identically whether the sidebar
- * panel is open or folded, so folding the panel never inserts a strip of its
- * own above the page (the panel remains the primary list of sections).
+ * Desktop Settings names its section in the top bar, and that name is the
+ * section switcher. It renders identically whether the sidebar panel is open
+ * or folded, so folding the panel never inserts a strip of its own above the
+ * page (the panel remains the primary list of sections).
  */
 export default function SettingsHeaderSwitcher(props: {
-  space: NavigationSpace
   activeTab: SettingsSurfaceTab
 }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
-  const settings = useStudioSettingsItems(() => "settings")
-  const ai = useStudioSettingsItems(() => "ai")
-  const connections = useStudioSettingsItems(() => "connections")
-  // Customize is one menu in the panel (Ditto + Connections); match it.
-  const items = createMemo(() =>
-    props.space === "settings" ? settings() : [...ai(), ...connections()]
-  )
+  const items = useStudioSettingsItems()
   const groups = createMemo(() =>
     SETTINGS_SECTION_ORDER.filter((section) =>
       items().some((item) => item.section === section)
     )
   )
-  const spaceTitle = () =>
-    props.space === "settings" ? t(msg("Settings")) : t(msg("Customize"))
+  const spaceTitle = () => t(msg("Settings"))
   const current = () => items().find((item) => item.id === props.activeTab)
   const select = (tab: SettingsSurfaceTab) => {
     if (tab === props.activeTab) return
-    const space = getSettingsTabSpace(tab)
-    if (space === "connections") surfaces.openConnections(tab)
-    else if (space === "ai") surfaces.openAI(tab)
-    else surfaces.openSettings(tab)
+    surfaces.openSettings(tab)
   }
   return (
     <span class="settings-header-switcher">

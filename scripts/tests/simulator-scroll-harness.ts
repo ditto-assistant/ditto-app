@@ -837,10 +837,10 @@ async function openStudioAgentHistory(scope: Locator, agent: string) {
 }
 
 /**
- * There is no rail (DITTO-1753). Library, Customize, Friends and Temporary
- * chat are launcher items; "Customize: Connections" opens Customize on its
- * Connections group (DITTO-2122); Settings is the footer gear; Chats is the pane's "Back to
- * agents". `scope` is the desktop sidebar or the narrow app menu.
+ * There is no rail (DITTO-1753). Library, Friends and Temporary chat are
+ * launcher items; Settings is the footer gear, and holds what used to be
+ * Customize (DITTO-2472); Chats is the pane's "Back to agents". `scope` is
+ * the desktop sidebar or the narrow app menu.
  */
 async function clickStudioDestination(
   page: Page,
@@ -866,25 +866,6 @@ async function clickStudioDestination(
       .first()
       .click()
     await page.getByRole("menuitem", { name: item, exact: true }).click()
-  }
-  if (label === "Customize" || label === "Customize: Connections") {
-    await launch("Customize")
-    if (label === "Customize: Connections") {
-      // Desktop lists both halves of Customize in the sidebar panel; the
-      // mobile section picker lists them too.
-      const panelNav = page.locator(".studio-customize-nav")
-      if (await panelNav.isVisible().catch(() => false))
-        await panelNav
-          .getByRole("tab", { name: "Connectors", exact: true })
-          .click()
-      else
-        await selectMobileSettingsSection(
-          page,
-          "Connectors",
-          "Customize section"
-        )
-    }
-    return
   }
   await launch(label === "Temporary" ? "Temporary chat" : label)
 }
@@ -2007,11 +1988,13 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     }
   }
   const visits: string[] = []
+  // Every former Customize page is a Settings page (DITTO-2472); `space` is
+  // the layout it keeps (data-navigation-space), not a destination.
   for (const group of [
     {
       space: "ai",
-      label: "Customize",
-      sectionLabel: "Customize section",
+      label: "Settings",
+      sectionLabel: "Settings section",
       tabs: [
         ["agents", "Agents"],
         ["workflows", "Workflows"],
@@ -2023,8 +2006,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     },
     {
       space: "connections",
-      label: "Customize: Connections",
-      sectionLabel: "Customize section",
+      label: "Settings",
+      sectionLabel: "Settings section",
       tabs: [
         ["apps", "Connectors"],
         ["mcp", "MCP servers & tools"],
@@ -2104,7 +2087,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       visits.push(`${group.space}/${tab}`)
     }
   }
-  // Settings owns personal preferences only. Moving here must not reopen AI.
+  // Settings holds every configuration page, the former Customize ones too,
+  // and nothing offers Customize as a place of its own (DITTO-2472).
   await openPrimary("Settings")
   if (!desktop) await selectMobileSettingsSection(page, "Account")
   await page
@@ -2115,8 +2099,9 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     .waitFor({ state: "visible", timeout: 30_000 })
   if (desktop) {
     const nav = page.locator(".studio-settings-nav")
-    if (await nav.getByRole("tab", { name: "Agents", exact: true }).count())
-      throw new Error("AI page duplicated in Settings")
+    for (const name of ["Agents", "Models", "Connectors"])
+      if (!(await nav.getByRole("tab", { name, exact: true }).count()))
+        throw new Error(`Settings is missing the former Customize page ${name}`)
     await openPrimary("Chats")
   }
   // Archive is a launcher item on every width (DITTO-1753).
@@ -4125,11 +4110,18 @@ async function main() {
             .getByRole("button", { name: /^Apps, code and tools/ })
           await trigger.waitFor({ state: "visible", timeout: 15_000 })
           await trigger.click()
-          const items = ["Library", "Customize", "Archive"]
+          const items = ["Library", "Archive"]
           for (const name of items)
             await page
               .getByRole("menuitem", { name, exact: true })
               .waitFor({ state: "visible" })
+          // Customize is a part of Settings, not a launcher place (DITTO-2472).
+          if (
+            await page
+              .getByRole("menuitem", { name: "Customize", exact: true })
+              .count()
+          )
+            throw new Error("The launcher still offers Customize")
           await page.keyboard.press("Escape")
           await page
             .getByRole("menuitem", { name: "Library", exact: true })

@@ -47,7 +47,6 @@ import StudioSidebar from "./StudioSidebar"
 import Launcher from "./Launcher"
 import StudioHeaderCard from "./StudioHeaderCard"
 import SettingsHeaderSwitcher from "./SettingsHeaderSwitcher"
-import type { NavigationSpace } from "@/lib/navigationSpaces"
 import {
   ShellNavigationContext,
   useShellNavigation,
@@ -845,7 +844,7 @@ export default function Shell(props: ShellProps) {
                   <BrandIcon name="chat-plus" />
                 </button>
               </Show>
-              {/* Library, Code and Customize stay one click away while the
+              {/* Library, Code and the other tools stay one click away while the
                   pane is folded: there is no icon rail any more. */}
               <Launcher placement="bottom-start" />
             </Show>
@@ -1161,10 +1160,8 @@ function ShellHeader(props: {
         memories: "Memories",
         "new-chat": "Chats",
         temporary: "Temporary chat",
-        // Desktop renders SettingsHeaderSwitcher for these three instead.
+        // Desktop renders SettingsHeaderSwitcher instead.
         settings: "Settings",
-        ai: "Customize",
-        connections: "Customize",
         archived: "Archive",
       }[surface]
     }
@@ -1185,15 +1182,8 @@ function ShellHeader(props: {
       : `${bot.name} · ${threadTitle}`
   })
 
-  // Settings and Customize name their section in the bar, as its switcher.
-  const configurationSpace = (): NavigationSpace | null => {
-    const surface = mainSurface()
-    return surface === "settings" ||
-      surface === "ai" ||
-      surface === "connections"
-      ? surface
-      : null
-  }
+  // Settings names its section in the bar, as its switcher.
+  const configurationSpace = () => mainSurface() === "settings"
 
   const configurationExitLabel = () =>
     t(msg("Back to {{surface}}"), {
@@ -1289,8 +1279,8 @@ function ShellHeader(props: {
             <House size={17} aria-hidden="true" />
           </button>
         </Show>
-        {/* The one exit from Settings and Customize, at every width: back to
-          the chat (or page) they were opened from. Escape does the same on
+        {/* The one exit from Settings, at every width: back to the chat (or
+          page) it was opened from. Escape does the same on
           desktop (ditto-app#2962). */}
         <Show when={configurationSpace()}>
           <button
@@ -1450,12 +1440,7 @@ function ShellHeader(props: {
                 </>
               }
             >
-              {(space) => (
-                <SettingsHeaderSwitcher
-                  space={space()}
-                  activeTab={settingsSurfaceTab()}
-                />
-              )}
+              <SettingsHeaderSwitcher activeTab={settingsSurfaceTab()} />
             </Show>
           </h1>
         </div>

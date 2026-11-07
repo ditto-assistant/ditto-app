@@ -25,7 +25,7 @@ import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsNavItem,
-  visibleNavigationSpaceItems,
+  visibleSettingsTabItems,
 } from "./settingsNav"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import "./SettingsMobileCraft.css"
@@ -317,10 +317,7 @@ export default function MobileSettingsSections() {
           uid,
         ])?.features
       : undefined
-    return visibleNavigationSpaceItems(
-      "settings",
-      (flag) => flags?.[flag] === true
-    )
+    return visibleSettingsTabItems((flag) => flags?.[flag] === true)
   })
   return (
     <Show when={!isDesktop()}>

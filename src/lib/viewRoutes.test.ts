@@ -59,6 +59,8 @@ describe("known view paths", () => {
     "/temporary",
     "/ai/models",
     "/connections/apps",
+    "/customize",
+    "/customize/models",
     "/settings/not-a-tab",
     "/memories",
     "/code",
@@ -98,7 +100,7 @@ describe("known view paths", () => {
 })
 
 describe("settings view routes", () => {
-  it("builds the AI memory settings path for legacy Settings callers", () => {
+  it("builds the Spaces & sharing path under Settings", () => {
     expect(
       buildViewPath({
         surface: "settings",
@@ -106,14 +108,14 @@ describe("settings view routes", () => {
         settingsTab: "groups",
         memoriesTab: "map",
       })
-    ).toBe("/ai/groups")
+    ).toBe("/settings/groups")
   })
 
   it.each(["dittos", "groups", "graphs"])(
     "opens the Dittos tab through %s",
     (path) => {
       expect(parsePathToView(`/settings/${path}`)).toMatchObject({
-        surface: "ai",
+        surface: "settings",
         settingsTab: "groups",
       })
     }
@@ -121,7 +123,7 @@ describe("settings view routes", () => {
 
   it("maps the legacy Graphs path to the Groups tab", () => {
     expect(parsePathToView("/settings/graphs")).toMatchObject({
-      surface: "ai",
+      surface: "settings",
       settingsTab: "groups",
     })
   })
@@ -152,69 +154,98 @@ describe("settings view routes", () => {
   })
 })
 
-describe("configuration navigation spaces", () => {
+describe("retired Customize URLs open Settings (DITTO-2472)", () => {
   it.each([
-    // Customize opens on the first tab of its Ditto group (DITTO-2122).
-    ["/ai", "ai", "instructions"],
-    ["/ai/", "ai", "instructions"],
-    ["/ai/agents", "ai", "agents"],
-    ["/ai/models", "ai", "models"],
-    ["/ai/router", "settings", "consoles"],
-    ["/ai/endpoints", "settings", "consoles"],
-    ["/ai/unknown", "ai", "instructions"],
-    // A tab named under the wrong half of Customize opens where it lives.
-    ["/ai/apps", "connections", "apps"],
-    ["/connections", "connections", "apps"],
-    ["/connections/mcp", "connections", "mcp"],
+    // A bare prefix opens the page it used to open first.
+    ["/ai", "instructions"],
+    ["/ai/", "instructions"],
+    ["/customize", "instructions"],
+    ["/customize/", "instructions"],
+    ["/connections", "apps"],
+    ["/ai/agents", "agents"],
+    ["/ai/models", "models"],
+    ["/customize/models", "models"],
+    ["/customize/workflows", "workflows"],
+    ["/customize/apps", "apps"],
+    ["/ai/router", "consoles"],
+    ["/ai/endpoints", "consoles"],
+    ["/ai/unknown", "instructions"],
+    ["/customize/unknown", "instructions"],
+    ["/ai/apps", "apps"],
+    ["/connections/mcp", "mcp"],
     // Secrets and Private storage moved to Settings (DITTO-2126).
-    ["/connections/storage", "settings", "storage"],
-    ["/connections/secrets", "settings", "secrets"],
-    ["/settings/private-storage", "settings", "storage"],
+    ["/connections/storage", "storage"],
+    ["/connections/secrets", "secrets"],
+    ["/settings/private-storage", "storage"],
     // Provider keys moved from Plans & usage to Models (DITTO-2127).
-    ["/settings/api-keys", "ai", "models"],
-    ["/settings/billing", "settings", "usage"],
-    // Ditto Code joined the Ditto group, Teleport inside it (DITTO-2124).
-    ["/connections/ditto-code", "ai", "ditto-code"],
-    ["/connections/teleport", "ai", "ditto-code"],
-    ["/connections/unknown", "connections", "apps"],
-    ["/connections/models", "ai", "models"],
-    ["/settings/models", "ai", "models"],
-    ["/settings/apps", "connections", "apps"],
-    ["/settings/preferences", "settings", "preferences"],
-  ] as const)(
-    "opens %s in its owning destination",
-    (path, surface, settingsTab) => {
-      expect(parsePathToView(path)).toEqual({
-        surface,
-        settingsTab,
-        threadId: null,
-        memoriesTab: null,
-      })
-    }
-  )
+    ["/settings/api-keys", "models"],
+    ["/settings/billing", "usage"],
+    // Ditto Code, Teleport inside it (DITTO-2124).
+    ["/connections/ditto-code", "ditto-code"],
+    ["/connections/teleport", "ditto-code"],
+    ["/customize/teleport", "ditto-code"],
+    ["/connections/unknown", "apps"],
+    ["/connections/models", "models"],
+    ["/settings/models", "models"],
+    ["/settings/apps", "apps"],
+    ["/settings/preferences", "preferences"],
+  ] as const)("opens %s as Settings → %s", (path, settingsTab) => {
+    expect(parsePathToView(path)).toEqual({
+      surface: "settings",
+      settingsTab,
+      threadId: null,
+      memoriesTab: null,
+    })
+  })
 
   it.each([
-    ["ai", "agents", "/ai/agents"],
-    ["ai", "models", "/ai/models"],
-    ["settings", "consoles", "/settings/consoles"],
-    ["ai", "apps", "/connections/apps"],
-    ["connections", "apps", "/connections/apps"],
-    ["connections", "mcp", "/connections/mcp"],
-    ["connections", "models", "/ai/models"],
-    ["settings", "models", "/ai/models"],
-    ["settings", "storage", "/settings/storage"],
-    ["connections", "secrets", "/settings/secrets"],
-    ["settings", "preferences", "/settings/preferences"],
-  ] as const)("round trips %s with tab %s", (surface, settingsTab, path) => {
+    ["/ai/friends", "friends"],
+    ["/customize/archived", "archived"],
+  ] as const)("sends %s to its own page", (path, surface) => {
+    expect(parsePathToView(path).surface).toBe(surface)
+  })
+
+  it.each([
+    ["agents", "/settings/agents"],
+    ["models", "/settings/models"],
+    ["consoles", "/settings/consoles"],
+    ["apps", "/settings/apps"],
+    ["mcp", "/settings/mcp"],
+    ["storage", "/settings/storage"],
+    ["secrets", "/settings/secrets"],
+    ["preferences", "/settings/preferences"],
+  ] as const)("round trips tab %s through %s", (settingsTab, path) => {
     expect(
       buildViewPath({
-        surface,
+        surface: "settings",
         settingsTab,
         threadId: null,
         memoriesTab: "map",
       })
     ).toBe(path)
-    expect(parsePathToView(path).surface).toBe(path.split("/")[1])
+    expect(parsePathToView(path)).toMatchObject({
+      surface: "settings",
+      settingsTab,
+    })
+  })
+
+  it("canonicalizes every retired prefix to the /settings URL", () => {
+    for (const legacy of [
+      "/ai/models",
+      "/connections/mcp",
+      "/customize/agents",
+    ]) {
+      const view = parsePathToView(legacy)
+      const canonical = buildViewPath({
+        surface: view.surface,
+        threadId: null,
+        settingsTab: view.settingsTab ?? "general",
+        memoriesTab: "map",
+      })
+      expect(canonical).toMatch(/^\/settings\//)
+      // Canonical is a fixed point, so the redirect cannot loop.
+      expect(parsePathToView(canonical)).toEqual(view)
+    }
   })
 })
 

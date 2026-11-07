@@ -85,7 +85,7 @@ export default function ConsolesTabContent() {
           description={
             <T>
               Personal keys for Codex, Claude Code, Cursor and other MCP clients
-              are managed in Customize, under MCP servers & tools.
+              are managed in Settings, under MCP servers & tools.
             </T>
           }
           icon={<McpSettings size={16} />}

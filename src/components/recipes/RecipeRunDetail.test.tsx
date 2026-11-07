@@ -420,7 +420,7 @@ describe("RecipeRunDetail", () => {
       const reconnect = screen.getByRole("link", { name: "Reconnect Google" })
       expect(reconnect).toHaveAttribute(
         "href",
-        "/connections/apps?connect=google&connectSource=ditto"
+        "/settings/apps?connect=google&connectSource=ditto"
       )
       expect(reconnect).toHaveClass("bg-primary")
       // Nothing to run again: the same call would be refused again.

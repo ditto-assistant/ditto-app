@@ -4,7 +4,7 @@ import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
-import { createMemo, For, Loading, Show } from "solid-js"
+import { For, Loading, Show } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { AppMark, BrandIcon, Wordmark } from "./Brand"
@@ -34,13 +34,12 @@ import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
 import BotSidebar from "./BotSidebar"
 import Launcher from "./Launcher"
-import { getSettingsTabSpace } from "@/lib/navigationSpaces"
 import { FilesSidebarDirectory } from "../files/FilesSurface"
 import "./StudioSidebar.css"
 
 /**
- * The left pane (DITTO-1753): Ditto agents and nothing else. Library, Code,
- * Customize and the other tools are in the launcher beside Search; apps and
+ * The left pane (DITTO-1753): Ditto agents and nothing else. Library, Code
+ * and the other tools are in the launcher beside Search; apps and
  * coding clients too, so they are never mistaken for agents. The account
  * sits at the bottom of the pane.
  */
@@ -156,7 +155,7 @@ export default function StudioSidebar(props: {
 
 /**
  * Desktop: one panel. Its header holds Search and the launcher; Library,
- * Code, Customize and Settings take over the panel when open, with a way
+ * Code and Settings take over the panel when open, with a way
  * back to the agents. The shell's top-bar toggle folds the panel away.
  */
 function StudioDesktopSidebar(props: {
@@ -168,16 +167,11 @@ function StudioDesktopSidebar(props: {
   const navigation = useShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
-  const customizeActive = () => destination() === "ai"
   const filesActive = () => destination() === "files"
   const studioActive = () => destination() === "studio"
   const codeActive = () => destination() === "code"
   const agentsActive = () =>
-    !settingsActive() &&
-    !customizeActive() &&
-    !codeActive() &&
-    !studioActive() &&
-    !filesActive()
+    !settingsActive() && !codeActive() && !studioActive() && !filesActive()
   const configurationExitLabel = () =>
     t(msg("Back to {{surface}}"), {
       surface: t(settingsReturnLabel(settingsReturnSurface())),
@@ -185,17 +179,15 @@ function StudioDesktopSidebar(props: {
   const panelTitle = () =>
     settingsActive()
       ? t(msg("Settings"))
-      : customizeActive()
-        ? t(msg("Customize"))
-        : codeActive()
-          ? t(msg("Code"))
-          : filesActive()
-            ? t(msg("Library"))
-            : studioActive()
-              ? t(msg("Studio"))
-              : destination() === "friends"
-                ? t(msg("Friends"))
-                : t(msg("Agents"))
+      : codeActive()
+        ? t(msg("Code"))
+        : filesActive()
+          ? t(msg("Library"))
+          : studioActive()
+            ? t(msg("Studio"))
+            : destination() === "friends"
+              ? t(msg("Friends"))
+              : t(msg("Agents"))
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -230,9 +222,9 @@ function StudioDesktopSidebar(props: {
           </button>
           <Launcher onNavigate={props.onNavigate} />
         </header>
-        {/* Settings and Customize leave the same way, named for where they
-          return: the chat (or page) they were opened from (ditto-app#2962). */}
-        <Show when={settingsActive() || customizeActive()}>
+        {/* Settings leaves for the chat (or page) it was opened from, and is
+          named for it (ditto-app#2962). */}
+        <Show when={settingsActive()}>
           <button
             type="button"
             class="studio-nav-search"
@@ -245,11 +237,8 @@ function StudioDesktopSidebar(props: {
         <Show when={settingsActive()}>
           <StudioSidebarSettings onNavigate={props.onNavigate} />
         </Show>
-        <Show when={!agentsActive() && !settingsActive() && !customizeActive()}>
+        <Show when={!agentsActive() && !settingsActive()}>
           <BackToAgents onNavigate={props.onNavigate} />
-        </Show>
-        <Show when={customizeActive()}>
-          <StudioSidebarCustomize onNavigate={props.onNavigate} />
         </Show>
         <Show when={codeActive()}>
           <div class="studio-sidebar-scroll">
@@ -405,46 +394,16 @@ function ConnectAppsCard(props: { onNavigate?: () => void }) {
   )
 }
 
-/** Customize's panel lists both its groups (Ditto, Connections) as one menu. */
-function StudioSidebarCustomize(props: { onNavigate?: () => void }) {
-  const t = useT()
-  const surfaces = useSurfaceCoordinator()
-  const ai = useStudioSettingsItems(() => "ai")
-  const connections = useStudioSettingsItems(() => "connections")
-  const items = createMemo(() => [...ai(), ...connections()])
-  return (
-    <StudioSettingsNav
-      class="studio-sidebar-settings-nav studio-customize-nav"
-      space={
-        getSettingsTabSpace(settingsSurfaceTab()) === "connections"
-          ? "connections"
-          : "ai"
-      }
-      grouped
-      label={t(msg("Customize sections"))}
-      activeTab={settingsSurfaceTab()}
-      items={items()}
-      onSelect={(tab) => {
-        if (getSettingsTabSpace(tab) === "connections")
-          surfaces.openConnections(tab)
-        else surfaces.openAI(tab)
-        props.onNavigate?.()
-      }}
-    />
-  )
-}
-
 /** Mount the Settings query projection only while its desktop navigation is used. */
 function StudioSidebarSettings(props: {
   collapsed?: boolean
   onNavigate?: () => void
 }) {
-  const items = useStudioSettingsItems(() => "settings")
+  const items = useStudioSettingsItems()
   const surfaces = useSurfaceCoordinator()
   return (
     <StudioSettingsNav
       class="studio-sidebar-settings-nav"
-      space="settings"
       activeTab={settingsSurfaceTab()}
       items={items()}
       collapsed={props.collapsed}

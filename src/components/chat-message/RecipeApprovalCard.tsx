@@ -804,13 +804,13 @@ export const RecipeApprovalCard: Component<{
           isUpdate()
             ? t(
                 msg(
-                  "Steps updated, but the schedule could not be changed: {{detail}}. Adjust it in Customize → Workflows."
+                  "Steps updated, but the schedule could not be changed: {{detail}}. Adjust it in Settings → Workflows."
                 ),
                 { detail }
               )
             : t(
                 msg(
-                  "Workflow created, but the schedule could not be set: {{detail}}. Add it in Customize → Workflows."
+                  "Workflow created, but the schedule could not be set: {{detail}}. Add it in Settings → Workflows."
                 ),
                 { detail }
               )
@@ -1363,7 +1363,7 @@ export const RecipeApprovalCard: Component<{
                       <T>
                         This runs on a schedule, and its steps need your
                         approval, so each run will pause until you review it in
-                        Customize → Workflows.
+                        Settings → Workflows.
                       </T>
                     </span>
                   }
@@ -1371,7 +1371,7 @@ export const RecipeApprovalCard: Component<{
                   <span data-testid="still-pauses">
                     {t(
                       msg(
-                        "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Customize → Workflows."
+                        "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows."
                       ),
                       { actions: stillPauses().join(", ") }
                     )}

@@ -9,7 +9,7 @@ import {
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { visibleNavigationSpaceItems } from "@/components/modals/Settings/settingsNav"
+import { visibleSettingsTabItems } from "@/components/modals/Settings/settingsNav"
 import StudioSettingsNav from "./StudioSettingsNav"
 
 // The Workflows item's suggestion count has its own tests; it reads the
@@ -29,9 +29,8 @@ describe("shared Settings navigation", () => {
       render(() => (
         <div class={inSidebar ? "studio-sidebar" : undefined}>
           <StudioSettingsNav
-            space="settings"
             activeTab={active()}
-            items={visibleNavigationSpaceItems("settings", () => true)}
+            items={visibleSettingsTabItems(() => true)}
             onSelect={setActive}
           />
           <div data-testid="settings-content-scroll" />
@@ -78,4 +77,27 @@ describe("shared Settings navigation", () => {
       expect(content.scrollTop).toBe(250)
     }
   )
+
+  it("lists the former Customize pages as Settings sections (DITTO-2472)", () => {
+    render(() => (
+      <StudioSettingsNav
+        activeTab="models"
+        items={visibleSettingsTabItems(() => true)}
+        onSelect={() => {}}
+      />
+    ))
+    const navigation = screen.getByRole("tablist", {
+      name: "Settings sections",
+    })
+    expect(navigation).toHaveAttribute("aria-orientation", "vertical")
+    expect(screen.getByText("Ditto")).toBeInTheDocument()
+    expect(screen.getByText("Connections")).toBeInTheDocument()
+    for (const name of ["Models", "Workflows", "Connectors", "Appearance"])
+      expect(screen.getByRole("tab", { name })).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    expect(screen.queryByText("Customize")).toBeNull()
+  })
 })

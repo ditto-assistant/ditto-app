@@ -1,10 +1,6 @@
 import { createMemo, For, Show } from "solid-js"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
-import {
-  type NavigationSpace,
-  navigationSpaceTitle,
-} from "@/lib/navigationSpaces"
 import { focusSettingsNavigationItem } from "@/components/modals/Settings/MobileSettingsSections"
 import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"
 import {
@@ -14,33 +10,29 @@ import {
 } from "@/components/modals/Settings/settingsNav"
 
 interface StudioSettingsNavProps {
-  space: NavigationSpace
   activeTab: SettingsSurfaceTab
   items: SettingsNavItem[]
   onSelect: (tab: SettingsSurfaceTab) => void
   collapsed?: boolean
   class?: string
-  /** Vertical list grouped by section, whatever the space (sidebar panels). */
-  grouped?: boolean
-  /** Accessible name when the list spans more than one space (Customize). */
-  label?: string
 }
 
-/** One tab order and focus policy wherever configuration navigation is shown. */
+/**
+ * One tab order and focus policy wherever Settings navigation is shown: a
+ * vertical list grouped by section. The former Customize pages are the Ditto
+ * and Connections sections (DITTO-2472).
+ */
 export default function StudioSettingsNav(props: StudioSettingsNavProps) {
   const t = useT()
-  const title = () => t(navigationSpaceTitle(props.space))
   const groups = createMemo(() =>
     SETTINGS_SECTION_ORDER.filter((section) =>
       props.items.some((item) => item.section === section)
     )
   )
   const orderedItems = createMemo(() =>
-    props.space === "settings" || props.grouped
-      ? groups().flatMap((section) =>
-          props.items.filter((item) => item.section === section)
-        )
-      : props.items
+    groups().flatMap((section) =>
+      props.items.filter((item) => item.section === section)
+    )
   )
   const selectWithKeyboard = (event: KeyboardEvent) => {
     const ids = orderedItems().map((item) => item.id)
@@ -106,39 +98,26 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
         { "is-collapsed": !!props.collapsed },
       ]}
       role="tablist"
-      aria-orientation={
-        props.space === "settings" || props.grouped ? "vertical" : "horizontal"
-      }
-      aria-label={
-        props.label ?? t(msg("{{space}} sections"), { space: title() })
-      }
+      aria-orientation="vertical"
+      aria-label={t(msg("{{space}} sections"), { space: t(msg("Settings")) })}
       onKeyDown={selectWithKeyboard}
     >
-      <Show
-        when={props.space === "settings" || props.grouped}
-        fallback={
-          <For each={props.items.map((item) => item.id)}>
-            {(id) => <SectionLink id={id} />}
-          </For>
-        }
-      >
-        <For each={groups()}>
-          {(section) => (
-            <div class="studio-settings-nav-group" role="presentation">
-              <span class="studio-settings-nav-label">
-                {t(settingsSectionLabel(section))}
-              </span>
-              <For
-                each={props.items
-                  .filter((item) => item.section === section)
-                  .map((item) => item.id)}
-              >
-                {(id) => <SectionLink id={id} />}
-              </For>
-            </div>
-          )}
-        </For>
-      </Show>
+      <For each={groups()}>
+        {(section) => (
+          <div class="studio-settings-nav-group" role="presentation">
+            <span class="studio-settings-nav-label">
+              {t(settingsSectionLabel(section))}
+            </span>
+            <For
+              each={props.items
+                .filter((item) => item.section === section)
+                .map((item) => item.id)}
+            >
+              {(id) => <SectionLink id={id} />}
+            </For>
+          </div>
+        )}
+      </For>
     </nav>
   )
 }

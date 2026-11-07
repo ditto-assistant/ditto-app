@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { NAVIGATION_SPACE_TABS } from "@/lib/navigationSpaces"
+import { SETTINGS_TAB_LAYOUTS } from "@/lib/navigationSpaces"
 import {
   currentLiveSurfaceKey,
   findLiveDestination,
@@ -50,20 +50,31 @@ describe("live destination registry", () => {
     }
   })
 
-  it("covers every settings, AI and connections page except the staff Dev tab", () => {
-    for (const [space, tabs] of Object.entries(NAVIGATION_SPACE_TABS)) {
-      for (const tab of tabs) {
-        const entry = findLiveDestination(`${space}.${tab}`)
+  // Keys keep the group a page was in (a wire contract), but every page is
+  // a Settings page now (DITTO-2472).
+  it("covers every Settings page except the staff Dev tab, under /settings", () => {
+    for (const [group, tabs] of Object.entries(SETTINGS_TAB_LAYOUTS)) {
+      for (const tab of tabs as readonly string[]) {
+        const entry = findLiveDestination(`${group}.${tab}`)
         if (tab === "dev") {
           expect(entry).toBeNull()
           continue
         }
-        expect(entry, `${space}.${tab}`).not.toBeNull()
+        expect(entry, `${group}.${tab}`).not.toBeNull()
+        expect(entry!.key).toBe(`${group}.${tab}`)
         expect(entry!.target).toEqual({
           kind: "view",
-          path: `/${space}/${tab}`,
+          path: `/settings/${tab}`,
         })
       }
+    }
+  })
+
+  it("sends no destination to a retired Customize URL", () => {
+    for (const entry of liveDestinations()) {
+      expect(entry.target.path, entry.key).not.toMatch(
+        /^\/(ai|connections|customize)(\/|$)/
+      )
     }
   })
 

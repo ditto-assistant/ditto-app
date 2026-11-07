@@ -143,7 +143,8 @@ describe("searchCapabilities", () => {
       visibleFeatureResults.map((result) => [result.id, result.deepLink])
     )
     expect(deepLinks["about.pricing"]).toBe("/settings/usage")
-    expect(deepLinks["code.byok"]).toBe("/ai/models")
+    // Every page is a Settings tab (DITTO-2472).
+    expect(deepLinks["code.byok"]).toBe("/settings/models")
   })
 })
 
@@ -169,6 +170,7 @@ describe("parseCapabilityDeepLink", () => {
   })
 
   it.each([
+    ["/settings/models", "models"],
     ["/ai/models", "models"],
     ["/ai/router", "router"],
     ["/connections/apps", "apps"],

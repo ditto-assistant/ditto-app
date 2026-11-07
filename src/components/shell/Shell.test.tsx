@@ -114,8 +114,6 @@ const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
   openSettings: vi.fn(),
   returnFromSettings: vi.fn(),
-  openAI: vi.fn(),
-  openConnections: vi.fn(),
   openFriendSearch: vi.fn(),
   openTemporaryChats: vi.fn(),
   openMemories: vi.fn(),
@@ -545,8 +543,6 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openPrimary: mocks.openPrimary,
     openSettings: mocks.openSettings,
     returnFromSettings: mocks.returnFromSettings,
-    openAI: mocks.openAI,
-    openConnections: mocks.openConnections,
     openFriendSearch: mocks.openFriendSearch,
     openTemporaryChats: mocks.openTemporaryChats,
     openMemories: mocks.openMemories,
@@ -748,14 +744,7 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
-  it.each([
-    "settings",
-    "files",
-    "ai",
-    "connections",
-    "agent-tasks",
-    "memories",
-  ])(
+  it.each(["settings", "files", "agent-tasks", "memories"])(
     "uses compact navigation on %s without replacing the saved chat width",
     (surface) => {
       const storageKey = "ditto.v2.desktopSidebarWidth"
@@ -1015,7 +1004,7 @@ describe("Shell desktop sidebar", () => {
     expect(pane.hasAttribute("inert") || pane.inert === true).toBe(true)
 
     // While folded, New chat and the launcher sit beside the toggle in the
-    // top bar, so Library, Code and Customize stay one click away.
+    // top bar, so Library, Code and the other tools stay one click away.
     const controls = toggle.closest<HTMLElement>(".shell-sidebar-controls")!
     await fireEvent.click(
       within(controls).getByRole("button", { name: "New chat" })
@@ -1027,8 +1016,12 @@ describe("Shell desktop sidebar", () => {
     expect(launcher).toBeVisible()
     expect(sidebar).not.toContainElement(launcher)
     const menu = await openMenu(launcher)
-    for (const name of ["Ditto Code", "Library", "Customize"])
+    for (const name of ["Ditto Code", "Library", "Temporary chat"])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
+    // Customize is folded into Settings (DITTO-2472).
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Customize" })
+    ).toBeNull()
     await choose(within(menu).getByRole("menuitem", { name: "Library" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
@@ -1415,8 +1408,6 @@ describe("Shell desktop sidebar", () => {
     [false, "settings"],
     [false, "files"],
     [false, "agent-tasks"],
-    [false, "ai"],
-    [false, "connections"],
     [false, "friends"],
   ] as const)(
     "closes context on desktop=%s when entering %s without hiding the destination",
@@ -1968,15 +1959,7 @@ describe("Shell desktop sidebar", () => {
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
   })
 
-  it.each([
-    "new-chat",
-    "chat",
-    "files",
-    "friends",
-    "settings",
-    "ai",
-    "connections",
-  ])(
+  it.each(["new-chat", "chat", "files", "friends", "settings"])(
     "offers the launcher and chat access from every mobile surface: %s",
     async (surface) => {
       setIsDesktop(false)
@@ -2097,10 +2080,7 @@ describe("Shell desktop sidebar", () => {
       within(drawer).getByRole("button", { name: "Apps, code and tools" })
     )
 
-    const expectedDestinations = [
-      ["Library", "files-folder-stack"],
-      ["Customize", "customize-toggles"],
-    ] as const
+    const expectedDestinations = [["Library", "files-folder-stack"]] as const
 
     for (const [label, providedIcon] of expectedDestinations) {
       const icon = within(menu)
@@ -2118,6 +2098,9 @@ describe("Shell desktop sidebar", () => {
       "Archive",
     ])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Customize" })
+    ).toBeNull()
   })
 
   it("reaches the other destinations from Files without a bottom dock", async () => {
@@ -3152,28 +3135,30 @@ describe("Shell desktop sidebar", () => {
     ).toBeNull()
     // The destinations are back in reach through the launcher.
     const menu = await openMenu(expectDesktopLauncher())
-    await choose(within(menu).getByRole("menuitem", { name: "Customize" }))
-    expect(mocks.openPrimary).toHaveBeenCalledWith("ai")
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Customize" })
+    ).toBeNull()
+    await choose(within(menu).getByRole("menuitem", { name: "Library" }))
+    expect(mocks.openPrimary).toHaveBeenCalledWith("files")
   })
 
-  it.each(["ai", "connections"])(
-    "titles the desktop %s panel Customize and offers the way back to the chat",
-    async (surface) => {
-      setMainSurface(surface)
+  // DITTO-2472: Customize is gone; its pages are Settings tabs, with the
+  // Settings panel and the one way back to the chat.
+  it.each(["models", "mcp"] as const)(
+    "titles the desktop panel Settings on former Customize page %s and offers the way back to the chat",
+    async (tab) => {
+      mocks.settingsTab = tab
+      setMainSurface("settings")
       flush()
       render(() => <Shell chatFeed={<div>Configuration canvas</div>} />)
-      // Both halves of Customize share the one Customize panel, which is not
-      // the agents panel.
       const pane = document.getElementById("desktop-context-pane")!
-      expect(pane).toHaveAccessibleName("Customize")
+      expect(pane).toHaveAccessibleName("Settings")
       expect(within(pane).queryByRole("list", { name: "Agents" })).toBeNull()
       expectDesktopLauncher()
-      // Customize leaves the way Settings does: back to the chat (or page) it
-      // was opened from, named the same in the panel and the top bar
-      // (ditto-app#2962).
       expect(
         within(pane).queryByRole("button", { name: "Back to agents" })
       ).toBeNull()
+      expect(screen.queryByRole("button", { name: /Customize/ })).toBeNull()
       const header = document.querySelector<HTMLElement>(".shell-header")!
       expect(
         within(header).getByRole("button", { name: "Back to Chats" })
@@ -3188,52 +3173,42 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
-  it.each([
-    ["ai", "agents"],
-    ["connections", "mcp"],
-  ] as const)(
-    "lists both halves of Customize in the desktop %s context panel and routes each to its space",
-    async (surface, tab) => {
+  it.each(["agents", "mcp"] as const)(
+    "lists the former Customize pages in the one desktop Settings panel (on %s) and routes them through Settings",
+    async (tab) => {
       mocks.settingsTab = tab
-      setMainSurface(surface)
+      setMainSurface("settings")
       flush()
       render(() => <Shell chatFeed={<div>Configuration canvas</div>} />)
       const pane = document.getElementById("desktop-context-pane")!
-      expect(pane).toHaveAccessibleName("Customize")
-      expect(
-        within(pane).getByRole("heading", { name: "Customize" })
-      ).toBeVisible()
+      expect(pane).toHaveAccessibleName("Settings")
       const navigation = within(pane).getByRole("tablist", {
-        name: "Customize sections",
+        name: "Settings sections",
       })
       expect(navigation).toHaveAttribute("aria-orientation", "vertical")
       // The panel replaces the page's own tab strip, so only one list exists.
       expect(screen.getAllByRole("tablist")).toEqual([navigation])
-      // Customize is configuration, so the panel carries no chat tools.
       expect(
         within(pane).queryByRole("button", { name: "New chat" })
-      ).toBeNull()
-      expect(
-        within(pane).queryByRole("button", { name: "Chat navigation options" })
       ).toBeNull()
       const ids = within(navigation)
         .getAllByRole("tab")
         .map((element) => element.id.replace("studio-settings-tab-", ""))
-      // Ungated sections of both halves, one list (flags are all off here).
-      // Ditto Code is in the Ditto group with Teleport inside it (DITTO-2124);
-      // Secrets and Private storage are in Settings (DITTO-2126).
+      // Ungated former Customize pages sit beside the account pages.
       for (const id of [
+        "general",
         "agents",
         "groups",
         "workflows",
         "models",
         "ditto-code",
+        "mcp",
+        "storage",
+        "secrets",
       ])
         expect(ids).toContain(id)
-      expect(ids).toContain("mcp")
-      for (const id of ["teleport", "storage", "secrets"])
-        expect(ids).not.toContain(id)
-      expect(ids).not.toContain("general")
+      expect(ids).not.toContain("teleport")
+      expect(new Set(ids).size).toBe(ids.length)
       expect(
         document.getElementById(`studio-settings-tab-${tab}`)
       ).toHaveAttribute("aria-selected", "true")
@@ -3241,43 +3216,38 @@ describe("Shell desktop sidebar", () => {
       await fireEvent.click(
         document.getElementById("studio-settings-tab-models")!
       )
-      expect(mocks.openAI).toHaveBeenCalledWith("models")
-      expect(mocks.openConnections).not.toHaveBeenCalled()
+      expect(mocks.openSettings).toHaveBeenCalledWith("models")
       await fireEvent.click(document.getElementById("studio-settings-tab-mcp")!)
-      expect(mocks.openConnections).toHaveBeenCalledWith("mcp")
-      expect(mocks.openAI).toHaveBeenCalledOnce()
-      expect(mocks.openSettings).not.toHaveBeenCalled()
+      expect(mocks.openSettings).toHaveBeenCalledWith("mcp")
     }
   )
 
-  it.each(["ai"])(
-    "opens %s (Customize) directly from the mobile menu and closes it",
-    async (destination) => {
-      setIsDesktop(false)
-      flush()
-      render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Open app menu" })
-      )
-      const drawer = await screen.findByRole("dialog", {
-        name: "App menu",
-      })
-      const menu = await openMenu(
-        within(drawer).getByRole("button", { name: "Apps, code and tools" })
-      )
-      await choose(within(menu).getByRole("menuitem", { name: "Customize" }))
-      expect(mocks.openPrimary).toHaveBeenCalledWith(destination)
-      expect(drawer.closest(".sidebar-overlay")).toHaveClass("is-closing")
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    }
-  )
+  it("offers no Customize entry in the mobile launcher", async () => {
+    setIsDesktop(false)
+    flush()
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+    await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
+    const drawer = await screen.findByRole("dialog", {
+      name: "App menu",
+    })
+    const menu = await openMenu(
+      within(drawer).getByRole("button", { name: "Apps, code and tools" })
+    )
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Customize" })
+    ).toBeNull()
+    expect(
+      within(menu).getByRole("menuitem", { name: "Library" })
+    ).toBeVisible()
+  })
 
-  it.each(["ai", "connections"])(
-    "retains the app menu, launcher and way back to the agents on %s on mobile",
-    async (surface) => {
+  it.each(["models", "apps"] as const)(
+    "retains the app menu and launcher on Settings → %s on mobile",
+    async (tab) => {
       setIsDesktop(false)
       flush()
-      setMainSurface(surface)
+      mocks.settingsTab = tab
+      setMainSurface("settings")
       flush()
       render(() => <Shell chatFeed={<div>Configuration canvas</div>} />)
       await fireEvent.click(
@@ -3290,13 +3260,7 @@ describe("Shell desktop sidebar", () => {
       expect(
         within(drawer).getByRole("button", { name: "Apps, code and tools" })
       ).toBeVisible()
-      expect(
-        within(drawer).getByRole("button", { name: "Back to agents" })
-      ).toBeVisible()
       expect(within(drawer).queryByRole("link")).toBeNull()
-      expect(
-        within(drawer).getByRole("button", { name: "New chat" })
-      ).toBeVisible()
     }
   )
 
@@ -3365,18 +3329,20 @@ describe("Shell desktop sidebar", () => {
   })
 
   it.each([
-    ["ai", "models", "MCP servers & tools", "openConnections", "mcp"],
-    ["connections", "mcp", "Models", "openAI", "models"],
+    ["models", "MCP servers & tools", "mcp"],
+    ["mcp", "Models", "models"],
+    ["preferences", "Workflows", "workflows"],
   ] as const)(
-    "switches Customize sections across both halves from the desktop %s title",
-    async (surface, tab, target, opener, targetTab) => {
-      setMainSurface(surface)
+    "switches Settings sections from the desktop title on %s, including former Customize pages",
+    async (tab, target, targetTab) => {
+      setMainSurface("settings")
       flush()
       mocks.settingsTab = tab
       render(() => <Shell chatFeed={<div>Configuration canvas</div>} />)
       const header = document.querySelector<HTMLElement>(".shell-header")!
+      expect(within(header).queryByText("Customize")).toBeNull()
       const trigger = within(header).getByRole("button", {
-        name: /^Customize section: /,
+        name: /^Settings section: /,
       })
       await fireEvent.pointerDown(trigger, {
         pointerType: "mouse",
@@ -3386,7 +3352,7 @@ describe("Shell desktop sidebar", () => {
       await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
       await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
       await fireEvent.click(item)
-      expect(mocks[opener]).toHaveBeenCalledWith(targetTab)
+      expect(mocks.openSettings).toHaveBeenCalledWith(targetTab)
     }
   )
 

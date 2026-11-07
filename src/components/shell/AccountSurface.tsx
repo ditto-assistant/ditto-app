@@ -71,7 +71,7 @@ export default function AccountSurface(props: AccountSurfaceProps) {
   const navigation = useShellNavigation()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const surfaces = useSurfaceCoordinator()
-  const settingsItems = useStudioSettingsItems(() => "settings")
+  const settingsItems = useStudioSettingsItems()
 
   const { user } = useAuth()
   const [accountDetail, setAccountDetail] = createSignal<
@@ -108,7 +108,6 @@ export default function AccountSurface(props: AccountSurfaceProps) {
     <MobileSettingsSectionOwnerContext value={true}>
       <StudioSettingsLayout
         enabled
-        space="settings"
         activeTab={settingsSurfaceTab()}
         items={settingsItems()}
         onSelect={(tab) => surfaces.openSettings(tab)}

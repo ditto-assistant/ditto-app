@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest"
+import {
+  isSettingsPath,
+  planSettingsHistoryStep,
+  SETTINGS_RETURN_STATE_KEY,
+  settingsReturnFromState,
+} from "@/lib/settingsHistory"
+
+const from = (path: string) => ({ [SETTINGS_RETURN_STATE_KEY]: path })
+
+describe("isSettingsPath", () => {
+  it.each([
+    ["/settings", true],
+    ["/settings/models", true],
+    ["/settings?graph=a", true],
+    ["/settingsx", false],
+    ["/chat/settings", false],
+    ["/ai/models", false],
+    ["/", false],
+  ])("%s → %s", (path, expected) => {
+    expect(isSettingsPath(path)).toBe(expected)
+  })
+})
+
+describe("settingsReturnFromState", () => {
+  it("reads the recorded return path", () => {
+    expect(settingsReturnFromState({ _depth: 3, ...from("/chat/a") })).toBe(
+      "/chat/a"
+    )
+  })
+  it.each([null, undefined, 1, "x", {}, { [SETTINGS_RETURN_STATE_KEY]: 4 }])(
+    "ignores %p",
+    (state) => {
+      expect(settingsReturnFromState(state)).toBeUndefined()
+    }
+  )
+  it("never treats a Settings page as somewhere to return to", () => {
+    // A return target inside Settings is exactly the old loop.
+    expect(settingsReturnFromState(from("/settings/models"))).toBeUndefined()
+  })
+})
+
+describe("planSettingsHistoryStep", () => {
+  it("entering Settings pushes and records where from", () => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/chat/t1?graph=a",
+        desired: "/settings/models?graph=a",
+        normalize: false,
+        entryState: { _depth: 2 },
+      })
+    ).toEqual({
+      kind: "navigate",
+      replace: false,
+      state: from("/chat/t1?graph=a"),
+    })
+  })
+
+  it("moving between Settings pages replaces and keeps the return path", () => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/settings/models",
+        desired: "/settings/apps",
+        normalize: false,
+        entryState: { _depth: 3, ...from("/chat/t1") },
+      })
+    ).toEqual({ kind: "navigate", replace: true, state: from("/chat/t1") })
+  })
+
+  it("leaving for the page Settings was opened from pops the entry", () => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/settings/apps",
+        desired: "/chat/t1",
+        normalize: false,
+        entryState: { _depth: 3, ...from("/chat/t1") },
+      })
+    ).toEqual({ kind: "back" })
+  })
+
+  it("leaving for somewhere else pushes", () => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/settings/apps",
+        desired: "/files",
+        normalize: false,
+        entryState: from("/chat/t1"),
+      })
+    ).toEqual({ kind: "navigate", replace: false })
+  })
+
+  it("leaving an entry with no return path (a direct link) pushes", () => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/settings/models",
+        desired: "/",
+        normalize: false,
+        entryState: { _depth: 0 },
+      })
+    ).toEqual({ kind: "navigate", replace: false })
+  })
+
+  it("a redirect into Settings replaces and claims no return path", () => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/customize/models",
+        desired: "/settings/models",
+        normalize: true,
+        entryState: { _depth: 4 },
+      })
+    ).toEqual({ kind: "navigate", replace: true })
+  })
+
+  it("normalizing out of Settings never pops", () => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/settings/friends",
+        desired: "/friends",
+        normalize: true,
+        entryState: from("/friends"),
+      })
+    ).toEqual({ kind: "navigate", replace: true })
+  })
+
+  it("leaves non-Settings navigation alone", () => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/chat/a",
+        desired: "/files",
+        normalize: false,
+        entryState: null,
+      })
+    ).toEqual({ kind: "navigate", replace: false })
+    expect(
+      planSettingsHistoryStep({
+        current: "/chat/a",
+        desired: "/chat/b",
+        normalize: true,
+        entryState: null,
+      })
+    ).toEqual({ kind: "navigate", replace: true })
+  })
+})

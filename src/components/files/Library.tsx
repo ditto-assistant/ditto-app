@@ -56,7 +56,7 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
   requestAgentTasks,
-  requestConnections,
+  requestSettings,
   requestThread,
 } from "@/hooks/useHomeScreen"
 import {
@@ -357,7 +357,7 @@ function LibraryNewMenu() {
           </span>
           <span>{t(msg("Upload files"))}</span>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => requestConnections("apps")}>
+        <DropdownMenuItem onSelect={() => requestSettings("apps")}>
           <span class="library-menu-glyph is-logo">
             <DriveLogo size={16} aria-hidden="true" />
           </span>

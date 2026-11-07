@@ -292,7 +292,7 @@ describe("ViewUrlSync", () => {
   it.each([
     ["/chat/existing", "chat", "existing"],
     ["/chat/main", "chat", "main"],
-    ["/settings/models", "ai", null],
+    ["/settings/models", "settings", null],
     ["/files", "files", null],
     ["/files/graph", "files", null],
     ["/temporary", "temporary", null],
@@ -310,23 +310,34 @@ describe("ViewUrlSync", () => {
     expect(pendingAgentThread()).toBeNull()
   })
 
-  // Customize and Settings pages moved between groups (DITTO-2121). Every old
-  // link opens the page where it lives now and replaces the URL with its home,
-  // so bookmarks keep working and Back does not bounce through the old path.
+  // Customize was folded into Settings (DITTO-2472). Every old link opens the
+  // same page in Settings and replaces the URL with its /settings home, so
+  // bookmarks keep working and Back does not bounce through the old path.
   it.each([
-    ["/ai", "ai", "instructions", "/ai/instructions"],
-    ["/ai/apps", "connections", "apps", "/connections/apps"],
-    ["/connections/models", "ai", "models", "/ai/models"],
-    ["/connections/instructions", "ai", "instructions", "/ai/instructions"],
+    ["/ai", "settings", "instructions", "/settings/instructions"],
+    ["/ai/apps", "settings", "apps", "/settings/apps"],
+    ["/ai/models", "settings", "models", "/settings/models"],
+    ["/ai/agents", "settings", "agents", "/settings/agents"],
+    ["/ai/workflows", "settings", "workflows", "/settings/workflows"],
+    ["/ai/groups", "settings", "groups", "/settings/groups"],
+    ["/connections", "settings", "apps", "/settings/apps"],
+    ["/connections/models", "settings", "models", "/settings/models"],
+    ["/connections/mcp", "settings", "mcp", "/settings/mcp"],
+    ["/customize", "settings", "instructions", "/settings/instructions"],
+    ["/customize/models", "settings", "models", "/settings/models"],
+    ["/customize/mcp", "settings", "mcp", "/settings/mcp"],
+    // An unknown page under a retired prefix still lands in Settings.
+    ["/customize/nope", "settings", "instructions", "/settings/instructions"],
     // DITTO-2126
     ["/connections/secrets", "settings", "secrets", "/settings/secrets"],
     ["/connections/storage", "settings", "storage", "/settings/storage"],
     ["/connections/hippius", "settings", "storage", "/settings/storage"],
     // DITTO-2127
-    ["/settings/api-keys", "ai", "models", "/ai/models"],
+    ["/settings/api-keys", "settings", "models", "/settings/models"],
     // DITTO-2124
-    ["/connections/ditto-code", "ai", "ditto-code", "/ai/ditto-code"],
-    ["/connections/teleport", "ai", "ditto-code", "/ai/ditto-code"],
+    ["/connections/ditto-code", "settings", "ditto-code", "/settings/ditto-code"],
+    ["/connections/teleport", "settings", "ditto-code", "/settings/ditto-code"],
+    ["/ai/teleport", "settings", "ditto-code", "/settings/ditto-code"],
   ])("redirects %s to the page's home", (path, surface, tab, canonical) => {
     setPathname(path!)
     flush()
@@ -505,7 +516,7 @@ describe("guarded router history", () => {
     }
     try {
       beforeLeave({ ...event, to: -1, retry: first })
-      beforeLeave({ ...event, to: "/connections/apps", retry: latest })
+      beforeLeave({ ...event, to: "/settings/apps", retry: latest })
       flush()
       expect(before).toHaveBeenCalledOnce()
       resolve(true)

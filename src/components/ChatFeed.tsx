@@ -86,10 +86,6 @@ import {
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
-import {
-  type NavigationSpace,
-  navigationSpaceTitle,
-} from "@/lib/navigationSpaces"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import { codeStartViewActive } from "@/components/code/codeModeState"
 import { CodeTaskBar } from "@/components/code/CodeTaskBar"
@@ -1395,9 +1391,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
-  const showConfiguration = createMemo(
-    () => mainSurface() === "ai" || mainSurface() === "connections"
-  )
   const showArchive = createMemo(() => mainSurface() === "archived")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
@@ -1646,22 +1639,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             <SettingsEscapeHotkey />
             <Loading fallback={<SettingsSkeleton />}>
               <AccountSurface settingsSurface={<SettingsSurface />} />
-            </Loading>
-          </Match>
-
-          <Match when={showConfiguration()}>
-            <SettingsEscapeHotkey />
-            <Loading fallback={<SettingsSkeleton />}>
-              <section
-                class="depth-surface settings-surface"
-                data-main-surface={mainSurface()}
-              >
-                <div class="settings-detail">
-                  <SettingsSurface
-                    space={mainSurface() === "ai" ? "ai" : "connections"}
-                  />
-                </div>
-              </section>
             </Loading>
           </Match>
 
@@ -2085,7 +2062,7 @@ export default ChatFeed
 // ============================================================================
 
 /**
- * Escape leaves Settings and Customize for the chat they were opened from.
+ * Escape leaves Settings for the chat it was opened from.
  * Mounted beside the whole surface, not inside the section content, so it
  * also works on Settings → Account, which renders no section content
  * (ditto-app#2962).
@@ -2120,14 +2097,14 @@ const SettingsEscapeHotkey: Component = () => {
   return null
 }
 
-const SettingsSurface: Component<{ space?: NavigationSpace }> = (props) => {
+const SettingsSurface: Component = () => {
   const t = useT()
 
   return (
     <section
       class="main-surface-shell"
-      aria-label={t(navigationSpaceTitle(props.space ?? "settings"))}
-      data-main-surface={props.space ?? "settings"}
+      aria-label={t(msg("Settings"))}
+      data-main-surface="settings"
     >
       <div class="main-surface-body">
         <LazyShow
@@ -2143,7 +2120,6 @@ const SettingsSurface: Component<{ space?: NavigationSpace }> = (props) => {
             <SettingsSurfaceContent
               showDesktopSidebar={false}
               studioNavigation={true}
-              space={props.space ?? "settings"}
             />
           )}
         </LazyShow>
