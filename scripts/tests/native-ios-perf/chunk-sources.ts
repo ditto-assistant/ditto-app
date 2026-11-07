@@ -40,7 +40,14 @@ for (const file of readdirSync(assetsDir).filter((name) =>
     if (!previous?.source) return
     let bytes = 0
     if (until.line === previous.line) bytes = until.column - previous.column
-    else bytes = (code[previous.line - 1]?.length ?? 0) - previous.column
+    else {
+      // Rest of the starting line plus its newline, every whole line in
+      // between (with newlines), and the prefix of the ending line.
+      bytes = (code[previous.line - 1]?.length ?? 0) - previous.column + 1
+      for (let line = previous.line; line < until.line - 1; line++)
+        bytes += (code[line]?.length ?? 0) + 1
+      bytes += until.column
+    }
     const source = previous.source.replace(/^(\.\.\/)+/, "")
     if (!values.match || source.includes(values.match)) {
       bySource.set(source, (bySource.get(source) ?? 0) + bytes)

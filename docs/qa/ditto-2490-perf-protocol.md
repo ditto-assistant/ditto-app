@@ -52,7 +52,7 @@ where 2 of ~500 API calls failed across all samples.
    largely to module evaluation of `FullApp`'s static import graph (173 chunks,
    5.6 MB uncompressed), including ~189 ms in Zod schema construction spread
    over 25+ modules.
-4. **294 KiB of simulator mock code ships in production.** `FullApp` imported
+4. **~300 KiB of simulator mock code ships in production** (source-map attribution; the fix shrinks `FullApp` by 313,908 bytes). `FullApp` imported
    the simulator installers statically; each returned early outside the
    simulator, but the imports bundled the mock API, fixtures and route tables
    into the production `FullApp` chunk on web and iOS alike.

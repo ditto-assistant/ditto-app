@@ -13,7 +13,7 @@ import { installSimulatorSnapshotController } from "@/simulator/snapshotControll
  * Android, desktop) is aliased in vite.config.ts to `installSimulator.noop.ts`,
  * so the mock API, fixtures and route tables these installers import are not
  * bundled into — or evaluated by — the production app. Before DITTO-2490 the
- * static imports alone pulled ~294 KiB of simulator code into the FullApp
+ * static imports alone pulled ~300 KiB of simulator code into the FullApp
  * chunk even though each installer returned early outside the simulator.
  */
 export function installSimulatorHooks(

@@ -473,7 +473,7 @@ export default defineConfig(({ mode }) => ({
         : []),
       // Outside the simulator, the simulator's window hooks are a no-op, so
       // their mock API, fixtures and route tables are not bundled into the
-      // production app (~294 KiB of FullApp before DITTO-2490).
+      // production app (~300 KiB of FullApp before DITTO-2490).
       ...(isSimulator
         ? []
         : [

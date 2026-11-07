@@ -118,6 +118,9 @@ for (let index = 1; index <= Number(values.samples); index++) {
     )
     .then(() => true)
     .catch(() => false)
+  // Startup wall time ends at usability (or the wait's timeout), before the
+  // profile write, the settle window, the sampler read and CDP teardown.
+  const wallMs = Date.now() - startedAt
   if (profiling) {
     const { profile } = await cdp.send("Profiler.stop")
     writeFileSync(values["cpu-profile"]!, JSON.stringify(profile))
@@ -147,7 +150,7 @@ for (let index = 1; index <= Number(values.samples); index++) {
     mode,
     cpuRate,
     usable,
-    wallMs: Date.now() - startedAt,
+    wallMs,
     href: read.href,
     firstContentfulPaintMs: read.paint["first-contentful-paint"] ?? null,
     domContentLoadedMs: read.nav?.domContentLoaded ?? null,

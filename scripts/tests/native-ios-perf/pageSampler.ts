@@ -107,6 +107,7 @@ export function samplerInstallSource(frameGapThresholdMs = 50) {
     if (document.visibilityState === "visible") {
       state.visibleAt.push(performance.now())
       state.marks = {}
+      state.trueAtInstall = []
     }
   })
   let last = performance.now()

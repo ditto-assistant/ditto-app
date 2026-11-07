@@ -181,9 +181,8 @@ function summarize(read: ReadResult, since: number) {
     composerPresentMs: rel(marks.composerPresent),
     composerUsableMs: rel(usableAt),
     trueAtInstall: read.probe?.trueAtInstall ?? [],
-    samplerInstalledMs: read.probe
-      ? Math.round(read.probe.installedAt - since)
-      : null,
+    // Null for warm samples, whose sampler was installed before the resume.
+    samplerInstalledMs: rel(read.probe?.installedAt),
     requestCount: requests.length,
     requestsBeforeUsable: beforeUsable.length,
     frameGaps: (read.probe?.frameGaps ?? [])

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 
 // DITTO-2490: FullApp used to import the simulator installers directly. Each
 // returned early outside the simulator, but the static imports alone bundled
-// ~294 KiB of mock API, fixtures and route tables into the production FullApp
+// ~300 KiB of mock API, fixtures and route tables into the production FullApp
 // chunk, which every web and native user then downloaded and evaluated.
 
 type AliasReport = {
@@ -44,7 +44,8 @@ describe("simulator installers stay out of non-simulator builds", () => {
   it("aliases the installer to the no-op before the broad @ alias", () => {
     const report = aliasReport(false)
     expect(report.noopIndex).toBeGreaterThanOrEqual(0)
-    expect(report.replacement).toMatch(
+    // resolve() yields backslashes on Windows; compare a POSIX-style path.
+    expect(report.replacement?.replaceAll("\\", "/")).toMatch(
       /src\/simulator\/installSimulator\.noop\.ts$/
     )
     expect(report.noopIndex).toBeLessThan(report.atIndex)
