@@ -76,15 +76,16 @@ export async function searchHomeMemories(input: {
 }): Promise<HomeMemorySearch> {
   const params = new URLSearchParams({
     queries: input.query.slice(0, 300),
-    stripImages: input.media === "images" ? "false" : "true",
+    stripImages: "true",
     kg: input.graphId || "main",
   })
+  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(20_000)])
   const result = homeSearchResponseSchema.parse(
     await readHomeJSON(
       input.user,
       input.backendURL,
       `/api/v4/users/${encodeURIComponent(input.user.uid)}/memories/search-with-details?${params}`,
-      AbortSignal.any([input.signal, AbortSignal.timeout(20_000)]),
+      signal,
       2_000_000
     )
   )
@@ -98,10 +99,49 @@ export async function searchHomeMemories(input: {
   ].slice(0, 10)
   const selected = memories.slice(0, 20 - externalMemories.length)
   if (input.media === "images") {
+    // Search is an index, not the authoritative attachment record. Hydrate only
+    // bounded matching IDs, in parallel, through the existing authorized read.
+    const expectedGraph =
+      !input.graphId || input.graphId === "main"
+        ? `user_memories_${input.user.uid}`
+        : input.graphId
+    const originals = await Promise.allSettled(
+      memories.slice(0, 8).map(async (memory) => {
+        if (
+          memory.input?.some(
+            (part) => part.type === "image" && homeImageURL(part.content)
+          )
+        )
+          return memory
+        const raw = z
+          .object({
+            memory: z
+              .object({ id: z.string(), kgID: z.string() })
+              .passthrough(),
+          })
+          .parse(
+            await readHomeJSON(
+              input.user,
+              input.backendURL,
+              `/api/v4/users/${encodeURIComponent(input.user.uid)}/memories/${encodeURIComponent(memory.id)}/network?limit=1`,
+              signal,
+              500_000
+            )
+          ).memory
+        if (raw.id !== memory.id || raw.kgID !== expectedGraph)
+          throw new Error("Photo memory scope mismatch")
+        return homeSearchResponseSchema.parse({ memories: [raw], details: {} })
+          .memories[0]
+      })
+    )
+    signal.throwIfAborted()
+    const photoMemories = originals.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : []
+    )
     const sources: HomeSource[] = []
     const images: NonNullable<HomeMemorySearch["images"]> = []
     const seen = new Set<string>()
-    for (const memory of memories) {
+    for (const memory of photoMemories) {
       for (const [index, part] of (memory.input ?? []).entries()) {
         if (part.type !== "image" || !homeImageURL(part.content)) continue
         // Skip unsafe/moderated attachments just as the normal image surface does.
@@ -124,7 +164,18 @@ export async function searchHomeMemories(input: {
         })
       }
     }
-    return { query: input.query, media: "images", sources, images, memories }
+    if (
+      !images.length &&
+      originals.some((result) => result.status === "rejected")
+    )
+      throw new Error("Photo originals could not be loaded")
+    return {
+      query: input.query,
+      media: "images",
+      sources,
+      images,
+      memories: photoMemories,
+    }
   }
   return {
     externalMemories,
