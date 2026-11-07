@@ -3915,7 +3915,15 @@ describe("LiveModeProvider websocket setup", () => {
     expect(toast.error).not.toHaveBeenCalled()
     expect(toast.warning).toHaveBeenCalledWith(
       "Your answer wasn’t recorded",
-      expect.objectContaining({ id: "live-approval:approval-retry" })
+      expect.objectContaining({
+        id: "live-approval-retry:approval-retry",
+        description: "Nothing changed. Try again, or answer it in the chat.",
+      })
+    )
+    // Clearing the resolution dismisses only the pending receipt, never the
+    // warning just shown.
+    expect(toast.dismiss).not.toHaveBeenCalledWith(
+      "live-approval-retry:approval-retry"
     )
   })
 
@@ -3930,6 +3938,82 @@ describe("LiveModeProvider websocket setup", () => {
       args: { delegated: true, title: "Feedback" },
     })
     expect(live().pendingApproval()?.delegated).toBeUndefined()
+  })
+
+  it("does not offer a retry when no card could be restored", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "approval-gone",
+      status: "not_recorded",
+    })
+    expect(live().pendingApproval()).toBeNull()
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Your answer wasn’t recorded",
+      expect.objectContaining({
+        description: "Nothing changed. You can answer it in the chat.",
+      })
+    )
+  })
+
+  it("keeps a task's request text, agent name and identity across updates", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-old",
+      status: "queued",
+      name: "Wife",
+      text: "Book the dentist",
+    })
+    // Five newer tasks push it out of the visible list.
+    for (let i = 0; i < 5; i++) {
+      receiveMessage(socket, {
+        type: "delegated_task",
+        id: `task-new-${i}`,
+        status: "queued",
+        name: "Wife",
+        text: `Task ${i}`,
+      })
+    }
+    expect(
+      live()
+        .delegatedTasks()
+        .some((task) => task.id === "task-old")
+    ).toBe(false)
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-old",
+      status: "canceled",
+      name: "Wife",
+    })
+    expect(toast.info).toHaveBeenCalledWith(
+      "Wife’s task was canceled",
+      expect.objectContaining({
+        id: "live-task:task-old",
+        description: "Book the dentist",
+      })
+    )
+    // Two failed hand-offs without ids stay two separate notifications.
+    receiveMessage(socket, {
+      type: "delegated_task",
+      status: "failed",
+      name: "Wife",
+      text: "Couldn't hand that to Wife.",
+    })
+    receiveMessage(socket, {
+      type: "delegated_task",
+      status: "failed",
+      name: "Wife",
+      text: "Couldn't hand that to Wife.",
+    })
+    const ids = vi
+      .mocked(toast.error)
+      .mock.calls.map((call) => (call[1] as { id: string }).id)
+    expect(new Set(ids).size).toBe(2)
   })
 })
 

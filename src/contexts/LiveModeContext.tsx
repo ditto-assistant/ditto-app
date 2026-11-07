@@ -542,6 +542,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // only; a task's spoken result comes from the model separately.
   const [delegatedTasks, setDelegatedTasks] = createSignal<DelegatedTask[]>([])
   const openTaskToasts = new Set<string>()
+  // Request text by task id, kept apart from the short visible list so a
+  // task that scrolled out of it still shows its request on a later update.
+  const delegatedTaskText = new Map<string, string>()
+  let unqueuedHandOffs = 0
   const dismissDelegatedTaskToasts = () => {
     for (const id of openTaskToasts) toast.dismiss(id)
     openTaskToasts.clear()
@@ -588,7 +592,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         return
       case "canceled":
         openTaskToasts.delete(id)
-        toast.info(t(msg("Task canceled"), { agent }), options(6000))
+        toast.info(
+          t(msg("{{agent}}’s task was canceled"), { agent }),
+          options(6000)
+        )
         return
       case "incomplete":
         openTaskToasts.delete(id)
@@ -1351,19 +1358,29 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         if (mode() === "meeting") break
         const status = data.status as DelegatedTaskStatus
         if (!DELEGATED_TASK_STATUSES.has(status)) break
-        // A failed hand-off has no task id yet; still show it.
-        const id = (data.id as string) || `unqueued-${Date.now()}`
-        const previous = delegatedTasks().find((task) => task.id === id)
+        // A failed hand-off has no task id yet; still show it, each one
+        // separately.
+        const id =
+          typeof data.id === "string" && data.id
+            ? data.id
+            : `unqueued-${++unqueuedHandOffs}`
+        const incoming = typeof data.text === "string" ? data.text.trim() : ""
         const task: DelegatedTask = {
           id,
           status,
           agent: typeof data.name === "string" ? data.name : "",
           // The queued frame carries the request; later frames carry the
           // result. Keep the request until a result replaces it.
-          text:
-            typeof data.text === "string" && data.text.trim()
-              ? data.text.trim()
-              : (previous?.text ?? ""),
+          text: incoming || (delegatedTaskText.get(id) ?? ""),
+        }
+        if (task.text) {
+          delegatedTaskText.delete(id)
+          delegatedTaskText.set(id, task.text)
+          // Bounded: keep the most recent 50 tasks' text.
+          if (delegatedTaskText.size > 50) {
+            const oldest = delegatedTaskText.keys().next().value
+            if (oldest !== undefined) delegatedTaskText.delete(oldest)
+          }
         }
         setDelegatedTasks((tasks) =>
           [...tasks.filter((existing) => existing.id !== id), task].slice(-5)
@@ -1390,11 +1407,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
               ...(delegated ? { delegated: true } : {}),
             })
           }
+          // Its own toast id: clearing the resolution above dismisses the
+          // pending "Sending…" receipt, which uses live-approval:<id>.
           toast.warning(t(msg("Your answer wasn’t recorded")), {
-            id: `live-approval:${id}`,
-            description: t(
-              msg("Nothing changed. Try again, or answer it in the chat.")
-            ),
+            id: `live-approval-retry:${id}`,
+            description: card
+              ? t(msg("Nothing changed. Try again, or answer it in the chat."))
+              : t(msg("Nothing changed. You can answer it in the chat.")),
             retention: "transient",
             duration: 6000,
           })
@@ -1891,6 +1910,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setPendingApproval(null)
     setApprovalResolution(null)
     setDelegatedTasks([])
+    delegatedTaskText.clear()
     dismissDelegatedTaskToasts()
     sessionStartedAt = 0
     currentConnection = undefined
