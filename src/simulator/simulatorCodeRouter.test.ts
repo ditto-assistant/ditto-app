@@ -69,3 +69,15 @@ it("records unique chat pairs without randomUUID even at the same millisecond", 
     )
   ).toBe(true)
 })
+
+
+it("lists structured turns in the new-user scenario", () => {
+  history.replaceState(null, "", "/?scenario=new-user")
+  const session = createSimulatorSession({ title: "New user parts" })
+  const parts = addSimulatorPartsConversation(
+    session.id,
+    [{ type: "text", content: "Hello" }],
+    [{ type: "text", content: "Reply" }]
+  )
+  expect(listSimulatorConversations(session.id, new URLSearchParams()).items).toEqual([parts])
+})
