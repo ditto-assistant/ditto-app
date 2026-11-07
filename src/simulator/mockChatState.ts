@@ -3105,7 +3105,13 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
 
 // ?scenario=heavy-account: the heaviest real account's shape
 // (scenarios/heavyAccount.ts). Telegram messages are built on first read.
-if (simulatorScenario() === HEAVY_ACCOUNT_SCENARIO) {
+// The large-space scenarios sit on the same account: the people who own
+// Router-heavy spaces are the ones with the heaviest personal directories.
+if (
+  simulatorScenario() === HEAVY_ACCOUNT_SCENARIO ||
+  simulatorScenario() === LARGE_SPACE_SUBNET_SCENARIO ||
+  simulatorScenario() === LARGE_SPACE_DITTO_SCENARIO
+) {
   const heavy = heavyAccountFixture()
   simulatorChatAgentRows.push(...heavy.agents)
   simulatorSessions.push(...heavy.sessions)

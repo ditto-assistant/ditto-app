@@ -1,6 +1,7 @@
 /**
- * `?scenario=large-space-subnet` and `?scenario=large-space-ditto`: Maya's
- * account plus a company space shaped like the two real spaces that froze the
+ * `?scenario=large-space-subnet` and `?scenario=large-space-ditto`: the
+ * heavy-account directory (510 agents, 662 chats, 54 Telegram chats, see
+ * heavyAccount.ts) plus a company space shaped like the two real spaces that froze the
  * web app with Chrome's "Page Unresponsive" dialog (DITTO-2529). Both are
  * full of Ditto Router data: endpoint agents named `inference:<slug>` that
  * own dozens of `router_session` threads, a few of them thousands of turns
