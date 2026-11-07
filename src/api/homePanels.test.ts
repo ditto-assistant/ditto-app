@@ -558,7 +558,7 @@ it("switches from a data view to photos instead without dropping the source requ
   expect(result.datasets).toEqual([])
   expect(mocks.data).not.toHaveBeenCalled()
   expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([
-    source,
+    { ...source, id: "source_1" },
   ])
 })
 
@@ -687,7 +687,7 @@ it("searches the active space for historical questions and renders retrieved evi
     })
   )
   expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([
-    evidence,
+    { ...evidence, id: "source_1" },
   ])
   expect(result.panels[0].sourceIds).toEqual(["memory:old"])
   expect(result.message).not.toContain("Nothing found")
@@ -1082,7 +1082,7 @@ it.each([
     )
     expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt)).toMatchObject({
       retrievalStatus: "ready",
-      sources: [expect.objectContaining({ id: "memory:one" })],
+      sources: [expect.objectContaining({ id: "source_1" })],
     })
     expect(result.panels[0].body).toContain("company")
     expect(progress.mock.calls.map(([p]) => p.phase)).toEqual([
@@ -1280,7 +1280,7 @@ it("retains original evidence for a follow-up instead of treating assistant pros
     ],
   })
   const prompt = JSON.parse(mocks.infer.mock.calls[1][0].prompt)
-  expect(prompt.sources).toEqual([evidence])
+  expect(prompt.sources).toEqual([{ ...evidence, id: "source_1" }])
   expect(result.memorySearch).toEqual(prior.memorySearch)
   expect(mocks.search).not.toHaveBeenCalled()
 })
@@ -1393,7 +1393,7 @@ it.each(["A concise bio", "x".repeat(1799) + "😀"])(
     expect(result.message).toContain("couldn't refresh")
     expect(result.message).not.toMatch(/[\uD800-\uDBFF]$/)
     expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([
-      evidence,
+      { ...evidence, id: "source_1" },
     ])
   }
 )
@@ -1476,7 +1476,12 @@ it("checks personal prose against original evidence before returning the reviewe
       },
     ],
   }
-  mocks.infer.mockResolvedValueOnce(JSON.stringify(reviewed))
+  mocks.infer.mockResolvedValueOnce(
+    JSON.stringify({
+      ...reviewed,
+      panels: [{ ...reviewed.panels[0], sourceIds: ["source_1"] }],
+    })
+  )
   const progress = vi.fn()
   const result = await requestHomePanels({
     ...base(),
@@ -1487,8 +1492,11 @@ it("checks personal prose against original evidence before returning the reviewe
   const review = mocks.infer.mock.calls[2][0]
   expect(review.systemPrompt).toContain("GROUNDING REVIEW:")
   expect(JSON.parse(review.prompt)).toMatchObject({
-    sources: [recordedStatus],
-    draft: uncheckedSummary,
+    sources: [{ ...recordedStatus, id: "source_1" }],
+    draft: {
+      ...uncheckedSummary,
+      panels: [{ ...uncheckedSummary.panels[0], sourceIds: ["source_1"] }],
+    },
   })
   expect(progress).toHaveBeenLastCalledWith({
     phase: "checking",
@@ -1568,7 +1576,7 @@ it("retains original memory cards after two invalid presentations without rebind
   expect(JSON.stringify(result)).not.toContain("still pending")
   expect(JSON.parse(mocks.infer.mock.calls[2][0].prompt)).toMatchObject({
     validationError: "unknown_source",
-    allowedSourceIds: [recordedStatus.id],
+    allowedSourceIds: ["source_1"],
   })
   expect(mocks.infer).toHaveBeenCalledTimes(3)
 })
@@ -1658,6 +1666,6 @@ it("advertises only dataset references when repairing data-only presentation", a
   await requestHomePanels({ ...base(), instruction: "Show my calendar" })
   expect(JSON.parse(mocks.infer.mock.calls[2][0].prompt)).toMatchObject({
     allowedSourceIds: [],
-    allowedDatasetIds: ["dataset:trusted"],
+    allowedDatasetIds: ["source_1"],
   })
 })
