@@ -90,7 +90,7 @@ const dataPlan = {
   ],
 }
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
   mocks.accounts.mockResolvedValue([])
   mocks.data.mockImplementation(async ({ request }) => dataset(request))
 })
@@ -532,15 +532,11 @@ it("distinguishes memory search failure from zero matches", async () => {
     ...base(),
     instruction: "What did Peyton and I decide?",
   })
-  expect(result.message).toContain("couldn't search")
+  expect(result.message).toContain("couldn't finish")
   expect(result.panels).toEqual([
     expect.objectContaining({ layout: "brief", body: result.message }),
   ])
-  expect(mocks.infer).toHaveBeenCalledTimes(2)
-  expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt)).toMatchObject({
-    sources: [],
-    retrievalStatus: "unavailable",
-  })
+  expect(mocks.infer).toHaveBeenCalledTimes(1)
 })
 
 it("does not answer a zero-match historical search using unrelated Home titles", async () => {
@@ -985,5 +981,122 @@ it("renders a short general answer as a card even if the model omits cards", asy
   expect(result.panels).toEqual([
     expect.objectContaining({ layout: "brief", body: result.message }),
   ])
+  expect(mocks.search).not.toHaveBeenCalled()
+})
+
+it("bounds a daily briefing search to recent evidence instead of post-filtering stale hits", async () => {
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        searchQuery: "company updates",
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "Nothing matched this window.",
+        filter: null,
+        panels: [],
+      })
+    )
+  mocks.search.mockResolvedValueOnce({
+    query: "company updates",
+    memories: [],
+    sources: [],
+  })
+  const before = Date.now()
+  await requestHomePanels({
+    ...base(),
+    instruction: "Give me a daily briefing",
+  })
+  const window = mocks.search.mock.calls[0][0].window
+  expect(Date.parse(window.until)).toBeGreaterThanOrEqual(before)
+  expect(Date.parse(window.until) - Date.parse(window.since)).toBe(
+    7 * 86_400_000
+  )
+})
+it("preserves an explicit historical window instead of replacing it with recent dates", async () => {
+  const window = {
+    since: "2024-01-01T00:00:00Z",
+    until: "2025-01-01T00:00:00Z",
+  }
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        searchQuery: "company updates",
+        searchWindow: window,
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "Nothing matched this window.",
+        filter: null,
+        panels: [],
+      })
+    )
+  mocks.search.mockResolvedValueOnce({
+    query: "company updates",
+    memories: [],
+    sources: [],
+  })
+  await requestHomePanels({
+    ...base(),
+    instruction: "A briefing on my work in 2024",
+  })
+  expect(mocks.search.mock.calls[0][0].window).toEqual(window)
+})
+
+it("retains original evidence for a follow-up instead of treating assistant prose as fact", async () => {
+  const evidence = {
+    id: "memory:school",
+    kind: "memory" as const,
+    title: "Education",
+    excerpt: "2024-01-01: Studied at Auburn",
+  }
+  const prior: HomePanelsResult = {
+    ...generalPlan,
+    datasets: [],
+    requests: [],
+    memorySearch: { query: "education", sources: [evidence], memories: [] },
+  }
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "answer",
+        context: "provided",
+        reads: [],
+        useConversation: true,
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "A short bio",
+        filter: null,
+        panels: [
+          {
+            id: "bio",
+            title: "Bio",
+            layout: "brief",
+            body: "I studied at Auburn.",
+            sourceIds: [evidence.id],
+          },
+        ],
+      })
+    )
+  const result = await requestHomePanels({
+    ...base(),
+    previousPlan: prior,
+    instruction: "Make that a concise bio and leave out guesses",
+    messages: [
+      { id: "a", role: "assistant", content: "Unsupported personal claim" },
+    ],
+  })
+  const prompt = JSON.parse(mocks.infer.mock.calls[1][0].prompt)
+  expect(prompt.sources).toEqual([evidence])
+  expect(result.memorySearch).toEqual(prior.memorySearch)
   expect(mocks.search).not.toHaveBeenCalled()
 })

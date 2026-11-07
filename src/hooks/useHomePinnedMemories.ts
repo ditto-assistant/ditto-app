@@ -28,6 +28,8 @@ export function useHomePinnedMemories(options: {
             user,
             graphId,
             query: recipe.query,
+            additionalQueries: recipe.additionalQueries,
+            window: recipe.window,
             media: recipe.media,
             backendURL,
             signal,

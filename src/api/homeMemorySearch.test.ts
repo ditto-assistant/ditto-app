@@ -308,3 +308,17 @@ it("sends complementary searches in one bounded graph-scoped request", async () 
   expect(url.searchParams.get("kg")).toBe(input.graphId)
   expect(mocks.read).toHaveBeenCalledTimes(1)
 })
+
+it("passes evidence dates and the broader result budget to candidate retrieval", async () => {
+  mocks.read.mockResolvedValueOnce({ memories: [], details: {} })
+  const window = {
+    since: "2026-11-01T00:00:00Z",
+    until: "2026-11-08T00:00:00Z",
+  }
+  const result = await searchHomeMemories({ ...input, window })
+  const url = new URL(mocks.read.mock.calls[0][2], input.backendURL)
+  expect(url.searchParams.get("limit")).toBe("8")
+  expect(url.searchParams.get("since")).toBe(window.since)
+  expect(url.searchParams.get("until")).toBe(window.until)
+  expect(result.window).toEqual(window)
+})

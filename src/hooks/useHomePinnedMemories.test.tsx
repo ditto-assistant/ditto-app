@@ -17,6 +17,7 @@ const panel: HomePinnedPanel = {
   sourceIds: ["memory:p1"],
   memorySearch: {
     query: "Peyton dashboard",
+    additionalQueries: ["Peyton dashboard decisions"],
     backend: "https://api.example.test",
   },
 }
@@ -48,6 +49,7 @@ describe("Home pin refresh scope", () => {
         user: expect.objectContaining({ uid: "alice" }),
         graphId: "",
         query: "Peyton dashboard",
+        additionalQueries: ["Peyton dashboard decisions"],
       })
     )
     expect(screen.getByRole("status")).not.toHaveTextContent("unknown-source")

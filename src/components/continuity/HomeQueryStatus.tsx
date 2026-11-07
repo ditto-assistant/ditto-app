@@ -24,7 +24,7 @@ export function HomeQueryStatus(props: { progress: HomeQueryProgress | null }) {
     <div
       role="status"
       aria-live="polite"
-      aria-atomic="true"
+      aria-atomic="false"
       class="mt-5 overflow-hidden rounded-2xl border border-primary/15 bg-linear-to-br from-primary/5 via-background to-sky-500/5 p-5 motion-safe:animate-in motion-safe:fade-in"
     >
       <div class="flex items-center gap-3">

@@ -15,6 +15,16 @@ export const HomePinnedPanelSchema = HomePanelSchema.extend({
   memorySearch: z
     .strictObject({
       query: z.string().trim().min(1).max(300),
+      additionalQueries: z
+        .array(z.string().trim().min(1).max(300))
+        .max(3)
+        .optional(),
+      window: z
+        .strictObject({
+          since: z.string().datetime({ offset: true }),
+          until: z.string().datetime({ offset: true }),
+        })
+        .optional(),
       media: z.literal("images").optional(),
       backend: z.string().url().max(300),
     })

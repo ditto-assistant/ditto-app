@@ -277,6 +277,20 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
     }
     answerIntent = planned.focus === "answer" && planned.context === "provided"
     if (answerIntent) sources = []
+    // A rewrite must keep the evidence behind the previous answer. Assistant
+    // prose is conversation context, not an independent source of personal facts.
+    if (
+      followup &&
+      input.previousPlan &&
+      "memorySearch" in input.previousPlan
+    ) {
+      const priorSearch = (input.previousPlan as HomePanelsResult).memorySearch
+      if (priorSearch) {
+        memorySearch = priorSearch
+        sources = HomeSourcesSchema.parse(priorSearch.sources)
+        retrievalStatus = sources.length ? "ready" : "empty"
+      }
+    }
     const photoIntent =
       /\b(photos?|photographs?|pictures?|images?|pics|snapshots?)\b/i.test(
         input.instruction
@@ -301,6 +315,16 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
         ? input.instruction.slice(0, 300)
         : undefined)
     if (searchQuery) {
+      const searchWindow =
+        planned.searchWindow ??
+        (/\b(daily|briefing|recent(?:ly)?|latest|lately|this week|today)\b/i.test(
+          input.instruction
+        )
+          ? {
+              since: new Date(now.getTime() - 7 * 86_400_000).toISOString(),
+              until: now.toISOString(),
+            }
+          : undefined)
       progress({
         phase: "searching",
         queries: [searchQuery, ...planned.additionalQueries],
@@ -311,6 +335,7 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
           graphId,
           query: searchQuery,
           additionalQueries: planned.additionalQueries,
+          window: searchWindow,
           backendURL,
           signal: input.signal,
         })
@@ -322,7 +347,14 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
       } catch {
         checkCurrent()
         sources = []
-        retrievalStatus = "unavailable"
+        return {
+          message:
+            "Your memory search couldn't finish just now. Please try again. This doesn't mean your memories are missing.",
+          filter: null,
+          panels: [],
+          datasets: [],
+          requests: [],
+        }
       }
     }
     for (const read of dataIntent ? planned.reads : []) {

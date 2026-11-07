@@ -1016,6 +1016,11 @@ export function HomeChatWorkspace(props: {
                               memorySearch: {
                                 query: assistant.result()!.memorySearch!.query,
                                 media: assistant.result()!.memorySearch!.media,
+                                additionalQueries:
+                                  assistant.result()!.memorySearch!
+                                    .additionalQueries,
+                                window:
+                                  assistant.result()!.memorySearch!.window,
                                 backend: getAPIBaseURL(),
                               },
                             }
