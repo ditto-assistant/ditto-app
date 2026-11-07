@@ -123,7 +123,10 @@ const AGENT_ROW_SLICE_MAX = 48
  * started on purpose from the agent's ··· menu, and its full history is in the
  * same menu. Messaging apps and coding clients are in the launcher, not here.
  */
-export default function BotSidebar(props: { onNavigate?: () => void }) {
+export default function BotSidebar(props: {
+  onNavigate?: () => void
+  pauseRowLoading?: boolean
+}) {
   const t = useT()
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
@@ -205,9 +208,15 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // When the last slice started mounting, to time it with the frame it caused.
   let agentRowSliceStarted = 0
   createEffect(
-    () => ({ budget: agentRowBudget(), total: agentRowCount() }),
-    ({ budget, total }) => {
-      if (budget >= total) {
+    () => ({
+      budget: agentRowBudget(),
+      total: agentRowCount(),
+      paused: props.pauseRowLoading ?? false,
+    }),
+    ({ budget, total, paused }) => {
+      // The account menu needs input and a stable frame while switching.
+      // Keep the rows already mounted; continue filling when it closes.
+      if (paused || budget >= total) {
         // Idle until the directory grows; do not time across the gap.
         agentRowSliceStarted = 0
         return
