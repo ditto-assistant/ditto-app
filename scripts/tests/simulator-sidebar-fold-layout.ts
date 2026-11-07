@@ -119,7 +119,10 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
       name: "Settings: Models",
       open: () =>
         page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models")),
-      ready: "#studio-settings-content",
+      // The shared Settings container is already visible from the step
+      // above; wait for the Models page itself so a tab switch that never
+      // happens cannot pass by measuring the previous page.
+      ready: '.settings-surface-scroll[data-settings-tab="models"]',
     },
   ]
   const results: Record<string, unknown>[] = []
