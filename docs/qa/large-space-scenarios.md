@@ -63,12 +63,12 @@ round trip, 3 runs each, ditto-app `main` e3caa012c plus the scenario; the
 two builds differ only by the Solid patch
 (`patches/@solidjs%2Fsignals@2.0.0-rc.19.patch`, see `patches/README.md`).
 
-| scenario | worst task after Home, per run (median of 3) | Home phase (cold load) | total blocking per run (median) |
-|---|---|---|---|
-| subnet, before | 2,035 ms (2,246 / 2,035 / 1,984) | 887 / 840 / 892 ms | 7,421 ms |
-| subnet, after | 373 ms (330 / 770 / 373) | 863 / 1,809 / 1,154 ms | 6,594 ms |
-| ditto, before | 2,326 ms (2,231 / 2,326 / 2,719) | 1,186 / 990 / 1,292 ms | 9,101 ms |
-| ditto, after | 377 ms (377 / 352 / 437) | 1,728 / 989 / 1,036 ms | 6,569 ms |
+| scenario       | worst task after Home, per run (median of 3) | Home phase (cold load) | total blocking per run (median) |
+| -------------- | -------------------------------------------- | ---------------------- | ------------------------------- |
+| subnet, before | 2,035 ms (2,246 / 2,035 / 1,984)             | 887 / 840 / 892 ms     | 7,421 ms                        |
+| subnet, after  | 373 ms (330 / 770 / 373)                     | 863 / 1,809 / 1,154 ms | 6,594 ms                        |
+| ditto, before  | 2,326 ms (2,231 / 2,326 / 2,719)             | 1,186 / 990 / 1,292 ms | 9,101 ms                        |
+| ditto, after   | 377 ms (377 / 352 / 437)                     | 1,728 / 989 / 1,036 ms | 6,569 ms                        |
 
 The fix does not touch the cold load: Home is unchanged within its noise
 (two after-runs were slow outliers), and total blocking includes it, which is
