@@ -5,8 +5,8 @@ import {
   settingsNavItems,
   settingsNavTitleForTab,
   type SettingsSection,
-  visibleSettingsTabItems,
   visibleSettingsNavItems,
+  visibleSettingsTabItems,
 } from "./settingsNav"
 
 const mocks = vi.hoisted(() => ({
