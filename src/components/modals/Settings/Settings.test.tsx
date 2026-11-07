@@ -533,7 +533,16 @@ describe("SettingsSurfaceContent", () => {
     expect(mocks.mcpServersConstructed).not.toHaveBeenCalled()
     account.unmount()
 
+    // MCP servers and Use Ditto in other apps are separate pages (DITTO-2524).
     mocks.settingsTab = "mcp"
+    const servers = render(() => (
+      <SettingsSurfaceContent showDesktopSidebar={false} />
+    ))
+    expect(mocks.mcpServersConstructed).toHaveBeenCalledOnce()
+    expect(mocks.mcpKeysConstructed).not.toHaveBeenCalled()
+    servers.unmount()
+
+    mocks.settingsTab = "ditto-mcp"
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
     expect(mocks.mcpKeysConstructed).toHaveBeenCalledOnce()
     expect(mocks.mcpServersConstructed).toHaveBeenCalledOnce()
