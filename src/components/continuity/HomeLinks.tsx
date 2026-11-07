@@ -76,12 +76,18 @@ function ProviderIcon(props: { link: HomeLink }): JSX.Element {
 }
 
 /** Home's links module (DITTO-2397): recent, and what may have slipped by. */
-export function HomeLinks() {
+export function HomeLinks(props: {
+  /** The parent's useHomeLinks() result, so Home keeps one observer. */
+  links?: ReturnType<typeof useHomeLinks>
+  /** Rows an answer's source filter keeps (same rule as other sections). */
+  include?: (id: string) => boolean
+}) {
   const t = useT()
-  const links = useHomeLinks()
+  const links = props.links ?? useHomeLinks()
   const data = () => queryData(links.query)
-  const recent = () => data()?.recent ?? []
-  const missed = () => data()?.missed ?? []
+  const keep = (link: HomeLink) => props.include?.(link.id) ?? true
+  const recent = () => (data()?.recent ?? []).filter(keep)
+  const missed = () => (data()?.missed ?? []).filter(keep)
 
   const meta = (link: HomeLink) => {
     const where = homeLinkSourceName(link.source)

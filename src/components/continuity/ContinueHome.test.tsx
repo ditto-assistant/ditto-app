@@ -35,12 +35,21 @@ vi.mock("./HomeChatWorkspace", () => ({
   HomeChatWorkspace: (props: {
     onFocusChange: (focused: boolean) => void
     onFilter: (ids: string[] | null) => void
+    onHidden: (sections: string[]) => void
+    sources: { id: string; kind: string; title: string }[]
   }) => (
     <div>
+      <span data-testid="source-ids">
+        {props.sources.map((source) => source.id).join(",")}
+      </span>
       <button onClick={() => props.onFocusChange(true)}>Focus question</button>
       <button onClick={() => props.onFilter(["conversation:thread-a"])}>
         Filter conversations
       </button>
+      <button onClick={() => props.onFilter(["link:l2"])}>
+        Filter one link
+      </button>
+      <button onClick={() => props.onHidden(["link"])}>Hide links</button>
       <button
         onClick={() => {
           props.onFilter(null)
@@ -255,6 +264,58 @@ describe("personal home", () => {
       expect(screen.queryByRole("heading", { name: "Links" })).toBeNull()
       await fireEvent.click(screen.getByRole("button", { name: "Return Home" }))
       expect(screen.getByRole("heading", { name: "Links" })).toBeVisible()
+    } finally {
+      mocks.links = []
+    }
+  })
+
+  const twoLinks = () =>
+    ["l1", "l2"].map((id) => ({
+      id,
+      url: `https://github.com/ditto-assistant/backend/pull/${id === "l1" ? 1 : 2}`,
+      provider: "github",
+      kind: "pull_request",
+      ref: `ditto-assistant/backend #${id === "l1" ? 1 : 2}`,
+      firstSeenAt: "2026-11-01T00:00:00Z",
+      lastSeenAt: "2026-11-02T00:00:00Z",
+      mentionCount: 1,
+      source: "slack",
+      fromSelf: false,
+      unread: false,
+      previewPending: false,
+    }))
+
+  it("offers links as citable sources and filters the section to the cited link", async () => {
+    mocks.chatEnabled = true
+    mocks.links = twoLinks()
+    try {
+      render(() => <ContinueHomeContent />)
+      expect(screen.getByTestId("source-ids").textContent).toContain("link:l1")
+      expect(screen.getByTestId("source-ids").textContent).toContain("link:l2")
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Focus question" })
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Filter one link" })
+      )
+      expect(screen.getByRole("heading", { name: "Links" })).toBeVisible()
+      expect(
+        screen.getByRole("link", { name: /backend #2/ })
+      ).toBeInTheDocument()
+      expect(screen.queryByRole("link", { name: /backend #1/ })).toBeNull()
+    } finally {
+      mocks.links = []
+    }
+  })
+
+  it("hides the Links section when the layout hides it", async () => {
+    mocks.chatEnabled = true
+    mocks.links = twoLinks()
+    try {
+      render(() => <ContinueHomeContent />)
+      expect(screen.getByRole("heading", { name: "Links" })).toBeVisible()
+      await fireEvent.click(screen.getByRole("button", { name: "Hide links" }))
+      expect(screen.queryByRole("heading", { name: "Links" })).toBeNull()
     } finally {
       mocks.links = []
     }

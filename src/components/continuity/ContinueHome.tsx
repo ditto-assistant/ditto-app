@@ -24,6 +24,15 @@ import type { RecentArtifact } from "@/api/agentArtifacts"
 import { inferenceHarnessLabel } from "@/api/sessions"
 import { useContinueHome } from "@/hooks/useContinueHome"
 import { HomeLinks } from "@/components/continuity/HomeLinks"
+import { useHomeLinks } from "@/hooks/useHomeLinks"
+import {
+  homeLinkHref,
+  homeLinkImage,
+  homeLinkProviderName,
+  homeLinkSourceName,
+  homeLinkTitle,
+} from "@/lib/homeLinks"
+import { queryData } from "@/lib/queryData"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -242,6 +251,13 @@ export function ContinueHomeContent() {
     documents: () =>
       rawHome.documents().filter((item) => includes("document", item.id)),
   }
+  const homeLinks = useHomeLinks()
+  const allLinks = () => {
+    const data = queryData(homeLinks.query)
+    return [...(data?.recent ?? []), ...(data?.missed ?? [])]
+  }
+  const linkCount = () =>
+    allLinks().filter((link) => includes("link", link.id)).length
   const visible = (kind: HomeSection, count: number) =>
     !hiddenSections().includes(kind) && (sourceFilter() === null || count > 0)
   const auth = useAuth()
@@ -301,6 +317,32 @@ export function ContinueHomeContent() {
       imageURL: item.previewURL || item.fileURL || item.downloadURL,
       open: () => openFile(item),
     })),
+    // Links an answer can cite and filter to. Opening one behaves like the
+    // row's anchor: a new tab, no referrer, and the open is recorded.
+    ...allLinks().flatMap((item) => {
+      const href = homeLinkHref(item)
+      if (!href) return []
+      const who =
+        !item.fromSelf && item.senderName
+          ? ` · from ${item.senderName} in ${homeLinkSourceName(item.source)}`
+          : ` · in ${homeLinkSourceName(item.source)}`
+      return [
+        {
+          id: `link:${item.id}`,
+          kind: "link" as const,
+          title: homeExcerpt(homeLinkTitle(item), 159),
+          excerpt: homeExcerpt(
+            `Link · ${homeLinkProviderName(item)}${who} · ${item.lastSeenAt}${item.ref ? ` · ${item.ref}` : ""}`,
+            1000
+          ),
+          imageURL: homeLinkImage(item),
+          open: () => {
+            window.open(href, "_blank", "noopener,noreferrer")
+            homeLinks.opened(item.id)
+          },
+        },
+      ]
+    }),
     ...rawHome.documents().map((item) => ({
       id: `document:${item.id}`,
       kind: "document" as const,
@@ -1100,10 +1142,8 @@ export function ContinueHomeContent() {
             </Show>
           </section>
         </div>
-        {/* Links are not among the sources an answer can cite, so they step
-            aside while an answer is filtering Home (DITTO-2397). */}
-        <Show when={sourceFilter() === null}>
-          <HomeLinks />
+        <Show when={visible("link", linkCount())}>
+          <HomeLinks links={homeLinks} include={(id) => includes("link", id)} />
         </Show>
         <Show
           when={

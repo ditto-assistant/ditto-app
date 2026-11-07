@@ -18,6 +18,7 @@ import {
   ChevronDown,
   FileText,
   Image,
+  Link2,
   MessageCircle,
   Pin,
   RefreshCw,
@@ -103,6 +104,7 @@ const palettes = {
 }
 
 function SourceIcon(props: { kind: HomeSource["kind"] }) {
+  if (props.kind === "link") return <Link2 size={18} />
   return (
     <Show
       when={props.kind === "image"}
@@ -702,6 +704,7 @@ export function HomeChatWorkspace(props: {
       world: t(msg("Memory themes")),
       image: t(msg("Photos")),
       document: t(msg("On your desk")),
+      link: t(msg("Links")),
     })[section]
   const examples = [
     t(msg("What needs my attention?")),

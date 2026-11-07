@@ -36,6 +36,7 @@ export const HomeSourceSchema = z.strictObject({
     "document",
     "activity",
     "memory",
+    "link",
   ]),
   title: z.string().max(160),
   excerpt: z.string().max(1_200),
