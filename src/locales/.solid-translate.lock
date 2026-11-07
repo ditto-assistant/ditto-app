@@ -45685,6 +45685,54 @@
     "When you ask about recent activity but matching memories are older, Home now bases its date range and freshness note on the timestamps of those memories. This helps distinguish older results from your latest activity.": {
       "hash": "2771cedf6c443818",
       "source": "When you ask about recent activity but matching memories are older, Home now bases its date range and freshness note on the timestamps of those memories. This helps distinguish older results from your latest activity."
+    },
+    "A clearer onboarding flow": {
+      "hash": "662e6993ed93a552",
+      "source": "A clearer onboarding flow"
+    },
+    "Continue appears after you connect an app; until then, you can skip setup for now. On phones, the credits card takes up less space so you can see the first app sooner.": {
+      "hash": "c7ad4cb6ead72e17",
+      "source": "Continue appears after you connect an app; until then, you can skip setup for now. On phones, the credits card takes up less space so you can see the first app sooner."
+    },
+    "Know when an onboarding step has more below": {
+      "hash": "76cff584dab32989",
+      "source": "Know when an onboarding step has more below"
+    },
+    "More below": {
+      "hash": "7ce098de9f3eaf54",
+      "source": "More below"
+    },
+    "Move through app setup with one clear choice": {
+      "hash": "546c23df142e9a64",
+      "source": "Move through app setup with one clear choice"
+    },
+    "One command connects Claude Code or Codex to Ditto, so it remembers your projects and decisions between sessions.": {
+      "hash": "a1f2521c5a049010",
+      "source": "One command connects Claude Code or Codex to Ditto, so it remembers your projects and decisions between sessions."
+    },
+    "Read and use the coding-agent setup on your phone": {
+      "hash": "265436e24193bede",
+      "source": "Read and use the coding-agent setup on your phone"
+    },
+    "Run this on the computer you code on. You can skip it now and find it later in Settings.": {
+      "hash": "0a2474622bdae956",
+      "source": "Run this on the computer you code on. You can skip it now and find it later in Settings."
+    },
+    "The setup command now wraps cleanly on smaller screens, with guidance to run it on the computer you code on. On phones, skipping is the primary option; the completion step also confirms your free credits.": {
+      "hash": "c2e5d6fa28681a3e",
+      "source": "The setup command now wraps cleanly on smaller screens, with guidance to run it on the computer you code on. On phones, skipping is the primary option; the completion step also confirms your free credits."
+    },
+    "When a step continues beneath the action bar, a “More below” cue lets you know there’s more to see. The action bar now keeps the content behind it clear.": {
+      "hash": "2a58ec6862202c88",
+      "source": "When a step continues beneath the action bar, a “More below” cue lets you know there’s more to see. The action bar now keeps the content behind it clear."
+    },
+    "You have {{amount}} in free credits.": {
+      "hash": "f527d2f530ad68ca",
+      "source": "You have {{amount}} in free credits."
+    },
+    "You're in": {
+      "hash": "0fbb72da4e9ff80e",
+      "source": "You're in"
     }
   }
 }
