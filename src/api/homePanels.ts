@@ -539,18 +539,31 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
         )
         .join(" ")
       for (const [index, dataset] of datasets.entries()) {
+        if (dataset.status !== "ready") continue
+        const append = (layout: "calendar" | "line" | "stats") => {
+          if (plan.panels.length >= 6) plan.panels.pop()
+          let id = `data-${index}-${layout}`
+          while (plan.panels.some((panel) => panel.id === id)) id += "-extra"
+          plan.panels.push({
+            id,
+            title: "Data",
+            layout,
+            sourceIds: [dataset.id],
+          })
+        }
+        if (!plan.panels.some((panel) => panel.sourceIds.includes(dataset.id)))
+          append(dataset.kind === "calendar" ? "calendar" : "line")
+        // A projection's total should not depend on the model remembering a
+        // second layout. Both chart and metrics use the same recorded dataset.
         if (
-          dataset.status !== "ready" ||
-          plan.panels.some((panel) => panel.sourceIds.includes(dataset.id))
+          dataset.kind === "memory_stats" &&
+          dataset.projection &&
+          !plan.panels.some(
+            (panel) =>
+              panel.layout === "stats" && panel.sourceIds.includes(dataset.id)
+          )
         )
-          continue
-        if (plan.panels.length >= 6) plan.panels.pop()
-        plan.panels.push({
-          id: `data-${index}`,
-          title: "Data",
-          layout: dataset.kind === "calendar" ? "calendar" : "line",
-          sourceIds: [dataset.id],
-        })
+          append("stats")
       }
       plan.panels = plan.panels.map((panel) => ({
         ...panel,

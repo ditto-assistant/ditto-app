@@ -170,6 +170,63 @@ describe("two-stage Home planner", () => {
       expect(mocks.infer).toHaveBeenCalledTimes(3)
     }
   )
+  it("adds a projection total card when a valid presentation includes only the chart", async () => {
+    mocks.data.mockImplementation(async ({ request }) => ({
+      id: "dataset:trusted",
+      requestId: request.id,
+      request,
+      kind: "memory_stats",
+      status: "ready",
+      scope: "graph",
+      scopeKey: "scope",
+      graphId: "",
+      fetchedAt: new Date().toISOString(),
+      from: request.from,
+      to: request.to,
+      timezone: request.timezone,
+      bucket: "day",
+      measure: "recorded_memory_pairs",
+      total: 3,
+      buckets: [{ key: "2026-11-06", count: 3 }],
+      complete: true,
+      projection: {
+        method: "trailing_mean_7_days",
+        basisLabel: "Sample baseline",
+        windowDays: 7,
+        horizonDays: 1,
+        points: [{ key: "2026-12-01", count: 3 }],
+      },
+    }))
+    mocks.infer
+      .mockResolvedValueOnce(planning("memory_stats"))
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          message: "Projection",
+          filter: null,
+          panels: [
+            {
+              id: "data-0-stats",
+              title: "Chart",
+              layout: "line",
+              sourceIds: ["dataset:trusted"],
+            },
+          ],
+        })
+      )
+    const result = await requestHomePanels({
+      ...base(),
+      instruction:
+        "Project next month's memory activity with an estimated total",
+    })
+    expect(result.panels.map((panel) => panel.layout)).toEqual([
+      "line",
+      "stats",
+    ])
+    expect(new Set(result.panels.map((panel) => panel.id)).size).toBe(2)
+    expect(result.panels[1].sourceIds).toEqual(["dataset:trusted"])
+    expect(result.message).toContain("Actual counts may differ")
+    expect(mocks.data).toHaveBeenCalledTimes(1)
+  })
   it("repairs an invalid read plan once before accessing data", async () => {
     mocks.infer
       .mockResolvedValueOnce(
@@ -516,7 +573,7 @@ it("renders ready datasets even when the presentation model omits cards", async 
   })
   expect(result.panels).toEqual([
     {
-      id: "data-0",
+      id: "data-0-calendar",
       title: "Calendar",
       layout: "calendar",
       sourceIds: ["dataset:trusted"],
