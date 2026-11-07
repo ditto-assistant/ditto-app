@@ -45245,6 +45245,50 @@
     "The sidebar account menu now lists the accounts signed in on this device, so you can switch accounts or add another without signing out first.": {
       "hash": "03fb4c0e871ffd63",
       "source": "The sidebar account menu now lists the accounts signed in on this device, so you can switch accounts or add another without signing out first."
+    },
+    "Agent message via MCP": {
+      "hash": "36ec5a9f2ad50446",
+      "source": "Agent message via MCP"
+    },
+    "An agent asked Ditto this over MCP. It is kept out of the chat so the conversation stays yours.": {
+      "hash": "61f5746e6c6a9df6",
+      "source": "An agent asked Ditto this over MCP. It is kept out of the chat so the conversation stays yours."
+    },
+    "An agent saved this to memory. It is kept out of the chat so the conversation stays yours.": {
+      "hash": "4cc9752fec3f33f2",
+      "source": "An agent saved this to memory. It is kept out of the chat so the conversation stays yours."
+    },
+    "MCP exchanges and memories saved by an agent now appear as compact notes in the conversation. Choose the view action to inspect the full exchange or memory in a modal, keeping the transcript easier to scan.": {
+      "hash": "254d0136425d69b1",
+      "source": "MCP exchanges and memories saved by an agent now appear as compact notes in the conversation. Choose the view action to inspect the full exchange or memory in a modal, keeping the transcript easier to scan."
+    },
+    "Message from {{name}} via Ditto": {
+      "hash": "3db9521a531d1c4d",
+      "source": "Message from {{name}} via Ditto"
+    },
+    "Open MCP exchanges and saved memories on demand": {
+      "hash": "a8d4d55921675122",
+      "source": "Open MCP exchanges and saved memories on demand"
+    },
+    "replying…": {
+      "hash": "0385c732ab9103b8",
+      "source": "replying…"
+    },
+    "Review agent activity in chat": {
+      "hash": "3cccbff28720665d",
+      "source": "Review agent activity in chat"
+    },
+    "Saved to memory by {{agent}}": {
+      "hash": "43c1cbf1e2bfa1c0",
+      "source": "Saved to memory by {{agent}}"
+    },
+    "View exchange": {
+      "hash": "754968620621cbdd",
+      "source": "View exchange"
+    },
+    "View memory": {
+      "hash": "e3419c55bcd3bb9d",
+      "source": "View memory"
     }
   }
 }
