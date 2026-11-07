@@ -2653,6 +2653,9 @@ describe("ThreadProvider", () => {
 
     flush()
     expect(
+      threadMocks.fetchDittoAPIOrThrow.mock.calls.map(([, , options]) => options)
+    ).toEqual(seenUrls.map(() => ({ expectedUserID: "user-1" })))
+    expect(
       seenUrls.some(
         (url) =>
           url.includes("cursor=recent-next") &&

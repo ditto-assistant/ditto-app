@@ -16,6 +16,7 @@ import {
 } from "@/api/feedbackReports"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
+import { toUserFacingError, type UserFacingError } from "@/lib/errors"
 import {
   useCreateFeedbackReport,
   useDeleteFeedbackDraft,
@@ -23,6 +24,7 @@ import {
   useFeedbackReportByToolCall,
   useSubmitFeedbackDraft,
 } from "@/hooks/useFeedbackReports"
+import { useCardOutcome } from "./cardOutcome"
 import { FeedbackReportDialog } from "./FeedbackReportDialog"
 
 /**
@@ -136,8 +138,10 @@ export const FeedbackApprovalCard: Component<{
   const submit = useSubmitFeedbackDraft()
   const discard = useDeleteFeedbackDraft()
   const [override, setOverride] = createSignal<CardState | null>(null)
-  const [errorMsg, setErrorMsg] = createSignal("")
+  const [sendError, setSendError] = createSignal<UserFacingError | null>(null)
   const [open, setOpen] = createSignal(false)
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
 
   const idempotencyKey = () =>
     props.proposal.spec.sourceToolCallId || props.idempotencyKey
@@ -191,6 +195,7 @@ export const FeedbackApprovalCard: Component<{
 
   const onSend = async () => {
     setOverride("sending")
+    setSendError(null)
     try {
       if (draftId()) {
         await submit.mutate({
@@ -202,21 +207,44 @@ export const FeedbackApprovalCard: Component<{
       }
       setOverride("sent")
       setOpen(false)
+      reportOutcome("submitted", report().title)
     } catch (e) {
       setOverride("error")
-      setErrorMsg(
-        e instanceof Error ? e.message : t(msg("Failed to send feedback"))
+      // Never render the raw error text (AGENTS.md "User-facing errors").
+      setSendError(
+        toUserFacingError(e, t, { operation: t(msg("Couldn't send feedback")) })
       )
     }
   }
   const onDismiss = () => {
+    const title = report().title
     setOverride("cancelled")
     setOpen(false)
-    if (draftId()) discard.mutate({ reportId: draftId()! })
+    // Dismissing is final the moment it is clicked (nothing was sent), so the
+    // agent hears it now.
+    reportOutcome("dismissed", title)
+    const reportId = draftId()
+    if (!reportId) return
+    // Deleting the draft is best-effort and must not hold the agent. The
+    // executor runs in this click, so a synchronous throw settles the promise
+    // instead of escaping.
+    void new Promise((resolve) => resolve(discard.mutate({ reportId }))).catch(
+      () => undefined
+    )
   }
 
+  // Shared by the card and the Review dialog, so a failed Send is explained
+  // wherever it was clicked (the dialog covers the card).
   const actions = () => (
     <div class="flex flex-wrap items-center gap-2" aria-live="polite">
+      <Show when={state() === "error" && sendError()}>
+        {(error) => (
+          <p class="w-full text-xs text-destructive" role="alert">
+            <span class="font-medium">{error().title}.</span>{" "}
+            {error().message}
+          </p>
+        )}
+      </Show>
       <Show
         when={
           state() === "pending" || state() === "sending" || state() === "error"
@@ -307,11 +335,6 @@ export const FeedbackApprovalCard: Component<{
               <T>Review</T>
             </button>
           </div>
-          <Show when={state() === "error"}>
-            <p class="mt-2 text-xs text-destructive" role="alert">
-              {errorMsg()}
-            </p>
-          </Show>
           <div class="mt-2">{actions()}</div>
         </div>
       </div>

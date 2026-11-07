@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep images with your message",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See image attachments while a queued reply streams",
+          "description": "Images attached to your message now stay visible in the chat while a queued reply is streaming, including when the next turn starts."
+        }
+      ]
+    }
+  ]
+}

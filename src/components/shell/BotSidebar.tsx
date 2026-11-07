@@ -2,7 +2,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  flush,
   For,
   Match,
   Show,
@@ -105,9 +104,10 @@ const AGENT_RECENT_LIMIT = 3
 // account's first load (DITTO-2237). A first screenful paints at once and
 // the rest follow a slice per frame; the finished list is the same.
 const FIRST_AGENT_ROWS = 16
-// Each later slice is sized from how long the previous one took, so a slice
-// stays near this many milliseconds on any device and input keeps flowing.
-const AGENT_ROW_SLICE_MS = 12
+// Each later slice is sized from how long the previous one took, mount and
+// render together (including up to a frame of waiting for vsync), so a slice
+// stays under the 50 ms long-task line on any device and input keeps flowing.
+const AGENT_ROW_SLICE_MS = 40
 const AGENT_ROW_SLICE_MIN = 2
 const AGENT_ROW_SLICE_MAX = 48
 
@@ -205,6 +205,8 @@ export default function BotSidebar(props: {
     groupedAgents().reduce((count, group) => count + group.agents.length, 0)
   )
   let agentRowSlice = 4
+  // When the last slice started mounting, to time it with the frame it caused.
+  let agentRowSliceStarted = 0
   createEffect(
     () => ({
       budget: agentRowBudget(),
@@ -214,22 +216,32 @@ export default function BotSidebar(props: {
     ({ budget, total, paused }) => {
       // The account menu needs input and a stable frame while switching.
       // Keep the rows already mounted; continue filling when it closes.
-      if (paused || budget >= total) return
+      if (paused || budget >= total) {
+        // Idle until the directory grows; do not time across the gap.
+        agentRowSliceStarted = 0
+        return
+      }
       // Yield a frame (and the input queue behind it) before the next slice.
       let timer: ReturnType<typeof setTimeout> | undefined
       const frame = requestAnimationFrame(() => {
+        // Runs after the frame that laid out and painted the last slice, so
+        // the time since that slice started is its whole cost: mounting the
+        // rows, then the style and layout they caused in a long list, which
+        // timing the mount alone missed and which grows with the list.
         timer = setTimeout(() => {
-          const started = performance.now()
+          const now = performance.now()
+          if (agentRowSliceStarted > 0) {
+            const spent = Math.max(1, now - agentRowSliceStarted)
+            // At most double or halve per step, so one quick slice cannot
+            // overshoot into a long one.
+            const ratio = Math.min(2, Math.max(0.5, AGENT_ROW_SLICE_MS / spent))
+            agentRowSlice = Math.min(
+              AGENT_ROW_SLICE_MAX,
+              Math.max(AGENT_ROW_SLICE_MIN, Math.round(agentRowSlice * ratio))
+            )
+          }
+          agentRowSliceStarted = now
           setAgentRowBudget(budget + agentRowSlice)
-          flush()
-          const spent = Math.max(1, performance.now() - started)
-          // At most double or halve per step, so one quick slice cannot
-          // overshoot into a long one.
-          const ratio = Math.min(2, Math.max(0.5, AGENT_ROW_SLICE_MS / spent))
-          agentRowSlice = Math.min(
-            AGENT_ROW_SLICE_MAX,
-            Math.max(AGENT_ROW_SLICE_MIN, Math.round(agentRowSlice * ratio))
-          )
         })
       })
       return () => {

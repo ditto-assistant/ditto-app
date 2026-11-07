@@ -13,7 +13,12 @@ import {
   ProblemDetailError,
   ResponseValidationError,
 } from "@/types/errors"
-import { fetchWithDittoHeaders, fetchWithDittoHeadersForUser } from "./fetch"
+import {
+  fetchWithDittoHeaders,
+  fetchWithDittoHeadersForUser,
+  waitForAuthReady,
+} from "./fetch"
+import { abortable } from "./abortable"
 
 export interface FetchDittoAPIOptions {
   /** HTTP method (default: "GET") */
@@ -35,6 +40,8 @@ export interface FetchDittoAPIOptions {
   credentials?: RequestCredentials
   /** Immutable Firebase principal for account-scoped async workflows. */
   user?: User
+  /** Drop a request if the active account no longer matches its captured URL scope. */
+  expectedUserID?: string
   /**
    * Let the browser finish this request after the document is discarded.
    * Used by the composer-draft unload flush, where a cancelled request means
@@ -102,9 +109,17 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
           ? JSON.stringify(options.body)
           : undefined,
     }
-    const response = options.user
+    const principal = options.expectedUserID
+      ? (options.user ?? (await abortable(options.signal, waitForAuthReady)))
+      : options.user
+    if (options.expectedUserID && principal?.uid !== options.expectedUserID) {
+      const error = new Error("Account scope changed")
+      error.name = "AbortError"
+      throw error
+    }
+    const response = principal
       ? await fetchWithDittoHeadersForUser(
-          options.user,
+          principal,
           resolvedUrl,
           requestOptions
         )
@@ -172,7 +187,8 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     }
     return { ok: parseResult.data }
   } catch (error) {
-    console.error("[fetchDittoAPI] Error:", error)
+    if (!(error instanceof Error && error.name === "AbortError"))
+      console.error("[fetchDittoAPI] Error:", error)
     return {
       err: error instanceof Error ? error : new Error("Unknown error occurred"),
     }

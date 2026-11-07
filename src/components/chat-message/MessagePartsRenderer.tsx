@@ -129,6 +129,7 @@ import {
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
+import { CardOutcomeProvider } from "./cardOutcome"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
@@ -1183,12 +1184,38 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       )
         ? answerCandidates.at(-1)
         : undefined
+    // Prose that leads straight into a card the person acts on ("I've
+    // prepared the draft — it's ready for you to send", "Let me check your
+    // calendar") introduces that card rather than narrating steps. It stays
+    // above the card whether or not the turn is still streaming, so the
+    // finished message does not pop text in above a card that was already on
+    // screen (DITTO-2468: final text must not jump relative to the cards).
+    const cardIndices = primary.flatMap((item) =>
+      item.type === "part" &&
+      item.part.type === "tool_result" &&
+      !!getInteractiveToolResultRecord(item.part.toolCallResponse?.output)
+        ? [item.index]
+        : []
+    )
+    const introducesCard = (item: (typeof textParts)[number]) =>
+      item.type === "part" &&
+      cardIndices.some(
+        (cardIndex) =>
+          cardIndex > item.index &&
+          !answerCandidates.some(
+            (other) =>
+              other.type === "part" &&
+              other.index > item.index &&
+              other.index < cardIndex
+          )
+      )
     const narration = new Set(
       textParts.filter(
         (item) =>
           item !== keptAnswer &&
           item.type === "part" &&
-          item.index < lastDetailAt
+          item.index < lastDetailAt &&
+          !introducesCard(item)
       )
     )
     if (narration.size > 0) {
@@ -2195,7 +2222,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (interactiveOutput?.kind === "browser_action_proposal") {
           const proposal = parseBrowserActionProposal(interactiveOutput)
           if (proposal) {
-            return <BrowserActionApprovalCard proposal={proposal} />
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "browser_action_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <BrowserActionApprovalCard proposal={proposal} />
+              </CardOutcomeProvider>
+            )
           }
         }
 
@@ -2206,10 +2242,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseRecipeApprovalProposal(interactiveOutput)
           if (proposal) {
             return (
-              <RecipeApprovalCard
-                proposal={proposal}
-                idempotencyKey={part.toolCallResponse?.id}
-              />
+              <CardOutcomeProvider
+                scope={{
+                  kind: "recipe_update_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <RecipeApprovalCard
+                  proposal={proposal}
+                  idempotencyKey={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
             )
           }
         }
@@ -2218,10 +2261,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseFeedbackApprovalProposal(interactiveOutput)
           if (proposal) {
             return (
-              <FeedbackApprovalCard
-                proposal={proposal}
-                idempotencyKey={part.toolCallResponse?.id}
-              />
+              <CardOutcomeProvider
+                scope={{
+                  kind: "feedback_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <FeedbackApprovalCard
+                  proposal={proposal}
+                  idempotencyKey={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
             )
           }
         }
@@ -2229,10 +2279,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseFeedbackFollowUpProposal(interactiveOutput)
           if (proposal) {
             return (
-              <FeedbackFollowUpCard
-                proposal={proposal}
-                toolCallId={part.toolCallResponse?.id}
-              />
+              <CardOutcomeProvider
+                scope={{
+                  kind: "feedback_followup_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <FeedbackFollowUpCard
+                  proposal={proposal}
+                  toolCallId={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
             )
           }
         }
@@ -2243,7 +2300,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (interactiveOutput?.kind === "artifact_delete_proposal") {
           const proposal = parseArtifactDeleteProposal(interactiveOutput)
           if (proposal) {
-            return <ArtifactDeleteApprovalCard proposal={proposal} />
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "artifact_delete_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <ArtifactDeleteApprovalCard proposal={proposal} />
+              </CardOutcomeProvider>
+            )
           }
         }
 

@@ -26,6 +26,7 @@ import {
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 /**
  * AutomationApprovalProposalSchema mirrors the backend automationProposal
@@ -131,6 +132,8 @@ export const AutomationApprovalCard: Component<{
     createSignal<Automation | null>(null)
   const [editing, setEditing] = createSignal(false)
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
 
   // Self-heal: if this card would show pending but the automation was already
   // created under this key (e.g. Apply clicked before a chat reload), the
@@ -231,6 +234,7 @@ export const AutomationApprovalCard: Component<{
       )
       setPersistedAutomation(created)
       setState(null)
+      reportOutcome("applied", spec().name)
     } catch (e) {
       setState("error")
       setErrorMsg(
@@ -284,6 +288,7 @@ export const AutomationApprovalCard: Component<{
             onCreated={(automation) => {
               setPersistedAutomation(automation)
               setState(null)
+              reportOutcome("applied", spec().name)
             }}
             onDone={() => setEditing(false)}
           />
@@ -386,7 +391,10 @@ export const AutomationApprovalCard: Component<{
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => setState("dismissed")}
+                    onClick={() => {
+                      setState("dismissed")
+                      reportOutcome("dismissed", spec().name)
+                    }}
                     disabled={state() === "applying"}
                   >
                     <X size={14} /> <T>Dismiss</T>

@@ -1,7 +1,9 @@
-import { Loader2 } from "lucide-solid"
-import { Show } from "solid-js"
+import { ChevronDown, Loader2 } from "lucide-solid"
+import { createSignal, onSettled, Show } from "solid-js"
 import GateUpdateNotice from "@/components/onboarding/GateUpdateNotice"
 import { Button } from "@/components/ui/button"
+import { useReducedMotion } from "@/hooks/useMediaQuery"
+import { T } from "@/i18n"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
 
@@ -32,8 +34,46 @@ export default function StepFrame(props: {
   footnote?: JSX.Element
   class?: string
 }) {
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX.
+  let section: HTMLElement | undefined
+  let scroller: HTMLElement | null = null
+  // Whether the step continues under the action bar. On a phone the bar
+  // covers the bottom of the page, so without a cue nothing says it scrolls.
+  const [moreBelow, setMoreBelow] = createSignal(false)
+  const measure = () => {
+    if (!scroller) return
+    const rest =
+      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+    setMoreBelow(rest > 24)
+  }
+  onSettled(() => {
+    const target = section?.closest<HTMLElement>("[data-onboarding-scroll]")
+    if (!target) return
+    scroller = target
+    target.addEventListener("scroll", measure, { passive: true })
+    const resize =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(measure)
+    resize?.observe(target)
+    if (section) resize?.observe(section)
+    measure()
+    return () => {
+      target.removeEventListener("scroll", measure)
+      resize?.disconnect()
+      scroller = null
+    }
+  })
+  const reduceMotion = useReducedMotion()
+  const scrollDown = () =>
+    scroller?.scrollBy({
+      top: Math.round(scroller.clientHeight * 0.7),
+      behavior: reduceMotion() ? "auto" : "smooth",
+    })
+
   return (
     <section
+      ref={section}
       class={cn("onboarding-step flex min-h-full flex-col", props.class)}
       aria-labelledby="onboarding-step-title"
     >
@@ -65,7 +105,32 @@ export default function StepFrame(props: {
       <Show when={props.primary || props.secondary || props.tertiary}>
         {/* Sticky at every width: long steps (the terms, the app list) must
             never hide the one button that moves setup forward. */}
-        <div class="onboarding-actions sticky bottom-0 -mx-4 mt-10 border-t border-border bg-background/95 px-4 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:-mx-10 sm:px-10">
+        {/* Opaque: a translucent bar let the page text show through behind
+            the buttons. */}
+        <div
+          class={cn(
+            "onboarding-actions sticky bottom-0 z-10 -mx-4 mt-10 border-t border-border bg-background px-4 pb-4 sm:-mx-10 sm:px-10",
+            // Room for the lower half of the "More below" pill.
+            moreBelow() ? "pt-6" : "pt-4"
+          )}
+        >
+          <Show when={moreBelow()}>
+            <div
+              class="pointer-events-none absolute inset-x-0 bottom-full h-16 bg-linear-to-t from-background from-35% via-background/80 to-transparent"
+              data-onboarding-more
+            >
+              {/* Straddles the bar's top edge, on a fade, so it never sits on
+                  readable text. */}
+              <button
+                type="button"
+                class="onboarding-more pointer-events-auto absolute bottom-0 left-1/2 inline-flex min-h-8 -translate-x-1/2 translate-y-1/2 items-center gap-1.5 rounded-full border border-border bg-background px-3.5 text-xs font-medium text-foreground shadow-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={scrollDown}
+              >
+                <T>More below</T>
+                <ChevronDown class="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </Show>
           <div class="flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
             <Show when={props.tertiary}>
               {(action) => (
@@ -73,7 +138,8 @@ export default function StepFrame(props: {
                   type="button"
                   class="min-h-11 rounded-md px-2 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground underline hover:decoration-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:mr-auto"
                   onClick={() => action().onClick()}
-                  disabled={action().disabled}
+                  disabled={action().disabled || action().busy}
+                  aria-busy={action().busy ? "true" : "false"}
                   data-testid={action().testId}
                 >
                   {action().label}

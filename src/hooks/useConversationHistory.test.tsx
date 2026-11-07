@@ -2571,6 +2571,119 @@ describe("cached conversation startup", () => {
   })
 })
 
+// ditto-app#2636: opening or rehydrating a chat must never show another chat's
+// messages, even for a frame, while its own first page is still in flight.
+describe("thread rehydration never shows another thread's messages", () => {
+  const pair = (id: string) => ({
+    id,
+    input: [{ type: "text", content: `request ${id}` }],
+    output: [{ type: "text", content: `reply ${id}` }],
+    timestamp: new Date(1_800_000_000_000),
+    score: 0,
+    vector_distance: 0,
+    depth: 0,
+  })
+  const page = (ids: string[]) => ({ items: ids.map(pair), nextCursor: "" })
+  const feedKey = (session: string) => ["conversations", "user-1", "", session]
+
+  /** Serve the older thread at once; hold the new thread's first page. */
+  const holdNewThread = () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const session =
+        new URL(url(), "https://example.test").searchParams.get("session_id") ??
+        "main"
+      if (session === "new-thread") {
+        await held
+        return page(["new-1"])
+      }
+      return page(session === "main" ? ["main-1", "main-2"] : ["old-1"])
+    })
+    return () => release()
+  }
+
+  /** Record every committed value of messages() over a few macrotask turns. */
+  const sample = async (ctx: () => ConversationContext, seen: string[]) => {
+    for (let turn = 0; turn < 8; turn++) {
+      flush()
+      seen.push(
+        ...ctx()
+          .messages()
+          .map((m) => m.id)
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+  }
+
+  it.each([
+    ["an older thread", "old-thread", ["old-1"]],
+    ["Main", null, ["main-1", "main-2"]],
+  ])(
+    "switching from %s to an uncached thread shows none of its rows",
+    async (_label, from, fromIds) => {
+      const release = holdNewThread()
+      const [thread, setThread] = createSignal<string | null>(from)
+      activeThreadIdAccessor = thread
+      const ctx = renderProvider()
+      await waitFor(() =>
+        expect(
+          ctx()
+            .messages()
+            .map((m) => m.id)
+        ).toEqual(fromIds)
+      )
+      // Solid 2 commits the write on flush; sample() flushes before each read.
+      setThread("new-thread")
+      const seen: string[] = []
+      await sample(ctx, seen)
+      expect(seen).toEqual([])
+      release()
+      await waitFor(() =>
+        expect(
+          ctx()
+            .messages()
+            .map((m) => m.id)
+        ).toEqual(["new-1"])
+      )
+    }
+  )
+
+  it("a cold start on a new thread ignores a restored cache of other threads", async () => {
+    // What a relaunch rehydrates from IndexedDB: the threads seen last time,
+    // but not the one the user just created.
+    queryClient.setQueryData(
+      feedKey("old-thread"),
+      { pages: [page(["old-1"])], pageParams: [""] },
+      { updatedAt: Date.now() }
+    )
+    queryClient.setQueryData(
+      feedKey("main"),
+      { pages: [page(["main-1", "main-2"])], pageParams: [""] },
+      { updatedAt: Date.now() }
+    )
+    const release = holdNewThread()
+    // The launch route restores the new thread right after the first paint.
+    const [thread, setThread] = createSignal<string | null>(null)
+    activeThreadIdAccessor = thread
+    const ctx = renderProvider()
+    const seen: string[] = []
+    flush()
+    setThread("new-thread")
+    await sample(ctx, seen)
+    expect(seen.filter((id) => id === "old-1")).toEqual([])
+    expect(seen.filter((id) => id.startsWith("main-"))).toEqual([])
+    release()
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["new-1"])
+    )
+  })
+})
+
 describe("personal Main emptiness", () => {
   const memory = {
     id: "pair-1",
@@ -3528,6 +3641,99 @@ describe("remote stream ingestion", () => {
         .messages()
         .find((message) => message.id === pendingId)?.sourceContext
     ).toBe(sourceContext)
+  })
+
+  // ditto-app#2109: a queued turn's stream.start carries only the prompt text.
+  // The user bubble must keep the image it was sent with while the reply
+  // streams, and must not lose it when a later turn retires this stream.
+  it("keeps a queued turn's image attachments while its reply streams", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const input = [
+      { type: "text" as const, content: "What is in this photo?" },
+      {
+        type: "image" as const,
+        content: "https://example.com/queued-photo.png",
+      },
+    ]
+    const pendingId = get().addCommandMessage(input, "main", "turn-queued-img")
+    flush()
+    const bubble = () =>
+      get()
+        .messages()
+        .filter((message) => message.id === pendingId)
+    const images = () =>
+      bubble().flatMap((message) =>
+        (message.input ?? []).filter((part) => part.type === "image")
+      )
+    expect(images()).toHaveLength(1)
+
+    get().startRemoteStream("main", "What is in this photo?", "", {
+      turnID: "turn-queued-img",
+    })
+    flush()
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+    expect(bubble()).toHaveLength(1)
+    expect(images()).toEqual([input[1]])
+
+    get().appendRemoteStream("main", "A dog on a beach")
+    flush()
+    expect(bubble()).toHaveLength(1)
+    expect(images()).toEqual([input[1]])
+
+    // The next queued turn starts before this one's durable pair lands: the
+    // retired snapshot of this turn must still carry its image.
+    get().startRemoteStream("main", "Next question", "", {
+      turnID: "turn-after-img",
+    })
+    flush()
+    expect(bubble()).toHaveLength(1)
+    expect(images()).toEqual([input[1]])
+    get().clearRemoteStream("main")
+    flush()
+  })
+
+  it("keeps the queued command's image on the Router turn that answers it", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "Fix the layout in this screenshot"
+    const image = {
+      type: "image" as const,
+      content: "https://example.com/router-screenshot.png",
+    }
+    get().addCommandMessage(
+      [{ type: "text", content: typed }, image],
+      "main",
+      "queue-turn-img"
+    )
+    get().startRemoteStream("main", typed, "", { turnID: "queue-turn-img" })
+    flush()
+    const identity = {
+      streamID: "router-stream-img",
+      turnID: "router-stream-img",
+      sourceContext: routerSourceContext,
+    }
+    get().startRemoteStream(
+      "main",
+      `You are working in the task's repository.\n\nTASK\n${typed}\n`,
+      "",
+      identity
+    )
+    flush()
+    get().appendRemoteStream("main", "Looking at it", "", identity)
+    flush()
+
+    const rows = get()
+      .messages()
+      .filter((message) =>
+        (message.input ?? []).some((part) => part.content.includes(typed))
+      )
+    expect(rows.map((message) => message.id)).toEqual([
+      "remote-router-stream-img",
+    ])
+    expect(rows[0].input).toContainEqual(image)
+    get().clearRemoteStream("main")
+    flush()
   })
 
   it("marks only a slot this device's command send started as a local send", () => {

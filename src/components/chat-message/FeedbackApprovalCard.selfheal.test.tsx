@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   submitAsync: vi.fn(),
   discard: vi.fn(),
+  report: vi.fn(),
   byKeyData: undefined as unknown,
   byKeySuccess: false,
   draftData: undefined as unknown,
@@ -63,6 +64,8 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
     mutate: vi.fn(),
   }),
 }))
+
+vi.mock("./cardOutcome", () => ({ useCardOutcome: () => mocks.report }))
 
 import { FeedbackApprovalCard } from "./FeedbackApprovalCard"
 import type { JSX } from "@solidjs/web"
@@ -123,6 +126,7 @@ describe("FeedbackApprovalCard", () => {
     mocks.mutate.mockReset()
     mocks.submitAsync.mockReset()
     mocks.discard.mockReset()
+    mocks.report.mockReset()
     mocks.byKeyData = undefined
     mocks.byKeySuccess = false
     mocks.draftData = undefined
@@ -211,5 +215,30 @@ describe("FeedbackApprovalCard", () => {
     expect(mocks.discard).toHaveBeenCalledWith({ reportId: "draft-1" })
     expect(mocks.submitAsync).not.toHaveBeenCalled()
     expect(mocks.mutate).not.toHaveBeenCalled()
+  })
+
+  it("tells the agent about a dismissal even when the draft cannot be deleted", async () => {
+    mocks.draftData = draftRow
+    mocks.draftSuccess = true
+    mocks.discard.mockRejectedValue(new Error("Network down"))
+    render(withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />))
+    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }))
+    flush()
+    expect(screen.getByText(/dismissed — nothing was sent/i)).toBeTruthy()
+    await waitFor(() =>
+      expect(mocks.report).toHaveBeenCalledWith("dismissed", "Settings crash")
+    )
+    expect(mocks.report).toHaveBeenCalledTimes(1)
+  })
+
+  it("tells the agent about a dismissal at once, without waiting for the delete", () => {
+    mocks.draftData = draftRow
+    mocks.draftSuccess = true
+    mocks.discard.mockReturnValue(new Promise(() => {}))
+    render(withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />))
+    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }))
+    flush()
+    expect(mocks.discard).toHaveBeenCalledWith({ reportId: "draft-1" })
+    expect(mocks.report).toHaveBeenCalledWith("dismissed", "Settings crash")
   })
 })

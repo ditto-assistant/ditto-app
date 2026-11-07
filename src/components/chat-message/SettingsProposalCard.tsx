@@ -17,6 +17,7 @@ import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 const SettingChangeSchema = z.object({
   key: z.string(),
@@ -131,6 +132,10 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
     "idle" | "applying" | "cancelled" | "error"
   >("idle")
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
+  const changeTitle = () =>
+    props.proposal.changes.map((c) => c.label).join(", ")
 
   const liveSatisfied = createMemo(() => {
     if (userQuery.isPending) return false
@@ -162,6 +167,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
         // On success the hook updates the user cache, so liveSatisfied() flips to
         // true and status() derives "applied".
         setLocal("idle")
+        reportOutcome("applied", changeTitle())
       })
       .catch(() => {
         setErrorMsg(t(msg("Failed to apply settings")))
@@ -169,7 +175,10 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
       })
   }
 
-  const onCancel = () => setLocal("cancelled")
+  const onCancel = () => {
+    setLocal("cancelled")
+    reportOutcome("dismissed", changeTitle())
+  }
 
   return (
     <div class="rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">

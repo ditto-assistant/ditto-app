@@ -654,6 +654,7 @@ export default function OnboardingScreen() {
         <main
           ref={(element) => (mainRef = element)}
           class="min-h-0 flex-1 overflow-y-auto"
+          data-onboarding-scroll
         >
           <div class="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 pb-6 pt-8 sm:px-10 sm:pb-12 sm:pt-14">
             <Show

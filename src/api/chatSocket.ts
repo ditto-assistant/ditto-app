@@ -148,7 +148,13 @@ export const ChatSocketEventSchema = z.object({
   role: z.string().optional().default(""),
   content: z.string().optional().default(""),
   messageContext: MessageContextSchema.optional().catch(undefined),
-  messageOrigin: z.literal("mcp").optional().catch(undefined),
+  // Server-owned delivery origins the live feed draws differently. Anything
+  // else is dropped, never trusted as a label. approval_outcome is the turn
+  // the backend starts once a card's decision lands (DITTO-2468).
+  messageOrigin: z
+    .enum(["mcp", "approval_outcome"])
+    .optional()
+    .catch(undefined),
   metadata: MetadataSchema,
   data: z.unknown().optional(),
   error: z.string().optional().default(""),

@@ -60,7 +60,8 @@ function fetchAgentDirectoryPage(
         agentCursor: cursor || undefined,
         q: q || undefined,
       }),
-    ChatSidebarListSchema
+    ChatSidebarListSchema,
+    { expectedUserID: uid }
   )
 }
 

@@ -268,7 +268,7 @@ interface ToolCallProgressData {
 // store held (minus rollbackData, which is now top-level — see streamingStore).
 interface SessionStreamState {
   messageContext?: MessageContext
-  messageOrigin?: "mcp"
+  messageOrigin?: "mcp" | "approval_outcome"
   sourceContext?: string
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
@@ -321,7 +321,7 @@ interface SessionStreamState {
 // the user message is already in the cache
 export interface StreamingAssistant {
   messageContext?: MessageContext
-  messageOrigin?: "mcp"
+  messageOrigin?: "mcp" | "approval_outcome"
   pendingMessageId: string // temp ID of message in cache
   output: ContentV2[]
   pendingModerationText?: string
@@ -341,7 +341,7 @@ export interface StreamingAssistant {
 
 export interface RemoteStreamIdentity {
   messageContext?: MessageContext
-  messageOrigin?: "mcp"
+  messageOrigin?: "mcp" | "approval_outcome"
   streamID?: string
   turnID?: string
   sourceContext?: string
@@ -737,6 +737,42 @@ const takeLeadingRunes = (text: string, runeCount: number) => {
 }
 
 const textRuneCount = (text: string) => Array.from(text).length
+
+/**
+ * A stream.start echo's text-only input, plus the non-text parts (images,
+ * files) of the command row this device drew for the same turn. The stream's
+ * own text stays: a Router turn's start frame carries the harness prompt, not
+ * the typed text. With no attachments on the row, the echo is unchanged.
+ */
+const STORED_ONLY_CONTENT_TYPES = new Set<string>([
+  "tool_call",
+  "tool_result",
+  "tool_result_image",
+  "reasoning",
+  "seed_memories",
+  "token_usage",
+  "compaction",
+])
+const isPromptPart = (part: ContentV2): part is PromptV2Content =>
+  !STORED_ONLY_CONTENT_TYPES.has(part.type)
+const withCommandAttachments = (
+  streamInput: PromptV2Content[],
+  commandInput: readonly ContentV2[]
+): PromptV2Content[] => {
+  const promptInput = commandInput.filter(isPromptPart)
+  const attachments = promptInput.filter((part) => part.type !== "text")
+  if (attachments.length === 0) return streamInput
+  if (streamInput.length === 0) return promptInput
+  return [
+    ...streamInput,
+    ...attachments.filter(
+      (part) =>
+        !streamInput.some(
+          (own) => own.type === part.type && own.content === part.content
+        )
+    ),
+  ]
+}
 
 const ANDROID_MODERATION_REVEAL_RUNES = 16
 const ANDROID_MODERATION_REVEAL_INTERVAL_MS = 45
@@ -3920,6 +3956,24 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return row ? conversationStartOf(row) : undefined
   }
 
+  // The confirmed command row this device drew for a turn holds the input it
+  // was sent with, attachments included. stream.start from the queue worker
+  // echoes only the prompt text (ditto-app#2109).
+  const commandMessageInput = (
+    sessionId: string,
+    graphID: string,
+    pendingMessageId: string
+  ): readonly ContentV2[] =>
+    pendingCommandMessages
+      .get(
+        pendingCommandScopeKey(
+          user()?.uid ?? "",
+          graphID,
+          getConversationSessionId(sessionId)
+        )
+      )
+      ?.find((message) => message.id === pendingMessageId)?.input ?? []
+
   const startRemoteStream = (
     sessionId: string,
     content: string,
@@ -4043,9 +4097,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             ? optimisticInput
             : existingRemote && existing.pendingInput.length > 0
               ? existing.pendingInput
-              : content
-                ? [{ type: "text", content }]
-                : [],
+              : withCommandAttachments(
+                  content ? [{ type: "text", content }] : [],
+                  commandMessageInput(
+                    sessionId,
+                    graphID,
+                    `remote-${answeredQueueTurnID || stableRemoteID}`
+                  )
+                ),
         // Remote slots are never treated as a local echo (isLocalEcho excludes
         // `remote-*` slots), so this id is unused for suppression; kept for shape.
         clientMessageID: "",
