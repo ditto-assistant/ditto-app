@@ -120,6 +120,7 @@ export function useVerifyDeviceCode() {
       const result = await verifyDeviceCode(vars.userCode, {
         endpointId: vars.endpointId,
         setDefault: vars.setDefault,
+        inboxRecovery: vars.inboxRecovery,
       })
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to verify device code")

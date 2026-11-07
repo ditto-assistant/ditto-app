@@ -225,8 +225,19 @@ export default function DeviceAuth() {
     setErrorMessage("")
 
     try {
+      const recovery = queryData(context)
       await verifyMutation.mutate({
         userCode: userCode().trim(),
+        ...(inboxRecovery() &&
+        recovery?.previous_inbox &&
+        recovery.current_inbox
+          ? {
+              inboxRecovery: {
+                previousAddress: recovery.previous_inbox.address,
+                currentAddress: recovery.current_inbox.address,
+              },
+            }
+          : {}),
         ...(wantsEndpoint() && selectedEndpointId()
           ? { endpointId: selectedEndpointId(), setDefault: setAsDefault() }
           : {}),

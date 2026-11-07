@@ -107,6 +107,7 @@ export interface VerifyDeviceCodeOptions {
   endpointId?: string
   /** Ask the CLI to remember that endpoint as its default. */
   setDefault?: boolean
+  inboxRecovery?: { previousAddress: string; currentAddress: string }
 }
 
 // --- Types ---
@@ -157,6 +158,12 @@ export function verifyDeviceCode(
   if (options.endpointId) {
     body.endpoint_id = options.endpointId
     body.set_default = options.setDefault === true
+  }
+  if (options.inboxRecovery) {
+    body.inbox_recovery = {
+      previous_address: options.inboxRecovery.previousAddress,
+      current_address: options.inboxRecovery.currentAddress,
+    }
   }
   return fetchDittoAPI(
     "/api/v2/mcp/device-verify",

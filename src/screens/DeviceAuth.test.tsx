@@ -471,7 +471,13 @@ describe("DeviceAuth", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reconnect inbox" }))
     flush()
     await waitFor(() =>
-      expect(mocks.verify).toHaveBeenCalledWith({ userCode: "ABCD-1234" })
+      expect(mocks.verify).toHaveBeenCalledWith({
+        userCode: "ABCD-1234",
+        inboxRecovery: {
+          previousAddress: "oauth_old",
+          currentAddress: "oauth_new",
+        },
+      })
     )
     await screen.findByRole("heading", { name: "Inbox reconnected" })
   })
