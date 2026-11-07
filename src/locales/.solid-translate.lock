@@ -44985,6 +44985,18 @@
     "See photos from matching memories": {
       "hash": "20ea366c503c20d2",
       "source": "See photos from matching memories"
+    },
+    "Home photo searches now recognize photos embedded in older memory text, so those pictures can appear alongside other matching photos.": {
+      "hash": "300fe552b5b37af3",
+      "source": "Home photo searches now recognize photos embedded in older memory text, so those pictures can appear alongside other matching photos."
+    },
+    "More complete photo searches": {
+      "hash": "f05ca7c780413e70",
+      "source": "More complete photo searches"
+    },
+    "Show photos embedded in memory text": {
+      "hash": "afed4b65f13a7829",
+      "source": "Show photos embedded in memory text"
     }
   }
 }
