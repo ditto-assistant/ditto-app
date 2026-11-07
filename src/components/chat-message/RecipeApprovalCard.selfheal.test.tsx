@@ -9,10 +9,26 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   byKeyData: undefined as unknown,
   byKeyPending: false,
+  cardStatus: undefined as
+    | { status: "pending" | "dismissed" | "applied"; recipeId?: string }
+    | undefined,
+  recordDecision: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+
+vi.mock("@/hooks/useChatCardDecision", () => ({
+  useChatCardDecision: () => ({
+    get isSuccess() {
+      return mocks.cardStatus !== undefined
+    },
+    isRefetchError: false,
+    get data() {
+      return mocks.cardStatus
+    },
+  }),
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
@@ -35,7 +51,7 @@ vi.mock("@/hooks/useRecipes", () => ({
       return mocks.byKeyPending
     },
   }),
-  useRecordChatCardDecision: () => vi.fn(),
+  useRecordChatCardDecision: () => mocks.recordDecision,
 }))
 
 vi.mock("@/components/recipes/RecipeForm", () => ({
@@ -89,6 +105,8 @@ describe("RecipeApprovalCard self-heal", () => {
     mocks.mutate.mockReset()
     mocks.byKeyData = undefined
     mocks.byKeyPending = false
+    mocks.cardStatus = undefined
+    mocks.recordDecision.mockReset()
   })
 
   it("renders the Save workflow button before the proposal is applied", () => {
@@ -138,6 +156,114 @@ describe("RecipeApprovalCard self-heal", () => {
     expect(mocks.mutate.mock.calls[0][0].idempotencyKey).toBe(
       "workflow-authoring:abc"
     )
+  })
+
+  it("blocks actions until an async card's decision is known", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+          idempotencyKey="call-loading"
+        />
+      ))
+    )
+    expect(
+      screen.getByRole("button", { name: /save workflow/i })
+    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: /don.t save/i })).toBeDisabled()
+  })
+
+  it("restores an async card's dismissed state from the decision ledger", () => {
+    mocks.cardStatus = { status: "dismissed" }
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+          idempotencyKey="call-ledger"
+        />
+      ))
+    )
+    expect(screen.getByText(/not saved/i)).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /save workflow/i })
+    ).not.toBeInTheDocument()
+  })
+
+  it("requests an append-only decision for an async card", async () => {
+    mocks.cardStatus = { status: "pending" }
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+          idempotencyKey="call-append-only"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /don.t save/i }))
+    await waitFor(() =>
+      expect(mocks.recordDecision).toHaveBeenCalledWith(
+        "call-append-only",
+        { status: "dismissed" },
+        true
+      )
+    )
+  })
+
+  it("keeps a dismissal retryable if its decision could not be saved", async () => {
+    mocks.cardStatus = { status: "pending" }
+    mocks.recordDecision.mockRejectedValueOnce(new Error("offline"))
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+          idempotencyKey="call-offline-dismiss"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /don.t save/i }))
+    expect(
+      await screen.findByText(/could not save your choice/i)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /don.t save/i })
+    ).not.toBeDisabled()
+  })
+
+  it("reports a saved workflow accurately if its decision record fails", async () => {
+    mocks.cardStatus = { status: "pending" }
+    mocks.mutate.mockResolvedValue({ id: "recipe-1" })
+    mocks.recordDecision.mockRejectedValueOnce(new Error("offline"))
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+          idempotencyKey="call-offline-apply"
+          operationKey="workflow-authoring:abc"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+    expect(
+      await screen.findByText(
+        /workflow saved, but your choice could not be recorded/i
+      )
+    ).toBeInTheDocument()
+    expect(mocks.mutate).toHaveBeenCalledTimes(1)
   })
 
   it("self-heals after the recipe has already been created", () => {

@@ -101,6 +101,7 @@ import { queryData } from "@/lib/queryData"
 import { msg, Plural, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { useCardOutcome } from "./cardOutcome"
+import { useChatCardDecision } from "@/hooks/useChatCardDecision"
 
 export { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
 
@@ -336,18 +337,38 @@ export const RecipeApprovalCard: Component<{
     const own = props.idempotencyKey
     return !!own && supersededIds().has(own)
   }
-  // Persisted decisions take precedence over recovery from entity lookups.
+  // Async authoring cards read their decision from the separate ledger; the
+  // earlier tool result stays unchanged for prompt caching.
+  const statusQuery = useChatCardDecision(
+    () => props.idempotencyKey,
+    () => !!props.proposal.authoringOperationId && props.recordToChat !== false
+  )
+  const persistedDecision = () => queryData(statusQuery)
+  // Do not let an old or offline client act before it has checked whether this
+  // operation was already dismissed or applied elsewhere.
+  const statusBlocked = () =>
+    !!props.proposal.authoringOperationId &&
+    props.recordToChat !== false &&
+    !persistedDecision()
   const seededApplied = () =>
     APPLIED_PROPOSAL_STATUSES.has(props.proposal.status) ||
-    !!props.proposal.appliedRecipeId
-  const seededDismissed = () => props.proposal.status === "dismissed"
+    !!props.proposal.appliedRecipeId ||
+    persistedDecision()?.status === "applied"
+  const seededDismissed = () =>
+    props.proposal.status === "dismissed" ||
+    persistedDecision()?.status === "dismissed"
   const sessionDecision = () =>
     progressKey() ? cardDecisions().get(progressKey()!) : undefined
   const recordChatDecision = useRecordChatCardDecision()
-  const recordDecision: typeof recordChatDecision = (...args) =>
+  const recordDecision = (
+    id: Parameters<typeof recordChatDecision>[0],
+    body: Parameters<typeof recordChatDecision>[1]
+  ) =>
     props.recordToChat === false
       ? Promise.resolve(undefined as never)
-      : recordChatDecision(...args)
+      : props.proposal.authoringOperationId
+        ? recordChatDecision(id, body, true)
+        : recordChatDecision(id, body)
   // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
   // Only a card that is itself a chat tool result reports (not template-list
   // children), after its own decision record has settled.
@@ -440,6 +461,13 @@ export const RecipeApprovalCard: Component<{
   const savedWorkflow = (): SavedWorkflow | null => {
     const fromSession = sessionDecision()?.saved ?? localSaved()
     if (fromSession) return fromSession
+    const fromLedger = persistedDecision()
+    if (fromLedger?.status === "applied" && fromLedger.recipeId) {
+      return {
+        recipeId: fromLedger.recipeId,
+        automationId: fromLedger.automationId,
+      }
+    }
     const stamped = props.proposal.appliedRecipeId?.trim()
     if (stamped)
       return {
@@ -795,7 +823,7 @@ export const RecipeApprovalCard: Component<{
   // Edit form, which applies through this same path. Resolves false on failure
   // so the edit form can stay open.
   const onApply = async (edited?: RecipeWriteSpec): Promise<boolean> => {
-    if (state() === "applying") return false
+    if (statusBlocked() || state() === "applying") return false
     if (state() === "applied") return true
     // The card changes shape twice (Creating…, then the live workflow card)
     // and the chat refetches; the feed's scroll anchoring keeps it in place.
@@ -843,17 +871,34 @@ export const RecipeApprovalCard: Component<{
         automationId: automationId || undefined,
       }
       setLocalSaved(saved)
-      setState("applied", saved)
+      const decision = {
+        status: "applied" as const,
+        recipeId: created.id,
+        ...(automationId ? { automationId } : {}),
+      }
       const title = spec().name
-      // Promise.resolve: the record never rejects, and a stubbed one may not
-      // even return a promise; the save above must not turn into an error.
-      void Promise.resolve(
-        recordDecision(props.idempotencyKey, {
-          status: "applied",
-          recipeId: created.id,
-          ...(automationId ? { automationId } : {}),
-        })
-      ).then(() => reportOutcome("applied", title))
+      if (props.proposal.authoringOperationId) {
+        try {
+          await recordDecision(props.idempotencyKey, decision)
+        } catch {
+          setState("error")
+          setErrorMsg(
+            t(
+              msg(
+                "Workflow saved, but your choice could not be recorded. Try again."
+              )
+            )
+          )
+          return false
+        }
+        setState("applied", saved)
+        reportOutcome("applied", title)
+      } else {
+        setState("applied", saved)
+        void Promise.resolve(
+          recordDecision(props.idempotencyKey, decision)
+        ).then(() => reportOutcome("applied", title))
+      }
       return true
     } catch (e) {
       setState("error")
@@ -868,13 +913,27 @@ export const RecipeApprovalCard: Component<{
     }
   }
 
-  const onDismiss = () => {
-    if (state() === "applying" || state() === "applied") return
-    setState("cancelled")
+  const onDismiss = async () => {
+    if (statusBlocked() || state() === "applying" || state() === "applied")
+      return
     const title = spec().name
-    void Promise.resolve(
-      recordDecision(props.idempotencyKey, { status: "dismissed" })
-    ).then(() => reportOutcome("dismissed", title))
+    if (props.proposal.authoringOperationId) {
+      setState("applying")
+      try {
+        await recordDecision(props.idempotencyKey, { status: "dismissed" })
+      } catch {
+        setState("error")
+        setErrorMsg(t(msg("Could not save your choice. Try again.")))
+        return
+      }
+      setState("cancelled")
+      reportOutcome("dismissed", title)
+    } else {
+      setState("cancelled")
+      void Promise.resolve(
+        recordDecision(props.idempotencyKey, { status: "dismissed" })
+      ).then(() => reportOutcome("dismissed", title))
+    }
   }
 
   // cronSummary prefers formatCron, because cards already in chat history carry
@@ -1472,6 +1531,19 @@ export const RecipeApprovalCard: Component<{
               </Show>
             </div>
 
+            <Show when={statusBlocked()}>
+              <p class="mt-2 text-sm text-muted-foreground" role="status">
+                <Show
+                  when={statusQuery.isError}
+                  fallback={<T>Checking workflow status…</T>}
+                >
+                  <T>Could not check this workflow's status.</T>{" "}
+                  <TextAction onClick={() => void statusQuery.refetch()}>
+                    <T>Try again</T>
+                  </TextAction>
+                </Show>
+              </p>
+            </Show>
             <ActionRow class="mt-3" aria-live="polite">
               <Show
                 when={
@@ -1522,7 +1594,9 @@ export const RecipeApprovalCard: Component<{
               >
                 <PrimaryAction
                   onClick={() => void onApply()}
-                  disabled={state() === "applying" || blocked()}
+                  disabled={
+                    state() === "applying" || blocked() || statusBlocked()
+                  }
                   aria-describedby={
                     showSetupGuidance() ? saveHelpId : undefined
                   }
@@ -1556,8 +1630,8 @@ export const RecipeApprovalCard: Component<{
                   <T>Edit</T>
                 </SecondaryAction>
                 <SecondaryAction
-                  onClick={onDismiss}
-                  disabled={state() === "applying"}
+                  onClick={() => void onDismiss()}
+                  disabled={state() === "applying" || statusBlocked()}
                 >
                   {isUpdate() ? <T>Not now</T> : <T>Don't save</T>}
                 </SecondaryAction>

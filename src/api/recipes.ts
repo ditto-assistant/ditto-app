@@ -665,12 +665,28 @@ export type ChatCardStatus = z.infer<typeof ChatCardStatusSchema>
 export function setChatCardStatus(
   userId: string,
   toolCallId: string,
-  body: ChatCardStatus
+  body: ChatCardStatus & { appendOnly?: boolean }
 ): Promise<Result<ChatCardStatus>> {
   return fetchDittoAPI(
     `${userBase(userId)}/chat-cards/${encodeURIComponent(toolCallId)}/status`,
     ChatCardStatusSchema,
     { method: "POST", body }
+  )
+}
+
+export const ChatCardStatusReadSchema = ChatCardStatusSchema.extend({
+  status: z.enum(["pending", "applied", "dismissed"]),
+})
+export type ChatCardStatusRead = z.infer<typeof ChatCardStatusReadSchema>
+
+/** Read a decision without changing the historical tool result. */
+export function getChatCardStatus(
+  userId: string,
+  toolCallId: string
+): Promise<Result<ChatCardStatusRead>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/chat-cards/${encodeURIComponent(toolCallId)}/status`,
+    ChatCardStatusReadSchema
   )
 }
 
