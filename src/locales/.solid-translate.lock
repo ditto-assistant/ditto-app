@@ -45829,6 +45829,18 @@
     "When an agent asks you to recover an inbox, Ditto shows the previous inbox and the current connection before you approve. Confirming lets the current connection receive future messages and read retained ones; the previous connection then loses access.": {
       "hash": "cc1f67e3431f19c6",
       "source": "When an agent asks you to recover an inbox, Ditto shows the previous inbox and the current connection before you approve. Confirming lets the current connection receive future messages and read retained ones; the previous connection then loses access."
+    },
+    "No multi-step workflows yet — create one in Settings → Workflows first.": {
+      "hash": "ebcb3ad71913aab0",
+      "source": "No multi-step workflows yet — create one in Settings → Workflows first."
+    },
+    "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows.": {
+      "hash": "2f825eb49ebd1d38",
+      "source": "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows."
+    },
+    "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under MCP servers & tools.": {
+      "hash": "ac457caf2481b5b8",
+      "source": "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under MCP servers & tools."
     }
   }
 }

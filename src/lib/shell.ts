@@ -14,14 +14,7 @@ export const DESKTOP_MEDIA_QUERY = "(min-width: 1024px)"
 export interface DestinationDefinition {
   id: PrimaryDestination
   label: string
-  path:
-    | "/"
-    | "/code"
-    | "/friends"
-    | "/files/recents"
-    | "/studio"
-    | "/ai/instructions"
-    | "/temporary"
+  path: "/" | "/code" | "/friends" | "/files/recents" | "/studio" | "/temporary"
 }
 
 // Keep route ids stable while presenting the approved navigation language.
@@ -59,13 +52,10 @@ export const STUDIO_DESTINATION: DestinationDefinition = {
   path: "/studio",
 }
 
+// Customize is not a destination: its pages are Settings tabs (DITTO-2472).
 export const ALL_DESTINATIONS: readonly DestinationDefinition[] = [
   DOCK_DESTINATIONS[0],
   DOCK_DESTINATIONS[1],
-  // Customize is one destination. Its Connections tabs keep their
-  // `/connections/*` URLs, but they are a group inside Customize, not a place
-  // of their own (DITTO-2122). It opens on the first tab of its Ditto group.
-  { id: "ai", label: msg("Customize"), path: "/ai/instructions" },
   DOCK_DESTINATIONS[2],
   TEMPORARY_DESTINATION,
   CODE_DESTINATION,
@@ -73,16 +63,14 @@ export const ALL_DESTINATIONS: readonly DestinationDefinition[] = [
 ]
 
 /**
- * The top of the sidebar: content first, configuration folded into one
- * Customize entry (its Ditto and Connections groups share it). Friends,
- * Temporary chat and Archive live under More.
+ * The top of the sidebar: content only. Configuration is Settings, reached
+ * from the profile menu. Friends, Temporary chat and Archive live under More.
  */
 export const PRIMARY_DESTINATIONS: readonly DestinationDefinition[] = [
   DOCK_DESTINATIONS[0],
   CODE_DESTINATION,
   ...(studioPreviewEnabled ? [STUDIO_DESTINATION] : []),
   DOCK_DESTINATIONS[1],
-  ALL_DESTINATIONS[2],
 ]
 
 /** Destinations reached from the sidebar's More menu. */
@@ -122,10 +110,6 @@ export function destinationForSurface(
       return studioPreviewEnabled ? "studio" : null
     case "temporary":
       return "temporary"
-    // Both Customize surfaces (its Ditto and Connections tabs) are Customize.
-    case "ai":
-    case "connections":
-      return "ai"
     case "settings":
       return null
     default:
@@ -135,8 +119,8 @@ export function destinationForSurface(
 
 /**
  * The desktop context panel shows the chat list for every surface except the
- * ones with a panel of their own: the Library (folders), Customize and
- * Settings. Those use the compact panel width.
+ * ones with a panel of their own: the Library (folders) and Settings. Those
+ * use the compact panel width.
  */
 export function panelShowsChats(surface: MainSurface): boolean {
   if (surface === "settings") return false
@@ -144,8 +128,7 @@ export function panelShowsChats(surface: MainSurface): boolean {
   return (
     destination !== "files" &&
     destination !== "studio" &&
-    destination !== "code" &&
-    destination !== "ai"
+    destination !== "code"
   )
 }
 
@@ -193,8 +176,6 @@ export function shouldShowComposer(
     case "files":
     case "studio":
     case "settings":
-    case "ai":
-    case "connections":
     case "archived":
     case "friends":
     case "memories":

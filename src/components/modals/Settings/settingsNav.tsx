@@ -30,19 +30,16 @@ import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
-import {
-  NAVIGATION_SPACE_TABS,
-  type NavigationSpace,
-} from "@/lib/navigationSpaces"
+import { SETTINGS_TABS } from "@/lib/navigationSpaces"
 import type { JSX } from "@solidjs/web"
 
-// Shared searchable registry. Each primary destination selects its own pages
-// with visibleNavigationSpaceItems; QuickSearch may search the complete registry.
+// Shared searchable registry. Settings selects its pages with
+// visibleSettingsTabItems; QuickSearch may search the complete registry.
 export const SETTINGS_SECTION_ORDER = [
   "Account",
   "Preferences",
-  // Customize's two groups (DITTO-2122): what Ditto says and does, then what
-  // it can reach. Headings inside one destination, not destinations.
+  // What Ditto says and does, then what it can reach. These were Customize,
+  // a separate destination, until DITTO-2472 made them Settings headings.
   "Ditto",
   "Connections",
   "Data & Privacy",
@@ -495,13 +492,12 @@ export const visibleSettingsNavItems = (
     return !flags || flags.some(featureOn)
   })
 
-/** One ordered contextual nav per primary space, preserving every feature gate. */
-export const visibleNavigationSpaceItems = (
-  space: NavigationSpace,
+/** Every Settings page, in order, preserving every feature gate. */
+export const visibleSettingsTabItems = (
   featureOn: (flag: string) => boolean
 ): SettingsNavItem[] => {
   const visible = visibleSettingsNavItems(featureOn)
-  return NAVIGATION_SPACE_TABS[space].flatMap((id) => {
+  return SETTINGS_TABS.flatMap((id) => {
     const item = visible.find((candidate) => candidate.id === id)
     return item ? [item] : []
   })

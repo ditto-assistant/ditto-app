@@ -7,8 +7,9 @@ import type {
 } from "@/hooks/useHomeScreen"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import {
-  getSettingsTabSpace,
-  NAVIGATION_SPACE_TABS,
+  navigationPathForTab,
+  SETTINGS_TABS,
+  settingsTabLayout,
 } from "@/lib/navigationSpaces"
 
 /**
@@ -203,16 +204,16 @@ const TAB_DESTINATIONS: Record<
 
 function tabDestinations(): LiveDestination[] {
   const destinations: LiveDestination[] = []
-  for (const tabs of Object.values(NAVIGATION_SPACE_TABS)) {
-    for (const tab of tabs as readonly SettingsSurfaceTab[]) {
-      if (tab === "dev" || tab === "friends" || tab === "archived") continue
-      const space = getSettingsTabSpace(tab)
-      destinations.push({
-        key: `${space}.${tab}`,
-        ...TAB_DESTINATIONS[tab],
-        target: view(`/${space}/${tab}`),
-      })
-    }
+  for (const tab of SETTINGS_TABS) {
+    if (tab === "dev" || tab === "friends" || tab === "archived") continue
+    // Keys are a wire contract, so the former Customize pages keep their
+    // `ai.` / `connections.` keys although every page is in Settings now
+    // (DITTO-2472).
+    destinations.push({
+      key: `${settingsTabLayout(tab)}.${tab}`,
+      ...TAB_DESTINATIONS[tab],
+      target: view(navigationPathForTab(tab)),
+    })
   }
   return destinations
 }
@@ -317,8 +318,10 @@ const SURFACE_DESTINATIONS: LiveDestination[] = [
     target: view("/settings/general"),
   },
   {
+    // Customize was folded into Settings (DITTO-2472); the key stays for
+    // servers holding an older list.
     key: "ai",
-    label: "Customize",
+    label: "Settings: Ditto",
     description:
       "How Ditto behaves: instructions, memory spaces, models, workflows and agent integrations.",
     aliases: [
@@ -329,15 +332,14 @@ const SURFACE_DESTINATIONS: LiveDestination[] = [
       "agent list",
       "ai settings",
     ],
-    target: view("/ai"),
+    target: view("/settings/instructions"),
   },
   {
-    // Customize's Connections group, not a destination of its own (DITTO-2122).
     key: "connections",
-    label: "Customize: Connections",
+    label: "Settings: Connections",
     description: "Connected apps, MCP tools, devices and storage.",
     aliases: ["connections", "connected apps", "integrations"],
-    target: view("/connections"),
+    target: view("/settings/apps"),
   },
 ]
 
@@ -390,7 +392,7 @@ export function findLiveDestination(key: unknown): LiveDestination | null {
   if (typeof key !== "string") return null
   const exact = liveDestinations().find((entry) => entry.key === key)
   if (exact) return exact
-  // A key from before a tab moved between Settings and Customize (an older
+  // A key from before a tab moved between groups (an older
   // client context, say "connections.secrets") resolves to the tab's home.
   const raw = key.slice(key.indexOf(".") + 1)
   if (!key.includes(".") || !raw) return null
@@ -488,11 +490,9 @@ export function currentLiveSurfaceKey(state: LiveShellState): string {
       if (state.filesMemoryView === "list") return "memories.subjects"
       return "files"
     case "settings":
-    case "ai":
-    case "connections":
       if (state.settingsTab === "friends") return "friends"
       if (state.settingsTab === "archived") return "chats.archived"
-      return `${getSettingsTabSpace(state.settingsTab)}.${state.settingsTab}`
+      return `${settingsTabLayout(state.settingsTab)}.${state.settingsTab}`
     case "chat":
       // Main's chat has a registry key. Another agent's chat has none (agents
       // are opened with open_agent); `activeAgentId` names it.

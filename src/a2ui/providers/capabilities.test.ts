@@ -114,41 +114,44 @@ describe("it must not swallow ordinary messages", () => {
 })
 
 describe("capability destination mapping", () => {
+  // Every page is a Settings tab (DITTO-2472); links written with a retired
+  // Customize prefix (an older manifest, the backend's copy) still land.
   it.each([
-    ["/settings/preferences", "preferences", "settings"],
-    ["/settings/models", "models", "ai"],
-    ["/ai/models", "models", "ai"],
-    ["/ai/agents", "agents", "ai"],
-    ["/settings/consoles", "consoles", "settings"],
-    ["/connections/apps", "apps", "connections"],
-    ["/connections/mcp", "mcp", "connections"],
+    ["/settings/preferences", "preferences"],
+    ["/settings/models", "models"],
+    ["/ai/models", "models"],
+    ["/ai/agents", "agents"],
+    ["/customize/models", "models"],
+    ["/customize/workflows", "workflows"],
+    ["/settings/consoles", "consoles"],
+    ["/connections/apps", "apps"],
+    ["/settings/apps", "apps"],
+    ["/connections/mcp", "mcp"],
     // Moved to Settings > Data & Privacy (DITTO-2126); old links still land.
-    ["/connections/storage", "storage", "settings"],
-    ["/settings/storage", "storage", "settings"],
-    ["/connections/secrets", "secrets", "settings"],
-    // Named under the other half of Customize: opens where it lives.
-    ["/connections/models", "models", "ai"],
-    // Ditto Code joined the Ditto group, with Teleport inside it (DITTO-2124).
-    ["/connections/ditto-code", "ditto-code", "ai"],
-    ["/connections/teleport", "ditto-code", "ai"],
-  ])(
-    "resolves %s to its supported tab and owning space",
-    async (path, tab, space) => {
-      const { mainSurface, requestSettings, settingsSurfaceTab } =
-        await import("@/hooks/useHomeScreen")
-      const target = tabForCapabilityLink(path)
-      expect(target).toBe(tab)
-      requestSettings(target!)
-      flush()
-      expect(mainSurface()).toBe(space)
-      expect(settingsSurfaceTab()).toBe(tab)
-    }
-  )
+    ["/connections/storage", "storage"],
+    ["/settings/storage", "storage"],
+    ["/connections/secrets", "secrets"],
+    ["/connections/models", "models"],
+    // Ditto Code, with Teleport inside it (DITTO-2124).
+    ["/connections/ditto-code", "ditto-code"],
+    ["/connections/teleport", "ditto-code"],
+    ["/customize/teleport", "ditto-code"],
+  ])("resolves %s to Settings → %s", async (path, tab) => {
+    const { mainSurface, requestSettings, settingsSurfaceTab } =
+      await import("@/hooks/useHomeScreen")
+    const target = tabForCapabilityLink(path)
+    expect(target).toBe(tab)
+    requestSettings(target!)
+    flush()
+    expect(mainSurface()).toBe("settings")
+    expect(settingsSurfaceTab()).toBe(tab)
+  })
 
   it.each([
     undefined,
     "/ai/unknown",
     "/connections/unknown",
+    "/customize/unknown",
     "/settings/unknown",
     "https://example.com/ai/models",
     "/files",

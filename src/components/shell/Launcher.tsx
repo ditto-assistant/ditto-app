@@ -34,7 +34,6 @@ import "./Launcher.css"
 /** Destinations that left the pane for the launcher, in the order shown. */
 const TOOL_DESTINATIONS: readonly PrimaryDestination[] = [
   "files",
-  "ai",
   "studio",
   "friends",
   "temporary",
@@ -67,7 +66,7 @@ export default function Launcher(props: {
     action()
     props.onNavigate?.()
   }
-  // The pane shows chats only on chat surfaces; leave Library or Customize
+  // The pane shows chats only on chat surfaces; leave Library or Settings
   // for the chat home first so the drill-in is visible. Drilling in does not
   // call onNavigate: on a phone the pane IS the drawer, and closing it would
   // hide the very chat list the user just asked for. Picking a chat row

@@ -154,7 +154,7 @@ function installDriver() {
     snapshot,
     navigate: vi.fn(async () => {
       setSnapshot({
-        route: "/ai/groups",
+        route: "/settings/groups",
         surface: "ai.groups",
         activeAgentId: "main",
         activeThreadId: null,
@@ -501,7 +501,7 @@ describe("LiveModeProvider client actions", () => {
 
     flush()
     expect(frames[0]).toMatchObject({
-      route: "/ai/groups",
+      route: "/settings/groups",
       surface: "ai.groups",
     })
   })

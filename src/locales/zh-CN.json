@@ -11455,5 +11455,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "No multi-step workflows yet — create one in Settings → Workflows first.": "还没有多步骤工作流 — 请先在“设置”→“工作流”中创建一个。",
+  "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows.": "此功能按计划运行。上方的框并未涵盖所有内容：每次运行都会在执行 {{actions}} 前暂停，等待您的确认。您可以在“设置”→“工作流”中进行查看。",
+  "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under MCP servers & tools.": "Codex、Claude Code、Cursor 和其他 MCP 客户端的个人密钥可在“设置”的“MCP 服务器和工具”下进行管理。"
 }

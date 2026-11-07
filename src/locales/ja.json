@@ -11455,5 +11455,8 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "No multi-step workflows yet — create one in Settings → Workflows first.": "まだ複数ステップのワークフローはありません。まず「設定」→「ワークフロー」で作成してください。",
+  "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows.": "これはスケジュールに従って実行されます。上のボックスですべてを設定できるわけではありません。実行のたびに、{{actions}}する前にあなたの承認を待ちます。「設定」→「ワークフロー」で確認できます。",
+  "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under MCP servers & tools.": "Codex、Claude Code、CursorなどのMCPクライアント用の個人キーは、「設定」の「MCPサーバーとツール」で管理します。"
 }

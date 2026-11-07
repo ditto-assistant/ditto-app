@@ -5,13 +5,7 @@ import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
-import {
-  getNavigationSpaceDefaultTab,
-  getSettingsTabSpace,
-  isNavigationSpace,
-  isNavigationSpaceTab,
-  type NavigationSpace,
-} from "@/lib/navigationSpaces"
+import { DEFAULT_SETTINGS_TAB, isSettingsTab } from "@/lib/navigationSpaces"
 
 export type MainSurface =
   | "new-chat"
@@ -22,12 +16,10 @@ export type MainSurface =
   | "studio"
   | "temporary"
   | "settings"
-  | "ai"
-  | "connections"
   | "archived"
   | "agent-tasks"
   | "memories"
-type SettingsReturnSurface = MainSurface
+type SettingsReturnSurface = Exclude<MainSurface, "settings">
 type FilesReturnSurface = Exclude<MainSurface, "files">
 type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
 
@@ -89,9 +81,11 @@ const setMainSurface = (next: MainSurface): MainSurface => {
 // until they ask for something new; their next turn re-arms it.
 const [browserAutoOpenSuppressed, setBrowserAutoOpenSuppressed] =
   createSignal(false)
+// Where Settings returns to. Settings is never its own return target: there is
+// one configuration surface (DITTO-2472), so a hop between its pages cannot
+// leave Back pointing at another configuration page.
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
-let settingsReturnTab: SettingsSurfaceTab | undefined
 const [filesReturnSurface, setFilesReturnSurface] =
   createSignal<FilesReturnSurface>("new-chat")
 const [agentTasksReturnSurface, setAgentTasksReturnSurface] =
@@ -166,44 +160,25 @@ const requestFileSuggestionReview = (request: FileSuggestionReviewRequest) => {
 const clearFileSuggestionReviewRequest = () =>
   setFileSuggestionReviewRequest(null)
 const requestArchive = () => setMainSurface("archived")
-const requestNavigationSpace = (
-  space: NavigationSpace,
-  tab = getLastNavigationSpaceTab(space)
-) => {
-  if (
-    (space !== mainSurface() || tab !== settingsSurfaceTab()) &&
-    deferSurfaceLeave(() => requestNavigationSpace(space, tab))
-  )
-    return
-  const currentSurface = mainSurface()
-  if (currentSurface !== space) {
-    setSettingsReturnSurface(currentSurface)
-    settingsReturnTab = isNavigationSpace(currentSurface)
-      ? settingsSurfaceTab()
-      : undefined
-  }
-  setSettingsSurfaceTab(
-    isNavigationSpaceTab(tab, space) ? tab : getNavigationSpaceDefaultTab(space)
-  )
-  setMainSurface(space)
-}
-// Legacy entry points set the tab before requesting Settings. Keep those links
-// working while moving the actual page into its owning primary destination.
 // The default reads the last tab WRITTEN, not the signal: in Solid 2 a write
 // is not visible until the next flush, so `setSettingsSurfaceTab("apps");
 // requestSettings()` would otherwise open the previous tab.
-const requestSettings = (tab = latestSettingsTab) => {
+const requestSettings = (tab: SettingsSurfaceTab = latestSettingsTab) => {
   if (tab === "friends") return requestFriends()
   if (tab === "archived") return requestArchive()
-  requestNavigationSpace(getSettingsTabSpace(tab), tab)
+  const next = isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB
+  if (
+    (mainSurface() !== "settings" || next !== settingsSurfaceTab()) &&
+    deferSurfaceLeave(() => requestSettings(next))
+  )
+    return
+  const currentSurface = mainSurface()
+  if (currentSurface !== "settings") setSettingsReturnSurface(currentSurface)
+  setSettingsSurfaceTab(next)
+  setMainSurface("settings")
 }
-const requestAI = (tab?: SettingsSurfaceTab) =>
-  requestNavigationSpace("ai", tab)
-const requestConnections = (tab?: SettingsSurfaceTab) =>
-  requestNavigationSpace("connections", tab)
 const returnFromSettings = () => {
   if (deferSurfaceLeave(returnFromSettings)) return
-  if (settingsReturnTab) setSettingsSurfaceTab(settingsReturnTab)
   setMainSurface(settingsReturnSurface())
 }
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
@@ -236,9 +211,9 @@ const returnFromAgentTasks = () => {
     setMainSurface(agentTasksReturnSurface())
   }
 }
-// Workflows (formerly Automations + Recipes) belongs to the AI destination.
+// Workflows (formerly Automations + Recipes) is a Settings page.
 const requestAutomations = () => {
-  requestAI("workflows")
+  requestSettings("workflows")
 }
 // Entering Memories from another primary surface starts at its requested tab.
 // In-surface tab changes and Settings return preserve the subject being read.
@@ -434,24 +409,25 @@ export const normalizeSettingsSurfaceTab = (
   }
 }
 
-const getLastNavigationSpaceTab = (
-  space: NavigationSpace
-): SettingsSurfaceTab => {
-  const defaultTab = getNavigationSpaceDefaultTab(space)
-  if (typeof window === "undefined") return defaultTab
+// The last Settings page, so Settings reopens where it was left. Customize
+// kept its own `ai:lastTab`/`connections:lastTab`; those pages are Settings
+// pages now and are remembered here like the rest (DITTO-2472).
+const SETTINGS_LAST_TAB_KEY = "settings:lastTab"
+const getLastSettingsTab = (): SettingsSurfaceTab => {
+  if (typeof window === "undefined") return DEFAULT_SETTINGS_TAB
   try {
     const stored = normalizeSettingsSurfaceTab(
-      localStorage.getItem(`${space}:lastTab`)
+      localStorage.getItem(SETTINGS_LAST_TAB_KEY)
     )
-    if (stored && isNavigationSpaceTab(stored, space)) return stored
+    if (stored && isSettingsTab(stored)) return stored
   } catch {
     // localStorage not available
   }
-  return defaultTab
+  return DEFAULT_SETTINGS_TAB
 }
 
 const [settingsSurfaceTab, setSettingsSurfaceTabSignal] =
-  createSignal<SettingsSurfaceTab>(getLastNavigationSpaceTab("settings"))
+  createSignal<SettingsSurfaceTab>(getLastSettingsTab())
 /** The tab most recently written, visible before the next flush. */
 let latestSettingsTab: SettingsSurfaceTab = settingsSurfaceTab()
 
@@ -461,21 +437,23 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
     deferSurfaceLeave(() => setSettingsSurfaceTab(tab))
   )
     return
+  // Some content panels select Friends or Archive, which are pages of their
+  // own rather than Settings tabs. Chosen from Settings, open that page and
+  // keep the Settings page as the one Settings reopens on, so a later
+  // requestSettings() does not land on Friends (review on #3934). Outside
+  // Settings, the legacy "set the tab, then requestSettings()" call still
+  // opens them.
+  if (mainSurface() === "settings" && (tab === "friends" || tab === "archived")) {
+    if (tab === "friends") requestFriends()
+    else requestArchive()
+    return
+  }
   if (tab !== "secrets") setSecretFormRequest(undefined)
   latestSettingsTab = tab
   setSettingsSurfaceTabSignal(tab)
-  // Some existing content panels select related pages directly. Keep their
-  // primary navigation ownership correct as well as their selected panel.
-  if (isNavigationSpace(mainSurface())) {
-    if (tab === "friends") requestFriends()
-    else if (tab === "archived") requestArchive()
-    else setMainSurface(getSettingsTabSpace(tab))
-  }
   if (typeof window === "undefined") return
   try {
-    if (tab !== "friends" && tab !== "archived") {
-      localStorage.setItem(`${getSettingsTabSpace(tab)}:lastTab`, tab)
-    }
+    if (isSettingsTab(tab)) localStorage.setItem(SETTINGS_LAST_TAB_KEY, tab)
   } catch {
     // localStorage not available
   }
@@ -554,10 +532,8 @@ export {
   clearRequestedFilesNavigation,
   requestAgentTasks,
   requestCode,
-  requestAI,
   requestArchive,
-  requestConnections,
-  getLastNavigationSpaceTab,
+  getLastSettingsTab,
   requestAutomations,
   requestBrowser,
   autoOpenBrowser,

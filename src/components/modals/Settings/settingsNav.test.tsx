@@ -5,8 +5,8 @@ import {
   settingsNavItems,
   settingsNavTitleForTab,
   type SettingsSection,
-  visibleNavigationSpaceItems,
   visibleSettingsNavItems,
+  visibleSettingsTabItems,
 } from "./settingsNav"
 
 const mocks = vi.hoisted(() => ({
@@ -88,7 +88,7 @@ describe("visibleSettingsNavItems", () => {
     expect(has({})).toBe(false)
     expect(has({ referrals: true })).toBe(true)
     expect(
-      visibleNavigationSpaceItems("settings", featureOn({ referrals: true }))
+      visibleSettingsTabItems(featureOn({ referrals: true }))
         .map((item) => item.id)
         .includes("referrals")
     ).toBe(true)
@@ -485,30 +485,33 @@ describe("settingsNavItems", () => {
   })
 })
 
-describe("primary space navigation", () => {
-  it("keeps AI and Connections out of personal Settings", () => {
-    const ids = visibleNavigationSpaceItems("settings", () => true).map(
-      (item) => item.id
-    )
+describe("Settings navigation (DITTO-2472)", () => {
+  it("includes every former Customize page, but not Friends or Archive", () => {
+    const ids = visibleSettingsTabItems(() => true).map((item) => item.id)
     expect(ids).toContain("consoles")
     expect(ids).toContain("preferences")
     for (const tab of [
+      "instructions",
       "agents",
       "groups",
       "models",
       "workflows",
+      "ditto-code",
       "apps",
       "mcp",
-      "friends",
-      "archived",
     ]) {
-      expect(ids).not.toContain(tab)
+      expect(ids).toContain(tab)
     }
+    expect(ids).not.toContain("friends")
+    expect(ids).not.toContain("archived")
+    expect(new Set(ids).size).toBe(ids.length)
   })
-  it("orders Customize's Ditto and Connections pages and preserves feature gates", () => {
-    expect(
-      visibleNavigationSpaceItems("ai", () => true).map((item) => item.id)
-    ).toEqual([
+
+  it("files the former Customize pages under the Ditto and Connections sections and preserves feature gates", () => {
+    const section = (id: string) =>
+      visibleSettingsTabItems(() => true).find((item) => item.id === id)
+        ?.section
+    for (const id of [
       "instructions",
       "groups",
       "models",
@@ -516,10 +519,11 @@ describe("primary space navigation", () => {
       "ditto-code",
       "agents",
     ])
-    expect(
-      visibleNavigationSpaceItems("connections", () => false).map(
-        (item) => item.id
-      )
-    ).toEqual(["mcp"])
+      expect(section(id), id).toBe("Ditto")
+    for (const id of ["apps", "mcp"])
+      expect(section(id), id).toBe("Connections")
+    const gated = visibleSettingsTabItems(() => false).map((item) => item.id)
+    expect(gated).toContain("mcp")
+    expect(gated).not.toContain("apps")
   })
 })

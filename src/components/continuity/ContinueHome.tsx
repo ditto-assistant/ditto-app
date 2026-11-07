@@ -399,7 +399,7 @@ export function ContinueHomeContent() {
         <HomeChatWorkspace
           scope={JSON.stringify([auth.user()?.uid, home.graph().kgID])}
           graphId={home.graph().kgID}
-          onConnectCalendar={() => surfaces.openConnections("apps")}
+          onConnectCalendar={() => surfaces.openSettings("apps")}
           sources={sources()}
           loading={
             rawHome.threadsPending() ||

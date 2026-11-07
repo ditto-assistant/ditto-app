@@ -729,7 +729,7 @@ describe("createLiveClientActions", () => {
     const { driver, setSnapshot } = fakeDriver()
     driver.navigate.mockImplementation(async () => {
       setSnapshot({
-        route: "/ai/groups",
+        route: "/settings/groups",
         surface: "ai.groups",
         activeAgentId: null,
         activeThreadId: null,

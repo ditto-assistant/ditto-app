@@ -11455,5 +11455,8 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "No multi-step workflows yet — create one in Settings → Workflows first.": "Ancora nessun flusso di lavoro in più passaggi — creane prima uno in Impostazioni → Flussi di lavoro.",
+  "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows.": "Questa operazione viene eseguita secondo una pianificazione. Il riquadro sopra non copre tutto: ogni esecuzione si interromperà per attendere la tua approvazione prima che {{actions}}. Puoi esaminarla in Impostazioni → Flussi di lavoro.",
+  "Personal keys for Codex, Claude Code, Cursor and other MCP clients are managed in Settings, under MCP servers & tools.": "Le chiavi personali per Codex, Claude Code, Cursor e altri client MCP sono gestite in Impostazioni, nella sezione Server e strumenti MCP."
 }

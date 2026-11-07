@@ -10,7 +10,7 @@ import {
 import { createMemo, createSignal, Loading } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { visibleNavigationSpaceItems } from "./settingsNav"
+import { visibleSettingsTabItems } from "./settingsNav"
 import StudioSettingsNav from "@/components/shell/StudioSettingsNav"
 import { SettingsSurfaceContent } from "./Settings"
 import type { JSX } from "@solidjs/web"
@@ -140,7 +140,7 @@ vi.mock("@/components/shell/AgentsSurface", () => ({
   default: () => <div>Agents settings content</div>,
 }))
 
-// Customize opens on Instructions (DITTO-2122); its editor has its own tests.
+// Instructions & style has its own editor tests.
 vi.mock("@/components/modals/Settings/InstructionExtensionsSection", () => ({
   default: () => <div>Instructions settings content</div>,
 }))
@@ -356,14 +356,33 @@ describe("SettingsSurfaceContent", () => {
     expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
   })
 
-  it("uses existing feature gates for mobile section options", async () => {
-    mocks.featureFlags = { chat_connectors: true }
+  it("hides gated former Customize pages from the mobile picker when their flags are off", async () => {
+    mocks.featureFlags = {}
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
     await press(screen.getByRole("button", { name: "Settings section" }))
     const selector = within(await screen.findByRole("menu"))
     expect(
       selector.queryByRole("menuitemradio", { name: "Connectors" })
     ).toBeNull()
+    // Ungated former Customize pages are listed beside Profile.
+    expect(
+      selector.getByRole("menuitemradio", { name: "Models" })
+    ).toBeInTheDocument()
+    expect(
+      selector.getByRole("menuitemradio", { name: "Profile" })
+    ).toBeInTheDocument()
+  })
+
+  it("uses existing feature gates for mobile section options", async () => {
+    mocks.featureFlags = { chat_connectors: true }
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+    await press(screen.getByRole("button", { name: "Settings section" }))
+    const selector = within(await screen.findByRole("menu"))
+    // Connectors is a Settings page now (DITTO-2472) and keeps its gate:
+    // connector-only users see it.
+    expect(
+      selector.getByRole("menuitemradio", { name: "Connectors" })
+    ).toBeInTheDocument()
     // The consoles page keeps the gates of the pages it replaced.
     expect(
       selector.queryByRole("menuitemradio", { name: "Admin & developer" })
@@ -391,7 +410,7 @@ describe("SettingsSurfaceContent", () => {
       </Loading>
     ))
     const main = container.querySelector("#main-content")!
-    const selector = screen.getByRole("button", { name: "Customize section" })
+    const selector = screen.getByRole("button", { name: "Settings section" })
     selector.focus()
     await press(selector)
     await press(
@@ -409,7 +428,7 @@ describe("SettingsSurfaceContent", () => {
       expect(screen.getByText(/Apps settings content/)).toBeVisible()
     )
     expect(container.querySelector("#main-content")).toBe(main)
-    expect(screen.getByRole("button", { name: "Customize section" })).toBe(
+    expect(screen.getByRole("button", { name: "Settings section" })).toBe(
       selector
     )
     expect(selector).toHaveFocus()
@@ -438,7 +457,7 @@ describe("SettingsSurfaceContent", () => {
     mocks.featureFlags = { chat_connectors: true }
 
     mocks.settingsTab = "apps"
-    render(() => <SettingsSurfaceContent space="connections" />)
+    render(() => <SettingsSurfaceContent />)
 
     expect(screen.getByRole("tab", { name: "Connectors" })).toBeInTheDocument()
     expect(
@@ -566,7 +585,9 @@ describe("SettingsSurfaceContent", () => {
     mocks.settingsTab = "danger"
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
 
-    expect(screen.getByText("Spaces & sharing")).toBeInTheDocument()
+    expect(
+      screen.getByText("Spaces & sharing", { selector: ".settings-row-title" })
+    ).toBeInTheDocument()
     await fireEvent.click(
       screen.getByRole("button", { name: "Manage sharing" })
     )
@@ -749,28 +770,20 @@ describe("Studio settings navigation", () => {
     }
   })
 
-  it("keeps every Customize section reachable from the sidebar panel, not an in-page tab strip", async () => {
+  it("keeps every former Customize page reachable from the Settings sidebar panel, not an in-page tab strip", async () => {
     const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("agents")
-    const customizeItems = [
-      ...visibleNavigationSpaceItems("ai", () => true),
-      ...visibleNavigationSpaceItems("connections", () => true),
-    ]
     const { container } = render(() => (
       <>
-        {/* The desktop context panel's Customize navigation (StudioSidebar). */}
+        {/* The desktop context panel's Settings navigation (StudioSidebar). */}
         <StudioSettingsNav
-          space="ai"
-          grouped
-          label="Customize sections"
           activeTab={activeTab()}
-          items={customizeItems}
+          items={visibleSettingsTabItems(() => true)}
           onSelect={setActiveTab}
         />
         <main>
           <SettingsSurfaceContent
             studioNavigation
             showDesktopSidebar={false}
-            space="ai"
             activeTab={activeTab}
             onTabChange={setActiveTab}
           />
@@ -783,9 +796,9 @@ describe("Studio settings navigation", () => {
     expect(
       screen.queryByRole("tablist", { name: "Agents & AI sections" })
     ).toBeNull()
-    expect(within(main).queryByRole("group", { name: "Customize" })).toBeNull()
+    expect(screen.queryByText("Customize")).toBeNull()
     const navigation = screen.getByRole("tablist", {
-      name: "Customize sections",
+      name: "Settings sections",
     })
     expect(screen.getAllByRole("tablist")).toEqual([navigation])
     expect(navigation).toHaveAttribute("aria-orientation", "vertical")
@@ -800,9 +813,10 @@ describe("Studio settings navigation", () => {
         within(navigation).getByRole("tab", { name: label })
       ).toBeInTheDocument()
     }
+    // One list: the account pages sit beside the former Customize ones.
     expect(
-      within(navigation).queryByRole("tab", { name: "Profile" })
-    ).toBeNull()
+      within(navigation).getByRole("tab", { name: "Profile" })
+    ).toBeInTheDocument()
     await press(within(navigation).getByRole("tab", { name: "Models" }))
     expect(activeTab()).toBe("models")
     expect(
@@ -814,28 +828,23 @@ describe("Studio settings navigation", () => {
       "studio-settings-tab-models"
     )
     await fireEvent.keyDown(navigation, { key: "Home" })
-    expect(activeTab()).toBe("instructions")
+    expect(activeTab()).toBe("general")
     await waitFor(() =>
       expect(
-        within(navigation).getByRole("tab", { name: "Instructions & style" })
+        within(navigation).getByRole("tab", { name: "Profile" })
       ).toHaveFocus()
     )
   })
 
-  it("keeps the grouped Settings rail separate from AI and connection configuration", () => {
+  it("lists Ditto and Connections configuration in the grouped Settings rail (DITTO-2472)", () => {
     render(() => (
       <>
         <StudioSettingsNav
-          space="settings"
           activeTab="general"
-          items={visibleNavigationSpaceItems("settings", () => true)}
+          items={visibleSettingsTabItems(() => true)}
           onSelect={vi.fn()}
         />
-        <SettingsSurfaceContent
-          studioNavigation
-          showDesktopSidebar={false}
-          space="settings"
-        />
+        <SettingsSurfaceContent studioNavigation showDesktopSidebar={false} />
       </>
     ))
     const navigation = screen.getByRole("tablist", {
@@ -857,21 +866,21 @@ describe("Studio settings navigation", () => {
     expect(
       within(navigation).queryByRole("tab", { name: "Model routing" })
     ).toBeNull()
-    expect(within(navigation).queryByRole("tab", { name: "Models" })).toBeNull()
     expect(
-      within(navigation).queryByRole("tab", { name: "Connectors" })
-    ).toBeNull()
+      within(navigation).getByRole("tab", { name: "Models" })
+    ).toBeInTheDocument()
+    expect(
+      within(navigation).getByRole("tab", { name: "Connectors" })
+    ).toBeInTheDocument()
   })
 
-  // DITTO-2126: where your data and credentials live is Settings, not
-  // Customize. Each moved page is reachable from its new home and gone from
-  // the old one.
+  // DITTO-2126: where your data and credentials live is Settings → Data &
+  // Privacy, not the Ditto or Connections sections.
   it("lists Secrets and Private storage under Settings › Data & Privacy", () => {
     const { container } = render(() => (
       <StudioSettingsNav
-        space="settings"
         activeTab="general"
-        items={visibleNavigationSpaceItems("settings", () => true)}
+        items={visibleSettingsTabItems(() => true)}
         onSelect={vi.fn()}
       />
     ))
@@ -894,12 +903,13 @@ describe("Studio settings navigation", () => {
       "Private storage",
       "Privacy & account",
     ])
-    const customize = [
-      ...visibleNavigationSpaceItems("ai", () => true),
-      ...visibleNavigationSpaceItems("connections", () => true),
-    ].map((item) => item.id)
-    expect(customize).not.toContain("secrets")
-    expect(customize).not.toContain("storage")
+    const configuration = visibleSettingsTabItems(() => true)
+      .filter(
+        (item) => item.section === "Ditto" || item.section === "Connections"
+      )
+      .map((item) => item.id)
+    expect(configuration).not.toContain("secrets")
+    expect(configuration).not.toContain("storage")
   })
 
   it("moves through the grouped Settings rail in visible order", async () => {
@@ -907,9 +917,8 @@ describe("Studio settings navigation", () => {
       createSignal<SettingsSurfaceTab>("general")
     render(() => (
       <StudioSettingsNav
-        space="settings"
         activeTab={activeTab()}
-        items={visibleNavigationSpaceItems("settings", () => true)}
+        items={visibleSettingsTabItems(() => true)}
         onSelect={setActiveTab}
       />
     ))
@@ -949,27 +958,19 @@ describe("Studio settings navigation", () => {
       resolve = done
     })
     const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("mcp")
-    const customizeItems = [
-      ...visibleNavigationSpaceItems("ai", () => true),
-      ...visibleNavigationSpaceItems("connections", () => true),
-    ]
     const { container } = render(() => (
       <Loading fallback={<div>Outer loading</div>}>
         {/* Desktop section navigation lives in the sidebar's context panel,
             outside #main-content. */}
         <StudioSettingsNav
-          space="connections"
-          grouped
-          label="Customize sections"
           activeTab={activeTab()}
-          items={customizeItems}
+          items={visibleSettingsTabItems(() => true)}
           onSelect={setActiveTab}
         />
         <main id="main-content">
           <SettingsSurfaceContent
             studioNavigation
             showDesktopSidebar={false}
-            space="connections"
             activeTab={activeTab}
             onTabChange={setActiveTab}
           />
@@ -979,7 +980,7 @@ describe("Studio settings navigation", () => {
     const main = container.querySelector("#main-content")!
     expect(within(main as HTMLElement).queryByRole("tablist")).toBeNull()
     const navigation = screen.getByRole("tablist", {
-      name: "Customize sections",
+      name: "Settings sections",
     })
     const trigger = within(navigation).getByRole("tab", {
       name: "Connectors",
@@ -998,7 +999,7 @@ describe("Studio settings navigation", () => {
       expect(screen.getByText(/Apps settings content/)).toBeVisible()
     )
     expect(container.querySelector("#main-content")).toBe(main)
-    expect(screen.getByRole("tablist", { name: "Customize sections" })).toBe(
+    expect(screen.getByRole("tablist", { name: "Settings sections" })).toBe(
       navigation
     )
     expect(trigger).toHaveFocus()
