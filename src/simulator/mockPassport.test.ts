@@ -35,6 +35,8 @@ describe("simulator passport export estimate", () => {
   )
 })
 
+import { toUserFacingError } from "@/lib/errors"
+import { DittoBackendError } from "@/types/errors"
 import { createRouter } from "./routes/router"
 import { passportRoutes } from "./routes/connectionsPassport"
 
@@ -46,5 +48,11 @@ it("handles encrypted restore locally without pretending to decrypt a real passp
   const result = route("/api/v5/passport/unlock", "POST", form)
   expect(result?.handled).toBe(true)
   expect(result?.status).toBe(501)
+  const error = new DittoBackendError(
+    result?.body as { status: number; code: string; message: string }
+  )
+  expect(toUserFacingError(error).message).toBe(
+    "Encrypted passport restore requires a preview or the real app. The simulator cannot unlock real archives."
+  )
   expect(JSON.stringify(result)).not.toContain("private-password")
 })
