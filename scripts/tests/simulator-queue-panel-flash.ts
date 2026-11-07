@@ -207,6 +207,79 @@ const summarize = (frames: Frame[], resizes: number[], mounts: number) => {
   }
 }
 
+/** Idle, with no queue panel, for a full second. */
+const waitForQuietQueue = async (page: Page, timeout = 60_000) => {
+  const deadline = Date.now() + timeout
+  let quietSince = 0
+  while (Date.now() < deadline) {
+    const quiet =
+      (await readMode(page)) === "idle" &&
+      (await page.locator(PANEL).count()) === 0
+    if (!quiet) quietSince = 0
+    else if (quietSince === 0) quietSince = Date.now()
+    else if (Date.now() - quietSince >= 1_000) return true
+    await page.waitForTimeout(50)
+  }
+  return false
+}
+
+const SIMULATOR_UID = "sim-user-001"
+let remoteTurns = 0
+
+/**
+ * Publish a turn as another device's send would arrive: the inserted row on
+ * the user and thread topics, then (when `startAfterMs` is a number) the
+ * worker's `running` row, then the row completing. Samples this page while
+ * it plays.
+ */
+async function publishRemoteTurn(
+  page: Page,
+  { startAfterMs }: { startAfterMs: number | null }
+) {
+  remoteTurns += 1
+  const id = `remote-turn-${remoteTurns}`
+  const publish = (status: string) =>
+    page.evaluate(
+      async ({ id, status, uid }) => {
+        const frame = {
+          type: "message",
+          id,
+          messageID: id,
+          turnID: id,
+          clientMessageID: `${id}-client`,
+          threadID: "main",
+          graphID: "",
+          role: "user",
+          status,
+          content: "Sent from another device",
+          authorUID: uid,
+          createdAt: new Date().toISOString(),
+        }
+        for (const topic of [`user:${uid}`, `thread:${uid}\u0000main`])
+          await window.__dittoSimulator!.runScenarioAction("publishFrame", {
+            topic,
+            frame,
+          })
+      },
+      { id, status, uid: SIMULATOR_UID }
+    )
+  await startSampling(page)
+  await publish("queued")
+  if (startAfterMs !== null) {
+    await page.waitForTimeout(startAfterMs)
+    await publish("running")
+    await page.waitForTimeout(400)
+    await publish("completed")
+    await page.waitForTimeout(400)
+  } else {
+    // Past ABOUT_TO_START_GRACE_MS (2 s) in SendMessage.tsx.
+    await page.waitForTimeout(3_000)
+  }
+  const sampled = await stopSampling(page)
+  if (startAfterMs === null) await publish("canceled")
+  return summarize(sampled.frames, sampled.resizes, sampled.mounts)
+}
+
 export async function prepareQueuePanelFlash(page: Page): Promise<void> {
   await page.addInitScript((ackMs: number) => {
     // The default simulator socket is a stub without the command protocol;
@@ -226,6 +299,11 @@ export async function runQueuePanelFlash(
 ): Promise<Record<string, unknown>> {
   page.setDefaultTimeout(15_000)
   const composer = page.locator(TEXTAREA).first()
+  // Phones land on the Home dashboard, whose composer is hidden: open Main.
+  await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
+    timeout: 45_000,
+  })
+  await page.evaluate(() => window.__dittoSimulator!.openMainThread())
   await composer.waitFor({ state: "visible", timeout: 45_000 })
   await installProbe(page)
   const failures: string[] = []
@@ -297,7 +375,25 @@ export async function runQueuePanelFlash(
       .__dittoSimReplyMarkdown
   })
 
-  const metrics = { ordinary, queued: queuedSummary }
+  // The queued turn above starts only once the reply ahead of it ends, and the
+  // composer reads idle for a moment in between: wait for the queue to empty.
+  if (!(await waitForQuietQueue(page)))
+    throw new Error("the queued turn never left the queue panel")
+  // A turn another device sent to this chat. This page never sent it, so only
+  // the frames say what it is: the server's queued row, then `running` a
+  // moment later. A preview showed every watching device drawing the panel.
+  const remote = await publishRemoteTurn(page, { startAfterMs: 150 })
+  if (remote.panelMounts > 0 || remote.panelFrames > 0)
+    failures.push(
+      `another device's ordinary send drew the queue panel (${remote.panelMounts} mount(s), ${remote.panelFrames} painted frame(s))`
+    )
+  // The same lone row, but the server never starts it: a real wait, which
+  // must show once the about-to-start grace has passed.
+  const stalled = await publishRemoteTurn(page, { startAfterMs: null })
+  if (stalled.panelMounts === 0)
+    failures.push("a lone queued row that never started was never shown")
+
+  const metrics = { ordinary, queued: queuedSummary, remote, stalled }
   if (failures.length > 0)
     throw new Error(`${failures.join("; ")}: ${JSON.stringify(metrics)}`)
   return metrics
