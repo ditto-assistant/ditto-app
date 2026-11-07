@@ -323,8 +323,8 @@ describe("Settings is one history entry", () => {
       await waitFor(() => expect(asked).toHaveBeenCalled(), { timeout: 4000 })
       // Held: the fallback has not written the URL yet.
       expect(window.location.pathname).toMatch(/^\/settings/)
-      unregister()
-      unregister = undefined
+      // Approve with the guard still mounted (unmounting it cancels the
+      // pending intent by design).
       approve(true)
       await waitFor(() =>
         expect(window.location.pathname).toBe("/chat/demo-thread")

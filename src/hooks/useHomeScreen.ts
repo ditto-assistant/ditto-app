@@ -163,13 +163,7 @@ const requestArchive = () => setMainSurface("archived")
 // The default reads the last tab WRITTEN, not the signal: in Solid 2 a write
 // is not visible until the next flush, so `setSettingsSurfaceTab("apps");
 // requestSettings()` would otherwise open the previous tab.
-// The default is the last Settings page; Friends and Archive, which a panel
-// may also have selected, are pages of their own and never the default.
-const requestSettings = (
-  tab: SettingsSurfaceTab = isSettingsTab(latestSettingsTab)
-    ? latestSettingsTab
-    : DEFAULT_SETTINGS_TAB
-) => {
+const requestSettings = (tab: SettingsSurfaceTab = latestSettingsTab) => {
   if (tab === "friends") return requestFriends()
   if (tab === "archived") return requestArchive()
   const next = isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB
@@ -443,15 +437,20 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
     deferSurfaceLeave(() => setSettingsSurfaceTab(tab))
   )
     return
+  // Some content panels select Friends or Archive, which are pages of their
+  // own rather than Settings tabs. Chosen from Settings, open that page and
+  // keep the Settings page as the one Settings reopens on, so a later
+  // requestSettings() does not land on Friends (review on #3934). Outside
+  // Settings, the legacy "set the tab, then requestSettings()" call still
+  // opens them.
+  if (mainSurface() === "settings" && (tab === "friends" || tab === "archived")) {
+    if (tab === "friends") requestFriends()
+    else requestArchive()
+    return
+  }
   if (tab !== "secrets") setSecretFormRequest(undefined)
   latestSettingsTab = tab
   setSettingsSurfaceTabSignal(tab)
-  // Some content panels select Friends or Archive, which are pages of their
-  // own rather than Settings tabs.
-  if (mainSurface() === "settings") {
-    if (tab === "friends") requestFriends()
-    else if (tab === "archived") requestArchive()
-  }
   if (typeof window === "undefined") return
   try {
     if (isSettingsTab(tab)) localStorage.setItem(SETTINGS_LAST_TAB_KEY, tab)
