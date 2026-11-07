@@ -272,6 +272,11 @@ describe("helpers", () => {
     ).toBe(true)
     expect(
       isComposioCallbackURL(
+        "https://ditto-app-dev--pr-9-abc.web.app/settings/apps?composio_connection=complete"
+      )
+    ).toBe(true)
+    expect(
+      isComposioCallbackURL(
         "https://app.heyditto.ai/other?composio_connection=complete"
       )
     ).toBe(false)

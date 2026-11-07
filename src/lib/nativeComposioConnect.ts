@@ -56,7 +56,7 @@ const CALLBACK_PATH = "/settings/apps"
 
 /** Ditto's own Firebase sites and their PR preview channels, nothing else. */
 const FIREBASE_CALLBACK_HOST =
-  /^(?:ditto-app-dev|ditto-v2)(?:--pr[1-9]\d*-[a-z0-9-]+)?\.web\.app$/
+  /^(?:ditto-app-dev|ditto-v2)(?:--pr-?[1-9]\d*-[a-z0-9-]+)?\.web\.app$/
 
 /**
  * Hosts the backend can send a native callback to: production and its
