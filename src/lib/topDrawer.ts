@@ -97,7 +97,17 @@ export function observeTopDrawerGeometry(): () => void {
     if (!frame) frame = requestAnimationFrame(measure)
   }
   const resize = new ResizeObserver(schedule)
-  const observer = new MutationObserver(schedule)
+  const observer = new MutationObserver((records) => {
+    // Most mutations are transcript or sidebar rows. Those cannot move the
+    // header, and measuring after each batch forces a layout of the whole app.
+    // ResizeObserver handles the header's own size; keep watching changes to
+    // its ancestors and replacement/removal of the header itself.
+    if (
+      document.querySelector(".shell-header") !== header ||
+      records.some(({ target }) => header !== null && target.contains(header))
+    )
+      schedule()
+  })
   const app = document.getElementById("root")
   if (app) observer.observe(app, { childList: true, subtree: true })
   const theme = new MutationObserver(schedule)
