@@ -30,7 +30,11 @@ const [emailVerified, setEmailVerified] = createSignal(true)
 const [tokenRevision, setTokenRevision] = createSignal(0)
 const [threadId, setThreadId] = createSignal<string | null>(null)
 let beforeLeave: (event: BeforeLeaveEventArgs) => void
-const navigate = vi.fn((path: string) => setPathname(path.split("?")[0]))
+// A numeric delta is a history traversal (ViewUrlSync pops its own Settings
+// entry with navigate(-1)); it does not move this mocked location.
+const navigate = vi.fn((path: string | number) => {
+  if (typeof path === "string") setPathname(path.split("?")[0])
+})
 
 vi.mock("@solidjs/router", () => ({
   useLocation: () => ({
@@ -430,6 +434,63 @@ describe("ViewUrlSync", () => {
 })
 
 describe("guarded router history", () => {
+  // Review on #3934: while our own pop out of Settings is pending, only the
+  // first Back (ours) skips the leave guard. A second Back the user presses
+  // in that window must still be asked about unsaved changes.
+  it("lets only its own pending pop out of Settings skip the leave guard", async () => {
+    setPathname("/settings/models")
+    flush()
+    setSearch("")
+    flush()
+    window.history.replaceState(
+      { _depth: 1, dittoSettingsReturn: "/chat/research-main" },
+      ""
+    )
+    render(() => <ViewUrlSync />)
+    flush()
+    expect(mainSurface()).toBe("settings")
+    setThreadId("research-main")
+    flush()
+    setMainSurface("chat")
+    flush()
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(-1))
+    const asked = vi.fn(async () => true)
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: asked,
+    })
+    const event = () => ({
+      to: -1,
+      from: {
+        pathname: pathname(),
+        search: search(),
+        hash: "",
+        state: null,
+        key: "old",
+        query: {},
+      },
+      options: {},
+      defaultPrevented: false,
+      preventDefault: vi.fn(),
+      retry: vi.fn(),
+    })
+    try {
+      const ours = event()
+      beforeLeave(ours)
+      flush()
+      expect(ours.preventDefault).not.toHaveBeenCalled()
+      expect(asked).not.toHaveBeenCalled()
+      const users = event()
+      beforeLeave(users)
+      flush()
+      expect(users.preventDefault).toHaveBeenCalledOnce()
+      await waitFor(() => expect(asked).toHaveBeenCalledOnce())
+    } finally {
+      unregister()
+      window.history.replaceState(null, "")
+    }
+  })
+
   it.each([false, true])(
     "keeps URL and thread stable until browser Back is allowed (%s)",
     async (allowed) => {

@@ -33,6 +33,20 @@ export function settingsReturnFromState(state: unknown): string | undefined {
   return typeof value === "string" && !isSettingsPath(value) ? value : undefined
 }
 
+/**
+ * Whether two app paths name the same place. The recorded return path is the
+ * raw location, while the exit is rebuilt through URLSearchParams, so the
+ * same query can be encoded differently (`%20` vs `+`, param order).
+ */
+export function samePlace(a: string, b: string): boolean {
+  const parse = (path: string) => {
+    const url = new URL(path, "https://ditto.invalid")
+    url.searchParams.sort()
+    return `${url.pathname}?${url.searchParams.toString()}${url.hash}`
+  }
+  return parse(a) === parse(b)
+}
+
 /** The Memory space a path is in (`?graph=`; absent or `main` is Main). */
 export function graphOfPath(path: string): string {
   const graph = new URL(path, "https://ditto.invalid").searchParams.get("graph")
@@ -73,7 +87,12 @@ export function planSettingsHistoryStep(args: {
     return { kind: "navigate", replace: true, state: keep }
 
   // Leaving Settings for the page it was opened from goes back to that entry.
-  if (fromSettings && !args.normalize && returnPath === args.desired)
+  if (
+    fromSettings &&
+    !args.normalize &&
+    returnPath !== undefined &&
+    samePlace(returnPath, args.desired)
+  )
     return { kind: "back" }
 
   // The Memory space changed while in Settings. Popping would land on the

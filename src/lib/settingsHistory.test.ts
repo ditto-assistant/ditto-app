@@ -3,6 +3,7 @@ import {
   graphOfPath,
   isSettingsPath,
   planSettingsHistoryStep,
+  samePlace,
   SETTINGS_RETURN_STATE_KEY,
   settingsReturnFromState,
 } from "@/lib/settingsHistory"
@@ -75,6 +76,23 @@ describe("planSettingsHistoryStep", () => {
         desired: "/chat/t1",
         normalize: false,
         entryState: { _depth: 3, ...from("/chat/t1") },
+      })
+    ).toEqual({ kind: "back" })
+  })
+
+  // The return path is the raw URL; the exit is rebuilt by URLSearchParams
+  // (review on #3934). An equivalent query in another encoding still pops.
+  it.each([
+    ["/chat/t1?graph=team%20a", "/chat/t1?graph=team+a"],
+    ["/chat/t1?b=2&graph=a", "/chat/t1?graph=a&b=2"],
+    ["/chat/t%C3%A9", "/chat/t\u00e9"],
+  ])("pops when the return path %s and the exit %s are the same place", (recorded, desired) => {
+    expect(
+      planSettingsHistoryStep({
+        current: "/settings/apps",
+        desired,
+        normalize: false,
+        entryState: from(recorded),
       })
     ).toEqual({ kind: "back" })
   })
@@ -191,5 +209,16 @@ describe("graphOfPath", () => {
     ["/settings/models?x=1&graph=b", "b"],
   ])("%s → %s", (path, graph) => {
     expect(graphOfPath(path)).toBe(graph)
+  })
+})
+
+describe("samePlace", () => {
+  it("ignores query encoding and order", () => {
+    expect(samePlace("/chat/a?x=1%202&y=3", "/chat/a?y=3&x=1+2")).toBe(true)
+  })
+  it("distinguishes paths, values and hashes", () => {
+    expect(samePlace("/chat/a", "/chat/b")).toBe(false)
+    expect(samePlace("/chat/a?graph=a", "/chat/a?graph=b")).toBe(false)
+    expect(samePlace("/chat/a#x", "/chat/a#y")).toBe(false)
   })
 })

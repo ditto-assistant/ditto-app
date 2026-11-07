@@ -71,6 +71,9 @@ export default function ViewUrlSync() {
   // Leaving Settings pops its entry; until the router lands there, the
   // reflected path is already on its way and must not be written again.
   let pendingTraversal: string | undefined
+  // Only the first traversal after our own navigate(-1) is ours. A second
+  // Back the user presses while it is pending must still meet the guard.
+  let ownTraversalUnconfirmed = false
   let traversalTimer: ReturnType<typeof setTimeout> | undefined
   const [appliedPath, setAppliedPath] = createSignal<string | null>(null)
   onCleanup(() => clearTimeout(traversalTimer))
@@ -82,9 +85,13 @@ export default function ViewUrlSync() {
     if (!canHydrate() || reflecting || event.defaultPrevented) return
     // Our own pop out of Settings: leaving was approved before it started.
     // The router reports a history traversal as its delta, so only that one
-    // step back skips the guard; any other navigation in the meantime (a link,
-    // a programmatic navigate) is still asked about unsaved changes.
-    if (pendingTraversal !== undefined && event.to === -1) return
+    // step back, once, skips the guard; another Back, a link or a
+    // programmatic navigate in the meantime is still asked about unsaved
+    // changes.
+    if (ownTraversalUnconfirmed && event.to === -1) {
+      ownTraversalUnconfirmed = false
+      return
+    }
     if (deferSurfaceLeave(() => event.retry(true))) event.preventDefault()
   })
 
@@ -94,6 +101,7 @@ export default function ViewUrlSync() {
     ([destination, ready]) => {
       if (!ready || destination === appliedPath()) return
       pendingTraversal = undefined
+      ownTraversalUnconfirmed = false
       clearTimeout(traversalTimer)
       const pathname = location.pathname
       applyApprovedSurfaceNavigation(() => {
@@ -231,6 +239,7 @@ export default function ViewUrlSync() {
         try {
           if (step.kind === "back") {
             pendingTraversal = desired
+            ownTraversalUnconfirmed = true
             navigate(-1)
             // A traversal that never lands (blocked, or no entry after all)
             // must not strand the URL. Replace the Settings entry rather than
@@ -239,6 +248,7 @@ export default function ViewUrlSync() {
             traversalTimer = setTimeout(() => {
               if (pendingTraversal !== desired) return
               pendingTraversal = undefined
+              ownTraversalUnconfirmed = false
               if (location.pathname + location.search === desired) return
               reflecting = true
               try {
