@@ -37,8 +37,8 @@ import {
   PassportVendor,
   PassportVendorID,
   PassportVendorIDSchema,
-  uploadPassportImport,
   unlockPassport,
+  uploadPassportImport,
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
 import {
@@ -342,6 +342,7 @@ export default function ImportTabContent() {
   }
 
   const handleUpload = async () => {
+    const actorUID = passportUser()?.uid
     const graph = activeGraph()
     if (!graph.ready || !graph.canWrite) {
       toast.error(
@@ -411,6 +412,19 @@ export default function ImportTabContent() {
           return
         }
         file = unlocked.ok
+        if (
+          passportUser()?.uid !== actorUID ||
+          !activeGraphTargetMatches(target, activeGraph())
+        ) {
+          setErrorMessage(
+            t(
+              msg(
+                "Your account or workspace changed. Choose the passport again to restore it."
+              )
+            )
+          )
+          return
+        }
       }
       const result = await uploadPassportImport(vendor, file, target.kgID)
       if (result.err || !result.ok) {
