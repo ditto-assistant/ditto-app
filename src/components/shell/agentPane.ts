@@ -11,6 +11,7 @@ import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useThreads } from "@/hooks/useThreads"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import {
+  dittoCodeAgentIds,
   isDittoCodeAgent,
   isDittoCodeSession,
   isRouterEndpointAgent,
@@ -143,16 +144,19 @@ export function useAgentPaneDirectory() {
   // Router endpoints (DITTO-2489) are dev work, listed under Code with Ditto
   // Code, never with the person's agents. The Ditto Code endpoint itself is
   // the launcher's Ditto Code cell, so it is not repeated among them.
+  // A legacy Ditto Code endpoint has no system-kind marker and is known only
+  // by owning a Ditto Code session, so the loaded sessions vouch for it.
+  const codeAgents = createMemo(() => dittoCodeAgentIds(threads.sessions()))
   const listed = createMemo(() =>
     active().filter(
       (agent) =>
-        !isDittoCodeAgent(agent, new Set()) && !isRouterEndpointAgent(agent)
+        !isDittoCodeAgent(agent, codeAgents()) && !isRouterEndpointAgent(agent)
     )
   )
   const routers = createMemo(() =>
     active().filter(
       (agent) =>
-        isRouterEndpointAgent(agent) && !isDittoCodeAgent(agent, new Set())
+        isRouterEndpointAgent(agent) && !isDittoCodeAgent(agent, codeAgents())
     )
   )
   const agents = createMemo(() =>

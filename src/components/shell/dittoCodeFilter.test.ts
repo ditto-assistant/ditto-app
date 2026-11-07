@@ -3,6 +3,7 @@ import { ChatAgentSchema } from "@/api/chatAgents"
 import { DITTO_CODE_SYSTEM_KIND } from "@/lib/codeThreads"
 import type { Session } from "@/api/sessions"
 import {
+  dittoCodeAgentIds,
   isDittoCodeAgent,
   isRouterEndpointAgent,
   routerEndpointName,
@@ -57,6 +58,30 @@ describe("Router endpoint agents", () => {
     })
     expect(isDittoCodeAgent(code, new Set())).toBe(true)
     expect(isDittoCodeAgent(mine, new Set())).toBe(false)
+  })
+  it("knows a legacy Ditto Code endpoint by the Code session it owns", () => {
+    // No system-kind marker: only its Code task vouches for it, so the
+    // router list (which feeds the launcher's Code group) must not repeat
+    // the Ditto Code cell.
+    const legacy = parse({
+      id: "legacy-code",
+      metadata: { inference: { endpointId: "ep-legacy" } },
+    })
+    const task = {
+      id: "task-thread",
+      agentId: "legacy-code",
+      metadata: { codeTask: { jobId: "job" } },
+    } as Session
+    const chat = {
+      id: "chat-thread",
+      agentId: "ordinary",
+      metadata: {},
+    } as Session
+    const ids = dittoCodeAgentIds([task, chat])
+    expect([...ids]).toEqual(["legacy-code"])
+    expect(isRouterEndpointAgent(legacy)).toBe(true)
+    expect(isDittoCodeAgent(legacy, ids)).toBe(true)
+    expect(isDittoCodeAgent(legacy, new Set())).toBe(false)
   })
 })
 

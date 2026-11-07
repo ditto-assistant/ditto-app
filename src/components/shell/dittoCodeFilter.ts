@@ -70,6 +70,22 @@ export function routerEndpointName(agent: ChatAgent): string {
   return typeof slug === "string" ? slug.trim() : ""
 }
 
+/**
+ * The agents that own a positively identified Ditto Code session. A legacy
+ * Ditto Code endpoint carries no system-kind marker and is known only this
+ * way.
+ */
+export function dittoCodeAgentIds(
+  sessions: readonly Session[]
+): Set<string> {
+  return new Set(
+    sessions
+      .filter(isDittoCodeSession)
+      .map((session) => session.agentId ?? "")
+      .filter(Boolean)
+  )
+}
+
 /** Sessions and agents with everything Ditto Code taken out. */
 export function withoutDittoCode(
   sessions: readonly Session[],
@@ -81,9 +97,7 @@ export function withoutDittoCode(
   const codeSessions = [...sessions, ...knownSessions].filter(
     isDittoCodeSession
   )
-  const codeAgentIds = new Set(
-    codeSessions.map((session) => session.agentId ?? "").filter(Boolean)
-  )
+  const codeAgentIds = dittoCodeAgentIds(codeSessions)
   // A legacy child can share an endpoint ID with a positively identified Code
   // thread. Its exact endpoint identity is safe; its display slug is not.
   const codeEndpointIds = new Set(
