@@ -1473,7 +1473,7 @@ it("checks personal prose against original evidence before returning the reviewe
   const review = mocks.infer.mock.calls[2][0]
   expect(review.systemPrompt).toContain("GROUNDING REVIEW:")
   expect(JSON.parse(review.prompt)).toMatchObject({
-    evidence: { sources: [recordedStatus] },
+    sources: [recordedStatus],
     draft: uncheckedSummary,
   })
   expect(progress).toHaveBeenLastCalledWith({
@@ -1525,4 +1525,36 @@ it("does not publish even a reviewed personal answer after cancellation", async 
       instruction: "What needs follow-up?",
     })
   ).rejects.toMatchObject({ name: "AbortError" })
+})
+
+it("retains original memory cards after two invalid presentations without rebinding invented references", async () => {
+  mocks.search.mockResolvedValueOnce({
+    query: "QA",
+    sources: [recordedStatus],
+    memories: [],
+  })
+  const invalid = {
+    ...uncheckedSummary,
+    panels: [{ ...uncheckedSummary.panels[0], sourceIds: ["memory:invented"] }],
+  }
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({ version: 1, focus: "sources", searchQuery: "QA" })
+    )
+    .mockResolvedValueOnce(JSON.stringify(invalid))
+    .mockResolvedValueOnce(JSON.stringify(invalid))
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What needs follow-up?",
+  })
+  expect(result.message).toContain("couldn't finish arranging")
+  expect(result.panels).toEqual([
+    expect.objectContaining({ layout: "list", sourceIds: [recordedStatus.id] }),
+  ])
+  expect(JSON.stringify(result)).not.toContain("still pending")
+  expect(JSON.parse(mocks.infer.mock.calls[2][0].prompt)).toMatchObject({
+    validationError: "unknown_source",
+    allowedSourceIds: [recordedStatus.id],
+  })
+  expect(mocks.infer).toHaveBeenCalledTimes(3)
 })
