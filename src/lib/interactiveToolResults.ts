@@ -1,0 +1,98 @@
+import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
+
+/**
+ * Tool-result kinds the chat renders as an interactive card (an approval, a
+ * proposal, a workflow control). Shared by MessagePartsRenderer, which draws
+ * them, and the agent activity note, which must not fold one away while it
+ * still waits on the person.
+ */
+export const INTERACTIVE_TOOL_RESULT_KINDS: ReadonlySet<string> = new Set([
+  "artifact_delete_proposal",
+  "automation_proposal",
+  "browser_action_proposal",
+  "composio_action_proposal",
+  "feedback_followup_proposal",
+  "feedback_proposal",
+  "job_approval_proposal",
+  "recipe_proposal",
+  "recipe_run_proposal",
+  "recipe_update_proposal",
+  "settings_proposal",
+  "ui_action",
+  "tool_approval_proposal",
+  "workflow_action_proposal",
+  "workflow_approval_proposal",
+  "workflow_card",
+  "workflow_guide",
+  "workflow_template_list",
+])
+
+export const getInteractiveToolResultRecord = (
+  value: unknown
+): Record<string, unknown> | null =>
+  findStructuredOutputRecord(value, (record) => {
+    const kind = record.kind
+    return typeof kind === "string" && INTERACTIVE_TOOL_RESULT_KINDS.has(kind)
+  })
+
+/**
+ * Statuses after which a card no longer asks the person for anything: decided,
+ * launched (the person already confirmed and the work is under way), or
+ * finished. Vocabulary from the approval/proposal cards in chat-message.
+ * Waiting statuses (`pending`, `awaiting_approval`, `awaiting_confirmation`,
+ * `draft`) and any status not listed here stay unresolved.
+ */
+const SETTLED_STATUSES: ReadonlySet<string> = new Set([
+  "applied",
+  "approved",
+  "cancelled",
+  "canceled",
+  "committed",
+  "completed",
+  "confirmed",
+  "created",
+  "declined",
+  "delivered",
+  "denied",
+  "dismissed",
+  "done",
+  "executed",
+  "executing",
+  "expired",
+  "failed",
+  "fanning_out",
+  "queued",
+  "ran",
+  "rejected",
+  "resolved",
+  "running",
+  "started",
+  "succeeded",
+  "synthesizing",
+])
+
+/**
+ * Job and workflow approvals carry the durable job/workflow status, where
+ * `pending` means already approved and dispatched. Their cards
+ * (JobApprovalCard, WorkflowApprovalCard `statusToCardState`) ask the person
+ * only while the status is absent or `awaiting_approval`.
+ */
+const LIFECYCLE_APPROVAL_KINDS: ReadonlySet<string> = new Set([
+  "job_approval_proposal",
+  "workflow_approval_proposal",
+])
+
+/**
+ * Whether a tool result is an interactive card that may still need the
+ * person: any interactive kind whose recorded status is absent or not
+ * settled. Unknown status reads as unresolved, so the card stays visible.
+ */
+export const isUnresolvedInteractiveResult = (output: unknown): boolean => {
+  const record = getInteractiveToolResultRecord(output)
+  if (!record) return false
+  const status = record.status
+  if (LIFECYCLE_APPROVAL_KINDS.has(record.kind as string)) {
+    return !status || status === "awaiting_approval"
+  }
+  return !(typeof status === "string" && SETTLED_STATUSES.has(status))
+}
