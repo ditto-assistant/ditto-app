@@ -1,3 +1,4 @@
+import { toUserFacingError } from "@/lib/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { useQuery } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
@@ -394,6 +395,9 @@ export default function ImportTabContent() {
       const target = {
         alias: graph.alias,
         kgID: graph.kgID,
+        companyID: graph.companyID,
+        companySlug: graph.companySlug,
+        companyName: graph.companyName,
         label:
           graph.status === "main" ? t(msg("your personal Space")) : graph.label,
       }
@@ -402,13 +406,7 @@ export default function ImportTabContent() {
         setPassportCredential("")
         const unlocked = await unlockPassport(file, credential)
         if (unlocked.err) {
-          setErrorMessage(
-            t(
-              msg(
-                "Could not unlock this passport. Use the vault password or recovery code that was valid when you downloaded it."
-              )
-            )
-          )
+          setErrorMessage(toUserFacingError(unlocked.err, t).message)
           return
         }
         file = unlocked.ok
@@ -534,14 +532,16 @@ export default function ImportTabContent() {
   const credentialScope = createMemo(() =>
     JSON.stringify([
       selectedVendor(),
-      selectedFile()?.name,
-      selectedFile()?.lastModified,
       activeGraph().alias,
       activeGraph().kgID,
+      activeGraph().companyID,
       passportUser()?.uid,
     ])
   )
   createEffect(credentialScope, () => {
+    setPassportCredential("")
+  })
+  createEffect(selectedFile, () => {
     setPassportCredential("")
   })
 

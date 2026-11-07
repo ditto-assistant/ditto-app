@@ -34,3 +34,17 @@ describe("simulator passport export estimate", () => {
     }
   )
 })
+
+import { createRouter } from "./routes/router"
+import { passportRoutes } from "./routes/connectionsPassport"
+
+it("handles encrypted restore locally without pretending to decrypt a real passport", () => {
+  const route = createRouter(passportRoutes)
+  const form = new FormData()
+  form.append("file", new File(["encrypted"], "passport.zip"))
+  form.append("credential", "private-password")
+  const result = route("/api/v5/passport/unlock", "POST", form)
+  expect(result?.handled).toBe(true)
+  expect(result?.status).toBe(501)
+  expect(JSON.stringify(result)).not.toContain("private-password")
+})

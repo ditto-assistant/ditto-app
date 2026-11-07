@@ -413,12 +413,14 @@ export async function unlockPassport(
   try {
     const form = new FormData()
     form.append("file", file)
-    form.append("credential", credential)
-    form.append("recovery", String(credential.trim().startsWith("ditto_rec_")))
+    const recovery = /^ditto_rec_[0-9a-f]{64}$/.test(credential.trim())
+    form.append("credential", recovery ? credential.trim() : credential)
+    form.append("recovery", String(recovery))
     const response = await fetchWithDittoHeaders(
       `${getAPIBaseURL()}/api/v5/passport/unlock`,
       { method: "POST", body: form }
     )
+    if (response.status === 401) return { err: new AuthRequiredError() }
     if (!response.ok)
       return { err: parseDittoErrorResponse(response, await response.text()) }
     return {
