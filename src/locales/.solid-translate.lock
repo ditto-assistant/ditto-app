@@ -45622,6 +45622,70 @@
       "hash": "1829c69aebcc57c7",
       "source": "See image attachments while a queued reply streams"
     },
+    "A more responsive agent list": {
+      "source": "A more responsive agent list",
+      "hash": "2d4c6de09e5d2e8d"
+    },
+    "Ask anything. Shape what you see.": {
+      "source": "Ask anything. Shape what you see.",
+      "hash": "7c99e2d37355ddc3"
+    },
+    "Ask Home about more than your data": {
+      "source": "Ask Home about more than your data",
+      "hash": "cc331107ce430801"
+    },
+    "Browse large agent lists more smoothly": {
+      "source": "Browse large agent lists more smoothly",
+      "hash": "e9871abecb687266"
+    },
+    "Couldn't send feedback": {
+      "source": "Couldn't send feedback",
+      "hash": "b0d49b5191d88896"
+    },
+    "Feedback and issue reports": {
+      "source": "Feedback and issue reports",
+      "hash": "1a8d7da620894203"
+    },
+    "Get answers to general questions": {
+      "source": "Get answers to general questions",
+      "hash": "0394df54fb884b1f"
+    },
+    "Home answers now display simple bold, italic, and inline-code formatting. When a search about recent activity finds only older memories, Home gives their dates and clarifies that they may not reflect your latest activity.": {
+      "source": "Home answers now display simple bold, italic, and inline-code formatting. When a search about recent activity finds only older memories, Home gives their dates and clarifies that they may not reflect your latest activity.",
+      "hash": "7df4df35c1efb793"
+    },
+    "Home can now help with explanations, ideas, and plans, as well as searches through your personal data. Home organizes substantive answers into focused cards that you can pin and revisit.": {
+      "source": "Home can now help with explanations, ideas, and plans, as well as searches through your personal data. Home organizes substantive answers into focused cards that you can pin and revisit.",
+      "hash": "d2e4fe9537bde965"
+    },
+    "Issue reports refresh their status and summary while keeping the list, details, and drafts visible if a background refresh fails. If sending a feedback draft fails, the error explanation now appears whether you send it from its card or from Review.": {
+      "source": "Issue reports refresh their status and summary while keeping the list, details, and drafts visible if a background refresh fails. If sending a feedback draft fails, the error explanation now appears whether you send it from its card or from Review.",
+      "hash": "dcad5d2ab413884f"
+    },
+    "Keep feedback reports up to date": {
+      "source": "Keep feedback reports up to date",
+      "hash": "7430cb86b5078a9f"
+    },
+    "Read formatted answers and dated evidence": {
+      "source": "Read formatted answers and dated evidence",
+      "hash": "b46360ef72192d2a"
+    },
+    "The sidebar now renders large agent lists in smaller batches, helping the app stay responsive when opening accounts with many agents and chats.": {
+      "source": "The sidebar now renders large agent lists in smaller batches, helping the app stay responsive when opening accounts with many agents and chats.",
+      "hash": "1636ecd0a2b79805"
+    },
+    "Ground recent-memory answers in dates": {
+      "hash": "54e0e7755441a211",
+      "source": "Ground recent-memory answers in dates"
+    },
+    "More reliable context from Home": {
+      "hash": "493a912d86db9d24",
+      "source": "More reliable context from Home"
+    },
+    "When you ask about recent activity but matching memories are older, Home now bases its date range and freshness note on the timestamps of those memories. This helps distinguish older results from your latest activity.": {
+      "hash": "2771cedf6c443818",
+      "source": "When you ask about recent activity but matching memories are older, Home now bases its date range and freshness note on the timestamps of those memories. This helps distinguish older results from your latest activity."
+    },
     "No multi-step workflows yet — create one in Settings → Workflows first.": {
       "hash": "ebcb3ad71913aab0",
       "source": "No multi-step workflows yet — create one in Settings → Workflows first."
