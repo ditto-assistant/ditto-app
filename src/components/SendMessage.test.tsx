@@ -12353,6 +12353,22 @@ describe("Temporary Chats composer text lifecycle", () => {
     surfaces.openNewChat()
   })
 
+  it("does not carry a temporary draft into another account", () => {
+    openTemporarySurface()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "private temporary draft" } })
+    mockAuthUser[1]({ uid: "other-account" })
+    mockAccountStateVersion[1]((version) => version + 1)
+    flush()
+    expect(textarea.value).toBe("")
+    const before = temporaryChatSendRequest().seq
+    fireEvent.keyDown(textarea, { key: "Enter" })
+    expect(temporaryChatSendRequest().seq).toBe(before)
+  })
+
   it("keeps an existing chat draft separate from the temporary draft", () => {
     const surfaces = useSurfaceCoordinator()
     surfaces.openNewChat()
@@ -12429,6 +12445,31 @@ describe("Code mode new-task composer", () => {
     setCodeTaskDraft("")
     clearCodeTask("test-user-123", "")
     useSurfaceCoordinator().openNewChat()
+  })
+
+  it("does not carry a code-task draft into another account", async () => {
+    const starter = vi.fn(async () => ({
+      status: "started" as const,
+      jobId: "job-1",
+    }))
+    const unregister = registerCodeTaskStarter(starter)
+    try {
+      requestCode()
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "private code draft" } })
+      mockAuthUser[1]({ uid: "other-account" })
+      mockAccountStateVersion[1]((version) => version + 1)
+      flush()
+      expect(textarea.value).toBe("")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await Promise.resolve()
+      expect(starter).not.toHaveBeenCalled()
+    } finally {
+      unregister()
+    }
   })
 
   it("writes a code task with the chat composer, keeping the chat draft apart", async () => {

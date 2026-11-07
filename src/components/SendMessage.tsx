@@ -432,6 +432,10 @@ const [failedComposerSubmissions, setFailedComposerSubmissions] = createSignal<
   FailedComposerSubmission[]
 >([])
 let failedComposerSubmissionID = 0
+// These two surface drafts are module signals and can outlive the composer.
+// Remember their owner across remounts as well as account switches.
+let codeSurfaceDraftOwner: string | null = null
+let temporarySurfaceDraftOwner: string | null = null
 
 const COMPOSER_FOCUS_LEASE_MS = 5_000
 
@@ -1044,6 +1048,13 @@ export default function SendMessage(props: SendMessageProps) {
   // same mentions, drafts and keyboard as Chats, but submit hands the prompt
   // to the Code surface instead of sending a chat turn (codeComposer.ts).
   const codeComposerAuth = useAuth()
+  const surfaceAccountScope = () =>
+    `${codeComposerAuth.accountScopedStateVersion()}:${codeComposerAuth.user()?.uid ?? ""}`
+  const [appliedCodeSurfaceScope, setAppliedCodeSurfaceScope] = createSignal<
+    string | null
+  >(null)
+  const [appliedTemporarySurfaceScope, setAppliedTemporarySurfaceScope] =
+    createSignal<string | null>(null)
   const codeComposerActive = (): boolean =>
     codeStartViewActive(codeComposerAuth.user()?.uid ?? "", activeGraph().kgID)
   // A code task's own thread: the chat composer continues the task through
@@ -1075,10 +1086,20 @@ export default function SendMessage(props: SendMessageProps) {
   })
   let lastAppliedCodeDraft: string | null = null
   createEffect(
-    () => [codeDraft.scopeKey(), codeDraft.hydration()],
-    () => {
-      const scopeKey = codeDraft.scopeKey()
-      const resolved = codeDraft.hydration()
+    () =>
+      [
+        surfaceAccountScope(),
+        codeComposerAuth.user()?.uid ?? "",
+        codeDraft.scopeKey(),
+        codeDraft.hydration(),
+      ] as const,
+    ([accountScope, uid, scopeKey, resolved]) => {
+      if (codeSurfaceDraftOwner !== null && codeSurfaceDraftOwner !== uid) {
+        setCodeTaskDraft("")
+        lastAppliedCodeDraft = null
+      }
+      codeSurfaceDraftOwner = uid
+      setAppliedCodeSurfaceScope(accountScope)
       if (!scopeKey || !resolved) return
       const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
       if (identity === lastAppliedCodeDraft) return
@@ -1109,10 +1130,23 @@ export default function SendMessage(props: SendMessageProps) {
   })
   let lastAppliedTemporaryDraft: string | null = null
   createEffect(
-    () => [temporaryDraft.scopeKey(), temporaryDraft.hydration()],
-    () => {
-      const scopeKey = temporaryDraft.scopeKey()
-      const resolved = temporaryDraft.hydration()
+    () =>
+      [
+        surfaceAccountScope(),
+        codeComposerAuth.user()?.uid ?? "",
+        temporaryDraft.scopeKey(),
+        temporaryDraft.hydration(),
+      ] as const,
+    ([accountScope, uid, scopeKey, resolved]) => {
+      if (
+        temporarySurfaceDraftOwner !== null &&
+        temporarySurfaceDraftOwner !== uid
+      ) {
+        composerSurfaces.setTemporaryChatDraft("")
+        lastAppliedTemporaryDraft = null
+      }
+      temporarySurfaceDraftOwner = uid
+      setAppliedTemporarySurfaceScope(accountScope)
       if (!scopeKey || !resolved) return
       const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
       if (identity === lastAppliedTemporaryDraft) return
@@ -1580,8 +1614,15 @@ export default function SendMessage(props: SendMessageProps) {
   } = useAuth()
   const activeComposerAccountScope = () =>
     `${accountScopedStateVersion()}:${authUser()?.uid ?? ""}`
+  const composerSurfaceBelongsToActiveAccount = () =>
+    temporaryComposerActive()
+      ? appliedTemporarySurfaceScope() === activeComposerAccountScope()
+      : codeComposerActive()
+        ? appliedCodeSurfaceScope() === activeComposerAccountScope()
+        : true
   const composerFieldBelongsToActiveAccount = () =>
     appliedAccountScope() === activeComposerAccountScope() &&
+    composerSurfaceBelongsToActiveAccount() &&
     composerFieldAccountScope === activeComposerAccountScope()
   // Only assign ownership once the provider has applied that account and
   // its text has reached the field. Composition can postpone that write.
@@ -1592,9 +1633,11 @@ export default function SendMessage(props: SendMessageProps) {
         composerText(),
         appliedAccountScope(),
         promptComposing(),
+        activeComposerAccountScope(),
+        composerSurfaceBelongsToActiveAccount(),
       ] as const,
-    ([element, text, scope, composing]) => {
-      if (!element || !scope) return
+    ([element, text, scope, composing, activeScope, surfaceReady]) => {
+      if (!element || !scope || scope !== activeScope || !surfaceReady) return
       composerField.write(text, {
         replace:
           composerFieldAccountScope !== null &&
