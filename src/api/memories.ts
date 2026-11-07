@@ -91,11 +91,16 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // so pre-flag backend responses still validate.
   agentSaved: z.boolean().optional(),
   // Server-owned delivery provenance ("mcp", "app_connected", "agent_welcome",
-  // "chat_platform"); see
-  // Memory.messageOrigin.
+  // "chat_platform", "approval_outcome"); see Memory.messageOrigin.
   messageContext: MessageContextSchema.optional().catch(undefined),
   messageOrigin: z
-    .enum(["mcp", "app_connected", "agent_welcome", "chat_platform"])
+    .enum([
+      "mcp",
+      "app_connected",
+      "agent_welcome",
+      "chat_platform",
+      "approval_outcome",
+    ])
     .optional()
     .catch(undefined),
   // Per-arm retrieval provenance on a search result (see Memory.retrievedBy).

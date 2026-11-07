@@ -268,7 +268,7 @@ interface ToolCallProgressData {
 // store held (minus rollbackData, which is now top-level — see streamingStore).
 interface SessionStreamState {
   messageContext?: MessageContext
-  messageOrigin?: "mcp"
+  messageOrigin?: "mcp" | "approval_outcome"
   sourceContext?: string
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
@@ -321,7 +321,7 @@ interface SessionStreamState {
 // the user message is already in the cache
 export interface StreamingAssistant {
   messageContext?: MessageContext
-  messageOrigin?: "mcp"
+  messageOrigin?: "mcp" | "approval_outcome"
   pendingMessageId: string // temp ID of message in cache
   output: ContentV2[]
   pendingModerationText?: string
@@ -341,7 +341,7 @@ export interface StreamingAssistant {
 
 export interface RemoteStreamIdentity {
   messageContext?: MessageContext
-  messageOrigin?: "mcp"
+  messageOrigin?: "mcp" | "approval_outcome"
   streamID?: string
   turnID?: string
   sourceContext?: string

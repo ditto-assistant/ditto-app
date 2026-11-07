@@ -7,6 +7,7 @@ import {
   useDeleteAgentArtifact,
 } from "@/hooks/useAgentArtifacts"
 import { msg, T, useT } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 /**
  * ArtifactDeleteProposalSchema mirrors the backend artifactDeleteProposal
@@ -66,6 +67,8 @@ export const ArtifactDeleteApprovalCard: Component<{
     "deleting" | "deleted" | "cancelled" | "error" | null
   >(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
 
   const spec = () => props.proposal.spec
   const scopedKg = () => spec().kg ?? undefined
@@ -102,6 +105,7 @@ export const ArtifactDeleteApprovalCard: Component<{
         kg: scopedKg(),
       })
       setOverride("deleted")
+      reportOutcome("approved", spec().title || spec().path)
     } catch (e) {
       setOverride("error")
       setErrorMsg(
@@ -198,7 +202,10 @@ export const ArtifactDeleteApprovalCard: Component<{
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => setOverride("cancelled")}
+                onClick={() => {
+                  setOverride("cancelled")
+                  reportOutcome("dismissed", spec().title || spec().path)
+                }}
                 disabled={state() === "deleting"}
               >
                 <X size={14} /> <T>Keep</T>

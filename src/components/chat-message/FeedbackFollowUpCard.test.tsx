@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   send: vi.fn(),
   setStatus: vi.fn(),
+  report: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -19,6 +20,7 @@ vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("./cardOutcome", () => ({ useCardOutcome: () => mocks.report }))
 vi.mock("@/api/feedbackReports", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/feedbackReports")>()),
   sendFeedbackFollowUp: mocks.send,
@@ -53,6 +55,7 @@ describe("FeedbackFollowUpCard", () => {
   beforeEach(() => {
     mocks.send.mockReset()
     mocks.setStatus.mockReset()
+    mocks.report.mockReset()
     mocks.setStatus.mockResolvedValue({ ok: { status: "dismissed" } })
   })
 
@@ -135,6 +138,22 @@ describe("FeedbackFollowUpCard", () => {
         status: "dismissed",
       })
     )
+  })
+
+  it("tells the agent about a dismissal the stored card could not record", async () => {
+    mocks.setStatus.mockRejectedValue(new Error("Network down"))
+    render(
+      withQuery(newClient(), () => (
+        <FeedbackFollowUpCard proposal={proposal()} toolCallId="tc-1" />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }))
+    flush()
+    expect(screen.getByText(/nothing was sent/i)).toBeTruthy()
+    await waitFor(() =>
+      expect(mocks.report).toHaveBeenCalledWith("dismissed", "FB-12")
+    )
+    expect(mocks.report).toHaveBeenCalledTimes(1)
   })
 
   it("keeps Send available when the send fails, instead of claiming it was sent", async () => {

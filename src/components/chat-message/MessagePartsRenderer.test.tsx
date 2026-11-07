@@ -1504,6 +1504,76 @@ describe("MessagePartsRenderer activity grouping", () => {
     ).not.toBeInTheDocument()
   })
 
+  // DITTO-2468: prose that introduces a card stays above it while streaming
+  // and after the message finalizes, so finishing does not pop text in above
+  // a card that was already on screen.
+  it("keeps prose that introduces a card in place when the turn finalizes", () => {
+    const parts: ContentV2[] = [
+      { type: "text", content: "Let me check your calendar." },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "lookup", name: "search_web", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: "lookup", output: '{"results":[]}' },
+      },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "card", name: "ui_action", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "card",
+          output: JSON.stringify({
+            kind: "ui_action",
+            title: "Review theme",
+            description: "Open the interface preferences.",
+            action: { type: "open_setting", target: "preferences.theme" },
+          }),
+        },
+      },
+    ]
+    const [streaming, setStreaming] = createSignal(true)
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="card-intro"
+        compactAssistant
+        isMessageStreaming={streaming()}
+      />
+    ))
+    const placement = () => {
+      const text = screen.getByText("Let me check your calendar.")
+      const card = screen.getByTestId("ui-action-card")
+      const toggle = screen.getByRole("button", { name: /Working|Details/ })
+      const details = document.getElementById(
+        toggle.getAttribute("aria-controls")!
+      )
+      return {
+        text,
+        inDetails: !!details?.contains(text),
+        aboveCard: !!(
+          text.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING
+        ),
+      }
+    }
+    const live = placement()
+    expect(live.inDetails).toBe(false)
+    expect(live.aboveCard).toBe(true)
+    setStreaming(false)
+    flush()
+    const done = placement()
+    expect(done.inDetails).toBe(false)
+    expect(done.aboveCard).toBe(true)
+    expect(done.text).toBe(live.text)
+  })
+
   it("keeps existing cards inline when the Gen UI Backroom flag is off", () => {
     const parts: ContentV2[] = [
       {
