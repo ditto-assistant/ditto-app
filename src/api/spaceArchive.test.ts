@@ -123,6 +123,35 @@ describe("archived Spaces", () => {
     expect(archivedSpaceForAlias(both, "acme-88")?.appID).toBe("acme-88")
   })
 
+  it("matches nothing when an exact id fits two archived Spaces, even if a slug fits a third", () => {
+    const [base] = spaces()
+    const byAppID: ArchivedSpace = {
+      ...base,
+      appID: "wanted",
+      kgID: "app_wanted_u1",
+      slug: "first",
+    }
+    const byKgID: ArchivedSpace = {
+      ...base,
+      appID: "second-1",
+      kgID: "wanted",
+      slug: "second",
+    }
+    const bySlug: ArchivedSpace = {
+      ...base,
+      appID: "third-1",
+      kgID: "app_third-1_u1",
+      slug: "wanted",
+    }
+    expect(
+      archivedSpaceForAlias([byAppID, byKgID, bySlug], "wanted")
+    ).toBeUndefined()
+    // One exact match still wins over a slug match.
+    expect(archivedSpaceForAlias([byAppID, bySlug], "wanted")?.appID).toBe(
+      "wanted"
+    )
+  })
+
   it("labels a Space by name, then slug, then id", () => {
     const [personal, company] = spaces()
     expect(archivedSpaceLabel(personal)).toBe("Client A")

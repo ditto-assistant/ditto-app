@@ -129,7 +129,9 @@ export function archivedSpaceForAlias(
       space.appID.toLowerCase() === wanted ||
       space.kgID.toLowerCase() === wanted
   )
-  if (exact.length === 1) return exact[0]
+  // An id is exact: two records it fits are ambiguous, and a slug match is no
+  // tie-breaker, so the caller shows "unavailable".
+  if (exact.length > 0) return exact.length === 1 ? exact[0] : undefined
   // The archived record has the organization and the Space's own slug, not
   // the groups between them, so only `company/slug` can be verified. A deeper
   // path stays "unavailable" rather than offer Restore for a Space the URL may
