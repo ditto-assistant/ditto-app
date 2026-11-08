@@ -115,6 +115,7 @@ interface Run {
   longTasksAfterPaint: number
   openChatMs: number[]
   openChatPaintMs: number[]
+  openChatTimeouts: number
   heapUsedMB: number
   domNodes: number
   agentRows: number
@@ -149,14 +150,24 @@ async function oneRun(
     { timeout: 180_000, polling: 16 }
   )
   const card = await center(page, PANE_CARD)
-  await page.locator(CHAT_ROW).first().waitFor({ timeout: 60_000 })
-  const row = await center(page, CHAT_ROW)
-  if (!card || !row) throw new Error("pane targets not found")
+  if (!card) throw new Error("pane targets not found")
+  // Click Ditto's card from the first painted frame; alternate onto the first
+  // chat row once it exists, so the time the pane is painted but the chat
+  // list is still pending is clicked too.
+  const pending: { row: { x: number; y: number } | null } = { row: null }
+  void page
+    .locator(CHAT_ROW)
+    .first()
+    .waitFor({ timeout: 60_000 })
+    .then(async () => {
+      pending.row = await center(page, CHAT_ROW)
+    })
+    .catch(() => {})
 
   let sent = 0
   const until = Date.now() + CLICK_MS
   for (; Date.now() < until; sent++) {
-    const at = sent % 2 ? row : card
+    const at = pending.row && sent % 2 ? pending.row : card
     await page.mouse.click(at.x, at.y)
     await page.waitForTimeout(CLICK_GAP_MS)
   }
@@ -165,6 +176,8 @@ async function oneRun(
 
   const openChatMs: number[] = []
   const openChatPaintMs: number[] = []
+  // A wait that timed out is not a latency; it is counted separately.
+  let openChatTimeouts = 0
   for (let i = 1; i <= 4; i++) {
     const target = await center(page, CHAT_ROW, i)
     if (!target) break
@@ -181,8 +194,10 @@ async function oneRun(
         [CHAT_ROW, i] as const,
         { polling: "raf", timeout: 30_000 }
       )
-      .catch(() => {})
-    openChatMs.push(Date.now() - t0)
+      .then(
+        () => openChatMs.push(Date.now() - t0),
+        () => openChatTimeouts++
+      )
     await page
       .waitForFunction(
         (want) =>
@@ -193,8 +208,10 @@ async function oneRun(
         title,
         { polling: "raf", timeout: 30_000 }
       )
-      .catch(() => {})
-    openChatPaintMs.push(Date.now() - t0)
+      .then(
+        () => openChatPaintMs.push(Date.now() - t0),
+        () => openChatTimeouts++
+      )
     await page.waitForTimeout(800)
   }
 
@@ -231,6 +248,7 @@ async function oneRun(
     longTasksAfterPaint: after.length,
     openChatMs,
     openChatPaintMs,
+    openChatTimeouts,
     heapUsedMB: metric("JSHeapUsedSize") / 1024 / 1024,
     domNodes: metric("Nodes"),
     agentRows,
@@ -252,7 +270,7 @@ try {
     const r = await oneRun(browser, run)
     results.push(r)
     console.log(
-      `#${run} panePainted=${r0(r.panePainted ?? NaN)} clicks=${r.clicks} maxClickDelay=${r0(r.maxClickDelay)} p95ClickDelay=${r0(r.p95ClickDelay)} maxClickToPaint=${r0(r.maxClickToPaint)} clickWaitSum=${r0(r.clickWaitSum)} longestTask=${r0(r.longestTaskAfterPaint)} tbtAfterPaint=${r0(r.blockingAfterPaintMs)} longTasks=${r.longTasksAfterPaint} openChat=${r.openChatMs.join("/")} openChatPaint=${r.openChatPaintMs.join("/")} heapMB=${r.heapUsedMB.toFixed(1)} nodes=${r.domNodes} rows=${r.agentRows}`
+      `#${run} panePainted=${r0(r.panePainted ?? NaN)} clicks=${r.clicks} maxClickDelay=${r0(r.maxClickDelay)} p95ClickDelay=${r0(r.p95ClickDelay)} maxClickToPaint=${r0(r.maxClickToPaint)} clickWaitSum=${r0(r.clickWaitSum)} longestTask=${r0(r.longestTaskAfterPaint)} tbtAfterPaint=${r0(r.blockingAfterPaintMs)} longTasks=${r.longTasksAfterPaint} openChat=${r.openChatMs.join("/")} openChatPaint=${r.openChatPaintMs.join("/")} openChatTimeouts=${r.openChatTimeouts} heapMB=${r.heapUsedMB.toFixed(1)} nodes=${r.domNodes} rows=${r.agentRows}`
     )
   }
 } finally {
