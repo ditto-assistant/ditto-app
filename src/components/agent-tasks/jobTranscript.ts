@@ -180,8 +180,10 @@ function toolArgs(content: string): string {
 }
 
 /**
- * The run's usage in the chat's own shape. A job counts cost in millicents
- * (1/100,000 USD); chat usage counts credits (1/1,000,000,000 USD).
+ * The run's usage in the chat's own shape. A task Ditto Router metered
+ * carries `taskUsage` (billed credits, the figure its recovery line shows);
+ * otherwise the job's own estimate, in millicents (1/100,000 USD), converts
+ * to credits (1/1,000,000,000 USD).
  */
 export function jobTokenUsage(
   job: Pick<
@@ -192,19 +194,25 @@ export function jobTokenUsage(
     | "inputTokens"
     | "outputTokens"
     | "estimatedCostMillicents"
+    | "taskUsage"
   >
 ): TokenUsage | null {
-  if (job.modelCalls <= 0 && job.inputTokens + job.outputTokens <= 0)
-    return null
+  const metered = job.taskUsage
+  const calls = metered?.modelCalls ?? job.modelCalls
+  const input = metered?.inputTokens ?? job.inputTokens
+  const output = metered?.outputTokens ?? job.outputTokens
+  if (calls <= 0 && input + output <= 0) return null
   const byok = job.billingMode.startsWith("byok")
   return {
     model: job.model,
-    agentTurns: job.modelCalls,
-    inputTokens: job.inputTokens,
-    outputTokens: job.outputTokens,
-    costCredits: job.estimatedCostMillicents * 10_000,
+    agentTurns: calls,
+    inputTokens: input,
+    outputTokens: output,
+    costCredits: metered
+      ? metered.billedDittoTokens
+      : job.estimatedCostMillicents * 10_000,
     billed: !byok,
-    costAvailable: true,
+    costAvailable: !metered?.usageUnknown,
     byok,
   }
 }

@@ -260,6 +260,11 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         title={codeTaskTitle(props.job, t(msg("Task")))}
         backLabel={t(msg("Back to tasks"))}
         onBack={props.onBack}
+        below={
+          <Show when={props.job.threadId}>
+            <TaskRecoveryStatus job={props.job} canMutate={props.canMutate} />
+          </Show>
+        }
         meta={
           <>
             {/* The least needed fact gives way on a phone. Not rendered
@@ -291,7 +296,8 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
                 </span>
               </Show>
             </Show>
-            <Show when={usage()}>
+            {/* A run that recorded no cost here says so in its reply's menu. */}
+            <Show when={usage()?.costCredits ? usage() : undefined}>
               {(spent) => <span>{usageCostLabel(spent(), t)}</span>}
             </Show>
             {/* Only when the reconciler auto-relaunched a startup failure, so
@@ -313,9 +319,6 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           </>
         }
       >
-        <Show when={props.job.threadId}>
-          <TaskRecoveryStatus job={props.job} canMutate={props.canMutate} />
-        </Show>
         {/* Durable, refresh-proof approve for a job stuck awaiting approval —
             the same gate the inline chat card offers. */}
         <Show when={props.canMutate && isAwaitingApproval()}>

@@ -56,6 +56,8 @@ export function TaskBarFrame(props: {
   onBack: () => void
   /** Quiet facts after the status: harness, time left, attempt. */
   meta?: JSX.Element
+  /** A full-width row under the bar (recovery details), so it never squeezes the title. */
+  below?: JSX.Element
   children?: JSX.Element
 }): JSX.Element {
   const t = useT()
@@ -137,6 +139,7 @@ export function TaskBarFrame(props: {
               </div>
             </div>
             <div class="code-task-bar-actions">{props.children}</div>
+            <div class="code-task-bar-below">{props.below}</div>
           </>
         )}
       </Show>
@@ -189,29 +192,33 @@ export function CodeTaskBar(props: { jobId: string }): JSX.Element {
   }
 
   return (
-    <TaskBarFrame job={job()} backLabel={t(msg("Back to Code"))} onBack={back}>
-      <Show when={job()}>
-        {(current) => (
-          <>
+    <TaskBarFrame
+      job={job()}
+      backLabel={t(msg("Back to Code"))}
+      onBack={back}
+      below={
+        <Show when={job()}>
+          {(current) => (
             <TaskRecoveryStatus
               job={current()}
               canMutate={!!writableActiveGraphTarget(graph())}
             />
-            <Show when={isActiveCodeTask(current())}>
-              <button
-                type="button"
-                class="code-task-bar-button"
-                onClick={() => void stop()}
-                data-testid="code-task-stop"
-              >
-                <BrandIcon name="stop" size={14} />
-                <span class="max-sm:sr-only">
-                  <T>Stop task</T>
-                </span>
-              </button>
-            </Show>
-          </>
-        )}
+          )}
+        </Show>
+      }
+    >
+      <Show when={job() && isActiveCodeTask(job()!)}>
+        <button
+          type="button"
+          class="code-task-bar-button"
+          onClick={() => void stop()}
+          data-testid="code-task-stop"
+        >
+          <BrandIcon name="stop" size={14} />
+          <span class="max-sm:sr-only">
+            <T>Stop task</T>
+          </span>
+        </button>
       </Show>
     </TaskBarFrame>
   )

@@ -654,6 +654,7 @@
    status line), on a Router task's thread and in the task view alike. */
 .code-task-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   width: min(
@@ -722,12 +723,18 @@
 }
 .code-task-bar-actions {
   display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
-  justify-content: flex-end;
   gap: 6px;
+}
+/* Recovery details get their own row, under the title. */
+.code-task-bar-below {
+  flex-basis: 100%;
   min-width: 0;
+  padding-inline-start: 44px;
+}
+.code-task-bar-below:not(:has(*)) {
+  display: none;
 }
 .code-task-bar-button {
   display: inline-flex;

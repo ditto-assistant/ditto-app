@@ -307,6 +307,31 @@ describe("jobTranscript", () => {
     expect(turns[0].parts.some((p) => p.type === "token_usage")).toBe(false)
   })
 
+  it("prefers the Router-metered usage a task carries", () => {
+    const usage = jobTokenUsage({
+      model: "openai/gpt-6.1-sol",
+      billingMode: "ditto_tokens",
+      modelCalls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      estimatedCostMillicents: 0,
+      taskUsage: {
+        modelCalls: 5,
+        inputTokens: 9_000,
+        outputTokens: 400,
+        billedDittoTokens: 20_000_000,
+        runtimeSeconds: 59,
+        usageUnknown: false,
+      },
+    })
+    expect(usage).toMatchObject({
+      agentTurns: 5,
+      inputTokens: 9_000,
+      costCredits: 20_000_000,
+      costAvailable: true,
+    })
+  })
+
   it("reports no usage for a run that made no model calls", () => {
     expect(
       jobTokenUsage({
