@@ -5,7 +5,10 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  Errored,
   For,
+  lazy,
+  Loading,
   Match,
   onSettled,
   Show,
@@ -31,7 +34,6 @@ import { Button } from "@/components/ui/button"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useDiscordStatus } from "@/hooks/useDiscord"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSecretsKeyring, useSecretsList } from "@/hooks/useSecrets"
 import { msg, Plural, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -41,9 +43,11 @@ import {
   type UserFacingError,
 } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
-import { setSecretFormRequest } from "@/lib/secretFormRequest"
 import { cn } from "@/lib/utils"
-import SecretFormDialog from "./secrets/SecretFormDialog"
+import { DiscordTokenField } from "./DiscordTokenField"
+
+// Only someone without Secrets needs it; it stays out of the setup's bundle.
+const VaultSetupCard = lazy(() => import("./secrets/VaultSetupCard"))
 
 /**
  * "Use my own bot": connecting the person's own Discord bot, one step at a
@@ -118,7 +122,11 @@ const safeInvite = (raw: string | undefined): URL | undefined => {
 const botKey = (secret: { scope: string; name: string }) =>
   JSON.stringify([secret.scope, secret.name])
 
-export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
+export const DiscordBYOBPanel: Component<{
+  disabled?: boolean
+  /** In a chat card: no focus or scroll on mount, the transcript is the page. */
+  inline?: boolean
+}> = (props) => {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -128,8 +136,20 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
   const botSelectId = createUniqueId()
   const endpointLabelId = createUniqueId()
 
-  const [pasteOpen, setPasteOpen] = createSignal(false)
-  const [rotate, setRotate] = createSignal<SecretMetadata | undefined>()
+  // The token field is open for a new bot (undefined secret) or to replace a
+  // saved bot's token; null when closed.
+  const [pasting, setPasting] = createSignal<{
+    secret?: SecretMetadata
+  } | null>(null)
+  // Set only when Secrets was set up here, so the token save does not ask for
+  // the passphrase twice. Memory only; gone with the panel.
+  const [vaultPass, setVaultPass] = createSignal("")
+  // True from submitting vault setup until Continue: the server reports the
+  // vault configured before the person has saved the recovery code, so the
+  // setup card must stay mounted until then or the only copy is lost.
+  const [settingUpVault, setSettingUpVault] = createSignal(false)
+  const [appIdInput, setAppIdInput] = createSignal("")
+  const appIdFieldId = createUniqueId()
   const [copied, setCopied] = createSignal<"idle" | "copied" | "failed">("idle")
   const [savedTick, setSavedTick] = createSignal(0)
   const [chosenKey, setChosenKey] = createSignal("")
@@ -254,24 +274,21 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
     copiedTimer = window.setTimeout(() => setCopied("idle"), 2000)
   }
 
-  const openPaste = (secret?: SecretMetadata) => {
-    if (vaultReady()) {
-      setRotate(secret)
-      setPasteOpen(true)
-      return
-    }
-    // Secrets needs a passphrase first; its tab finishes that, then opens
-    // the same secure form set to Discord bot.
-    const uid = user()?.uid
-    if (uid)
-      setSecretFormRequest({
-        userId: uid,
-        provider: "discord",
-        returnTo: { appId: "discord", section: "own-bot" },
-      })
-    setSettingsSurfaceTab("secrets")
-    requestSettings("secrets")
+  const openPaste = (secret?: SecretMetadata) => setPasting({ secret })
+
+  // A new bot gets the first free DISCORD_BOT name; a replaced token keeps
+  // its secret's name (the server only rotates within the same bot).
+  const newBotName = () => {
+    const taken = new Set(
+      (queryData(secrets)?.secrets ?? []).map((x) => x.name)
+    )
+    if (!taken.has("DISCORD_BOT")) return "DISCORD_BOT"
+    let n = 2
+    while (taken.has(`DISCORD_BOT_${n}`)) n++
+    return `DISCORD_BOT_${n}`
   }
+  const typedAppId = () =>
+    /^[0-9]{17,20}$/.test(appIdInput().trim()) ? appIdInput().trim() : ""
 
   // Until the bot's servers are known, the step cannot be told either.
   const loading = () =>
@@ -288,7 +305,9 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
   let section: HTMLElement | undefined
   let heading: HTMLHeadingElement | undefined
   let shownStep: string | undefined
-  onSettled(() => heading?.focus({ preventScroll: true }))
+  onSettled(() => {
+    if (!props.inline) heading?.focus({ preventScroll: true })
+  })
   createEffect(
     () => (loading() ? undefined : current()),
     (step) => {
@@ -309,6 +328,7 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
           if (el instanceof HTMLElement) el.focus({ preventScroll: true })
         })
       requestAnimationFrame(() => {
+        if (first && props.inline) return
         if (first) section?.scrollIntoView?.({ block: "start" })
         target()?.scrollIntoView?.({
           block: step === "ready" ? "start" : "nearest",
@@ -388,12 +408,15 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
           </span>
         </Show>
       </div>
-      <p class="text-sm text-muted-foreground">
-        <T>
-          Answer as your own Discord application, with its own name and avatar.
-          You'll need Manage Server on the server you add it to.
-        </T>
-      </p>
+      {/* In chat the reply already says what this is; keep the card short. */}
+      <Show when={!props.inline}>
+        <p class="text-sm text-muted-foreground">
+          <T>
+            Answer as your own Discord application, with its own name and
+            avatar. You'll need Manage Server on the server you add it to.
+          </T>
+        </p>
+      </Show>
 
       <Show
         when={!loading()}
@@ -491,34 +514,83 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
                   shows it only once.
                 </T>
               </p>
-              <div class="flex flex-wrap gap-2">
-                <ExternalButton href={PORTAL}>
-                  <T>Open Developer Portal</T>
-                </ExternalButton>
-                <Button
-                  variant="default"
-                  size="sm"
-                  class="min-h-11 gap-2"
-                  disabled={props.disabled}
-                  onClick={() => openPaste()}
-                >
-                  <KeyRound class="h-4 w-4" aria-hidden="true" />
-                  <Show
-                    when={vaultReady()}
-                    fallback={<T>Set up Secrets first</T>}
-                  >
-                    <T>Paste bot token</T>
-                  </Show>
-                </Button>
-              </div>
-              <Show when={!vaultReady()}>
+              <div class="space-y-1">
+                <label for={appIdFieldId} class="block text-xs font-medium">
+                  <T>Paste your Discord Application ID (optional)</T>
+                </label>
+                <input
+                  id={appIdFieldId}
+                  inputmode="numeric"
+                  class="min-h-11 w-full rounded-md border border-border bg-background px-3 font-mono text-base sm:text-sm"
+                  placeholder="123456789012345678"
+                  autocomplete="off"
+                  value={appIdInput()}
+                  onInput={(e) => setAppIdInput(e.currentTarget.value)}
+                />
                 <p class="text-xs text-muted-foreground">
                   <T>
-                    The token is stored encrypted in Secrets, so Secrets needs a
-                    passphrase first. The token form opens there once it is set
-                    up, and closing it brings you back here.
+                    From General Information. With it, the button below opens
+                    your application's Bot page directly.
                   </T>
                 </p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <ExternalButton
+                  href={typedAppId() ? portalPage(typedAppId(), "bot") : PORTAL}
+                >
+                  <Show
+                    when={typedAppId()}
+                    fallback={<T>Open Developer Portal</T>}
+                  >
+                    <T>Open your Bot page</T>
+                  </Show>
+                </ExternalButton>
+              </div>
+              <Show
+                when={!settingUpVault() && (vaultReady() || vaultPass())}
+                fallback={
+                  <div class="space-y-2">
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        The token is stored encrypted in Secrets, which needs a
+                        passphrase first. Set one here; the token field follows.
+                      </T>
+                    </p>
+                    <Errored
+                      fallback={
+                        <ErrorNote
+                          message={t(
+                            msg(
+                              "Couldn't load Secrets setup. Reload and try again."
+                            )
+                          )}
+                        />
+                      }
+                    >
+                      <Loading>
+                        <VaultSetupCard
+                          onSetupStarted={() => setSettingUpVault(true)}
+                          onSetupFailed={() => setSettingUpVault(false)}
+                          onCreatedWithPassphrase={(p) => setVaultPass(p)}
+                          onCreated={() => {
+                            setSettingUpVault(false)
+                            void keyring.refetch()
+                          }}
+                        />
+                      </Loading>
+                    </Errored>
+                  </div>
+                }
+              >
+                <DiscordTokenField
+                  name={newBotName()}
+                  passphrase={vaultPass() || undefined}
+                  onSaved={() => {
+                    // Used once, for this save; later changes ask again.
+                    setVaultPass("")
+                    void guilds.refetch()
+                  }}
+                />
               </Show>
             </Step>
 
@@ -777,15 +849,20 @@ export const DiscordBYOBPanel: Component<{ disabled?: boolean }> = (props) => {
         </Show>
       </Show>
 
-      <SecretFormDialog
-        open={pasteOpen()}
-        secret={rotate()}
-        initialProvider="discord"
-        onClose={() => {
-          setPasteOpen(false)
-          void guilds.refetch()
-        }}
-      />
+      <Show when={bot() && pasting()}>
+        {(open) => (
+          <DiscordTokenField
+            name={open().secret?.name ?? newBotName()}
+            rotating={!!open().secret}
+            passphrase={vaultPass() || undefined}
+            onSaved={() => {
+              setPasting(null)
+              void guilds.refetch()
+            }}
+            onCancel={() => setPasting(null)}
+          />
+        )}
+      </Show>
     </section>
   )
 }
@@ -848,7 +925,7 @@ const Step: Component<{
       </div>
     </div>
     <Show when={props.state === "current"}>
-      <div class="mt-3 space-y-3 pl-9 text-sm">{props.children}</div>
+      <div class="mt-3 space-y-3 text-sm sm:pl-9">{props.children}</div>
     </Show>
   </li>
 )
