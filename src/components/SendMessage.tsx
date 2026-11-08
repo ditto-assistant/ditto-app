@@ -92,9 +92,15 @@ import {
   type ChatSocketClient,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
+  isDefinitiveCommandRejection,
   listChatMessagesREST,
   newClientMessageID,
 } from "@/api/chatSocket"
+import {
+  TURN_ACCEPTANCE_GRACE_MS,
+  type TurnAcceptanceWatch,
+  watchTurnAcceptance,
+} from "@/lib/chatTurnAcceptance"
 import {
   type ArtifactPresentedEventData,
   cancelPrompt,
@@ -2956,6 +2962,8 @@ export default function SendMessage(props: SendMessageProps) {
     pairID: string
     /** The server answered turn.submit (its turn id is known). */
     acked?: boolean
+    /** That turn id, once known. */
+    ackedTurnID?: string
     /** Stop was pressed between turn.submit and its answer. */
     stopOnAck?: boolean
     /** The composer scope that Stop was pressed in. */
@@ -6380,6 +6388,14 @@ export default function SendMessage(props: SendMessageProps) {
       graphID: string
       clientMessageID: string
     } | null = null
+    // Frames the server sends about this turn, which prove it accepted the
+    // turn even when the command's answer is lost or a later step throws
+    // (DITTO-2541). Set at dispatch; disposed in `finally`.
+    let turnAcceptance: TurnAcceptanceWatch | null = null
+    // Renames the row drawn at send into the server's turn: the same step the
+    // acknowledgement takes, also used when the turn is known only from its
+    // frames.
+    let adoptAcceptedTurn: ((turnID: string) => void) | null = null
     submitCancelled = false
     let receipt: ComposeSubmitReceipt = {
       status: "failed",
@@ -7176,6 +7192,27 @@ export default function SendMessage(props: SendMessageProps) {
             )
           if (!targetBusy)
             expectQueueMessageToStart(targetAgentID, interactiveClientMessageID)
+          turnAcceptance = watchTurnAcceptance(
+            chatSocket.client(),
+            interactiveClientMessageID
+          )
+          adoptAcceptedTurn = (turnID: string) => {
+            placementPairIds.add(
+              addCommandMessage(
+                optimisticInput,
+                targetThreadId,
+                turnID,
+                {
+                  ...conversationStartOptions[0],
+                  codeTask: submittedCodeThreadID === targetThreadId,
+                },
+                // Renames the row drawn at send rather than adding another.
+                interactiveClientMessageID
+              )
+            )
+            sendingRow = null
+            announceHomePlacement()
+          }
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
             topic: targetTopic,
@@ -7205,21 +7242,8 @@ export default function SendMessage(props: SendMessageProps) {
             throw new Error("The server did not confirm the chat turn.")
           }
           ownedSubmission.acked = true
-          placementPairIds.add(
-            addCommandMessage(
-              optimisticInput,
-              targetThreadId,
-              result.command.turnID,
-              {
-                ...conversationStartOptions[0],
-                codeTask: submittedCodeThreadID === targetThreadId,
-              },
-              // Renames the row drawn at send rather than adding another.
-              interactiveClientMessageID
-            )
-          )
-          sendingRow = null
-          announceHomePlacement()
+          ownedSubmission.ackedTurnID = result.command.turnID
+          adoptAcceptedTurn(result.command.turnID)
           // The server queued it behind another turn after all: show it.
           if (result.command.disposition === "starting")
             linkQueueMessageStart(
@@ -7547,6 +7571,39 @@ export default function SendMessage(props: SendMessageProps) {
           console.error("❌ [SendMessage] Reply interrupted:", error)
           finishSubmissionWaiting()
           receipt = { status: "failed", reason: "The reply was interrupted." }
+        } else if (
+          ownedSubmission.dispatched &&
+          !messageEditDeleted &&
+          sameSubmissionAccount() &&
+          (ownedSubmission.acked ||
+            (await turnAcceptance?.wait(
+              isDefinitiveCommandRejection(error) ? 0 : TURN_ACCEPTANCE_GRACE_MS
+            )) != null)
+        ) {
+          // The server has this turn (it answered, or its own frames for the
+          // turn arrived): whatever failed here was on our side or in the
+          // transport, after the fact. Saying "wasn't sent" now invites a
+          // duplicate send, and restoring the draft puts already-sent text back
+          // in the composer (DITTO-2541). Keep the turn and let its frames
+          // drive the feed; the server reports a genuine generation failure
+          // for the turn on its own.
+          console.error(
+            "❌ [SendMessage] Failed after the server accepted the turn:",
+            error
+          )
+          const acceptedTurnID =
+            ownedSubmission.ackedTurnID ?? turnAcceptance?.accepted() ?? ""
+          if (!ownedSubmission.acked && acceptedTurnID && adoptAcceptedTurn)
+            adoptAcceptedTurn(acceptedTurnID)
+          // Without a turn id the drawn row cannot be renamed; keep it rather
+          // than discard a message the server holds, and fetch the saved pair.
+          sendingRow = null
+          setRollbackData(null)
+          void refetchConversationHistory()
+          receipt = {
+            status: "started",
+            ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+          }
         } else {
           console.error("❌ [SendMessage] Error in prompt:", error)
           // Provide a more specific error message to the user
@@ -7604,6 +7661,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
+      turnAcceptance?.dispose()
       // A send that never reached the server (rejected, cancelled, failed or
       // moved to another account) takes the row it drew at send with it.
       if (sendingRow) {

@@ -31,6 +31,7 @@ import { Dynamic } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient } from "@tanstack/solid-query"
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
+import { ChatCommandError, type ChatSocketEvent } from "@/api/chatSocket"
 import type { LiveCompaction } from "@/hooks/useThreadCompaction"
 import type { GitHubRepo } from "@/api/github"
 import type { MentionOption } from "@/components/RepoMentionPopover"
@@ -9302,6 +9303,147 @@ describe("SendMessage", () => {
         }
       }
     )
+
+    describe("a send the server accepted is never called unsent (DITTO-2541)", () => {
+      const ack = (
+        command: { payload: Record<string, unknown> },
+        turnID = "turn-2541"
+      ) => ({
+        type: "command.ack",
+        data: {
+          turnID,
+          messageID: turnID,
+          disposition: "starting",
+          revision: 1,
+          message: queueRow({
+            id: turnID,
+            messageID: turnID,
+            clientMessageID: command.payload.clientMessageID,
+            content: "Write a 600-word story",
+          }),
+        },
+      })
+      const unsent = () =>
+        filedErrors().filter(
+          (entry) => entry?.title === "Your message wasn't sent"
+        )
+
+      it("keeps the turn when a step after the server's answer throws", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        mockSocketExecuteCommand.mockImplementationOnce(async (command) =>
+          ack(command)
+        )
+        mockStartRemoteStream.mockImplementationOnce(() => {
+          throw new Error("stream bookkeeping failed")
+        })
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() =>
+          expect(mockAddCommandMessage).toHaveBeenCalledWith(
+            expect.anything(),
+            null,
+            "turn-2541",
+            expect.anything(),
+            expect.any(String)
+          )
+        )
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(unsent()).toEqual([])
+        // The sent text is not put back in the composer, and the row stays.
+        expect(mockSetMessage).not.toHaveBeenCalledWith(
+          "Write a 600-word story"
+        )
+        expect(mockDiscardSendingCommandMessage).not.toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+      })
+
+      it("keeps the turn when its answer is lost but the server's frames arrived", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        mockSocketExecuteCommand.mockImplementationOnce(
+          async (command: { payload: Record<string, unknown> }) => {
+            // The server announces the queued turn, then the answer is lost.
+            emitSocketEvent({
+              type: "message",
+              clientMessageID: command.payload.clientMessageID,
+              id: "turn-echoed",
+              messageID: "turn-echoed",
+              status: "queued",
+              role: "user",
+              content: "Write a 600-word story",
+            })
+            throw new Error("Chat command acknowledgement timed out")
+          }
+        )
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() =>
+          expect(mockAddCommandMessage).toHaveBeenCalledWith(
+            expect.anything(),
+            null,
+            "turn-echoed",
+            expect.anything(),
+            expect.any(String)
+          )
+        )
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(unsent()).toEqual([])
+        expect(mockSetMessage).not.toHaveBeenCalledWith(
+          "Write a 600-word story"
+        )
+        expect(mockDiscardSendingCommandMessage).not.toHaveBeenCalled()
+        // Nothing was sent twice.
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+      })
+
+      it("still says unsent at once, and restores the draft, for a definitive rejection", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        mockSocketExecuteCommand.mockRejectedValueOnce(
+          new ChatCommandError({
+            type: "command.nack",
+            code: "forbidden",
+            error: "you don't have write access to that graph",
+            retryable: false,
+          } as ChatSocketEvent)
+        )
+        renderSendMessage()
+        const started = Date.now()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() => expect(unsent()).toHaveLength(1))
+        // A deliberate rejection does not wait for frames that cannot come.
+        expect(Date.now() - started).toBeLessThan(2_000)
+        expect(mockSetMessage).toHaveBeenCalledWith("Write a 600-word story")
+        expect(mockDiscardSendingCommandMessage).toHaveBeenCalled()
+        expect(mockAddCommandMessage).not.toHaveBeenCalled()
+      })
+
+      it("says unsent when an unknown outcome never reaches the server", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        mockSocketExecuteCommand.mockRejectedValueOnce(
+          new Error("Chat socket is unavailable")
+        )
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        // Waits the grace period for the server's frames, then reports it.
+        await waitFor(() => expect(unsent()).toHaveLength(1), {
+          timeout: 6_000,
+        })
+        expect(mockSetMessage).toHaveBeenCalledWith("Write a 600-word story")
+        expect(mockAddCommandMessage).not.toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+      }, 10_000)
+    })
 
     it("uses the prompt transport when chat commands are disabled locally", async () => {
       vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "true")

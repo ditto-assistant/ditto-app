@@ -271,6 +271,25 @@ export class ChatCommandError extends Error {
   }
 }
 
+/** The server is still executing this commandID: ask again, never resend new. */
+export function isCommandInProgress(error: unknown): boolean {
+  return error instanceof ChatCommandError && error.code === "command_in_progress"
+}
+
+/**
+ * A rejection the server made deliberately and will make again: the turn was
+ * NOT accepted. Everything else after dispatch (timeouts, a dropped socket, a
+ * network error, an answer we could not read, a retryable nack) leaves it
+ * unknown whether the server has the turn.
+ */
+export function isDefinitiveCommandRejection(error: unknown): boolean {
+  return (
+    error instanceof ChatCommandError &&
+    !error.retryable &&
+    error.code !== "command_in_progress"
+  )
+}
+
 export function chatCommandResult(
   event: ChatSocketEvent | null | undefined
 ): ChatCommandResult | null {
@@ -582,6 +601,9 @@ export interface ChatSocketClient {
 
 const PERSIST_DEBOUNCE_MS = 250
 const CHAT_COMMAND_ACK_TIMEOUT_MS = 8_000
+/** Retries of a command the server reports as still executing (~7.5s total). */
+const CHAT_COMMAND_IN_PROGRESS_RETRIES = 5
+const CHAT_COMMAND_IN_PROGRESS_RETRY_MS = 500
 // A hung ws-session mint must not pin `dialing=true` forever (that permanently
 // blocks all reconnection). Bound it and fall through to the reconnect path.
 const MINT_TICKET_TIMEOUT_MS = 30_000
@@ -958,6 +980,34 @@ export function createChatSocketClient(
         reject(new ChatSocketUnavailableError("Chat socket is unavailable"))
       }
     })
+  }
+
+  /**
+   * The same commandID retried after a socket drop or ack timeout can reach
+   * the server while the first copy is still executing; it answers
+   * `command_in_progress`. That is not a rejection (DITTO-2541): the command
+   * is being carried out, and the server replays its one canonical result
+   * once it commits. Ask again with the SAME commandID until it settles.
+   */
+  async function commandOverRESTUntilSettled(
+    command: ChatCommandRequest
+  ): Promise<ChatSocketEvent> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await commandOverREST(command)
+      } catch (error) {
+        if (
+          !isCommandInProgress(error) ||
+          attempt >= CHAT_COMMAND_IN_PROGRESS_RETRIES ||
+          !started
+        )
+          throw error
+        await new Promise((resolve) =>
+          setTimeout(resolve, CHAT_COMMAND_IN_PROGRESS_RETRY_MS * (attempt + 1))
+        )
+        if (!started) throw error
+      }
+    }
   }
 
   async function commandOverREST(
@@ -1449,12 +1499,18 @@ export function createChatSocketClient(
         try {
           return await commandOverSocket(command)
         } catch (error) {
-          if (!(error instanceof ChatSocketUnavailableError) || !started) {
+          if (
+            !(
+              error instanceof ChatSocketUnavailableError ||
+              isCommandInProgress(error)
+            ) ||
+            !started
+          ) {
             throw error
           }
         }
       }
-      return commandOverREST(command)
+      return commandOverRESTUntilSettled(command)
     },
     enqueue(topic, input) {
       return sendFrame({
