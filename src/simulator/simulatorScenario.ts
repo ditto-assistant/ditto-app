@@ -46,6 +46,13 @@
  * loads are measured against: 510 agents, 662 chats and 54 Telegram chats
  * with about 30,000 messages (see scenarios/heavyAccount.ts).
  *
+ * `?scenario=large-space-subnet` and `?scenario=large-space-ditto` add a
+ * company space shaped like the real subnet / ditto spaces full of Ditto
+ * Router data: `inference:*` endpoint agents with dozens of router sessions,
+ * some thousands of turns long, and 99+ unread (see scenarios/largeSpace.ts
+ * and docs/qa/large-space-scenarios.md). Open them with
+ * `?graph=omniaura/ditto/subnet` or `?graph=omniaura/ditto`.
+ *
  * `?scenario=wide-csv` is Maya's account plus a 12-column cue sheet with long
  * cells (`sim-wide-csv`), the shape of the wide spreadsheet in ditto-app#2104,
  * for measuring horizontal scrolling in the CSV preview
@@ -71,6 +78,8 @@ export type SimulatorScenario =
   | "prompt-autocomplete"
   | "large-account"
   | "heavy-account"
+  | "large-space-subnet"
+  | "large-space-ditto"
   | "wide-csv"
   | "long-links"
 
@@ -85,6 +94,8 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "prompt-autocomplete",
   "large-account",
   "heavy-account",
+  "large-space-subnet",
+  "large-space-ditto",
   "wide-csv",
   "long-links",
 ]
