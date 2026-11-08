@@ -3,10 +3,10 @@ import {
   buildHomePanelsPrompt,
   HOME_PANELS_SYSTEM_PROMPT,
   HOME_SOURCE_LIMIT,
-  HomeSourcesSchema,
   HomePanelSchema,
   type HomePlan,
   type HomeSource,
+  HomeSourcesSchema,
   parseHomePlan,
 } from "./homePanels"
 
