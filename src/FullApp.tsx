@@ -57,9 +57,8 @@ import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { ReferralClaimSync } from "@/hooks/useReferralClaim"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
 import { markAppBooted } from "@/lib/updateService"
-import { installSimulatorControls } from "@/simulator/simulatorControls"
-import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
-import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
+// Resolves to a no-op outside simulator builds (vite.config.ts alias).
+import { installSimulatorHooks } from "@/simulator/installSimulator"
 import type { JSX } from "@solidjs/web"
 
 // Desktop-only; never downloaded unless the Electron bridge exposes it.
@@ -665,11 +664,7 @@ export default FullApp
 function SimulatorSnapshotController() {
   const threads = useThreads()
 
-  onSettled(() => {
-    installSimulatorScrollProbe()
-    installSimulatorControls(threads, queryClient)
-    installSimulatorSnapshotController(threads)
-  })
+  onSettled(() => installSimulatorHooks(threads, queryClient))
 
   return null
 }
