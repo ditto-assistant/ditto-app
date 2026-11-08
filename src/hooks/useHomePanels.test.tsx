@@ -423,6 +423,49 @@ describe("Home conversation survives a reload (DITTO-2146)", () => {
     expect(mocks.request).toHaveBeenCalledTimes(1)
   })
 
+  it("keeps the question when the unload surfaces as a network error", async () => {
+    // Chrome rejects the in-flight fetch with TypeError("Failed to fetch") as
+    // the page unloads, sometimes before pagehide. Nothing then runs the
+    // deferred clear: model that by removing the page without a cleanup run.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const pending = deferred<string>()
+      mocks.request.mockReturnValue(pending.promise)
+      const first = mount()
+      const task = first.hook().submit("Make me a catch-up brief")
+      await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+      pending.reject(new TypeError("Failed to fetch"))
+      await expect(task).resolves.toBeNull()
+      // The page is gone before the settle timer: pagehide, then teardown.
+      window.dispatchEvent(new Event("pagehide"))
+      first.view.unmount()
+      window.dispatchEvent(new Event("pageshow"))
+
+      const reloaded = mount()
+      expect(reloaded.hook().interrupted()).toBe("Make me a catch-up brief")
+      expect(mocks.request).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("forgets a genuinely failed question once the page has stayed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      mocks.request.mockRejectedValue(new TypeError("Failed to fetch"))
+      const first = mount()
+      await first.hook().submit("Make me a catch-up brief")
+      expect(storedKeys()).toHaveLength(1)
+      vi.advanceTimersByTime(2_000)
+      expect(storedKeys()).toHaveLength(0)
+      first.view.unmount()
+      const reloaded = mount()
+      expect(reloaded.hook().interrupted()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("keeps the earlier answer when a follow-up is interrupted", async () => {
     mocks.request.mockResolvedValueOnce(JSON.stringify(plan()))
     const first = mount()

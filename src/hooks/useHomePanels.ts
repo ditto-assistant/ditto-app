@@ -29,6 +29,9 @@ import {
   writeHomeSession,
 } from "@/lib/homeSession"
 
+/** How long a failure waits before forgetting its question (see pendingClear). */
+const FAILURE_SETTLE_MS = 1_500
+
 interface HomeState {
   identity: string
   busy: boolean
@@ -157,8 +160,24 @@ export function useHomePanels(options: {
   // is an interruption, not a failure: its pending marker must survive the
   // page going away, or the question is lost with the reload.
   let leaving = false
+  // A failure's "forget the pending question" write waits a moment. If the
+  // failure was the page unloading (Chrome rejects the in-flight fetch as a
+  // network error, sometimes before pagehide), the timer never runs and the
+  // question survives the reload. If the page lives, the write happens.
+  let pendingClear: {
+    timer: ReturnType<typeof setTimeout>
+    run: () => void
+  } | null = null
+  const settlePendingClear = (run: boolean) => {
+    const settling = pendingClear
+    if (!settling) return
+    pendingClear = null
+    clearTimeout(settling.timer)
+    if (run) settling.run()
+  }
   const markLeaving = () => {
     leaving = true
+    settlePendingClear(false)
   }
   // A page restored from the back/forward cache is alive again.
   const markShown = () => {
@@ -255,6 +274,7 @@ export function useHomePanels(options: {
     if (wasBusy && !disposed) persist(current())
   }
   const reset = () => {
+    settlePendingClear(false)
     stop()
     restoreController?.abort()
     restoreController = null
@@ -276,6 +296,8 @@ export function useHomePanels(options: {
     if (next) refreshEvidence(next.saved, next.state.identity)
   })
   onCleanup(() => {
+    // Leaving Home inside the app is not an unload: a failure still clears.
+    settlePendingClear(!leaving)
     disposed = true
     requestVersion += 1
     activeController?.abort()
@@ -294,6 +316,8 @@ export function useHomePanels(options: {
     const user = options.user()
     const capturedIdentity = identity()
     const previous = current()
+    // This question's own pending marker replaces whatever was waiting.
+    settlePendingClear(false)
     restoreController?.abort()
     restoreController = null
     const initial: HomeState = previous
@@ -411,8 +435,24 @@ export function useHomePanels(options: {
               operation: t(msg("Couldn't arrange Home")),
             }).message
       setState({ ...initial, error, busy: false, progress: null })
-      // Failed, not interrupted: keep the earlier answer, drop the marker.
-      persist(initial)
+      // Failed, not interrupted: keep the earlier answer and drop the marker,
+      // once it is clear the page is staying (see pendingClear).
+      const scope = sessionScope()
+      const backend = getAPIBaseURL()
+      if (scope) {
+        settlePendingClear(false)
+        const run = () =>
+          writeHomeSession(scope, {
+            backend,
+            messages: initial.messages,
+            result: initial.result,
+            pending: null,
+          })
+        pendingClear = {
+          run,
+          timer: setTimeout(() => settlePendingClear(true), FAILURE_SETTLE_MS),
+        }
+      }
       return null
     } finally {
       if (version === requestVersion && !disposed) {
