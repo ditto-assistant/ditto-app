@@ -336,10 +336,14 @@ for (const surface of ["main-thread", "home-draft"] as const) {
 }
 
 await browser.close()
-console.log(`measured: ${measured}/${expected}  failures: ${failures.length}`)
-for (const issue of pageIssues) console.log(`page issue: ${issue}`)
-if (measured !== expected || failures.length) {
+console.log(
+  `measured: ${measured}/${expected}  failures: ${failures.length}  page issues: ${pageIssues.length}`
+)
+// A page error or a #main-content remount fails the run even when every
+// target was reachable: the geometry was measured on a page that misbehaved.
+if (measured !== expected || failures.length || pageIssues.length) {
   for (const failure of failures) console.error(`FAIL ${failure}`)
+  for (const issue of pageIssues) console.error(`FAIL page issue: ${issue}`)
   process.exit(1)
 }
 console.log("welcome connect layout: every tile and chip reachable")
