@@ -239,6 +239,31 @@ function classify(
     }
   }
 
+  if (code === "passport_simulator_restore_unavailable") {
+    return {
+      title: t(msg("Open the app to restore")),
+      message: t(
+        msg(
+          "Encrypted passport restore requires a preview or the real app. The simulator cannot unlock real archives."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "passport_unlock_failed") {
+    return {
+      title: t(msg("Could not unlock passport")),
+      message: t(
+        msg(
+          "Use the vault password or recovery code that was valid when you downloaded this passport."
+        )
+      ),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "organization_uses_owner_funding") {
     return {
       title: t(msg("This org uses its owner's funding")),

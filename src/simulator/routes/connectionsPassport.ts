@@ -222,6 +222,19 @@ const graphParam = (query: URLSearchParams) => {
 const notFound = () => failure(404, "Passport job not found")
 
 export const passportRoutes: SimulatorRoute[] = [
+  // Never send a real archive/password to a backend from the simulator, and
+  // never pretend that a fixture response proves cryptographic decryption.
+  route("POST", "/api/v5/passport/unlock", () =>
+    reply(
+      {
+        status: 501,
+        code: "passport_simulator_restore_unavailable",
+        message:
+          "Encrypted passport restore requires a preview or the real app.",
+      },
+      501
+    )
+  ),
   route("POST", "/api/v5/passport/import", ({ query, body }) => {
     const vendor = query.get("vendor") ?? ""
     if (!PassportVendorIDSchema.safeParse(vendor).success) {

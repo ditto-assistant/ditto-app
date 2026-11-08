@@ -108,6 +108,7 @@ export const PassportExportEstimateSchema = z.object({
   subjects: z.number().int().nonnegative(),
   subject_links: z.number().int().nonnegative(),
   approx_bytes: z.number().int().nonnegative(),
+  encrypted: z.boolean().optional(),
 })
 export type PassportExportEstimate = z.infer<
   typeof PassportExportEstimateSchema
@@ -400,6 +401,37 @@ export async function getPassportVerificationKey(
         error instanceof Error
           ? error
           : new Error("Unknown verification key error"),
+    }
+  }
+}
+
+/** Foreground unlock: credentials are not placed in the import job. */
+export async function unlockPassport(
+  file: File,
+  credential: string
+): Promise<Result<File>> {
+  try {
+    const form = new FormData()
+    form.append("file", file)
+    const recovery = /^ditto_rec_[0-9a-f]{64}$/.test(credential.trim())
+    form.append("credential", recovery ? credential.trim() : credential)
+    form.append("recovery", String(recovery))
+    const response = await fetchWithDittoHeaders(
+      `${getAPIBaseURL()}/api/v5/passport/unlock`,
+      { method: "POST", body: form }
+    )
+    if (response.status === 401) return { err: new AuthRequiredError() }
+    if (!response.ok)
+      return { err: parseDittoErrorResponse(response, await response.text()) }
+    return {
+      ok: new File([await response.blob()], "ditto-passport.zip", {
+        type: "application/zip",
+      }),
+    }
+  } catch (error) {
+    return {
+      err:
+        error instanceof Error ? error : new Error("Could not unlock passport"),
     }
   }
 }
