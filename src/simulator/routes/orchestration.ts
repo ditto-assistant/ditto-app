@@ -10,7 +10,7 @@ export const orchestrationRoutes: SimulatorRoute[] = [
           enabled: false,
           ready: false,
           mercury: "inception/mercury-3",
-          jev: "jev/jev-1.13",
+          jev: "typesafe/jev-1.13",
           availabilityNotice: "Fast tools is off in this simulator scenario.",
           reason: "pilot_unavailable",
           canCreatePreviewCredits: false,
