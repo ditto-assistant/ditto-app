@@ -461,18 +461,18 @@ try {
       .getAttribute("aria-label")) ?? "",
     /backend \+ infra/
   )
-  // The task opens in place of the start view. The simulator answers fetch
-  // in-page (Playwright's request events never see it), so assert what the
-  // launch carried through what the task shows: both repositories reach the
-  // runner, via the prompt line older backends read.
+  // The task opens in place of the start view, as a conversation whose first
+  // message is the prompt. The simulator answers fetch in-page (Playwright's
+  // request events never see it), so assert what the launch carried through
+  // what the task shows: both repositories reach the runner, via the prompt
+  // line older backends read.
   const taskView = page.locator(".code-task-view")
-  await taskView
-    .getByText(/Working on/)
-    .first()
-    .click({ timeout: 10_000 })
+  const prompt = taskView.locator(".message-pair").first()
+  await prompt.getByText(/Add a smoke test for Caddy/).waitFor({
+    timeout: 10_000,
+  })
   for (const repo of ["omniaura/infra", "omniaura/backend"]) {
-    // The prompt opens in a sheet over the task, outside its container.
-    await page
+    await prompt
       .locator(`a[href="https://github.com/${repo}"]`)
       .first()
       .waitFor({ timeout: 10_000 })
@@ -482,7 +482,6 @@ try {
     .waitFor({ state: "detached", timeout: 10_000 })
 
   // Pick a project: its repositories come with it and the chip names it.
-  await page.keyboard.press("Escape") // the prompt sheet opened above
   await page.getByRole("button", { name: "Back to tasks", exact: true }).click()
   await composer.waitFor()
   await picker.click()

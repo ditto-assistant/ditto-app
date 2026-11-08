@@ -456,7 +456,7 @@ const SIMULATOR_CODE_TASK_EVENTS: Record<string, AgentJobEvent[]> = {
     }),
     codeEvent("sim-code-app-1", 7, "agent_action", {
       label: "bash",
-      content: bash("rg -n \"PrimaryDestination\" src/lib/shell.ts | head"),
+      content: bash('rg -n "PrimaryDestination" src/lib/shell.ts | head'),
     }),
     codeEvent("sim-code-app-1", 7, "agent_observation", {
       label: "bash",

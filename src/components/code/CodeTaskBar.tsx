@@ -21,7 +21,7 @@ import { isActiveCodeTask, NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
 import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
 import type { JSX } from "@solidjs/web"
 
-const STATUS_LABEL: Record<AgentJobStatus, string> = {
+export const TASK_STATUS_LABEL: Record<AgentJobStatus, string> = {
   awaiting_approval: msg("Awaiting approval"),
   pending: msg("Starting"),
   running: msg("Running"),
@@ -44,10 +44,110 @@ function taskRepos(job: AgentJob): string[] {
 }
 
 /**
- * The strip above a code task's conversation: where the task works (its
- * project or repositories), its run status, and Stop while it runs. The
- * conversation itself — the harness's messages and tool calls, recorded by
- * Ditto Router — is the ordinary chat feed below it.
+ * The strip above a task's conversation: back, the run's status, where it
+ * works (its project or repositories), then the caller's controls. Shared by
+ * a Router task's chat thread and the task view, so both read the same.
+ */
+export function TaskBarFrame(props: {
+  job: AgentJob | undefined
+  /** The task's name, above its status line. */
+  title?: string
+  backLabel: string
+  onBack: () => void
+  /** Quiet facts after the status: harness, time left, attempt. */
+  meta?: JSX.Element
+  children?: JSX.Element
+}): JSX.Element {
+  const t = useT()
+  const projects = useProjects()
+  const project = createMemo(() => {
+    const id = props.job?.projectId
+    return id ? projects.byId().get(id) : undefined
+  })
+  const repos = createMemo(() => (props.job ? taskRepos(props.job) : []))
+  return (
+    <div class="code-task-bar" data-testid="code-task-bar">
+      <button
+        type="button"
+        class="studio-icon-button"
+        aria-label={props.backLabel}
+        title={props.backLabel}
+        onClick={() => props.onBack()}
+      >
+        <BrandIcon name="back" />
+      </button>
+      <Show when={props.job}>
+        {(job) => (
+          <>
+            <div class="code-task-bar-heading">
+              <Show when={props.title}>
+                <strong class="code-task-bar-title">{props.title}</strong>
+              </Show>
+              <div class="code-task-bar-meta">
+                <span
+                  class="code-status-dot"
+                  data-status={job().status}
+                  aria-hidden="true"
+                />
+                <span
+                  class="code-task-bar-status"
+                  data-testid="code-task-status"
+                >
+                  <span>{t(TASK_STATUS_LABEL[job().status])}</span>
+                  {props.meta}
+                </span>
+                <Show
+                  when={project()}
+                  fallback={
+                    <Show
+                      when={repos().length > 0}
+                      fallback={
+                        <span class="code-task-bar-chip">
+                          <T>No repository</T>
+                        </span>
+                      }
+                    >
+                      <For each={repos()}>
+                        {(url) => (
+                          <a
+                            class="code-task-bar-chip"
+                            href={/^https:\/\//i.test(url) ? url : undefined}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {repoRefFromUrl(url).fullName}
+                          </a>
+                        )}
+                      </For>
+                    </Show>
+                  }
+                >
+                  {(found) => (
+                    <span
+                      class="code-task-bar-chip"
+                      title={repos()
+                        .map((url) => repoRefFromUrl(url).fullName)
+                        .join(", ")}
+                    >
+                      <BrandIcon name="folder" size={12} />
+                      {found().name}
+                    </span>
+                  )}
+                </Show>
+              </div>
+            </div>
+            <div class="code-task-bar-actions">{props.children}</div>
+          </>
+        )}
+      </Show>
+    </div>
+  )
+}
+
+/**
+ * The strip above a Router code task's conversation: its run status, where it
+ * works, and Stop while it runs. The conversation itself — the harness's
+ * messages and tool calls, recorded by Ditto Router — is the chat feed below.
  */
 export function CodeTaskBar(props: { jobId: string }): JSX.Element {
   const t = useT()
@@ -55,17 +155,8 @@ export function CodeTaskBar(props: { jobId: string }): JSX.Element {
   const graph = useActiveGraphState()
   const list = useCodeTaskList()
   const job = useCodeTask(() => props.jobId, list.jobs)
-  const projects = useProjects()
   const { cancelJob } = useAgentJobActions()
 
-  const project = createMemo(() => {
-    const id = job()?.projectId
-    return id ? projects.byId().get(id) : undefined
-  })
-  const repos = createMemo(() => {
-    const current = job()
-    return current ? taskRepos(current) : []
-  })
   // Keep the task list current while the task is open: a follow-up adds a
   // run to this thread (the bar and the panel row follow the newest run), and
   // a run that ends must not leave its row reading "Running".
@@ -98,68 +189,10 @@ export function CodeTaskBar(props: { jobId: string }): JSX.Element {
   }
 
   return (
-    <div class="code-task-bar" data-testid="code-task-bar">
-      <button
-        type="button"
-        class="studio-icon-button"
-        aria-label={t(msg("Back to Code"))}
-        title={t(msg("Back to Code"))}
-        onClick={back}
-      >
-        <BrandIcon name="back" />
-      </button>
+    <TaskBarFrame job={job()} backLabel={t(msg("Back to Code"))} onBack={back}>
       <Show when={job()}>
         {(current) => (
           <>
-            <span
-              class="code-status-dot"
-              data-status={current().status}
-              role="img"
-              aria-label={t(STATUS_LABEL[current().status])}
-            />
-            <span class="code-task-bar-status">
-              {t(STATUS_LABEL[current().status])}
-            </span>
-            <div class="code-task-bar-where">
-              <Show
-                when={project()}
-                fallback={
-                  <Show
-                    when={repos().length > 0}
-                    fallback={
-                      <span class="code-task-bar-chip">
-                        <T>No repository</T>
-                      </span>
-                    }
-                  >
-                    <For each={repos()}>
-                      {(url) => (
-                        <a
-                          class="code-task-bar-chip"
-                          href={/^https:\/\//i.test(url) ? url : undefined}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          {repoRefFromUrl(url).fullName}
-                        </a>
-                      )}
-                    </For>
-                  </Show>
-                }
-              >
-                {(found) => (
-                  <span
-                    class="code-task-bar-chip"
-                    title={repos()
-                      .map((url) => repoRefFromUrl(url).fullName)
-                      .join(", ")}
-                  >
-                    <BrandIcon name="folder" size={12} />
-                    {found().name}
-                  </span>
-                )}
-              </Show>
-            </div>
             <TaskRecoveryStatus
               job={current()}
               canMutate={!!writableActiveGraphTarget(graph())}
@@ -167,16 +200,19 @@ export function CodeTaskBar(props: { jobId: string }): JSX.Element {
             <Show when={isActiveCodeTask(current())}>
               <button
                 type="button"
-                class="code-task-bar-stop"
+                class="code-task-bar-button"
                 onClick={() => void stop()}
                 data-testid="code-task-stop"
               >
-                <T>Stop task</T>
+                <BrandIcon name="stop" size={14} />
+                <span class="max-sm:sr-only">
+                  <T>Stop task</T>
+                </span>
               </button>
             </Show>
           </>
         )}
       </Show>
-    </div>
+    </TaskBarFrame>
   )
 }

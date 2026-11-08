@@ -250,12 +250,6 @@ export const ALLOWED: Allowed[] = [
     reason: "the markdown editor",
   },
   {
-    file: "src/components/agent-tasks/AgentEventLog.tsx",
-    kind: "scrollTo",
-    receiver: "containerRef",
-    reason: "the agent task event log",
-  },
-  {
     file: "src/components/agent-tasks/AgentJobsList.tsx",
     kind: "scrollTo",
     receiver: "scrollParent",
