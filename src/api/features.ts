@@ -12,8 +12,8 @@ export const FLAG_DISCORD = "discord"
 export const FLAG_WHATSAPP = "whatsapp"
 export const FLAG_GOOGLE_MESSAGES = "google_messages"
 export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
-// Gates the chat apps in Settings → Apps and every connector route. Ships off;
-// verified @omniaura.ai staff get it via the backend's staff bypass.
+// Gates the chat apps in Settings → Apps and every connector route. Ships off
+// and is granted per user, company or domain from Backroom.
 export const FLAG_CHAT_CONNECTORS = "chat_connectors"
 // Gates SENDING from the native connector chat view (composer). Read + the
 // native view itself ride on chat_connectors; this one fails closed so the
