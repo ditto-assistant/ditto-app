@@ -296,6 +296,31 @@ describe("SpaceTemplateGallery", () => {
     expect(state.requestSettings).toHaveBeenCalledWith("apps")
   })
 
+  it("starts one create however often Create is pressed before the result shows", async () => {
+    let finish: (value: unknown) => void = () => {}
+    state.spawn.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    render(() => <SpaceTemplateGallery />)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /Research desk/ }))
+    flush()
+    const dialog = within(screen.getByRole("dialog"))
+    const create = dialog.getByRole("button", { name: "Create Space" })
+    fireEvent.click(create)
+    flush()
+    fireEvent.click(create)
+    fireEvent.click(create)
+    expect(state.spawn).toHaveBeenCalledTimes(1)
+    finish(spawnResult())
+    await waitFor(() =>
+      expect(state.setActiveGraphAlias).toHaveBeenCalledTimes(1)
+    )
+    expect(state.spawn).toHaveBeenCalledTimes(1)
+  })
+
   it("starts a fresh request each time a template is opened", () => {
     render(() => <SpaceTemplateGallery />)
     flush()
