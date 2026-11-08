@@ -343,8 +343,8 @@ export function SettingsSurfaceContent(props: {
     () => hasSectionOwner
   )
   // Feature-flag gating for the rollout: hide a tab whose flag is off for this
-  // user (the backend also 403s the create actions). Staff bypass is built into
-  // useFeature (the backend grants all flags to verified @omniaura.ai).
+  // user (the backend also 403s the create actions). Staff get no implicit
+  // flags: a flag is on only where Backroom granted it (user, company, domain).
   const features = useFeatures()
   const { user } = useAuth()
   const queryClient = useQueryClient()
