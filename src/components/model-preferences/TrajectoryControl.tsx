@@ -187,7 +187,8 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
           </div>
           <p class="mt-2 text-xs text-muted-foreground">
             <T>
-              Up to six steps and one minute. Memory reads only. Model calls use
+              Up to six planning rounds and one minute. Memory reads only.
+              Select Ditto balance and turn Fusion off. Model calls use
               OpenRouter; normal credit pricing applies.
             </T>
           </p>
