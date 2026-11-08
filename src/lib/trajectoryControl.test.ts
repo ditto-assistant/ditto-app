@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   DEFAULT_TRAJECTORY_CONTROL,
+  queuedTrajectoryControl,
   readTrajectoryControl,
   writeTrajectoryControl,
 } from "./trajectoryControl"
@@ -8,6 +9,21 @@ import {
 beforeEach(() => localStorage.clear())
 
 describe("trajectory opt-in boundaries", () => {
+  it("refuses a queued opt-in in another workspace and preserves explicit opt-out", () => {
+    expect(
+      queuedTrajectoryControl(DEFAULT_TRAJECTORY_CONTROL, "source", "source")
+    ).toEqual(DEFAULT_TRAJECTORY_CONTROL)
+    expect(() =>
+      queuedTrajectoryControl(DEFAULT_TRAJECTORY_CONTROL, "source", "other")
+    ).toThrow(/no longer match/)
+    expect(() =>
+      queuedTrajectoryControl(DEFAULT_TRAJECTORY_CONTROL, undefined, "")
+    ).toThrow(/no longer match/)
+    expect(() =>
+      queuedTrajectoryControl({ version: 9 }, "source", "source")
+    ).toThrow(/no longer match/)
+    expect(queuedTrajectoryControl(null, "source", "other")).toBeNull()
+  })
   it("defaults off and isolates the account and workspace", () => {
     expect(readTrajectoryControl("one")).toBeUndefined()
     writeTrajectoryControl("one", "workspace-a", DEFAULT_TRAJECTORY_CONTROL)

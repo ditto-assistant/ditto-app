@@ -200,6 +200,7 @@ const AutoOnlyModelPreferences: Component<{
   )
   return (
     <section class="space-y-4 p-4" data-model-preferences="true">
+      <TrajectoryControl disabled={!props.canWrite()} />
       <Show
         when={!auto.isLoading && !auto.isError}
         fallback={

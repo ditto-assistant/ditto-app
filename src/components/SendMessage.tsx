@@ -1,7 +1,7 @@
 import { queryData } from "@/lib/queryData"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
 import {
-  parseTrajectoryControl,
+  queuedTrajectoryControl,
   readTrajectoryControl,
 } from "@/lib/trajectoryControl"
 import { compactionEntryKey } from "@/api/threadCompaction"
@@ -5355,7 +5355,10 @@ export default function SendMessage(props: SendMessageProps) {
       : [{ type: "text", content: row.content }]
   }
 
-  const queuedPromptRequestOptions = (row: ChatSocketEvent) => {
+  const queuedPromptRequestOptions = (
+    row: ChatSocketEvent,
+    targetKgID: string
+  ) => {
     const metadata = queueEditMetadata(row, row.content)
     const parsedAction = A2UIClientActionSchema.safeParse(metadata.a2uiAction)
     const rawSurface = metadata.surfaceContext
@@ -5392,7 +5395,11 @@ export default function SendMessage(props: SendMessageProps) {
         : undefined
     return {
       skipMemories: metadata.skipMemories === true ? true : undefined,
-      orchestration: parseTrajectoryControl(metadata.orchestration) ?? null,
+      orchestration: queuedTrajectoryControl(
+        metadata.orchestration,
+        metadata.kgID,
+        targetKgID
+      ),
       memorySourceProviders,
       contextMentions,
       a2uiAction: parsedAction.success ? parsedAction.data : undefined,
@@ -5764,7 +5771,10 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const input = queuedPromptInput(claimedPromptRow)
-      const queuedOptions = queuedPromptRequestOptions(claimedPromptRow)
+      const queuedOptions = queuedPromptRequestOptions(
+        claimedPromptRow,
+        target.kgID
+      )
       const messageText =
         input.find((part) => part.type === "text")?.content ??
         claimedPromptRow.content

@@ -54,6 +54,9 @@ describe("TokenUsageDisplay", () => {
     expect(screen.getByLabelText("Tool orchestration")).toHaveTextContent(
       "Usage pending"
     )
+    expect(screen.getByLabelText("Tool orchestration")).toHaveTextContent(
+      "Model spend: <$0.00001"
+    )
     expect(
       screen.getByLabelText("Tool orchestration").querySelector("li")
     ).not.toHaveTextContent("$0.00000")

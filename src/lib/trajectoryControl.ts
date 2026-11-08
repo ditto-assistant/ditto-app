@@ -71,6 +71,22 @@ export function readSavedTrajectoryControl(uid: string, kgID = "") {
   }
 }
 
+/** A queued opt-in may run only in the workspace captured when it was submitted. */
+export function queuedTrajectoryControl(
+  value: unknown,
+  capturedKgID: unknown,
+  targetKgID: string
+): TrajectoryControl | null {
+  if (value == null) return null
+  const control = parseTrajectoryControl(value)
+  if (!control || capturedKgID !== targetKgID) {
+    throw new Error(
+      "Queued Fast tools settings no longer match this workspace. Cancel this queued message and send it again."
+    )
+  }
+  return control
+}
+
 export function writeTrajectoryControl(
   uid: string,
   kgID: string,

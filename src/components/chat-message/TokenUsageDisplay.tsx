@@ -33,6 +33,11 @@ const exactCountFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 })
 
+const modelSpend = (nanoUsd: number) =>
+  nanoUsd > 0 && nanoUsd < 10_000
+    ? "<$0.00001"
+    : `$${(nanoUsd / 1e9).toFixed(5)}`
+
 /**
  * Per-message token + cost transparency footer, fed by the terminal
  * `chat.usage` stream event. Collapsed: the cost or billing status only.
@@ -381,8 +386,8 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                   <T>Selected final model</T>: {trace().mainModel}
                 </div>
                 <div class="tabular-nums">
-                  <T>Model spend</T>: ${(trace().costNanoUsd / 1e9).toFixed(5)}{" "}
-                  / ${(trace().limitNanoUsd / 1e9).toFixed(2)}
+                  <T>Model spend</T>: {modelSpend(trace().costNanoUsd)} / $
+                  {(trace().limitNanoUsd / 1e9).toFixed(2)}
                 </div>
                 <ol class="space-y-1">
                   <For each={trace().steps}>
@@ -395,7 +400,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                           {step.elapsedMs} ms ·{" "}
                           {step.usagePending
                             ? t(msg("Usage pending"))
-                            : `$${(step.costNanoUsd / 1e9).toFixed(5)}`}
+                            : modelSpend(step.costNanoUsd)}
                         </span>
                       </li>
                     )}
