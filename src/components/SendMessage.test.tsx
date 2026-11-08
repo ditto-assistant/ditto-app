@@ -53,6 +53,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
   }),
 }))
 import { registerCardProvider } from "@/a2ui/providers/live"
+import { requestLivePrompt } from "@/lib/livePromptEvents"
 import { settingsCard } from "@/a2ui/providers/settings"
 import {
   clearPendingAgentThread,
@@ -13774,5 +13775,142 @@ describe("SendMessage type-during-send", () => {
           .value
       ).toBe("a second message typed while the first was sending")
     )
+  })
+})
+
+// DITTO-2159: Home with no Main draft (desktop Home reached through history or
+// the chats directory) sends into Main. ChatFeed leaves Home on the next flush
+// once it sees the turn's row; the send must carry its draft across that, not
+// abort with "Workspace changed before the message was sent".
+describe("sending from Home without a draft", () => {
+  const WORKSPACE_CHANGED =
+    "Workspace changed before the message was sent. Your draft is kept with its original chat; review it before sending again."
+  // ChatFeed's settle effects call setMainSurface("chat") when a `sending-*`
+  // row or a local stream appears on the displayed feed. They run on the next
+  // flush, after the composer drew the row, so emulate them as deferred.
+  const leaveHomeWhenTurnIsDrawn = () => {
+    const leave = () =>
+      queueMicrotask(() => {
+        if (mainSurface() !== "new-chat") return
+        setMainSurface("chat")
+        // The effect's write lands within that flush, as it does in the app.
+        flush()
+      })
+    mockAddSendingCommandMessage.mockImplementationOnce(leave)
+    mockAddOptimisticMessage.mockImplementationOnce(() => {
+      leave()
+      return "pending-home-pair"
+    })
+  }
+  let previousSurface: ReturnType<typeof mainSurface>
+  // A send draws one of the two rows, so the other emulation is left queued.
+  // vi.clearAllMocks keeps queued implementations: drop them on both sides,
+  // or a later send flips the surface with no row of its own on screen.
+  const resetRowMocks = () => {
+    mockAddSendingCommandMessage.mockReset()
+    mockAddOptimisticMessage.mockReset()
+  }
+  beforeEach(() => {
+    resetRowMocks()
+    previousSurface = mainSurface()
+    // Card lookup is awaited between drawing the row and dispatching, which
+    // is the window in which ChatFeed's surface change lands.
+    localCards.enabled = true
+  })
+  afterEach(() => {
+    resetRowMocks()
+    setMainSurface(previousSurface)
+  })
+
+  for (const commandDriven of [false, true]) {
+    it(`delivers the first ${commandDriven ? "queued" : "streamed"} message into Main`, async () => {
+      setMainSurface("new-chat")
+      expect(pendingAgentThread()).toBeNull()
+      mockCommandProtocolEnabled[1](commandDriven)
+      mockSocketExecuteCommand.mockImplementationOnce(async () => ({
+        type: "command.ack",
+        data: {
+          turnID: "home-turn",
+          messageID: "home-turn",
+          disposition: "starting",
+          message: mockQueueRestEvent("main", {
+            id: "home-turn",
+            status: "running",
+          }),
+        },
+      }))
+      leaveHomeWhenTurnIsDrawn()
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "first words from Home" } })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      await waitFor(() =>
+        expect(
+          commandDriven ? mockSocketExecuteCommand : mockPrompt
+        ).toHaveBeenCalledOnce()
+      )
+      expect(toast.error).not.toHaveBeenCalledWith(WORKSPACE_CHANGED)
+      if (commandDriven) {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "turn.submit",
+            target: expect.objectContaining({ threadID: "main" }),
+          })
+        )
+      } else {
+        expect(mockPrompt.mock.calls[0]![0]).toMatchObject({ sessionId: null })
+      }
+      expect(mainSurface()).toBe("chat")
+      expect(textarea.value).toBe("")
+      expect(document.querySelector("[data-failed-submission]")).toBeNull()
+    })
+  }
+
+  it("leaves Home alone for a pinned send into a chat that is not on screen", async () => {
+    setMainSurface("new-chat")
+    renderSendMessage()
+    const receipt = requestLivePrompt({
+      text: "ask research about Lisbon",
+      threadId: "research-thread",
+    })
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
+      sessionId: "research-thread",
+    })
+    expect(toast.error).not.toHaveBeenCalledWith(WORKSPACE_CHANGED)
+    expect(mainSurface()).toBe("new-chat")
+    await receipt
+  })
+
+  it("delivers a Home message placed into an existing chat", async () => {
+    setMainSurface("new-chat")
+    homePlacement.enabled = true
+    homePlacement.resolve.mockResolvedValue({
+      kind: "thread",
+      threadId: "thread-lisbon",
+      title: "Lisbon trip in May",
+    })
+    startNewAgentThread({
+      agentId: "main",
+      agentName: "Main Ditto",
+      main: true,
+    })
+    leaveHomeWhenTurnIsDrawn()
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "how do I get from the airport to Alfama" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(toast.error).not.toHaveBeenCalledWith(WORKSPACE_CHANGED)
+    expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
+      sessionId: "thread-lisbon",
+    })
+    expect(mainSurface()).toBe("chat")
+    expect(document.querySelector("[data-failed-submission]")).toBeNull()
   })
 })
