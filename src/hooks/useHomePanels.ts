@@ -8,6 +8,8 @@ import {
   flush,
   onCleanup,
 } from "solid-js"
+import { requestHomeData } from "@/api/homeData"
+import { searchHomeMemories } from "@/api/homeMemorySearch"
 import { type HomeQueryProgress, requestHomePanels } from "@/api/homePanels"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { msg, useT } from "@/i18n"
@@ -19,6 +21,13 @@ import {
   type HomeSource,
   HomeSourcesSchema,
 } from "@/lib/homePanels"
+import {
+  clearHomeSession,
+  pruneHomeSessionsOutsideUser,
+  readHomeSession,
+  type RestoredHomeSession,
+  writeHomeSession,
+} from "@/lib/homeSession"
 
 interface HomeState {
   identity: string
@@ -27,9 +36,18 @@ interface HomeState {
   error: string | null
   messages: HomeMessage[]
   result: HomePanelsResult | null
+  /** Brought back from storage (a reload or a return to Home), not asked now. */
+  restored: boolean
+  /** A question a reload cut off. The composer offers it again; never re-sent. */
+  interrupted: string | null
 }
 
-/** Local, bounded view planning only. No persisted state or source mutations. */
+/**
+ * Plans Home views from read-only sources. The conversation and answer are
+ * kept on this device (src/lib/homeSession.ts) so a reload or a return to Home
+ * shows them again (DITTO-2146); the evidence behind them is fetched again,
+ * never stored.
+ */
 export function useHomePanels(options: {
   scopeKey: Accessor<string>
   user: Accessor<User | null>
@@ -42,6 +60,8 @@ export function useHomePanels(options: {
   error: Accessor<string | null>
   messages: Accessor<HomeMessage[]>
   result: Accessor<HomePanelsResult | null>
+  restored: Accessor<boolean>
+  interrupted: Accessor<string | null>
   submit: (text: string) => Promise<HomePanelsResult | null>
   stop: () => void
   reset: () => void
@@ -59,11 +79,142 @@ export function useHomePanels(options: {
   )
   // The development backend selector is not a signal; sample it at every guard.
   const identity = () => JSON.stringify([contextIdentity(), getAPIBaseURL()])
-  const [state, setState] = createSignal<HomeState | null>(null)
+  let restoreController: AbortController | null = null
+  // Storage is keyed by the principal explicitly, whatever the caller's scope
+  // looks like, so one account can never read another's saved Home.
+  // The whole request context is in the key: an answer (or an interrupted
+  // question) belongs to the graph and timezone it was asked in.
+  const sessionScope = () => {
+    const uid = options.user()?.uid
+    return uid
+      ? JSON.stringify([
+          uid,
+          options.scopeKey(),
+          options.graphId?.() ?? "",
+          options.timezone?.() ?? "",
+        ])
+      : null
+  }
+
+  const interruptedMessage = () =>
+    t(
+      msg(
+        "Ditto didn't finish answering before you left. Your question is back in the box; send it again when you're ready."
+      )
+    )
+
+  /** The saved session for the CURRENT identity, as a state. Null if none. */
+  const restoreState = (): {
+    state: HomeState
+    saved: RestoredHomeSession
+  } | null => {
+    const uid = options.user()?.uid
+    if (!uid) return null
+    pruneHomeSessionsOutsideUser(uid)
+    const saved = readHomeSession(sessionScope()!, {
+      backend: getAPIBaseURL(),
+    })
+    if (!saved || (!saved.result && !saved.interrupted)) return null
+    return {
+      saved,
+      state: {
+        identity: identity(),
+        busy: false,
+        progress: null,
+        error: saved.interrupted ? interruptedMessage() : null,
+        messages: saved.messages,
+        result: saved.result,
+        restored: true,
+        interrupted: saved.interrupted,
+      },
+    }
+  }
+
+  const persist = (state: HomeState | null, pending: string | null = null) => {
+    const scope = sessionScope()
+    if (!scope) return
+    if (!state) {
+      clearHomeSession(scope)
+      return
+    }
+    writeHomeSession(scope, {
+      backend: getAPIBaseURL(),
+      messages: state.messages,
+      result: state.result,
+      pending,
+    })
+  }
+
+  const initial = restoreState()
+  const [state, setState] = createSignal<HomeState | null>(
+    initial?.state ?? null
+  )
   const current = () => (state()?.identity === identity() ? state() : null)
   let requestVersion = 0
   let activeController: AbortController | null = null
   let disposed = false
+
+  /** Fetch again the evidence a restored answer showed. Read-only. */
+  const refreshEvidence = (saved: RestoredHomeSession, forIdentity: string) => {
+    restoreController?.abort()
+    restoreController = null
+    const result = saved.result
+    const user = options.user()
+    if (!result || !user?.uid) return
+    if (!saved.dataRecipes.length && !saved.memoryRecipe) return
+    const controller = new AbortController()
+    restoreController = controller
+    const graphId = options.graphId?.() ?? ""
+    const backendURL = getAPIBaseURL()
+    const stillShowing = () =>
+      !disposed &&
+      !controller.signal.aborted &&
+      identity() === forIdentity &&
+      state()?.result === result
+    void (async () => {
+      const [datasets, memorySearch] = await Promise.all([
+        Promise.all(
+          saved.dataRecipes.map(async (entry) => {
+            try {
+              const data = await requestHomeData({
+                user,
+                graphId,
+                request: entry.request,
+                signal: controller.signal,
+                backendURL,
+              })
+              return [{ ...data, id: entry.sourceId }]
+            } catch {
+              return []
+            }
+          })
+        ).then((rows) => rows.flat()),
+        saved.memoryRecipe
+          ? searchHomeMemories({
+              user,
+              graphId,
+              ...saved.memoryRecipe,
+              backendURL,
+              signal: controller.signal,
+            }).catch(() => undefined)
+          : Promise.resolve(undefined),
+      ])
+      if (!stillShowing()) return
+      setState((value) =>
+        value && value.result === result
+          ? {
+              ...value,
+              result: {
+                ...result,
+                datasets,
+                ...(memorySearch ? { memorySearch } : {}),
+              },
+            }
+          : value
+      )
+    })()
+  }
+  if (initial) refreshEvidence(initial.saved, initial.state.identity)
 
   const request = useMutation(() => ({
     mutationFn: requestHomePanels,
@@ -74,23 +225,46 @@ export function useHomePanels(options: {
 
   const stop = () => {
     requestVersion += 1
+    const wasBusy = !!activeController
     activeController?.abort()
     activeController = null
     setState((value) =>
       value ? { ...value, busy: false, progress: null } : null
     )
     request.reset()
+    // A stopped question is not an interrupted one: keep what was shown.
+    if (wasBusy && !disposed) persist(current())
   }
   const reset = () => {
     stop()
+    restoreController?.abort()
+    restoreController = null
     setState(null)
+    persist(null)
   }
+  // One keyed effect: leave the old scope, then bring back the new one's
+  // session, in that order (two effects would run in either order).
   createEffect(identity, (_next, previous) => {
-    if (previous !== undefined) reset()
+    if (previous === undefined) return
+    requestVersion += 1
+    activeController?.abort()
+    activeController = null
+    restoreController?.abort()
+    restoreController = null
+    request.reset()
+    const next = restoreState()
+    setState(next?.state ?? null)
+    if (next) refreshEvidence(next.saved, next.state.identity)
   })
   onCleanup(() => {
     disposed = true
-    stop()
+    requestVersion += 1
+    activeController?.abort()
+    activeController = null
+    restoreController?.abort()
+    restoreController = null
+    // Unmounting mid-answer (leaving Home) is not a reload: the request is
+    // gone, so the saved pending marker is what offers the question again.
   })
 
   const submit = async (rawText: string): Promise<HomePanelsResult | null> => {
@@ -101,14 +275,20 @@ export function useHomePanels(options: {
     const user = options.user()
     const capturedIdentity = identity()
     const previous = current()
-    const initial: HomeState = previous ?? {
-      identity: capturedIdentity,
-      busy: false,
-      progress: null,
-      error: null,
-      messages: [],
-      result: null,
-    }
+    restoreController?.abort()
+    restoreController = null
+    const initial: HomeState = previous
+      ? { ...previous, restored: false, interrupted: null }
+      : {
+          identity: capturedIdentity,
+          busy: false,
+          progress: null,
+          error: null,
+          messages: [],
+          result: null,
+          restored: false,
+          interrupted: null,
+        }
     if (!user?.uid || instruction.length > 4_000) {
       setState({
         ...initial,
@@ -148,6 +328,9 @@ export function useHomePanels(options: {
       error: null,
       progress: { phase: "planning" },
     })
+    // Written before the request: a reload while Ditto answers keeps the
+    // previous answer and offers this question again instead of losing both.
+    persist(initial, instruction)
     // Paint busy state before Query's mutation transition begins.
     flush()
     try {
@@ -168,18 +351,22 @@ export function useHomePanels(options: {
           Intl.DateTimeFormat().resolvedOptions().timeZone,
       })
       if (!isCurrent()) return null
-      setState({
+      const answered: HomeState = {
         identity: capturedIdentity,
         busy: false,
         progress: null,
         error: null,
         result: plan,
+        restored: false,
+        interrupted: null,
         messages: [
           ...initial.messages.slice(-6),
           { id: crypto.randomUUID(), role: "user", content: instruction },
           { id: crypto.randomUUID(), role: "assistant", content: plan.message },
         ],
-      })
+      }
+      setState(answered)
+      persist(answered)
       return plan
     } catch (cause) {
       if (!isCurrent()) return null
@@ -190,6 +377,8 @@ export function useHomePanels(options: {
               operation: t(msg("Couldn't arrange Home")),
             }).message
       setState({ ...initial, error, busy: false, progress: null })
+      // Failed, not interrupted: keep the earlier answer, drop the marker.
+      persist(initial)
       return null
     } finally {
       if (version === requestVersion && !disposed) {
@@ -205,6 +394,8 @@ export function useHomePanels(options: {
     error: () => current()?.error ?? null,
     messages: () => current()?.messages ?? [],
     result: () => current()?.result ?? null,
+    restored: () => current()?.restored ?? false,
+    interrupted: () => current()?.interrupted ?? null,
     submit,
     stop,
     reset,

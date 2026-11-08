@@ -19,6 +19,11 @@ const mocks = vi.hoisted(() => ({
   filter: vi.fn(),
   hidden: vi.fn(),
   focus: vi.fn(),
+  restored: null as null | {
+    result: HomePanelsResult | null
+    question: string | null
+    interrupted: string | null
+  },
 }))
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
   default: () => <span aria-hidden="true" />,
@@ -40,13 +45,21 @@ vi.mock("@/hooks/useHomePanels", async () => {
   const { createSignal } = await import("solid-js")
   return {
     useHomePanels: () => {
-      const [result, setResult] = createSignal<HomePanelsResult | null>(null)
+      const restored = mocks.restored
+      const [result, setResult] = createSignal<HomePanelsResult | null>(
+        restored?.result ?? null
+      )
       const [error, setError] = createSignal<string | null>(null)
       return {
         result,
         error,
         busy: () => false,
-        messages: () => [],
+        messages: () =>
+          restored?.question
+            ? [{ id: "q", role: "user" as const, content: restored.question }]
+            : [],
+        restored: () => !!restored,
+        interrupted: () => restored?.interrupted ?? null,
         stop: vi.fn(),
         reset: () => setResult(null),
         submit: async () => {
@@ -177,6 +190,7 @@ beforeEach(() => {
   mocks.fail = false
   mocks.memory = false
   mocks.photo = false
+  mocks.restored = null
 })
 afterEach(cleanup)
 describe("Home conversation UI", () => {
@@ -337,4 +351,59 @@ it("renders retrieved photos and pins only the photo search recipe", async () =>
   expect(
     localStorage.getItem("ditto:home-layout:v1:alice:personal")
   ).not.toContain("https://photos.test")
+})
+
+describe("Home after a reload (DITTO-2146)", () => {
+  const answer: HomePanelsResult = {
+    datasets: [],
+    requests: [],
+    message: "PONG1608",
+    filter: null,
+    panels: [
+      {
+        id: "home-answer",
+        title: "Ditto",
+        layout: "brief",
+        body: "PONG1608",
+        sourceIds: [],
+      },
+    ],
+  }
+
+  it("opens on the restored answer with its question in the box", async () => {
+    mocks.restored = {
+      result: answer,
+      question: "QA usability 1608 ping, reply PONG1608",
+      interrupted: null,
+    }
+    mount()
+    expect(screen.getByRole("textbox")).toHaveValue(
+      "QA usability 1608 ping, reply PONG1608"
+    )
+    expect(
+      screen.getByRole("region", { name: "Home response" })
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("PONG1608").length).toBeGreaterThan(0)
+    expect(
+      screen.getByRole("button", { name: "Back to Home" })
+    ).toBeInTheDocument()
+    expect(mocks.focus).toHaveBeenCalledWith(true)
+  })
+
+  it("puts an interrupted question back in the box, unsent", () => {
+    mocks.restored = {
+      result: null,
+      question: null,
+      interrupted: "Make me a catch-up brief",
+    }
+    mount()
+    expect(screen.getByRole("textbox")).toHaveValue("Make me a catch-up brief")
+    expect(screen.queryByRole("region", { name: "Home response" })).toBeNull()
+  })
+
+  it("opens the ordinary empty Home when nothing was saved", () => {
+    mount()
+    expect(screen.getByRole("textbox")).toHaveValue("")
+    expect(screen.queryByRole("button", { name: "Back to Home" })).toBeNull()
+  })
 })

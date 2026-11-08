@@ -2,7 +2,7 @@ import type { User } from "firebase/auth"
 import { createSignal, flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { requestHomePanels } from "@/api/homePanels"
 import type { HomePlan, HomeSource } from "@/lib/homePanels"
 import { useHomePanels } from "./useHomePanels"
@@ -62,6 +62,8 @@ function deferred<T>() {
 }
 let client: QueryClient
 beforeEach(() => {
+  // The hook now keeps its conversation on the device; never leak it between tests.
+  localStorage.clear()
   vi.clearAllMocks()
   mocks.backend = "https://api.test"
   client = new QueryClient()
@@ -71,9 +73,9 @@ afterEach(() => {
   client.clear()
 })
 
-function mount() {
+function mount(uid = "user-a") {
   const [scopeKey, setScope] = createSignal("graph-a")
-  const [user, setUser] = createSignal<User | null>({ uid: "user-a" } as User)
+  const [user, setUser] = createSignal<User | null>({ uid } as User)
   const [sources, setSources] = createSignal([source()])
   const [graphId, setGraph] = createSignal("graph-a")
   const [timezone, setTimezone] = createSignal("UTC")
@@ -350,4 +352,105 @@ it("clears progress when stopped and ignores completion from the abandoned reque
   flush()
   expect(h.hook().progress()).toBeNull()
   expect(h.hook().result()).toBeNull()
+})
+
+const storedKeys = () =>
+  Array.from({ length: localStorage.length }, (_, index) =>
+    localStorage.key(index)
+  ).filter((key): key is string => key !== null)
+
+describe("Home conversation survives a reload (DITTO-2146)", () => {
+  it("brings back the question and answer without asking again", async () => {
+    mocks.request.mockResolvedValue(JSON.stringify(plan()))
+    const first = mount()
+    await first.hook().submit("QA usability 1608 ping, reply PONG1608")
+    await waitFor(() => expect(first.hook().result()).toEqual(result()))
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().result()).toEqual(result())
+    expect(reloaded.hook().restored()).toBe(true)
+    expect(reloaded.hook().interrupted()).toBeNull()
+    expect(
+      reloaded
+        .hook()
+        .messages()
+        .map((m) => m.content)
+    ).toEqual([
+      "QA usability 1608 ping, reply PONG1608",
+      "Here is the launch context.",
+    ])
+    expect(reloaded.view.container.textContent).toContain(
+      "Here is the launch context."
+    )
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers a question a reload interrupted again, and never re-sends it", async () => {
+    mocks.request.mockReturnValue(deferred<string>().promise)
+    const first = mount()
+    void first.hook().submit("Make me a catch-up brief")
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().interrupted()).toBe("Make me a catch-up brief")
+    expect(reloaded.hook().result()).toBeNull()
+    expect(reloaded.hook().busy()).toBe(false)
+    expect(reloaded.hook().error()).toContain("didn't finish answering")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the earlier answer when a follow-up is interrupted", async () => {
+    mocks.request.mockResolvedValueOnce(JSON.stringify(plan()))
+    const first = mount()
+    await first.hook().submit("Show launch")
+    mocks.request.mockReturnValueOnce(deferred<string>().promise)
+    void first.hook().submit("Make it shorter")
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2))
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().result()).toEqual(result())
+    expect(reloaded.hook().interrupted()).toBe("Make it shorter")
+  })
+
+  it("forgets the saved Home on Back to Home", async () => {
+    mocks.request.mockResolvedValue(JSON.stringify(plan()))
+    const first = mount()
+    await first.hook().submit("Show launch")
+    first.hook().reset()
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().result()).toBeNull()
+    expect(reloaded.hook().restored()).toBe(false)
+  })
+
+  it("never shows one account's saved Home to another, and prunes it", async () => {
+    mocks.request.mockResolvedValue(JSON.stringify(plan()))
+    const alice = mount("user-a")
+    await alice.hook().submit("Show launch")
+    alice.view.unmount()
+    expect(storedKeys().some((key) => key.includes("user-a"))).toBe(true)
+
+    const bob = mount("user-b")
+    expect(bob.hook().result()).toBeNull()
+    expect(bob.hook().restored()).toBe(false)
+    expect(storedKeys().some((key) => key.includes("user-a"))).toBe(false)
+  })
+
+  it("does not restore a failed answer as an interrupted one", async () => {
+    mocks.request.mockRejectedValue(new Error("model unavailable"))
+    const first = mount()
+    await first.hook().submit("Show launch")
+    await waitFor(() => expect(first.hook().error()).not.toBeNull())
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().interrupted()).toBeNull()
+    expect(reloaded.hook().result()).toBeNull()
+    expect(reloaded.hook().error()).toBeNull()
+  })
 })
