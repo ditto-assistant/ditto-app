@@ -35,6 +35,8 @@ const BASE = process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173"
 const SCENARIO = process.env.CLICK_SCENARIO ?? "connector-heavy-account"
 const START_PATH = process.env.CLICK_PATH ?? "/chat"
 const RUNS = Number(process.env.CLICK_RUNS ?? "3")
+if (!Number.isInteger(RUNS) || RUNS < 1)
+  throw new Error("CLICK_RUNS must be a positive integer")
 const CPU = Number(process.env.CLICK_CPU ?? "4")
 const LATENCY = process.env.SIM_LATENCY ?? "300"
 const CLICK_MS = Number(process.env.CLICK_MS ?? "6000")
