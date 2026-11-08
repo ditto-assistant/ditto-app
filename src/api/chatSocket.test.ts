@@ -296,6 +296,31 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
+  it.each(["socket", "REST"])("keeps music commands bound to the client account over %s", async (transport) => {
+    const { client, sockets } = makeClient({ mintTicket: async () => ({ ticket: "ticket", expiresAt: "", capabilities: [CHAT_COMMAND_CAPABILITY] }) })
+    client.connect()
+    await flush()
+    if (transport === "socket") {
+      sockets[0].open()
+      sockets[0].serverEvent({ type: "ready", capabilities: [CHAT_COMMAND_CAPABILITY] })
+    }
+    setDesktopMusicLease("u2", "other-account-lease", "https://staging-api.heyditto.ai", () => "u2")
+    try {
+      for (const name of ["turn.submit", "turn.edit.commit"] as const) {
+        mocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({ type: "command.ack", commandID: name, data: {} })
+        const pending = client.executeCommand({ commandID: name, name, target: { threadID: "main" }, payload: { content: "hello", metadata: { custom: "keep", desktopToolsLease: "stale" } } })
+        const command = transport === "socket" ? sockets[0].sentFrames().at(-1)! : mocks.fetchDittoAPIOrThrow.mock.calls.at(-1)![2].body
+        const ack = { type: "command.ack", commandID: name, data: {} }
+        if (transport === "socket") sockets[0].serverEvent(ack)
+        await pending
+        expect(command.payload.metadata).toEqual(name === "turn.submit" ? { custom: "keep" } : { custom: "keep", desktopToolsLease: "" })
+      }
+    } finally {
+      clearDesktopMusicLease("u2")
+      client.close()
+    }
+  })
+
   it("negotiates capabilities and resolves commands by commandID", async () => {
     const { client, sockets } = makeClient()
     const capabilityUpdates: (readonly string[])[] = []

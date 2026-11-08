@@ -474,9 +474,10 @@ export function chatSocketURL(
 }
 
 export async function executeChatCommandREST(
-  command: ChatCommandRequest
+  command: ChatCommandRequest,
+  userID?: string
 ): Promise<ChatSocketEvent> {
-  command = musicCommand(command)
+  command = musicCommand(command, userID)
   const event = await fetchDittoAPIOrThrow(
     "/api/v5/agents/chat/commands",
     ChatSocketEventSchema,
@@ -496,12 +497,12 @@ function newChatCommandID(): string {
   )
 }
 
-function musicCommand(command: ChatCommandRequest): ChatCommandRequest {
+function musicCommand(command: ChatCommandRequest, userID?: string): ChatCommandRequest {
   if (command.name !== "turn.submit" && command.name !== "turn.edit.commit") return command
   const value = command.payload.metadata
   const metadata = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined
-  const current = withDesktopMusicMetadata(metadata, getAPIBaseURL())
-  return { ...command, payload: { ...command.payload, metadata: command.name === "turn.edit.commit" ? { ...current, desktopToolsLease: desktopMusicLease(getAPIBaseURL()) } : current } }
+  const current = withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID)
+  return { ...command, payload: { ...command.payload, metadata: command.name === "turn.edit.commit" ? { ...current, desktopToolsLease: desktopMusicLease(getAPIBaseURL(), userID) } : current } }
 }
 
 // ---------------------------------------------------------------------------
@@ -973,7 +974,7 @@ export function createChatSocketClient(
   async function commandOverREST(
     command: ChatCommandRequest
   ): Promise<ChatSocketEvent> {
-    const event = await executeChatCommandREST(command)
+    const event = await executeChatCommandREST(command, userID)
     const result = chatCommandResult(event)
     const messages = result?.messages ?? []
     if (messages.length > 0) {
@@ -1455,7 +1456,7 @@ export function createChatSocketClient(
         ...input,
         commandID: input.commandID || newChatCommandID(),
       }
-      const localCommand = musicCommand(command)
+      const localCommand = musicCommand(command, options.userID)
       if (socket && socketOpen && socket.readyState === WS_OPEN) {
         try {
           return await commandOverSocket(localCommand)
