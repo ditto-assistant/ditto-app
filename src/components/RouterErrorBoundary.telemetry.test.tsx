@@ -13,14 +13,16 @@ const mocks = vi.hoisted(() => ({
   track: vi.fn(),
   applyUpdate: vi.fn(),
   isOutdatedChunkError: vi.fn(),
-  recoverFromBrokenBuild: vi.fn(() => true),
+  recoverFromStaleChunk: vi.fn(() => true),
+  staleChunkReloadedRecently: vi.fn(() => false),
 }))
 
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 vi.mock("@/lib/updateService", () => ({
   applyUpdate: mocks.applyUpdate,
   isOutdatedChunkError: mocks.isOutdatedChunkError,
-  recoverFromBrokenBuild: mocks.recoverFromBrokenBuild,
+  recoverFromStaleChunk: mocks.recoverFromStaleChunk,
+  staleChunkReloadedRecently: mocks.staleChunkReloadedRecently,
 }))
 
 const Boom = (): never => {
@@ -84,10 +86,10 @@ describe("RouterErrorBoundary telemetry", () => {
 
     // A chunk error self-heals by pulling the new build — a recovery, not a
     // crash, and counted as such so a rollout doesn't read as a regression.
-    // It goes through the BUDGETED recovery path, not the consent path: the
-    // running build is already proven broken, but a deploy that is broken in
-    // the new build too must stop reloading instead of looping.
-    await waitFor(() => expect(mocks.recoverFromBrokenBuild).toHaveBeenCalled())
+    // It goes through the GUARDED stale-chunk reload, not the consent path:
+    // the running build is already proven broken, but a deploy that is broken
+    // in the new build too must stop reloading instead of looping.
+    await waitFor(() => expect(mocks.recoverFromStaleChunk).toHaveBeenCalled())
     expect(mocks.applyUpdate).not.toHaveBeenCalled()
     expect(events()).toContainEqual({
       component: "Router",

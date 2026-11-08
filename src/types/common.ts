@@ -23,6 +23,8 @@ declare global {
   interface Window {
     __updateSW?: (reloadPage?: boolean) => void
     lazyLoadErrorHandler?: (error: Error) => boolean
+    /** Set once a stale-chunk reload has started on this page (index.html). */
+    chunkLoadRecoveryStarted?: boolean
   }
 }
 

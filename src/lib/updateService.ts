@@ -394,6 +394,7 @@ export const initUpdateService = () => {
         }
 
         workerRegistration = registration
+        currentRegistration = registration
         logger.info("Service worker registered successfully")
 
         // Setup offline/online detection and update checks
@@ -528,10 +529,13 @@ const CHUNK_ERROR_PATTERNS = [
   "Failed to fetch dynamically imported module",
   "error loading dynamically imported module",
   "Importing a module script failed",
-  "Unexpected token",
-  "Failed to import",
-  "Failed to fetch",
+  // Vite's preload helper, for a CSS dependency of a lazy chunk.
+  "Unable to preload CSS",
   "ChunkLoadError",
+  // Deliberately NOT bare "Failed to fetch", "Failed to import" or
+  // "Unexpected token": an offline API call or bad JSON says the same thing,
+  // and a match here hard-reloads the app (DITTO-2242). Keep in step with the
+  // inline listener in index.html.
 ]
 
 // Pure predicate: is this error a stale-chunk / outdated-version load failure?
@@ -571,6 +575,147 @@ export const handleLazyLoadError = (error: Error | unknown): boolean => {
   }
 
   return false
+}
+
+/**
+ * Stale-chunk recovery (DITTO-2242).
+ *
+ * A tab still running the previous build asks for a content-hashed chunk the
+ * deploy deleted. Nothing in the running page can fix that, and re-rendering
+ * just re-throws the same rejected import, which is how the app went blank. The
+ * fix is one hard reload into the new build.
+ *
+ * The guard key and the once-per-page flag are shared with the inline handler
+ * in index.html, so a boundary and the global rejection listener reacting to
+ * the same failed import reload once, and a fresh load that STILL fails inside
+ * the window falls through to the error UI instead of looping.
+ */
+export const STALE_CHUNK_RELOAD_KEY = "ditto:chunkAutoReloadAt"
+export const STALE_CHUNK_RELOAD_WINDOW_MS = 30_000
+// If a waiting worker never activates, a page already known to be broken
+// still reloads (through the cache cleanup).
+const STALE_CHUNK_FALLBACK_RELOAD_MS = 12_000
+const STALE_CHUNK_UPDATE_TIMEOUT_MS = 3_000
+const STALE_CHUNK_CACHE_CLEANUP_TIMEOUT_MS = 10_000
+// Same set the inline index.html recovery clears.
+const BUILD_CACHE_PATTERN = /workbox|vite|js-assets|styles/i
+
+let currentRegistration: ServiceWorkerRegistration | undefined
+
+// Session-scoped, falling back to localStorage where sessionStorage is blocked
+// or full. A guard that can be neither read nor written fails CLOSED: without
+// it every fresh page would reload again, which is the loop it exists to stop.
+const guardStores = (): Storage[] => {
+  const stores: Storage[] = []
+  for (const get of [() => sessionStorage, () => localStorage]) {
+    try {
+      const store = get()
+      if (store) stores.push(store)
+    } catch {
+      // Access itself can throw (blocked storage).
+    }
+  }
+  return stores
+}
+
+export const staleChunkReloadedRecently = (): boolean => {
+  let readable = false
+  for (const store of guardStores()) {
+    try {
+      const last = Number(store.getItem(STALE_CHUNK_RELOAD_KEY) || "0")
+      readable = true
+      if (
+        Number.isFinite(last) &&
+        last > 0 &&
+        Date.now() - last < STALE_CHUNK_RELOAD_WINDOW_MS
+      ) {
+        return true
+      }
+    } catch {
+      // Try the next store.
+    }
+  }
+  return !readable
+}
+
+const writeStaleChunkGuard = (): boolean => {
+  const now = String(Date.now())
+  for (const store of guardStores()) {
+    try {
+      store.setItem(STALE_CHUNK_RELOAD_KEY, now)
+      return true
+    } catch {
+      // Try the next store.
+    }
+  }
+  return false
+}
+
+const clearBuildCaches = async (): Promise<void> => {
+  // With the old worker's precache gone it falls through to the network, so
+  // the reload gets the NEW index.html and the chunks it references.
+  if (typeof caches === "undefined") return
+  const names = await caches.keys()
+  await Promise.all(
+    names
+      .filter((name) => BUILD_CACHE_PATTERN.test(name))
+      .map((name) => caches.delete(name))
+  )
+}
+
+const within = (work: Promise<unknown> | undefined, ms: number) =>
+  Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms))])
+
+// Bounded: a hung cache or worker call must not strand a page already known
+// to be broken. Cleanup gets the longer budget, because reloading while the
+// old precache still exists can serve the stale build again.
+const reloadFromNetwork = async (): Promise<void> => {
+  try {
+    await within(clearBuildCaches(), STALE_CHUNK_CACHE_CLEANUP_TIMEOUT_MS)
+  } catch (error) {
+    logger.error("Stale-chunk cache cleanup failed; reloading anyway", error)
+  }
+  try {
+    await within(currentRegistration?.update(), STALE_CHUNK_UPDATE_TIMEOUT_MS)
+  } catch (error) {
+    logger.error("Service worker update check failed; reloading anyway", error)
+  }
+  window.location.reload()
+}
+
+/**
+ * Reloads into the newest build after a stale-chunk failure. Returns whether a
+ * reload is under way; false means the guard refused (a reload for the same
+ * reason just happened) and the caller should show its error UI.
+ */
+export const recoverFromStaleChunk = (reason: string): boolean => {
+  if (window.chunkLoadRecoveryStarted) return true
+  if (staleChunkReloadedRecently()) {
+    logger.error("Stale chunk persisted after a reload; showing the error UI", {
+      reason,
+    })
+    return false
+  }
+  if (!writeStaleChunkGuard()) {
+    logger.error("No storage for the stale-chunk reload guard; not reloading", {
+      reason,
+    })
+    return false
+  }
+  window.chunkLoadRecoveryStarted = true
+  logger.warn("Reloading into the latest build after a stale chunk", reason)
+  // If worker activation or cache cleanup stalls, the page is still broken:
+  // reload through the cache cleanup so the old precache cannot answer.
+  setTimeout(() => void reloadFromNetwork(), STALE_CHUNK_FALLBACK_RELOAD_MS)
+  // A waiting worker IS the new build: activating it reloads into it. Its
+  // precache must survive, so never fall through to the cleanup here, even
+  // when the activation budget refuses; the fallback above still reloads.
+  if (currentRegistration?.waiting) {
+    recoverFromBrokenBuild(reason)
+    return true
+  }
+  void reloadFromNetwork()
+  return true
 }
 
 // Get current state

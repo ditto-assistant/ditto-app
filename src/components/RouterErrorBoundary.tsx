@@ -1,16 +1,16 @@
 import { AlertTriangle, Copy, Home } from "lucide-solid"
 import { createSignal, Errored, For, onSettled, Show } from "solid-js"
-import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { AppUpdatingScreen } from "@/components/AppUpdatingScreen"
 import {
   applyUpdate,
   isOutdatedChunkError,
-  recoverFromBrokenBuild,
+  staleChunkReloadedRecently,
 } from "@/lib/updateService"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
@@ -37,55 +37,6 @@ function RenderedSignal(props: {
   return props.children
 }
 
-// Guards the auto-update reload against a loop: if a fresh load STILL throws a
-// chunk error within this window (a genuinely broken deploy / SW), we show the
-// error UI instead of reloading forever.
-const CHUNK_RELOAD_GUARD_KEY = "ditto:chunkAutoReloadAt"
-const CHUNK_RELOAD_WINDOW_MS = 15_000
-
-function recentlyAutoReloaded(): boolean {
-  try {
-    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_GUARD_KEY) || "0")
-    return Number.isFinite(last) && Date.now() - last < CHUNK_RELOAD_WINDOW_MS
-  } catch {
-    return false
-  }
-}
-
-// Shown briefly when a stale-chunk error is caught: pulls the new version in
-// place (clears build caches, activates the new service worker, reloads the
-// SAME URL so an in-progress OAuth / cursor-mcp flow survives) instead of
-// stranding the user on a dead-end "Something Went Wrong" page.
-function AppUpdatingScreen() {
-  const t = useT()
-  onSettled(() => {
-    // A stale-chunk auto-update is a RECOVERY, not a crash, and it is invisible
-    // to the user (a flash, then the app works). Counting it separately is what
-    // tells deploy churn apart from a real fault — without it, a rise in router
-    // errors reads as a regression when it is just a rollout.
-    track("error", { component: "Router", action: "auto_update" })
-    try {
-      sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(Date.now()))
-    } catch {
-      /* sessionStorage unavailable — the recovery still hard-reloads */
-    }
-    // A stale-chunk error is PROOF the running build is already broken, so
-    // this activates a waiting worker without asking — but through the
-    // budgeted recovery path, so a deploy that is broken in the new build too
-    // stops reloading and falls through to the error UI.
-    recoverFromBrokenBuild("stale chunk import failed")
-  })
-  return (
-    <div class="min-h-screen flex flex-col items-center justify-center p-4 bg-background text-center">
-      <DittoLoader
-        size={48}
-        label={t(msg("Updating Ditto to the latest version…"))}
-        delayedLabel
-      />
-    </div>
-  )
-}
-
 export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
   const t = useT()
   const fallback = (error: unknown) => {
@@ -94,8 +45,13 @@ export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
     // imported module"). There is nothing to retry — the chunk is gone — so pull
     // the new version in place instead of showing a dead-end error. Guarded so a
     // genuinely broken deploy falls through to the error UI, not a reload loop.
-    if (isOutdatedChunkError(error) && !recentlyAutoReloaded()) {
-      return <AppUpdatingScreen />
+    if (isOutdatedChunkError(error) && !staleChunkReloadedRecently()) {
+      return (
+        <AppUpdatingScreen
+          component="Router"
+          reason="stale chunk import failed"
+        />
+      )
     }
 
     const getErrorMessage = (): string => {

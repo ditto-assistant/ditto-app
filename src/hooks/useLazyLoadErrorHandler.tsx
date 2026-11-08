@@ -5,6 +5,7 @@ import {
   onSettled,
   useContext,
 } from "solid-js"
+import { AppUpdatingScreen } from "@/components/AppUpdatingScreen"
 import { handleLazyLoadError } from "@/lib/updateService"
 import { attemptPersistedCacheRecovery } from "@/lib/queryClient"
 import { track } from "@/lib/analytics"
@@ -81,6 +82,19 @@ function LazyLoadErrorBoundary(props: {
         return
       }
     })
+
+    // A stale chunk cannot be retried: re-rendering the children re-runs the
+    // same rejected import and the app goes blank (DITTO-2242). The updating
+    // screen reloads into the new build, or offers a manual reload when the
+    // guard refuses another automatic one; never fall back to the children.
+    if (outdated) {
+      return (
+        <AppUpdatingScreen
+          component="AppRoot"
+          reason="stale chunk import failed at the app root"
+        />
+      )
+    }
 
     // Use getters to maintain SolidJS reactivity
     const contextValue = {
