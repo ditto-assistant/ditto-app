@@ -6,6 +6,7 @@ import {
   Building2,
   Check,
   ChevronsUpDown,
+  Copy,
   CornerDownLeft,
   CornerDownRight,
   Database,
@@ -34,6 +35,7 @@ import {
   FLAG_COMPANIES,
   FLAG_COMPANY_CREATION_WHITELIST,
   FLAG_DEDICATED_GRAPHS,
+  FLAG_SPACE_TEMPLATES,
 } from "@/api/features"
 import { useCreateSpace } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
@@ -62,6 +64,7 @@ const COMPANY_TIER = 3
 type PaletteItem =
   | { kind: "graph"; graph: AccessibleKnowledgeGraph }
   | { kind: "new-graph" }
+  | { kind: "from-template" }
   | { kind: "new-company"; locked: boolean }
 
 /**
@@ -117,6 +120,7 @@ export default function GraphSwitcher(props: {
   const companies = useCompanies()
   const user = useUser()
   const canSeeNewGraph = useFeature(FLAG_DEDICATED_GRAPHS)
+  const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
   const canSeeNewCompany = useFeature(FLAG_COMPANIES)
   const hasCompanyCreationWhitelist = useFeature(
     FLAG_COMPANY_CREATION_WHITELIST
@@ -218,6 +222,8 @@ export default function GraphSwitcher(props: {
     // behind their rollout flags (the backend also 403s the create).
     if (!q) {
       if (canSeeNewGraph()) createItems.push({ kind: "new-graph" })
+      if (canSeeNewGraph() && canSeeTemplates())
+        createItems.push({ kind: "from-template" })
       if (canSeeNewCompany())
         createItems.push({ kind: "new-company", locked: !canCreateCompany() })
     }
@@ -325,6 +331,13 @@ export default function GraphSwitcher(props: {
     }
   }
 
+  // The template gallery lives in Settings → Spaces & sharing → Templates.
+  const goFromTemplate = () => {
+    track("graph_switcher", { action: "from_template" })
+    requestSettings("groups")
+    close()
+  }
+
   const goNewCompany = (locked: boolean) => {
     // Companies are created and managed in the Admin console. A locked row needs
     // a plan upgrade first, so it opens Plans & usage instead.
@@ -341,6 +354,7 @@ export default function GraphSwitcher(props: {
   const activateItem = (it: PaletteItem) => {
     if (it.kind === "graph") chooseGraph(it.graph)
     else if (it.kind === "new-graph") startNewGraph()
+    else if (it.kind === "from-template") goFromTemplate()
     else goNewCompany(it.locked)
   }
 
@@ -696,7 +710,14 @@ export default function GraphSwitcher(props: {
                           <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] bg-muted text-muted-foreground">
                             <Show
                               when={it.kind === "new-graph"}
-                              fallback={<Building2 class="h-3.5 w-3.5" />}
+                              fallback={
+                                <Show
+                                  when={it.kind === "from-template"}
+                                  fallback={<Building2 class="h-3.5 w-3.5" />}
+                                >
+                                  <Copy class="h-3.5 w-3.5" />
+                                </Show>
+                              }
                             >
                               <Plus class="h-3.5 w-3.5" />
                             </Show>
@@ -705,6 +726,8 @@ export default function GraphSwitcher(props: {
                             <span class="block truncate text-sm text-foreground">
                               {it.kind === "new-graph" ? (
                                 <T>New Space</T>
+                              ) : it.kind === "from-template" ? (
+                                <T>From a template</T>
                               ) : (
                                 <T>New company</T>
                               )}
@@ -714,6 +737,11 @@ export default function GraphSwitcher(props: {
                                 <T>
                                   A private Space for your agents, chats, and
                                   memories
+                                </T>
+                              ) : it.kind === "from-template" ? (
+                                <T>
+                                  Start with agents, docs and workflows already
+                                  set up
                                 </T>
                               ) : locked ? (
                                 <T>
