@@ -71,6 +71,8 @@ import {
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
 import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
+import { SpaceTemplatesSection } from "@/components/spaceTemplates/SpaceTemplatesSection"
+import type { ManagedSpace } from "@/components/spaceTemplates/SpaceTemplatePublishCard"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDismissKnowledgeGraphShare,
@@ -1472,6 +1474,19 @@ export default function KnowledgeGraphsTabContent() {
     return accessibleGraphToApp(graph)
   })
   const selectedAppId = createMemo<string>(() => selectedGraph()?.appID ?? "")
+  // The same managed-Space decision, shaped for the template publish card.
+  const managedTemplateSpace = createMemo<ManagedSpace | null>(() => {
+    const graph = selectedGraph()
+    const access = activeAccessGraph()
+    if (!graph || !access) return null
+    const company = access.mode === "company" ? access.companyID : undefined
+    return {
+      appID: graph.appID,
+      name: graph.name || access.name,
+      companyId: company || undefined,
+      companyName: company ? access.companyName : undefined,
+    }
+  })
   const isMainSelected = createMemo(() => {
     const alias = activeGraphAlias()
     return !alias || alias === "main"
@@ -1600,6 +1615,10 @@ export default function KnowledgeGraphsTabContent() {
           <SubscribersList kg={selectedAppId} />
         </Show>
       </Show>
+
+      {/* Outside the managed-Space gate: anyone can start a Space from a
+          template; only a Space the caller manages gets the publish card. */}
+      <SpaceTemplatesSection managedSpace={managedTemplateSpace} />
 
       {/* Less frequent subscription controls stay available without crowding
           the selected Memory's settings or the user's own Memory list. */}
