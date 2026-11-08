@@ -24,6 +24,7 @@ export const SETTINGS_TAB_LAYOUTS = {
     "voice",
     "notifications",
     "usage",
+    "receipts",
     "referrals",
     "import",
     "passport",

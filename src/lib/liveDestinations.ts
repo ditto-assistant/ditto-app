@@ -94,6 +94,17 @@ const TAB_DESTINATIONS: Record<
     description: "Subscription plan, billing, balance, tokens and usage.",
     aliases: ["billing", "plan", "subscription", "usage", "balance", "tokens"],
   },
+  receipts: {
+    label: "Receipts",
+    description: "Every billed call, by billing type and app, page by page.",
+    aliases: [
+      "receipts",
+      "spend",
+      "charges",
+      "usage history",
+      "billing history",
+    ],
+  },
   referrals: {
     label: "Referrals",
     description: "Invite friends and see referral rewards.",
