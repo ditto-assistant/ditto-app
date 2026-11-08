@@ -1,0 +1,54 @@
+export interface TrajectoryControl {
+  version: 1
+  mode: "mercury" | "mercury_jev"
+  maxCostNanoUsd: string
+  deadlineMs: number
+  maxRounds: number
+  maxMainCheckpoints: number
+}
+
+export const DEFAULT_TRAJECTORY_CONTROL: TrajectoryControl = {
+  version: 1,
+  mode: "mercury_jev",
+  maxCostNanoUsd: "1000000000",
+  deadlineMs: 60000,
+  maxRounds: 6,
+  maxMainCheckpoints: 1,
+}
+
+const key = (uid: string, kgID = "") =>
+  `ditto:trajectory:v1:${uid}:${kgID || "main"}`
+
+export function readTrajectoryControl(
+  uid: string,
+  kgID = ""
+): TrajectoryControl | undefined {
+  try {
+    const raw = localStorage.getItem(key(uid, kgID))
+    if (!raw) return undefined
+    const control: TrajectoryControl = JSON.parse(raw)
+    if (
+      control.version !== 1 ||
+      !["mercury", "mercury_jev"].includes(control.mode) ||
+      !["250000000", "1000000000", "5000000000"].includes(
+        control.maxCostNanoUsd
+      ) ||
+      control.deadlineMs !== 60000 ||
+      control.maxRounds !== 6 ||
+      ![0, 1].includes(control.maxMainCheckpoints)
+    )
+      return undefined
+    return control
+  } catch {
+    return undefined
+  }
+}
+
+export function writeTrajectoryControl(
+  uid: string,
+  kgID: string,
+  control: TrajectoryControl | undefined
+) {
+  if (control) localStorage.setItem(key(uid, kgID), JSON.stringify(control))
+  else localStorage.removeItem(key(uid, kgID))
+}

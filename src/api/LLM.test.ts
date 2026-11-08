@@ -5,6 +5,10 @@ import {
   ModerationBlockedError,
 } from "@/types/errors"
 import type { PromptV2Content, ToolCallInfo } from "./LLM"
+import {
+  DEFAULT_TRAJECTORY_CONTROL,
+  writeTrajectoryControl,
+} from "@/lib/trajectoryControl"
 
 // ============================================================================
 // Mock Setup
@@ -286,6 +290,35 @@ describe("prompt", () => {
   it("gets auth token before making request", async () => {
     await promptFn({ input: [makeInput()] })
     expect(mockGetToken).toHaveBeenCalledTimes(1)
+  })
+
+  it("sends Fast tools only for the opted-in account, workspace and ordinary text chat", async () => {
+    writeTrajectoryControl(
+      "user-abc",
+      "workspace-a",
+      DEFAULT_TRAJECTORY_CONTROL
+    )
+    try {
+      await promptFn({ input: [makeInput()], kgID: "workspace-a" })
+      expect(
+        JSON.parse(mockFetchEventSource.mock.calls.at(-1)![1].body)
+          .orchestration
+      ).toEqual(DEFAULT_TRAJECTORY_CONTROL)
+      await promptFn({ input: [makeInput()], kgID: "workspace-b" })
+      expect(
+        JSON.parse(mockFetchEventSource.mock.calls.at(-1)![1].body)
+      ).not.toHaveProperty("orchestration")
+      await promptFn({
+        input: [makeInput()],
+        kgID: "workspace-a",
+        source: "artifact_edit",
+      })
+      expect(
+        JSON.parse(mockFetchEventSource.mock.calls.at(-1)![1].body)
+      ).not.toHaveProperty("orchestration")
+    } finally {
+      writeTrajectoryControl("user-abc", "workspace-a", undefined)
+    }
   })
 
   it("throws when getToken returns an error", async () => {

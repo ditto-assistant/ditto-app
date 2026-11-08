@@ -77,6 +77,7 @@ import {
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { AutoModelControl } from "./AutoModelControl"
+import { TrajectoryControl } from "./TrajectoryControl"
 import { FusionModeControl } from "./FusionModeControl"
 import { ModelFilters } from "./ModelFilters"
 import { ModelBillingSource } from "./ModelBillingSource"
@@ -606,6 +607,7 @@ const ManualModelPreferences: Component<{
             </span>
           </Button>
         </div>
+        <TrajectoryControl disabled={!props.canWrite()} />
         <AutoModelControl
           class="mt-2"
           level={autoModel.level()}

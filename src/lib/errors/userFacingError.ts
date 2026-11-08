@@ -250,6 +250,23 @@ function classify(
       reportable: false,
     }
   }
+
+  if (
+    code === "orchestration_unavailable" ||
+    code === "orchestration_stopped"
+  ) {
+    return {
+      title: t(msg("Fast tools couldn't complete this turn")),
+      message: t(
+        msg(
+          "Turn off Fast tools in the model picker, or adjust its limit and try again."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "organization_funding_limit_reached") {
     return {
       title: t(msg("Your Pro org slot is in use")),

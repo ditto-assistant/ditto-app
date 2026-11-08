@@ -367,6 +367,47 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
               )}
             </Show>
           </section>
+          <Show when={execution()?.orchestration}>
+            {(trace) => (
+              <section
+                class="space-y-2 rounded-lg border p-3"
+                aria-label={t(msg("Tool orchestration"))}
+              >
+                <div class="font-medium">
+                  <T>Fast tools</T> ·{" "}
+                  {trace().mode === "mercury" ? "Mercury" : "Mercury + Jev"}
+                </div>
+                <div class="text-muted-foreground">
+                  <T>Selected final model</T>: {trace().mainModel}
+                </div>
+                <div class="tabular-nums">
+                  <T>Model spend</T>: ${(trace().costNanoUsd / 1e9).toFixed(5)}{" "}
+                  / ${(trace().limitNanoUsd / 1e9).toFixed(2)}
+                </div>
+                <ol class="space-y-1">
+                  <For each={trace().steps}>
+                    {(step) => (
+                      <li class="flex flex-wrap justify-between gap-x-2 text-muted-foreground">
+                        <span>
+                          {step.role} · {step.model}
+                        </span>
+                        <span class="tabular-nums">
+                          {step.elapsedMs} ms · $
+                          {(step.costNanoUsd / 1e9).toFixed(5)}
+                        </span>
+                      </li>
+                    )}
+                  </For>
+                </ol>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Usage is priced from provider receipts and current rates.
+                    This is not a measured savings comparison.
+                  </T>
+                </p>
+              </section>
+            )}
+          </Show>
           <div class="space-y-1">
             {/* A measured 0ms is still a time; only a turn with none is hidden. */}
             <Show when={totalDurationMs() !== undefined}>

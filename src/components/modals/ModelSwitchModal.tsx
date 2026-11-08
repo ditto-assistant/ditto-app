@@ -7,6 +7,7 @@ import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
 import { ModelBillingSource } from "@/components/model-preferences/ModelBillingSource"
 import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
+import { TrajectoryControl } from "@/components/model-preferences/TrajectoryControl"
 import { FusionModeControl } from "@/components/model-preferences/FusionModeControl"
 import {
   getBestAccessibleFlavor,
@@ -673,6 +674,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     <>
       <PickerSurface>
         <div class="model-picker-controls shrink-0 border-b bg-background px-3 py-2.5">
+          <TrajectoryControl disabled={!canWriteScope()} />
           <Show when={resourceBilling.snapshot()}>
             <AutoModelControl
               class="mb-2.5"
