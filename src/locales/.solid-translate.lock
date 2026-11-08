@@ -46949,6 +46949,46 @@
     "Understand Fast tools routing": {
       "hash": "d8bca001c3d737ba",
       "source": "Understand Fast tools routing"
+    },
+    "Choose what agents can remember": {
+      "hash": "0f93929ebd08038d",
+      "source": "Choose what agents can remember"
+    },
+    "Choose whether to save each connected chat to Ditto memories. When you turn saving on, agents can search that chat; when you turn it off, you can still read it, but agents can’t search it.": {
+      "hash": "f83a94e016171865",
+      "source": "Choose whether to save each connected chat to Ditto memories. When you turn saving on, agents can search that chat; when you turn it off, you can still read it, but agents can’t search it."
+    },
+    "Control memory saving for connected chats": {
+      "hash": "2924e70c7a284cbc",
+      "source": "Control memory saving for connected chats"
+    },
+    "Couldn’t change memory saving for this chat": {
+      "hash": "de234287623a8739",
+      "source": "Couldn’t change memory saving for this chat"
+    },
+    "Memory saving is back on.": {
+      "hash": "66c05688937f7343",
+      "source": "Memory saving is back on."
+    },
+    "Memory saving is back on. Ditto is catching up on messages from while it was off.": {
+      "hash": "292559719429a182",
+      "source": "Memory saving is back on. Ditto is catching up on messages from while it was off."
+    },
+    "Save to Ditto memories": {
+      "hash": "1979cd3c6b13024b",
+      "source": "Save to Ditto memories"
+    },
+    "This chat is no longer saving to Ditto memories. Nothing was deleted.": {
+      "hash": "c603bf9569fa2619",
+      "source": "This chat is no longer saving to Ditto memories. Nothing was deleted."
+    },
+    "This chat is saving to Ditto memories, and your agents can query its contents.": {
+      "hash": "86f5147e007d8c6f",
+      "source": "This chat is saving to Ditto memories, and your agents can query its contents."
+    },
+    "You can read this chat, but your agents can't search anything in it.": {
+      "hash": "6b741b58e96284e2",
+      "source": "You can read this chat, but your agents can't search anything in it."
     }
   }
 }
