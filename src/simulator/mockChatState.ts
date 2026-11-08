@@ -17,8 +17,10 @@ import {
   largeAccountFixture,
 } from "./scenarios/largeAccount"
 import {
+  CONNECTOR_HEAVY_ACCOUNT_SCENARIO,
   HEAVY_ACCOUNT_SCENARIO,
   HEAVY_ACCOUNT_TELEGRAM_CHATS,
+  connectorHeavyAccountFixture,
   heavyAccountFixture,
   heavyTelegramChatId,
   heavyTelegramMessages,
@@ -3140,10 +3142,14 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
 // Router-heavy spaces are the ones with the heaviest personal directories.
 if (
   simulatorScenario() === HEAVY_ACCOUNT_SCENARIO ||
+  simulatorScenario() === CONNECTOR_HEAVY_ACCOUNT_SCENARIO ||
   simulatorScenario() === LARGE_SPACE_SUBNET_SCENARIO ||
   simulatorScenario() === LARGE_SPACE_DITTO_SCENARIO
 ) {
-  const heavy = heavyAccountFixture()
+  const heavy =
+    simulatorScenario() === CONNECTOR_HEAVY_ACCOUNT_SCENARIO
+      ? connectorHeavyAccountFixture()
+      : heavyAccountFixture()
   simulatorChatAgentRows.push(...heavy.agents)
   simulatorSessions.push(...heavy.sessions)
   const lazy = new Map<string, number>()

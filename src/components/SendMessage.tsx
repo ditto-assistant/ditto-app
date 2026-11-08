@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
 import {
   queuedTrajectoryControl,
@@ -3274,27 +3275,24 @@ export default function SendMessage(props: SendMessageProps) {
     retry: false,
   }))
   const [activeQueueState, setActiveQueueState] = createSignal<ChatQueueState>()
-  // A cached .data read can subscribe a memo to Solid Query's resource before
-  // its first microtask settles. Later queue refetches then briefly replace
-  // the entire composer with its Suspense fallback, detaching the textarea.
-  // Effects track queue/key updates without registering a Suspense owner.
+  // Read from the cache, not `chatQueueQuery.data` (DITTO-2553): the query's
+  // async data node for a newly opened agent held the whole thread switch until
+  // this request answered, and a `.data` read in a tracked scope also evicted
+  // the composer into its Suspense fallback on refetch. The snapshot is
+  // undefined until the entry has successful data, as the old gate was.
+  const chatQueueState = useChatQueueSnapshot(() =>
+    chatQueueKey(activeGraph().kgID, activeAgentId())
+  )
   createEffect(
-    () => [queryData(chatQueueQuery), activeAgentId()],
-    () => {
-      if (
-        chatQueueQuery.isLoading ||
-        chatQueueQuery.isPending ||
-        chatQueueQuery.status !== "success"
-      ) {
-        setActiveQueueState(undefined)
-        return
-      }
-      const state = queryData(chatQueueQuery)
-      // Solid Query can briefly expose a previous successful queue snapshot while
-      // the active thread key changes. Never let another agent's queue drive this
-      // visible composer's Queue/Send decision.
+    () => [chatQueueState(), activeAgentId()] as const,
+    ([state, agentID]) => {
+      // Never let another agent's queue drive this visible composer's
+      // Queue/Send decision.
+      // A fresh object per revision, so a patched queue always notifies.
       setActiveQueueState(
-        state?.agentID && state.agentID !== activeAgentId() ? undefined : state
+        state?.agentID && state.agentID !== agentID
+          ? undefined
+          : state && { ...state }
       )
     }
   )

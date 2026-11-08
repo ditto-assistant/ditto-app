@@ -45,6 +45,8 @@
  * `?scenario=heavy-account` is the shape of the heaviest real account first
  * loads are measured against: 510 agents, 662 chats and 54 Telegram chats
  * with about 30,000 messages (see scenarios/heavyAccount.ts).
+ * `?scenario=connector-heavy-account` is that account with its real agent
+ * mix: 436 connector agents, 21 chat and 9 MCP agents, 783 chats.
  *
  * `?scenario=large-space-subnet` and `?scenario=large-space-ditto` add a
  * company space shaped like the real subnet / ditto spaces full of Ditto
@@ -78,6 +80,7 @@ export type SimulatorScenario =
   | "prompt-autocomplete"
   | "large-account"
   | "heavy-account"
+  | "connector-heavy-account"
   | "large-space-subnet"
   | "large-space-ditto"
   | "wide-csv"
@@ -94,6 +97,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "prompt-autocomplete",
   "large-account",
   "heavy-account",
+  "connector-heavy-account",
   "large-space-subnet",
   "large-space-ditto",
   "wide-csv",
