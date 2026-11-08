@@ -109,7 +109,10 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
             </div>
             <p class="mt-1 text-xs text-muted-foreground">
               <Show
-                when={status()?.plannerProvider === "inception"}
+                when={
+                  status()?.plannerProvider === "inception" ||
+                  status()?.plannerProvider === "vercel"
+                }
                 fallback={
                   <T>
                     Mercury plans memory reads. Jev chooses the next action.
@@ -117,10 +120,22 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
                   </T>
                 }
               >
-                <T>
-                  Mercury 3 plans memory reads through Inception. Jev chooses
-                  the next action. Your selected model writes the answer.
-                </T>
+                <Show
+                  when={status()?.plannerProvider === "vercel"}
+                  fallback={
+                    <T>
+                      Mercury 3 plans memory reads through Inception. Jev
+                      chooses the next action. Your selected model writes the
+                      answer.
+                    </T>
+                  }
+                >
+                  <T>
+                    Mercury 3 plans memory reads through Vercel AI Gateway. Jev
+                    chooses the next action. Your selected model writes the
+                    answer.
+                  </T>
+                </Show>
               </Show>
             </p>
           </div>
@@ -239,7 +254,10 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
           </p>
           <p class="mt-1 text-xs text-muted-foreground">
             <Show
-              when={status()?.plannerProvider === "inception"}
+              when={
+                status()?.plannerProvider === "inception" ||
+                status()?.plannerProvider === "vercel"
+              }
               fallback={
                 <T>
                   Model calls use OpenRouter. An unavailable model stops the
@@ -247,10 +265,21 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
                 </T>
               }
             >
-              <T>
-                Mercury uses Inception directly. Jev and your answer model use
-                OpenRouter. An unavailable provider stops the turn.
-              </T>
+              <Show
+                when={status()?.plannerProvider === "vercel"}
+                fallback={
+                  <T>
+                    Mercury uses Inception directly. Jev and your answer model
+                    use OpenRouter. An unavailable provider stops the turn.
+                  </T>
+                }
+              >
+                <T>
+                  Mercury uses Vercel AI Gateway with Inception. Jev and your
+                  answer model use OpenRouter. An unavailable provider stops the
+                  turn.
+                </T>
+              </Show>
             </Show>
           </p>
         </Show>
