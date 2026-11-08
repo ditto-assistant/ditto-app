@@ -20,7 +20,9 @@ export function verifyNativeRuntime(app) {
   try {
     const source = join(app, "desktop/runtime")
     cpSync(source, join(isolated, "runtime"), { recursive: true, filter: (file) => !/^(native|vendor|tests|native-src)([\\/]|$)/.test(relative(source, file)) })
-    const result = spawnSync(process.execPath, ["-e", 'const {CapabilityRuntime}=require(process.argv[1]); if(typeof CapabilityRuntime!=="function") throw new Error("Missing capability host");', join(isolated, "runtime/capability-host.cjs")], { cwd: isolated, env: { PATH: process.env.PATH || "" }, encoding: "utf8" })
+    const names = process.platform === "win32" ? ["PATH", "SystemRoot", "SystemDrive", "TEMP", "TMP", "COMSPEC"] : ["PATH"]
+    const env = Object.fromEntries(names.filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]))
+    const result = spawnSync(process.execPath, ["-e", 'const {CapabilityRuntime}=require(process.argv[1]); if(typeof CapabilityRuntime!=="function") throw new Error("Missing capability host");', join(isolated, "runtime/capability-host.cjs")], { cwd: isolated, env, encoding: "utf8" })
     if (result.status !== 0) throw new Error("Packaged native capability closure failed: " + (result.error?.message || result.stderr))
   } finally { rmSync(isolated, { recursive: true, force: true }) }
 }

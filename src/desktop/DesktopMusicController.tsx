@@ -45,7 +45,7 @@ export default function DesktopMusicController() {
       clearInterval(timer)
       off()
       clearDesktopMusicLease(user.uid)
-      void api!.omnisynthRelayUnlink?.(user.uid)
+      void api!.omnisynthRelayUnlink?.(user.uid)?.catch(() => {})
     }
   })
   return null

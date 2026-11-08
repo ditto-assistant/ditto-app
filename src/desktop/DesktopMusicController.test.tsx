@@ -9,6 +9,18 @@ vi.mock("@/firebaseConfig", () => ({ getAPIBaseURL: () => "https://api.heyditto.
 
 afterEach(() => { cleanup(); delete window.dittoDesktop })
 
+it("handles unlink rejection when the native host is closing", async () => {
+  mock.user = () => ({ uid: "owner", getIdToken: async () => "token" })
+  const link = vi.fn(async () => ({ ok: true, value: { connected: false } }))
+  const unlink = vi.fn(async () => { throw new Error("Local capabilities are closing.") })
+  window.dittoDesktop = { capabilities: { omnisynthRelayLink: link, omnisynthRelayUnlink: unlink, onEvent: () => () => {} } } as unknown as typeof window.dittoDesktop
+  render(() => <DesktopMusicController />)
+  await waitFor(() => expect(link).toHaveBeenCalledTimes(1))
+  cleanup()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(unlink).toHaveBeenCalledWith("owner")
+})
+
 it("does not reconnect an old native account when token refresh finishes after a switch", async () => {
   let finishOld!: (token: string) => void
   const oldToken = new Promise<string>((resolve) => { finishOld = resolve })
