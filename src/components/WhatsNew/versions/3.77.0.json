@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow delegated work during Live calls",
+      "features": [
+        {
+          "type": "new",
+          "title": "Track tasks handed off by your voice agent",
+          "description": "When delegated tasks are available, Live shows their progress and whether they finished, need your approval, or remain unfinished. Review what an approval will do before confirming it with the button or a clear spoken request."
+        }
+      ]
+    }
+  ]
+}

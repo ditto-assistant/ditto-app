@@ -45829,6 +45829,798 @@
     "Ditto couldn't finish this answer. Please try again.": {
       "hash": "fc19ef1a170f5090",
       "source": "Ditto couldn't finish this answer. Please try again."
+    },
+    "{{count}} calls": {
+      "source": "{{count}} calls",
+      "hash": "a44e4ae8c3dfadb8"
+    },
+    "{{count}} compactions": {
+      "source": "{{count}} compactions",
+      "hash": "533691859e953d88"
+    },
+    "{{names}} +{{count}}": {
+      "source": "{{names}} +{{count}}",
+      "hash": "c0717510e4458c18"
+    },
+    "{0}–{1}": {
+      "source": "{0}–{1}",
+      "hash": "a293e93f204c73e6"
+    },
+    "{0}–{1} of {2}": {
+      "source": "{0}–{1} of {2}",
+      "hash": "4751f6a4b5d9bb30"
+    },
+    "1 call": {
+      "source": "1 call",
+      "hash": "bef122b5d98c1ae2"
+    },
+    "1 compaction": {
+      "source": "1 compaction",
+      "hash": "d44972e61fb6645e"
+    },
+    "1 message": {
+      "source": "1 message",
+      "hash": "4b9a981fa2bfe053"
+    },
+    "A more comfortable sign-in and consent experience": {
+      "source": "A more comfortable sign-in and consent experience",
+      "hash": "2d4f1b5a0c0e3e9c"
+    },
+    "A new Links section on Home shows recent links and ones you may have missed. Preview links, spot unread items, and hide missed links you no longer need.": {
+      "source": "A new Links section on Home shows recent links and ones you may have missed. Preview links, spot unread items, and hide missed links you no longer need.",
+      "hash": "4b7683250f59d1c0"
+    },
+    "A simpler mobile chat header": {
+      "source": "A simpler mobile chat header",
+      "hash": "89d3bd71054e8cf6"
+    },
+    "A simpler mobile composer": {
+      "source": "A simpler mobile composer",
+      "hash": "097540598d67832c"
+    },
+    "About {{likely}} in {{month}}": {
+      "source": "About {{likely}} in {{month}}",
+      "hash": "7e4cbece35a6d594"
+    },
+    "Agent and partner connections no longer ask you to choose an access duration. Consent explains whether the connection lasts until you disconnect it or for up to 30 days, depending on what’s available for your account.": {
+      "source": "Agent and partner connections no longer ask you to choose an access duration. Consent explains whether the connection lasts until you disconnect it or for up to 30 days, depending on what’s available for your account.",
+      "hash": "f237f954084b4c0a"
+    },
+    "Agent lists load as you scroll": {
+      "source": "Agent lists load as you scroll",
+      "hash": "b74147cb372287c1"
+    },
+    "Ask Home about your memories": {
+      "source": "Ask Home about your memories",
+      "hash": "d77a1c34d7fe49ef"
+    },
+    "Based on your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.": {
+      "source": "Based on your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.",
+      "hash": "2ad7cfd082163680"
+    },
+    "Browse receipts on their own page": {
+      "source": "Browse receipts on their own page",
+      "hash": "118f06f88c693214"
+    },
+    "Browse Router endpoints and sessions together": {
+      "source": "Browse Router endpoints and sessions together",
+      "hash": "94cf3068287e1d84"
+    },
+    "Chat actions, {{count}} unread notifications": {
+      "source": "Chat actions, {{count}} unread notifications",
+      "hash": "dff7154295d4a50c"
+    },
+    "Chat apps now appear above agents": {
+      "source": "Chat apps now appear above agents",
+      "hash": "941d6973a1146c1f"
+    },
+    "Choose agent connections that last until revoked": {
+      "source": "Choose agent connections that last until revoked",
+      "hash": "ace344299fe9f929"
+    },
+    "Connect a Discord bot without leaving the conversation": {
+      "source": "Connect a Discord bot without leaving the conversation",
+      "hash": "d786337d72cb9fc6"
+    },
+    "Connect Instant as a model provider": {
+      "source": "Connect Instant as a model provider",
+      "hash": "50b34afceef036fd"
+    },
+    "Couldn't load Secrets setup. Reload and try again.": {
+      "source": "Couldn't load Secrets setup. Reload and try again.",
+      "hash": "29aa9a662172b4d8"
+    },
+    "Couldn't load the Discord setup. Reload to try again.": {
+      "source": "Couldn't load the Discord setup. Reload to try again.",
+      "hash": "f6750e1a7b656146"
+    },
+    "Dictate message": {
+      "source": "Dictate message",
+      "hash": "9c84d6622566d334"
+    },
+    "Discord bot setup": {
+      "source": "Discord bot setup",
+      "hash": "e5d6e52649a8c369"
+    },
+    "Ditto-billed spend comes out of your balance; your own keys are billed by that provider, not Ditto; covered calls cost you nothing. Apps you authorized to spend are listed by name.": {
+      "source": "Ditto-billed spend comes out of your balance; your own keys are billed by that provider, not Ditto; covered calls cost you nothing. Apps you authorized to spend are listed by name.",
+      "hash": "f3de27d89e1eb320"
+    },
+    "End the live call to dictate a message": {
+      "source": "End the live call to dictate a message",
+      "hash": "671753df91f725af"
+    },
+    "Enter your Secrets passphrase.": {
+      "source": "Enter your Secrets passphrase.",
+      "hash": "2df3050d55df9ca6"
+    },
+    "Every call billed to this account, by billing type and app.": {
+      "source": "Every call billed to this account, by billing type and app.",
+      "hash": "8d4869764af2d31b"
+    },
+    "Expand grouped activity in the conversation": {
+      "source": "Expand grouped activity in the conversation",
+      "hash": "959ecdb724fdc949"
+    },
+    "Fast tool orchestration": {
+      "source": "Fast tool orchestration",
+      "hash": "11d9cba074c83aae"
+    },
+    "Fast tools": {
+      "source": "Fast tools",
+      "hash": "3e18491402d93b99"
+    },
+    "Fast tools couldn't complete this turn": {
+      "source": "Fast tools couldn't complete this turn",
+      "hash": "2b17e63ccba0ed7c"
+    },
+    "Fast tools needs available Ditto balance on this workspace. Regular chat is still available with Fast tools off.": {
+      "source": "Fast tools needs available Ditto balance on this workspace. Regular chat is still available with Fast tools off.",
+      "hash": "cf87d23ce05e3e8f"
+    },
+    "Fast tools now explains that, when it uses your existing balance, the model-spend limit plus normal fees is temporarily reserved. Any unused amount returns when the turn settles, and your plan stays the same.": {
+      "source": "Fast tools now explains that, when it uses your existing balance, the model-spend limit plus normal fees is temporarily reserved. Any unused amount returns when the turn settles, and your plan stays the same.",
+      "hash": "c82dce3d0d4aabf3"
+    },
+    "Find composer actions in one place": {
+      "source": "Find composer actions in one place",
+      "hash": "d2884ffc9f408682"
+    },
+    "Find recent and missed links on Home": {
+      "source": "Find recent and missed links on Home",
+      "hash": "3e4c34ac6afe50c6"
+    },
+    "Find Router work in Code": {
+      "source": "Find Router work in Code",
+      "hash": "004b4a01b3b8ee1d"
+    },
+    "Find the right connection settings": {
+      "source": "Find the right connection settings",
+      "hash": "efa274d88f3ab8fe"
+    },
+    "Find your Chat apps sooner": {
+      "source": "Find your Chat apps sooner",
+      "hash": "a7edb8f02f4bacb8"
+    },
+    "Follow search progress and read richer answers": {
+      "source": "Follow search progress and read richer answers",
+      "hash": "caa8bdf1f0c82eb8"
+    },
+    "Follow the guided setup in chat, enter your Discord application ID, configure your Secrets vault, and save your bot token securely. The token stays out of your messages and conversation.": {
+      "source": "Follow the guided setup in chat, enter your Discord application ID, configure your Secrets vault, and save your bot token securely. The token stays out of your messages and conversation.",
+      "hash": "fc714b7d28f02d03"
+    },
+    "from {{name}} in {{where}}": {
+      "source": "from {{name}} in {{where}}",
+      "hash": "38473e45f6250ab7"
+    },
+    "From General Information. With it, the button below opens your application's Bot page directly.": {
+      "source": "From General Information. With it, the button below opens your application's Bot page directly.",
+      "hash": "516a47e428673a34"
+    },
+    "Hide {{title}}": {
+      "source": "Hide {{title}}",
+      "hash": "750a6bcf7ba8e7ae"
+    },
+    "Hide agent activity: {{who}}, {{counts}}": {
+      "source": "Hide agent activity: {{who}}, {{counts}}",
+      "hash": "3b88c016ef9ea617"
+    },
+    "Home now searches your memories to answer questions and create briefings. It grounds answers in retrieved details, including dates and recorded status, to make the context clear.": {
+      "source": "Home now searches your memories to answer questions and create briefings. It grounds answers in retrieved details, including dates and recorded status, to make the context clear.",
+      "hash": "ecfd8dd125528d1a"
+    },
+    "Identify the connection behind a saved memory": {
+      "source": "Identify the connection behind a saved memory",
+      "hash": "3b45129a70472e71"
+    },
+    "If Fast tools is available for your account, turn it on in the model picker to coordinate searches of your memories without changing them before your selected model answers. Set a model-spend limit and choose whether to allow a main-model check; normal credit pricing applies, and you can review the tools’ steps and spend in the reply’s usage details.": {
+      "source": "If Fast tools is available for your account, turn it on in the model picker to coordinate searches of your memories without changing them before your selected model answers. Set a model-spend limit and choose whether to allow a main-model check; normal credit pricing applies, and you can review the tools’ steps and spend in the reply’s usage details.",
+      "hash": "b352790b690a8f63"
+    },
+    "If you have your own enabled Instant key, you can now use Instant models in the model picker, Settings, and Ditto Code. Add or reconnect your key to get started.": {
+      "source": "If you have your own enabled Instant key, you can now use Instant models in the model picker, Settings, and Ditto Code. Add or reconnect your key to get started.",
+      "hash": "02bb9f277f16f640"
+    },
+    "in {{where}}": {
+      "source": "in {{where}}",
+      "hash": "63e03f3493c980f0"
+    },
+    "In the Agents pane, rows and additional agents now load as you scroll, helping large lists feel more responsive. Ditto stays pinned at the top so it’s always easy to find.": {
+      "source": "In the Agents pane, rows and additional agents now load as you scroll, helping large lists feel more responsive. Ditto stays pinned at the top so it’s always easy to find.",
+      "hash": "deb081ec69bce4c1"
+    },
+    "Keep Home readable on small screens": {
+      "source": "Keep Home readable on small screens",
+      "hash": "c0bbdf763efd38f1"
+    },
+    "Keep up with links shared with you": {
+      "source": "Keep up with links shared with you",
+      "hash": "38062c8ac75a8d3a"
+    },
+    "Last 7 days": {
+      "source": "Last 7 days",
+      "hash": "0603deca4fcb660f"
+    },
+    "Last 90 days": {
+      "source": "Last 90 days",
+      "hash": "9902d7ae89e288fb"
+    },
+    "Let Fast tools plan memory reads": {
+      "source": "Let Fast tools plan memory reads",
+      "hash": "49350acc3a0169cf"
+    },
+    "Likely {{range}}.": {
+      "source": "Likely {{range}}.",
+      "hash": "821c1a95a15d30b3"
+    },
+    "Link titles and URLs without spaces now stay within the phone screen, with titles and references shortened as needed and link details wrapping to remain readable. Home’s other cards also handle lengthy document titles without sideways scrolling.": {
+      "source": "Link titles and URLs without spaces now stay within the phone screen, with titles and references shortened as needed and link details wrapping to remain readable. Home’s other cards also handle lengthy document titles without sideways scrolling.",
+      "hash": "92939fd300eb9562"
+    },
+    "Long links no longer push Home off-screen": {
+      "source": "Long links no longer push Home off-screen",
+      "hash": "a25b17be6cf64e7d"
+    },
+    "Main-model checks": {
+      "source": "Main-model checks",
+      "hash": "b834a708064fc3ac"
+    },
+    "Manage MCP connections on separate pages": {
+      "source": "Manage MCP connections on separate pages",
+      "hash": "6ac6ce3cbcce4c8e"
+    },
+    "Memories saved through a named OAuth connection now show that connection’s name, such as Claude (personal), so it’s easier to tell which connected app saved them.": {
+      "source": "Memories saved through a named OAuth connection now show that connection’s name, such as Claude (personal), so it’s easier to tell which connected app saved them.",
+      "hash": "2e469a0e61c53656"
+    },
+    "Memories saved through this connection are filed under this name. Connecting a second account of the same app? Give each its own name, such as the account's email. Ditto is not told which account is connecting.": {
+      "source": "Memories saved through this connection are filed under this name. Connecting a second account of the same app? Give each its own name, such as the account's email. Ditto is not told which account is connecting.",
+      "hash": "c90776c6fc38676c"
+    },
+    "mentioned {{count}} times": {
+      "source": "mentioned {{count}} times",
+      "hash": "66d8c3209bb41173"
+    },
+    "Mercury 3 is scheduled for retirement November 8. An unavailable model stops the turn.": {
+      "source": "Mercury 3 is scheduled for retirement November 8. An unavailable model stops the turn.",
+      "hash": "a44ded0b66eabce6"
+    },
+    "Mercury plans memory reads. Jev chooses the next action. Your selected model writes the answer.": {
+      "source": "Mercury plans memory reads. Jev chooses the next action. Your selected model writes the answer.",
+      "hash": "8de585684c1d28b6"
+    },
+    "Message from {{name}} via MCP": {
+      "source": "Message from {{name}} via MCP",
+      "hash": "87564f6582679d55"
+    },
+    "Model spend": {
+      "source": "Model spend",
+      "hash": "f2246c5a213e60cf"
+    },
+    "Model spend limit": {
+      "source": "Model spend limit",
+      "hash": "e1cf75a74600578f"
+    },
+    "New bot token": {
+      "source": "New bot token",
+      "hash": "5a006c7a5ee64ac0"
+    },
+    "No more receipts in this window.": {
+      "source": "No more receipts in this window.",
+      "hash": "999814d75c1468f7"
+    },
+    "Not enough steady history for a range yet.": {
+      "source": "Not enough steady history for a range yet.",
+      "hash": "66fbfd1e31b7fdea"
+    },
+    "Open chat actions from one menu": {
+      "source": "Open chat actions from one menu",
+      "hash": "a05cd718fec9a73c"
+    },
+    "Open the exchange": {
+      "source": "Open the exchange",
+      "hash": "7b93d0e5c2281ed5"
+    },
+    "Open the saved memory": {
+      "source": "Open the saved memory",
+      "hash": "57a869ff6e6a0820"
+    },
+    "Open your Bot page": {
+      "source": "Open your Bot page",
+      "hash": "bdcf871c88cb4f8a"
+    },
+    "Pace from your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.": {
+      "source": "Pace from your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.",
+      "hash": "6eaced2601cffd02"
+    },
+    "Pace from your last week. Recomputed daily. An estimate, not a promise.": {
+      "source": "Pace from your last week. Recomputed daily. An estimate, not a promise.",
+      "hash": "df674b599ce9bb82"
+    },
+    "Page {0}": {
+      "source": "Page {0}",
+      "hash": "502a79508657c705"
+    },
+    "Paste the token from the Bot page": {
+      "source": "Paste the token from the Bot page",
+      "hash": "0931e736623b533e"
+    },
+    "Paste your Discord Application ID (optional)": {
+      "source": "Paste your Discord Application ID (optional)",
+      "hash": "8058a21171b01ec5"
+    },
+    "Preview setup could not complete. Try again.": {
+      "source": "Preview setup could not complete. Try again.",
+      "hash": "e929f86b3cc5d0d5"
+    },
+    "Read the subscription details more easily": {
+      "source": "Read the subscription details more easily",
+      "hash": "5586e0bfb30dde9d"
+    },
+    "Receipts now have a dedicated Settings page, with 7-, 30-, or 90-day filters and pages of 25 receipts. See per-call counts and move through the results with a pager.": {
+      "source": "Receipts now have a dedicated Settings page, with 7-, 30-, or 90-day filters and pages of 25 receipts. See per-call counts and move through the results with a pager.",
+      "hash": "35f079ebdd4aa86f"
+    },
+    "Receipts pages": {
+      "source": "Receipts pages",
+      "hash": "f38fe82bdacf3c68"
+    },
+    "Recomputed daily. An estimate, not a promise.": {
+      "source": "Recomputed daily. An estimate, not a promise.",
+      "hash": "323d84df2f90bc26"
+    },
+    "Review agent activity more easily": {
+      "source": "Review agent activity more easily",
+      "hash": "9f966a89c91c5b32"
+    },
+    "Review your receipts in Settings": {
+      "source": "Review your receipts in Settings",
+      "hash": "a114c8476094be92"
+    },
+    "Router endpoints now appear in the Code group instead of the Agents list. Open an endpoint to find its sessions, and archive a finished session with the option to undo.": {
+      "source": "Router endpoints now appear in the Code group instead of the Agents list. Open an endpoint to find its sessions, and archive a finished session with the option to undo.",
+      "hash": "92685e0452a43096"
+    },
+    "Runs of agent activity, such as memory saves, MCP exchanges, messages from other people, and conversation summaries, now appear together in one row you can expand. Open a row to review its items in order, with clearer labels for the connection or sender when available.": {
+      "source": "Runs of agent activity, such as memory saves, MCP exchanges, messages from other people, and conversation summaries, now appear together in one row you can expand. Open a row to review its items in order, with clearer labels for the connection or sender when available.",
+      "hash": "814467a25e81ab9b"
+    },
+    "Saved encrypted in your Secrets after Discord checks it. It never goes into the chat.": {
+      "source": "Saved encrypted in your Secrets after Discord checks it. It never goes into the chat.",
+      "hash": "c61213c0cb90015d"
+    },
+    "See a clearer estimate before your plan resets": {
+      "source": "See a clearer estimate before your plan resets",
+      "hash": "0b6f8ddb69990301"
+    },
+    "See how Fast tools uses your existing balance": {
+      "source": "See how Fast tools uses your existing balance",
+      "hash": "d9879667937969e0"
+    },
+    "See which connection saved a memory": {
+      "source": "See which connection saved a memory",
+      "hash": "f7f4bacb26f1b356"
+    },
+    "Selected final model": {
+      "source": "Selected final model",
+      "hash": "3ff8ec6fc1a4bdf9"
+    },
+    "Set up a $5 test balance in this preview. It changes only this preview's account copy; your production plan and card are unchanged.": {
+      "source": "Set up a $5 test balance in this preview. It changes only this preview's account copy; your production plan and card are unchanged.",
+      "hash": "d9e611447471a9c1"
+    },
+    "Set up preview test balance": {
+      "source": "Set up preview test balance",
+      "hash": "fc3cda39d7ccae40"
+    },
+    "Set up your own Discord bot in chat": {
+      "source": "Set up your own Discord bot in chat",
+      "hash": "1522ef3bf119aa4a"
+    },
+    "Settings now separates MCP servers that Ditto uses from the setup for using Ditto in other apps. Find server connections under MCP servers, and setup instructions, the MCP URL, and personal keys under Use Ditto in other apps.": {
+      "source": "Settings now separates MCP servers that Ditto uses from the setup for using Ditto in other apps. Find server connections under MCP servers, and setup instructions, the MCP URL, and personal keys under Use Ditto in other apps.",
+      "hash": "e2a6d1c33c7a6f83"
+    },
+    "Show agent activity: {{who}}, {{counts}}": {
+      "source": "Show agent activity: {{who}}, {{counts}}",
+      "hash": "2223c4293e5035b4"
+    },
+    "Sign-in and consent pages use dark mode": {
+      "source": "Sign-in and consent pages use dark mode",
+      "hash": "dfdfb426056a95f5"
+    },
+    "Sign-in, sign-up, consent, and error pages now match Ditto’s dark appearance, including before the page finishes loading.": {
+      "source": "Sign-in, sign-up, consent, and error pages now match Ditto’s dark appearance, including before the page finishes loading.",
+      "hash": "63fbe6860d511a35"
+    },
+    "Switch memory": {
+      "source": "Switch memory",
+      "hash": "d1ab9eed81af1c92"
+    },
+    "That doesn't look like a bot token. Copy it from your application's Bot page with Reset Token.": {
+      "source": "That doesn't look like a bot token. Copy it from your application's Bot page with Reset Token.",
+      "hash": "18dc9b2010cb1b13"
+    },
+    "The Chat apps list now appears just below Ditto, so you can find conversations from connected apps without scrolling past your agents.": {
+      "source": "The Chat apps list now appears just below Ditto, so you can find conversations from connected apps without scrolling past your agents.",
+      "hash": "6041f373f79fa91c"
+    },
+    "The controller provider is unavailable. Regular chat is still available with Fast tools off.": {
+      "source": "The controller provider is unavailable. Regular chat is still available with Fast tools off.",
+      "hash": "bc20fb24d0c1a655"
+    },
+    "The Home month card leads with a central estimate of your spend, with a likely range shown separately when available. It explains when your usage history is too limited for a range, highlights when the estimate could exceed your remaining included credit, and tells you what history informs the forecast.": {
+      "source": "The Home month card leads with a central estimate of your spend, with a likely range shown separately when available. It explains when your usage history is too limited for a range, highlights when the estimate could exceed your remaining included credit, and tells you what history informs the forecast.",
+      "hash": "b1aa3fd8235904e0"
+    },
+    "The Manage subscription row now keeps its button beside the plan-comparison note, so the note no longer gets squeezed into a narrow column.": {
+      "source": "The Manage subscription row now keeps its button beside the plan-comparison note, so the note no longer gets squeezed into a narrow column.",
+      "hash": "9c0b3adfa98a8429"
+    },
+    "The mobile chat header is less crowded, with chat history, search, chat details, memory switching, notifications, temporary chat, and Home gathered in one menu. Drawers opened from the menu now transition consistently.": {
+      "source": "The mobile chat header is less crowded, with chat history, search, chat details, memory switching, notifications, temporary chat, and Home gathered in one menu. Drawers opened from the menu now transition consistently.",
+      "hash": "bc39d10333bc4359"
+    },
+    "The mobile composer brings attachment and chat actions into a streamlined control menu, keeping the message field clear while making it easy to add photos, files, connected sources, or start an audio message. You can also dictate a message and have the transcription added to your draft.": {
+      "source": "The mobile composer brings attachment and chat actions into a streamlined control menu, keeping the message field clear while making it easy to add photos, files, connected sources, or start an audio message. You can also dictate a message and have the transcription added to your draft.",
+      "hash": "3c9e39e24ffd38fb"
+    },
+    "The token is stored encrypted in Secrets, which needs a passphrase first. Set one here; the token field follows.": {
+      "source": "The token is stored encrypted in Secrets, which needs a passphrase first. Set one here; the token field follows.",
+      "hash": "5dbfb12adc1b0a11"
+    },
+    "This access lasts up to 30 days unless you revoke it sooner; connect again after that. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents.": {
+      "source": "This access lasts up to 30 days unless you revoke it sooner; connect again after that. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents.",
+      "hash": "c0630a2be09bab44"
+    },
+    "This access stays until you revoke it. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents.": {
+      "source": "This access stays until you revoke it. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents.",
+      "hash": "f31b35913ef99df6"
+    },
+    "This connection lasts up to 30 days unless you disconnect it sooner, in Ditto Settings or in the app; reconnect it after that. The app gets access tokens that last an hour and are renewed while it stays connected.": {
+      "source": "This connection lasts up to 30 days unless you disconnect it sooner, in Ditto Settings or in the app; reconnect it after that. The app gets access tokens that last an hour and are renewed while it stays connected.",
+      "hash": "592f12530ca894e0"
+    },
+    "This connection lasts up to 30 days unless you disconnect it sooner; reconnect it after that. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents.": {
+      "source": "This connection lasts up to 30 days unless you disconnect it sooner; reconnect it after that. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents.",
+      "hash": "0f4d1c2a471ad56c"
+    },
+    "This connection stays until you disconnect it, in Ditto Settings or in the app. The app gets access tokens that last an hour and are renewed while it stays connected.": {
+      "source": "This connection stays until you disconnect it, in Ditto Settings or in the app. The app gets access tokens that last an hour and are renewed while it stays connected.",
+      "hash": "eda8e164287793d1"
+    },
+    "This connection stays until you disconnect it. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents.": {
+      "source": "This connection stays until you disconnect it. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents.",
+      "hash": "6808e1c94248aadd"
+    },
+    "Time range": {
+      "source": "Time range",
+      "hash": "58acc5109e034622"
+    },
+    "Tool orchestration": {
+      "source": "Tool orchestration",
+      "hash": "4ad5257724508432"
+    },
+    "Try Fast tools with pilot access": {
+      "source": "Try Fast tools with pilot access",
+      "hash": "cc533d57cdc17d90"
+    },
+    "Turn off Fast tools in the model picker, or adjust its limit and try again.": {
+      "source": "Turn off Fast tools in the model picker, or adjust its limit and try again.",
+      "hash": "538e8c5c77b316a3"
+    },
+    "Understand Fast tools balance reserves": {
+      "source": "Understand Fast tools balance reserves",
+      "hash": "28fe21d8ad86296d"
+    },
+    "Understand your monthly credit outlook": {
+      "source": "Understand your monthly credit outlook",
+      "hash": "809f00b7441a8ad4"
+    },
+    "Up to six planning rounds and one minute. Memory reads only. Select Ditto balance and turn Fusion off. Model calls use OpenRouter; normal credit pricing applies.": {
+      "source": "Up to six planning rounds and one minute. Memory reads only. Select Ditto balance and turn Fusion off. Model calls use OpenRouter; normal credit pricing applies.",
+      "hash": "acdab3a8fd9c5b11"
+    },
+    "Usage is priced from provider receipts and current rates. This is not a measured savings comparison.": {
+      "source": "Usage is priced from provider receipts and current rates. This is not a measured savings comparison.",
+      "hash": "8b484a060b14a7e4"
+    },
+    "Usage pending": {
+      "source": "Usage pending",
+      "hash": "ff952217a971b54a"
+    },
+    "Use your Instant key with Ditto": {
+      "source": "Use your Instant key with Ditto",
+      "hash": "606e28e0c3872f7d"
+    },
+    "Used {{used}} so far; about {{likely}} by month end, likely {{range}}.": {
+      "source": "Used {{used}} so far; about {{likely}} by month end, likely {{range}}.",
+      "hash": "6db38a37d616a05c"
+    },
+    "View receipts": {
+      "source": "View receipts",
+      "hash": "9d172d0159c48075"
+    },
+    "You can follow progress while Home searches, then read formatted answers with details such as totals and peak periods. Follow-up questions can refer back to relevant information, and existing cards stay available if answer formatting fails.": {
+      "source": "You can follow progress while Home searches, then read formatted answers with details such as totals and peak periods. Follow-up questions can refer back to relevant information, and existing cards stay available if answer formatting fails.",
+      "hash": "521b94bd0b58d0c7"
+    },
+    "You can revoke access any time in Ditto Settings. Ditto uses short-lived access tokens and can renew them for 30 days.": {
+      "source": "You can revoke access any time in Ditto Settings. Ditto uses short-lived access tokens and can renew them for 30 days.",
+      "hash": "69ad9f8099ce725b"
+    },
+    "You might have missed": {
+      "source": "You might have missed",
+      "hash": "d04e51bfa6937f34"
+    },
+    "Your existing balance temporarily reserves the limit plus normal fees. Unused funds return when the turn settles. Your plan stays the same.": {
+      "source": "Your existing balance temporarily reserves the limit plus normal fees. Unused funds return when the turn settles. Your plan stays the same.",
+      "hash": "5ee43ee9ca8d5584"
+    },
+    "Your pilot access is unavailable. Turn Fast tools off to continue with regular chat.": {
+      "source": "Your pilot access is unavailable. Turn Fast tools off to continue with regular chat.",
+      "hash": "d306f6c7af582a1c"
+    },
+    "Your usage swings a lot from week to week, so this is rough.": {
+      "source": "Your usage swings a lot from week to week, so this is rough.",
+      "hash": "1cb575570b2fffa4"
+    },
+    "{{agent}} couldn’t do it": {
+      "hash": "34f7a998d9e267cb",
+      "source": "{{agent}} couldn’t do it"
+    },
+    "{{agent}} finished": {
+      "hash": "f2dbc86600f917eb",
+      "source": "{{agent}} finished"
+    },
+    "{{agent}} is working on it": {
+      "hash": "58162f609ac9f8af",
+      "source": "{{agent}} is working on it"
+    },
+    "{{agent}} needs your approval": {
+      "hash": "0c832b5ce6985349",
+      "source": "{{agent}} needs your approval"
+    },
+    "{{agent}}’s task was canceled": {
+      "hash": "56a5aabdb66c942e",
+      "source": "{{agent}}’s task was canceled"
+    },
+    "{0}s": {
+      "hash": "c4c041f888329c4f",
+      "source": "{0}s"
+    },
+    "A leaner app startup": {
+      "hash": "053b0285ee7182e4",
+      "source": "A leaner app startup"
+    },
+    "A Live call stays connected to the agent and space where you started it, even while you open other chats, agents, or Settings. Return to the call from its expanded view, and keep track of how long you’ve been talking.": {
+      "hash": "261ab0035b7132a1",
+      "source": "A Live call stays connected to the agent and space where you started it, even while you open other chats, agents, or Settings. Return to the call from its expanded view, and keep track of how long you’ve been talking."
+    },
+    "Approve this action from {{agent}}?": {
+      "hash": "c37e99873f638136",
+      "source": "Approve this action from {{agent}}?"
+    },
+    "Approving…": {
+      "hash": "e99dcb0a97a2320d",
+      "source": "Approving…"
+    },
+    "Canceled": {
+      "hash": "13ca2ee2499310d9",
+      "source": "Canceled"
+    },
+    "Code tasks now show your prompts, follow-up instructions, tool activity, and the agent’s reasoning and replies in a familiar conversation view. Review usage from a reply, steer the task from the composer, and find task actions in a clearer header and menu.": {
+      "hash": "2f71227669b40948",
+      "source": "Code tasks now show your prompts, follow-up instructions, tool activity, and the agent’s reasoning and replies in a familiar conversation view. Review usage from a reply, steer the task from the composer, and find task actions in a clearer header and menu."
+    },
+    "Confirm it in the chat": {
+      "hash": "e2cf716d99f5c98b",
+      "source": "Confirm it in the chat"
+    },
+    "Could not unlock passport": {
+      "hash": "a0f674932728393d",
+      "source": "Could not unlock passport"
+    },
+    "Encrypted passport": {
+      "hash": "cbb64fa04ed62215",
+      "source": "Encrypted passport"
+    },
+    "Encrypted passport restore requires a preview or the real app. The simulator cannot unlock real archives.": {
+      "hash": "c8353aaf6688bc11",
+      "source": "Encrypted passport restore requires a preview or the real app. The simulator cannot unlock real archives."
+    },
+    "Follow delegated work during Live calls": {
+      "hash": "949e852da3ef1220",
+      "source": "Follow delegated work during Live calls"
+    },
+    "For an encrypted passport, use the vault password or recovery code from when it was downloaded. Leave blank for an unencrypted passport.": {
+      "hash": "9d20f4151d61895b",
+      "source": "For an encrypted passport, use the vault password or recovery code from when it was downloaded. Leave blank for an unencrypted passport."
+    },
+    "Images in Files now open using their secure preview link, fixing first-load failures for private images. Older image files without a MIME type can also display, while files identified as non-images remain blocked.": {
+      "hash": "621342790525a02d",
+      "source": "Images in Files now open using their secure preview link, fixing first-load failures for private images. Older image files without a MIME type can also display, while files identified as non-images remain blocked."
+    },
+    "It didn’t go through": {
+      "hash": "6da0b9c0e6fc41d2",
+      "source": "It didn’t go through"
+    },
+    "Keep Live calls with the right agent": {
+      "hash": "a62ab118e3f8f856",
+      "source": "Keep Live calls with the right agent"
+    },
+    "Legacy graph links open the right space": {
+      "hash": "8561e2ae8b3e41a2",
+      "source": "Legacy graph links open the right space"
+    },
+    "Move around the app during a call": {
+      "hash": "4dd597e85edcf2bc",
+      "source": "Move around the app during a call"
+    },
+    "Nothing changed. Try again, or answer it in the chat.": {
+      "hash": "47f1e225eea4cf8b",
+      "source": "Nothing changed. Try again, or answer it in the chat."
+    },
+    "Nothing changed. You can answer it in the chat.": {
+      "hash": "80cc15d3a9527ff9",
+      "source": "Nothing changed. You can answer it in the chat."
+    },
+    "Nothing happens until you tap Approve or clearly say “send”. Decline, or say “cancel”, to stop it.": {
+      "hash": "6d293e5ffcfc4177",
+      "source": "Nothing happens until you tap Approve or clearly say “send”. Decline, or say “cancel”, to stop it."
+    },
+    "Nothing was sent.": {
+      "hash": "1805798db72f04c5",
+      "source": "Nothing was sent."
+    },
+    "Nothing was sent. You can still answer it in the chat.": {
+      "hash": "9977f61d4b355549",
+      "source": "Nothing was sent. You can still answer it in the chat."
+    },
+    "Older session links that identify a graph by its storage ID now open that graph when it is already available to you. Links to graphs you can’t access remain unavailable.": {
+      "hash": "1f2ed6f15c3faef2",
+      "source": "Older session links that identify a graph by its storage ID now open that graph when it is already available to you. Links to graphs you can’t access remain unavailable."
+    },
+    "One more confirmation is needed before it runs.": {
+      "hash": "77c8959f9288fa83",
+      "source": "One more confirmation is needed before it runs."
+    },
+    "Open images from Files more reliably": {
+      "hash": "7d03b04ad82ed668",
+      "source": "Open images from Files more reliably"
+    },
+    "Open older graph links": {
+      "hash": "2ac3fcf5a7c27404",
+      "source": "Open older graph links"
+    },
+    "Open the app to restore": {
+      "hash": "12cb9bf2f542e902",
+      "source": "Open the app to restore"
+    },
+    "Production builds load less unused code": {
+      "hash": "90132dd3e073f150",
+      "source": "Production builds load less unused code"
+    },
+    "Read task activity in a conversation": {
+      "hash": "59f13b87fdac98fb",
+      "source": "Read task activity in a conversation"
+    },
+    "Restore an encrypted Passport export": {
+      "hash": "4191098923107121",
+      "source": "Restore an encrypted Passport export"
+    },
+    "Send messages from Home more reliably": {
+      "hash": "3381abbd521f1f9d",
+      "source": "Send messages from Home more reliably"
+    },
+    "Simulator-only mock data and routes are no longer included in production app downloads. This reduces the code the app needs to download and process at startup.": {
+      "hash": "a63e77424958e220",
+      "source": "Simulator-only mock data and routes are no longer included in production app downloads. This reduces the code the app needs to download and process at startup."
+    },
+    "Starting a conversation from Home no longer interrupts your first message as the app opens the chat. Ditto sends the message to the conversation you chose.": {
+      "hash": "20deb6239ba5a0cd",
+      "source": "Starting a conversation from Home no longer interrupts your first message as the app opens the chat. Ditto sends the message to the conversation you chose."
+    },
+    "Still working": {
+      "hash": "b9a407399c15b201",
+      "source": "Still working"
+    },
+    "Task actions": {
+      "hash": "6135aebef939e229",
+      "source": "Task actions"
+    },
+    "Task activity": {
+      "hash": "a724d0b10a706fd2",
+      "source": "Task activity"
+    },
+    "The action failed. Nothing more will happen.": {
+      "hash": "ae16515c42bcb9b8",
+      "source": "The action failed. Nothing more will happen."
+    },
+    "The connection changed during the action. Check the chat to see whether it happened.": {
+      "hash": "7c8eae2f42276982",
+      "source": "The connection changed during the action. Check the chat to see whether it happened."
+    },
+    "The result will appear in the chat when it’s ready.": {
+      "hash": "54b38e32a9847bef",
+      "source": "The result will appear in the chat when it’s ready."
+    },
+    "Track tasks handed off by your voice agent": {
+      "hash": "0469184f63a27968",
+      "source": "Track tasks handed off by your voice agent"
+    },
+    "Unlock and restore encrypted downloads": {
+      "hash": "95dc204ab922a7fe",
+      "source": "Unlock and restore encrypted downloads"
+    },
+    "Use the vault password or recovery code that was valid when you downloaded this passport.": {
+      "hash": "ea833da1eb28f52d",
+      "source": "Use the vault password or recovery code that was valid when you downloaded this passport."
+    },
+    "Vault password or recovery code": {
+      "hash": "c824a4f7b7ae2b09",
+      "source": "Vault password or recovery code"
+    },
+    "View private and older image files": {
+      "hash": "8b844b841e779702",
+      "source": "View private and older image files"
+    },
+    "When delegated tasks are available, Live shows their progress and whether they finished, need your approval, or remain unfinished. Review what an approval will do before confirming it with the button or a clear spoken request.": {
+      "hash": "f87404ee600827e4",
+      "source": "When delegated tasks are available, Live shows their progress and whether they finished, need your approval, or remain unfinished. Review what an approval will do before confirming it with the button or a clear spoken request."
+    },
+    "Work with Code tasks like a conversation": {
+      "hash": "0c2e62bf5db7b8d2",
+      "source": "Work with Code tasks like a conversation"
+    },
+    "You can now restore an encrypted Passport download in Settings using your vault credentials. Ditto checks that you’re restoring into the intended account and explains when a restore can’t continue.": {
+      "hash": "87a84f66a73e99eb",
+      "source": "You can now restore an encrypted Passport download in Settings using your vault credentials. Ditto checks that you’re restoring into the intended account and explains when a restore can’t continue."
+    },
+    "Your account or workspace changed. Choose the passport again to restore it.": {
+      "hash": "542324082913fa32",
+      "source": "Your account or workspace changed. Choose the passport again to restore it."
+    },
+    "your agent": {
+      "hash": "bb00a1931d44e58b",
+      "source": "your agent"
+    },
+    "Your agent": {
+      "hash": "1ffbc15d64cea6fc",
+      "source": "Your agent"
+    },
+    "Your answer wasn’t recorded": {
+      "hash": "5f124783c71db2b5",
+      "source": "Your answer wasn’t recorded"
+    },
+    "Your download is encrypted. Keep your vault password or recovery kit: you will need the one that was valid when you downloaded this passport to restore it.": {
+      "hash": "ac76d24ff334d362",
+      "source": "Your download is encrypted. Keep your vault password or recovery kit: you will need the one that was valid when you downloaded this passport to restore it."
+    },
+    "Your first message from Home now sends": {
+      "hash": "fafef4a185a20a38",
+      "source": "Your first message from Home now sends"
     }
   }
 }

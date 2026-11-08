@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Browse large agent lists more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Agent lists load as you scroll",
+          "description": "In the Agents pane, rows and additional agents now load as you scroll, helping large lists feel more responsive. Ditto stays pinned at the top so it’s always easy to find."
+        }
+      ]
+    }
+  ]
+}
