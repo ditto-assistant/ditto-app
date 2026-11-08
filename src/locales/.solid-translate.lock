@@ -46621,6 +46621,34 @@
     "Your first message from Home now sends": {
       "hash": "fafef4a185a20a38",
       "source": "Your first message from Home now sends"
+    },
+    "After you approve or reject a connected-app action, its card now keeps the decision instead of returning to pending when the conversation refreshes. If an approved action is still running, Ditto follows it to the result; if it can't confirm the outcome, you can check again without risking a duplicate run.": {
+      "hash": "8fd53ad69716eb6a",
+      "source": "After you approve or reject a connected-app action, its card now keeps the decision instead of returning to pending when the conversation refreshes. If an approved action is still running, Ditto follows it to the result; if it can't confirm the outcome, you can check again without risking a duplicate run."
+    },
+    "Approved, but Ditto couldn't check whether it finished. It will not run again.": {
+      "hash": "5702bbcbbcc43cca",
+      "source": "Approved, but Ditto couldn't check whether it finished. It will not run again."
+    },
+    "Formatting such as nested font styles now stays intact when you edit and save an artifact, so the text looks the same when you reopen it.": {
+      "hash": "4ce2f3dbbcf1c80c",
+      "source": "Formatting such as nested font styles now stays intact when you edit and save an artifact, so the text looks the same when you reopen it."
+    },
+    "Keep action approvals in sync": {
+      "hash": "ef9d0f8bb1802643",
+      "source": "Keep action approvals in sync"
+    },
+    "Keep rich text formatting in artifacts": {
+      "hash": "8c81881a5f072d22",
+      "source": "Keep rich text formatting in artifacts"
+    },
+    "Preserve nested text styles when editing": {
+      "hash": "a7f95c80b64f8775",
+      "source": "Preserve nested text styles when editing"
+    },
+    "Review connected-app actions with confidence": {
+      "hash": "8c5700bcf9c1f6e7",
+      "source": "Review connected-app actions with confidence"
     }
   }
 }

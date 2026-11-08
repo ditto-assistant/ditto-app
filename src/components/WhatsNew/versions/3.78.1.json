@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep rich text formatting in artifacts",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve nested text styles when editing",
+          "description": "Formatting such as nested font styles now stays intact when you edit and save an artifact, so the text looks the same when you reopen it."
+        }
+      ]
+    }
+  ]
+}
