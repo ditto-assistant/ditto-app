@@ -46845,6 +46845,18 @@
     "To-dos": {
       "hash": "4c5f6d477e4fd852",
       "source": "To-dos"
+    },
+    "PDF previews now include fixes for known security vulnerabilities, helping protect you when viewing documents.": {
+      "hash": "2d9756183cb7e93b",
+      "source": "PDF previews now include fixes for known security vulnerabilities, helping protect you when viewing documents."
+    },
+    "Safer PDF previews": {
+      "hash": "61863c93c7098e89",
+      "source": "Safer PDF previews"
+    },
+    "Security updates": {
+      "hash": "e5d43251ceb7e83e",
+      "source": "Security updates"
     }
   }
 }
