@@ -92,6 +92,7 @@ const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
+const Todos = lazy(() => import("@/screens/Todos"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
 const ReferralLanding = lazy(() => import("@/screens/ReferralLanding"))
@@ -496,6 +497,21 @@ const FullAppRouter = createRouter({
               <AuthenticatedRoute>
                 <Layout class="device-auth-layout">
                   <GraphTransfers />
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          // Ditto to-dos (DITTO-2398); the "Ditto found a to-do" notification
+          // links here.
+          path: "/todos",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  <Todos />
                 </Layout>
               </AuthenticatedRoute>
             </Loading>

@@ -1,0 +1,143 @@
+import { z } from "zod"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+
+/**
+ * The Ditto to-do tracker (backend `GET/POST/PATCH/DELETE /api/v5/todos`,
+ * DITTO-2398). A to-do either came from a saved memory (`origin: "extracted"`,
+ * with the words it came from in `sourceText`) or was added by the person or an
+ * agent.
+ */
+export const TODO_STATUSES = ["open", "doing", "done", "dropped"] as const
+export type TodoStatus = (typeof TODO_STATUSES)[number]
+
+export const TodoLinkSchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  ref: z.string().optional().default(""),
+  // Open strings: the backend's link classifier adds providers and kinds.
+  provider: z.string().optional().default("web"),
+  kind: z.string().optional().default("link"),
+  createdAt: z.string().optional().default(""),
+})
+export type TodoLink = z.infer<typeof TodoLinkSchema>
+
+/** Jira's five priorities: 1 Highest .. 5 Lowest. */
+export const TODO_PRIORITIES = [1, 2, 3, 4, 5] as const
+
+export const TodoSchema = z.object({
+  id: z.string(),
+  kgId: z.string().optional().default(""),
+  // Kept open: an unknown status from a newer backend degrades to "open"
+  // in the view rather than failing the whole list.
+  status: z.string(),
+  origin: z.string().optional().default("user"),
+  title: z.string(),
+  notes: z.string().optional().default(""),
+  sourceText: z.string().optional(),
+  sourcePairId: z.string().optional(),
+  sourceKind: z.string().optional(),
+  dueAt: z.string().optional(),
+  completedAt: z.string().optional(),
+  position: z.number().optional().default(0),
+  // Jira-style handle, "LIFE-12".
+  key: z.string().optional().default(""),
+  projectKey: z.string().optional().default("LIFE"),
+  number: z.number().optional().default(0),
+  priority: z.number().optional().default(3),
+  parentId: z.string().optional(),
+  links: z.array(TodoLinkSchema).optional().default([]),
+  createdAt: z.string().optional().default(""),
+  updatedAt: z.string().optional().default(""),
+})
+export type Todo = z.infer<typeof TodoSchema>
+
+export const TodoListSchema = z.object({
+  items: z.array(TodoSchema).optional().default([]),
+  extractionEnabled: z.boolean().optional().default(false),
+})
+export type TodoList = z.infer<typeof TodoListSchema>
+
+export function createTodo(input: {
+  title: string
+  dueAt?: string
+  projectKey?: string
+  priority?: number
+}) {
+  return fetchDittoAPIOrThrow("/api/v5/todos", TodoSchema, {
+    method: "POST",
+    body: input,
+  })
+}
+
+export interface TodoPatch {
+  status?: TodoStatus
+  priority?: number
+  projectKey?: string
+  title?: string
+  notes?: string
+  /** null clears the due date. */
+  dueAt?: string | null
+}
+
+export function updateTodo(id: string, patch: TodoPatch) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/todos/${encodeURIComponent(id)}`,
+    TodoSchema,
+    { method: "PATCH", body: patch }
+  )
+}
+
+export function deleteTodo(id: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/todos/${encodeURIComponent(id)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
+/** Board column for a to-do; an unknown status reads as open. */
+export function todoColumn(status: string): TodoStatus {
+  return (TODO_STATUSES as readonly string[]).includes(status)
+    ? (status as TodoStatus)
+    : "open"
+}
+
+export function addTodoLink(id: string, url: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/todos/${encodeURIComponent(id)}/links`,
+    TodoLinkSchema,
+    { method: "POST", body: { url } }
+  )
+}
+
+export function removeTodoLink(id: string, linkId: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/todos/${encodeURIComponent(id)}/links/${encodeURIComponent(linkId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
+/**
+ * The href a link chip may navigate to: the URL only when it is http(s).
+ * The backend stores only normalized http(s) URLs, but a chip must not depend
+ * on that: a `javascript:` or `data:` URL in an href runs when clicked.
+ */
+export function safeLinkHref(url: string): string | undefined {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === "http:" || protocol === "https:" ? url : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** A link's short label: the issue key or ref when the classifier found one. */
+export function linkLabel(link: TodoLink): string {
+  if (link.ref) return link.ref
+  try {
+    return new URL(link.url).hostname.replace(/^www\./, "")
+  } catch {
+    return link.url
+  }
+}
