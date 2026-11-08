@@ -695,7 +695,7 @@ export default function DesktopCapabilities() {
         title={t(msg("OmniSynth"))}
         description={t(
           msg(
-            "Connect OmniSynth on this Mac. Access stays off until you turn it on for this account."
+            "Connect OmniSynth on this computer. Access stays off until you turn it on for this account."
           )
         )}
       >

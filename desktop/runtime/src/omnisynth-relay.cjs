@@ -100,6 +100,7 @@ class OmniSynthRelay {
         reserved = true
         if (!(await this.omnisynth.status({ includeTools: false })).running) { this.turns.delete(frame.turnID); throw new Error("Open OmniSynth first.") }
         if (this.socket !== socket || !this.enabled()) return
+        if (!this.turns.has(frame.turnID)) throw new Error("Music turn was closed while opening.")
         this.turns.set(frame.turnID, Date.now() + 120000)
         result = { ok: true }
       } else if (frame.method === "close") {

@@ -8,6 +8,26 @@ const { OmniSynthRelay, relayURL } = require("../src/omnisynth-relay.cjs")
 
 const token = (uid) => "fixture." + Buffer.from(JSON.stringify({ sub: uid, exp: Date.now() / 1000 + 3600 })).toString("base64url") + ".signature-verified-by-server"
 
+test("closing during the availability probe cannot reopen a music turn", async () => {
+  let finishProbe
+  const probe = new Promise((resolve) => { finishProbe = resolve })
+  const responses = []
+  const socket = { readyState: 1, send: (data) => responses.push(JSON.parse(data)) }
+  const relay = new OmniSynthRelay({ enabled: () => true, omnisynth: { status: () => probe }, WebSocketImpl: { OPEN: 1 } })
+  relay.socket = socket
+  relay.leaseID = randomUUID()
+  const turnID = randomUUID()
+  const frame = (method) => ({ id: randomUUID(), turnID, method, deadline: Math.floor(Date.now() / 1000) + 5 })
+  const opening = relay.handle(socket, frame("open"))
+  assert.equal(relay.turns.has(turnID), true)
+  await relay.handle(socket, frame("close"))
+  finishProbe({ running: true })
+  await opening
+  assert.equal(relay.turns.has(turnID), false)
+  assert.equal(responses.at(-1).result.ok, false)
+  assert.match(responses.at(-1).result.error, /closed/)
+})
+
 test("stopping an already disconnected relay does not notify or probe", async () => {
   const changes = []
   const relay = new OmniSynthRelay({ enabled: () => false, omnisynth: {}, onChange: (status) => changes.push(status) })
