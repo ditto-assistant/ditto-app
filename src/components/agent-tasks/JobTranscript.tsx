@@ -6,7 +6,11 @@ import { useAuth } from "@/hooks/useAuth"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import type { JSX } from "@solidjs/web"
 import { JobStartupProgress } from "./JobStartupProgress"
-import { jobTranscript, mergeJobEvents, type SeenJobEvents } from "./jobTranscript"
+import {
+  jobTranscript,
+  mergeJobEvents,
+  type SeenJobEvents,
+} from "./jobTranscript"
 
 /**
  * A job's run as a conversation, rendered by the chat's own message component
