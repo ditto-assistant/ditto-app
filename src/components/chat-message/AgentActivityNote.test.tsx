@@ -22,7 +22,12 @@ describe("AgentActivityNote", () => {
     ))
     const trigger = screen.getByTestId("agent-activity-note-trigger")
     expect(trigger.textContent).toContain("Agent message via MCP")
-    expect(trigger.textContent).toContain("View exchange")
+    // DITTO-2489: no "View exchange" link and no eye icon; the row itself is
+    // the control, and a chevron says it opens.
+    expect(trigger.textContent).not.toContain("View exchange")
+    expect(trigger.querySelector(".agent-activity-note-action")).toBeNull()
+    expect(trigger.querySelector(".agent-activity-row-chevron")).not.toBeNull()
+    expect(trigger.classList.contains("agent-activity-row")).toBe(true)
     expect(trigger).toHaveAttribute("aria-haspopup", "dialog")
     expect(trigger).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByTestId("full-exchange")).toBeNull()
@@ -64,10 +69,11 @@ describe("AgentActivityNote", () => {
       </AgentActivityNote>
     ))
     const trigger = screen.getByTestId("agent-activity-note-trigger")
-    expect(trigger.textContent).toContain("View memory")
-    // The accessible name carries the visible label, preview and action.
+    expect(trigger.textContent).not.toContain("View memory")
+    // The accessible name carries the visible label and preview, and says
+    // what pressing the row does, since no link is drawn.
     expect(trigger.getAttribute("aria-label")).toBe(
-      "Saved to memory by Codex. Completed hourly triage. View memory"
+      "Saved to memory by Codex. Completed hourly triage. Open the saved memory"
     )
   })
 })

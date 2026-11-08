@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { mcpConnectionName, mcpHarnessIdentity } from "./mcpHarness"
+import {
+  mcpConnectionName,
+  mcpHarnessIdentity,
+  mcpSenderName,
+} from "./mcpHarness"
 
 describe("MCP harness identity", () => {
   it("uses the canonical product name and bundled logo", () => {
@@ -69,5 +73,25 @@ describe("MCP connection name", () => {
       { connection: { name: "Claude" } },
     ])
       expect(mcpConnectionName(metadata)).toBeUndefined()
+  })
+})
+
+describe("MCP sender name", () => {
+  it("prefers the recorded connection, then a recognized client, never a raw name", () => {
+    expect(
+      mcpSenderName({
+        _dittoMCPSender: { connection: "Claude (work)", harness: "claude" },
+      })
+    ).toBe("Claude (work)")
+    expect(mcpSenderName({ _dittoMCPSender: { harness: "codex" } })).toBe(
+      "Codex"
+    )
+    expect(
+      mcpSenderName({ _dittoMCPSender: { harness: "aura-naming-research" } })
+    ).toBeUndefined()
+    expect(
+      mcpSenderName({ sentFrom: { client: "codex-mcp-client" } })
+    ).toBeUndefined()
+    expect(mcpSenderName(undefined)).toBeUndefined()
   })
 })

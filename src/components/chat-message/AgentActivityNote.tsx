@@ -1,7 +1,7 @@
 import { createSignal, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 
-import { Bot, Eye } from "@/components/shell/AppIcons"
+import { Bot, ChevronRight } from "@/components/shell/AppIcons"
 import {
   Dialog,
   DialogContent,
@@ -15,9 +15,10 @@ import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 
 /**
  * Machine-to-machine traffic resting in a human transcript (DITTO-2089): one
- * quiet line of provenance and a clipped preview, with an explicit "View"
- * affordance. Pressing it opens the whole exchange (or saved memory) in a
- * modal for audit; nothing expands inline.
+ * quiet line of provenance and a clipped preview. The whole row is the
+ * control (DITTO-2489): it highlights on hover, shows a focus ring for the
+ * keyboard, keeps a 44px tap target, and a chevron says it opens. Pressing it
+ * opens the whole exchange (or saved memory) in a modal for audit.
  */
 export function AgentActivityNote(props: {
   kind: AgentActivityNoteKind
@@ -41,8 +42,11 @@ export function AgentActivityNote(props: {
     props.onOpenChange?.(next)
   }
   let trigger: HTMLButtonElement | undefined
+  // Spoken only: the row itself is the control, so there is no visible link.
   const action = () =>
-    props.kind === "exchange" ? t(msg("View exchange")) : t(msg("View memory"))
+    props.kind === "exchange"
+      ? t(msg("Open the exchange"))
+      : t(msg("Open the saved memory"))
   return (
     <div
       class="agent-activity-note"
@@ -55,7 +59,7 @@ export function AgentActivityNote(props: {
           trigger = element
         }}
         type="button"
-        class="agent-activity-note-trigger"
+        class="agent-activity-row agent-activity-note-trigger"
         aria-haspopup="dialog"
         aria-expanded={open() ? "true" : "false"}
         aria-label={
@@ -78,10 +82,11 @@ export function AgentActivityNote(props: {
         <span class="agent-activity-note-preview" aria-hidden="true">
           {props.preview}
         </span>
-        <span class="agent-activity-note-action" aria-hidden="true">
-          <Eye size={14} class="shrink-0" />
-          {action()}
-        </span>
+        <ChevronRight
+          size={14}
+          aria-hidden="true"
+          class="agent-activity-row-chevron"
+        />
       </button>
       <Dialog open={open()} onOpenChange={setOpen}>
         <DialogContent
