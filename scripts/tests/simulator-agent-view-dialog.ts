@@ -96,6 +96,15 @@ try {
         dialogOverflow: dialog ? dialog.scrollWidth - dialog.clientWidth : -1,
       }
     })
+    // Diagnostics first, so a missing-structure failure still leaves the
+    // screenshot and the page errors for that viewport.
+    const dir = process.env.SCREENSHOT_DIR
+    if (dir) {
+      await mkdir(dir, { recursive: true })
+      await page.screenshot({ path: `${dir}/${viewport.name}.png` })
+    }
+    if (pageErrors.length)
+      failures.push(`${viewport.name}: page errors ${pageErrors.join("; ")}`)
     if (!geometry) {
       failures.push(
         `${viewport.name}: missing-structure (row/bubble/view-card)`
@@ -123,13 +132,6 @@ try {
       failures.push(
         `${viewport.name}: dialog-overflow ${geometry.dialogOverflow}`
       )
-    if (pageErrors.length)
-      failures.push(`${viewport.name}: page errors ${pageErrors.join("; ")}`)
-    const dir = process.env.SCREENSHOT_DIR
-    if (dir) {
-      await mkdir(dir, { recursive: true })
-      await page.screenshot({ path: `${dir}/${viewport.name}.png` })
-    }
     await context.close()
   }
 } finally {
