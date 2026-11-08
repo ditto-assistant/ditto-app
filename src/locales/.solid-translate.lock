@@ -46649,6 +46649,18 @@
     "Review connected-app actions with confidence": {
       "hash": "8c5700bcf9c1f6e7",
       "source": "Review connected-app actions with confidence"
+    },
+    "Avoid freezes as a space updates": {
+      "hash": "331786515ac34ffd",
+      "source": "Avoid freezes as a space updates"
+    },
+    "Keep large spaces responsive": {
+      "hash": "35418eab4337f00f",
+      "source": "Keep large spaces responsive"
+    },
+    "Large spaces are less likely to freeze while Ditto updates content, so you can keep working as information loads.": {
+      "hash": "c4133113f6cb6246",
+      "source": "Large spaces are less likely to freeze while Ditto updates content, so you can keep working as information loads."
     }
   }
 }
