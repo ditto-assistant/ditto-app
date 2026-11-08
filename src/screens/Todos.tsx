@@ -1,7 +1,12 @@
 import { useNavigate } from "@solidjs/router"
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
+  ChevronsDown,
+  ChevronsUp,
   Circle,
+  Link2,
   ListTodo,
   Play,
   Sparkles,
@@ -10,30 +15,48 @@ import {
   X,
 } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { type Todo, todoColumn, type TodoStatus } from "@/api/todos"
+import {
+  linkLabel,
+  type Todo,
+  todoColumn,
+  type TodoLink,
+  type TodoStatus,
+} from "@/api/todos"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
+  useAddTodoLink,
   useCreateTodo,
   useDeleteTodo,
+  useRemoveTodoLink,
   useTodos,
   useUpdateTodo,
 } from "@/hooks/useTodos"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 
-// Todos is the thin first version of the Ditto to-do tracker (DITTO-2398): the
-// to-dos Ditto found in saved memories and the ones added by hand, grouped by
-// status. The "Ditto found N to-dos" notification links here (/todos).
+// Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
+// has a key ("LIFE-12"), a priority, links to issues elsewhere, and sits in one
+// of three columns. Ditto adds the to-dos it finds in saved memories; the
+// "Ditto found N to-dos" notification links here (/todos).
 
 const SECTIONS: { status: TodoStatus; label: string }[] = [
-  { status: "doing", label: msg("Doing") },
-  { status: "open", label: msg("To do") },
+  { status: "open", label: msg("To Do") },
+  { status: "doing", label: msg("In Progress") },
   { status: "done", label: msg("Done") },
 ]
 
+const PRIORITY_LABELS: Record<number, string> = {
+  1: msg("Highest"),
+  2: msg("High"),
+  3: msg("Medium"),
+  4: msg("Low"),
+  5: msg("Lowest"),
+}
+
+/** Files each to-do under its column, highest priority first, newest next. */
 export function groupTodos(items: readonly Todo[]): Record<TodoStatus, Todo[]> {
   const out: Record<TodoStatus, Todo[]> = {
     open: [],
@@ -42,6 +65,9 @@ export function groupTodos(items: readonly Todo[]): Record<TodoStatus, Todo[]> {
     dropped: [],
   }
   for (const item of items) out[todoColumn(item.status)].push(item)
+  for (const column of Object.values(out)) {
+    column.sort((a, b) => a.priority - b.priority || a.position - b.position)
+  }
   return out
 }
 
@@ -53,6 +79,28 @@ function dueLabel(dueAt: string | undefined): string {
   // ("by Friday" -> Friday 00:00 local), so it is shown in the viewer's zone.
   // Formatting it in UTC put it on the previous day east of Greenwich.
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+}
+
+function PriorityIcon(props: { priority: number }) {
+  return (
+    <>
+      <Show when={props.priority === 1}>
+        <ChevronsUp class="h-4 w-4 text-destructive" aria-hidden="true" />
+      </Show>
+      <Show when={props.priority === 2}>
+        <ArrowUp class="h-4 w-4 text-destructive" aria-hidden="true" />
+      </Show>
+      <Show when={props.priority === 4}>
+        <ArrowDown class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+      </Show>
+      <Show when={props.priority === 5}>
+        <ChevronsDown
+          class="h-4 w-4 text-muted-foreground"
+          aria-hidden="true"
+        />
+      </Show>
+    </>
+  )
 }
 
 export default function Todos() {
@@ -87,7 +135,7 @@ export default function Todos() {
 
   return (
     <div class="flex min-h-screen justify-center p-4">
-      <Card class="w-full max-w-2xl">
+      <Card class="w-full max-w-6xl">
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <ListTodo class="h-5 w-5" aria-hidden="true" />
@@ -106,7 +154,7 @@ export default function Todos() {
           </Show>
         </CardHeader>
         <CardContent class="space-y-6">
-          <form class="flex gap-2" onSubmit={add}>
+          <form class="flex max-w-2xl gap-2" onSubmit={add}>
             <label class="sr-only" for="todo-new">
               <T>New to-do</T>
             </label>
@@ -151,41 +199,44 @@ export default function Todos() {
             </p>
           </Show>
 
-          <For each={SECTIONS}>
-            {(section) => (
-              <Show when={grouped()[section.status].length > 0}>
-                <section
-                  aria-labelledby={`todos-${section.status}`}
-                  data-testid={`todos-section-${section.status}`}
-                >
-                  <h2
-                    id={`todos-${section.status}`}
-                    class="mb-2 text-sm font-medium text-muted-foreground"
+          <Show when={total() > 0}>
+            <div class="grid w-full gap-4 md:grid-cols-3">
+              <For each={SECTIONS}>
+                {(section) => (
+                  <section
+                    aria-labelledby={`todos-${section.status}`}
+                    data-testid={`todos-section-${section.status}`}
+                    class="min-w-0 rounded-lg bg-muted/40 p-2"
                   >
-                    {t(section.label)} ({grouped()[section.status].length})
-                  </h2>
-                  <ul class="space-y-1">
-                    <For
-                      each={grouped()[section.status]}
-                      keyed={(item) => item.id}
+                    <h2
+                      id={`todos-${section.status}`}
+                      class="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                     >
-                      {(item) => (
-                        <TodoRow
-                          item={item()}
-                          onStatus={(s) => setStatus(item(), s)}
-                          onDelete={() =>
-                            void remove
-                              .mutate({ id: item().id })
-                              .catch(() => {})
-                          }
-                        />
-                      )}
-                    </For>
-                  </ul>
-                </section>
-              </Show>
-            )}
-          </For>
+                      {t(section.label)} ({grouped()[section.status].length})
+                    </h2>
+                    <ul class="space-y-2">
+                      <For
+                        each={grouped()[section.status]}
+                        keyed={(item) => item.id}
+                      >
+                        {(item) => (
+                          <TodoCard
+                            item={item()}
+                            onStatus={(s) => setStatus(item(), s)}
+                            onDelete={() =>
+                              void remove
+                                .mutate({ id: item().id })
+                                .catch(() => {})
+                            }
+                          />
+                        )}
+                      </For>
+                    </ul>
+                  </section>
+                )}
+              </For>
+            </div>
+          </Show>
 
           <Button variant="outline" onClick={() => navigate("/")}>
             <T>Go to Ditto</T>
@@ -196,78 +247,202 @@ export default function Todos() {
   )
 }
 
-function TodoRow(props: {
+function LinkChip(props: { link: TodoLink; onRemove: () => void }) {
+  const t = useT()
+  return (
+    <span class="inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs">
+      <Link2 class="h-3 w-3 shrink-0" aria-hidden="true" />
+      <a
+        href={props.link.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="truncate underline-offset-2 hover:underline"
+        data-testid="todo-link"
+        data-provider={props.link.provider}
+      >
+        {linkLabel(props.link)}
+      </a>
+      <button
+        type="button"
+        class="rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        aria-label={t(msg("Remove link {{label}}"), {
+          label: linkLabel(props.link),
+        })}
+        onClick={() => props.onRemove()}
+      >
+        <X class="h-3 w-3" aria-hidden="true" />
+      </button>
+    </span>
+  )
+}
+
+function TodoCard(props: {
   item: Todo
   onStatus: (status: TodoStatus) => void
   onDelete: () => void
 }) {
   const t = useT()
+  const addLink = useAddTodoLink()
+  const removeLink = useRemoveTodoLink()
+  const [linking, setLinking] = createSignal(false)
+  const [url, setUrl] = createSignal("")
   const done = () => todoColumn(props.item.status) === "done"
   const doing = () => todoColumn(props.item.status) === "doing"
+  const submitLink = async (event: SubmitEvent) => {
+    event.preventDefault()
+    const value = url().trim()
+    if (!value) return
+    try {
+      await addLink.mutate({ id: props.item.id, url: value })
+      setUrl("")
+      setLinking(false)
+    } catch {
+      // notifyError in the hook shows the reason; the URL is kept.
+    }
+  }
   return (
     <li
-      class="group flex items-start gap-2 rounded-md px-2 py-2 hover:bg-muted/50"
+      class="group rounded-md border bg-background p-2 shadow-xs"
       data-testid="todo-row"
     >
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={done() ? "true" : "false"}
-        aria-label={
-          done()
-            ? t(msg("Mark {{title}} as not done"), { title: props.item.title })
-            : t(msg("Mark {{title}} as done"), { title: props.item.title })
-        }
-        class="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring sm:h-6 sm:w-6"
-        onClick={() => props.onStatus(done() ? "open" : "done")}
-      >
-        <Show
-          when={done()}
-          fallback={<Circle class="h-5 w-5" aria-hidden="true" />}
+      <div class="flex items-start gap-2">
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={done() ? "true" : "false"}
+          aria-label={
+            done()
+              ? t(msg("Mark {{title}} as not done"), {
+                  title: props.item.title,
+                })
+              : t(msg("Mark {{title}} as done"), { title: props.item.title })
+          }
+          class="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring sm:h-6 sm:w-6"
+          onClick={() => props.onStatus(done() ? "open" : "done")}
         >
-          <CheckCircle2 class="h-5 w-5 text-primary" aria-hidden="true" />
-        </Show>
-      </button>
-      <div class="min-w-0 flex-1">
-        <p
-          class={["text-sm", { "text-muted-foreground line-through": done() }]}
-        >
-          {props.item.title}
-        </p>
-        <div class="mt-1 flex flex-wrap items-center gap-2">
-          <Show when={dueLabel(props.item.dueAt)}>
-            <Badge variant="outline">
-              {t(msg("Due {{date}}"), { date: dueLabel(props.item.dueAt) })}
-            </Badge>
+          <Show
+            when={done()}
+            fallback={<Circle class="h-5 w-5" aria-hidden="true" />}
+          >
+            <CheckCircle2 class="h-5 w-5 text-primary" aria-hidden="true" />
           </Show>
-          <Show when={props.item.origin === "extracted"}>
-            <Badge variant="secondary">
-              <T>Found by Ditto</T>
-            </Badge>
+        </button>
+        <div class="min-w-0 flex-1">
+          <p
+            class={[
+              "text-sm",
+              { "text-muted-foreground line-through": done() },
+            ]}
+          >
+            {props.item.title}
+          </p>
+          <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Show when={props.item.key}>
+              <span class="font-mono" data-testid="todo-key">
+                {props.item.key}
+              </span>
+            </Show>
+            <Show when={props.item.priority !== 3}>
+              <span
+                class="inline-flex items-center gap-0.5"
+                data-testid="todo-priority"
+              >
+                <PriorityIcon priority={props.item.priority} />
+                {t(PRIORITY_LABELS[props.item.priority] ?? msg("Medium"))}
+              </span>
+            </Show>
+            <Show when={dueLabel(props.item.dueAt)}>
+              <Badge variant="outline">
+                {t(msg("Due {{date}}"), { date: dueLabel(props.item.dueAt) })}
+              </Badge>
+            </Show>
+            <Show when={props.item.origin === "extracted"}>
+              <Badge variant="secondary">
+                <T>Found by Ditto</T>
+              </Badge>
+            </Show>
+          </div>
+          <Show when={props.item.links.length > 0}>
+            <div class="mt-1 flex flex-wrap gap-1">
+              <For each={props.item.links} keyed={(link) => link.id}>
+                {(link) => (
+                  <LinkChip
+                    link={link()}
+                    onRemove={() =>
+                      void removeLink
+                        .mutate({ id: props.item.id, linkId: link().id })
+                        .catch(() => {})
+                    }
+                  />
+                )}
+              </For>
+            </div>
+          </Show>
+          <Show
+            when={props.item.origin === "extracted" && props.item.sourceText}
+          >
+            <details class="mt-1 text-xs text-muted-foreground">
+              <summary class="cursor-pointer">
+                <T>Where this came from</T>
+              </summary>
+              <blockquote
+                class="mt-1 border-l-2 pl-2"
+                data-testid="todo-source"
+              >
+                {props.item.sourceText}
+              </blockquote>
+            </details>
+          </Show>
+          <Show when={props.item.notes}>
+            <p class="mt-1 text-xs text-muted-foreground">{props.item.notes}</p>
+          </Show>
+          <Show when={linking()}>
+            <form class="mt-2 flex gap-1" onSubmit={submitLink}>
+              <label class="sr-only" for={`todo-link-${props.item.id}`}>
+                <T>Link URL</T>
+              </label>
+              <Input
+                id={`todo-link-${props.item.id}`}
+                class="h-8 w-full text-xs"
+                type="url"
+                placeholder={t(msg("Paste a Jira, Linear, GitHub or any link"))}
+                value={url()}
+                onInput={(e) => {
+                  setUrl(e.currentTarget.value)
+                }}
+              />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!url().trim() || addLink.isPending}
+              >
+                <T>Link</T>
+              </Button>
+            </form>
           </Show>
         </div>
-        <Show when={props.item.origin === "extracted" && props.item.sourceText}>
-          <details class="mt-1 text-xs text-muted-foreground">
-            <summary class="cursor-pointer">
-              <T>Where this came from</T>
-            </summary>
-            <blockquote class="mt-1 border-l-2 pl-2" data-testid="todo-source">
-              {props.item.sourceText}
-            </blockquote>
-          </details>
-        </Show>
-        <Show when={props.item.notes}>
-          <p class="mt-1 text-xs text-muted-foreground">{props.item.notes}</p>
-        </Show>
       </div>
-      <div class="flex shrink-0 items-center gap-1">
+      <div class="mt-1 flex justify-end gap-1">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t(msg("Link {{title}} to an issue"), {
+            title: props.item.title,
+          })}
+          aria-expanded={linking() ? "true" : "false"}
+          onClick={() => {
+            setLinking(!linking())
+          }}
+        >
+          <Link2 class="h-4 w-4" aria-hidden="true" />
+        </Button>
         <Show when={!done()}>
           <Button
             variant="ghost"
             size="icon"
             aria-label={
               doing()
-                ? t(msg("Move {{title}} back to to do"), {
+                ? t(msg("Move {{title}} back to To Do"), {
                     title: props.item.title,
                   })
                 : t(msg("Start {{title}}"), { title: props.item.title })
@@ -284,7 +459,9 @@ function TodoRow(props: {
           <Button
             variant="ghost"
             size="icon"
-            aria-label={t(msg("Drop {{title}}"), { title: props.item.title })}
+            aria-label={t(msg("Mark {{title}} won't do"), {
+              title: props.item.title,
+            })}
             onClick={() => props.onStatus("dropped")}
           >
             <X class="h-4 w-4" aria-hidden="true" />

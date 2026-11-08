@@ -15,6 +15,11 @@ const todo = (over: Partial<Todo>): Todo => ({
   position: 0,
   createdAt: "",
   updatedAt: "",
+  key: "LIFE-1",
+  projectKey: "LIFE",
+  number: 1,
+  priority: 3,
+  links: [],
   ...over,
 })
 
@@ -23,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(() => Promise.resolve({})),
   remove: vi.fn(() => Promise.resolve({})),
   create: vi.fn(() => Promise.resolve({})),
+  addLink: vi.fn(() => Promise.resolve({})),
+  removeLink: vi.fn(() => Promise.resolve({})),
   query: {
     isPending: false,
     isSuccess: true,
@@ -38,6 +45,8 @@ vi.mock("@/hooks/useTodos", () => ({
   useCreateTodo: () => ({ mutate: mocks.create, isPending: false }),
   useUpdateTodo: () => ({ mutate: mocks.update, isPending: false }),
   useDeleteTodo: () => ({ mutate: mocks.remove, isPending: false }),
+  useAddTodoLink: () => ({ mutate: mocks.addLink, isPending: false }),
+  useRemoveTodoLink: () => ({ mutate: mocks.removeLink, isPending: false }),
 }))
 
 describe("groupTodos", () => {
@@ -50,6 +59,17 @@ describe("groupTodos", () => {
     expect(g.done.map((t) => t.id)).toEqual(["a"])
     expect(g.open.map((t) => t.id)).toEqual(["b"])
     expect(g.dropped.map((t) => t.id)).toEqual(["c"])
+  })
+})
+
+describe("groupTodos ordering", () => {
+  it("puts the highest priority first within a column", () => {
+    const g = groupTodos([
+      todo({ id: "low", priority: 4, position: 1 }),
+      todo({ id: "top", priority: 1, position: 3 }),
+      todo({ id: "med", priority: 3, position: 2 }),
+    ])
+    expect(g.open.map((t) => t.id)).toEqual(["top", "med", "low"])
   })
 })
 
@@ -149,6 +169,76 @@ describe("Todos", () => {
     } finally {
       process.env.TZ = tz
     }
+  })
+
+  it("shows the key, a non-default priority and issue links, and links and unlinks", async () => {
+    mocks.addLink.mockClear()
+    mocks.removeLink.mockClear()
+    mocks.query.data = {
+      extractionEnabled: true,
+      items: [
+        todo({
+          id: "k1",
+          key: "WORK-7",
+          title: "Fix login",
+          priority: 1,
+          links: [
+            {
+              id: "l1",
+              url: "https://linear.app/ditto/issue/ENG-12/fix-login",
+              ref: "ENG-12",
+              provider: "linear",
+              kind: "issue",
+              createdAt: "",
+            },
+            {
+              id: "l2",
+              url: "https://www.example.com/notes",
+              ref: "",
+              provider: "web",
+              kind: "link",
+              createdAt: "",
+            },
+          ],
+        }),
+      ],
+    }
+    render(() => <Todos />)
+    expect(screen.getByTestId("todo-key").textContent).toBe("WORK-7")
+    expect(screen.getByTestId("todo-priority").textContent).toContain("Highest")
+    const chips = screen.getAllByTestId("todo-link")
+    expect(chips.map((c) => c.textContent)).toEqual(["ENG-12", "example.com"])
+    expect(chips[0].getAttribute("href")).toBe(
+      "https://linear.app/ditto/issue/ENG-12/fix-login"
+    )
+    expect(chips[0].getAttribute("rel")).toContain("noopener")
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove link ENG-12" }))
+    expect(mocks.removeLink).toHaveBeenCalledWith({ id: "k1", linkId: "l1" })
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Link Fix login to an issue" })
+    )
+    flush()
+    const field = screen.getByLabelText("Link URL") as HTMLInputElement
+    fireEvent.input(field, {
+      target: { value: " https://github.com/o/r/issues/3 " },
+    })
+    flush()
+    fireEvent.submit(field.closest("form") as HTMLFormElement)
+    expect(mocks.addLink).toHaveBeenCalledWith({
+      id: "k1",
+      url: "https://github.com/o/r/issues/3",
+    })
+  })
+
+  it("hides Medium, the default priority", () => {
+    mocks.query.data = {
+      extractionEnabled: false,
+      items: [todo({ id: "m", title: "Plain" })],
+    }
+    render(() => <Todos />)
+    expect(screen.queryByTestId("todo-priority")).toBeNull()
   })
 
   it("says so when there is nothing to do", () => {

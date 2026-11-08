@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
+  addTodoLink,
   createTodo,
   deleteTodo,
+  removeTodoLink,
   type TodoPatch,
   TodoListSchema,
   updateTodo,
@@ -40,7 +42,8 @@ function useTodoMutation<V>(
 
 export function useCreateTodo() {
   return useTodoMutation(
-    (vars: { title: string }) => createTodo(vars),
+    (vars: { title: string; projectKey?: string; priority?: number }) =>
+      createTodo(vars),
     msg("Couldn't add the to-do")
   )
 }
@@ -56,5 +59,20 @@ export function useDeleteTodo() {
   return useTodoMutation(
     (vars: { id: string }) => deleteTodo(vars.id),
     msg("Couldn't delete the to-do")
+  )
+}
+
+export function useAddTodoLink() {
+  return useTodoMutation(
+    (vars: { id: string; url: string }) => addTodoLink(vars.id, vars.url),
+    msg("Couldn't add the link")
+  )
+}
+
+export function useRemoveTodoLink() {
+  return useTodoMutation(
+    (vars: { id: string; linkId: string }) =>
+      removeTodoLink(vars.id, vars.linkId),
+    msg("Couldn't remove the link")
   )
 }

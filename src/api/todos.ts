@@ -10,6 +10,20 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 export const TODO_STATUSES = ["open", "doing", "done", "dropped"] as const
 export type TodoStatus = (typeof TODO_STATUSES)[number]
 
+export const TodoLinkSchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  ref: z.string().optional().default(""),
+  // Open strings: the backend's link classifier adds providers and kinds.
+  provider: z.string().optional().default("web"),
+  kind: z.string().optional().default("link"),
+  createdAt: z.string().optional().default(""),
+})
+export type TodoLink = z.infer<typeof TodoLinkSchema>
+
+/** Jira's five priorities: 1 Highest .. 5 Lowest. */
+export const TODO_PRIORITIES = [1, 2, 3, 4, 5] as const
+
 export const TodoSchema = z.object({
   id: z.string(),
   kgId: z.string().optional().default(""),
@@ -25,6 +39,13 @@ export const TodoSchema = z.object({
   dueAt: z.string().optional(),
   completedAt: z.string().optional(),
   position: z.number().optional().default(0),
+  // Jira-style handle, "LIFE-12".
+  key: z.string().optional().default(""),
+  projectKey: z.string().optional().default("LIFE"),
+  number: z.number().optional().default(0),
+  priority: z.number().optional().default(3),
+  parentId: z.string().optional(),
+  links: z.array(TodoLinkSchema).optional().default([]),
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
 })
@@ -36,7 +57,12 @@ export const TodoListSchema = z.object({
 })
 export type TodoList = z.infer<typeof TodoListSchema>
 
-export function createTodo(input: { title: string; dueAt?: string }) {
+export function createTodo(input: {
+  title: string
+  dueAt?: string
+  projectKey?: string
+  priority?: number
+}) {
   return fetchDittoAPIOrThrow("/api/v5/todos", TodoSchema, {
     method: "POST",
     body: input,
@@ -45,6 +71,8 @@ export function createTodo(input: { title: string; dueAt?: string }) {
 
 export interface TodoPatch {
   status?: TodoStatus
+  priority?: number
+  projectKey?: string
   title?: string
   notes?: string
   /** null clears the due date. */
@@ -72,4 +100,30 @@ export function todoColumn(status: string): TodoStatus {
   return (TODO_STATUSES as readonly string[]).includes(status)
     ? (status as TodoStatus)
     : "open"
+}
+
+export function addTodoLink(id: string, url: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/todos/${encodeURIComponent(id)}/links`,
+    TodoLinkSchema,
+    { method: "POST", body: { url } }
+  )
+}
+
+export function removeTodoLink(id: string, linkId: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/todos/${encodeURIComponent(id)}/links/${encodeURIComponent(linkId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
+/** A link's short label: the issue key or ref when the classifier found one. */
+export function linkLabel(link: TodoLink): string {
+  if (link.ref) return link.ref
+  try {
+    return new URL(link.url).hostname.replace(/^www\./, "")
+  } catch {
+    return link.url
+  }
 }
