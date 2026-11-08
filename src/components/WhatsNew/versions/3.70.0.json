@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep up with links shared with you",
+      "features": [
+        {
+          "type": "new",
+          "title": "Find recent and missed links on Home",
+          "description": "A new Links section on Home shows recent links and ones you may have missed. Preview links, spot unread items, and hide missed links you no longer need."
+        }
+      ]
+    }
+  ]
+}
