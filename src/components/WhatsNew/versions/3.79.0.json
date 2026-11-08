@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage connected accounts from chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect or reconnect an account when Ditto asks",
+          "description": "When an agent offers to connect an account, use the card in chat to add or reconnect it through the usual sign-in flow. The button tells you which account action it will start."
+        }
+      ]
+    }
+  ]
+}
