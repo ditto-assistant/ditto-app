@@ -72,10 +72,14 @@ export interface ReceiptPageAnchor {
   offset: number
   /** Absent on the first page, which always shows the newest receipts. */
   after?: ReceiptCursor
+  /** Rows earlier pages of this session showed (0 on the first page). */
+  shownBefore?: number
 }
 
 export interface ReceiptsPage {
   page: number
+  /** Rows earlier pages of this session showed; this page starts after them. */
+  shownBefore: number
   receipts: Receipt[]
   summary: ReceiptSummaryLine[]
   hasNext: boolean
@@ -172,8 +176,10 @@ export async function fetchReceiptsPage(
     const receipts = rows.slice(0, pageSize)
     const nextOffset = offset + skipped + receipts.length
     const last = receipts.at(-1)
+    const shownBefore = anchor.shownBefore ?? 0
     return {
       page: args.page,
+      shownBefore,
       receipts,
       summary: response?.summary ?? [],
       hasNext: rows.length > pageSize || full,
@@ -181,6 +187,8 @@ export async function fetchReceiptsPage(
       nextAnchor: {
         offset: nextOffset,
         after: last ? { timestamp: last.timestamp, id: last.id } : after,
+        // An empty page adds nothing, so the next range does not jump ahead.
+        shownBefore: shownBefore + receipts.length,
       },
     }
   }

@@ -29,12 +29,14 @@ vi.mock("@/hooks/useReceiptsPage", () => ({
     return {
       data: source && {
         page: 0,
+        shownBefore: 0,
         receipts: source.receipts.slice(0, 25),
         summary: source.summary,
         hasNext: source.receipts.length > 25,
         nextOffset: 25,
         nextAnchor: {
           offset: 25,
+          shownBefore: 25,
           after: source.receipts[24] && {
             timestamp: source.receipts[24].timestamp,
             id: source.receipts[24].id,

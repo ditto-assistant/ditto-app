@@ -70,6 +70,9 @@ async function browse(
       pageSize: PAGE,
       anchor,
     })
+    // The range label starts after the rows already shown, empty pages
+    // included, so it never jumps ahead of what the reader saw.
+    expect(result.shownBefore).toBe(seen.length)
     seen.push(...result.receipts.map((r) => r.id))
     if (result.receipts.length === 0) emptyPages++
     if (!result.hasNext) break

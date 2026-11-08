@@ -149,9 +149,10 @@ const ReceiptsSection: Component = () => {
     return out
   })
   // Ranges describe the rows on screen. While the next page loads those are
-  // still the previous page's rows, so read the page they belong to rather
-  // than the page just requested.
-  const shownOffset = () => (data()?.page ?? page()) * RECEIPTS_PAGE_SIZE
+  // still the previous page's rows, so read the count that page carries
+  // rather than the page just requested. It counts rows actually shown, so a
+  // page that came back empty does not push later ranges ahead.
+  const shownOffset = () => data()?.shownBefore ?? 0
   const firstRow = () => shownOffset() + 1
   const lastRow = () => shownOffset() + rows().length
   // The summary is per (leg, app) for the whole window, so it gives a total
@@ -164,7 +165,8 @@ const ReceiptsSection: Component = () => {
     return count
   }
   let tableTop: HTMLDivElement | undefined
-  const atFirstPage = () => shownOffset() === 0
+  const shownPage = () => data()?.page ?? page()
+  const atFirstPage = () => shownPage() === 0
   // The buttons stay focusable while a page loads (aria-disabled, not
   // disabled), so keyboard focus never falls back to the document.
   const goNext = () => {
@@ -367,7 +369,7 @@ const ReceiptsSection: Component = () => {
                   <T>
                     Page{" "}
                     <Var>
-                      {Math.floor(shownOffset() / RECEIPTS_PAGE_SIZE) + 1}
+                      {shownPage() + 1}
                     </Var>
                   </T>
                 }
