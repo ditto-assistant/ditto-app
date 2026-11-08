@@ -750,4 +750,32 @@ describe("simulator Space archive", () => {
     expect(await status("/api/v5/graphs/ditto/unarchive", "POST")).toBe("ok")
     expect(findApp("ditto")?.archived).toBe(false)
   })
+
+  it("does not archive, list or restore a deleted Space", async () => {
+    const removed = await fetchWithDittoHeaders(
+      "/api/v5/knowledge-graphs/subnet",
+      { method: "DELETE" }
+    )
+    expect(removed.ok).toBe(true)
+    expect(await status("/api/v5/graphs/subnet/archive", "POST")).toBe(404)
+    expect(findApp("subnet")?.archived).toBeFalsy()
+    // Stand in for a Space archived before it was deleted.
+    const tombstoned = findApp("subnet")
+    if (!tombstoned) throw new Error("fixture: subnet")
+    tombstoned.archived = true
+    const archived = await ok(
+      "/api/v5/graphs/archived",
+      z.object({ spaces: z.array(z.object({ appID: z.string() })) })
+    )
+    expect(archived.spaces.map((s) => s.appID)).not.toContain("subnet")
+    expect(await status("/api/v5/graphs/subnet/unarchive", "POST")).toBe(404)
+    expect(await status("/api/v5/graphs/ditto/archive", "POST")).toBe("ok")
+  })
+
+  it("is not blocked by a sub-space that became an app", async () => {
+    const child = findApp("subnet")
+    if (!child) throw new Error("fixture: subnet")
+    child.kind = "app"
+    expect(await status("/api/v5/graphs/ditto/archive", "POST")).toBe("ok")
+  })
 })

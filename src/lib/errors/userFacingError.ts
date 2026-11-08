@@ -343,7 +343,7 @@ function classify(
       title: t(msg("This Space is archived")),
       message: t(
         msg(
-          "It's read-only, and everything in it is kept. Restore it from Settings → Spaces & sharing to change anything in it."
+          "It's read-only, and everything in it is kept. Its owner or an organization admin can restore it in Settings → Spaces & sharing."
         )
       ),
       action: "update_settings",

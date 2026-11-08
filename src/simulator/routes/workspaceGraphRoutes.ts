@@ -138,6 +138,10 @@ function archivedSpaceResponse(app: SimApp) {
 // admin app PATCH (which, as on the backend, routes a Space through the same
 // rules). Returns a refusal, or undefined after applying the change.
 function applySpaceArchived(app: SimApp, archive: boolean) {
+  // A deleted Space is gone from every list; it cannot be archived or
+  // brought back through archive.
+  if (workspace.deletedKnowledgeGraphs.has(app.appID))
+    return failure(404, "Not found")
   if (!archive && app.archived) {
     const parentID = app.parentAppID || app.parentGroupId
     const parent = parentID ? findApp(parentID) : undefined
@@ -150,6 +154,7 @@ function applySpaceArchived(app: SimApp, archive: boolean) {
     if (
       workspace.apps.some(
         (a) =>
+          a.kind === "graph" &&
           (a.parentAppID === app.appID || a.parentGroupId === app.appID) &&
           !a.archived &&
           !workspace.deletedKnowledgeGraphs.has(a.appID)
@@ -452,6 +457,7 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
         (a) =>
           a.kind === "graph" &&
           a.archived &&
+          !workspace.deletedKnowledgeGraphs.has(a.appID) &&
           (!a.companyId || !!findCompany(a.companyId))
       )
       .map(archivedSpaceResponse),

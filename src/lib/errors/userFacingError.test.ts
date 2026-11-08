@@ -198,6 +198,8 @@ describe("toUserFacingError", () => {
     )
     expect(ue.title).toBe("Couldn't send the message")
     expect(ue.message).toContain("read-only")
+    // Not everyone who hits it can restore it.
+    expect(ue.message).toContain("owner or an organization admin")
     expect(ue.message).not.toContain("billing_ledger")
     expect(ue.action).toBe("update_settings")
     expect(ue.reportable).toBe(false)
