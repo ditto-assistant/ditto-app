@@ -119,6 +119,12 @@ import {
   settleAgentActivityNoteKind,
 } from "@/lib/agentActivityNote"
 import { AgentActivityNote } from "./chat-message/AgentActivityNote"
+import { AgentActivityGroupRow } from "./chat-message/AgentActivityGroup"
+import {
+  agentActivityGroups,
+  agentActivityMemberHidden,
+} from "@/lib/agentActivityGroups"
+import { mcpSenderName } from "@/lib/mcpHarness"
 import {
   APP_CONNECTED_ORIGIN,
   appConnectedMarker,
@@ -2410,6 +2416,12 @@ interface ServerMessagesProps {
 // ----------------------------------------------------------------------------
 
 interface MessageRowProps {
+  /**
+   * The audit dialog's open state, held by the feed (keyed by timeline entry)
+   * when given, so regrouping or remounting the row never closes it.
+   */
+  auditDialogOpen?: boolean
+  onAuditDialogOpenChange?: (open: boolean) => void
   inferencePresentation?: { hidePrompt: boolean; skipOutput: number }
   message: Memory
   streamingAssistant: StreamingAssistant | null
@@ -2607,7 +2619,13 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // The presentation is settled against the previous one so a live turn does
   // not flip between note and inline (each flip remounts the pair) and an
   // open audit dialog is never torn down; see settleAgentActivityNoteKind.
-  const [noteDialogOpen, setNoteDialogOpen] = createSignal(false)
+  const [localDialogOpen, setLocalDialogOpen] = createSignal(false)
+  const noteDialogOpen = () =>
+    props.onAuditDialogOpenChange ? !!props.auditDialogOpen : localDialogOpen()
+  const setNoteDialogOpen = (open: boolean) => {
+    if (props.onAuditDialogOpenChange) props.onAuditDialogOpenChange(open)
+    else setLocalDialogOpen(open)
+  }
   const noteKind = createMemo<AgentActivityNoteKind | null | undefined>(
     (previous) =>
       settleAgentActivityNoteKind(
@@ -2631,6 +2649,10 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         name: peer.sender.name || peer.sender.address,
       })
     }
+    // DITTO-2489: an exchange names the connection or recognized client the
+    // server recorded as its sender; otherwise the generic label stays.
+    const sender = mcpSenderName(props.message.metadata)
+    if (sender) return t(msg("Message from {{name}} via MCP"), { name: sender })
     return t(msg("Agent message via MCP"))
   }
 
@@ -2908,10 +2930,72 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   const timelineByKey = createMemo(
     () => new Map(timeline().map((entry) => [entry.key, entry]))
   )
+  // DITTO-2489: runs of agent traffic and compaction markers collapse into
+  // one row. The latest turn and a live one never join a run: the scroll
+  // controller needs them on screen (agentActivityGroups).
+  const activityGroups = createMemo(() =>
+    agentActivityGroups(timeline(), {
+      isNote: (message) =>
+        agentActivityNoteKind(message, { pending: false }) !== null,
+      senderOf: (message) => agentActivitySender(message),
+      isPinned: (message) =>
+        message.id === props.latestMessageId ||
+        message.id === props.streamingAssistant?.pendingMessageId ||
+        message.id.startsWith("pending-") ||
+        message.id.startsWith("remote-") ||
+        message.id.startsWith("sending-"),
+    })
+  )
+  // Open groups, by member key: a group stays open while any of its members
+  // does, so it survives growing or a page of older rows loading above it.
+  const [openMembers, setOpenMembers] = createSignal<ReadonlySet<string>>(
+    new Set()
+  )
+  const groupOpen = (memberKeys: readonly string[]) =>
+    memberKeys.some((key) => openMembers().has(key))
+  // The one audit dialog open in this feed, by timeline entry. Held here, not
+  // in the row, so a background regroup keeps both the row and the dialog.
+  const [auditOpenKey, setAuditOpenKey] = createSignal<string | null>(null)
+  // An entry that leaves the timeline (deleted, moved, paged away) takes its
+  // dialog with it; a stale key would reopen it if the entry came back.
+  createEffect(
+    () => {
+      const key = auditOpenKey()
+      return key !== null && !timelineByKey().has(key)
+    },
+    (gone) => {
+      if (gone) setAuditOpenKey(null)
+    }
+  )
+  const toggleGroup = (memberKeys: readonly string[]) => {
+    const open = groupOpen(memberKeys)
+    setOpenMembers((current) => {
+      const next = new Set(current)
+      for (const key of memberKeys) {
+        if (open) next.delete(key)
+        else next.add(key)
+      }
+      return next
+    })
+  }
 
   return (
     <For each={timelineKeys()}>
       {(entryKey) => {
+        const groupPosition = () => activityGroups().get(entryKey)
+        const groupHeader = () => {
+          const position = groupPosition()
+          return position?.index === 0 ? position.group : undefined
+        }
+        const hiddenInGroup = () => {
+          const position = groupPosition()
+          return agentActivityMemberHidden(
+            position,
+            !!position && groupOpen(position.group.memberKeys),
+            entryKey,
+            auditOpenKey()
+          )
+        }
         const entry = () => timelineByKey().get(entryKey)
         const memory = () => {
           const current = entry()
@@ -2937,7 +3021,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           const current = entry()
           return current?.kind === "folded-thread" ? current.thread : undefined
         }
-        return (
+        const entryBody = () => (
           <>
             <Show when={foldedThread()}>
               {(thread) => (
@@ -2990,6 +3074,16 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                   {(message) => (
                     <MessageRow
                       message={message()}
+                      auditDialogOpen={auditOpenKey() === entryKey}
+                      onAuditDialogOpenChange={(open) =>
+                        setAuditOpenKey((current) =>
+                          open
+                            ? entryKey
+                            : current === entryKey
+                              ? null
+                              : current
+                        )
+                      }
                       inferencePresentation={inferencePresentation().get(
                         message().id
                       )}
@@ -3023,7 +3117,51 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
             </Show>
           </>
         )
+        return (
+          <>
+            <Show when={groupHeader()}>
+              {(group) => (
+                <AgentActivityGroupRow
+                  group={group()}
+                  expanded={groupOpen(group().memberKeys)}
+                  onToggle={() => toggleGroup(group().memberKeys)}
+                />
+              )}
+            </Show>
+            {/* One wrapper whatever the grouping, so a row joining or
+                leaving a run keeps its owner (and any open audit dialog)
+                instead of moving to another branch. Outside a run it is
+                layout-transparent. */}
+            <div
+              class={{ "agent-activity-group-members": !!groupPosition() }}
+              data-timeline-entry
+              data-agent-activity-member={groupPosition() ? "" : undefined}
+              style={
+                hiddenInGroup()
+                  ? { display: "none" }
+                  : groupPosition()
+                    ? {}
+                    : { display: "contents" }
+              }
+            >
+              <Show when={!hiddenInGroup()}>{entryBody()}</Show>
+            </div>
+          </>
+        )
       }}
     </For>
   )
+}
+
+/**
+ * Who a piece of agent traffic came from, for a group's summary: the named
+ * connection or recognized client that saved or sent it, or the peer agent.
+ * "" when Ditto cannot name it (the group then counts it without a name).
+ */
+function agentActivitySender(message: Memory): string {
+  const peer = message.messageContext?.peerMessage
+  if (peer) return peer.sender.name || peer.sender.address
+  if (message.messageOrigin === "mcp")
+    return mcpSenderName(message.metadata) ?? ""
+  return agentSaveSourceLabel(message, "")
 }

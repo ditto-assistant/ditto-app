@@ -82,6 +82,7 @@ import {
   simulatorGroupMePageState,
   simulatorTimestamp,
   updateSimulatorSession,
+  simulatorAgentActivityCompactions,
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
@@ -2875,10 +2876,18 @@ const handleSimulatorRequest = (
       /\/api\/v5\/threads\/([^/?]+)\/compactions(?:\?|$)/
     )
     if (method === "GET" && historyMatch) {
+      const threadID = decodeURIComponent(historyMatch[1])
       return {
         handled: true,
         status: 200,
-        body: { threadID: decodeURIComponent(historyMatch[1]), items: [] },
+        body: {
+          threadID,
+          // DITTO-2489: the agent-activity run interleaves three markers.
+          items:
+            threadID === "sim-agent-activity-run"
+              ? simulatorAgentActivityCompactions
+              : [],
+        },
       }
     }
     const compactionMatch = path.match(
