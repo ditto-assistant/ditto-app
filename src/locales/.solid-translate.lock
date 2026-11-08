@@ -46661,6 +46661,74 @@
     "Large spaces are less likely to freeze while Ditto updates content, so you can keep working as information loads.": {
       "hash": "c4133113f6cb6246",
       "source": "Large spaces are less likely to freeze while Ditto updates content, so you can keep working as information loads."
+    },
+    "Add another {{appName}} account": {
+      "hash": "00342f17a8dc0e85",
+      "source": "Add another {{appName}} account"
+    },
+    "Checked connected accounts": {
+      "hash": "239bd76bceec371c",
+      "source": "Checked connected accounts"
+    },
+    "Checking connected accounts...": {
+      "hash": "62097ea30bedf338",
+      "source": "Checking connected accounts..."
+    },
+    "Connect or reconnect an account when Ditto asks": {
+      "hash": "302b445800537654",
+      "source": "Connect or reconnect an account when Ditto asks"
+    },
+    "Couldn't start the {{appName}} sign-in.": {
+      "hash": "c29c8e5a66b30e39",
+      "source": "Couldn't start the {{appName}} sign-in."
+    },
+    "Couldn't start the Google sign-in.": {
+      "hash": "1730f78b805d69d7",
+      "source": "Couldn't start the Google sign-in."
+    },
+    "Disconnect account": {
+      "hash": "e2413f070d6b8ac3",
+      "source": "Disconnect account"
+    },
+    "Disconnecting account...": {
+      "hash": "9fae6b7c483cdee3",
+      "source": "Disconnecting account..."
+    },
+    "Manage connected accounts from chat": {
+      "hash": "de1cf19939c0f366",
+      "source": "Manage connected accounts from chat"
+    },
+    "Offered a sign-in": {
+      "hash": "b998e404030dfb3d",
+      "source": "Offered a sign-in"
+    },
+    "Preparing sign-in...": {
+      "hash": "b094e2b48c062167",
+      "source": "Preparing sign-in..."
+    },
+    "Reconnect {{account}}": {
+      "hash": "e8255d1aad0996ba",
+      "source": "Reconnect {{account}}"
+    },
+    "Renamed account": {
+      "hash": "cc81b5d3166b2433",
+      "source": "Renamed account"
+    },
+    "Renaming account...": {
+      "hash": "9582dd43ac871ac4",
+      "source": "Renaming account..."
+    },
+    "Sign in to {{appName}} again so Ditto can use this account. Nothing changes until you finish.": {
+      "hash": "9b1235caafb97480",
+      "source": "Sign in to {{appName}} again so Ditto can use this account. Nothing changes until you finish."
+    },
+    "Sign in with the other account. Your current {{appName}} accounts stay connected.": {
+      "hash": "6413071335291b99",
+      "source": "Sign in with the other account. Your current {{appName}} accounts stay connected."
+    },
+    "When an agent offers to connect an account, use the card in chat to add or reconnect it through the usual sign-in flow. The button tells you which account action it will start.": {
+      "hash": "b542a500f4fcd163",
+      "source": "When an agent offers to connect an account, use the card in chat to add or reconnect it through the usual sign-in flow. The button tells you which account action it will start."
     }
   }
 }
