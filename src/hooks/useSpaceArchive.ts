@@ -1,0 +1,162 @@
+import { type Accessor, createMemo } from "solid-js"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import {
+  ARCHIVED_SPACES_URL,
+  type ArchivedSpace,
+  archivedSpaceForAlias,
+  ArchivedSpacesResponseSchema,
+  archiveSpace,
+  type SpaceArchiveResult,
+  unarchiveSpace,
+} from "@/api/spaceArchive"
+import { activeGraphAlias, setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { msg, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors"
+import { queryData } from "@/lib/queryData"
+import { toast } from "@/lib/toast"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+export const ARCHIVED_SPACES_QUERY_KEY = "archivedSpaces"
+
+/**
+ * The archived Spaces the user can still read. Default pickers never list
+ * them; this is where they are found and restored. `enabled` lets a surface
+ * ask only when it needs the answer.
+ */
+export function useArchivedSpaces(enabled: Accessor<boolean> = () => true) {
+  return useDittoQuery({
+    queryKey: ARCHIVED_SPACES_QUERY_KEY,
+    url: ARCHIVED_SPACES_URL,
+    schema: ArchivedSpacesResponseSchema,
+    enabled,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  })
+}
+
+/**
+ * The archived Space the current `?graph=` points at, when the active Space is
+ * not available. Lets the composer and Home say "archived" (and offer Restore)
+ * instead of "unavailable". Only asks while the active Space is missing.
+ */
+export function useActiveArchivedSpace(): Accessor<ArchivedSpace | undefined> {
+  const graph = useActiveGraphState()
+  const missing = () => graph().status === "missing"
+  const archived = useArchivedSpaces(missing)
+  return createMemo(() => {
+    if (!missing()) return undefined
+    return archivedSpaceForAlias(
+      queryData(archived)?.spaces ?? [],
+      activeGraphAlias()
+    )
+  })
+}
+
+// Every list a Space's archive state changes: the pickers, the switch-into
+// list, the archived list, and the plan's Space count.
+const SPACE_LIST_KEYS = [
+  ["accessibleKnowledgeGraphs"],
+  ["writableGraphs"],
+  ["dedicatedGraphs"],
+  [ARCHIVED_SPACES_QUERY_KEY],
+  ["billingResources"],
+  ["entitlements"],
+] as const
+
+function useInvalidateSpaceLists() {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all(
+      SPACE_LIST_KEYS.map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey: [...queryKey] })
+      )
+    )
+}
+
+export type ArchiveSpaceInput = {
+  appID: string
+  label: string
+  /** The alias the Space is selected by, to leave it if it is active. */
+  alias?: string
+}
+
+/**
+ * Archive a Space. Nothing in it is deleted. If the user is in that Space,
+ * they are moved to their personal Space, because an archived Space cannot be
+ * written to. The toast offers Undo for a mistaken choice of Space.
+ */
+export function useArchiveSpace() {
+  const t = useT()
+  const invalidate = useInvalidateSpaceLists()
+  const restore = useRestoreSpace()
+  return useMutation(() => ({
+    mutationFn: (input: ArchiveSpaceInput) => archiveSpace(input.appID),
+    onSuccess: async (result: SpaceArchiveResult, input: ArchiveSpaceInput) => {
+      if (input.alias && activeGraphAlias() === input.alias) {
+        setActiveGraphAlias("main")
+      }
+      await invalidate()
+      toast.success(
+        result.changed
+          ? t(msg("Archived {{label}}"), { label: input.label })
+          : t(msg("{{label}} was already archived"), { label: input.label }),
+        {
+          description: t(
+            msg(
+              "Everything in it is kept and read-only. Find it under Archived Spaces to restore it."
+            )
+          ),
+          duration: 8_000,
+          action: result.changed
+            ? {
+                label: t(msg("Undo")),
+                onClick: () =>
+                  void restore
+                    .mutate({ appID: input.appID, label: input.label })
+                    .catch(() => undefined),
+              }
+            : undefined,
+        }
+      )
+    },
+    onError: (error: unknown) => {
+      notifyError(error, t, { operation: t(msg("Couldn't archive the Space")) })
+    },
+  }))
+}
+
+export type RestoreSpaceInput = { appID: string; label: string }
+
+/**
+ * Restore an archived Space. It counts against the plan's Space limit again,
+ * so the backend can refuse it at the limit (space_limit_reached), which
+ * notifyError turns into the upgrade prompt.
+ */
+export function useRestoreSpace() {
+  const t = useT()
+  const invalidate = useInvalidateSpaceLists()
+  return useMutation(() => ({
+    mutationFn: (input: RestoreSpaceInput) => unarchiveSpace(input.appID),
+    onSuccess: async (result: SpaceArchiveResult, input: RestoreSpaceInput) => {
+      await invalidate()
+      const description = result.previousSlug
+        ? t(
+            msg(
+              "Another Space took its old address, so it is now at {{slug}}. Its contents are unchanged."
+            ),
+            { slug: result.slug }
+          )
+        : t(msg("It is writable again, with its contents unchanged."))
+      toast.success(
+        result.changed
+          ? t(msg("Restored {{label}}"), { label: input.label })
+          : t(msg("{{label}} is not archived"), { label: input.label }),
+        { description }
+      )
+    },
+    onError: (error: unknown) => {
+      notifyError(error, t, { operation: t(msg("Couldn't restore the Space")) })
+    },
+  }))
+}

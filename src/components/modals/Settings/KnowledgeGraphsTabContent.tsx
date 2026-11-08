@@ -73,6 +73,11 @@ import {
 import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
 import { SpaceTemplatesSection } from "@/components/spaceTemplates/SpaceTemplatesSection"
 import type { ManagedSpace } from "@/components/spaceTemplates/SpaceTemplatePublishCard"
+import {
+  ArchivedSpacesPanel,
+  ArchiveSpaceCard,
+} from "@/components/modals/Settings/SpaceArchivePanels"
+import { canArchiveAccessibleGraph } from "@/api/spaceArchive"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDismissKnowledgeGraphShare,
@@ -1487,6 +1492,14 @@ export default function KnowledgeGraphsTabContent() {
       companyName: company ? access.companyName : undefined,
     }
   })
+  // Archive belongs on Spaces the caller manages, never Personal Main or an
+  // organization's own main Space.
+  const archivableGraph = createMemo(() => {
+    const graph = activeAccessGraph()
+    return graph && canArchiveAccessibleGraph(graph, !!selectedGraph())
+      ? graph
+      : undefined
+  })
   const isMainSelected = createMemo(() => {
     const alias = activeGraphAlias()
     return !alias || alias === "main"
@@ -1613,12 +1626,19 @@ export default function KnowledgeGraphsTabContent() {
               own) — same controls as your personal Space, per graph. */}
           <GraphSharingPanel kg={selectedAppId} />
           <SubscribersList kg={selectedAppId} />
+          <Show when={archivableGraph()}>
+            {(graph) => <ArchiveSpaceCard graph={graph()} />}
+          </Show>
         </Show>
       </Show>
 
       {/* Outside the managed-Space gate: anyone can start a Space from a
           template; only a Space the caller manages gets the publish card. */}
       <SpaceTemplatesSection managedSpace={managedTemplateSpace} />
+
+      {/* Archived Spaces are out of the switcher above; this is where they are
+          found and restored. Hidden when there are none. */}
+      <ArchivedSpacesPanel />
 
       {/* Less frequent subscription controls stay available without crowding
           the selected Memory's settings or the user's own Memory list. */}

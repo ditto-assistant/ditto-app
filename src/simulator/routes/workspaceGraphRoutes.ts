@@ -110,6 +110,56 @@ function ownedApp(appID: string) {
   return { app }
 }
 
+function archivedSpaceResponse(app: SimApp) {
+  const company = app.companyId ? findCompany(app.companyId) : undefined
+  return {
+    appID: app.appID,
+    kgID: app.kgID,
+    name: app.name,
+    slug: app.slug || app.appID,
+    archivedAt: app.archivedAt ?? workspaceNow(),
+    archivedBy: SIMULATOR_USER_ID,
+    mode: company ? "company" : "personal",
+    companyID: company?.id,
+    companySlug: company?.slug,
+    companyName: company?.name,
+    canRestore: company ? isManager(company) : true,
+    canRead: true,
+    owned: !company,
+  }
+}
+
+// Mirrors core.ArchiveSpace/UnarchiveSpace: managers only, spaces only, an
+// organization's main Space and a parent with live sub-spaces are refused,
+// and repeating a call changes nothing.
+function setSpaceArchived(appID: string, archive: boolean) {
+  const { app, error } = ownedApp(appID)
+  if (error) return error
+  if (app.kind !== "graph") return failure(400, "Only spaces can be archived")
+  if (archive && !app.archived) {
+    if (app.isMain)
+      return failure(409, "An organization's main Space can't be archived")
+    if (workspace.apps.some((a) => a.parentAppID === app.appID && !a.archived))
+      return failure(409, "Archive this space's sub-spaces first")
+  }
+  const changed = app.archived !== archive
+  if (changed) {
+    app.archived = archive
+    app.archivedAt = archive ? workspaceNow() : undefined
+  }
+  return {
+    space: {
+      appID: app.appID,
+      kgID: app.kgID,
+      name: app.name,
+      slug: app.slug || app.appID,
+      archived: app.archived,
+      archivedAt: app.archivedAt ?? null,
+      changed,
+    },
+  }
+}
+
 function removeApp(appID: string) {
   workspace.apps = workspace.apps.filter((a) => a.appID !== appID)
   workspace.graphKeys = workspace.graphKeys.filter((k) => k.appID !== appID)
@@ -359,6 +409,19 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
     key.tools = tools.length > 0 ? tools : null
     return { keyID, tools: key.tools }
   }),
+
+  // ----- archivable Spaces (backend docs/space-archive.md) -----
+  route("GET", "/api/v5/graphs/archived", () => ({
+    spaces: workspace.apps
+      .filter((a) => a.kind === "graph" && a.archived)
+      .map(archivedSpaceResponse),
+  })),
+  route("POST", "/api/v5/graphs/:appId/archive", ({ params }) =>
+    setSpaceArchived(params.appId, true)
+  ),
+  route("POST", "/api/v5/graphs/:appId/unarchive", ({ params }) =>
+    setSpaceArchived(params.appId, false)
+  ),
 
   // ----- dedicated graphs -----
   route("GET", "/api/v5/graphs", () => ({

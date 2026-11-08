@@ -7,6 +7,7 @@ import {
 } from "@/types/errors"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { buildErrorFeedbackPrompt } from "./errorFeedback"
+import { errorActionLabel } from "./notifyError"
 import {
   formatErrorDetails,
   handleRefusalMessage,
@@ -160,6 +161,50 @@ describe("toUserFacingError", () => {
   })
   // DITTO-1912: the Live Mode websocket frame names which wallet state
   // refused the call; the copy must not send a held wallet to billing.
+  it("explains a Space limit as a plan limit, not missing credits", () => {
+    // The backend's errs.Public wire shape.
+    const [res, body] = response(402, {
+      status: 402,
+      message: "You've reached your plan's space limit. (Free: Main uses it.)",
+      code: "space_limit_reached",
+      action: "upgrade",
+      ref: "space-limit-ref",
+      params: { limit: 2, used: 2, resource: "space" },
+    })
+    const ue = toUserFacingError(parseDittoErrorResponse(res, body))
+    expect(ue.title).toBe("You've reached your Space limit")
+    expect(ue.message).toContain("archive a Space")
+    expect(ue.message).not.toMatch(/credits/i)
+    expect(ue.action).toBe("upgrade")
+    expect(ue.reportable).toBe(false)
+    expect(ue.referenceId).toBe("space-limit-ref")
+    expect(errorActionLabel("upgrade", (m) => m)).toBe("See plans")
+    expect(errorActionLabel("add_credits", (m) => m)).toBe("Add credits")
+  })
+
+  it("explains an archived Space as read-only, not as lost access", () => {
+    const [res, body] = response(409, {
+      status: 409,
+      message: RAW,
+      code: "space_archived",
+      ref: "archived-ref",
+    })
+    const ue = toUserFacingError(
+      parseDittoErrorResponse(res, body),
+      undefined,
+      {
+        operation: "Couldn't send the message",
+      }
+    )
+    expect(ue.title).toBe("Couldn't send the message")
+    expect(ue.message).toContain("read-only")
+    expect(ue.message).not.toContain("billing_ledger")
+    expect(ue.action).toBeUndefined()
+    expect(ue.reportable).toBe(false)
+    const plain = toUserFacingError({ code: "space_archived", status: 409 })
+    expect(plain.title).toBe("This Space is archived")
+  })
+
   it("tells a held wallet to wait and an empty one to add credits", () => {
     const reserved = toUserFacingError({
       type: "error",

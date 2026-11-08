@@ -26,6 +26,11 @@ import { useContinueHome } from "@/hooks/useContinueHome"
 import { HomeLinks } from "@/components/continuity/HomeLinks"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  useActiveArchivedSpace,
+  useRestoreSpace,
+} from "@/hooks/useSpaceArchive"
+import { archivedSpaceLabel } from "@/api/spaceArchive"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
@@ -93,19 +98,79 @@ export default function ContinueHome() {
       when={graph().ready}
       fallback={
         <Show when={graph().status === "missing"} fallback={<HomeSkeleton />}>
-          <p role="status" class="p-8 text-muted-foreground">
-            {t(
-              msg(
-                "This space is unavailable. Choose another space above to see your home."
-              )
-            )}
-          </p>
+          <MissingSpaceNotice />
         </Show>
       }
     >
       <For each={scope()} keyed={(key) => key}>
         {() => <ContinueHomeContent />}
       </For>
+    </Show>
+  )
+}
+
+/**
+ * The selected Space is not in the user's Space list. An archived Space says
+ * so, and its managers get Restore right here; anything else stays the
+ * generic "unavailable" (which also covers Spaces the user cannot reach).
+ */
+function MissingSpaceNotice() {
+  const t = useT()
+  const archived = useActiveArchivedSpace()
+  const restore = useRestoreSpace()
+  return (
+    <Show
+      when={archived()}
+      fallback={
+        <p role="status" class="p-8 text-muted-foreground">
+          {t(
+            msg(
+              "This space is unavailable. Choose another space above to see your home."
+            )
+          )}
+        </p>
+      }
+    >
+      {(space) => (
+        <div role="status" class="space-y-3 p-8">
+          <p class="font-medium">
+            {t(msg("{{label}} is archived"), {
+              label: archivedSpaceLabel(space()),
+            })}
+          </p>
+          <p class="text-sm text-muted-foreground">
+            {space().canRestore
+              ? t(
+                  msg(
+                    "Everything in it is kept, read-only. Restore it to work in it again, or choose another space above."
+                  )
+                )
+              : t(
+                  msg(
+                    "Everything in it is kept, read-only. Its owner or an organization admin can restore it. Choose another space above."
+                  )
+                )}
+          </p>
+          <Show when={space().canRestore}>
+            <button
+              type="button"
+              class={quietButton}
+              disabled={restore.isPending}
+              onClick={() =>
+                void restore
+                  .mutate({
+                    appID: space().appID,
+                    label: archivedSpaceLabel(space()),
+                  })
+                  .catch(() => undefined)
+              }
+            >
+              <RefreshCw class="h-4 w-4" aria-hidden="true" />
+              {t(msg("Restore Space"))}
+            </button>
+          </Show>
+        </div>
+      )}
     </Show>
   )
 }

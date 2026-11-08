@@ -337,6 +337,19 @@ function classify(
   // fallbacks below, which would call a Space limit "out of credits".
   const template = spaceTemplateRefusal(error, code, t)
   if (template) return template
+  // Archived Spaces are read-only on purpose; nothing is broken or lost.
+  if (code === "space_archived") {
+    return {
+      title: t(msg("This Space is archived")),
+      message: t(
+        msg(
+          "It's read-only, and everything in it is kept. Restore it from Settings → Spaces & sharing to change anything in it."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
 
   // Funds held by in-flight work are not spent: waiting releases them, and
   // telling the person to buy credits would be wrong (DITTO-1912).

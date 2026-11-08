@@ -162,6 +162,12 @@ vi.mock("@/components/GraphSwitcher", () => ({
   default: () => null,
 }))
 
+// Archive panels have their own tests (SpaceArchivePanels.test.tsx).
+vi.mock("@/components/modals/Settings/SpaceArchivePanels", () => ({
+  ArchiveSpaceCard: () => null,
+  ArchivedSpacesPanel: () => null,
+}))
+
 vi.mock("@/components/UsernameAutocomplete", () => ({
   UsernameAutocomplete: (props: { value: string }) => (
     <input value={props.value} />
