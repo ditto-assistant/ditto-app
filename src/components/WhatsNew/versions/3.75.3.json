@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Live calls with the right agent",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Move around the app during a call",
+          "description": "A Live call stays connected to the agent and space where you started it, even while you open other chats, agents, or Settings. Return to the call from its expanded view, and keep track of how long you’ve been talking."
+        }
+      ]
+    }
+  ]
+}

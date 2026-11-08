@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A leaner app startup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Production builds load less unused code",
+          "description": "Simulator-only mock data and routes are no longer included in production app downloads. This reduces the code the app needs to download and process at startup."
+        }
+      ]
+    }
+  ]
+}
