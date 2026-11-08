@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(() => Promise.resolve({})),
   addLink: vi.fn(() => Promise.resolve({})),
   removeLink: vi.fn(() => Promise.resolve({})),
+  viewSource: vi.fn(() => Promise.resolve()),
   query: {
     isPending: false,
     isSuccess: true,
@@ -40,6 +41,12 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@solidjs/router", () => ({ useNavigate: () => mocks.navigate }))
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({
+    viewMemoryBySourcePairID: mocks.viewSource,
+    isSourcePairLoading: () => false,
+  }),
+}))
 vi.mock("@/hooks/useTodos", () => ({
   useTodos: () => mocks.query,
   useCreateTodo: () => ({ mutate: mocks.create, isPending: false }),
@@ -86,6 +93,7 @@ describe("Todos", () => {
           title: "Send Dana the deck",
           origin: "extracted",
           sourceText: "I need to send Dana the deck by Friday",
+          sourcePairId: "pair-1",
           dueAt: "2026-11-06T12:00:00Z",
         }),
         todo({ id: "x2", title: "Book the venue", status: "doing" }),
@@ -113,6 +121,13 @@ describe("Todos", () => {
       "I need to send Dana the deck by Friday"
     )
     expect(screen.getByText("Due Nov 6")).toBeTruthy()
+  })
+
+  it("opens the source memory the way About you does", () => {
+    mocks.viewSource.mockClear()
+    render(() => <Todos />)
+    fireEvent.click(screen.getByRole("button", { name: "See the memory" }))
+    expect(mocks.viewSource).toHaveBeenCalledWith("pair-1")
   })
 
   it("checking a to-do marks it done, and unchecking reopens it", () => {

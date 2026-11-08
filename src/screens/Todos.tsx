@@ -35,6 +35,7 @@ import {
   useUpdateTodo,
 } from "@/hooks/useTodos"
 import { msg, T, useT } from "@/i18n"
+import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { queryData } from "@/lib/queryData"
 
 // Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
@@ -114,6 +115,8 @@ export default function Todos() {
   const create = useCreateTodo()
   const update = useUpdateTodo()
   const remove = useDeleteTodo()
+  // The same memory sheet About you opens from "See the memory".
+  const memoryViewer = useMemoryViewer()
   const [draft, setDraft] = createSignal("")
 
   const grouped = createMemo(() => groupTodos(queryData(todos)?.items ?? []))
@@ -226,6 +229,17 @@ export default function Todos() {
                         {(item) => (
                           <TodoCard
                             item={item()}
+                            openingSource={
+                              !!item().sourcePairId &&
+                              memoryViewer.isSourcePairLoading(
+                                item().sourcePairId ?? ""
+                              )
+                            }
+                            onViewSource={() => {
+                              const id = item().sourcePairId
+                              if (id)
+                                void memoryViewer.viewMemoryBySourcePairID(id)
+                            }}
                             onStatus={(s) => setStatus(item(), s)}
                             onDelete={() =>
                               void remove
@@ -282,8 +296,10 @@ function LinkChip(props: { link: TodoLink; onRemove: () => void }) {
 
 function TodoCard(props: {
   item: Todo
+  openingSource: boolean
   onStatus: (status: TodoStatus) => void
   onDelete: () => void
+  onViewSource: () => void
 }) {
   const t = useT()
   const addLink = useAddTodoLink()
@@ -385,17 +401,24 @@ function TodoCard(props: {
           <Show
             when={props.item.origin === "extracted" && props.item.sourceText}
           >
-            <details class="mt-1 text-xs text-muted-foreground">
-              <summary class="cursor-pointer">
-                <T>Where this came from</T>
-              </summary>
-              <blockquote
-                class="mt-1 border-l-2 pl-2"
-                data-testid="todo-source"
-              >
+            {/* Provenance the way About you shows it: what you said, then a
+                way to open the memory it came from. */}
+            <p class="mt-1 text-xs text-muted-foreground">
+              <q class="italic" data-testid="todo-source">
                 {props.item.sourceText}
-              </blockquote>
-            </details>
+              </q>
+              <Show when={props.item.sourcePairId}>
+                {" · "}
+                <button
+                  type="button"
+                  class="underline underline-offset-2 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60"
+                  disabled={props.openingSource}
+                  onClick={() => props.onViewSource()}
+                >
+                  <T>See the memory</T>
+                </button>
+              </Show>
+            </p>
           </Show>
           <Show when={props.item.notes}>
             <p class="mt-1 text-xs text-muted-foreground">{props.item.notes}</p>
