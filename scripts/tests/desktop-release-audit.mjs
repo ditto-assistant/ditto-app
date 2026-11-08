@@ -41,6 +41,14 @@ for (const [snippet, reason] of [
   ],
   ["config.mac.hardenedRuntime = true", "sign with the hardened runtime"],
   ["config.mac.notarize = notarizing", "notarize when credentials exist"],
+  [
+    "sign: true, writeUpdateInfo: false",
+    "sign the downloadable DMG with the Developer ID (DITTO-2435)",
+  ],
+  [
+    'join(root, "scripts/desktop/notarize-dmg.mjs")',
+    "notarize and staple the DMG after electron-builder (DITTO-2435)",
+  ],
   ["ditto-google-messages-bridge", "refuse a stale AGPL bridge binary"],
   ['"--publish",\n    "never"', "never publish from electron-builder"],
   [
@@ -100,6 +108,10 @@ for (const [snippet, reason] of [
   ["hdiutil verify", "verify the DMG"],
   ["codesign --verify --deep --strict", "verify the signature"],
   ["xcrun stapler validate", "verify the notarization ticket"],
+  [
+    'scripts/desktop/verify-dmg.sh" "$PWD/$dmg" "$VERSION" "$DESKTOP_TEAM_ID"',
+    "verify the downloadable DMG is signed, notarized and stapled (DITTO-2435)",
+  ],
   ["shasum -a 256", "publish checksums"],
   ["--draft", "create only a draft release"],
   [
@@ -108,6 +120,48 @@ for (const [snippet, reason] of [
   ],
 ])
   check(steps.includes(snippet), `desktop-release.yml must ${reason}`)
+
+check(
+  /^DESKTOP_TEAM_ID: [A-Z0-9]{10}$/m.test(read(".github/workflows/desktop-release.yml")),
+  "desktop-release.yml must pin the expected Apple team"
+)
+
+// Gatekeeper judges the quarantined DMG before the app inside, so the DMG
+// itself must be signed, notarized and stapled (DITTO-2435).
+const notarizeDmg = read("scripts/desktop/notarize-dmg.mjs")
+for (const [snippet, reason] of [
+  ['"notarytool",\n  "submit"', "submit the DMG to Apple's notary service"],
+  ['"--wait"', "wait for Apple's verdict"],
+  ['outcome.status !== "Accepted"', "refuse a DMG Apple did not accept"],
+  ['["stapler", "staple", dmg]', "staple the ticket to the DMG"],
+  ['["stapler", "validate", dmg]', "validate the stapled ticket"],
+  ['"context:primary-signature"', "assess the DMG as Gatekeeper does"],
+])
+  check(notarizeDmg.includes(snippet), `notarize-dmg.mjs must ${reason}`)
+const verifyDmg = read("scripts/desktop/verify-dmg.sh")
+for (const [snippet, reason] of [
+  ['codesign --verify --strict --verbose=2 "$dmg"', "verify the DMG signature"],
+  ['xcrun stapler validate "$dmg"', "require a ticket stapled to the DMG"],
+  [
+    '--type open --context context:primary-signature "$dmg"',
+    "assess the DMG with Gatekeeper",
+  ],
+  ["source=Notarized Developer ID", "require Gatekeeper's notarized verdict"],
+  ['TeamIdentifier=$team', "require the expected signing team"],
+  ['--type execute "$app"', "assess the app inside the DMG"],
+])
+  check(verifyDmg.includes(snippet), `verify-dmg.sh must ${reason}`)
+const publish = read("scripts/desktop-publish-verified.sh")
+check(
+  publish.includes(
+    'scripts/desktop/verify-dmg.sh" "$PWD/$dmg" "$version" "$TEAM_ID"'
+  ),
+  "the publisher must verify the downloadable DMG before publication (DITTO-2435)"
+)
+check(
+  (publish.match(/"\$dmg" SHA256SUMS\.txt/g) ?? []).length === 2,
+  "the publisher must bind the DMG and checksums to GitHub's recorded bytes before and after rechecking"
+)
 
 if (failures.length) {
   for (const failure of failures) console.error(`✗ ${failure}`)
