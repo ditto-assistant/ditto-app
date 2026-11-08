@@ -2533,6 +2533,24 @@ describe("SendMessage", () => {
     expect(mockPrompt).not.toHaveBeenCalled()
   })
 
+  it("stops a normal send if Firebase changes while consent is pending", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
+    mockMessage[1]("old account draft")
+    renderSendMessage()
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce())
+    // Firebase may have changed in another tab while the published user and
+    // an open composition still belong to the original account.
+    mockPrincipalCurrent[1](false)
+    consent.resolve(true)
+    await consent.promise
+    await new Promise((done) => setTimeout(done, 0))
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+    expect(mockMessage[0]()).toBe("old account draft")
+  })
+
   it("keeps pending input with its owner across a second account switch", async () => {
     mockMessage[1]("old draft")
     mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
@@ -8042,7 +8060,7 @@ describe("SendMessage", () => {
   // Auto-queue follow-ups (FE-3)
   // --------------------------------------------------------------------------
   describe("auto-queue follow-ups", () => {
-    it.each(["account", "lifecycle", "thread", "graph"])(
+    it.each(["account", "principal", "lifecycle", "thread", "graph"])(
       "does not upload queued attachments after %s changes during consent",
       async (change) => {
         const consent = createDeferred<boolean>()
@@ -8058,6 +8076,7 @@ describe("SendMessage", () => {
         )
         if (change === "account")
           mockAuthUser[1]({ ...mockAuthUser[0]()!, uid: "another-user" })
+        if (change === "principal") mockPrincipalCurrent[1](false)
         if (change === "lifecycle")
           mockAccountStateVersion[1]((current) => current + 1)
         if (change === "thread") mockActiveThreadId[1]("another-thread")

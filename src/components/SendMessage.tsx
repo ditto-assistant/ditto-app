@@ -5373,6 +5373,7 @@ export default function SendMessage(props: SendMessageProps) {
     const queuedMentions = [...composerMentions()]
     const queueAccountVersion = accountScopedStateVersion()
     const sameQueueAccount = () =>
+      isCurrentPrincipal() &&
       authUser()?.uid === userID &&
       accountScopedStateVersion() === queueAccountVersion
     const queueContextChanged = () =>
@@ -6617,6 +6618,7 @@ export default function SendMessage(props: SendMessageProps) {
     )
     const submissionAccountVersion = accountScopedStateVersion()
     const sameSubmissionAccount = () =>
+      isCurrentPrincipal() &&
       authUser()?.uid === userID &&
       accountScopedStateVersion() === submissionAccountVersion
     const sameSubmissionScope = () =>
@@ -6726,7 +6728,7 @@ export default function SendMessage(props: SendMessageProps) {
           kgID: target.kgID,
         })
         if (
-          authUser()?.uid !== userID ||
+          !sameSubmissionAccount() ||
           !activeGraphTargetMatches(target, activeGraph()) ||
           pendingAgentThread() !== pendingAgent
         ) {
@@ -6905,7 +6907,7 @@ export default function SendMessage(props: SendMessageProps) {
           // Personal Main is "" in one place and undefined in another;
           // they are the same memory.
           if (
-            authUser()?.uid !== userID ||
+            !sameSubmissionAccount() ||
             (activeKgID() ?? "") !== (target.kgID ?? "")
           )
             return
@@ -6965,7 +6967,7 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "blocked", reason: "Couldn't start a new thread." }
         }
         if (
-          authUser()?.uid !== userID ||
+          !sameSubmissionAccount() ||
           !activeGraphTargetMatches(target, activeGraph()) ||
           pendingAgentThread() !== pendingAgent
         ) {
