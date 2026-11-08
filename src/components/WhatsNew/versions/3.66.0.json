@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use your Instant key with Ditto",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect Instant as a model provider",
+          "description": "If you have your own enabled Instant key, you can now use Instant models in the model picker, Settings, and Ditto Code. Add or reconnect your key to get started."
+        }
+      ]
+    }
+  ]
+}

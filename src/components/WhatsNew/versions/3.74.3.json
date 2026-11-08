@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Home readable on small screens",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Long links no longer push Home off-screen",
+          "description": "Link titles and URLs without spaces now stay within the phone screen, with titles and references shortened as needed and link details wrapping to remain readable. Home’s other cards also handle lengthy document titles without sideways scrolling."
+        }
+      ]
+    }
+  ]
+}
