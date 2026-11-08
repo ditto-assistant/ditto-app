@@ -2326,6 +2326,42 @@ describe("prompt autocomplete in the real composer", () => {
 })
 
 describe("SendMessage", () => {
+  it("keeps a card draft with its original thread when the user navigates during consent", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
+    mockActiveThreadId[1]("thread-one")
+    mockMessage[1]("first thread draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const action = requestGenUIResponse({
+      uiId: "card",
+      actionId: "accept",
+      response: "approve",
+      a2uiAction: {
+        version: "v0.9",
+        action: {
+          name: "respond",
+          surfaceId: "surface",
+          sourceComponentId: "button",
+          timestamp: "2026-11-08T00:00:00.000Z",
+          context: { actionId: "accept", response: "approve" },
+        },
+      },
+    })
+    await waitFor(() => expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce())
+    mockActiveThreadId[1]("thread-two")
+    mockMessage[1]("second thread draft")
+    flush()
+    consent.resolve(true)
+    await action
+    expect(mockMessage[0]()).toBe("second thread draft")
+    mockMessage[1]("")
+    mockActiveThreadId[1]("thread-one")
+    flush()
+    await waitFor(() => expect(mockMessage[0]()).toBe("first thread draft"))
+  })
+
   it("restores a deferred card draft if cross-tab auth returns to the displayed account", async () => {
     const consent = createDeferred<boolean>()
     mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)

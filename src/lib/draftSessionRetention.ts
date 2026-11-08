@@ -57,12 +57,18 @@ const transitionInputs = new SessionDraftMap<
   string,
   { uid: string; value: string }
 >()
-const pendingSessionDrafts = new Set<symbol>()
+const pendingSessionDrafts = new Map<
+  symbol,
+  { uid?: string; onForget?: () => void }
+>()
 
 /** Keep the unload guard while an async action holds a draft only in memory. */
-export function retainPendingSessionDraft(): () => void {
+export function retainPendingSessionDraft(
+  uid?: string,
+  onForget?: () => void
+): () => void {
   const token = Symbol("pending-session-draft")
-  pendingSessionDrafts.add(token)
+  pendingSessionDrafts.set(token, { uid, onForget })
   syncSessionDraftUnloadGuard()
   return () => {
     if (pendingSessionDrafts.delete(token)) syncSessionDraftUnloadGuard()
@@ -133,6 +139,12 @@ export function clearTransitionInputs() {
 /** Forget a removed account's session copies and any remaining disk mirrors. */
 export function forgetAccountDrafts(uid: string): void {
   if (!uid) return
+  for (const [token, pending] of pendingSessionDrafts) {
+    if (pending.uid !== uid) continue
+    pendingSessionDrafts.delete(token)
+    pending.onForget?.()
+  }
+  syncSessionDraftUnloadGuard()
   if (activeOwner?.uid === uid) activeOwner = null
   for (const [key, input] of transitionInputs) {
     if (input.uid === uid) transitionInputs.delete(key)

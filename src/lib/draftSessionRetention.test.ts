@@ -1,9 +1,10 @@
 import { afterEach, expect, it } from "vitest"
 import {
   clearTransitionInputs,
+  forgetAccountDrafts,
   rememberTransitionInput,
-  retainPendingSessionDraft,
   retainedDirtyDrafts,
+  retainPendingSessionDraft,
   takeTransitionInput,
   type TransitionInputScope,
 } from "./draftSessionRetention"
@@ -44,6 +45,17 @@ it("warns before unloading while the only copy of an account draft is in memory"
   release()
   release()
   expect(unloading()).toBe(false)
+})
+
+it("forgets a pending session draft only when its owner is removed", () => {
+  let forgotten = 0
+  const release = retainPendingSessionDraft("account-a", () => forgotten++)
+  forgetAccountDrafts("account-b")
+  expect(forgotten).toBe(0)
+  forgetAccountDrafts("account-a")
+  expect(forgotten).toBe(1)
+  release()
+  expect(forgotten).toBe(1)
 })
 
 it("retains pending input through resolution of the same workspace without sharing it with other scopes", () => {

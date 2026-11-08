@@ -1262,17 +1262,21 @@ export default function SendMessage(props: SendMessageProps) {
   } | null = null
   const accountDraftRestores = new Map<
     () => void,
-    { scope: string; deferred: boolean; release: () => void }
+    { scope: string; identity: string; deferred: boolean; release: () => void }
   >()
   const [deferredRestoreRevision, setDeferredRestoreRevision] = createSignal(0)
   const registerAccountDraftRestore = (
     restore: () => void,
     hasDraft: boolean
   ) => {
+    if (!hasDraft) return () => {}
     accountDraftRestores.set(restore, {
       scope: activeComposerAccountScope(),
+      identity: actionDraftIdentity(),
       deferred: false,
-      release: hasDraft ? retainPendingSessionDraft() : () => {},
+      release: retainPendingSessionDraft(authUser()?.uid, () => {
+        accountDraftRestores.delete(restore)
+      }),
     })
     return () => {
       const record = accountDraftRestores.get(restore)
@@ -1709,6 +1713,14 @@ export default function SendMessage(props: SendMessageProps) {
         ? "code"
         : "chat",
   })
+  // The alias stays stable while a workspace's kgID is resolving. The user,
+  // workspace, thread and composer surface must all match before restoring.
+  const actionDraftIdentity = () => {
+    const { uid, graphAlias, agentID, surface } = transitionInputScope()
+    return JSON.stringify([uid, graphAlias, agentID, surface])
+  }
+  const actionDraftScope = () =>
+    JSON.stringify([activeComposerAccountScope(), actionDraftIdentity()])
   const composerSurfaceBelongsToActiveAccount = () =>
     temporaryComposerActive()
       ? appliedTemporarySurfaceScope() === activeComposerAccountScope()
@@ -1723,7 +1735,12 @@ export default function SendMessage(props: SendMessageProps) {
   onCleanup(() => {
     const scope = activeComposerAccountScope()
     for (const [restore, record] of accountDraftRestores) {
-      if (record.scope === scope && appliedAccountScope() === scope) restore()
+      if (
+        record.scope === scope &&
+        record.identity === actionDraftIdentity() &&
+        appliedAccountScope() === scope
+      )
+        restore()
       else {
         accountDraftRestores.delete(restore)
         record.release()
@@ -1740,6 +1757,8 @@ export default function SendMessage(props: SendMessageProps) {
         accountScopedStateVersion(),
         appliedAccountScope(),
         promptComposing(),
+        accountTransitionMasked(),
+        transitionInputScope(),
         deferredRestoreRevision(),
       ] as const,
     () => {
@@ -1752,7 +1771,8 @@ export default function SendMessage(props: SendMessageProps) {
       )
         return
       for (const [restore, record] of accountDraftRestores) {
-        if (record.deferred && record.scope === scope) restore()
+        if (record.deferred && record.identity === actionDraftIdentity())
+          restore()
       }
     }
   )
@@ -2309,7 +2329,10 @@ export default function SendMessage(props: SendMessageProps) {
         // the owner's draft back before changing the account so an eventual
         // async completion cannot restore that draft into the next account.
         if (accountDraftRestores.size) {
-          for (const restore of [...accountDraftRestores.keys()]) restore()
+          for (const [restore, record] of accountDraftRestores) {
+            if (record.identity === actionDraftIdentity()) restore()
+            else record.deferred = true
+          }
           flush()
         }
         const scope = activeComposerAccountScope()
@@ -8057,6 +8080,7 @@ export default function SendMessage(props: SendMessageProps) {
         actionLabel,
       }) => {
         const accountScope = activeComposerAccountScope()
+        const draftScope = actionDraftScope()
         if (
           !isCurrentPrincipal() ||
           appliedAccountScope() !== accountScope ||
@@ -8109,10 +8133,7 @@ export default function SendMessage(props: SendMessageProps) {
           setAudios([])
           setMessage(response)
           await Promise.resolve()
-          if (
-            !isCurrentPrincipal() ||
-            activeComposerAccountScope() !== accountScope
-          )
+          if (!isCurrentPrincipal() || actionDraftScope() !== draftScope)
             return {
               status: "blocked",
               reason: "The account is still switching.",
@@ -8148,10 +8169,7 @@ export default function SendMessage(props: SendMessageProps) {
             pendingGenUIAction = undefined
             pendingGenUIMeta = undefined
           }
-          if (
-            isCurrentPrincipal() &&
-            activeComposerAccountScope() === accountScope
-          )
+          if (isCurrentPrincipal() && actionDraftScope() === draftScope)
             restore()
           else deferAccountDraftRestore(restore)
         }
@@ -8190,9 +8208,9 @@ export default function SendMessage(props: SendMessageProps) {
     isEditing: () => !!editingMessage(),
     registerAccountRestore: registerAccountDraftRestore,
     deferAccountRestore: deferAccountDraftRestore,
-    accountScope: activeComposerAccountScope,
+    accountScope: actionDraftScope,
     canRestoreAccountScope: (scope: string) =>
-      isCurrentPrincipal() && activeComposerAccountScope() === scope,
+      isCurrentPrincipal() && actionDraftScope() === scope,
     submit: (options?: { targetThreadID?: string }) =>
       handleSubmit(undefined, options),
   }
@@ -8201,9 +8219,9 @@ export default function SendMessage(props: SendMessageProps) {
     options?: { targetThreadID?: string },
     control?: LivePromptControl
   ): Promise<ComposeSubmitReceipt> => {
-    const scope = activeComposerAccountScope()
+    const scope = actionDraftScope()
     return enqueueAside(() => {
-      if (!isCurrentPrincipal() || activeComposerAccountScope() !== scope)
+      if (!isCurrentPrincipal() || actionDraftScope() !== scope)
         return Promise.resolve({
           status: "blocked" as const,
           reason: "The account is still switching.",
