@@ -46989,6 +46989,18 @@
     "You can read this chat, but your agents can't search anything in it.": {
       "hash": "6b741b58e96284e2",
       "source": "You can read this chat, but your agents can't search anything in it."
+    },
+    "Easier-to-read tables in message details": {
+      "hash": "89cb44da1fd5306c",
+      "source": "Easier-to-read tables in message details"
+    },
+    "Read agent message details": {
+      "hash": "1718b59d7766bac9",
+      "source": "Read agent message details"
+    },
+    "Tables in agent message details now expand to the available dialog width, making their contents easier to read.": {
+      "hash": "bd8efdafbec54f9d",
+      "source": "Tables in agent message details now expand to the available dialog width, making their contents easier to read."
     }
   }
 }
