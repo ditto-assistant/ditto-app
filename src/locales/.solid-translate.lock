@@ -46909,6 +46909,26 @@
     "Switch chats sooner": {
       "hash": "1730926a21f6e32f",
       "source": "Switch chats sooner"
+    },
+    "Ditto couldn’t finish updating": {
+      "hash": "605dc6afecd61dd6",
+      "source": "Ditto couldn’t finish updating"
+    },
+    "Get back into Ditto after a failed update": {
+      "hash": "049430b9b3ac69ef",
+      "source": "Get back into Ditto after a failed update"
+    },
+    "If an app update or part of the app fails to load, you can now recover instead of getting stuck on a blank screen. Reload to try again; Ditto keeps your offline avatars and web push setup intact.": {
+      "hash": "701d29c44eb1ae1e",
+      "source": "If an app update or part of the app fails to load, you can now recover instead of getting stuck on a blank screen. Reload to try again; Ditto keeps your offline avatars and web push setup intact."
+    },
+    "Recover from update problems": {
+      "hash": "f72dd9664b84e40a",
+      "source": "Recover from update problems"
+    },
+    "Reload to get the latest version. Ditto kept your drafts.": {
+      "hash": "9b96b5ec54fe9ef5",
+      "source": "Reload to get the latest version. Ditto kept your drafts."
     }
   }
 }
