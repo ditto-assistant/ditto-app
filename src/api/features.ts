@@ -77,6 +77,11 @@ export const FLAG_WORKFLOW_RECOMMENDATIONS = "workflow_recommendations"
 // Gates "About you" in Memories: the facts Ditto keeps about the person and
 // carries into every chat (backend memory_facts). Ships off.
 export const FLAG_MEMORY_FACTS = "memory_facts"
+// Space templates (DITTO-1589): publish a Space you manage as a template, and
+// browse, preview and create a new Space from templates you can see. Ships
+// off; with it off Settings → Spaces & sharing and the Space switcher show
+// nothing of it, and the frontend fails closed while flags are unresolved.
+export const FLAG_SPACE_TEMPLATES = "space_templates"
 
 // Backend capability (DITTO-2489): a consent that asks for no expiry gets
 // none. While false (the rollout is off, or an older backend) the connection

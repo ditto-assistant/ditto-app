@@ -19,6 +19,8 @@ export interface RouteContext {
   query: URLSearchParams
   /** Parsed JSON body (FormData passes through untouched), or {}. */
   body: Record<string, unknown>
+  /** Request headers, keys lower-cased (the router always sets it). */
+  headers?: Record<string, string>
   method: string
   path: string
 }
@@ -96,7 +98,8 @@ export function createRouter(routes: SimulatorRoute[]) {
   return (
     pathWithQuery: string,
     method: string,
-    body: unknown
+    body: unknown,
+    headers: Record<string, string> = {}
   ): SimulatorReply | null => {
     const url = new URL(pathWithQuery, "https://simulator.local")
     const upper = method.toUpperCase()
@@ -112,6 +115,9 @@ export function createRouter(routes: SimulatorRoute[]) {
         params,
         query: url.searchParams,
         body: parseSimulatorBody(body),
+        headers: Object.fromEntries(
+          Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])
+        ),
         method: upper,
         path: url.pathname,
       })

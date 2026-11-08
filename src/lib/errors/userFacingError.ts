@@ -8,6 +8,7 @@ import {
   isUsageAccessError,
   ResponseValidationError,
 } from "@/types/errors"
+import { spaceTemplateRefusal } from "./spaceTemplateRefusal"
 
 /**
  * What the person can do about an error. Mirrors go-kit errs `Action` — the
@@ -331,6 +332,11 @@ function classify(
       reportable: false,
     }
   }
+
+  // Space templates and Space capacity. Before the 402/403/404/409 status
+  // fallbacks below, which would call a Space limit "out of credits".
+  const template = spaceTemplateRefusal(error, code, t)
+  if (template) return template
 
   // Funds held by in-flight work are not spent: waiting releases them, and
   // telling the person to buy credits would be wrong (DITTO-1912).
