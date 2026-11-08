@@ -1,9 +1,9 @@
 import { afterEach, expect, it } from "vitest"
 import { forgetAccountDrafts } from "@/lib/draftSessionRetention"
 import {
+  type ActionDraftRecovery,
   rememberActionDraftRecovery,
   takeActionDraftRecoveries,
-  type ActionDraftRecovery,
 } from "./actionDraftRecovery"
 
 const snapshot = (): ActionDraftRecovery => ({
