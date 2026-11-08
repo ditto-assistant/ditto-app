@@ -4,6 +4,7 @@ import type { AgentJobEvent } from "@/api/agentJobs"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import { useAuth } from "@/hooks/useAuth"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
+import { msg, useT } from "@/i18n"
 import type { JSX } from "@solidjs/web"
 import { JobStartupProgress } from "./JobStartupProgress"
 import {
@@ -32,6 +33,7 @@ export function JobTranscript(props: {
   /** DOCX Studio runs have no prompt bubble or coding startup stepper. */
   executionKind?: "agent" | "docx"
 }): JSX.Element {
+  const t = useT()
   const { user } = useAuth()
   const avatar = useUserAvatar()
   // A blank or reset poll must not unmount the reply (closing Details the
@@ -87,6 +89,18 @@ export function JobTranscript(props: {
           )
         }}
       </For>
+      <Show
+        when={
+          props.isRunning &&
+          props.executionKind === "docx" &&
+          turns().length === 0
+        }
+      >
+        <p class="code-task-startup-line" role="status">
+          <span class="code-task-spinner" aria-hidden="true" />
+          {t(msg("Preparing the document pipeline…"))}
+        </p>
+      </Show>
       <Show when={booting()}>
         <JobStartupProgress
           createdAt={props.createdAt}

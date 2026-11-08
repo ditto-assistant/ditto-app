@@ -27,6 +27,7 @@ import {
   sendAgentJobMessage,
 } from "@/api/agentJobs"
 import { useAuth } from "@/hooks/useAuth"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAgentJobArtifacts, useAgentJobEvents } from "@/hooks/useAgentJobs"
 import { msg, T, useT, Var } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -149,6 +150,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         .events()
         .some((event) => event.eventType.startsWith("agent_")))
   const usage = createMemo(() => jobTokenUsage(props.job))
+  const roomy = useMediaQuery("(min-width: 640px)")
 
   const docxArtifacts = useAgentJobArtifacts(
     () => props.job.id,
@@ -184,13 +186,12 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     }
   )
 
-  const act = async (run: () => Promise<void>, failure?: string) => {
+  const act = async (run: () => Promise<void>, failure: string) => {
     if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await run()
     } catch (err) {
-      if (!failure) throw err
       toast.error(err instanceof Error ? err.message : t(failure))
     } finally {
       setActing(false)
@@ -210,10 +211,12 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   // Surface it; the hook invalidated queries so the view re-resolves.
   const handleApprove = () =>
     act(() => props.onApprove(props.job.id), msg("Failed to approve job"))
-  const handleCancel = () => act(() => props.onCancel(props.job.id))
+  const handleCancel = () =>
+    act(() => props.onCancel(props.job.id), msg("Couldn't stop the task"))
   // Opens the confirmation dialog and returns; the parent deletes and closes
   // this view only when the user confirms.
-  const handleDelete = () => act(() => props.onDelete(props.job.id))
+  const handleDelete = () =>
+    act(() => props.onDelete(props.job.id), msg("Couldn't delete the task"))
 
   const handleSend = async () => {
     const uid = user()?.uid
@@ -254,12 +257,15 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         onBack={props.onBack}
         meta={
           <>
-            {/* The least needed fact gives way on a phone. */}
-            <span class="max-sm:hidden">
-              {isDocx()
-                ? t(msg("DOCX Studio"))
-                : harnessLabel(props.job.harness)}
-            </span>
+            {/* The least needed fact gives way on a phone. Not rendered
+                there (rather than hidden), so no separator is left over. */}
+            <Show when={roomy()}>
+              <span>
+                {isDocx()
+                  ? t(msg("DOCX Studio"))
+                  : harnessLabel(props.job.harness)}
+              </span>
+            </Show>
             <Show
               when={isLive()}
               fallback={

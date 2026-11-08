@@ -125,8 +125,9 @@ export function mergeJobEvents(
   incoming: readonly AgentJobEvent[]
 ): SeenJobEvents {
   if (previous?.jobId !== jobId) return { jobId, events: incoming }
+  // Rows are append-only: an id already seen is already right.
   const byId = new Map(previous.events.map((event) => [event.id, event]))
-  for (const event of incoming) byId.set(event.id, event)
+  for (const event of incoming) if (!byId.has(event.id)) byId.set(event.id, event)
   if (byId.size === previous.events.length) return previous
   return {
     jobId,
@@ -135,6 +136,17 @@ export function mergeJobEvents(
 }
 
 const text = (content: string): ContentV2 => ({ type: "text", content })
+
+/**
+ * Agent actions that are the agent talking, not a tool: OpenHands' think,
+ * message and finish (also as `AgentThinkAction` and the like). A tool whose
+ * name merely contains one (`send_message`, `finish_task`) is still a tool.
+ */
+const PROSE_ACTION = /^(agent)?(think|message|finish)(action)?$/
+
+function isProseAction(label: string): boolean {
+  return PROSE_ACTION.test(label.toLowerCase().replace(/[^a-z]/g, ""))
+}
 
 /**
  * Whether a job's `output` is a harness's raw session log rather than the
@@ -226,6 +238,15 @@ export function jobTranscript(input: {
     }
     return assistant
   }
+  const closeOpenCall = (event: AgentJobEvent) => {
+    if (!openCall) return
+    reply(event).parts.push({
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: openCall, output: "" },
+    })
+    openCall = null
+  }
 
   for (const event of collapseAdjacentDuplicateActions(input.events)) {
     const type = event.eventType
@@ -255,8 +276,9 @@ export function jobTranscript(input: {
     const body = eventText(event)
     if (type === "user_message") {
       if (!body) continue
+      // A steer ends the reply: a call still open there gets no result now.
+      closeOpenCall(event)
       assistant = null
-      openCall = null
       turns.push({
         id: `${input.jobId}:user:${event.id}`,
         role: "user",
@@ -271,24 +293,12 @@ export function jobTranscript(input: {
     }
     if (isNoise(event, body)) {
       // The call still ended: close it rather than leave it running.
-      if (type === "agent_observation" && openCall) {
-        reply(event).parts.push({
-          type: "tool_result",
-          content: "",
-          toolCallResponse: { id: openCall, output: "" },
-        })
-        openCall = null
-      }
+      if (type === "agent_observation") closeOpenCall(event)
       continue
     }
     const label = stringField(event.payload, "label").trim()
-    const lower = label.toLowerCase()
     if (type === "agent_action") {
-      if (
-        lower.includes("think") ||
-        lower.includes("message") ||
-        lower.includes("finish")
-      ) {
+      if (isProseAction(label)) {
         reply(event).parts.push(text(body))
         continue
       }

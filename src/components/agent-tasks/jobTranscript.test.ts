@@ -72,6 +72,9 @@ describe("mergeJobEvents", () => {
     ])
     expect(grown.events.map((e) => e.id)).toEqual([1, 2, 3])
     expect(mergeJobEvents(grown, "job-1", first)).toBe(grown)
+    // An id already seen keeps its row.
+    const replay = { ...first[0], payload: { label: "bash", content: "x" } }
+    expect(mergeJobEvents(grown, "job-1", [replay])).toBe(grown)
   })
 
   it("starts over for another job", () => {
@@ -158,6 +161,40 @@ describe("jobTranscript", () => {
       "text",
     ])
     expect(turns[0].parts[1].toolCallResponse?.id).toBe("job-j-evt-1")
+  })
+
+  it("closes a call a steer interrupted", () => {
+    const steer = event(2, "user_message", "", "")
+    steer.payload = { message: "Stop and use pnpm" }
+    const turns = jobTranscript({
+      jobId: "j",
+      prompt: "",
+      createdAt: "2026-09-23T23:13:00Z",
+      events: [event(1, "agent_action", "bash", '{"command":"npm i"}'), steer],
+    })
+    expect(turns[0].parts.map((p) => p.type)).toEqual([
+      "tool_call",
+      "tool_result",
+    ])
+    expect(turns[1].role).toBe("user")
+  })
+
+  it("keeps tools whose names contain message or finish as tools", () => {
+    const turns = jobTranscript({
+      jobId: "j",
+      prompt: "",
+      createdAt: "2026-09-23T23:13:00Z",
+      events: [
+        event(1, "agent_action", "send_message", '{"to":"team"}'),
+        event(2, "agent_observation", "send_message", "sent"),
+        event(3, "agent_action", "AgentThinkAction", "Plan the change."),
+      ],
+    })
+    expect(turns[0].parts.map((p) => p.type)).toEqual([
+      "tool_call",
+      "tool_result",
+      "text",
+    ])
   })
 
   it("shows a DOCX failure's reason", () => {

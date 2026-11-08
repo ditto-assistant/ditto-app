@@ -722,9 +722,12 @@
 }
 .code-task-bar-actions {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
+  min-width: 0;
 }
 .code-task-bar-button {
   display: inline-flex;
