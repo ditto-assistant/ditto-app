@@ -92,6 +92,7 @@ import {
   type ChatSocketClient,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
+  isCommandInProgress,
   isDefinitiveCommandRejection,
   listChatMessagesREST,
   newClientMessageID,
@@ -7576,30 +7577,62 @@ export default function SendMessage(props: SendMessageProps) {
           !messageEditDeleted &&
           sameSubmissionAccount() &&
           (ownedSubmission.acked ||
+            // The server is still executing this very command: it has it.
+            isCommandInProgress(error) ||
             (await turnAcceptance?.wait(
               isDefinitiveCommandRejection(error) ? 0 : TURN_ACCEPTANCE_GRACE_MS
             )) != null)
         ) {
-          // The server has this turn (it answered, or its own frames for the
-          // turn arrived): whatever failed here was on our side or in the
-          // transport, after the fact. Saying "wasn't sent" now invites a
-          // duplicate send, and restoring the draft puts already-sent text back
-          // in the composer (DITTO-2541). Keep the turn and let its frames
-          // drive the feed; the server reports a genuine generation failure
-          // for the turn on its own.
+          // The server has this turn (it answered, said it is executing it, or
+          // its own frames for the turn arrived): whatever failed here was on
+          // our side or in the transport, after the fact. Saying "wasn't sent"
+          // now invites a duplicate send, and restoring the draft puts
+          // already-sent text back in the composer (DITTO-2541). Keep the turn
+          // and let its frames drive the feed; the server reports a genuine
+          // generation failure for the turn on its own.
           console.error(
             "❌ [SendMessage] Failed after the server accepted the turn:",
             error
           )
           const acceptedTurnID =
-            ownedSubmission.ackedTurnID ?? turnAcceptance?.accepted() ?? ""
-          if (!ownedSubmission.acked && acceptedTurnID && adoptAcceptedTurn)
-            adoptAcceptedTurn(acceptedTurnID)
-          // Without a turn id the drawn row cannot be renamed; keep it rather
-          // than discard a message the server holds, and fetch the saved pair.
-          sendingRow = null
+            ownedSubmission.ackedTurnID ??
+            turnAcceptance?.accepted()?.turnID ??
+            null
+          // A Stop pressed while the send was in flight is carried out on the
+          // accepted turn below, which needs the turn to read as running here.
+          const holdStop = !!ownedSubmission.stopOnAck && !!acceptedTurnID
+          if (!ownedSubmission.acked) {
+            // A named turn takes over the row drawn at send. Without a name the
+            // row cannot be renamed, so `finally` discards it by its
+            // clientMessageID and the refetch below shows the server's row:
+            // one row either way, never both.
+            if (acceptedTurnID && adoptAcceptedTurn)
+              adoptAcceptedTurn(acceptedTurnID)
+            if (holdStop) {
+              setActiveCommandTurnID(acceptedTurnID!)
+              setThreadWaiting(targetAgentID, true, undefined, target.kgID)
+              setIsWaitingForResponse(true)
+            } else if (sameSubmissionScope()) {
+              // Nothing this send set up is waiting on the turn; its frames
+              // own the feed's state from here.
+              finishSubmissionWaiting()
+            }
+          }
           setRollbackData(null)
           void refetchConversationHistory()
+          if (holdStop) {
+            // Stop was pressed while the send was in flight; carry it out on
+            // the turn the server accepted, as the acknowledgement path does.
+            const heldScope = ownedSubmission.stopScope
+            setActiveCommandTurnID(acceptedTurnID!)
+            queueMicrotask(() => {
+              if (!sameSubmissionAccount()) return
+              if (heldScope !== undefined && composerScopeKey() !== heldScope)
+                return
+              flush()
+              void handleStopGeneration()
+            })
+          }
           receipt = {
             status: "started",
             ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),

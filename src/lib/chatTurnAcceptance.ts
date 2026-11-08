@@ -8,56 +8,67 @@ import type { ChatSocketClient, ChatSocketEvent } from "@/api/chatSocket"
  */
 export const TURN_ACCEPTANCE_GRACE_MS = 4_000
 
+/** Proof the server holds a turn. `turnID` is null when no frame named it. */
+export interface TurnAcceptance {
+  turnID: string | null
+}
+
 export interface TurnAcceptanceWatch {
-  /** The server's id for the turn once any frame for it arrived, else null. */
-  accepted: () => string | null
-  /** Resolve with the turn id once accepted, or null after `ms`. */
-  wait: (ms: number) => Promise<string | null>
+  /** Set once any frame for the turn arrived, else null. */
+  accepted: () => TurnAcceptance | null
+  /** Resolve once accepted, or with null after `ms`. */
+  wait: (ms: number) => Promise<TurnAcceptance | null>
   dispose: () => void
 }
 
 /** The turn a frame for `clientMessageID` names: its turn id, else its id. */
-function turnIDOf(event: ChatSocketEvent, clientMessageID: string): string {
+function turnIDOf(
+  event: ChatSocketEvent,
+  clientMessageID: string
+): string | null {
   const id = event.turnID || event.messageID || event.id || ""
   // An echo keyed only by our own idempotency key does not name the turn.
-  return id === clientMessageID ? "" : id
+  return id && id !== clientMessageID ? id : null
 }
 
 /**
  * Watches the chat socket for the server's own frames about one submitted
  * turn (DITTO-2541). The server dedupes on `clientMessageID`, so a frame
  * carrying it is proof the turn was accepted even when the command's answer
- * was lost, late, or followed by a client-side error.
+ * was lost, late, or followed by a client-side error. Acceptance and the
+ * turn's id are kept apart: a frame may prove the first without the second.
  */
 export function watchTurnAcceptance(
   client: ChatSocketClient | null,
   clientMessageID: string
 ): TurnAcceptanceWatch {
-  let turnID: string | null = null
-  const waiters = new Set<(id: string) => void>()
+  let acceptance: TurnAcceptance | null = null
+  const waiters = new Set<(value: TurnAcceptance) => void>()
   const dispose =
     client && clientMessageID
       ? client.onEvent((event) => {
           if (event.clientMessageID !== clientMessageID) return
           if (event.type === "command.nack" || event.type === "error") return
-          const id = turnIDOf(event, clientMessageID)
-          if (turnID === null || (!turnID && id)) turnID = id
-          for (const resolve of waiters) resolve(turnID)
+          const turnID = turnIDOf(event, clientMessageID)
+          if (!acceptance) acceptance = { turnID }
+          else if (!acceptance.turnID && turnID) acceptance = { turnID }
+          const settled = acceptance
+          for (const resolve of waiters) resolve(settled)
           waiters.clear()
         })
       : () => {}
   return {
-    accepted: () => turnID,
+    accepted: () => acceptance,
     wait: (ms) => {
-      if (turnID !== null || ms <= 0) return Promise.resolve(turnID)
+      if (acceptance || ms <= 0) return Promise.resolve(acceptance)
       return new Promise((resolve) => {
         const timer = setTimeout(() => {
           waiters.delete(done)
-          resolve(turnID)
+          resolve(acceptance)
         }, ms)
-        const done = (id: string) => {
+        const done = (value: TurnAcceptance) => {
           clearTimeout(timer)
-          resolve(id)
+          resolve(value)
         }
         waiters.add(done)
       })

@@ -273,7 +273,9 @@ export class ChatCommandError extends Error {
 
 /** The server is still executing this commandID: ask again, never resend new. */
 export function isCommandInProgress(error: unknown): boolean {
-  return error instanceof ChatCommandError && error.code === "command_in_progress"
+  return (
+    error instanceof ChatCommandError && error.code === "command_in_progress"
+  )
 }
 
 /**

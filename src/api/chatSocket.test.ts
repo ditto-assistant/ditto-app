@@ -425,6 +425,38 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
+  it("still reports command_in_progress once its retries run out", async () => {
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "ready",
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      type: "command.nack",
+      code: "command_in_progress",
+      error: "chat command is still being processed",
+      retryable: true,
+    })
+    const pending = client.executeCommand({
+      name: "turn.submit",
+      target: { threadID: "main" },
+      payload: { clientMessageID: "cmid-3", content: "hello" },
+    })
+    const settled = expect(pending).rejects.toMatchObject({
+      code: "command_in_progress",
+    })
+    sockets[0].serverClose()
+    await vi.advanceTimersByTimeAsync(20_000)
+    // The caller can tell "still executing" from a failure.
+    await settled
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(6)
+    mocks.fetchDittoAPIOrThrow.mockReset()
+    client.close()
+  })
+
   it("does not retry a retryable nack other than command_in_progress", async () => {
     const { client, sockets } = makeClient()
     client.connect()

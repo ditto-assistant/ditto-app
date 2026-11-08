@@ -9401,6 +9401,132 @@ describe("SendMessage", () => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
       })
 
+      it("keeps one row when the server's frame proves acceptance without naming the turn", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        mockSocketExecuteCommand.mockImplementationOnce(
+          async (command: { payload: Record<string, unknown> }) => {
+            // Keyed only by our own clientMessageID: accepted, but unnamed.
+            emitSocketEvent({
+              type: "message",
+              clientMessageID: command.payload.clientMessageID,
+              id: command.payload.clientMessageID,
+              messageID: "",
+              status: "queued",
+              role: "user",
+              content: "Write a 600-word story",
+            })
+            throw new Error("Chat command acknowledgement timed out")
+          }
+        )
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        // The drawn row goes (by clientMessageID) and the server's row is
+        // fetched instead: one row, never both.
+        await waitFor(() =>
+          expect(mockDiscardSendingCommandMessage).toHaveBeenCalled()
+        )
+        expect(mockRefetchConversationHistory).toHaveBeenCalled()
+        expect(mockAddCommandMessage).not.toHaveBeenCalled()
+        expect(unsent()).toEqual([])
+        expect(mockSetMessage).not.toHaveBeenCalledWith(
+          "Write a 600-word story"
+        )
+      })
+
+      it("treats command_in_progress as accepted, without waiting or restoring", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        mockSocketExecuteCommand.mockRejectedValueOnce(
+          new ChatCommandError({
+            type: "command.nack",
+            code: "command_in_progress",
+            error: "chat command is still being processed",
+            retryable: true,
+          } as ChatSocketEvent)
+        )
+        renderSendMessage()
+        const started = Date.now()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() =>
+          expect(mockRefetchConversationHistory).toHaveBeenCalled()
+        )
+        expect(Date.now() - started).toBeLessThan(2_000)
+        expect(unsent()).toEqual([])
+        expect(mockSetMessage).not.toHaveBeenCalledWith(
+          "Write a 600-word story"
+        )
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+      })
+
+      it("carries out a Stop pressed while the send was in flight", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        let failSubmit!: (error: unknown) => void
+        mockSocketExecuteCommand.mockImplementation(
+          async (command: {
+            name: string
+            payload: Record<string, unknown>
+          }) => {
+            if (command.name === "turn.submit") {
+              emitSocketEvent({
+                type: "message",
+                clientMessageID: command.payload.clientMessageID,
+                id: "turn-held",
+                messageID: "turn-held",
+                status: "running",
+                role: "user",
+                content: "Write a 600-word story",
+              })
+              return new Promise((_resolve, reject) => {
+                failSubmit = reject
+              })
+            }
+            return {
+              type: "command.ack",
+              data: {
+                turnID: "turn-held",
+                messageID: "turn-held",
+                disposition: "canceled",
+                revision: 2,
+                message: queueRow({
+                  id: "turn-held",
+                  messageID: "turn-held",
+                  status: "canceled",
+                }),
+              },
+            }
+          }
+        )
+        try {
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          )
+          fireEvent.click(await screen.findByLabelText("Stop generation"))
+          failSubmit(new Error("Chat command acknowledgement timed out"))
+
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+              expect.objectContaining({
+                name: "turn.cancel",
+                payload: { turnID: "turn-held" },
+              })
+            )
+          )
+          expect(unsent()).toEqual([])
+        } finally {
+          // A persistent implementation must not leak into the next test.
+          mockSocketExecuteCommand.mockReset()
+        }
+      })
+
       it("still says unsent at once, and restores the draft, for a definitive rejection", async () => {
         mockCommandProtocolEnabled[1](true)
         mockMessage[1]("Write a 600-word story")
