@@ -385,10 +385,13 @@ function preview(template: SimTemplate) {
   }
 }
 
+// A template whose source is gone is gone too (the backend deletes it with
+// its source), for the list, the preview and spawn alike.
 const visibleTemplate = (id: string) =>
   templates.find(
     (template) =>
       template.id === id &&
+      !!findApp(template.sourceAppID) &&
       (manageable(findApp(template.sourceAppID)) || !template.retired)
   )
 

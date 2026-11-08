@@ -82,6 +82,16 @@ describe("createIdempotencyKeys", () => {
     expect(keys.keyFor("b")).toBe("k3")
   })
 
+  it("forgets only one submission's key", () => {
+    let n = 0
+    const keys = createIdempotencyKeys(() => `k${++n}`)
+    expect(keys.keyFor("a")).toBe("k1")
+    expect(keys.keyFor("b")).toBe("k2")
+    keys.forget("b")
+    expect(keys.keyFor("a")).toBe("k1")
+    expect(keys.keyFor("b")).toBe("k3")
+  })
+
   it("keeps a failed submission's key while other inputs are tried", () => {
     let n = 0
     const keys = createIdempotencyKeys(() => `k${++n}`)

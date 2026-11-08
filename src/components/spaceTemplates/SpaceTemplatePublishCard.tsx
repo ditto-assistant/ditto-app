@@ -178,7 +178,8 @@ export function SpaceTemplatePublishCard(props: { space: ManagedSpace }) {
                     variant="outline"
                     size="sm"
                     class={cn(target, "text-destructive")}
-                    disabled={unpublish.isPending}
+                    // Not while the publish dialog may be changing the template.
+                    disabled={unpublish.isPending || mode() !== null}
                     onClick={() => confirmStop(tpl())}
                   >
                     <T>Stop offering</T>
@@ -272,6 +273,8 @@ export function PublishTemplateDialog(props: {
   const check = async () => {
     setPhase("checking")
     setFailure(null)
+    // A failed check must not leave the last check's preview on screen.
+    setDryRun(null)
     const key = inputKey()
     try {
       setDryRun(await publish.mutate(input(true)))

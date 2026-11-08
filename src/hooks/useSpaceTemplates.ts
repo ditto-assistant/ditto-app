@@ -130,6 +130,10 @@ export function createIdempotencyKeys(
       }
       return key
     },
+    /** Forget one submission's key; the others stay. */
+    forget(fingerprint: string): void {
+      keys.delete(fingerprint)
+    },
     reset(): void {
       keys.clear()
     },
@@ -206,7 +210,9 @@ export function useSpawnSpaceTemplate(
     onError: (error, vars) => {
       // The key now names a different request; the next try needs a new one.
       const conflict = getErrorCode(error) === "idempotency_conflict"
-      if (conflict) keys.reset()
+      // Only this request's key: another submission that failed in transit
+      // keeps its own, so retrying it still replays.
+      if (conflict) keys.forget(spawnFingerprint(vars.request))
       notifyError(error, t, {
         operation: t(msg("Couldn't create the Space")),
         where: "Settings › Spaces & sharing › Templates",
