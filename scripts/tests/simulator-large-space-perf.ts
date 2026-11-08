@@ -399,8 +399,7 @@ for (const name of all[0]?.phases.map((p) => p.name) ?? []) {
   const over = gated(name)
     ? measured.filter(
         (p) =>
-          p.longestTask > MAX_TASK ||
-          (p.typed > 0 && p.maxKeyWait > MAX_TASK)
+          p.longestTask > MAX_TASK || (p.typed > 0 && p.maxKeyWait > MAX_TASK)
       ).length
     : 0
   failed += over
@@ -424,8 +423,7 @@ if (inputNotMeasured.length)
   console.log(
     `input latency NOT MEASURED (no typing, inconclusive) in: ${inputNotMeasured.join(", ")}`
   )
-const result =
-  failed > 0 ? "FAIL" : inconclusive > 0 ? "INCONCLUSIVE" : "PASS"
+const result = failed > 0 ? "FAIL" : inconclusive > 0 ? "INCONCLUSIVE" : "PASS"
 console.log(
   `RESULT: ${result} (over bound: ${failed}; moot runs: ${inconclusive}). Simulator evidence only, not production or device acceptance.`
 )
