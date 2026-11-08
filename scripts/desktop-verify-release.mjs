@@ -86,8 +86,7 @@ const recorded = (name, bytes) => {
   const item = release.assets.find((candidate) => candidate.name === name)
   if (
     item.size !== bytes.length ||
-    item.digest !==
-      `sha256:${createHash("sha256").update(bytes).digest("hex")}`
+    item.digest !== `sha256:${createHash("sha256").update(bytes).digest("hex")}`
   )
     throw new Error(`${name} differs from GitHub's recorded bytes`)
 }

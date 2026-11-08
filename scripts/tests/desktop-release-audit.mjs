@@ -122,7 +122,7 @@ for (const [snippet, reason] of [
   check(steps.includes(snippet), `desktop-release.yml must ${reason}`)
 
 check(
-  /^DESKTOP_TEAM_ID: [A-Z0-9]{10}$/m.test(read(".github/workflows/desktop-release.yml")),
+  /^[A-Z0-9]{10}$/.test(workflow.env?.DESKTOP_TEAM_ID ?? ""),
   "desktop-release.yml must pin the expected Apple team"
 )
 
@@ -147,7 +147,7 @@ for (const [snippet, reason] of [
     "assess the DMG with Gatekeeper",
   ],
   ["source=Notarized Developer ID", "require Gatekeeper's notarized verdict"],
-  ['TeamIdentifier=$team', "require the expected signing team"],
+  ["TeamIdentifier=$team", "require the expected signing team"],
   ['--type execute "$app"', "assess the app inside the DMG"],
 ])
   check(verifyDmg.includes(snippet), `verify-dmg.sh must ${reason}`)
