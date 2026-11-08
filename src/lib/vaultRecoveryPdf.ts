@@ -80,9 +80,9 @@ export async function scanRecoveryPdf(
       const context = canvas.getContext("2d", { willReadFrequently: true })
       if (!context) return null
       try {
+        // pdfjs-dist 6: RenderParameters accepts `canvas`, not `canvasContext`.
         await page.render({
           canvas,
-          canvasContext: context,
           viewport,
           annotationMode: pdfjs.AnnotationMode.DISABLE,
         }).promise

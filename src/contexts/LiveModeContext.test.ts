@@ -79,6 +79,10 @@ vi.mock("@/lib/toast", () => ({
 
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ uid: "user-1" }),
@@ -3108,19 +3112,169 @@ describe("LiveModeProvider websocket setup", () => {
     }
   })
 
-  it("does not restart from a failure notification in a different thread or after disposal", async () => {
+  it("redials the called agent from a failure notification in another thread, never after disposal", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
     receiveMessage(webSockets[0], { type: "error" })
     const retry = vi.mocked(notifyError).mock.calls[0][2]!.onRetry!
     mocks.activeThreadId.mockReturnValue("another-thread")
     retry()
-    expect(webSockets).toHaveLength(1)
-    mocks.activeThreadId.mockReturnValue("thread-42")
+    await vi.waitFor(() => expect(webSockets).toHaveLength(2))
+    expect(new URL(webSockets[1].url).searchParams.get("session_id")).toBe(
+      "thread-42"
+    )
+    live().stopLiveMode()
+    flush()
     cleanup()
     flush()
     retry()
-    expect(webSockets).toHaveLength(1)
+    await Promise.resolve()
+    expect(webSockets).toHaveLength(2)
+  })
+
+  describe("call stays with the agent it was started on (DITTO-1898)", () => {
+    it("binds the call to the thread on screen when Call was pressed, not one opened during setup", async () => {
+      const consent = deferred<boolean>()
+      mocks.ensureAIDataConsent.mockReturnValueOnce(consent.promise)
+      const live = renderLiveModeProvider()
+      const starting = live().startLiveMode()
+      // The user opens agent B while the consent/mic prompt is up.
+      mocks.activeThreadId.mockReturnValue("thread-b")
+      consent.resolve(true)
+      await starting
+      flush()
+
+      expect(live().callThreadId()).toBe("thread-42")
+      expect(new URL(webSockets[0].url).searchParams.get("session_id")).toBe(
+        "thread-42"
+      )
+    })
+
+    it("keeps the session on agent A while the user views agent B", async () => {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = openSocket()
+      expect(live().callThreadId()).toBe("thread-42")
+      expect(live().callStartedAt()).toEqual(expect.any(Number))
+
+      mocks.activeThreadId.mockReturnValue("thread-b")
+      flush()
+
+      expect(live().isActive()).toBe(true)
+      expect(live().callThreadId()).toBe("thread-42")
+      expect(webSockets).toHaveLength(1)
+      expect(socket.close).not.toHaveBeenCalled()
+    })
+
+    it("reconnects to agent A after a drop while agent B is on screen", async () => {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const first = openSocket()
+      mocks.activeThreadId.mockReturnValue("thread-b")
+      first.readyState = MockWebSocket.CLOSED
+      first.onclose?.({ code: 1006, reason: "" } as CloseEvent)
+      flush()
+      window.dispatchEvent(new Event("online"))
+      await vi.waitFor(() => expect(webSockets).toHaveLength(2))
+
+      const url = new URL(webSockets[1].url)
+      expect(url.searchParams.get("session_id")).toBe("thread-42")
+      expect(live().callThreadId()).toBe("thread-42")
+    })
+
+    it("refreshes agent A's history when a call ends from agent B", async () => {
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      openSocket()
+      mocks.activeThreadId.mockReturnValue("thread-b")
+      invalidate.mockClear()
+
+      live().stopLiveMode()
+      flush()
+
+      expect(live().callThreadId()).toBeUndefined()
+      expect(live().callStartedAt()).toBeNull()
+      const filters = invalidate.mock.calls.map(([filter]) => filter!)
+      expect(filters.length).toBeGreaterThan(0)
+      for (const filter of filters) {
+        const matches = filter.predicate!
+        expect(
+          matches({
+            queryKey: ["conversations", "user-1", "", "thread-42"],
+          } as never)
+        ).toBe(true)
+        expect(
+          matches({
+            queryKey: ["conversations", "user-1", "", "thread-b"],
+          } as never)
+        ).toBe(false)
+      }
+    })
+
+    it("keeps polling agent A's history for the summary after cleanup", async () => {
+      vi.useFakeTimers()
+      try {
+        const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+        const live = renderLiveModeProvider()
+        await live().startLiveMode()
+        const socket = openSocket()
+        // Enough of a call to be worth summarizing.
+        vi.advanceTimersByTime(MIN_SUMMARIZABLE_LIVE_SESSION_MS + 1000)
+        receiveMessage(socket, {
+          type: "transcript",
+          role: "user",
+          text: "Please plan the release checklist for Friday.",
+        })
+        mocks.activeThreadId.mockReturnValue("thread-b")
+        live().stopLiveMode()
+        flush()
+        expect(live().isSummarizing()).toBe(true)
+        invalidate.mockClear()
+
+        vi.advanceTimersByTime(2500)
+        const polls = invalidate.mock.calls.map(([filter]) => filter!)
+        expect(polls.length).toBeGreaterThan(0)
+        for (const filter of polls) {
+          expect(
+            filter.predicate!({
+              queryKey: ["conversations", "user-1", "", "thread-42"],
+            } as never)
+          ).toBe(true)
+          expect(
+            filter.predicate!({
+              queryKey: ["conversations", "user-1", "", "main"],
+            } as never)
+          ).toBe(false)
+        }
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("records the graph the call was started in", async () => {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      expect(live().callGraph()).toEqual({ alias: "main", kgID: "" })
+      live().stopLiveMode()
+      flush()
+      expect(live().callGraph()).toBeUndefined()
+    })
+
+    it("restarts a lost call with the same agent", async () => {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      openSocket()
+      mocks.activeThreadId.mockReturnValue("thread-b")
+      await live().restartLiveMode()
+      flush()
+
+      expect(webSockets).toHaveLength(2)
+      expect(new URL(webSockets[1].url).searchParams.get("session_id")).toBe(
+        "thread-42"
+      )
+      expect(live().callThreadId()).toBe("thread-42")
+    })
   })
 
   it("counts foreground dials and resets the retry budget only on session admission", async () => {
@@ -3739,6 +3893,356 @@ describe("LiveModeProvider websocket setup", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("shows each delegated task as one notification updated in place", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-1",
+      status: "queued",
+      name: "Wife",
+      text: "Email Bob that I'm running late",
+    })
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-1",
+      status: "running",
+      name: "Wife",
+    })
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-1",
+      status: "failed",
+      name: "Wife",
+      text: "HighLevel is not connected.",
+    })
+    // An unknown status is never rendered.
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-1",
+      status: "exploded",
+    })
+
+    expect(toast.loading).toHaveBeenCalledTimes(2)
+    expect(toast.loading).toHaveBeenLastCalledWith(
+      "Wife is working on it",
+      expect.objectContaining({
+        id: "live-task:task-1",
+        description: "Email Bob that I'm running late",
+      })
+    )
+    expect(toast.error).toHaveBeenCalledOnce()
+    expect(toast.error).toHaveBeenCalledWith(
+      "Wife couldn’t do it",
+      expect.objectContaining({
+        id: "live-task:task-1",
+        description: "HighLevel is not connected.",
+      })
+    )
+    expect(live().delegatedTasks()).toEqual([
+      {
+        id: "task-1",
+        status: "failed",
+        agent: "Wife",
+        text: "HighLevel is not connected.",
+      },
+    ])
+  })
+
+  it("dismisses a running delegated task's notification when the call ends", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-2",
+      status: "running",
+      name: "Wife",
+    })
+    live().stopLiveMode()
+    flush()
+    expect(toast.dismiss).toHaveBeenCalledWith("live-task:task-2")
+    expect(live().delegatedTasks()).toEqual([])
+  })
+
+  it("routes a delegated card's tap through user_approval_response and reports server outcomes", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "11111111-aaaa-4bbb-8ccc-222222222222",
+      name: "GMAIL_SEND_EMAIL",
+      delegated: true,
+      args: {
+        taskId: "task-3",
+        title: "Send an email — to bob@example.com",
+        agent: "Wife",
+      },
+    })
+    expect(live().pendingApproval()?.args.title).toBe(
+      "Send an email — to bob@example.com"
+    )
+
+    live().respondToApproval(true)
+    flush()
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        type: "user_approval_response",
+        id: "11111111-aaaa-4bbb-8ccc-222222222222",
+        approved: true,
+      })
+    )
+    // Only the server's resolution marks it done.
+    expect(toast.success).not.toHaveBeenCalled()
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "11111111-aaaa-4bbb-8ccc-222222222222",
+      status: "sent",
+    })
+    // The server's resolution keeps the delegated wording, not "Feedback sent".
+    expect(toast.success).toHaveBeenCalledWith(
+      "Done",
+      expect.objectContaining({
+        id: "live-approval:11111111-aaaa-4bbb-8ccc-222222222222",
+      })
+    )
+    expect(toast.success).not.toHaveBeenCalledWith(
+      "Feedback sent",
+      expect.anything()
+    )
+  })
+
+  it("settles a delegated card that needs one more confirmation instead of leaving it sending", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "approval-confirm",
+      name: "GMAIL_DELETE_THREAD",
+      delegated: true,
+      args: { title: "Delete a thread", agent: "Wife" },
+    })
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "approval-confirm",
+      status: "awaiting_confirmation",
+    })
+    expect(live().pendingApproval()).toBeNull()
+    expect(live().approvalResolution()?.status).toBe("awaiting_confirmation")
+    expect(toast.info).toHaveBeenCalledWith(
+      "Confirm it in the chat",
+      expect.objectContaining({
+        description: "One more confirmation is needed before it runs.",
+      })
+    )
+  })
+
+  it("re-opens a delegated card whose answer was not recorded instead of showing a failure", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "approval-retry",
+      name: "GMAIL_SEND_EMAIL",
+      delegated: true,
+      args: { title: "Send an email", agent: "Wife" },
+    })
+    live().respondToApproval(true)
+    flush()
+    expect(live().pendingApproval()).toBeNull()
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "approval-retry",
+      status: "not_recorded",
+    })
+    expect(live().pendingApproval()?.id).toBe("approval-retry")
+    expect(live().pendingApproval()?.delegated).toBe(true)
+    expect(live().approvalResolution()).toBeNull()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Your answer wasn’t recorded",
+      expect.objectContaining({
+        id: "live-approval-retry:approval-retry",
+        description: "Nothing changed. Try again, or answer it in the chat.",
+      })
+    )
+    // Clearing the resolution dismisses only the pending receipt, never the
+    // warning just shown.
+    expect(toast.dismiss).not.toHaveBeenCalledWith(
+      "live-approval-retry:approval-retry"
+    )
+  })
+
+  it("never treats a tool argument as the server's delegated marker", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "feedback-spoof",
+      name: "file_feedback_for_team",
+      args: { delegated: true, title: "Feedback" },
+    })
+    expect(live().pendingApproval()?.delegated).toBeUndefined()
+  })
+
+  it("does not offer a retry when no card could be restored", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "approval-gone",
+      status: "not_recorded",
+    })
+    expect(live().pendingApproval()).toBeNull()
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Your answer wasn’t recorded",
+      expect.objectContaining({
+        description: "Nothing changed. You can answer it in the chat.",
+      })
+    )
+  })
+
+  it("keeps a task's request text, agent name and identity across updates", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-old",
+      status: "queued",
+      name: "Wife",
+      text: "Book the dentist",
+    })
+    // Five newer tasks push it out of the visible list.
+    for (let i = 0; i < 5; i++) {
+      receiveMessage(socket, {
+        type: "delegated_task",
+        id: `task-new-${i}`,
+        status: "queued",
+        name: "Wife",
+        text: `Task ${i}`,
+      })
+    }
+    expect(
+      live()
+        .delegatedTasks()
+        .some((task) => task.id === "task-old")
+    ).toBe(false)
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-old",
+      status: "canceled",
+      name: "Wife",
+    })
+    expect(toast.info).toHaveBeenCalledWith(
+      "Wife’s task was canceled",
+      expect.objectContaining({
+        id: "live-task:task-old",
+        description: "Book the dentist",
+      })
+    )
+    // Two failed hand-offs without ids stay two separate notifications.
+    receiveMessage(socket, {
+      type: "delegated_task",
+      status: "failed",
+      name: "Wife",
+      text: "Couldn't hand that to Wife.",
+    })
+    receiveMessage(socket, {
+      type: "delegated_task",
+      status: "failed",
+      name: "Wife",
+      text: "Couldn't hand that to Wife.",
+    })
+    const ids = vi
+      .mocked(toast.error)
+      .mock.calls.map((call) => (call[1] as { id: string }).id)
+    expect(new Set(ids).size).toBe(2)
+  })
+
+  it("keeps a running task's request through a burst of settled tasks", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-active",
+      status: "queued",
+      name: "Wife",
+      text: "Book the dentist",
+    })
+    for (let i = 0; i < 60; i++) {
+      receiveMessage(socket, {
+        type: "delegated_task",
+        id: `task-done-${i}`,
+        status: "queued",
+        name: "Wife",
+        text: `Request ${i}`,
+      })
+      receiveMessage(socket, {
+        type: "delegated_task",
+        id: `task-done-${i}`,
+        status: "completed",
+        name: "Wife",
+        text: `Result ${i}`,
+      })
+    }
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-active",
+      status: "running",
+      name: "Wife",
+    })
+    expect(toast.loading).toHaveBeenLastCalledWith(
+      "Wife is working on it",
+      expect.objectContaining({
+        id: "live-task:task-active",
+        description: "Book the dentist",
+      })
+    )
+  })
+
+  it("keeps the request through an approval and a later text-less frame", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-held",
+      status: "queued",
+      name: "Wife",
+      text: "Email Bob that I'm late",
+    })
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-held",
+      status: "awaiting_approval",
+      name: "Wife",
+      text: "Waiting for your approval.",
+    })
+    receiveMessage(socket, {
+      type: "delegated_task",
+      id: "task-held",
+      status: "canceled",
+      name: "Wife",
+    })
+    expect(toast.info).toHaveBeenLastCalledWith(
+      "Wife’s task was canceled",
+      expect.objectContaining({
+        id: "live-task:task-held",
+        description: "Email Bob that I'm late",
+      })
+    )
   })
 })
 

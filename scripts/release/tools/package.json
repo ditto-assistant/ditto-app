@@ -11,6 +11,6 @@
     "faircopy": "1.25.0",
     "opencode-ai": "1.19.3",
     "solid-translate": "2.1.0",
-    "zod": "3.25.76"
+    "zod": "4.6.6"
   }
 }

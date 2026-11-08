@@ -141,4 +141,47 @@ describe("ComposioActionApprovalCard outcome", () => {
     )
     expect(mocks.report).toHaveBeenCalledTimes(1)
   }, 10_000)
+
+  it("reports the settled outcome when the approval itself answers executing", async () => {
+    mocks.get
+      .mockResolvedValueOnce({ ok: row("pending") })
+      .mockResolvedValue({ ok: row("approved") })
+    mocks.approve.mockResolvedValue({ ok: row("executing") })
+    renderCard()
+    await settled()
+    fireEvent.click(await screen.findByRole("button", { name: /approve/i }))
+    await waitFor(
+      () => {
+        flush()
+        expect(mocks.report).toHaveBeenCalledWith("approved", "Delete page")
+      },
+      { timeout: 4000 }
+    )
+    expect(mocks.report).toHaveBeenCalledTimes(1)
+  }, 10_000)
+
+  it("stops following a recovered executing run once a status check fails", async () => {
+    mocks.get
+      .mockResolvedValueOnce({ ok: row("pending") })
+      .mockResolvedValueOnce({ ok: row("executing") })
+      .mockResolvedValue({ err: new Error("session expired") })
+    mocks.approve.mockResolvedValue({ err: new Error("connection reset") })
+    renderCard()
+    await settled()
+    fireEvent.click(await screen.findByRole("button", { name: /approve/i }))
+    await waitFor(
+      () => {
+        flush()
+        expect(
+          screen.getByText(/couldn't check whether it finished/i)
+        ).toBeTruthy()
+      },
+      { timeout: 4000 }
+    )
+    const callsAtError = mocks.get.mock.calls.length
+    await new Promise((resolve) => setTimeout(resolve, 3500))
+    expect(mocks.get.mock.calls.length).toBe(callsAtError)
+    expect(screen.getByRole("button", { name: /check again/i })).toBeTruthy()
+    expect(mocks.report).not.toHaveBeenCalled()
+  }, 15_000)
 })

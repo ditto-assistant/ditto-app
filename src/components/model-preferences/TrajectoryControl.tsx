@@ -24,6 +24,7 @@ const StatusSchema = z.object({
   availabilityNotice: z.string(),
   reason: z.string().optional(),
   canCreatePreviewCredits: z.boolean().optional(),
+  fundingKind: z.string().optional(),
 })
 
 /** An explicit per-account/workspace opt-in, independent of the main model. */
@@ -119,6 +120,15 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
             onChange={toggle}
           />
         </div>
+        <Show when={status()?.fundingKind === "legacy_wallet"}>
+          <p class="mt-2 text-xs text-muted-foreground">
+            <T>
+              Your existing balance temporarily reserves the limit plus normal
+              fees. Unused funds return when the turn settles. Your plan stays
+              the same.
+            </T>
+          </p>
+        </Show>
         <Show when={status() !== undefined && !status()?.ready}>
           <p class="mt-2 text-xs text-muted-foreground" role="status">
             <Show
@@ -141,7 +151,7 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
               }
             >
               <T>
-                Fast tools needs current credit billing on this workspace.
+                Fast tools needs available Ditto balance on this workspace.
                 Regular chat is still available with Fast tools off.
               </T>
             </Show>

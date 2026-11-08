@@ -131,6 +131,10 @@ import {
 import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
 import { CardOutcomeProvider } from "./cardOutcome"
 import {
+  ChatAccountConnectionCard,
+  parseConnectorAccountAction,
+} from "./ChatAccountConnectionCard"
+import {
   parseToolSearchQuery,
   parseToolSearchResults,
   ToolSearchResultsCard,
@@ -162,6 +166,26 @@ const TOOL_META: Record<
     icon: Plug,
     activeLabel: msg("Preparing app connections..."),
     doneLabel: msg("Presented app connections"),
+  },
+  list_connected_accounts: {
+    icon: Plug,
+    activeLabel: msg("Checking connected accounts..."),
+    doneLabel: msg("Checked connected accounts"),
+  },
+  rename_connected_account: {
+    icon: Plug,
+    activeLabel: msg("Renaming account..."),
+    doneLabel: msg("Renamed account"),
+  },
+  offer_account_connection: {
+    icon: Plug,
+    activeLabel: msg("Preparing sign-in..."),
+    doneLabel: msg("Offered a sign-in"),
+  },
+  disconnect_connected_account: {
+    icon: Plug,
+    activeLabel: msg("Disconnecting account..."),
+    doneLabel: msg("Disconnect account"),
   },
   discover_capabilities: {
     icon: FileText,
@@ -819,8 +843,20 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const hasConnectionOffers = (part: ContentV2) =>
     part.type === "tool_result" &&
     connectionResults().parts.has(part.toolCallResponse?.id ?? "")
+  // The agent's add-account / reconnect card (DITTO-2471) is a visible card,
+  // not activity: it carries the sign-in button.
+  const hasAccountAction = (part: ContentV2) =>
+    part.type === "tool_result" &&
+    !!part.toolCallResponse &&
+    !!parseConnectorAccountAction(
+      toolCallNames().get(part.toolCallResponse.id) ??
+        part.toolCallResponse.originToolName,
+      part.toolCallResponse.output
+    )
   const isGenerativeToolResult = (part: ContentV2) =>
-    isOtherGenerativeToolResult(part) || hasConnectionOffers(part)
+    isOtherGenerativeToolResult(part) ||
+    hasConnectionOffers(part) ||
+    hasAccountAction(part)
 
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
@@ -2207,6 +2243,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const session = parseBrowserToolResult(parsedOutput)
           if (session) return <BrowserSessionCard session={session} />
         }
+
+        // The connected-account card is bound to the one tool allowed to
+        // produce it; a Code Mode result carries that name on its transport.
+        const accountAction = parseConnectorAccountAction(
+          originToolName ?? part.toolCallResponse?.originToolName,
+          rawOutput
+        )
+        if (accountAction)
+          return <ChatAccountConnectionCard action={accountAction} />
 
         const generativeCard = renderGenerativeCard(rawOutput, {
           // Code Mode cards have synthetic IDs without a model-issued call.

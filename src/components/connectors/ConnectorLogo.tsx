@@ -72,6 +72,18 @@ function resolveBrandSvg(
 }
 
 /**
+ * Whether a provider has a first-party brand mark bundled here. A surface that
+ * would otherwise draw a remote catalog icon (Composio's) prefers this one, so
+ * Slack shows the same official mark everywhere rather than whatever the
+ * catalog returns, or the generic fallback when its icon fails (DITTO-2572).
+ */
+export function hasBundledBrandLogo(key: string | undefined): boolean {
+  if (resolveBrandSvg(key)) return true
+  const normalized = key?.trim().toLowerCase()
+  return !!normalized && Object.hasOwn(BRAND_IMAGES, normalized)
+}
+
+/**
  * Strip the vendored `role="img"` off a brand glyph before it is injected.
  *
  * Every file in `brand-icons/` ships with `role="img"` on its root `<svg>` and

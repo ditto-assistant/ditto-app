@@ -1,5 +1,24 @@
 # Kobalte menu fixes
 
+## Solid pending-marker sharing (DITTO-2529)
+
+`@solidjs/signals@2.0.0-rc.19`'s `settlePendingSource` walks every dependent
+of a source that just settled and, for a dependent still waiting on another
+source, stores a pending marker for that source. It built a fresh
+`NotReadyError` per dependent per settle wave, while `notifyStatus` already
+shares one propagated instance with all dependents. In a space full of Ditto
+Router data (`?scenario=large-space-subnet`) drilling into an endpoint spent
+about 1.6 s (4x CPU) inside that constructor alone; in the development
+runtime, which keeps stack traces, each one also captured a stack.
+
+The patch hands out one marker per source from a `WeakMap`
+(`notReadyFor`), in the development, observe and production runtimes. The
+marker carries only `source`, and Solid compares markers by `source`, so
+sharing it changes no behaviour. `src/lib/solidPendingErrorSharing.test.ts`
+counts constructions in one settle wave over 300 rows: 600 on the original
+runtime, 1 with the patch. Remove this hunk when upstream allocates the
+marker once per source.
+
 ## Solid projection settlement (DITTO-2087)
 
 `@solidjs/signals@2.0.0-rc.19` propagates a projection's pending status to

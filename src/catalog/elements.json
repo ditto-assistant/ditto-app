@@ -1190,55 +1190,6 @@
     }
   },
   {
-    "id": "element-agent-tasks-agent-event-log-step-icon",
-    "label": "Step Icon",
-    "group": "Agent tasks",
-    "source": "src/components/agent-tasks/AgentEventLog.tsx",
-    "kind": "icon",
-    "fixture": "{\"localComponent\":\"StepIcon\"}",
-    "line": 283,
-    "endLine": 390
-  },
-  {
-    "id": "element-agent-tasks-agent-event-log-event-card",
-    "label": "Event Card",
-    "group": "Agent tasks",
-    "source": "src/components/agent-tasks/AgentEventLog.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"EventCard\"}",
-    "line": 394,
-    "endLine": 478,
-    "route": "/files/tasks",
-    "screenId": "task-detail",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-agent-tasks-agent-event-log-startup-progress",
-    "label": "Startup Progress",
-    "group": "Agent tasks",
-    "source": "src/components/agent-tasks/AgentEventLog.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"StartupProgress\"}",
-    "line": 560,
-    "endLine": 671,
-    "route": "/files/tasks",
-    "screenId": "task-detail",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-agent-tasks-agent-event-log-agent-event-log",
-    "label": "Agent Event Log",
-    "group": "Agent tasks",
-    "source": "src/components/agent-tasks/AgentEventLog.tsx",
-    "kind": "composite",
-    "exportName": "AgentEventLog",
-    "line": 673,
-    "endLine": 929,
-    "route": "/files/tasks",
-    "screenId": "task-detail",
-    "contextDepth": 1
-  },
-  {
     "id": "element-agent-tasks-agent-job-artifacts-storage-badge",
     "label": "Storage Badge",
     "group": "Agent tasks",
@@ -1364,8 +1315,8 @@
     "source": "src/components/agent-tasks/AgentJobDetail.tsx",
     "kind": "composite",
     "fixture": "{\"localComponent\":\"TimeRemaining\"}",
-    "line": 90,
-    "endLine": 123,
+    "line": 78,
+    "endLine": 103,
     "screenId": "task-detail",
     "route": "/files/tasks"
   },
@@ -1385,20 +1336,8 @@
       "Ready",
       "Error"
     ],
-    "line": 125,
-    "endLine": 612,
-    "screenId": "task-detail",
-    "route": "/files/tasks"
-  },
-  {
-    "id": "element-agent-tasks-agent-job-detail-stat-card",
-    "label": "Stat Card",
-    "group": "Agent tasks",
-    "source": "src/components/agent-tasks/AgentJobDetail.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"StatCard\"}",
-    "line": 614,
-    "endLine": 626,
+    "line": 111,
+    "endLine": 540,
     "screenId": "task-detail",
     "route": "/files/tasks"
   },
@@ -1517,32 +1456,6 @@
     "exportName": "CollapsibleText",
     "line": 52,
     "endLine": 88,
-    "route": "/files/tasks",
-    "screenId": "task-detail",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-agent-tasks-job-qapanel-job-qapanel",
-    "label": "Job QA Panel",
-    "group": "Agent tasks",
-    "source": "src/components/agent-tasks/JobQAPanel.tsx",
-    "kind": "composite",
-    "exportName": "JobQAPanel",
-    "line": 47,
-    "endLine": 62,
-    "route": "/files/tasks",
-    "screenId": "task-detail",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-agent-tasks-job-qapanel-qaitem",
-    "label": "QA Item",
-    "group": "Agent tasks",
-    "source": "src/components/agent-tasks/JobQAPanel.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"QAItem\"}",
-    "line": 64,
-    "endLine": 107,
     "route": "/files/tasks",
     "screenId": "task-detail",
     "contextDepth": 1

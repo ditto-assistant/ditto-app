@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   canCreatePreviewCredits: false,
   known: true,
   graph: "" as string | undefined,
+  fundingKind: "",
 }))
 const setup = vi.hoisted(() => ({
   post: vi.fn().mockResolvedValue({}),
@@ -46,12 +47,23 @@ beforeEach(() => {
   state.canCreatePreviewCredits = false
   state.known = true
   state.graph = ""
+  state.fundingKind = ""
   setup.post.mockClear()
   setup.refetch.mockClear()
 })
 afterEach(cleanup)
 
 describe("Fast tools control", () => {
+  it("explains the legacy reserve while preserving explicit opt-in", () => {
+    state.fundingKind = "legacy_wallet"
+    render(() => <TrajectoryControl />)
+    flush()
+    expect(
+      screen.getByText(/temporarily reserves the limit plus normal fees/)
+    ).toBeInTheDocument()
+    expect(screen.getByRole("switch", { name: "Fast tools" })).toBeEnabled()
+    expect(readTrajectoryControl("test-user")).toBeUndefined()
+  })
   it("hides stale preview-credit setup on a workspace graph", () => {
     state.graph = "app_other"
     state.canCreatePreviewCredits = true

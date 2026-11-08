@@ -148,7 +148,7 @@ export function TaskRecoveryStatus(props: {
       </Show>
       <Show when={props.job.canResume && props.canMutate !== false}>
         <button
-          class="code-task-bar-stop"
+          class="code-task-bar-button"
           type="button"
           disabled={resuming()}
           onClick={() => void resume()}
@@ -162,7 +162,7 @@ export function TaskRecoveryStatus(props: {
       <Show when={props.job.workspaceArchiveUrl && props.job.recovery?.savedAt}>
         <button
           type="button"
-          class="code-task-bar-stop"
+          class="code-task-bar-button"
           disabled={downloading()}
           onClick={() => void download()}
         >

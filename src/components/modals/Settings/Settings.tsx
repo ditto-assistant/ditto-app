@@ -43,6 +43,7 @@ import ConsolesTabContent from "@/components/modals/Settings/ConsolesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import InstructionExtensionsSection from "@/components/modals/Settings/InstructionExtensionsSection"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
+import ReceiptsTabContent from "@/components/modals/Settings/ReceiptsTabContent"
 import ReferralsTabContent from "@/components/modals/Settings/ReferralsTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
@@ -260,6 +261,8 @@ function useSettingsContent(
         return <KnowledgeGraphsTabContent />
       case "usage":
         return <UsageTabContent />
+      case "receipts":
+        return <ReceiptsTabContent />
       case "referrals":
         return <ReferralsTabContent />
       case "feedback":
@@ -340,8 +343,8 @@ export function SettingsSurfaceContent(props: {
     () => hasSectionOwner
   )
   // Feature-flag gating for the rollout: hide a tab whose flag is off for this
-  // user (the backend also 403s the create actions). Staff bypass is built into
-  // useFeature (the backend grants all flags to verified @omniaura.ai).
+  // user (the backend also 403s the create actions). Staff get no implicit
+  // flags: a flag is on only where Backroom granted it (user, company, domain).
   const features = useFeatures()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -584,6 +587,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "usage"}>
                       {content.tabContent("usage")}
+                    </Match>
+                    <Match when={activeTab() === "receipts"}>
+                      {content.tabContent("receipts")}
                     </Match>
                     <Match when={activeTab() === "referrals"}>
                       {content.tabContent("referrals")}

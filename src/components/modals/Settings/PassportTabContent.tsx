@@ -15,6 +15,7 @@ import {
   Show,
   untrack,
 } from "solid-js"
+import { toUserFacingError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
   downloadPassportExport,
@@ -180,9 +181,7 @@ export function ExportPassportCard() {
       if (cancelled) return
       if (result.err || !result.ok) {
         setEstimate(null)
-        setExportError(
-          result.err?.message ?? t(msg("Export is temporarily unavailable."))
-        )
+        setExportError(toUserFacingError(result.err, t).message)
       } else {
         setEstimate(result.ok)
         setEstimateTarget({
@@ -236,11 +235,11 @@ export function ExportPassportCard() {
       // it, poll its state, then download the finished artifact.
       setExportStatus(t(msg("Starting export…")))
       const started = await startPassportExport(target.kgID)
-      if (started.err) return fail(started.err.message)
+      if (started.err) return fail(toUserFacingError(started.err, t).message)
 
       setExportStatus(t(msg("Building your signed passport…")))
       const polled = await pollPassportJob(started.ok.id)
-      if (polled.err) return fail(polled.err.message)
+      if (polled.err) return fail(toUserFacingError(polled.err, t).message)
       if (polled.ok.status !== "done") {
         // A non-terminal status here means pollPassportJob hit its timeout while
         // the job was still running — the build never finished. That's almost
@@ -260,7 +259,7 @@ export function ExportPassportCard() {
 
       setExportStatus(t(msg("Downloading…")))
       const dl = await downloadPassportExport(started.ok.id)
-      if (dl.err) return fail(dl.err.message)
+      if (dl.err) return fail(toUserFacingError(dl.err, t).message)
 
       track("passport", {
         action: "export_downloaded",
@@ -346,6 +345,21 @@ export function ExportPassportCard() {
           iconStyle="bare"
           tone="danger"
           role="alert"
+          ariaLive="polite"
+        />
+      </Show>
+      <Show when={estimate()?.encrypted}>
+        <SettingsRow
+          title={<T>Encrypted passport</T>}
+          description={
+            <T>
+              Your download is encrypted. Keep your vault password or recovery
+              kit: you will need the one that was valid when you downloaded this
+              passport to restore it.
+            </T>
+          }
+          icon={<ShieldCheck class="h-4 w-4" aria-hidden="true" />}
+          role="status"
           ariaLive="polite"
         />
       </Show>

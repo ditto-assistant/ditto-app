@@ -211,6 +211,24 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     keywords: ["byok", "provider key", "markup", "direct billing", "live mode"],
   },
   {
+    tab: "receipts",
+    category: "account",
+    summary:
+      "See every call billed to your account, page by page: Ditto-billed spend, calls on your own provider keys, calls Ditto covered, and which authorized app made them.",
+    exampleQueries: [
+      "show my receipts",
+      "what did I spend credits on",
+      "which app used my credits",
+      "show calls billed to my own keys",
+    ],
+    howTo: [
+      "Open Settings → Receipts (also linked from Plans & usage)",
+      "Filter by billing type (Ditto-billed, your own keys, covered), by app, and by the last 7, 30 or 90 days",
+      "Totals per billing type cover the whole window; use Previous and Next to page through individual calls",
+    ],
+    keywords: ["receipts", "spend", "charges", "usage history", "billing"],
+  },
+  {
     tab: "referrals",
     category: "account",
     summary:

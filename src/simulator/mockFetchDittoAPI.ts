@@ -103,6 +103,7 @@ import {
   WIDE_CSV_PATH,
   wideCsvContent,
 } from "./scenarios/wideCsv"
+import { LONG_HOME_DOCUMENT, longHomeLinks } from "./scenarios/longHomeLinks"
 import {
   isSimulatorComposioConnected,
   recordSimulatorConnection,
@@ -495,6 +496,21 @@ let simulatorArtifacts = [
         ),
       ]
     : []),
+  // ?scenario=long-links: a document title too long for a phone (DITTO-2557).
+  ...(simulatorScenario() === "long-links"
+    ? [
+        makeArtifact(
+          LONG_HOME_DOCUMENT.id,
+          LONG_HOME_DOCUMENT.path,
+          LONG_HOME_DOCUMENT.title,
+          `# ${LONG_HOME_DOCUMENT.title}\n\nNotes from the offsite.`,
+          {
+            createdAt: LONG_HOME_DOCUMENT.updatedAt,
+            updatedAt: LONG_HOME_DOCUMENT.updatedAt,
+          }
+        ),
+      ]
+    : []),
   // One full keyset page of Main Agent docs. Without these every agent's files
   // fit on page one, and no simulator scenario can reach the state real
   // accounts are permanently in: a filter judging the whole corpus from the
@@ -548,6 +564,10 @@ function simulatorHomeLinks() {
     previewPending: false,
     ...extra,
   })
+  // ?scenario=long-links: rows too long for a phone (DITTO-2557).
+  if (simulatorScenario() === "long-links") {
+    return { sealed: false, ...longHomeLinks(link) }
+  }
   return {
     sealed: false,
     recent: [
@@ -7420,8 +7440,30 @@ const handleSimulatorRequest = (
   // stability harness needs deterministic answers here or the queries fall
   // through to a real fetch and retry for the whole scenario.
   if (method === "GET" && path.startsWith("/api/v5/me/receipts")) {
-    const legParam = new URL(path, "http://sim").searchParams.get("leg") ?? ""
-    const receipts = [
+    const receiptsURL = new URL(path, "http://sim")
+    const legParam = receiptsURL.searchParams.get("leg") ?? ""
+    const appParam = receiptsURL.searchParams.get("app") ?? ""
+    const limit = Number(receiptsURL.searchParams.get("limit") ?? 50) || 50
+    const offset = Number(receiptsURL.searchParams.get("offset") ?? 0) || 0
+    // A busy month of own-key calls, so Settings → Receipts has pages to
+    // turn (the page shows 25 at a time).
+    const byokHistory = Array.from({ length: 57 }, (_, index) => ({
+      id: 9200 + index,
+      timestamp: new Date(
+        Date.parse(simulatorTimestamp) - (index + 1) * 60_000
+      ).toISOString(),
+      leg: "byok",
+      serviceName: "chat",
+      model: "anthropic/claude-sonnet-5",
+      provider: "anthropic",
+      dittoTokens: 0,
+      estimatedTokens: 4_000,
+      inputTokens: 300,
+      outputTokens: 90,
+      totalTokens: 390,
+      cachedInputTokens: 0,
+    }))
+    const allReceipts = [
       {
         id: 9101,
         timestamp: simulatorTimestamp,
@@ -7466,7 +7508,15 @@ const handleSimulatorRequest = (
         totalTokens: 850,
         cachedInputTokens: 0,
       },
-    ].filter((receipt) => !legParam || receipt.leg === legParam)
+      ...byokHistory,
+    ]
+    const matching = allReceipts.filter(
+      (receipt: { leg: string; appID?: string }) =>
+        (!legParam || receipt.leg === legParam) &&
+        (!appParam ||
+          (appParam === "-" ? !receipt.appID : receipt.appID === appParam))
+    )
+    const receipts = matching.slice(offset, offset + limit)
     return {
       handled: true,
       status: 200,
@@ -7488,10 +7538,15 @@ const handleSimulatorRequest = (
             dittoTokens: 15_500,
             estimatedTokens: 15_500,
           },
-          { leg: "byok", calls: 1, dittoTokens: 0, estimatedTokens: 8_800 },
+          {
+            leg: "byok",
+            calls: 1 + byokHistory.length,
+            dittoTokens: 0,
+            estimatedTokens: 8_800 + 4_000 * byokHistory.length,
+          },
         ],
-        limit: 100,
-        offset: 0,
+        limit,
+        offset,
       },
     }
   }
