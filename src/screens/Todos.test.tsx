@@ -241,6 +241,23 @@ describe("Todos", () => {
     expect(screen.queryByTestId("todo-priority")).toBeNull()
   })
 
+  it("renders an item cached before keys, priority and links existed", () => {
+    // The query cache is persisted and rehydrated without the schema, so an
+    // older shape can reach the board. QA on pr-3900 crashed on exactly this.
+    const legacy = {
+      id: "old",
+      status: "open",
+      origin: "user",
+      title: "Old shape",
+      notes: "",
+    } as unknown as Todo
+    mocks.query.data = { extractionEnabled: false, items: [legacy] }
+    render(() => <Todos />)
+    expect(screen.getByText("Old shape")).toBeTruthy()
+    expect(screen.queryByTestId("todo-link")).toBeNull()
+    expect(screen.queryByTestId("todo-priority")).toBeNull()
+  })
+
   it("says so when there is nothing to do", () => {
     mocks.query.data = { extractionEnabled: false, items: [] }
     render(() => <Todos />)

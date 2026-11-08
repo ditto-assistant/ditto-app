@@ -12,7 +12,11 @@ import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-const TODOS_KEY = ["todos"] as const
+// The version is part of the key because the query cache is persisted for a
+// day and rehydrated without the Zod schema (src/lib/queryClient.ts): data
+// saved under an older shape must never be read as the current one. Bump it
+// whenever TodoListSchema changes shape. (v2: keys, priority, links.)
+const TODOS_KEY = ["todos", 2] as const
 
 /** Every graph's to-dos for the signed-in user. */
 export function useTodos() {

@@ -66,7 +66,11 @@ export function groupTodos(items: readonly Todo[]): Record<TodoStatus, Todo[]> {
   }
   for (const item of items) out[todoColumn(item.status)].push(item)
   for (const column of Object.values(out)) {
-    column.sort((a, b) => a.priority - b.priority || a.position - b.position)
+    column.sort(
+      (a, b) =>
+        (a.priority ?? 3) - (b.priority ?? 3) ||
+        (a.position ?? 0) - (b.position ?? 0)
+    )
   }
   return out
 }
@@ -342,12 +346,12 @@ function TodoCard(props: {
                 {props.item.key}
               </span>
             </Show>
-            <Show when={props.item.priority !== 3}>
+            <Show when={(props.item.priority ?? 3) !== 3}>
               <span
                 class="inline-flex items-center gap-0.5"
                 data-testid="todo-priority"
               >
-                <PriorityIcon priority={props.item.priority} />
+                <PriorityIcon priority={props.item.priority ?? 3} />
                 {t(PRIORITY_LABELS[props.item.priority] ?? msg("Medium"))}
               </span>
             </Show>
@@ -362,9 +366,9 @@ function TodoCard(props: {
               </Badge>
             </Show>
           </div>
-          <Show when={props.item.links.length > 0}>
+          <Show when={(props.item.links ?? []).length > 0}>
             <div class="mt-1 flex flex-wrap gap-1">
-              <For each={props.item.links} keyed={(link) => link.id}>
+              <For each={props.item.links ?? []} keyed={(link) => link.id}>
                 {(link) => (
                   <LinkChip
                     link={link()}
