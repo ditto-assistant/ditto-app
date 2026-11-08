@@ -164,8 +164,10 @@ export const ComposioActionApprovalCard: Component<{
     // cannot confirm the outcome and offers a manual check.
     // awaitingRun is read here, not in the callback, so a change re-applies
     // the options.
+    // Either way a failed check stops the polling (the card then offers a
+    // manual check).
     refetchInterval: awaitingRun()
-      ? EXECUTING_POLL_MS
+      ? (query) => (query.state.status !== "error" ? EXECUTING_POLL_MS : false)
       : (query) =>
           query.state.data?.status === "executing" &&
           query.state.status !== "error"
@@ -292,7 +294,10 @@ export const ComposioActionApprovalCard: Component<{
     // old pending. The cancel stops a read started before the decision (the
     // card's first load, say) from landing afterwards and restoring pending.
     reportLanded(response.ok.status)
-    if (response.ok.status === "failed") {
+    // Accepted but still running: follow the row and report once it settles.
+    if (response.ok.status === "executing") {
+      setAwaitingRun(true)
+    } else if (response.ok.status === "failed") {
       setErrorMessage(
         response.ok.error ||
           t(msg("The approved action could not be completed."))
