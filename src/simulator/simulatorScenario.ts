@@ -51,6 +51,11 @@
  * for measuring horizontal scrolling in the CSV preview
  * (see scenarios/wideCsv.ts and scripts/tests/simulator-wide-csv-layout.ts).
  *
+ * `?scenario=long-links` is Maya's account with Home's Links module filled with
+ * titles, refs and URLs too long for a phone, for proving nothing on Home is
+ * wider than the screen (see scenarios/longHomeLinks.ts and
+ * scripts/tests/simulator-home-links-layout.ts, DITTO-2557).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -67,6 +72,7 @@ export type SimulatorScenario =
   | "large-account"
   | "heavy-account"
   | "wide-csv"
+  | "long-links"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -80,6 +86,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "large-account",
   "heavy-account",
   "wide-csv",
+  "long-links",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

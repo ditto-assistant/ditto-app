@@ -137,7 +137,7 @@ export function HomeLinks() {
               )}
             </Show>
             <span class="min-w-0 flex-1">
-              <span class="flex items-center gap-1.5">
+              <span class="flex min-w-0 items-center gap-1.5">
                 <Show when={props.link.unread}>
                   <span
                     class="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
@@ -145,7 +145,10 @@ export function HomeLinks() {
                     aria-label={t(msg("Unread"))}
                   />
                 </Show>
-                <span class="block truncate text-sm font-medium">
+                <span
+                  class="block min-w-0 truncate text-sm font-medium"
+                  title={homeLinkTitle(props.link)}
+                >
                   {homeLinkTitle(props.link)}
                 </span>
               </span>
@@ -156,7 +159,10 @@ export function HomeLinks() {
                   </span>
                 )}
               </Show>
-              <span class="mt-0.5 block truncate text-xs text-muted-foreground">
+              {/* Metadata can carry a bare host or a long sender name. It wraps
+                  anywhere, up to two lines, so the date stays visible and no
+                  token can widen the row (DITTO-2557). */}
+              <span class="mt-0.5 line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                 {meta(props.link)}
               </span>
             </span>
@@ -194,9 +200,12 @@ export function HomeLinks() {
         >
           {t(msg("Links"))}
         </h2>
-        <div class="grid gap-x-8 gap-y-5 min-[850px]:grid-cols-2">
+        {/* An explicit minmax(0, 1fr) track: an implicit auto column grows to
+            its widest nowrap title, which made Home wider than a phone
+            (DITTO-2557). min-w-0 lets each column shrink below that title. */}
+        <div class="grid grid-cols-1 gap-x-8 gap-y-5 min-[850px]:grid-cols-2">
           <Show when={recent().length}>
-            <div>
+            <div class="min-w-0">
               <h3 class="text-sm font-semibold text-muted-foreground">
                 {t(msg("Recent"))}
               </h3>
@@ -208,7 +217,7 @@ export function HomeLinks() {
             </div>
           </Show>
           <Show when={missed().length}>
-            <div>
+            <div class="min-w-0">
               <h3 class="text-sm font-semibold text-muted-foreground">
                 {t(msg("You might have missed"))}
               </h3>
