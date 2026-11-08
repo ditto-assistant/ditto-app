@@ -555,8 +555,7 @@ export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
         return coded(409, "template_retired", "template is retired")
       const source = findApp(template.sourceAppID)
       // Deleting a source Space deletes its template on the backend.
-      if (!source)
-        return coded(404, "template_not_found", "template not found")
+      if (!source) return coded(404, "template_not_found", "template not found")
       if (source.archived)
         return coded(409, "template_source_archived", "source is archived")
       const companyId = text(body.companyId)
