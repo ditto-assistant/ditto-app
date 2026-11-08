@@ -59,6 +59,7 @@ async function browse(
   between: (page: number) => void
 ) {
   const seen: number[] = []
+  let emptyPages = 0
   let anchor: ReceiptPageAnchor = { offset: 0 }
   for (let page = 0; page < pages; page++) {
     const result = await fetchReceiptsPage(endpoint.load, {
@@ -70,15 +71,13 @@ async function browse(
       anchor,
     })
     seen.push(...result.receipts.map((r) => r.id))
-    const last = result.receipts.at(-1)
-    if (!result.hasNext || !last) break
-    anchor = {
-      offset: result.nextOffset,
-      after: { timestamp: last.timestamp, id: last.id },
-    }
+    if (result.receipts.length === 0) emptyPages++
+    if (!result.hasNext) break
+    // The section turns pages with exactly this anchor.
+    anchor = result.nextAnchor
     between(page)
   }
-  return seen
+  return Object.assign(seen, { emptyPages })
 }
 
 describe("fetchReceiptsPage", () => {
@@ -89,7 +88,7 @@ describe("fetchReceiptsPage", () => {
     const seen = await browse(endpoint, 10, () => endpoint.insert(3))
 
     expect(new Set(seen).size).toBe(seen.length)
-    expect(seen).toEqual(snapshot)
+    expect([...seen]).toEqual(snapshot)
   })
 
   it("recovers when more receipts arrive than the slack covers", async () => {
@@ -100,13 +99,26 @@ describe("fetchReceiptsPage", () => {
       if (page === 0) endpoint.insert(140)
     })
 
-    expect(seen).toEqual(snapshot)
+    expect([...seen]).toEqual(snapshot)
+  })
+
+  it("keeps its place when a burst outlasts every catch-up fetch", async () => {
+    const endpoint = liveEndpoint(100)
+    const snapshot = endpoint.ids()
+    // More new receipts than the bounded catch-up fetches can skip in one
+    // page turn, so a page comes back empty and the next turn resumes.
+    const seen = await browse(endpoint, 20, (page) => {
+      if (page === 0) endpoint.insert(5000)
+    })
+
+    expect(seen.emptyPages).toBeGreaterThan(0)
+    expect([...seen]).toEqual(snapshot)
   })
 
   it("matches plain offset paging when nothing changes", async () => {
     const endpoint = liveEndpoint(60)
     const seen = await browse(endpoint, 10, () => {})
-    expect(seen).toEqual(endpoint.ids())
+    expect([...seen]).toEqual(endpoint.ids())
     expect(endpoint.requests[0]).toContain(`limit=${PAGE + 1}`)
     expect(endpoint.requests[0]).not.toContain("offset=")
   })

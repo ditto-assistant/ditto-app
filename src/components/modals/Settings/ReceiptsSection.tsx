@@ -169,14 +169,10 @@ const ReceiptsSection: Component = () => {
   // disabled), so keyboard focus never falls back to the document.
   const goNext = () => {
     const shown = data()
-    const last = shown?.receipts.at(-1)
-    if (loadingPage() || !shown?.hasNext || !last) return
+    if (loadingPage() || !shown?.hasNext) return
     setAnchors((current) => [
       ...current.slice(0, shown.page + 1),
-      {
-        offset: shown.nextOffset,
-        after: { timestamp: last.timestamp, id: last.id },
-      },
+      shown.nextAnchor,
     ])
     tableTop?.scrollIntoView?.({ block: "nearest" })
   }

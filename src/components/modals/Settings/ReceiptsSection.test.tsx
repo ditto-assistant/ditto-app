@@ -33,6 +33,13 @@ vi.mock("@/hooks/useReceiptsPage", () => ({
         summary: source.summary,
         hasNext: source.receipts.length > 25,
         nextOffset: 25,
+        nextAnchor: {
+          offset: 25,
+          after: source.receipts[24] && {
+            timestamp: source.receipts[24].timestamp,
+            id: source.receipts[24].id,
+          },
+        },
       },
       isSuccess: mocks.isSuccess,
       isPending: !mocks.isSuccess,

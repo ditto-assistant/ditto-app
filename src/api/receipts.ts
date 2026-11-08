@@ -81,6 +81,11 @@ export interface ReceiptsPage {
   hasNext: boolean
   /** Anchor offset for the page after this one. */
   nextOffset: number
+  /**
+   * Where the page after this one starts. It keeps this page's cursor when
+   * the page came back empty, so a page turn always moves forward.
+   */
+  nextAnchor: ReceiptPageAnchor
 }
 
 // Seconds-resolution epoch plus the fraction as nanoseconds, so RFC 3339
@@ -112,7 +117,9 @@ export function isOlderThan(
 
 /** Extra rows fetched past a page so receipts written meanwhile do not shift it. */
 export const RECEIPTS_PAGE_SLACK = 24
-const MAX_PAGE_ATTEMPTS = 6
+/** The endpoint's largest page; catch-up fetches use it to skip ahead fast. */
+const MAX_LIMIT = 500
+const MAX_PAGE_ATTEMPTS = 8
 
 /**
  * Load one page of receipts without duplicating or skipping rows when new
@@ -135,7 +142,7 @@ export async function fetchReceiptsPage(
   }
 ): Promise<ReceiptsPage> {
   const { anchor, pageSize } = args
-  const limit = pageSize + 1 + (anchor.after ? RECEIPTS_PAGE_SLACK : 0)
+  let limit = pageSize + 1 + (anchor.after ? RECEIPTS_PAGE_SLACK : 0)
   let offset = anchor.offset
   for (let attempt = 1; ; attempt++) {
     const response = await load(
@@ -154,17 +161,27 @@ export async function fetchReceiptsPage(
     const full = fetched.length === limit
     // Every fetched row was at or before the cursor: more receipts arrived
     // than the slack covers, so start again where the older rows begin.
+    // Catch up in the endpoint's largest pages. If even that runs out of
+    // attempts, return what was found: nextAnchor keeps the cursor, so the
+    // next page turn resumes from here instead of getting stuck.
     if (full && rows.length <= pageSize && attempt < MAX_PAGE_ATTEMPTS) {
       offset += skipped
+      limit = MAX_LIMIT
       continue
     }
     const receipts = rows.slice(0, pageSize)
+    const nextOffset = offset + skipped + receipts.length
+    const last = receipts.at(-1)
     return {
       page: args.page,
       receipts,
       summary: response?.summary ?? [],
       hasNext: rows.length > pageSize || full,
-      nextOffset: offset + skipped + receipts.length,
+      nextOffset,
+      nextAnchor: {
+        offset: nextOffset,
+        after: last ? { timestamp: last.timestamp, id: last.id } : after,
+      },
     }
   }
 }
