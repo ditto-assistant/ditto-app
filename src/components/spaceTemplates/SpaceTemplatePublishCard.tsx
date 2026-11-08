@@ -475,7 +475,9 @@ export function PublishTemplateDialog(props: {
               {(res) => (
                 <>
                   <Show
-                    when={props.mode === "update" && res().unchanged && !stale()}
+                    when={
+                      props.mode === "update" && res().unchanged && !stale()
+                    }
                   >
                     <p class="text-sm text-muted-foreground" role="status">
                       <T>Nothing changed since the last version.</T>

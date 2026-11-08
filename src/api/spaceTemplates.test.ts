@@ -217,7 +217,8 @@ describe("templateSecretFindingPaths", () => {
       "agents[0].instructions[1]",
       "docs[2].body",
     ])
-    expect(templateSecretFindingCount(error)).toBe(3)
+    // Distinct paths, so "and N more" never counts a path twice.
+    expect(templateSecretFindingCount(error)).toBe(2)
     expect(templateSecretFindingPaths(error).join(" ")).not.toContain("sk-")
   })
 
