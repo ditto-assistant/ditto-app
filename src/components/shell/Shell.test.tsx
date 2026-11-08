@@ -1507,7 +1507,13 @@ describe("Shell desktop sidebar", () => {
       expect(screen.getByRole("main")).toBe(main)
       expect(stage.style.gridTemplateColumns).toBe(columns)
       expect(composer).toHaveValue("Keep this draft")
-      await waitFor(() => expect(trigger).toHaveFocus())
+      await waitFor(() =>
+        expect(
+          desktop
+            ? trigger
+            : screen.getByRole("button", { name: /^Chat actions/ })
+        ).toHaveFocus()
+      )
     }
   )
 
@@ -1605,7 +1611,13 @@ describe("Shell desktop sidebar", () => {
       await fireEvent.keyDown(control, { key: "Escape" })
       expect(rightSidebarOpen()).toBe(false)
       expect(screen.queryByRole("region", { name: "Chat details" })).toBeNull()
-      await waitFor(() => expect(trigger).toHaveFocus())
+      await waitFor(() =>
+        expect(
+          desktop
+            ? trigger
+            : screen.getByRole("button", { name: /^Chat actions/ })
+        ).toHaveFocus()
+      )
       expect(screen.getByRole("textbox", { name: "Draft" })).toBeVisible()
     }
   )
