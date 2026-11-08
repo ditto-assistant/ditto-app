@@ -134,6 +134,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const initialAuth = getActiveAuth()
   const initialUser = initialAuth.currentUser
   const [user, setUser] = createSignal<User | null>(initialUser)
+  // Firebase's currentUser is not a Solid signal. Notify consumers when its
+  // identity changes even if publication waits for an open composition.
+  const [observedPrincipalUID, setObservedPrincipalUID] = createSignal(
+    initialUser?.uid ?? null
+  )
   const [isLoading, setIsLoading] = createSignal(!initialUser)
   const [error, setError] = createSignal<Error | null>(null)
   const [accountSessions, setAccountSessions] = createSignal<
@@ -186,6 +191,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     unsubscribeAuth?.()
     unsubscribeBeforeAuth?.()
     {
+      setObservedPrincipalUID(nextAuth.currentUser?.uid ?? null)
       setActiveAccountID(subscribedAccountID)
       setUser(nextAuth.currentUser)
       setIsLoading(!nextAuth.currentUser)
@@ -228,6 +234,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     unsubscribeAuth = nextAuth.onAuthStateChanged(
       (firebaseUser) => {
         if (subscriptionVersion !== authSubscriptionVersion) return
+        setObservedPrincipalUID(nextAuth.currentUser?.uid ?? null)
         const applyUser = () => {
           if ((firebaseUser?.uid ?? null) !== (user()?.uid ?? null))
             preparedAuthRestores.length = 0
@@ -707,8 +714,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
     accountSessions,
     activeAccountID,
     accountScopedStateVersion,
-    isCurrentPrincipal: () =>
-      (getActiveAuth().currentUser?.uid ?? null) === (user()?.uid ?? null),
+    isCurrentPrincipal: () => {
+      const observed = observedPrincipalUID()
+      const current = getActiveAuth().currentUser?.uid ?? null
+      return observed === current && current === (user()?.uid ?? null)
+    },
     addAccount,
     switchAccount,
     removeAccount,

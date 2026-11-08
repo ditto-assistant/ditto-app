@@ -175,11 +175,73 @@ function CurrentAccount() {
   )
 }
 
+function CurrentPrincipal() {
+  const auth = useAuth()
+  return (
+    <span data-testid="current-principal">
+      {String(auth.isCurrentPrincipal())}
+    </span>
+  )
+}
+
 describe("auth account transitions", () => {
   beforeEach(() => {
     firebaseMocks.state.emittedUser = { uid: "account-a", email: null }
     firebaseMocks.state.sessions = []
     vi.clearAllMocks()
+  })
+
+  it("reactively reports a cross-tab principal change and return while composition delays publication", async () => {
+    let finish!: () => void
+    let composing = true
+    let remove = () => {}
+    try {
+      render(() => (
+        <AuthProvider>
+          <CurrentAccount />
+          <CurrentPrincipal />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-a"
+        )
+      )
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: () =>
+          composing
+            ? new Promise<void>((resolve) => {
+                finish = resolve
+              })
+            : Promise.resolve(),
+        ready: () => !composing,
+        isolate: () => () => {},
+      })
+      expect(screen.getByTestId("current-principal")).toHaveTextContent("true")
+      const original = firebaseMocks.auth.currentUser
+      const next = { uid: "account-b", email: null }
+      firebaseMocks.auth.currentUser = next
+      firebaseMocks.state.observer!(next)
+      await waitFor(() =>
+        expect(screen.getByTestId("current-principal")).toHaveTextContent(
+          "false"
+        )
+      )
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "account-a"
+      )
+      firebaseMocks.auth.currentUser = original
+      firebaseMocks.state.observer!(original)
+      await waitFor(() =>
+        expect(screen.getByTestId("current-principal")).toHaveTextContent(
+          "true"
+        )
+      )
+      composing = false
+      finish()
+    } finally {
+      remove()
+    }
   })
 
   it("waits for the composer before a Firebase user change and restores on abort", async () => {
