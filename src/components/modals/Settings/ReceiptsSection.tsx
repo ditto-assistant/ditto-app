@@ -367,10 +367,7 @@ const ReceiptsSection: Component = () => {
                 when={rows().length > 0}
                 fallback={
                   <T>
-                    Page{" "}
-                    <Var>
-                      {shownPage() + 1}
-                    </Var>
+                    Page <Var>{shownPage() + 1}</Var>
                   </T>
                 }
               >

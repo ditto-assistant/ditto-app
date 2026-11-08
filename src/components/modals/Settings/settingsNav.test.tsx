@@ -182,8 +182,8 @@ describe("settingsNavItems", () => {
     ])
     expect(actual).toEqual(expected)
     // Teleport is a section of Ditto Code, not a tab (DITTO-2124).
-    expect(items.map((item) => item.id)).toHaveLength(27)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 27)
+    expect(items.map((item) => item.id)).toHaveLength(28)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 28)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
