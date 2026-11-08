@@ -44,15 +44,19 @@ Two outcomes are **inconclusive, never a pass**:
   found or scrolling rendered no turns. The run is labelled `INCONCLUSIVE`,
   left out of the gate's count, and the probe exits **2** when nothing
   measured went over the bound.
-- A phase that typed nothing, because there is no composer on that surface
-  (a Router session, the scrolled history): its key wait and keys kept read
-  `not measured`, and the result line names it. Its long tasks are still
-  measured and gated, but its input latency is unknown.
+- A phase where a run pressed no key: its input latency is unknown, its key
+  wait reads `not measured`, the result line names it, and the probe exits
+  **2** when nothing failed. Its long tasks are still measured and gated.
+
+Surfaces without a composer (a Router session, the scrolled history) are not
+left unmeasured: the probe presses Shift there, a real key event that types
+nothing and triggers no app shortcut, so Event Timing still gives each key's
+wait. "Keys kept" reads `n/a (no composer)` for those phases.
 
 The probe exits **1** when a measured task or key wait **after Home** exceeds
 `LS_MAX_TASK_MS` (default 1,000 ms), so it works as a regression gate for the
-in-space interactions, and **0** only when every gated run was measured and
-stayed under it. Even a pass is simulator evidence; it is not production or
+in-space interactions, and **0** only when every gated run was measured,
+input included, and stayed under it. Even a pass is simulator evidence; it is not production or
 device acceptance. Home includes the cold app load and is reported but
 not gated (DITTO-2237 owns first-load cost). A multi-second settle wave lands
 in whichever phase is active when it fires (scroll in one batch, pane in

@@ -29,11 +29,15 @@
  *   - a moot run: the action could not do its job (the pane row was not
  *     found, or scrolling rendered no turns). It is left out of the gate's
  *     count, labelled in the table, and the probe exits 2 when nothing failed.
- *   - a phase that typed nothing (no composer on that surface, e.g. a Router
- *     session): its key wait and keys kept read "not measured", and the result
- *     line names it. Its long tasks are still measured and gated.
+ *   - a phase where a run pressed no key: its input latency is unknown, its
+ *     key wait reads "not measured", the result line names it, and the probe
+ *     exits 2 when nothing failed. Its long tasks are still measured and gated.
+ * Surfaces without a composer (a Router session, scrolled history) get Shift
+ * key presses instead of typing: real key events whose wait Event Timing
+ * measures, with "keys kept" shown as n/a.
  * Exit codes: 1 a measured run went over the bound, 2 inconclusive (a moot
- * run, nothing over), 0 every gated run measured and under the bound.
+ * run or unmeasured input, nothing over), 0 every gated run measured, input
+ * included, and under the bound.
  *
  * A run FAILS when a task or key wait in any phase after Home exceeds
  * LS_MAX_TASK_MS. Home includes the cold app load, which is reported but
@@ -140,6 +144,8 @@ interface Phase {
   maxKeyWait: number
   typed: number
   landed: number
+  /** Keys went into a composer; false: Shift keys on a surface without one. */
+  composer: boolean
   wallMs: number
   /** What the action did, e.g. "row clicked" or "40 turns rendered". */
   note?: string
@@ -155,27 +161,38 @@ async function pageNow(page: Page): Promise<number> {
   return page.evaluate(() => performance.now())
 }
 
-async function typeFor(page: Page, ms: number): Promise<[number, number]> {
+/**
+ * Keys pressed in a phase. On a surface with a composer, "a" is typed into it
+ * and `landed` counts what arrived. A surface without one (a Router session,
+ * scrolled history) still gets real key events: Shift, which types nothing
+ * and triggers no app shortcut, so Event Timing still measures each key's
+ * wait. `composer: false` marks those, where "keys kept" does not apply.
+ */
+async function typeFor(
+  page: Page,
+  ms: number
+): Promise<{ typed: number; landed: number; composer: boolean }> {
   const box = page.locator(COMPOSER).first()
   let typed = 0
-  try {
-    await box.click({ timeout: Math.max(1000, ms) })
-  } catch {
-    // No composer on this surface: the phase still records long tasks.
-    await page.waitForTimeout(ms)
-    return [0, 0]
-  }
-  const before = (await box.inputValue().catch(() => "")).length
+  const composer = await box
+    .click({ timeout: Math.max(1000, ms) })
+    .then(() => true)
+    .catch(() => false)
+  const before = composer ? (await box.inputValue().catch(() => "")).length : 0
   const until = Date.now() + ms
   while (Date.now() < until) {
-    await page.keyboard.press("a")
-    typed++
+    const pressed = await page.keyboard
+      .press(composer ? "a" : "Shift")
+      .then(() => true)
+      .catch(() => false)
+    if (pressed) typed++
     await page.waitForTimeout(80)
   }
   await page.waitForTimeout(300)
+  if (!composer) return { typed, landed: typed, composer }
   const after = (await box.inputValue().catch(() => "")).length
   await box.fill("").catch(() => {})
-  return [typed, Math.max(0, after - before)]
+  return { typed, landed: Math.max(0, after - before), composer }
 }
 
 function summarizeProfile(profile: {
@@ -222,7 +239,7 @@ async function phase(
   const wall = Date.now()
   const outcome = (await action()) || undefined
   if (fromNavigation) start = 0
-  const [typed, landed] = await typeFor(page, PHASE_MS)
+  const { typed, landed, composer } = await typeFor(page, PHASE_MS)
   const end = await pageNow(page)
   const probe = (await page.evaluate(() => window.__lsProbe))!
   let topSelf: string[] | undefined
@@ -245,6 +262,7 @@ async function phase(
     maxKeyWait: typed > 0 ? Math.max(0, ...keys.map((k) => k.delay)) : NaN,
     typed,
     landed,
+    composer,
     wallMs: Date.now() - wall,
     note: outcome?.note,
     moot: outcome?.moot,
@@ -365,7 +383,7 @@ try {
     all.push({ run, phases })
     for (const p of phases) {
       console.log(
-        `#${run} ${p.name.padEnd(8)} longestTask=${fmt(p.longestTask)} blockingMs=${fmt(p.blockingMs)} maxKeyWait=${p.typed > 0 ? fmt(p.maxKeyWait) : "not-measured"} keys=${p.landed}/${p.typed} wall=${p.wallMs}${p.note ? ` (${p.note})` : ""}${p.moot ? " INCONCLUSIVE" : ""}`
+        `#${run} ${p.name.padEnd(8)} longestTask=${fmt(p.longestTask)} blockingMs=${fmt(p.blockingMs)} maxKeyWait=${p.typed > 0 ? fmt(p.maxKeyWait) : "not-measured"} keys=${p.composer ? `${p.landed}/${p.typed}` : `shift×${p.typed}`} wall=${p.wallMs}${p.note ? ` (${p.note})` : ""}${p.moot ? " INCONCLUSIVE" : ""}`
       )
       for (const line of p.topSelf ?? []) console.log(`      ${line}`)
     }
@@ -381,12 +399,12 @@ console.log(
   "| phase | longest task | blocking time | longest key wait | keys kept | runs over bound |"
 )
 console.log("|---|---|---|---|---|---|")
-/** Keys kept, over the runs that typed at all: a phase with no composer typed nothing. */
+/** Keys kept, over the runs that typed into a composer. */
 const keysKept = (ps: Phase[]) => {
-  const typed = ps.filter((p) => p.typed > 0)
-  return typed.length
-    ? `${typed.filter((p) => p.landed >= p.typed).length}/${typed.length}`
-    : "not measured"
+  const typed = ps.filter((p) => p.composer && p.typed > 0)
+  if (typed.length)
+    return `${typed.filter((p) => p.landed >= p.typed).length}/${typed.length}`
+  return ps.some((p) => p.typed > 0) ? "n/a (no composer)" : "not measured"
 }
 let failed = 0
 let inconclusive = 0
@@ -405,7 +423,10 @@ for (const name of all[0]?.phases.map((p) => p.name) ?? []) {
   failed += over
   if (gated(name)) {
     inconclusive += moot
-    if (typedRuns.length === 0) inputNotMeasured.push(name)
+    // A run that pressed no key measured no input: the phase's input
+    // latency is unknown, which is inconclusive, not a pass.
+    if (typedRuns.length < measured.length || measured.length === 0)
+      inputNotMeasured.push(name)
   }
   const keyWait = typedRuns.length
     ? fmt(median(typedRuns.map((p) => p.maxKeyWait)))
@@ -421,10 +442,20 @@ console.log("(ms, medians across measured runs)")
 if (OUT) writeFileSync(OUT, JSON.stringify(all, null, 2))
 if (inputNotMeasured.length)
   console.log(
-    `input latency NOT MEASURED (no typing, inconclusive) in: ${inputNotMeasured.join(", ")}`
+    `input latency NOT MEASURED (inconclusive) in: ${inputNotMeasured.join(", ")}`
   )
-const result = failed > 0 ? "FAIL" : inconclusive > 0 ? "INCONCLUSIVE" : "PASS"
+// A measured run over the bound fails; otherwise anything not measured
+// (a moot run, a phase with no key pressed) is inconclusive, never a pass.
+let result = "PASS"
+let exitCode = 0
+if (failed > 0) {
+  result = "FAIL"
+  exitCode = 1
+} else if (inconclusive > 0 || inputNotMeasured.length > 0) {
+  result = "INCONCLUSIVE"
+  exitCode = 2
+}
 console.log(
-  `RESULT: ${result} (over bound: ${failed}; moot runs: ${inconclusive}). Simulator evidence only, not production or device acceptance.`
+  `RESULT: ${result} (over bound: ${failed}; moot runs: ${inconclusive}; input not measured: ${inputNotMeasured.length ? inputNotMeasured.join(", ") : "none"}). Simulator evidence only, not production or device acceptance.`
 )
-process.exit(failed > 0 ? 1 : inconclusive > 0 ? 2 : 0)
+process.exit(exitCode)
