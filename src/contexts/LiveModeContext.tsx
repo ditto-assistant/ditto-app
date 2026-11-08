@@ -23,6 +23,8 @@ import {
   useLiveModeCamera,
 } from "@/hooks/useLiveModeCamera"
 import { useThreads } from "@/hooks/useThreads"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useUser } from "@/hooks/useUser"
 import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
@@ -247,6 +249,13 @@ function approvalStatusFromToolResult(
   return null
 }
 
+/** The graph a call was started in: its URL alias and backend kg id. The kg id
+ * is undefined when the graph had not resolved yet. */
+export interface LiveCallGraph {
+  alias: string
+  kgID: string | undefined
+}
+
 interface LiveModeContextValue {
   isActive: Accessor<boolean>
   mode: Accessor<LiveSessionMode>
@@ -285,6 +294,18 @@ interface LiveModeContextValue {
   getVideoElement: () => HTMLVideoElement | null
   liveView: Accessor<LiveView>
   setLiveView: (view: LiveView) => void
+  /**
+   * The thread the running call is attached to, captured when it started:
+   * `null` is the main agent, `undefined` means no call. Like a phone call it
+   * does not follow navigation — the user can open, read and text other
+   * agents while the voice session stays with this one (DITTO-1898).
+   */
+  callThreadId: Accessor<string | null | undefined>
+  /** The graph the call's thread lives in, captured with callThreadId, so
+   * returning to the call can restore that graph after a graph switch. */
+  callGraph: Accessor<LiveCallGraph | undefined>
+  /** When the running call started (ms epoch), for the orb's call timer. */
+  callStartedAt: Accessor<number | null>
   /** Short spoken-safe line for the orb's caption chip, e.g. "Opening Memory
    * settings…". Owned by whoever performs the action; cleared on session end. */
   actionCaption: Accessor<string | null>
@@ -319,14 +340,36 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const queryClient = useQueryClient()
   const { activeThreadId } = useThreads()
 
-  // Invalidate the active thread's conversation history so the chat feed
+  // The call's own thread, snapshotted at start. Navigation never rebinds it.
+  const [callThreadId, setCallThreadId] = createSignal<
+    string | null | undefined
+  >(undefined)
+  const [callGraph, setCallGraph] = createSignal<LiveCallGraph | undefined>(
+    undefined
+  )
+  const activeKgID = useActiveGraphKgID()
+  const currentGraph = (): LiveCallGraph => ({
+    alias: activeGraphAlias(),
+    kgID: activeKgID(),
+  })
+  const [callStartedAt, setCallStartedAt] = createSignal<number | null>(null)
+
+  // Invalidate the call thread's conversation history so its chat feed
   // re-fetches the realtime turns the backend just persisted. Called on
   // every session-end path (server-acked, ws close, error, manual stop).
-  function invalidateConversationHistory() {
+  // The call may have ended while the user was viewing another agent, so the
+  // thread is the one the call was attached to, not the one on screen.
+  function invalidateConversationHistory(
+    threadId: string | null | undefined = callThreadId()
+  ) {
     const uid = auth.user()?.uid
     if (!uid) return
+    // History is keyed [conversations, uid, graph, session(, variant)]; match
+    // the session segment so this hits whichever graph the call ran in.
+    const sessionID = threadId ?? "main"
     queryClient.invalidateQueries({
-      queryKey: ["conversations", uid, activeThreadId() ?? "main"],
+      queryKey: ["conversations", uid],
+      predicate: (query) => query.queryKey[3] === sessionID,
     })
   }
 
@@ -517,8 +560,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Simulator builds (the heyditto.ai demo) have no microphone pipeline or
   // realtime backend, so a session shows a scripted transcript instead of
   // opening a socket. Also used by the `?snapshot=live-mode` screenshots.
-  function showSimulatorLiveSession(sessionMode: LiveSessionMode): void {
+  function showSimulatorLiveSession(
+    sessionMode: LiveSessionMode,
+    threadId: string | null = activeThreadId(),
+    graph: LiveCallGraph = currentGraph()
+  ): void {
     sessionStartedAt = Date.now()
+    setCallStartedAt(sessionStartedAt)
+    setCallThreadId(threadId)
+    setCallGraph(graph)
     setIsActive(true)
     setState("listening")
     setMode(sessionMode)
@@ -856,7 +906,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   ): void {
     const retryMode = mode()
     const retryUser = auth.user()?.uid
-    const retryThread = activeThreadId()
+    const retryThread = callThreadId() ?? null
+    const retryGraph = callGraph() ?? currentGraph()
     track("Live Mode Connection Failed", {
       reason,
       attempt: reconnectAttempts,
@@ -888,14 +939,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
               : t(msg("Live Mode disconnected")),
         where: retryMode === "meeting" ? "Meeting mode" : "Live Mode",
         onRetry: () => {
-          // Drawer actions can outlive the call or its account/thread.
-          if (
-            providerDisposed ||
-            auth.user()?.uid !== retryUser ||
-            activeThreadId() !== retryThread
-          )
-            return
-          void startSession(retryMode)
+          // Drawer actions can outlive the call or its account. A retry
+          // calls the same agent back wherever the user is now.
+          if (providerDisposed || auth.user()?.uid !== retryUser) return
+          void startSession(retryMode, retryThread, retryGraph)
         },
       }
     )
@@ -1262,7 +1309,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
-  async function startSession(nextMode: LiveSessionMode): Promise<void> {
+  async function startSession(
+    nextMode: LiveSessionMode,
+    // Captured before the first await: consent and microphone prompts can
+    // take a while, and the call belongs to the agent the user pressed call
+    // on, not to whatever they open while the prompt is up.
+    threadId: string | null = activeThreadId(),
+    graph: LiveCallGraph = currentGraph()
+  ): Promise<void> {
     if (providerDisposed || isActive() || activeStartup !== null) return
     const generation = ++startupGeneration
     activeStartup = generation
@@ -1313,16 +1367,19 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
 
       if (import.meta.env.VITE_SIMULATOR) {
-        showSimulatorLiveSession(nextMode)
+        showSimulatorLiveSession(nextMode, threadId, graph)
         flush()
         return
       }
 
       setMode(nextMode)
       setState("connecting")
+      setCallThreadId(threadId)
+      setCallGraph(graph)
       setIsActive(true)
       flush()
       sessionStartedAt = Date.now()
+      setCallStartedAt(sessionStartedAt)
       setTranscripts([])
       setMeetingSummary("")
       setTranscriptMayBeIncomplete(false)
@@ -1427,11 +1484,16 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       if (!isCurrentStart()) return
 
-      // Build WebSocket URL — include the active thread's session ID so the
-      // backend persists the voice-session memory to the correct agent thread.
+      // Build WebSocket URL with the call thread's session ID so the backend
+      // persists the voice-session memory to the agent that was called.
+      // Reconnects reuse currentConnection, so navigation never rebinds it.
       const wsBase = getAPIBaseURL().replace(/^http/, "ws")
-      const threadId = activeThreadId() ?? "main"
-      currentConnection = { wsBase, threadId, captureMode, mode: nextMode }
+      currentConnection = {
+        wsBase,
+        threadId: threadId ?? "main",
+        captureMode,
+        mode: nextMode,
+      }
       await connectLiveModeWebSocket(false, token)
       if (!isCurrentStart()) return
 
@@ -1472,6 +1534,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function stopLiveMode() {
+    const endingThread = callThreadId()
     const endingSocket = ws
     const waitForServer =
       endingSocket != null && endingSocket.readyState === WebSocket.OPEN
@@ -1499,7 +1562,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           const message = JSON.parse(event.data as string) as { type?: unknown }
           if (message?.type !== "session_ended") return
           closeEndingSocket(endingSocket)
-          invalidateConversationHistory()
+          invalidateConversationHistory(endingThread)
         } catch {
           // Only the final acknowledgement matters for this retired socket.
         }
@@ -1525,9 +1588,16 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   async function restartLiveMode(): Promise<void> {
     const currentMode = mode()
+    // "Start new call" redials the same agent, even from another thread.
+    const thread = callThreadId()
+    const graph = callGraph()
     cleanupSession()
     flush()
-    await startSession(currentMode)
+    await startSession(
+      currentMode,
+      thread === undefined ? activeThreadId() : thread,
+      graph ?? currentGraph()
+    )
   }
 
   function handleOnline(): void {
@@ -1597,9 +1667,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   function startSummaryPolling() {
     clearSummarizing()
     setIsSummarizing(true)
-    // Poll every 2.5s — invalidate cache so the query refetches
+    // Poll every 2.5s — invalidate cache so the query refetches. The thread
+    // is captured now: cleanupSession clears callThreadId right after this.
+    const pollThread = callThreadId()
     summaryPollTimer = setInterval(() => {
-      invalidateConversationHistory()
+      invalidateConversationHistory(pollThread)
     }, 2500)
     // Auto-stop after 30s to avoid indefinite polling
     summaryPollTimeout = setTimeout(() => {
@@ -1685,6 +1757,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setApprovalResolution(null)
     sessionStartedAt = 0
     currentConnection = undefined
+    setCallThreadId(undefined)
+    setCallGraph(undefined)
+    setCallStartedAt(null)
     resumeToken = ""
     resumeReady = false
     sessionEstablished = false
@@ -1879,6 +1954,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     getVideoElement: camera.getVideoElement,
     liveView,
     setLiveView,
+    callThreadId,
+    callGraph,
+    callStartedAt,
     actionCaption,
     setActionCaption,
   }
