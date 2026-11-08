@@ -2966,6 +2966,8 @@ export default function SendMessage(props: SendMessageProps) {
     acked?: boolean
     /** That turn id, once known. */
     ackedTurnID?: string
+    /** The thread (graph + id) this send went to, once resolved. */
+    targetKey?: string
     /** Stop was pressed between turn.submit and its answer. */
     stopOnAck?: boolean
     /** The composer scope that Stop was pressed in. */
@@ -6755,6 +6757,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
       }
       const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
+      ownedSubmission.targetKey = JSON.stringify([target.kgID, targetAgentID])
       const finishSubmissionWaiting = () => {
         if (!sameSubmissionAccount()) return
         if (localStreamAgentID() === targetAgentID) clearLocalPromptStream()
@@ -7640,6 +7643,20 @@ export default function SendMessage(props: SendMessageProps) {
                 null
               if (keepAcceptanceWatch) watch?.dispose()
               if (!sameSubmissionAccount()) return
+              if (!turnID) {
+                // This send marked its own thread waiting for the Stop. With no
+                // turn to stop, release that thread, wherever the reader went,
+                // unless a newer send now owns the same thread's waiting state.
+                const sameTargetOwner =
+                  activeSubmission !== null &&
+                  activeSubmission !== ownedSubmission &&
+                  activeSubmission.targetKey === ownedSubmission.targetKey
+                if (!sameTargetOwner) {
+                  setThreadWaiting(targetAgentID, false, undefined, target.kgID)
+                  flush()
+                  setIsWaitingForResponse(isAnyThreadWaiting())
+                }
+              }
               if (heldScope !== undefined && composerScopeKey() !== heldScope)
                 return
               // Stop acts on the composer's current turn; a newer send now
@@ -7651,9 +7668,8 @@ export default function SendMessage(props: SendMessageProps) {
               if (!turnID || newerSend) {
                 // The Stop cannot be carried out on this turn: say so rather
                 // than drop it, or the turn runs on as if Stop were ignored.
-                // A newer send's waiting state is its own; leave it alone.
-                if (!turnID && !newerSend && sameSubmissionScope())
-                  finishSubmissionWaiting()
+                // This thread's waiting state was released above; a newer
+                // send's is its own.
                 toast.info(
                   newerSend
                     ? t(

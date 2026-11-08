@@ -9799,6 +9799,84 @@ describe("SendMessage", () => {
         }
       })
 
+      it("releases the held thread when an unnamed held Stop gives up after the reader moved", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        let failFirst!: (error: unknown) => void
+        let first = true
+        mockSocketExecuteCommand.mockImplementation(
+          async (command: {
+            name: string
+            payload: Record<string, unknown>
+          }) => {
+            if (command.name !== "turn.submit") return { type: "command.ack" }
+            if (first) {
+              first = false
+              emitSocketEvent({
+                type: "message",
+                clientMessageID: command.payload.clientMessageID,
+                id: command.payload.clientMessageID,
+                messageID: "",
+                status: "queued",
+                role: "user",
+                content: "Write a 600-word story",
+              })
+              return new Promise((_resolve, reject) => {
+                failFirst = reject
+              })
+            }
+            return new Promise(() => {})
+          }
+        )
+        try {
+          renderSendMessage()
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          )
+          fireEvent.click(await screen.findByLabelText("Stop generation"))
+          failFirst(new Error("Chat command acknowledgement timed out"))
+          await waitFor(() =>
+            expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+              "main",
+              true,
+              undefined,
+              ""
+            )
+          )
+          // The reader opens another thread and sends there.
+          mockActiveThreadId[1]("agent-b")
+          mockMessage[1]("Second question")
+          fireEvent.click(
+            await waitFor(() => screen.getByLabelText("Send message"))
+          )
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
+          )
+          mockSetThreadWaiting.mockClear()
+          // Main's turn is never named; the held wait runs out.
+          await waitFor(
+            () =>
+              expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+                "main",
+                false,
+                undefined,
+                ""
+              ),
+            { timeout: 5_000 }
+          )
+          // The newer thread's waiting state is not touched.
+          expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+            "agent-b",
+            false,
+            expect.anything(),
+            expect.anything()
+          )
+        } finally {
+          mockSocketExecuteCommand.mockReset()
+        }
+      })
+
       it("still says unsent at once, and restores the draft, for a definitive rejection", async () => {
         mockCommandProtocolEnabled[1](true)
         mockMessage[1]("Write a 600-word story")
