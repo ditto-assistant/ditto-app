@@ -7690,7 +7690,12 @@ const handleSimulatorRequest = (
       method
     )
   ) {
-    const routed = handleSimulatorRoutes(path, method, options.body)
+    const routed = handleSimulatorRoutes(
+      path,
+      method,
+      options.body,
+      options.headers
+    )
     if (routed) return routed
   }
 

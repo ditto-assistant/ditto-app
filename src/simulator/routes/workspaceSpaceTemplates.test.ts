@@ -43,8 +43,17 @@ async function ok<T extends z.ZodType>(
   return result.ok as z.infer<T>
 }
 
-async function refusal(url: string, method: Method, body?: unknown) {
-  const result = await fetchDittoAPI(url, z.unknown(), { method, body })
+async function refusal(
+  url: string,
+  method: Method,
+  body?: unknown,
+  headers?: Record<string, string>
+) {
+  const result = await fetchDittoAPI(url, z.unknown(), {
+    method,
+    body,
+    headers,
+  })
   return result.err
 }
 
@@ -168,9 +177,42 @@ describe("simulator space templates", () => {
         await refusal(
           "/api/v5/space-templates/sim-template-writing/spawn",
           "POST",
-          {}
+          {},
+          { "Idempotency-Key": "key-retired" }
         )
       )
     ).toBe("template_retired")
+  })
+
+  it("replays a spawn retried with its Idempotency-Key, as the backend does", async () => {
+    const url = "/api/v5/space-templates/sim-template-research/spawn"
+    const send = (body: unknown, key: string) =>
+      ok(url, SpawnResultSchema, {
+        method: "POST",
+        body,
+        headers: { "Idempotency-Key": key },
+      })
+    const first = await send({ name: "Twice", version: 1 }, "key-replay")
+    const again = await send({ name: "Twice", version: 1 }, "key-replay")
+    expect(again.replayed).toBe(true)
+    expect(again.space.appID).toBe(first.space.appID)
+    expect(first.template.version).toBe(1)
+    const graphs = await ok(
+      "/api/v5/knowledge-graphs",
+      AccessibleKnowledgeGraphsResponseSchema
+    )
+    expect(
+      graphs.knowledgeGraphs.filter((g) => g.appID === first.space.appID)
+    ).toHaveLength(1)
+    expect(
+      getErrorCode(
+        await refusal(url, "POST", { name: "Other" }, {
+          "Idempotency-Key": "key-replay",
+        })
+      )
+    ).toBe("idempotency_conflict")
+    expect(getErrorCode(await refusal(url, "POST", { name: "No key" }))).toBe(
+      "idempotency_key_required"
+    )
   })
 })

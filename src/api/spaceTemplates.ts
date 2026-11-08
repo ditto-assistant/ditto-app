@@ -325,7 +325,8 @@ export interface SpawnTemplateInput {
   version?: number
 }
 
-const templatePath = (id: string) =>
+/** One template's route, shared by the API calls and the preview query. */
+export const spaceTemplatePath = (id: string) =>
   `${SPACE_TEMPLATES_PATH}/${encodeURIComponent(id)}`
 
 export function listSpaceTemplates(): Promise<Result<SpaceTemplateList>> {
@@ -333,7 +334,7 @@ export function listSpaceTemplates(): Promise<Result<SpaceTemplateList>> {
 }
 
 export function getSpaceTemplate(id: string): Promise<Result<TemplatePreview>> {
-  return fetchDittoAPI(templatePath(id), TemplatePreviewSchema)
+  return fetchDittoAPI(spaceTemplatePath(id), TemplatePreviewSchema)
 }
 
 export function publishSpaceTemplate(
@@ -348,7 +349,7 @@ export function publishSpaceTemplate(
 export function unpublishSpaceTemplate(
   id: string
 ): Promise<Result<UnpublishTemplateResponse>> {
-  return fetchDittoAPI(templatePath(id), UnpublishTemplateResponseSchema, {
+  return fetchDittoAPI(spaceTemplatePath(id), UnpublishTemplateResponseSchema, {
     method: "DELETE",
   })
 }
@@ -363,7 +364,7 @@ export function spawnSpaceTemplate(
   body: SpawnTemplateInput,
   idempotencyKey: string
 ): Promise<Result<SpawnResult>> {
-  return fetchDittoAPI(`${templatePath(id)}/spawn`, SpawnResultSchema, {
+  return fetchDittoAPI(`${spaceTemplatePath(id)}/spawn`, SpawnResultSchema, {
     method: "POST",
     body,
     headers: { "Idempotency-Key": idempotencyKey },

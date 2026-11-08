@@ -61,9 +61,16 @@ vi.mock("@/hooks/useSpaceTemplates", () => ({
     },
     refetch: vi.fn(),
   }),
-  useSpawnSpaceTemplate: () => ({
+  // Like the real hook, a created Space is reported through onSpawned.
+  useSpawnSpaceTemplate: (
+    options: { onSpawned?: (result: unknown) => void } = {}
+  ) => ({
     isPending: false,
-    spawn: state.spawn,
+    spawn: async (request: unknown) => {
+      const result = await state.spawn(request)
+      options.onSpawned?.(result)
+      return result
+    },
     startOver: state.startOver,
     aliasFor: (space: { appID: string }) => `alias-${space.appID}`,
   }),

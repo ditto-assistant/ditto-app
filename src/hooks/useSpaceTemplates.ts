@@ -8,6 +8,7 @@ import {
   type PublishTemplateResponse,
   SPACE_TEMPLATES_PATH,
   SpaceTemplateListSchema,
+  spaceTemplatePath,
   type SpawnResult,
   spawnSpaceTemplate,
   type SpawnTemplateInput,
@@ -46,7 +47,7 @@ export function useSpaceTemplates(enabled?: Accessor<boolean>) {
 export function useSpaceTemplate(id: Accessor<string>) {
   return useDittoQuery({
     queryKey: () => [SPACE_TEMPLATES_QUERY_KEY, "preview", id()],
-    url: () => `/api/v5/space-templates/${encodeURIComponent(id())}`,
+    url: () => spaceTemplatePath(id()),
     schema: TemplatePreviewSchema,
     enabled: () => id() !== "",
     staleTime: 30 * 1000,
@@ -154,9 +155,13 @@ type SpawnVars = { request: SpawnRequest; idempotencyKey: string }
 /**
  * Create a Space from a template. `spawn` resolves with the result (or
  * rejects after the failure has been shown). Retrying the same request, from
- * the dialog or the error's "Try again", sends the same Idempotency-Key.
+ * the dialog or the error's "Try again", sends the same Idempotency-Key;
+ * after an idempotency conflict the retry is a new request with a new key.
+ * `onSpawned` runs once per created Space, whichever of the two made it.
  */
-export function useSpawnSpaceTemplate() {
+export function useSpawnSpaceTemplate(
+  options: { onSpawned?: (result: SpawnResult) => void } = {}
+) {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -192,16 +197,21 @@ export function useSpawnSpaceTemplate() {
       }
       // The new Space has to be in the access list before switching into it.
       await Promise.all(invalidations)
+      options.onSpawned?.(result)
     },
     onError: (error, vars) => {
       // The key now names a different request; the next try needs a new one.
-      if (getErrorCode(error) === "idempotency_conflict") keys.reset()
+      const conflict = getErrorCode(error) === "idempotency_conflict"
+      if (conflict) keys.reset()
       notifyError(error, t, {
         operation: t(msg("Couldn't create the Space")),
         where: "Settings › Spaces & sharing › Templates",
         // Same key: a retry after a lost response replays, never duplicates.
         onRetry: () => {
-          void mutation.mutate(vars).catch(() => {})
+          const idempotencyKey = conflict
+            ? keys.keyFor(spawnFingerprint(vars.request))
+            : vars.idempotencyKey
+          void mutation.mutate({ ...vars, idempotencyKey }).catch(() => {})
         },
       })
     },

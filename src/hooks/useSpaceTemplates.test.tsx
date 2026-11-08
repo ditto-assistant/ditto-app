@@ -122,6 +122,29 @@ describe("useSpawnSpaceTemplate", () => {
     expect(keyOf(2)).not.toBe(keyOf(1))
   })
 
+  it("retries an idempotency conflict with a new key, and finishes through onSpawned", async () => {
+    mocks.spawn
+      .mockResolvedValueOnce({
+        err: new DittoBackendError({
+          status: 409,
+          message: "conflict",
+          code: "idempotency_conflict",
+        }),
+      })
+      .mockResolvedValueOnce({ ok: spawnResult() })
+    const onSpawned = vi.fn()
+    const { result } = renderWithClient(() =>
+      useSpawnSpaceTemplate({ onSpawned })
+    )
+    await result.spawn(request).catch(() => {})
+    const { onRetry } = mocks.notifyError.mock.calls[0][2] as {
+      onRetry: () => void
+    }
+    onRetry()
+    await vi.waitFor(() => expect(onSpawned).toHaveBeenCalledTimes(1))
+    expect(keyOf(1)).not.toBe(keyOf(0))
+  })
+
   it("drops the key after an idempotency conflict", async () => {
     mocks.spawn.mockResolvedValue({
       err: new DittoBackendError({

@@ -633,7 +633,12 @@ async function answerSimulatorRequest(
   // Routes no legacy handler answers (src/simulator/routes/). Consulted last
   // so the specialised handlers above keep precedence; fetchDittoAPI falls
   // back to this helper, so both fetch layers reach the same table.
-  const routed = handleSimulatorRoutes(path, method, options.body)
+  const routed = handleSimulatorRoutes(
+    path,
+    method,
+    options.body,
+    options.headers
+  )
   if (routed) {
     return simulatorRawResponse(
       routed.status === 204 ? undefined : routed.body,

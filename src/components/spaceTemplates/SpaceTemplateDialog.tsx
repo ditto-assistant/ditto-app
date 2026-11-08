@@ -53,7 +53,18 @@ export function SpaceTemplateDialog(props: {
   const id = () => props.templateId ?? ""
   const preview = useSpaceTemplate(id)
   const companies = useCompanies()
-  const spawner = useSpawnSpaceTemplate()
+  // Runs for every created Space, also one made by the error toast's "Try
+  // again", so the dialog always switches into it and shows what is next.
+  const spawner = useSpawnSpaceTemplate({
+    onSpawned: (created) => {
+      const alias = spawner.aliasFor(created.space)
+      runAfterSurfaceLeave(() => setActiveGraphAlias(alias))
+      toast.success(
+        t(msg("Created {{name}} from a template"), { name: created.space.name })
+      )
+      setResult(created)
+    },
+  })
 
   const [name, setName] = createSignal("")
   const [nameTouched, setNameTouched] = createSignal(false)
@@ -88,19 +99,14 @@ export function SpaceTemplateDialog(props: {
     const p = data()
     if (!p || !canCreate()) return
     try {
-      const created = await spawner.spawn({
+      // Success is handled by onSpawned above.
+      await spawner.spawn({
         templateId: p.template.id,
         name: effectiveName(),
         companyId: companyId() || undefined,
         // The version on screen, even if it is republished meanwhile.
         version: p.version,
       })
-      const alias = spawner.aliasFor(created.space)
-      runAfterSurfaceLeave(() => setActiveGraphAlias(alias))
-      toast.success(
-        t(msg("Created {{name}} from a template"), { name: created.space.name })
-      )
-      setResult(created)
     } catch {
       // useSpawnSpaceTemplate has shown the failure, with Try again.
     }

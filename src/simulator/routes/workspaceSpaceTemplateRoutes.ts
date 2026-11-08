@@ -307,11 +307,14 @@ const seedTemplates = (): SimTemplate[] => [
 
 let templates = seedTemplates()
 let templateCounter = 0
+/** Spawns by Idempotency-Key, as the backend's ledger replays them. */
+let spawns = new Map<string, { fingerprint: string; result: unknown }>()
 
 /** Restore the seeds (tests). */
 export function resetSpaceTemplateSimulatorState(): void {
   templates = seedTemplates()
   templateCounter = 0
+  spawns = new Map()
 }
 
 const coded = (
@@ -455,23 +458,24 @@ export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
         }
     draft.companyId = visibility === "company" ? app.companyId : ""
 
-    if (body.dryRun === true) {
-      return {
-        dryRun: true,
-        unchanged: false,
-        preview: preview({
-          ...draft,
-          latestVersion: draft.latestVersion + 1,
-        }),
-      }
-    }
-
     const unchanged =
       !!existing &&
       !existing.retired &&
       existing.name === name &&
       existing.description === description &&
       existing.visibility === visibility
+    if (body.dryRun === true) {
+      return {
+        dryRun: true,
+        unchanged,
+        preview: preview({
+          ...draft,
+          latestVersion: unchanged
+            ? draft.latestVersion
+            : draft.latestVersion + 1,
+        }),
+      }
+    }
     let saved: SimTemplate
     if (existing) {
       if (!unchanged) {
@@ -509,9 +513,32 @@ export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
     template.updatedAt = workspaceNow()
     return { template: summary(template) }
   }),
-  route("POST", "/api/v5/space-templates/:id/spawn", ({ params, body }) => {
+  route("POST", "/api/v5/space-templates/:id/spawn", ({ params, body, headers }) => {
     const template = visibleTemplate(params.id)
     if (!template) return coded(404, "template_not_found", "template not found")
+    const key = headers?.["idempotency-key"]?.trim() ?? ""
+    if (!key)
+      return coded(400, "idempotency_key_required", "idempotency key required")
+    const requested =
+      typeof body.version === "number" && body.version > 0
+        ? body.version
+        : template.latestVersion
+    const fingerprint = JSON.stringify([
+      template.id,
+      text(body.name),
+      text(body.companyId),
+      requested,
+    ])
+    // A retry of a committed spawn replays it, before any check its own
+    // success could now fail; a different request under the key is refused.
+    const prior = spawns.get(key)
+    if (prior) {
+      if (prior.fingerprint !== fingerprint)
+        return coded(409, "idempotency_conflict", "idempotency key reused")
+      return { ...(prior.result as Record<string, unknown>), replayed: true }
+    }
+    if (requested > template.latestVersion)
+      return coded(400, "template_input_invalid", "no such template version")
     if (template.retired)
       return coded(409, "template_retired", "template is retired")
     if (findApp(template.sourceAppID)?.archived)
@@ -532,8 +559,8 @@ export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
     app.metadata.description = template.description
     workspace.apps.push(app)
     const c = template.content
-    const created = (key: string, n: number) => `${app.appID}-${key}-${n}`
-    return {
+    const created = (kind: string, n: number) => `${app.appID}-${kind}-${n}`
+    const result = {
       replayed: false,
       space: {
         appID: app.appID,
@@ -545,7 +572,7 @@ export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
       template: {
         id: template.id,
         name: template.name,
-        version: template.latestVersion,
+        version: requested,
       },
       created: {
         agents: c.agents.map((a, i) => ({
@@ -572,5 +599,7 @@ export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
       },
       connectorRequirements: c.connectorRequirements,
     }
+    spawns.set(key, { fingerprint, result })
+    return result
   }),
 ]

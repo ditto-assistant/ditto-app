@@ -163,9 +163,10 @@ export function spaceTemplateRefusal(
         reportable: false,
       }
     case "idempotency_conflict":
+      // Other operations use this code too, so the copy names none.
       return {
         title: t(msg("This request changed since you sent it")),
-        message: t(msg("Check the details and create the Space again.")),
+        message: t(msg("Check the details, then try again.")),
         retryable: false,
         reportable: false,
       }
