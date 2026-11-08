@@ -9527,6 +9527,80 @@ describe("SendMessage", () => {
         }
       })
 
+      it("carries out a held Stop once a later frame names the accepted turn", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        let failSubmit!: (error: unknown) => void
+        let clientMessageID = ""
+        mockSocketExecuteCommand.mockImplementation(
+          async (command: {
+            name: string
+            payload: Record<string, unknown>
+          }) => {
+            if (command.name === "turn.submit") {
+              clientMessageID = String(command.payload.clientMessageID)
+              // Accepted, but this frame does not name the turn.
+              emitSocketEvent({
+                type: "message",
+                clientMessageID,
+                id: clientMessageID,
+                messageID: "",
+                status: "queued",
+                role: "user",
+                content: "Write a 600-word story",
+              })
+              return new Promise((_resolve, reject) => {
+                failSubmit = reject
+              })
+            }
+            return {
+              type: "command.ack",
+              data: {
+                turnID: "turn-late",
+                messageID: "turn-late",
+                disposition: "canceled",
+                revision: 2,
+                message: queueRow({
+                  id: "turn-late",
+                  messageID: "turn-late",
+                  status: "canceled",
+                }),
+              },
+            }
+          }
+        )
+        try {
+          renderSendMessage()
+
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          )
+          fireEvent.click(await screen.findByLabelText("Stop generation"))
+          failSubmit(new Error("Chat command acknowledgement timed out"))
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          // The turn is named only now.
+          emitSocketEvent({
+            type: "stream.start",
+            clientMessageID,
+            turnID: "turn-late",
+            messageID: "turn-late",
+          })
+
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+              expect.objectContaining({
+                name: "turn.cancel",
+                payload: { turnID: "turn-late" },
+              })
+            )
+          )
+          expect(unsent()).toEqual([])
+        } finally {
+          mockSocketExecuteCommand.mockReset()
+        }
+      })
+
       it("still says unsent at once, and restores the draft, for a definitive rejection", async () => {
         mockCommandProtocolEnabled[1](true)
         mockMessage[1]("Write a 600-word story")

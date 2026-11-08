@@ -8,6 +8,9 @@ import type { ChatSocketClient, ChatSocketEvent } from "@/api/chatSocket"
  */
 export const TURN_ACCEPTANCE_GRACE_MS = 4_000
 
+/** How long a Stop held during a send waits for a frame to name the turn. */
+export const HELD_STOP_NAME_WAIT_MS = 15_000
+
 /** Proof the server holds a turn. `turnID` is null when no frame named it. */
 export interface TurnAcceptance {
   turnID: string | null
@@ -18,6 +21,8 @@ export interface TurnAcceptanceWatch {
   accepted: () => TurnAcceptance | null
   /** Resolve once accepted, or with null after `ms`. */
   wait: (ms: number) => Promise<TurnAcceptance | null>
+  /** Resolve with the turn's id once a frame names it, or null after `ms`. */
+  named: (ms: number) => Promise<string | null>
   dispose: () => void
 }
 
@@ -44,6 +49,7 @@ export function watchTurnAcceptance(
 ): TurnAcceptanceWatch {
   let acceptance: TurnAcceptance | null = null
   const waiters = new Set<(value: TurnAcceptance) => void>()
+  const namers = new Set<(turnID: string) => void>()
   const dispose =
     client && clientMessageID
       ? client.onEvent((event) => {
@@ -55,6 +61,10 @@ export function watchTurnAcceptance(
           const settled = acceptance
           for (const resolve of waiters) resolve(settled)
           waiters.clear()
+          if (settled.turnID) {
+            for (const resolve of namers) resolve(settled.turnID)
+            namers.clear()
+          }
         })
       : () => {}
   return {
@@ -73,9 +83,25 @@ export function watchTurnAcceptance(
         waiters.add(done)
       })
     },
+    named: (ms) => {
+      if (acceptance?.turnID || ms <= 0)
+        return Promise.resolve(acceptance?.turnID ?? null)
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          namers.delete(done)
+          resolve(acceptance?.turnID ?? null)
+        }, ms)
+        const done = (turnID: string) => {
+          clearTimeout(timer)
+          resolve(turnID)
+        }
+        namers.add(done)
+      })
+    },
     dispose: () => {
       dispose()
       waiters.clear()
+      namers.clear()
     },
   }
 }

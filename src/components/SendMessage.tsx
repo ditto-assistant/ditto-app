@@ -98,6 +98,7 @@ import {
   newClientMessageID,
 } from "@/api/chatSocket"
 import {
+  HELD_STOP_NAME_WAIT_MS,
   TURN_ACCEPTANCE_GRACE_MS,
   type TurnAcceptanceWatch,
   watchTurnAcceptance,
@@ -6393,6 +6394,8 @@ export default function SendMessage(props: SendMessageProps) {
     // turn even when the command's answer is lost or a later step throws
     // (DITTO-2541). Set at dispatch; disposed in `finally`.
     let turnAcceptance: TurnAcceptanceWatch | null = null
+    // Kept past `finally` only while a held Stop waits for the turn's name.
+    let keepAcceptanceWatch = false
     // Renames the row drawn at send into the server's turn: the same step the
     // acknowledgement takes, also used when the turn is known only from its
     // frames.
@@ -7600,7 +7603,8 @@ export default function SendMessage(props: SendMessageProps) {
             null
           // A Stop pressed while the send was in flight is carried out on the
           // accepted turn below, which needs the turn to read as running here.
-          const holdStop = !!ownedSubmission.stopOnAck && !!acceptedTurnID
+          // When no frame has named the turn yet, the Stop waits for one.
+          const holdStop = !!ownedSubmission.stopOnAck
           if (!ownedSubmission.acked) {
             // A named turn takes over the row drawn at send. Without a name the
             // row cannot be renamed, so `finally` discards it by its
@@ -7609,7 +7613,7 @@ export default function SendMessage(props: SendMessageProps) {
             if (acceptedTurnID && adoptAcceptedTurn)
               adoptAcceptedTurn(acceptedTurnID)
             if (holdStop) {
-              setActiveCommandTurnID(acceptedTurnID!)
+              if (acceptedTurnID) setActiveCommandTurnID(acceptedTurnID)
               setThreadWaiting(targetAgentID, true, undefined, target.kgID)
               setIsWaitingForResponse(true)
             } else if (sameSubmissionScope()) {
@@ -7623,15 +7627,30 @@ export default function SendMessage(props: SendMessageProps) {
           if (holdStop) {
             // Stop was pressed while the send was in flight; carry it out on
             // the turn the server accepted, as the acknowledgement path does.
+            // Without a name yet, keep listening for the frame that names it.
             const heldScope = ownedSubmission.stopScope
-            setActiveCommandTurnID(acceptedTurnID!)
-            queueMicrotask(() => {
+            const watch = turnAcceptance
+            if (!acceptedTurnID && watch) keepAcceptanceWatch = true
+            void (async () => {
+              // After `finally`, which clears this send's held stop request.
+              await Promise.resolve()
+              const turnID =
+                acceptedTurnID ??
+                (await watch?.named(HELD_STOP_NAME_WAIT_MS)) ??
+                null
+              if (keepAcceptanceWatch) watch?.dispose()
               if (!sameSubmissionAccount()) return
               if (heldScope !== undefined && composerScopeKey() !== heldScope)
                 return
+              if (!turnID) {
+                // Nothing named the turn: leave it to its frames.
+                if (sameSubmissionScope()) finishSubmissionWaiting()
+                return
+              }
+              setActiveCommandTurnID(turnID)
               flush()
               void handleStopGeneration()
-            })
+            })()
           }
           receipt = {
             status: "started",
@@ -7694,7 +7713,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
-      turnAcceptance?.dispose()
+      if (!keepAcceptanceWatch) turnAcceptance?.dispose()
       // A send that never reached the server (rejected, cancelled, failed or
       // moved to another account) takes the row it drew at send with it.
       if (sendingRow) {
