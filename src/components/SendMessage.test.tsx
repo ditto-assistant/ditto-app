@@ -2355,6 +2355,7 @@ describe("SendMessage", () => {
     mockActiveThreadId[1]("thread-two")
     mockMessage[1]("second thread draft")
     mockDocuments[1]([])
+    flush()
     view.unmount()
     expect(mockMessage[0]()).toBe("second thread draft")
     mockMessage[1]("")
