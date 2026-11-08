@@ -45897,6 +45897,250 @@
     "Ditto couldn't finish this answer. Please try again.": {
       "hash": "fc19ef1a170f5090",
       "source": "Ditto couldn't finish this answer. Please try again."
+    },
+    "A more comfortable sign-in and consent experience": {
+      "source": "A more comfortable sign-in and consent experience",
+      "hash": "2d4f1b5a0c0e3e9c"
+    },
+    "A new Links section on Home shows recent links and ones you may have missed. Preview links, spot unread items, and hide missed links you no longer need.": {
+      "source": "A new Links section on Home shows recent links and ones you may have missed. Preview links, spot unread items, and hide missed links you no longer need.",
+      "hash": "4b7683250f59d1c0"
+    },
+    "A simpler mobile chat header": {
+      "source": "A simpler mobile chat header",
+      "hash": "89d3bd71054e8cf6"
+    },
+    "About {{likely}} in {{month}}": {
+      "source": "About {{likely}} in {{month}}",
+      "hash": "7e4cbece35a6d594"
+    },
+    "Agent and partner connections no longer ask you to choose an access duration. Consent explains whether the connection lasts until you disconnect it or for up to 30 days, depending on what’s available for your account.": {
+      "source": "Agent and partner connections no longer ask you to choose an access duration. Consent explains whether the connection lasts until you disconnect it or for up to 30 days, depending on what’s available for your account.",
+      "hash": "f237f954084b4c0a"
+    },
+    "Agent lists load as you scroll": {
+      "source": "Agent lists load as you scroll",
+      "hash": "b74147cb372287c1"
+    },
+    "Ask Home about your memories": {
+      "source": "Ask Home about your memories",
+      "hash": "d77a1c34d7fe49ef"
+    },
+    "Based on your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.": {
+      "source": "Based on your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.",
+      "hash": "2ad7cfd082163680"
+    },
+    "Browse Router endpoints and sessions together": {
+      "source": "Browse Router endpoints and sessions together",
+      "hash": "94cf3068287e1d84"
+    },
+    "Chat actions, {{count}} unread notifications": {
+      "source": "Chat actions, {{count}} unread notifications",
+      "hash": "dff7154295d4a50c"
+    },
+    "Chat apps now appear above agents": {
+      "source": "Chat apps now appear above agents",
+      "hash": "941d6973a1146c1f"
+    },
+    "Choose agent connections that last until revoked": {
+      "source": "Choose agent connections that last until revoked",
+      "hash": "ace344299fe9f929"
+    },
+    "Connect Instant as a model provider": {
+      "source": "Connect Instant as a model provider",
+      "hash": "50b34afceef036fd"
+    },
+    "Find recent and missed links on Home": {
+      "source": "Find recent and missed links on Home",
+      "hash": "3e4c34ac6afe50c6"
+    },
+    "Find Router work in Code": {
+      "source": "Find Router work in Code",
+      "hash": "004b4a01b3b8ee1d"
+    },
+    "Find your Chat apps sooner": {
+      "source": "Find your Chat apps sooner",
+      "hash": "a7edb8f02f4bacb8"
+    },
+    "Follow search progress and read richer answers": {
+      "source": "Follow search progress and read richer answers",
+      "hash": "caa8bdf1f0c82eb8"
+    },
+    "from {{name}} in {{where}}": {
+      "source": "from {{name}} in {{where}}",
+      "hash": "38473e45f6250ab7"
+    },
+    "Hide {{title}}": {
+      "source": "Hide {{title}}",
+      "hash": "750a6bcf7ba8e7ae"
+    },
+    "Home now searches your memories to answer questions and create briefings. It grounds answers in retrieved details, including dates and recorded status, to make the context clear.": {
+      "source": "Home now searches your memories to answer questions and create briefings. It grounds answers in retrieved details, including dates and recorded status, to make the context clear.",
+      "hash": "ecfd8dd125528d1a"
+    },
+    "Identify the connection behind a saved memory": {
+      "source": "Identify the connection behind a saved memory",
+      "hash": "3b45129a70472e71"
+    },
+    "If you have your own enabled Instant key, you can now use Instant models in the model picker, Settings, and Ditto Code. Add or reconnect your key to get started.": {
+      "source": "If you have your own enabled Instant key, you can now use Instant models in the model picker, Settings, and Ditto Code. Add or reconnect your key to get started.",
+      "hash": "02bb9f277f16f640"
+    },
+    "in {{where}}": {
+      "source": "in {{where}}",
+      "hash": "63e03f3493c980f0"
+    },
+    "In the Agents pane, rows and additional agents now load as you scroll, helping large lists feel more responsive. Ditto stays pinned at the top so it’s always easy to find.": {
+      "source": "In the Agents pane, rows and additional agents now load as you scroll, helping large lists feel more responsive. Ditto stays pinned at the top so it’s always easy to find.",
+      "hash": "deb081ec69bce4c1"
+    },
+    "Keep up with links shared with you": {
+      "source": "Keep up with links shared with you",
+      "hash": "38062c8ac75a8d3a"
+    },
+    "Likely {{range}}.": {
+      "source": "Likely {{range}}.",
+      "hash": "821c1a95a15d30b3"
+    },
+    "Memories saved through a named OAuth connection now show that connection’s name, such as Claude (personal), so it’s easier to tell which connected app saved them.": {
+      "source": "Memories saved through a named OAuth connection now show that connection’s name, such as Claude (personal), so it’s easier to tell which connected app saved them.",
+      "hash": "2e469a0e61c53656"
+    },
+    "Memories saved through this connection are filed under this name. Connecting a second account of the same app? Give each its own name, such as the account's email. Ditto is not told which account is connecting.": {
+      "source": "Memories saved through this connection are filed under this name. Connecting a second account of the same app? Give each its own name, such as the account's email. Ditto is not told which account is connecting.",
+      "hash": "c90776c6fc38676c"
+    },
+    "mentioned {{count}} times": {
+      "source": "mentioned {{count}} times",
+      "hash": "66d8c3209bb41173"
+    },
+    "Not enough steady history for a range yet.": {
+      "source": "Not enough steady history for a range yet.",
+      "hash": "66fbfd1e31b7fdea"
+    },
+    "Open chat actions from one menu": {
+      "source": "Open chat actions from one menu",
+      "hash": "a05cd718fec9a73c"
+    },
+    "Pace from your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.": {
+      "source": "Pace from your last {{weeks}} weeks. Recomputed daily. An estimate, not a promise.",
+      "hash": "6eaced2601cffd02"
+    },
+    "Pace from your last week. Recomputed daily. An estimate, not a promise.": {
+      "source": "Pace from your last week. Recomputed daily. An estimate, not a promise.",
+      "hash": "df674b599ce9bb82"
+    },
+    "Recomputed daily. An estimate, not a promise.": {
+      "source": "Recomputed daily. An estimate, not a promise.",
+      "hash": "323d84df2f90bc26"
+    },
+    "Router endpoints now appear in the Code group instead of the Agents list. Open an endpoint to find its sessions, and archive a finished session with the option to undo.": {
+      "source": "Router endpoints now appear in the Code group instead of the Agents list. Open an endpoint to find its sessions, and archive a finished session with the option to undo.",
+      "hash": "92685e0452a43096"
+    },
+    "See a clearer estimate before your plan resets": {
+      "source": "See a clearer estimate before your plan resets",
+      "hash": "0b6f8ddb69990301"
+    },
+    "See which connection saved a memory": {
+      "source": "See which connection saved a memory",
+      "hash": "f7f4bacb26f1b356"
+    },
+    "Sign-in and consent pages use dark mode": {
+      "source": "Sign-in and consent pages use dark mode",
+      "hash": "dfdfb426056a95f5"
+    },
+    "Sign-in, sign-up, consent, and error pages now match Ditto’s dark appearance, including before the page finishes loading.": {
+      "source": "Sign-in, sign-up, consent, and error pages now match Ditto’s dark appearance, including before the page finishes loading.",
+      "hash": "63fbe6860d511a35"
+    },
+    "Switch memory": {
+      "source": "Switch memory",
+      "hash": "d1ab9eed81af1c92"
+    },
+    "The Chat apps list now appears just below Ditto, so you can find conversations from connected apps without scrolling past your agents.": {
+      "source": "The Chat apps list now appears just below Ditto, so you can find conversations from connected apps without scrolling past your agents.",
+      "hash": "6041f373f79fa91c"
+    },
+    "The Home month card leads with a central estimate of your spend, with a likely range shown separately when available. It explains when your usage history is too limited for a range, highlights when the estimate could exceed your remaining included credit, and tells you what history informs the forecast.": {
+      "source": "The Home month card leads with a central estimate of your spend, with a likely range shown separately when available. It explains when your usage history is too limited for a range, highlights when the estimate could exceed your remaining included credit, and tells you what history informs the forecast.",
+      "hash": "b1aa3fd8235904e0"
+    },
+    "The mobile chat header is less crowded, with chat history, search, chat details, memory switching, notifications, temporary chat, and Home gathered in one menu. Drawers opened from the menu now transition consistently.": {
+      "source": "The mobile chat header is less crowded, with chat history, search, chat details, memory switching, notifications, temporary chat, and Home gathered in one menu. Drawers opened from the menu now transition consistently.",
+      "hash": "bc39d10333bc4359"
+    },
+    "This access lasts up to 30 days unless you revoke it sooner; connect again after that. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents.": {
+      "source": "This access lasts up to 30 days unless you revoke it sooner; connect again after that. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents.",
+      "hash": "c0630a2be09bab44"
+    },
+    "This access stays until you revoke it. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents.": {
+      "source": "This access stays until you revoke it. Ditto uses access tokens that last an hour and renews them meanwhile. You can revoke it any time from Settings → Agents.",
+      "hash": "f31b35913ef99df6"
+    },
+    "This connection lasts up to 30 days unless you disconnect it sooner, in Ditto Settings or in the app; reconnect it after that. The app gets access tokens that last an hour and are renewed while it stays connected.": {
+      "source": "This connection lasts up to 30 days unless you disconnect it sooner, in Ditto Settings or in the app; reconnect it after that. The app gets access tokens that last an hour and are renewed while it stays connected.",
+      "hash": "592f12530ca894e0"
+    },
+    "This connection lasts up to 30 days unless you disconnect it sooner; reconnect it after that. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents.": {
+      "source": "This connection lasts up to 30 days unless you disconnect it sooner; reconnect it after that. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents.",
+      "hash": "0f4d1c2a471ad56c"
+    },
+    "This connection stays until you disconnect it, in Ditto Settings or in the app. The app gets access tokens that last an hour and are renewed while it stays connected.": {
+      "source": "This connection stays until you disconnect it, in Ditto Settings or in the app. The app gets access tokens that last an hour and are renewed while it stays connected.",
+      "hash": "eda8e164287793d1"
+    },
+    "This connection stays until you disconnect it. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents.": {
+      "source": "This connection stays until you disconnect it. Ditto uses access tokens that last an hour and renews them while it stays connected. You can rename, move or revoke it any time from Settings → Agents.",
+      "hash": "6808e1c94248aadd"
+    },
+    "Understand your monthly credit outlook": {
+      "source": "Understand your monthly credit outlook",
+      "hash": "809f00b7441a8ad4"
+    },
+    "Use your Instant key with Ditto": {
+      "source": "Use your Instant key with Ditto",
+      "hash": "606e28e0c3872f7d"
+    },
+    "Used {{used}} so far; about {{likely}} by month end, likely {{range}}.": {
+      "source": "Used {{used}} so far; about {{likely}} by month end, likely {{range}}.",
+      "hash": "6db38a37d616a05c"
+    },
+    "You can follow progress while Home searches, then read formatted answers with details such as totals and peak periods. Follow-up questions can refer back to relevant information, and existing cards stay available if answer formatting fails.": {
+      "source": "You can follow progress while Home searches, then read formatted answers with details such as totals and peak periods. Follow-up questions can refer back to relevant information, and existing cards stay available if answer formatting fails.",
+      "hash": "521b94bd0b58d0c7"
+    },
+    "You can revoke access any time in Ditto Settings. Ditto uses short-lived access tokens and can renew them for 30 days.": {
+      "source": "You can revoke access any time in Ditto Settings. Ditto uses short-lived access tokens and can renew them for 30 days.",
+      "hash": "69ad9f8099ce725b"
+    },
+    "You might have missed": {
+      "source": "You might have missed",
+      "hash": "d04e51bfa6937f34"
+    },
+    "Your usage swings a lot from week to week, so this is rough.": {
+      "source": "Your usage swings a lot from week to week, so this is rough.",
+      "hash": "1cb575570b2fffa4"
+    },
+    "A simpler mobile composer": {
+      "hash": "097540598d67832c",
+      "source": "A simpler mobile composer"
+    },
+    "Dictate message": {
+      "hash": "9c84d6622566d334",
+      "source": "Dictate message"
+    },
+    "End the live call to dictate a message": {
+      "hash": "671753df91f725af",
+      "source": "End the live call to dictate a message"
+    },
+    "Find composer actions in one place": {
+      "hash": "d2884ffc9f408682",
+      "source": "Find composer actions in one place"
+    },
+    "The mobile composer brings attachment and chat actions into a streamlined control menu, keeping the message field clear while making it easy to add photos, files, connected sources, or start an audio message. You can also dictate a message and have the transcription added to your draft.": {
+      "hash": "3c9e39e24ffd38fb",
+      "source": "The mobile composer brings attachment and chat actions into a streamlined control menu, keeping the message field clear while making it easy to add photos, files, connected sources, or start an audio message. You can also dictate a message and have the transcription added to your draft."
     }
   }
 }
