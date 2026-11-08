@@ -52,6 +52,16 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("Fast tools control", () => {
+  it("hides stale preview-credit setup on a workspace graph", () => {
+    state.graph = "app_other"
+    state.canCreatePreviewCredits = true
+    render(() => <TrajectoryControl />)
+    flush()
+    expect(
+      screen.queryByRole("button", { name: "Set up preview test balance" })
+    ).toBeNull()
+    expect(setup.post).not.toHaveBeenCalled()
+  })
   it("does not claim revocation before status is known", () => {
     state.known = false
     writeTrajectoryControl("test-user", "", DEFAULT_TRAJECTORY_CONTROL)

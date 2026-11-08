@@ -147,7 +147,7 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
             </Show>
           </p>
         </Show>
-        <Show when={status()?.canCreatePreviewCredits}>
+        <Show when={graph() === "" && status()?.canCreatePreviewCredits}>
           <div class="mt-2 space-y-2 text-xs">
             <p>
               <T>
