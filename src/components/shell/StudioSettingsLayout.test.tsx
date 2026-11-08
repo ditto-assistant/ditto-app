@@ -1,7 +1,7 @@
 import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { visibleNavigationSpaceItems } from "@/components/modals/Settings/settingsNav"
+import { visibleSettingsTabItems } from "@/components/modals/Settings/settingsNav"
 import StudioSettingsLayout from "./StudioSettingsLayout"
 
 // The Workflows item's suggestion count has its own tests; it reads the
@@ -15,15 +15,6 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => mediaState.desktop,
 }))
 vi.mock("./listMotion", () => ({ createListMotion: () => () => {} }))
-const surfaces = vi.hoisted(() => ({
-  openAI: vi.fn(),
-  openConnections: vi.fn(),
-}))
-vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
-  requestAI: surfaces.openAI,
-  requestConnections: surfaces.openConnections,
-}))
 afterEach(() => {
   cleanup()
   mediaState.desktop = true
@@ -36,9 +27,8 @@ describe("Studio Settings keyboard navigation", () => {
     render(() => (
       <StudioSettingsLayout
         enabled
-        space="settings"
         activeTab="dev"
-        items={visibleNavigationSpaceItems("settings", () => true)}
+        items={visibleSettingsTabItems(() => true)}
         onSelect={() => {}}
       >
         <div data-testid="settings-content-scroll" />
@@ -57,9 +47,8 @@ describe("Studio Settings keyboard navigation", () => {
     render(() => (
       <StudioSettingsLayout
         enabled
-        space="settings"
         activeTab="preferences"
-        items={visibleNavigationSpaceItems("settings", () => true)}
+        items={visibleSettingsTabItems(() => true)}
         onSelect={() => {}}
       >
         <input aria-label="Setting value" />
@@ -79,19 +68,14 @@ describe("Studio Settings keyboard navigation", () => {
     ).toBeInTheDocument()
   })
 
-  it.each(["ai", "connections"] as const)(
-    "leaves desktop %s navigation to the sidebar panel, with no in-page tab strip or Customize switch",
-    (space) => {
-      render(() => (
+  it.each(["models", "mcp"] as const)(
+    "leaves desktop navigation for former Customize page %s to the sidebar panel",
+    (tab) => {
+      const { container } = render(() => (
         <StudioSettingsLayout
           enabled
-          space={space}
-          activeTab={space === "ai" ? "models" : "mcp"}
-          items={visibleNavigationSpaceItems(space, () => true)}
-          pickerItems={[
-            ...visibleNavigationSpaceItems("ai", () => true),
-            ...visibleNavigationSpaceItems("connections", () => true),
-          ]}
+          activeTab={tab}
+          items={visibleSettingsTabItems(() => true)}
           onSelect={() => {}}
         >
           <input aria-label="Setting value" />
@@ -99,15 +83,16 @@ describe("Studio Settings keyboard navigation", () => {
       ))
       expect(screen.queryByRole("tablist")).toBeNull()
       expect(screen.queryByRole("tab")).toBeNull()
-      expect(screen.queryByRole("group", { name: "Customize" })).toBeNull()
-      expect(
-        screen.queryByRole("button", { name: "Customize section" })
-      ).toBeNull()
+      expect(screen.queryByText("Customize")).toBeNull()
       expect(screen.queryByRole("button", { name: /section$/ })).toBeNull()
+      // A directory page keeps its full-width layout inside Settings.
+      expect(
+        container.querySelector(".studio-settings-layout")
+      ).toHaveAttribute("data-space", tab === "models" ? "ai" : "connections")
       // The content still names the sidebar tab that labels it.
       expect(screen.getByRole("tabpanel")).toHaveAttribute(
         "aria-labelledby",
-        `studio-settings-tab-${space === "ai" ? "models" : "mcp"}`
+        `studio-settings-tab-${tab}`
       )
       expect(
         screen.getByRole("textbox", { name: "Setting value" })
@@ -115,26 +100,21 @@ describe("Studio Settings keyboard navigation", () => {
     }
   )
 
-  it("offers both halves of Customize in the mobile picker and routes across them", async () => {
+  it("offers former Customize pages in the one Settings mobile picker", async () => {
     mediaState.desktop = false
     const select = vi.fn()
     render(() => (
       <StudioSettingsLayout
         enabled
-        space="ai"
         activeTab="agents"
-        items={visibleNavigationSpaceItems("ai", () => true)}
-        pickerItems={[
-          ...visibleNavigationSpaceItems("ai", () => true),
-          ...visibleNavigationSpaceItems("connections", () => true),
-        ]}
+        items={visibleSettingsTabItems(() => true)}
         onSelect={select}
       >
         <div />
       </StudioSettingsLayout>
     ))
     expect(screen.queryByRole("tablist")).toBeNull()
-    expect(screen.queryByRole("group", { name: "Customize" })).toBeNull()
+    expect(screen.queryByText("Customize")).toBeNull()
     const press = async (element: Element) => {
       await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
       flush()
@@ -143,20 +123,25 @@ describe("Studio Settings keyboard navigation", () => {
       await fireEvent.click(element)
       flush()
     }
-    const trigger = screen.getByRole("button", { name: "Customize section" })
+    const trigger = screen.getByRole("button", { name: "Settings section" })
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     flush()
     await press(await screen.findByRole("menuitemradio", { name: "Models" }))
     expect(select).toHaveBeenCalledWith("models")
-    expect(surfaces.openConnections).not.toHaveBeenCalled()
 
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     flush()
     await press(
       await screen.findByRole("menuitemradio", { name: "Connectors" })
     )
-    expect(surfaces.openConnections).toHaveBeenCalledWith("apps")
-    expect(select).toHaveBeenCalledOnce()
-    expect(surfaces.openAI).not.toHaveBeenCalled()
+    expect(select).toHaveBeenLastCalledWith("apps")
+
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    flush()
+    await press(
+      await screen.findByRole("menuitemradio", { name: "Appearance" })
+    )
+    expect(select).toHaveBeenLastCalledWith("preferences")
+    expect(select).toHaveBeenCalledTimes(3)
   })
 })

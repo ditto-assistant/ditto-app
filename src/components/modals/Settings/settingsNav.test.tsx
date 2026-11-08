@@ -5,8 +5,8 @@ import {
   settingsNavItems,
   settingsNavTitleForTab,
   type SettingsSection,
-  visibleNavigationSpaceItems,
   visibleSettingsNavItems,
+  visibleSettingsTabItems,
 } from "./settingsNav"
 
 const mocks = vi.hoisted(() => ({
@@ -35,7 +35,8 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
     expect(settingsNavTitleForTab("groups")).toBe("Spaces & sharing")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
-    expect(settingsNavTitleForTab("mcp")).toBe("MCP servers & tools")
+    expect(settingsNavTitleForTab("mcp")).toBe("MCP servers")
+    expect(settingsNavTitleForTab("ditto-mcp")).toBe("Use Ditto in other apps")
     expect(settingsNavTitleForTab("consoles")).toBe(
       "Admin & developer consoles"
     )
@@ -88,7 +89,7 @@ describe("visibleSettingsNavItems", () => {
     expect(has({})).toBe(false)
     expect(has({ referrals: true })).toBe(true)
     expect(
-      visibleNavigationSpaceItems("settings", featureOn({ referrals: true }))
+      visibleSettingsTabItems(featureOn({ referrals: true }))
         .map((item) => item.id)
         .includes("referrals")
     ).toBe(true)
@@ -140,7 +141,7 @@ describe("visibleSettingsNavItems", () => {
 describe("settingsNavItems", () => {
   it("uses the seven-section information architecture without dropping a tab", () => {
     const expected: Record<SettingsSection, string[]> = {
-      Account: ["general", "friends", "usage", "referrals"],
+      Account: ["general", "friends", "usage", "receipts", "referrals"],
       Preferences: ["preferences", "keyboard", "notifications", "voice"],
       Ditto: [
         "instructions",
@@ -150,7 +151,7 @@ describe("settingsNavItems", () => {
         "ditto-code",
         "models",
       ],
-      Connections: ["apps", "mcp"],
+      Connections: ["apps", "mcp", "ditto-mcp"],
       "Data & Privacy": [
         "archived",
         "storage",
@@ -181,8 +182,8 @@ describe("settingsNavItems", () => {
     ])
     expect(actual).toEqual(expected)
     // Teleport is a section of Ditto Code, not a tab (DITTO-2124).
-    expect(items.map((item) => item.id)).toHaveLength(26)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 26)
+    expect(items.map((item) => item.id)).toHaveLength(28)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 28)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
@@ -197,8 +198,14 @@ describe("settingsNavItems", () => {
       pageTitle: "Private Storage",
     })
     expect(items.find((item) => item.id === "mcp")).toMatchObject({
-      label: "MCP servers & tools",
-      pageTitle: "MCP servers & tools",
+      label: "MCP servers",
+      pageTitle: "MCP servers",
+      section: "Connections",
+    })
+    expect(items.find((item) => item.id === "ditto-mcp")).toMatchObject({
+      label: "Use Ditto in other apps",
+      pageTitle: "Use Ditto in other apps",
+      section: "Connections",
     })
     expect(items.find((item) => item.id === "consoles")).toMatchObject({
       label: "Admin & developer",
@@ -485,30 +492,33 @@ describe("settingsNavItems", () => {
   })
 })
 
-describe("primary space navigation", () => {
-  it("keeps AI and Connections out of personal Settings", () => {
-    const ids = visibleNavigationSpaceItems("settings", () => true).map(
-      (item) => item.id
-    )
+describe("Settings navigation (DITTO-2472)", () => {
+  it("includes every former Customize page, but not Friends or Archive", () => {
+    const ids = visibleSettingsTabItems(() => true).map((item) => item.id)
     expect(ids).toContain("consoles")
     expect(ids).toContain("preferences")
     for (const tab of [
+      "instructions",
       "agents",
       "groups",
       "models",
       "workflows",
+      "ditto-code",
       "apps",
       "mcp",
-      "friends",
-      "archived",
     ]) {
-      expect(ids).not.toContain(tab)
+      expect(ids).toContain(tab)
     }
+    expect(ids).not.toContain("friends")
+    expect(ids).not.toContain("archived")
+    expect(new Set(ids).size).toBe(ids.length)
   })
-  it("orders Customize's Ditto and Connections pages and preserves feature gates", () => {
-    expect(
-      visibleNavigationSpaceItems("ai", () => true).map((item) => item.id)
-    ).toEqual([
+
+  it("files the former Customize pages under the Ditto and Connections sections and preserves feature gates", () => {
+    const section = (id: string) =>
+      visibleSettingsTabItems(() => true).find((item) => item.id === id)
+        ?.section
+    for (const id of [
       "instructions",
       "groups",
       "models",
@@ -516,10 +526,11 @@ describe("primary space navigation", () => {
       "ditto-code",
       "agents",
     ])
-    expect(
-      visibleNavigationSpaceItems("connections", () => false).map(
-        (item) => item.id
-      )
-    ).toEqual(["mcp"])
+      expect(section(id), id).toBe("Ditto")
+    for (const id of ["apps", "mcp"])
+      expect(section(id), id).toBe("Connections")
+    const gated = visibleSettingsTabItems(() => false).map((item) => item.id)
+    expect(gated).toContain("mcp")
+    expect(gated).not.toContain("apps")
   })
 })

@@ -730,7 +730,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  */
 export interface StreamEventIdentity {
   messageContext?: MessageContext
-  messageOrigin?: "mcp"
+  messageOrigin?: "mcp" | "approval_outcome"
   streamID?: string
   turnID?: string
   sourceContext?: string
@@ -982,7 +982,7 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
     const provider = normalizedError.includes("openrouter")
       ? "OpenRouter"
       : "The selected AI provider"
-    return `**${provider} rejected the API key.** Your message is saved. Review the provider key in Customize → Models or choose another model before retrying.`
+    return `**${provider} rejected the API key.** Your message is saved. Review the provider key in Settings → Models or choose another model before retrying.`
   }
   const isGoogleAIError =
     normalizedError.includes("generativelanguage") ||

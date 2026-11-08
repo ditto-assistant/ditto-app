@@ -1,32 +1,24 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createMemo, onSettled, Show } from "solid-js"
+import { createMemo, onSettled, Show } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeatures } from "@/hooks/useFeatures"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import {
-  requestAI,
-  requestConnections,
-  type SettingsSurfaceTab,
-} from "@/hooks/useHomeScreen"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
-import {
-  getSettingsTabSpace,
-  type NavigationSpace,
-  navigationSpaceTitle,
-} from "@/lib/navigationSpaces"
+import { settingsTabLayout } from "@/lib/navigationSpaces"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { SettingsSectionSelector } from "@/components/modals/Settings/MobileSettingsSections"
 import {
   type SettingsNavItem,
   settingsNavTitleForTab,
-  visibleNavigationSpaceItems,
+  visibleSettingsTabItems,
 } from "@/components/modals/Settings/settingsNav"
 import { createListMotion } from "./listMotion"
 import "./StudioSettings.css"
 import type { JSX } from "@solidjs/web"
 
 /** Project flags from the cache, so a navigation refresh cannot suspend the shell. */
-export function useStudioSettingsItems(space: Accessor<NavigationSpace>) {
+export function useStudioSettingsItems() {
   const features = useFeatures()
   const { user } = useAuth()
   const client = useQueryClient()
@@ -39,20 +31,14 @@ export function useStudioSettingsItems(space: Accessor<NavigationSpace>) {
           uid,
         ])?.features
       : undefined
-    return visibleNavigationSpaceItems(
-      space(),
-      (flag) => flags?.[flag] === true
-    )
+    return visibleSettingsTabItems((flag) => flags?.[flag] === true)
   })
 }
 
 interface StudioSettingsLayoutProps {
   enabled: boolean
-  space: NavigationSpace
   activeTab: SettingsSurfaceTab
   items: SettingsNavItem[]
-  /** Items for the compact mobile picker when it spans more than one space. */
-  pickerItems?: SettingsNavItem[]
   onSelect: (tab: SettingsSurfaceTab) => void
   children: JSX.Element
 }
@@ -70,18 +56,12 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
   // page never inserts a picker of its own there: folding the panel would
   // otherwise push the whole page down.
   const usesDesktopNavigation = () => isDesktop()
-  const title = () => t(navigationSpaceTitle(props.space))
+  const title = () => t(msg("Settings"))
   const activeId = () => `studio-settings-tab-${props.activeTab}`
-  // The mobile picker can offer the other half of Customize; choosing one of
-  // its sections moves to that surface instead of rendering it here.
-  const selectFromPicker = (tab: SettingsSurfaceTab) => {
-    const target = getSettingsTabSpace(tab)
-    if (props.space === "settings" || target === props.space)
-      props.onSelect(tab)
-    else if (target === "ai") requestAI(tab)
-    else if (target === "connections") requestConnections(tab)
-    else props.onSelect(tab)
-  }
+  // The former Customize pages (Apps, Agents, Models, ...) are full-width
+  // directories rather than forms. They are Settings pages (DITTO-2472) but
+  // keep that layout; `data-space` only selects it.
+  const layout = () => settingsTabLayout(props.activeTab)
   return (
     <div
       class={
@@ -89,9 +69,9 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
           ? "studio-settings-layout"
           : "studio-settings-pass-through"
       }
-      data-space={props.space}
+      data-space={layout()}
     >
-      <Show when={props.enabled && props.space === "settings"}>
+      <Show when={props.enabled && layout() === "settings"}>
         <header class="studio-settings-heading">
           <h1>{title()}</h1>
         </header>
@@ -106,16 +86,15 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
             : "studio-settings-pass-through"
         }
       >
-        {/* Desktop navigation for every configuration space (Settings
-            and Customize) lives in the sidebar's context panel,
-            so the page carries no tab strip of its own. Phones get one
-            compact section picker instead. */}
+        {/* Desktop Settings navigation lives in the sidebar's context
+            panel, so the page carries no tab strip of its own. Phones get
+            one compact section picker instead. */}
         <Show when={props.enabled && !usesDesktopNavigation()}>
           <div class="studio-settings-picker">
             <SettingsSectionSelector
-              items={props.pickerItems ?? props.items}
+              items={props.items}
               activeTab={props.activeTab}
-              onSelect={selectFromPicker}
+              onSelect={props.onSelect}
               label={t(msg("{{space}} section"), { space: title() })}
               asPageTitle
             />
@@ -139,7 +118,7 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
           <Show
             when={
               props.enabled &&
-              props.space !== "settings" &&
+              layout() !== "settings" &&
               props.activeTab !== "agents" &&
               props.activeTab !== "apps"
             }

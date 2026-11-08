@@ -1,3 +1,7 @@
+import {
+  DiscordBotSetupCard,
+  DiscordBotSetupCardSchema,
+} from "./DiscordBotSetupCard"
 import { Show } from "solid-js"
 import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
@@ -57,6 +61,7 @@ import {
 import { GenUICard, GenUICardTransportSchema } from "./GenUICard"
 import { BillingControlTransportSchema } from "./genUIProtocol"
 import { ViewCard } from "./ViewCard"
+import { CardOutcomeProvider } from "./cardOutcome"
 import { ViewSchema } from "./viewProtocol"
 import type { JSX } from "@solidjs/web"
 
@@ -106,7 +111,15 @@ function defineCardAdapter<T>(
           data-generative-card-kind={kind}
           data-generative-card-placement={context.placement ?? "chat"}
         >
-          {render(parsed.data, context)}
+          <CardOutcomeProvider
+            scope={{
+              kind,
+              toolCallId: context.toolCallId,
+              conversationThreadID: context.conversationThreadID,
+            }}
+          >
+            {render(parsed.data, context)}
+          </CardOutcomeProvider>
         </div>
       ) : null
     },
@@ -144,6 +157,16 @@ const CARD_ADAPTERS = [
   defineCardAdapter("ui_action", UIActionSchema, (action) => (
     <UIActionCard action={action} />
   )),
+  // Holds a credential field, so only the discord_bot_setup tool's own
+  // result (origin stamped by the server, never by a client) draws it.
+  defineCardAdapter(
+    "discord_bot_setup",
+    DiscordBotSetupCardSchema,
+    (_, context) =>
+      context.originToolName === "discord_bot_setup" ? (
+        <DiscordBotSetupCard />
+      ) : null
+  ),
   defineCardAdapter("settings_proposal", SettingsProposalSchema, (proposal) => (
     <SettingsProposalCard proposal={proposal} />
   )),
@@ -621,6 +644,11 @@ export function renderGenerativeCard(
   if (
     match.kind === "billing_control" &&
     context.originToolName !== "manage_billing"
+  )
+    return null
+  if (
+    match.kind === "discord_bot_setup" &&
+    context.originToolName !== "discord_bot_setup"
   )
     return null
   const adapter = ADAPTER_BY_KIND.get(match.kind)

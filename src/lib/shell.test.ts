@@ -23,10 +23,7 @@ import {
   shouldShowDock,
   TEMPORARY_DESTINATION,
 } from "./shell"
-import {
-  NAVIGATION_SPACE_TABS,
-  navigationSpaceTitle,
-} from "@/lib/navigationSpaces"
+import { SETTINGS_TABS } from "@/lib/navigationSpaces"
 import {
   SETTINGS_SECTION_ORDER,
   settingsSectionLabel,
@@ -54,13 +51,12 @@ describe("V2 shell destination registry", () => {
   })
 
   it("keeps the approved mobile information architecture in order", () => {
-    // Content first; Customize is one entry, and Friends / Temporary chat
-    // move under More.
+    // Content only: configuration is Settings (DITTO-2472), and Friends /
+    // Temporary chat move under More.
     expect(PRIMARY_DESTINATIONS.map((destination) => destination.id)).toEqual([
       "chats",
       "code",
       "files",
-      "ai",
     ])
     expect(DOCK_DESTINATIONS.map((destination) => destination.id)).toEqual([
       "chats",
@@ -69,7 +65,7 @@ describe("V2 shell destination registry", () => {
     ])
     expect(
       PRIMARY_DESTINATIONS.map((destination) => destination.label)
-    ).toEqual(["Chats", "Code", "Library", "Customize"])
+    ).toEqual(["Chats", "Code", "Library"])
     expect(MORE_DESTINATIONS).toEqual(["friends", "temporary"])
     // Every visible or More destination resolves through the full registry.
     for (const id of [
@@ -78,8 +74,8 @@ describe("V2 shell destination registry", () => {
     ]) {
       expect(ALL_DESTINATIONS.some((item) => item.id === id)).toBe(true)
     }
-    expect(navigationEntryIsCurrent("ai", "ai")).toBe(true)
-    expect(navigationEntryIsCurrent("files", "ai")).toBe(false)
+    expect(navigationEntryIsCurrent("files", "files")).toBe(true)
+    expect(navigationEntryIsCurrent("files", "chats")).toBe(false)
     expect(
       PRIMARY_DESTINATIONS.some(
         (destination) => destination.label === "Storage"
@@ -109,10 +105,9 @@ describe("V2 shell destination registry", () => {
     expect(destinationForSurface("memories")).toBe("files")
   })
 
-  it("selects Customize for both of its groups", () => {
-    expect(destinationForSurface("ai")).toBe("ai")
-    expect(destinationForSurface("connections")).toBe("ai")
+  it("selects no primary destination while Settings is open", () => {
     expect(destinationForSurface("settings")).toBeNull()
+    expect(panelShowsChats("settings")).toBe(false)
   })
 
   it("keeps Tasks in Folders and Archive in Chats", () => {
@@ -147,8 +142,6 @@ describe("V2 shell destination registry", () => {
   it("removes the composer from every browsing surface", () => {
     for (const surface of [
       "settings",
-      "ai",
-      "connections",
       "archived",
       "friends",
       "memories",
@@ -199,27 +192,37 @@ describe("retired app shell selector", () => {
   })
 })
 
-describe("Customize has one name (DITTO-2122)", () => {
-  it("is one destination, landing on its first Ditto tab", () => {
-    expect(ALL_DESTINATIONS.map((destination) => destination.id)).not.toContain(
-      "connections"
-    )
+describe("Customize is folded into Settings (DITTO-2472)", () => {
+  it("is not a destination anywhere", () => {
+    const ids: string[] = ALL_DESTINATIONS.map((destination) => destination.id)
+    expect(ids).not.toContain("ai")
+    expect(ids).not.toContain("connections")
     expect(
-      ALL_DESTINATIONS.filter(
-        (destination) => destination.label === "Customize"
+      ALL_DESTINATIONS.some((destination) => destination.label === "Customize")
+    ).toBe(false)
+    expect(
+      ALL_DESTINATIONS.some((destination) =>
+        /^\/(ai|connections|customize)\b/.test(destination.path)
       )
-    ).toEqual([{ id: "ai", label: "Customize", path: "/ai/instructions" }])
-    expect(NAVIGATION_SPACE_TABS.ai[0]).toBe("instructions")
-    // Its Connections tabs are still Customize.
-    expect(destinationForSurface("connections")).toBe("ai")
-    expect(destinationForSurface("ai")).toBe("ai")
-    expect(panelShowsChats("connections")).toBe(false)
+    ).toBe(false)
   })
 
-  it("never titles the space or a group Agents & AI", () => {
-    expect(navigationSpaceTitle("ai")).toBe("Customize")
-    expect(navigationSpaceTitle("connections")).toBe("Customize")
-    expect(navigationSpaceTitle("settings")).toBe("Settings")
+  it("keeps every former Customize page as a Settings tab", () => {
+    for (const tab of [
+      "instructions",
+      "groups",
+      "models",
+      "workflows",
+      "ditto-code",
+      "agents",
+      "apps",
+      "mcp",
+    ] as const) {
+      expect(SETTINGS_TABS).toContain(tab)
+    }
+  })
+
+  it("titles its groups as Settings sections, never Agents & AI", () => {
     const labels = SETTINGS_SECTION_ORDER.map(settingsSectionLabel)
     expect(labels).not.toContain("Agents & AI")
     expect(labels).toContain("Ditto")

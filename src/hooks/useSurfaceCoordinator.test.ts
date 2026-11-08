@@ -29,10 +29,8 @@ const mocks = vi.hoisted(() => ({
   kgID: "" as string | undefined,
   genUIEnabled: true,
   requestAgentTasks: vi.fn(),
-  requestAI: vi.fn(),
   requestArchive: vi.fn(),
   requestBrowser: vi.fn(),
-  requestConnections: vi.fn(),
   requestFiles: vi.fn(),
   requestFriends: vi.fn(),
   requestMainAgent: vi.fn(),
@@ -71,11 +69,9 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => "new-chat",
   memoriesTab: () => "map",
   requestAgentTasks: mocks.requestAgentTasks,
-  requestAI: mocks.requestAI,
   requestArchive: mocks.requestArchive,
   requestBrowser: mocks.requestBrowser,
-  requestConnections: mocks.requestConnections,
-  getLastNavigationSpaceTab: () => "preferences",
+  getLastSettingsTab: () => "preferences",
   requestFiles: mocks.requestFiles,
   requestFriends: mocks.requestFriends,
   requestMainAgent: mocks.requestMainAgent,
@@ -629,8 +625,6 @@ describe("useSurfaceCoordinator", () => {
     "openFiles",
     "openFriends",
     "openSettings",
-    "openAI",
-    "openConnections",
     "openArchive",
     "openMemories",
     "openAgentTasks",
@@ -722,7 +716,7 @@ describe("useSurfaceCoordinator", () => {
       dispose()
     })
   })
-  it("Settings opens its own remembered page instead of the last AI page", () => {
+  it("Settings opens its remembered page", () => {
     createRoot((dispose) => {
       runWithOwner(null, () => {
         useSurfaceCoordinator().openSettings()
@@ -734,15 +728,11 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
-  it("opens Customize (both groups) and Archive through their owner commands", () => {
+  it("opens a former Customize page and Archive through their owner commands", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
       runWithOwner(null, () => {
-        surfaces.openPrimary("ai")
-      })
-      flush()
-      runWithOwner(null, () => {
-        surfaces.openConnections()
+        surfaces.openSettings("agents")
       })
       flush()
       runWithOwner(null, () => {
@@ -750,13 +740,27 @@ describe("useSurfaceCoordinator", () => {
       })
       flush()
       flush()
-      expect(mocks.requestAI).toHaveBeenCalledWith(undefined)
-      flush()
-      expect(mocks.requestConnections).toHaveBeenCalledWith(undefined)
+      expect(mocks.requestSettings).toHaveBeenCalledWith("agents")
       flush()
       expect(mocks.requestArchive).toHaveBeenCalledOnce()
+      dispose()
+    })
+  })
+
+  it("opens a legacy /ai view in Settings (DITTO-2472)", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      runWithOwner(null, () => {
+        surfaces.applyView({
+          surface: "settings",
+          threadId: null,
+          settingsTab: "models",
+          memoriesTab: null,
+        })
+      })
       flush()
-      expect(mocks.requestSettings).not.toHaveBeenCalled()
+      flush()
+      expect(mocks.requestSettings).toHaveBeenCalledWith("models")
       dispose()
     })
   })
@@ -767,8 +771,6 @@ describe("useSurfaceCoordinator", () => {
     "openFriends",
     "openFriendSearch",
     "openSettings",
-    "openAI",
-    "openConnections",
     "openArchive",
     "openMemories",
     "openAgentTasks",
@@ -799,8 +801,8 @@ describe("surface navigation transaction", () => {
     "friend",
     "temporary",
     "settings",
-    "ai",
-    "connections",
+    "settings-models",
+    "settings-apps",
     "archive",
     "memories",
     "tasks",
@@ -842,8 +844,8 @@ describe("surface navigation transaction", () => {
           friend: () => surfaces.openFriend(99),
           temporary: () => surfaces.openTemporaryChats({ focus: true }),
           settings: () => surfaces.openSettings("general"),
-          ai: () => surfaces.openAI("agents"),
-          connections: () => surfaces.openConnections("apps"),
+          "settings-models": () => surfaces.openSettings("models"),
+          "settings-apps": () => surfaces.openSettings("apps"),
           archive: () => surfaces.openArchive(),
           memories: () => surfaces.openMemories("subjects"),
           tasks: () => surfaces.openAgentTasks(),

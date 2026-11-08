@@ -123,26 +123,47 @@ function DropdownMenuRadioGroup(
 }
 
 function DropdownMenuRadioItem(
-  props: ComponentProps<typeof DropdownMenuPrimitive.RadioItem>
+  props: ComponentProps<typeof DropdownMenuPrimitive.RadioItem> & {
+    /**
+     * "leading" (default) draws the dot before the label; "none" leaves the
+     * mark to the children, which place a DropdownMenuItemIndicator.
+     */
+    indicator?: "leading" | "none"
+  }
 ) {
   const local = props
-  const rest = omit(props, "class", "children")
+  const rest = omit(props, "class", "children", "indicator")
+  const leading = () => (local.indicator ?? "leading") === "leading"
   return (
     <DropdownMenuPrimitive.RadioItem
       class={cn(
-        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 min-h-9 rounded-lg py-2 pr-3 pl-8 text-sm [@media(pointer:coarse)]:min-h-11 outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 min-h-9 rounded-lg py-2 pr-3 text-sm [@media(pointer:coarse)]:min-h-11 outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        leading() ? "pl-8" : "pl-2.5",
         local.class
       )}
       {...rest}
     >
-      <span class="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-        <DropdownMenuPrimitive.ItemIndicator>
-          <CircleIcon class="size-2 fill-current" />
-        </DropdownMenuPrimitive.ItemIndicator>
-      </span>
+      {leading() && (
+        <span class="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+          <DropdownMenuPrimitive.ItemIndicator>
+            <CircleIcon class="size-2 fill-current" />
+          </DropdownMenuPrimitive.ItemIndicator>
+        </span>
+      )}
       {local.children}
     </DropdownMenuPrimitive.RadioItem>
   )
+}
+
+/**
+ * The checked-state indicator for a radio or checkbox item, for items that
+ * place their own mark (e.g. a trailing checkmark) instead of the built-in
+ * leading one. Renders only while its item is checked.
+ */
+function DropdownMenuItemIndicator(
+  props: ComponentProps<typeof DropdownMenuPrimitive.ItemIndicator>
+) {
+  return <DropdownMenuPrimitive.ItemIndicator {...props} />
 }
 
 function DropdownMenuLabel(
@@ -259,6 +280,7 @@ export {
   DropdownMenuCheckboxItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuItemIndicator,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuSub,

@@ -82,6 +82,7 @@ import {
   simulatorGroupMePageState,
   simulatorTimestamp,
   updateSimulatorSession,
+  simulatorAgentActivityCompactions,
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
@@ -97,6 +98,12 @@ import {
   isNewUserScenario,
   simulatorScenario,
 } from "./simulatorScenario"
+import {
+  WIDE_CSV_ARTIFACT_ID,
+  WIDE_CSV_PATH,
+  wideCsvContent,
+} from "./scenarios/wideCsv"
+import { LONG_HOME_DOCUMENT, longHomeLinks } from "./scenarios/longHomeLinks"
 import {
   isSimulatorComposioConnected,
   recordSimulatorConnection,
@@ -472,6 +479,38 @@ let simulatorArtifacts = [
       }
     )
   ),
+  // ?scenario=wide-csv: a CSV far wider than any viewport (ditto-app#2104).
+  ...(simulatorScenario() === "wide-csv"
+    ? [
+        makeArtifact(
+          WIDE_CSV_ARTIFACT_ID,
+          WIDE_CSV_PATH,
+          "Launch night cue sheet",
+          wideCsvContent(),
+          {
+            artifactType: "csv",
+            fileType: "csv",
+            contentType: "text/csv; charset=utf-8",
+            originalFilename: "launch-night-cue-sheet.csv",
+          }
+        ),
+      ]
+    : []),
+  // ?scenario=long-links: a document title too long for a phone (DITTO-2557).
+  ...(simulatorScenario() === "long-links"
+    ? [
+        makeArtifact(
+          LONG_HOME_DOCUMENT.id,
+          LONG_HOME_DOCUMENT.path,
+          LONG_HOME_DOCUMENT.title,
+          `# ${LONG_HOME_DOCUMENT.title}\n\nNotes from the offsite.`,
+          {
+            createdAt: LONG_HOME_DOCUMENT.updatedAt,
+            updatedAt: LONG_HOME_DOCUMENT.updatedAt,
+          }
+        ),
+      ]
+    : []),
   // One full keyset page of Main Agent docs. Without these every agent's files
   // fit on page one, and no simulator scenario can reach the state real
   // accounts are permanently in: a filter judging the whole corpus from the
@@ -495,6 +534,135 @@ export function updateSimulatorArtifacts(
   update: (artifacts: SimulatorArtifact[]) => SimulatorArtifact[]
 ) {
   simulatorArtifacts = update(simulatorArtifacts)
+}
+
+/** Fixtures for GET /api/v5/links/home: one per card shape (DITTO-2397). */
+function simulatorHomeLinks() {
+  const ago = (hours: number) =>
+    new Date(Date.now() - hours * 3_600_000).toISOString()
+  const link = (
+    id: string,
+    url: string,
+    provider: string,
+    kind: string,
+    ref: string,
+    hours: number,
+    extra: Record<string, unknown> = {}
+  ) => ({
+    id: `00000000-0000-4000-8000-${id.padStart(12, "0")}`,
+    url,
+    provider,
+    kind,
+    ref,
+    firstSeenAt: ago(hours),
+    lastSeenAt: ago(hours),
+    mentionCount: 1,
+    source: "slack",
+    fromSelf: false,
+    unread: false,
+    senderName: "Omar",
+    previewPending: false,
+    ...extra,
+  })
+  // ?scenario=long-links: rows too long for a phone (DITTO-2557).
+  if (simulatorScenario() === "long-links") {
+    return { sealed: false, ...longHomeLinks(link) }
+  }
+  return {
+    sealed: false,
+    recent: [
+      link(
+        "1",
+        "https://github.com/ditto-assistant/backend/pull/4100",
+        "github",
+        "pull_request",
+        "ditto-assistant/backend #4100",
+        2,
+        {
+          preview: {
+            title: "feat(home): index mentioned links",
+            siteName: "GitHub",
+          },
+          mentionCount: 3,
+        }
+      ),
+      link(
+        "2",
+        "https://omniaura-team.atlassian.net/browse/DITTO-2397",
+        "jira",
+        "issue",
+        "DITTO-2397",
+        5,
+        { source: "chat", fromSelf: true, senderName: "" }
+      ),
+      link(
+        "3",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "youtube",
+        "video",
+        "",
+        20,
+        {
+          source: "telegram",
+          preview: {
+            title: "Demo walkthrough",
+            author: "Ditto",
+          },
+        }
+      ),
+      link(
+        "4",
+        "https://www.figma.com/design/AbC123/Home-Links-v2",
+        "figma",
+        "file",
+        "Home Links v2",
+        30,
+        { previewPending: true }
+      ),
+    ],
+    missed: [
+      link(
+        "5",
+        "https://linear.app/ditto/issue/ENG-42/fix-sync",
+        "linear",
+        "issue",
+        "ENG-42",
+        72,
+        { unread: true, source: "telegram", senderName: "Sam" }
+      ),
+      link(
+        "6",
+        "https://x.com/heyditto/status/1234567890",
+        "x",
+        "post",
+        "@heyditto",
+        96,
+        {
+          preview: {
+            title: "Ditto on X",
+            description: "Links on Home are live.",
+          },
+          mentionCount: 2,
+        }
+      ),
+      link(
+        "7",
+        "https://example.com/a-long-article-about-memory",
+        "web",
+        "link",
+        "",
+        200,
+        {
+          source: "whatsapp",
+          senderName: "Alex",
+          preview: {
+            title: "A long article about memory",
+            siteName: "Example",
+          },
+        }
+      ),
+    ],
+  }
 }
 
 function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
@@ -1205,6 +1373,13 @@ const simulatorKeyStorageProviders = [
     category: "llm",
     keyType: "bearer",
     docsUrl: "https://engy.ai/docs",
+  },
+  {
+    id: "instant",
+    displayName: "Instant",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://instantnetwork.ai/portal",
   },
   {
     id: "google-ai",
@@ -2721,10 +2896,18 @@ const handleSimulatorRequest = (
       /\/api\/v5\/threads\/([^/?]+)\/compactions(?:\?|$)/
     )
     if (method === "GET" && historyMatch) {
+      const threadID = decodeURIComponent(historyMatch[1])
       return {
         handled: true,
         status: 200,
-        body: { threadID: decodeURIComponent(historyMatch[1]), items: [] },
+        body: {
+          threadID,
+          // DITTO-2489: the agent-activity run interleaves three markers.
+          items:
+            threadID === "sim-agent-activity-run"
+              ? simulatorAgentActivityCompactions
+              : [],
+        },
       }
     }
     const compactionMatch = path.match(
@@ -6548,6 +6731,18 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Home links module (DITTO-2397). Served so Home never falls through to a
+  // real backend; the fixtures cover each card shape the module draws.
+  if (path.startsWith("/api/v5/links/home") && method === "GET") {
+    return { handled: true, status: 200, body: simulatorHomeLinks() }
+  }
+  if (
+    /^\/api\/v5\/links\/[^/]+\/(opened|dismiss)$/.test(path) &&
+    method === "POST"
+  ) {
+    return { handled: true, status: 204 }
+  }
+
   // Cross-agent Files feed. The real endpoint replaced a client fan-out of one
   // request per agent (~1000 of them); the simulator must serve it or the
   // scroll/stability harnesses fall through to a real backend.
@@ -7245,8 +7440,30 @@ const handleSimulatorRequest = (
   // stability harness needs deterministic answers here or the queries fall
   // through to a real fetch and retry for the whole scenario.
   if (method === "GET" && path.startsWith("/api/v5/me/receipts")) {
-    const legParam = new URL(path, "http://sim").searchParams.get("leg") ?? ""
-    const receipts = [
+    const receiptsURL = new URL(path, "http://sim")
+    const legParam = receiptsURL.searchParams.get("leg") ?? ""
+    const appParam = receiptsURL.searchParams.get("app") ?? ""
+    const limit = Number(receiptsURL.searchParams.get("limit") ?? 50) || 50
+    const offset = Number(receiptsURL.searchParams.get("offset") ?? 0) || 0
+    // A busy month of own-key calls, so Settings → Receipts has pages to
+    // turn (the page shows 25 at a time).
+    const byokHistory = Array.from({ length: 57 }, (_, index) => ({
+      id: 9200 + index,
+      timestamp: new Date(
+        Date.parse(simulatorTimestamp) - (index + 1) * 60_000
+      ).toISOString(),
+      leg: "byok",
+      serviceName: "chat",
+      model: "anthropic/claude-sonnet-5",
+      provider: "anthropic",
+      dittoTokens: 0,
+      estimatedTokens: 4_000,
+      inputTokens: 300,
+      outputTokens: 90,
+      totalTokens: 390,
+      cachedInputTokens: 0,
+    }))
+    const allReceipts = [
       {
         id: 9101,
         timestamp: simulatorTimestamp,
@@ -7291,7 +7508,15 @@ const handleSimulatorRequest = (
         totalTokens: 850,
         cachedInputTokens: 0,
       },
-    ].filter((receipt) => !legParam || receipt.leg === legParam)
+      ...byokHistory,
+    ]
+    const matching = allReceipts.filter(
+      (receipt: { leg: string; appID?: string }) =>
+        (!legParam || receipt.leg === legParam) &&
+        (!appParam ||
+          (appParam === "-" ? !receipt.appID : receipt.appID === appParam))
+    )
+    const receipts = matching.slice(offset, offset + limit)
     return {
       handled: true,
       status: 200,
@@ -7313,10 +7538,15 @@ const handleSimulatorRequest = (
             dittoTokens: 15_500,
             estimatedTokens: 15_500,
           },
-          { leg: "byok", calls: 1, dittoTokens: 0, estimatedTokens: 8_800 },
+          {
+            leg: "byok",
+            calls: 1 + byokHistory.length,
+            dittoTokens: 0,
+            estimatedTokens: 8_800 + 4_000 * byokHistory.length,
+          },
         ],
-        limit: 100,
-        offset: 0,
+        limit,
+        offset,
       },
     }
   }

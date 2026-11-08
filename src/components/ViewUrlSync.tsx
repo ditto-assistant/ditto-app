@@ -1,5 +1,5 @@
 import { useBeforeLeave, useLocation, useNavigate } from "@solidjs/router"
-import { createEffect, createMemo, createSignal } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import {
   consumeCanonicalGraphNavigation,
   projectActiveGraphLocation,
@@ -15,7 +15,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import {
   buildViewPath,
-  isDefaultChatLaunch,
+  isDefaultHomeLaunch,
   parsePathToView,
 } from "@/lib/viewRoutes"
 import {
@@ -23,6 +23,7 @@ import {
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import { takeWebPushLaunchSurface } from "@/lib/webPush"
+import { planSettingsHistoryStep } from "@/lib/settingsHistory"
 import { cardSurfaceView } from "@/components/files/cardSurfaceState"
 
 declare global {
@@ -41,8 +42,9 @@ declare global {
  *   signals -> path  : reflected whenever the surface/thread/tab changes
  *
  * Each writer only acts on an actual diff, so the loop terminates. The path
- * uses history entries for deliberate surface and tab changes. Only incoming
- * URL normalization replaces the current entry.
+ * uses history entries for deliberate surface and tab changes. Incoming URL
+ * normalization replaces the current entry, and a visit to Settings is one
+ * entry that leaving pops (see settingsHistory.ts, DITTO-2472).
  *
  * The simulator shares initial URL hydration, then drives surfaces directly.
  * Snapshot routes keep their dedicated controller and never reflect the URL.
@@ -66,13 +68,37 @@ export default function ViewUrlSync() {
   let reflectedPath: string | undefined
   let reflecting = false
   let replaceNormalization = false
+  // Leaving Settings pops its entry; until the router lands there, the
+  // reflected path is already on its way and must not be written again.
+  let pendingTraversal: string | undefined
+  // Only the first traversal after our own navigate(-1) is ours. A second
+  // Back the user presses while it is pending must still meet the guard.
+  let ownTraversalUnconfirmed = false
+  let traversalTimer: ReturnType<typeof setTimeout> | undefined
   const [appliedPath, setAppliedPath] = createSignal<string | null>(null)
+  onCleanup(() => clearTimeout(traversalTimer))
 
   // Router owns restoring a blocked browser Back/Forward entry. Blocking here
   // keeps URL, graph and thread selection together; reflecting the old path
   // after popstate would otherwise replace history and overwrite the intent.
   useBeforeLeave((event) => {
-    if (!canHydrate() || reflecting || event.defaultPrevented) return
+    if (!canHydrate() || reflecting) return
+    if (event.defaultPrevented) {
+      // Another guard already stopped this traversal. If it was our own pop,
+      // the one-shot bypass is spent, or a later Back would use it unguarded.
+      if (ownTraversalUnconfirmed && event.to === -1)
+        ownTraversalUnconfirmed = false
+      return
+    }
+    // Our own pop out of Settings: leaving was approved before it started.
+    // The router reports a history traversal as its delta, so only that one
+    // step back, once, skips the guard; another Back, a link or a
+    // programmatic navigate in the meantime is still asked about unsaved
+    // changes.
+    if (ownTraversalUnconfirmed && event.to === -1) {
+      ownTraversalUnconfirmed = false
+      return
+    }
     if (deferSurfaceLeave(() => event.retry(true))) event.preventDefault()
   })
 
@@ -81,6 +107,9 @@ export default function ViewUrlSync() {
     () => [location.pathname + location.search, canHydrate()] as const,
     ([destination, ready]) => {
       if (!ready || destination === appliedPath()) return
+      pendingTraversal = undefined
+      ownTraversalUnconfirmed = false
+      clearTimeout(traversalTimer)
       const pathname = location.pathname
       applyApprovedSurfaceNavigation(() => {
         // Reset the old graph exactly once before hydrating the new route.
@@ -103,17 +132,16 @@ export default function ViewUrlSync() {
         // of this component; its identity is deliberately absent from the URL.
         if (
           firstHydration &&
-          isDefaultChatLaunch(location) &&
+          isDefaultHomeLaunch(location) &&
           (pendingAgentThread() || cardSurfaceView() === "cards")
         ) {
           setHydrated(true)
           return
         }
-        if (initialLaunch && isDefaultChatLaunch(location)) {
-          // This is the same local-only pending flow as the New chat action.
-          // The missing ?graph= means Main Memory; no graph switch, query, or
-          // server thread creation is needed, and the saved draft stays intact.
-          surfaces.openNewChat()
+        if (initialLaunch && isDefaultHomeLaunch(location)) {
+          // Home resumes the current workspace without creating a draft or
+          // server thread. Existing pending targets are preserved above.
+          surfaces.openChatDirectory()
           setHydrated(true)
           return
         }
@@ -206,11 +234,51 @@ export default function ViewUrlSync() {
     (plan) => {
       if (!plan) return
       const { desired, current, hash } = plan
-      if (desired !== current) {
+      if (desired !== current && desired !== pendingTraversal) {
+        const step = planSettingsHistoryStep({
+          current,
+          desired,
+          normalize: replaceNormalization,
+          entryState: window.history.state,
+        })
         reflectedPath = desired
         reflecting = true
         try {
-          navigate(desired + hash, { replace: replaceNormalization })
+          if (step.kind === "back") {
+            pendingTraversal = desired
+            ownTraversalUnconfirmed = true
+            navigate(-1)
+            // A traversal that never lands (blocked, or no entry after all)
+            // must not strand the URL. Replace the Settings entry rather than
+            // push above it, so Back from here cannot reopen Settings.
+            clearTimeout(traversalTimer)
+            traversalTimer = setTimeout(() => {
+              if (pendingTraversal !== desired) return
+              pendingTraversal = undefined
+              ownTraversalUnconfirmed = false
+              if (location.pathname + location.search === desired) return
+              // Writing the URL here is a navigation of its own: if a leave
+              // guard is holding unsaved state meanwhile, wait for it.
+              const writeFallback = () => {
+                if (location.pathname + location.search === desired) return
+                reflecting = true
+                try {
+                  navigate(desired + hash, { replace: true })
+                } finally {
+                  reflecting = false
+                }
+              }
+              if (deferSurfaceLeave(writeFallback)) return
+              writeFallback()
+            }, 1500)
+          } else {
+            navigate(
+              desired + hash,
+              step.state
+                ? { replace: step.replace, state: step.state }
+                : { replace: step.replace }
+            )
+          }
         } finally {
           reflecting = false
         }

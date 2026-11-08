@@ -69,6 +69,7 @@ export const DEVICE_CODE_INTENTS = [
   "claude",
   "codex",
   "mcp_link",
+  "mcp_inbox_recovery",
 ] as const
 export const DeviceCodeIntentSchema = z.enum(DEVICE_CODE_INTENTS)
 export type DeviceCodeIntent = z.infer<typeof DeviceCodeIntentSchema>
@@ -93,6 +94,10 @@ export const DeviceCodeContextSchema = z.object({
   hostname: z.string().default(""),
   expires_in: z.number().int().default(0),
   wants_endpoint: z.boolean().default(false),
+  previous_inbox: z
+    .object({ address: z.string(), name: z.string() })
+    .optional(),
+  current_inbox: z.object({ address: z.string(), name: z.string() }).optional(),
 })
 
 export type DeviceCodeContext = z.infer<typeof DeviceCodeContextSchema>
@@ -102,6 +107,7 @@ export interface VerifyDeviceCodeOptions {
   endpointId?: string
   /** Ask the CLI to remember that endpoint as its default. */
   setDefault?: boolean
+  inboxRecovery?: { previousAddress: string; currentAddress: string }
 }
 
 // --- Types ---
@@ -152,6 +158,12 @@ export function verifyDeviceCode(
   if (options.endpointId) {
     body.endpoint_id = options.endpointId
     body.set_default = options.setDefault === true
+  }
+  if (options.inboxRecovery) {
+    body.inbox_recovery = {
+      previous_address: options.inboxRecovery.previousAddress,
+      current_address: options.inboxRecovery.currentAddress,
+    }
   }
   return fetchDittoAPI(
     "/api/v2/mcp/device-verify",

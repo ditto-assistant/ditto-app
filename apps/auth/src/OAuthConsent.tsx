@@ -7,7 +7,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { isAttachableAgent, MAIN_AGENT_ID } from "@/lib/agentConnectionValue"
 import { SESSION_COOLDOWNS } from "@/lib/connectionDuration"
 import {
-  CONSENT_DURATIONS,
+  connectionLastsUntilRevoked,
   consentCanLinkAccounts,
   consentScopeLine,
   grantedConsentScopes,
@@ -26,14 +26,6 @@ import {
   ConsentRequestFields,
   consentSelectClass,
 } from "./consentElements"
-
-const durationLabels: Record<string, string> = {
-  "1h": msg("1 hour"),
-  "8h": msg("8 hours"),
-  "1d": msg("1 day"),
-  "1w": msg("1 week"),
-  "1mo": msg("1 month"),
-}
 
 /**
  * A real server-rendered HTML form. The same parser builds the existing
@@ -87,7 +79,7 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
           </Show>
         </div>
         <CardTitle>
-          <h1 class="text-2xl leading-tight [overflow-wrap:anywhere]">
+          <h1 class="auth-title [overflow-wrap:anywhere]">
             <Show
               when={capability().partnerConsent}
               fallback={
@@ -514,26 +506,20 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
                     name="connection_name"
                     value={appName()}
                     maxlength={200}
+                    aria-describedby="oauth-connection-name-hint"
                     class="min-h-11"
                   />
-                </label>
-                <label class="block space-y-2 text-sm" for="oauth-duration">
-                  <span>
-                    <T>Allow access for</T>
-                  </span>
-                  <select
-                    id="oauth-duration"
-                    name="connection_duration"
-                    class={consentSelectClass}
+                  <span
+                    id="oauth-connection-name-hint"
+                    class="block text-xs leading-relaxed text-muted-foreground"
                   >
-                    <For each={CONSENT_DURATIONS}>
-                      {(duration) => (
-                        <option value={duration} selected={duration === "1w"}>
-                          {t(durationLabels[duration])}
-                        </option>
-                      )}
-                    </For>
-                  </select>
+                    <T>
+                      Memories saved through this connection are filed under
+                      this name. Connecting a second account of the same app?
+                      Give each its own name, such as the account's email. Ditto
+                      is not told which account is connecting.
+                    </T>
+                  </span>
                 </label>
               </Show>
 
@@ -550,11 +536,36 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
                 />
               </Show>
               <p class="text-xs leading-relaxed text-muted-foreground">
-                <T>
-                  You can revoke access any time in Ditto Settings. Ditto uses
-                  short-lived access tokens and can renew them during the period
-                  you allow.
-                </T>
+                <Show
+                  when={capability().usesAgents || capability().partnerConsent}
+                  fallback={
+                    <T>
+                      You can revoke access any time in Ditto Settings. Ditto
+                      uses short-lived access tokens and can renew them for 30
+                      days.
+                    </T>
+                  }
+                >
+                  <Show
+                    when={connectionLastsUntilRevoked(
+                      data()?.features?.features
+                    )}
+                    fallback={
+                      <T>
+                        This connection lasts up to 30 days unless you
+                        disconnect it sooner, in Ditto Settings or in the app;
+                        reconnect it after that. The app gets access tokens that
+                        last an hour and are renewed while it stays connected.
+                      </T>
+                    }
+                  >
+                    <T>
+                      This connection stays until you disconnect it, in Ditto
+                      Settings or in the app. The app gets access tokens that
+                      last an hour and are renewed while it stays connected.
+                    </T>
+                  </Show>
+                </Show>
               </p>
             </fieldset>
 

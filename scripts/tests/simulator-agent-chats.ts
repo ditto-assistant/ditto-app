@@ -106,7 +106,7 @@ export async function selectChatFilter(
     .waitFor()
 }
 
-/** Every narrow surface keeps a dedicated app-menu trigger. */
+/** Home nests navigation in its compact menu; other surfaces expose it directly. */
 export async function openMobileAppMenu(page: Page) {
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
   // A closing drawer is briefly visible but no longer interactive. Wait for
@@ -120,13 +120,25 @@ export async function openMobileAppMenu(page: Page) {
   const menuTrigger = navigation.getByRole("button", {
     name: /^(Open navigation|Open app menu)$/,
   })
-  const trigger = menuTrigger
-  await trigger.waitFor({ state: "visible" })
-  assert(
-    (await trigger.count()) === 1,
-    "Narrow header must expose one dedicated app-menu control"
-  )
-  await trigger.click()
+  const homeMenu = navigation.getByRole("button", {
+    name: "Home menu",
+    exact: true,
+  })
+  await menuTrigger.or(homeMenu).waitFor({ state: "visible" })
+  if (await homeMenu.isVisible()) {
+    await homeMenu.click()
+    await page
+      .getByRole("menuitem", { name: "Browse Ditto", exact: true })
+      .click()
+  } else {
+    const trigger = menuTrigger
+    await trigger.waitFor({ state: "visible" })
+    assert(
+      (await trigger.count()) === 1,
+      "Narrow header must expose one dedicated app-menu control"
+    )
+    await trigger.click()
+  }
   await menu.waitFor()
   await page.waitForFunction(() => {
     const drawer = document.querySelector<HTMLElement>("#mobile-sidebar")

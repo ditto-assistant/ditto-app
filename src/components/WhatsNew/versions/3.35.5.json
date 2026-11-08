@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clearer attachment upload status",
+          "description": "The composer gives clearer feedback while an attachment uploads and explains when Ditto will wait to send until the upload finishes."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep concurrent replies moving",
+          "description": "Replies arriving at the same time now continue streaming in the chat instead of disappearing or appearing all at once later."
+        }
+      ]
+    }
+  ]
+}

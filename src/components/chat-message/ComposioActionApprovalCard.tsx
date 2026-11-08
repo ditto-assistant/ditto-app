@@ -1,7 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
 import { Check, Loader2, ShieldAlert, X } from "lucide-solid"
-import { Component, createMemo, createSignal, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  Show,
+} from "solid-js"
 import { z } from "zod"
 import {
   approveComposioActionProposal,
@@ -12,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 export const ComposioActionProposalSchema = z.object({
   kind: z.literal("composio_action_proposal"),
@@ -56,6 +63,10 @@ export function parseComposioActionProposal(
   const result = ComposioActionProposalSchema.safeParse(value)
   return result.success ? result.data : null
 }
+
+// How often a card whose decision recovered to "executing" re-reads the row
+// until the run settles.
+const EXECUTING_POLL_MS = 1500
 
 type CardState =
   | "pending"
@@ -127,6 +138,13 @@ export const ComposioActionApprovalCard: Component<{
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMessage, setErrorMessage] = createSignal("")
   const spec = () => props.proposal.spec
+  // The agent stopped at this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
+  // True after this card's decision request errored and the row showed the
+  // run still executing (another request of ours is running it): the card
+  // then follows the row until it settles, and only that settled status is
+  // reported. "executing" is never an outcome on its own.
+  const [awaitingRun, setAwaitingRun] = createSignal(false)
 
   const serverQuery = useQuery(() => ({
     queryKey: composioActionProposalQueryKey(
@@ -138,15 +156,21 @@ export const ComposioActionApprovalCard: Component<{
     // (five minutes, persisted to IndexedDB) kept `pending` alive across
     // reloads after the action had already run.
     staleTime: 0,
-    // An approval whose request was lost (remount, closed tab) settles here
-    // instead of spinning until the next reload.
+    // An approval whose request was lost (remount, closed tab), or whose
+    // decision errored while the run was still executing (DITTO-2468),
+    // settles here instead of spinning until the next reload.
     // Polling stops once a check fails (after the client's own retry): an
-    // expired session must not keep hitting the API every two seconds. The
-    // card then says it cannot confirm the outcome and offers a manual check.
-    refetchInterval: (query) =>
-      query.state.data?.status === "executing" && query.state.status !== "error"
-        ? 2_000
-        : false,
+    // expired session must not keep hitting the API. The card then says it
+    // cannot confirm the outcome and offers a manual check.
+    // awaitingRun is read here, not in the callback, so a change re-applies
+    // the options.
+    refetchInterval: awaitingRun()
+      ? EXECUTING_POLL_MS
+      : (query) =>
+          query.state.data?.status === "executing" &&
+          query.state.status !== "error"
+            ? EXECUTING_POLL_MS
+            : false,
     queryFn: async () => {
       const userId = auth.user()?.uid
       if (!userId) throw new Error("Sign in to review this action")
@@ -193,6 +217,27 @@ export const ComposioActionApprovalCard: Component<{
     }
   })
 
+  // A decision that reached a terminal status resumes the agent, whichever
+  // response told us so: the decision's own, or the refetch after an error
+  // (a response lost after the server committed it).
+  const reportLanded = (status: string | undefined) => {
+    if (status === "approved" || status === "denied" || status === "failed") {
+      reportOutcome(
+        status === "denied" ? "rejected" : status,
+        spec().actionName
+      )
+    }
+  }
+
+  createEffect(
+    () => (awaitingRun() ? serverState()?.status : undefined),
+    (status) => {
+      if (!status || status === "executing") return
+      setAwaitingRun(false)
+      reportLanded(status)
+    }
+  )
+
   const runDecision = async (decision: "approve" | "deny") => {
     const userId = auth.user()?.uid
     if (!userId) {
@@ -233,6 +278,10 @@ export const ComposioActionApprovalCard: Component<{
       if (refreshed.isError) {
         setOverride("error")
         setErrorMessage(response.err.message)
+      } else if (refreshed.data?.status === "executing") {
+        setAwaitingRun(true)
+      } else {
+        reportLanded(refreshed.data?.status)
       }
       return
     }
@@ -242,6 +291,7 @@ export const ComposioActionApprovalCard: Component<{
     // can render elsewhere in the turn. Both must read the outcome, not the
     // old pending. The cancel stops a read started before the decision (the
     // card's first load, say) from landing afterwards and restoring pending.
+    reportLanded(response.ok.status)
     if (response.ok.status === "failed") {
       setErrorMessage(
         response.ok.error ||

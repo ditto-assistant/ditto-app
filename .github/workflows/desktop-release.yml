@@ -1,7 +1,8 @@
 name: Desktop Release
 
 # Builds the macOS desktop app (Apple silicon DMG + ZIP) from the same immutable
-# package snapshot the local smokes use, signs and notarizes it, and uploads it
+# package snapshot the local smokes use, signs, notarizes and staples both the
+# app and the DMG that wraps it (the downloaded file), and uploads it
 # as a DRAFT release to the public ditto-assistant/ditto-desktop-releases repo
 # (ditto-app is private, so its own release assets are not anonymously
 # downloadable). Stable builds may dispatch the independent verifier and
@@ -42,6 +43,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Apple Developer ID team every shipped signature must belong to.
+  DESKTOP_TEAM_ID: HS4W876DT9
 
 concurrency:
   group: desktop-release
@@ -195,6 +200,10 @@ jobs:
             [ "$local_http" = true ] || { echo "::error::Desktop update proxy lacks loopback exception for $host"; exit 1; }
           done
           if [ "$SIGNED" = "true" ]; then
+            # The DMG is what the downloads page links and what Gatekeeper
+            # judges first on a quarantined download (DITTO-2435): require it
+            # signed by our team, notarized and stapled, with a notarized app inside.
+            bash "$GITHUB_WORKSPACE/scripts/desktop/verify-dmg.sh" "$PWD/$dmg" "$VERSION" "$DESKTOP_TEAM_ID"
             codesign --verify --deep --strict --verbose=2 "$app"
             spctl --assess --type execute --verbose=2 "$app"
             xcrun stapler validate "$app"
@@ -298,7 +307,7 @@ jobs:
           [[ "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{9}$ ]]
           [[ "$SOURCE" =~ ^[0-9a-f]{40}$ && "$ZIP_SHA256" =~ ^[0-9a-f]{64}$ ]]
           gh workflow run desktop-publish.yml -R "$GITHUB_REPOSITORY" --ref main \
-            -f tag="$TAG" -f source="$SOURCE" -f zip_sha256="$ZIP_SHA256" -f team_id=HS4W876DT9
+            -f tag="$TAG" -f source="$SOURCE" -f zip_sha256="$ZIP_SHA256" -f team_id="$DESKTOP_TEAM_ID"
 
   signed-update-qa:
     if: ${{ inputs.signed_update_qa }}

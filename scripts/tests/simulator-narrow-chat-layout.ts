@@ -162,18 +162,12 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
       before.pinned.bottom <= before.body.top + 1 &&
       before.settings.top >= before.footer.top - 1 &&
       before.footer.bottom <= before.viewport.height + 1,
-    "All five destinations must precede the scrolling directory, with account and settings in the fixed footer: " +
+    "All four destinations must precede the scrolling directory, with account and settings in the fixed footer: " +
       JSON.stringify(before)
   )
   assert(
     JSON.stringify(before.controls.map((control) => control.label)) ===
-      JSON.stringify([
-        "Chats",
-        "Library",
-        "Customize",
-        "Friends",
-        "Temporary",
-      ]) &&
+      JSON.stringify(["Chats", "Library", "Friends", "Temporary"]) &&
       before.controls.every(
         (control, index, controls) =>
           control.width >= 44 &&
@@ -600,16 +594,10 @@ export async function runNarrowChatLayout(
       name: "Primary navigation",
       exact: true,
     })
-    for (const label of [
-      "Chats",
-      "Library",
-      "Customize",
-      "Friends",
-      "Temporary",
-    ])
+    for (const label of ["Chats", "Library", "Friends", "Temporary"])
       await primary.getByRole("link", { name: label, exact: true }).waitFor()
     assert(
-      (await primary.getByRole("link").count()) === 5 &&
+      (await primary.getByRole("link").count()) === 4 &&
         (await primary
           .getByRole("link", { name: "Chats", exact: true })
           .count()) === 1,

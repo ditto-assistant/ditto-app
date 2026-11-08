@@ -91,6 +91,28 @@ const mocks = vi.hoisted(() => ({
   openMainAgent: vi.fn(),
   openSettings: vi.fn(),
   startFeedbackReport: vi.fn(),
+  switchAccount: vi.fn(async () => {}),
+  signOut: vi.fn(async () => {}),
+  signOutAll: vi.fn(async () => {}),
+  accountSessions: [
+    {
+      id: "rowan-session",
+      uid: "sidebar-user",
+      email: "rowan@example.com",
+      displayName: "Rowan Ellis",
+      photoURL: null,
+      lastActiveAt: 2,
+    },
+    {
+      id: "work-session",
+      uid: "work-user",
+      email: "rowan@work.example",
+      displayName: null,
+      photoURL: null,
+      lastActiveAt: 1,
+      profile: { name: "Rowan at Work", handle: "rowan-work", avatarURL: null },
+    },
+  ],
   openNewChat: vi.fn(),
   mainDraftWritesMain: (() => false) as () => boolean,
   openChatDirectory: vi.fn(),
@@ -147,7 +169,18 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   returnFromSettings: mocks.returnFromSettings,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "sidebar-user" }) }),
+  useAuth: () => ({
+    user: () => ({ uid: "sidebar-user" }),
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => "rowan-session",
+    switchAccount: mocks.switchAccount,
+    addAccount: vi.fn(),
+    signOut: mocks.signOut,
+    signOutAll: mocks.signOutAll,
+  }),
+}))
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ isPending: true, isError: false, data: undefined }),
 }))
 vi.mock("@/hooks/useHasConnectedApps", () => ({
   useHasConnectedApps: () => () => mocks.connectedApps,
@@ -226,6 +259,7 @@ vi.mock("./ProfileMenu", () => ({
     name: () => "Rowan Ellis",
     detail: () => "@rowan",
     initials: () => "RE",
+    avatarURL: () => undefined,
   }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
@@ -331,7 +365,8 @@ describe("Studio sidebar: the agents pane", () => {
     render(() => <StudioSidebar />)
     const pane = document.getElementById("desktop-context-pane")!
     expect(pane).toHaveAccessibleName("Agents")
-    // No icon rail: Code, Library and Customize are not in the pane.
+    // No icon rail: Code and Library are not in the pane, and Customize is
+    // gone entirely (DITTO-2472).
     expect(
       screen.queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
@@ -380,6 +415,42 @@ describe("Studio sidebar: the agents pane", () => {
       mocks.connectedApps = mobile === undefined ? undefined : true
       render(() => <StudioSidebar mobile={mobile ?? false} />)
       expect(screen.queryByRole("button", { name: /^Connect apps/ })).toBeNull()
+    }
+  )
+  it.each([false, true])(
+    "lists the signed-in accounts in the account menu and switches from it on mobile=%s (DITTO-2482)",
+    async (mobile) => {
+      const onNavigate = vi.fn()
+      render(() => <StudioSidebar mobile={mobile} onNavigate={onNavigate} />)
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      const current = await screen.findByRole("menuitemradio", {
+        name: "Rowan Ellis, current account",
+      })
+      expect(current).toHaveAttribute("aria-checked", "true")
+      expect(current).toHaveTextContent("@rowan")
+      // The rest of the menu is unchanged around it.
+      for (const name of [
+        "Add another account",
+        "Account",
+        "Send feedback",
+        "Log out",
+        "Sign out of all accounts",
+      ])
+        expect(screen.getByRole("menuitem", { name })).toBeVisible()
+
+      await choose(
+        screen.getByRole("menuitemradio", {
+          name: "Switch to Rowan at Work, @rowan-work",
+        })
+      )
+      expect(mocks.switchAccount).toHaveBeenCalledExactlyOnceWith(
+        "work-session"
+      )
+      await waitFor(() => expect(onNavigate).toHaveBeenCalledOnce())
+      expect(mocks.signOut).not.toHaveBeenCalled()
+      expect(mocks.signOutAll).not.toHaveBeenCalled()
     }
   )
   it("offers Send feedback in the account menu, starting the chat-drafted report", async () => {
@@ -439,12 +510,15 @@ describe("Studio sidebar: the agents pane", () => {
       "Ditto Code",
       "Claude Code",
       "Library",
-      "Customize",
       "Temporary chat",
       "Memory",
       "Archive",
     ])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
+    // Customize's pages are Settings tabs; the launcher has no entry for it.
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Customize" })
+    ).toBeNull()
     await choose(within(menu).getByRole("menuitem", { name: "Connect apps" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
     await openMenu(launcher)
@@ -482,7 +556,7 @@ describe("Studio sidebar: the agents pane", () => {
       within(menu).queryByRole("menuitem", { name: "MCP Inbox" })
     ).toBeNull()
   })
-  it("gives Library, Code and Customize the panel, with a way back to the agents", async () => {
+  it("gives Library, Code and Settings the panel, with a way back to the agents or chat", async () => {
     mocks.surface = "files"
     render(() => <StudioSidebar />)
     const pane = document.getElementById("desktop-context-pane")!
@@ -508,13 +582,19 @@ describe("Studio sidebar: the agents pane", () => {
     ).toBeVisible()
     cleanup()
 
-    mocks.surface = "ai"
+    // A former Customize page is a Settings page: same panel, same way out.
+    mocks.surface = "settings"
+    mocks.readTab = () => "models"
     render(() => <StudioSidebar />)
     expect(
       document.getElementById("desktop-context-pane")
-    ).toHaveAccessibleName("Customize")
-    // Customize leaves like Settings: back to the chat it was opened from.
+    ).toHaveAccessibleName("Settings")
+    expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
     expect(screen.queryByRole("button", { name: "Back to agents" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Customize/ })).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "Back to Chats" }))
     flush()
     expect(mocks.returnFromSettings).toHaveBeenCalled()
@@ -554,8 +634,12 @@ describe("Studio sidebar: the agents pane", () => {
     expect(pane).toHaveAccessibleName("Settings")
     expect(pane).toContainElement(navigation)
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
-    for (const name of ["Notifications", "Dev", "Agents", "Connectors"]) {
+    // Gated pages stay hidden; the former Customize pages are listed.
+    for (const name of ["Notifications", "Dev", "Connectors"]) {
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
+    }
+    for (const name of ["Agent integrations", "Models", "Workflows"]) {
+      expect(within(navigation).getByRole("tab", { name })).toBeVisible()
     }
     expect(mocks.cachedFeatures).toHaveBeenCalledWith([
       "features",

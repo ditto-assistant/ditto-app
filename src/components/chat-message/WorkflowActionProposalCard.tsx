@@ -27,6 +27,7 @@ import {
 import { useDeleteRecipe, useRecipesList } from "@/hooks/useRecipes"
 import { notifyError } from "@/lib/errors"
 import { msg, T, useT } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 /**
  * WorkflowActionProposalSchema mirrors the backend workflowActionProposal
@@ -74,6 +75,8 @@ export const WorkflowActionProposalCard: Component<{
   >(props.proposal.status === "applied" ? "done" : "pending")
   const automations = useAutomationsList()
   const recipes = useRecipesList()
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
 
   // A card outlives the click: after a reload, or on another device, the
   // proposal still reads "pending". Read the outcome from the workflow itself
@@ -129,6 +132,7 @@ export const WorkflowActionProposalCard: Component<{
         })
       }
       setState("done")
+      reportOutcome("approved", p.name)
     } catch {
       // The hooks show the error with its reference; the card says it failed.
       setState("error")
@@ -210,7 +214,10 @@ export const WorkflowActionProposalCard: Component<{
                   size="sm"
                   variant="ghost"
                   disabled={state() === "working"}
-                  onClick={() => setState("dismissed")}
+                  onClick={() => {
+                    setState("dismissed")
+                    reportOutcome("dismissed", props.proposal.name)
+                  }}
                 >
                   <T>Dismiss</T>
                 </Button>

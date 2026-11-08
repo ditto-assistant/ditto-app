@@ -55,7 +55,7 @@ const integrationLinks: AgentIntegrationLink[] = [
     context: "connect_hermes",
   },
   {
-    settingsTab: "mcp",
+    settingsTab: "ditto-mcp",
     label: "MCP Server",
     description: msg("Connect Codex, Claude, Cursor, and other MCP clients."),
     mark: "MCP",

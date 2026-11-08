@@ -1,12 +1,15 @@
 #!/usr/bin/env bun
 /**
- * Every Settings and Customize page has one obvious way back to the chat the
- * user came from (ditto-app#2962, FB-10).
+ * Every Settings page has one obvious way back to the chat the user came from
+ * (ditto-app#2962, FB-10), and hopping between Settings pages never turns
+ * that way out into a loop (DITTO-2472: Back bounced between Settings and
+ * Customize during a demo and never reached the chat).
  *
- * For each page (Settings → Account, a Settings sub-page, Customize → Ditto,
- * Customize → Apps) at desktop and phone widths it:
+ * For each page (Settings → Account, a Settings sub-page, and two pages that
+ * used to be Customize: Models and Apps), plus hop sequences across them, at
+ * desktop and phone widths it:
  *
- * - opens a chat, then the page;
+ * - opens a chat, then the page (and any hops after it);
  * - requires exactly one visible, unobscured "Back to Chats" button in the
  *   top bar, the same place at every width;
  * - requires every other visible back control to say the same thing (no
@@ -34,12 +37,38 @@ const VIEWPORTS = [
   { label: "mobile", width: 390, height: 844 },
 ] as const
 
-const PAGES = [
+type PageStep = { tab: string; surface: "account" | "settings" }
+type PageCase = PageStep & { label: string; hops?: readonly PageStep[] }
+
+const PAGES: readonly PageCase[] = [
   { label: "settings-account", tab: "general", surface: "account" },
   { label: "settings-appearance", tab: "preferences", surface: "settings" },
-  { label: "customize-ditto", tab: "models", surface: "ai" },
-  { label: "customize-apps", tab: "apps", surface: "connections" },
-] as const
+  // Former Customize pages are Settings pages now (DITTO-2472).
+  { label: "settings-models", tab: "models", surface: "settings" },
+  { label: "settings-apps", tab: "apps", surface: "settings" },
+  // The demo's path: Settings, into what was Customize, back out to Settings
+  // pages, repeatedly. One Back must still reach the chat.
+  {
+    label: "hop-account-models-apps-appearance",
+    tab: "general",
+    surface: "account",
+    hops: [
+      { tab: "models", surface: "settings" },
+      { tab: "apps", surface: "settings" },
+      { tab: "preferences", surface: "settings" },
+    ],
+  },
+  {
+    label: "hop-models-account-agents-account",
+    tab: "models",
+    surface: "settings",
+    hops: [
+      { tab: "general", surface: "account" },
+      { tab: "agents", surface: "settings" },
+      { tab: "general", surface: "account" },
+    ],
+  },
+]
 
 const BACK_NAME = /^Back to Chats$/
 
@@ -87,22 +116,29 @@ async function waitForChat(page: Page, url: string, where: string) {
   }
 }
 
-async function openPage(
-  page: Page,
-  target: (typeof PAGES)[number],
-  where: string
-) {
+async function openPage(page: Page, target: PageStep, where: string) {
   await page.evaluate(
     (tab) => window.__dittoSimulator!.openSettingsTab(tab as never),
     target.tab
   )
+  // SETTINGS_EXIT_ANY_SURFACE=1 accepts any configuration surface, so the
+  // same script can run against a build from before DITTO-2472 (where these
+  // pages were the separate "ai"/"connections" surfaces) as a negative control.
+  // Wait for the requested page itself: on a hop the shared Settings
+  // surface is already visible, so waiting for it would pass even if the tab
+  // never switched. Account (general) is its own landing surface.
+  const selector = process.env.SETTINGS_EXIT_ANY_SURFACE
+    ? [...CONFIG_SURFACES].map((s) => `[data-main-surface="${s}"]`).join(", ")
+    : target.tab === "general"
+      ? '[data-main-surface="account"]'
+      : `.settings-surface-scroll[data-settings-tab="${target.tab}"]`
   await page
-    .locator(`[data-main-surface="${target.surface}"]`)
+    .locator(selector)
     .first()
     .waitFor({ state: "visible", timeout: 10_000 })
     .catch(async () => {
       throw new Error(
-        `${where}: ${target.surface} never opened; ${JSON.stringify(await snapshot(page))}`
+        `${where}: ${target.surface} tab ${target.tab} never opened; ${JSON.stringify(await snapshot(page))}`
       )
     })
   await page.waitForTimeout(300)
@@ -169,6 +205,8 @@ for (const viewport of VIEWPORTS) {
       const chatUrl = (await snapshot(page)).url
 
       await openPage(page, target, where)
+      for (const hop of target.hops ?? [])
+        await openPage(page, hop, `${where} → ${hop.tab}`)
       const { buttons, usable } = await visibleBackButtons(page)
       await page.screenshot({ path: `${OUT}/${where.replace("/", "-")}.png` })
       assert.equal(
@@ -187,8 +225,38 @@ for (const viewport of VIEWPORTS) {
       await buttons.nth(usable[0]).click()
       await waitForChat(page, chatUrl, `${where} back button`)
 
+      // Settings must not bounce back at any point in a settling window, not
+      // just at one sampled instant.
+      const reopened = await page
+        .waitForFunction(
+          (config) =>
+            [...document.querySelectorAll("[data-main-surface]")].some(
+              (node) =>
+                (node as HTMLElement).checkVisibility() &&
+                config.includes(node.getAttribute("data-main-surface") ?? "")
+            ),
+          [...CONFIG_SURFACES],
+          { timeout: 2_000 }
+        )
+        .then(() => true)
+        .catch((error) => {
+          if (error instanceof Error && error.name === "TimeoutError")
+            return false
+          throw error
+        })
+      const settled = await snapshot(page)
+      if (
+        reopened ||
+        settled.surfaces.some((surface) => CONFIG_SURFACES.has(surface))
+      )
+        throw new Error(
+          `${where}: Settings reopened after Back: ${JSON.stringify(settled)}`
+        )
+
       if (viewport.label.startsWith("desktop")) {
         await openPage(page, target, `${where} (escape)`)
+        for (const hop of target.hops ?? [])
+          await openPage(page, hop, `${where} (escape) → ${hop.tab}`)
         await page.keyboard.press("Escape")
         await waitForChat(page, chatUrl, `${where} Escape`)
       }

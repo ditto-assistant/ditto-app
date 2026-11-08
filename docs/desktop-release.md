@@ -31,11 +31,19 @@ Signed builds use the hardened runtime with `desktop/entitlements.mac.plist`.
 The entitlements file contains only the exceptions Electron and the native
 addons need, plus microphone access for Live mode.
 
+The DMG is signed, notarized and stapled as well as the app inside it
+(`scripts/desktop/notarize-dmg.mjs`). The DMG is the file people download, and
+Gatekeeper assesses that quarantined disk image before anyone reaches the app.
+An unsigned DMG is refused with "Apple could not verify … is free of malware"
+even when the app inside is notarized (DITTO-2435). Check a DMG with
+`scripts/desktop/verify-dmg.sh <dmg> <version> HS4W876DT9`.
+
 ## Release
 
 1. Run **Actions → Desktop Release** with the ref to ship. `signed` defaults to
    true.
-2. The workflow builds, signs, notarizes, staples and verifies the app. It then
+2. The workflow builds, signs, notarizes, staples and verifies the app and the
+   DMG that contains it. It then
    runs the packaged default-deny smoke and creates a **draft** release named
    `desktop-v<version>-<sha>` on the public
    [ditto-desktop-releases](https://github.com/ditto-assistant/ditto-desktop-releases)
@@ -45,7 +53,8 @@ addons need, plus microphone access for Live mode.
 3. Verify the draft's source SHA, signatures, notarization, checksums and
    metadata against the attached ZIP. The manually dispatched **Publish verified
    desktop release** workflow rechecks these, including the reviewed ZIP digest,
-   signing team and latest stable version, just before publication. It is disabled
+   the DMG's own notarization and recorded digest, the signing team and the
+   latest stable version, just before publication. It is disabled
    until the owner explicitly sets `DESKTOP_RELEASE_PUBLISH_ENABLED=true`; enabling
    and dispatching it require release authorization. Coordinate one release
    operator and do not edit assets or publish another release concurrently: the

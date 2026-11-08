@@ -279,6 +279,15 @@ export function resetSimulatorVault(): void {
 }
 
 /** Encryption and Secrets must share one vault, including recovery/rotation. */
+/** The Discord bot credential stored under scope/name, for the BYOB routes. */
+export const simulatorDiscordBot = (scope: string, name: string) =>
+  vault.entries.find(
+    (entry) =>
+      entry.provider === "discord" &&
+      entry.scope === scope &&
+      entry.name === name
+  )
+
 export const simulatorVaultConfigured = () => vault.configured
 export const simulatorVaultPassphraseMatches = (passphrase: string) =>
   vault.configured &&
@@ -402,6 +411,29 @@ const createGrant = (input: Omit<Grant, "id">): Grant => {
 }
 
 export const secretsRoutes: SimulatorRoute[] = [
+  route("POST", "/api/v5/secrets/rename", ({ body }) => {
+    if (!vault.configured) return noVault()
+    const refused = checkPassphrase(str(body.passphrase))
+    if (refused) return refused
+    const scope = str(body.scope)
+    const name = str(body.newName)
+    if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(name))
+      return failure(400, "Use a valid secret name")
+    const existing = findEntry(str(body.name), scope)
+    if (!existing) return failure(404, "Secret not found")
+    if (name !== existing.name && findEntry(name, scope))
+      return reply(
+        {
+          message: "A secret already uses that name",
+          code: "secret_name_taken",
+          status: 409,
+        },
+        409
+      )
+    existing.name = name
+    existing.updatedAt = nowIso()
+    return secretView(existing)
+  }),
   route("GET", "/api/v5/secrets/vocabulary", () => VOCABULARY),
 
   // --- Keyring ----------------------------------------------------------------

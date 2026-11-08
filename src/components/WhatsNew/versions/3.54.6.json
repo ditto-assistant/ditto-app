@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find photos from Home",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Search your saved photos",
+          "description": "Ask Home to find photos by describing them, then browse matching images from your saved memories in a gallery. Home also keeps your current answer available while follow-up results load."
+        }
+      ]
+    }
+  ]
+}

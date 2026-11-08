@@ -142,7 +142,8 @@ export function useAppScopedThreads(options: {
               cursor: cursor.recent || undefined,
               pinnedCursor: cursor.pinned || undefined,
             }),
-          ChatSidebarListSchema
+          ChatSidebarListSchema,
+          { expectedUserID: uid }
         )
         // The endpoint returns two independent lanes. Once either is exhausted,
         // ignore its default first page while continuing the other cursor.

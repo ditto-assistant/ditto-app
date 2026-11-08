@@ -1,5 +1,125 @@
 /* Presentation only: ChatFeed continues to own stable rows, scroll anchors,
    streaming, tools, attachments and the original composer. */
+
+/* Mobile chat controls: the full-width writing field keeps its room while
+   Add, model, dictation and one Live/Send action share the lower row. */
+@media (max-width: 1023px) {
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"] {
+    border-radius: 24px;
+    column-gap: 4px;
+    padding: 4px 6px 6px !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-message-box-row
+    textarea {
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 10px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .product-shell
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-message-box-row
+    .composer-mention-overlay {
+    padding: 10px;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-dictation-button {
+    display: inline-flex !important;
+    position: relative;
+    z-index: 2;
+    order: 3;
+    flex: 0 0 44px;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--app-ink);
+    cursor: pointer;
+  }
+
+  .product-shell .composer-dictation-button > svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .product-shell .composer-dictation-button:focus-visible {
+    outline: 0;
+    box-shadow: var(--app-focus-ring);
+  }
+
+  .product-shell .composer-dictation-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .product-shell
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-send-slot {
+    order: 4;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-plus-slot
+    button {
+    border: 0 !important;
+    background: transparent !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-plus-slot
+    button
+    > svg {
+    width: 24px !important;
+    height: 24px !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-send-slot:not([data-composer-mode="stop"])
+    button:not(.composer-stop-button) {
+    border: 0 !important;
+    background: var(--app-ink) !important;
+    color: var(--app-surface) !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-send-slot
+    button
+    > svg {
+    width: 22px !important;
+    height: 22px !important;
+  }
+}
 html .product-shell.studio-shell {
   --app-chat-gutter: 24px;
 }
@@ -634,4 +754,12 @@ html
   .chat-message-card
   > .chat-agent-message-label {
   padding-block-end: 0 !important;
+}
+
+/* The Add menu now includes recall preferences as well as media. Keep every
+   item reachable on short screens and above the software keyboard. */
+.compact-composer-menu {
+  max-height: min(70dvh, var(--kb-popper-content-available-height, 70dvh));
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
 }

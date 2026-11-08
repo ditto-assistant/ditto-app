@@ -2,7 +2,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  flush,
   For,
   Match,
   Show,
@@ -34,10 +33,15 @@ import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
 import { toast } from "@/lib/toast"
-import { isDittoCodeSession } from "./dittoCodeFilter"
+import {
+  isDittoCodeSession,
+  isRouterEndpointAgent,
+  routerEndpointName,
+} from "./dittoCodeFilter"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
+import ChatAppsSection from "./ChatAppsSection"
 import RemoteSessions from "./RemoteSessions"
 import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
@@ -62,8 +66,10 @@ const agentDescription = (agent: ChatAgent): string => {
 /**
  * Directory agents the pane loads by itself. The first page can hold nothing
  * listable (Ditto Code, connector agents and coding clients are filtered out,
- * and Ditto may sort later), so the pane keeps reading until the directory
- * ends rather than showing a "Load older" button. Bounded so a huge directory
+ * and Ditto may sort later), so the pane reads on by itself rather than
+ * showing a "Load older" button: while the loaded pages cannot fill a first
+ * screen, and then whenever the reader scrolls near the last row built from
+ * them (a heavy account's whole directory is not read on load). Bounded so a huge directory
  * cannot download forever; search still reaches the rest. Counted in agents,
  * so an older backend that clamps pages to 100 stops at the same size as the
  * current one (50, then 500), and in requests, so pages that add no listable
@@ -105,9 +111,15 @@ const AGENT_RECENT_LIMIT = 3
 // account's first load (DITTO-2237). A first screenful paints at once and
 // the rest follow a slice per frame; the finished list is the same.
 const FIRST_AGENT_ROWS = 16
-// Each later slice is sized from how long the previous one took, so a slice
-// stays near this many milliseconds on any device and input keeps flowing.
-const AGENT_ROW_SLICE_MS = 12
+// Rows are built only as the pane scrolls near them: a heavy account lists
+// hundreds of agents and nobody reads past the first screens on load, so the
+// rest (and the directory pages behind them) wait until the reader scrolls
+// within this distance of the last built row.
+const AGENT_ROWS_AHEAD = "800px 0px"
+// Each later slice is sized from how long the previous one took, mount and
+// render together (including up to a frame of waiting for vsync), so a slice
+// stays under the 50 ms long-task line on any device and input keeps flowing.
+const AGENT_ROW_SLICE_MS = 40
 const AGENT_ROW_SLICE_MIN = 2
 const AGENT_ROW_SLICE_MAX = 48
 
@@ -202,25 +214,89 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     groupedAgents().reduce((count, group) => count + group.agents.length, 0)
   )
   let agentRowSlice = 4
+  // When the last slice started mounting, to time it with the frame it caused.
+  let agentRowSliceStarted = 0
+  // The marker after the last built row, and whether the pane's scroller is
+  // within AGENT_ROWS_AHEAD of it. A hidden pane (closed drawer) is not near,
+  // so it builds its first screenful and nothing more. Without
+  // IntersectionObserver every row is built, as before.
+  const [rowsEnd, setRowsEnd] = createSignal<HTMLElement>()
+  const [nearRowsEnd, setNearRowsEnd] = createSignal(
+    typeof IntersectionObserver === "undefined"
+  )
   createEffect(
-    () => ({ budget: agentRowBudget(), total: agentRowCount() }),
-    ({ budget, total }) => {
-      if (budget >= total) return
+    () => rowsEnd(),
+    (element) => {
+      if (!element || typeof IntersectionObserver === "undefined") return
+      let observer: IntersectionObserver | undefined
+      let attaching: MutationObserver | undefined
+      // The marker can be created while its subtree is still detached (a
+      // loading boundary builds it off-document); its scroller is only known
+      // once it is attached, so wait for that before observing.
+      const observe = (): void => {
+        if (!element.isConnected) return
+        attaching?.disconnect()
+        attaching = undefined
+        observer = new IntersectionObserver(
+          (entries) => {
+            const entry = entries[entries.length - 1]
+            if (entry) setNearRowsEnd(entry.isIntersecting)
+          },
+          {
+            // The scroller, not the viewport: rootMargin only reaches past
+            // the root, and the scroller would clip the marker before it.
+            root: element.closest(".studio-sidebar-scroll"),
+            rootMargin: AGENT_ROWS_AHEAD,
+          }
+        )
+        observer.observe(element)
+      }
+      observe()
+      if (!observer) {
+        attaching = new MutationObserver(observe)
+        attaching.observe(document, { childList: true, subtree: true })
+      }
+      return () => {
+        attaching?.disconnect()
+        observer?.disconnect()
+        setNearRowsEnd(false)
+      }
+    }
+  )
+  createEffect(
+    () => ({
+      budget: agentRowBudget(),
+      total: agentRowCount(),
+      near: nearRowsEnd(),
+    }),
+    ({ budget, total, near }) => {
+      if (budget >= total || !near) {
+        // Idle until the directory grows or the reader scrolls near the end;
+        // do not time across the gap.
+        agentRowSliceStarted = 0
+        return
+      }
       // Yield a frame (and the input queue behind it) before the next slice.
       let timer: ReturnType<typeof setTimeout> | undefined
       const frame = requestAnimationFrame(() => {
+        // Runs after the frame that laid out and painted the last slice, so
+        // the time since that slice started is its whole cost: mounting the
+        // rows, then the style and layout they caused in a long list, which
+        // timing the mount alone missed and which grows with the list.
         timer = setTimeout(() => {
-          const started = performance.now()
+          const now = performance.now()
+          if (agentRowSliceStarted > 0) {
+            const spent = Math.max(1, now - agentRowSliceStarted)
+            // At most double or halve per step, so one quick slice cannot
+            // overshoot into a long one.
+            const ratio = Math.min(2, Math.max(0.5, AGENT_ROW_SLICE_MS / spent))
+            agentRowSlice = Math.min(
+              AGENT_ROW_SLICE_MAX,
+              Math.max(AGENT_ROW_SLICE_MIN, Math.round(agentRowSlice * ratio))
+            )
+          }
+          agentRowSliceStarted = now
           setAgentRowBudget(budget + agentRowSlice)
-          flush()
-          const spent = Math.max(1, performance.now() - started)
-          // At most double or halve per step, so one quick slice cannot
-          // overshoot into a long one.
-          const ratio = Math.min(2, Math.max(0.5, AGENT_ROW_SLICE_MS / spent))
-          agentRowSlice = Math.min(
-            AGENT_ROW_SLICE_MAX,
-            Math.max(AGENT_ROW_SLICE_MIN, Math.round(agentRowSlice * ratio))
-          )
         })
       })
       return () => {
@@ -287,15 +363,29 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   }
 
   let autoRequests = 0
+  // A section lists the agents filed in it wherever they sit in the
+  // directory, so with filed agents the pane reads ahead as it always did.
+  const readsAhead = createMemo(
+    () =>
+      sections.agentsAvailable() &&
+      sections.sections().some((section) => section.agentIds.length > 0)
+  )
   createEffect(
     () => ({
       more: directory.hasNextPage(),
       busy: directory.isFetching(),
       failed: directory.isError(),
       loaded: directory.agents().length,
+      // The next page is wanted once the reader nears the end of the rows
+      // already built from the pages loaded, or while those pages cannot
+      // fill a first screen (connector agents are filtered out of the pane).
+      wanted:
+        readsAhead() ||
+        agentRowCount() < FIRST_AGENT_ROWS ||
+        (nearRowsEnd() && agentRowBudget() >= agentRowCount()),
     }),
     (state) => {
-      if (!state.more || state.busy || state.failed) return
+      if (!state.more || state.busy || state.failed || !state.wanted) return
       if (state.loaded >= AUTO_DIRECTORY_AGENTS) return
       if (autoRequests >= AUTO_DIRECTORY_REQUESTS) return
       autoRequests += 1
@@ -557,7 +647,10 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   )
 
   return (
-    <div class="bot-sidebar">
+    <div
+      class="bot-sidebar"
+      data-directory-fetching={directory.isFetching() ? "" : undefined}
+    >
       <Switch>
         <Match
           when={(() => {
@@ -587,8 +680,13 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
         <Match when={true}>
           <Show when={primary()}>
             {(main) => (
-              <div class="bot-primary">
-                <div class="bot-primary__line">
+              <>
+                {/* Ditto stays at the top of the pane however far the agents
+                    below it scroll: it is the person's own assistant, and on
+                    a heavy account it was a few hundred rows away from any
+                    agent they had scrolled to. The line is a direct child of
+                    the full-height pane so the sticky box spans the list. */}
+                <div class="bot-primary__line bot-primary__sticky">
                   <button
                     type="button"
                     class="bot-primary__card"
@@ -629,11 +727,14 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     }
                   />
                 </div>
-                <CollapseToggle agent={main()} />
-                <RecentThreads agent={main()} />
-              </div>
+                <div class="bot-primary">
+                  <CollapseToggle agent={main()} />
+                  <RecentThreads agent={main()} />
+                </div>
+              </>
             )}
           </Show>
+          <ChatAppsSection apps={pane.apps} />
           <Show
             when={!directory.isPending() || agents().length}
             fallback={<BotSkeleton />}
@@ -858,67 +959,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                 </section>
               )}
             </For>
-          </Show>
-          {/* Connected chat apps open their chats here, in the pane. They
-              were only in the launcher, and people looking for their
-              Telegram chats ended up in Settings › Apps (DITTO-2191). */}
-          <Show when={pane.apps().length}>
-            <section aria-label={t(msg("Chat apps"))}>
-              <h3 class="bot-heading">
-                <span>
-                  <T>Chat apps</T>
-                </span>
-              </h3>
-              <ul class="bot-list" aria-label={t(msg("Chat apps"))}>
-                <For each={pane.apps()} keyed={(app) => app.provider}>
-                  {(app) => (
-                    <li class="bot-row">
-                      <button
-                        type="button"
-                        class="bot-row__open"
-                        data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
-                        onClick={(event) => {
-                          // The list sits below the agents; open the app's
-                          // chats at their header, not at this offset.
-                          const scroller = event.currentTarget.closest(
-                            ".studio-sidebar-scroll"
-                          )
-                          if (scroller) scroller.scrollTop = 0
-                          setSidebarDrill({
-                            kind: "app",
-                            provider: app().provider,
-                          })
-                        }}
-                      >
-                        <span class="bot-row__logo" aria-hidden="true">
-                          <ConnectorLogo provider={app().provider} size={20} />
-                        </span>
-                        <span class="bot-row__copy">
-                          <span class="bot-row__name">
-                            {APP_LABELS[app().provider] ?? app().provider}
-                          </span>
-                        </span>
-                        <Show when={(app().unread ?? 0) > 0}>
-                          <span
-                            class="bot-row__count"
-                            role="img"
-                            aria-label={
-                              app().unread === 1
-                                ? t(msg("1 unread message"))
-                                : t(msg("{{count}} unread messages"), {
-                                    count: app().unread ?? 0,
-                                  })
-                            }
-                          >
-                            {app().unread! > 99 ? "99+" : app().unread}
-                          </span>
-                        </Show>
-                      </button>
-                    </li>
-                  )}
-                </For>
-              </ul>
-            </section>
+            <div ref={setRowsEnd} class="bot-rows-end" aria-hidden="true" />
           </Show>
         </Match>
       </Switch>
@@ -1022,6 +1063,8 @@ function BotThreads(props: {
   const title = () => {
     const current = agent()
     if (current && isOtherAppsContainer(current)) return t(msg("Other apps"))
+    if (current && isRouterEndpointAgent(current))
+      return routerEndpointName(current) || t(msg("Router"))
     if (current) return current.name || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }

@@ -24,7 +24,7 @@ export default function AppConsent(props: { page: AuthPageData }) {
           <ShieldCheck class="h-12 w-12 text-primary" />
         </div>
         <CardTitle>
-          <h1 class="text-2xl">
+          <h1 class="auth-title">
             <T>Authorize app access</T>
           </h1>
         </CardTitle>

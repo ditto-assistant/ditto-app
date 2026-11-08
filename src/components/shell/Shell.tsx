@@ -1,3 +1,19 @@
+import {
+  ChevronDown,
+  Ghost,
+  House,
+  MessageCircle,
+  PanelLeft,
+  Search,
+} from "lucide-solid"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { activeBotFor, isBotMainThread } from "./activeBot"
@@ -21,17 +37,16 @@ import {
   notificationsPopoverOpen,
   toggleNotificationsPopover,
 } from "@/components/notifications/notificationList"
-import { ChevronUp, Loader2 } from "@/components/shell/AppIcons"
 import { AppMark, BrandIcon } from "@/components/shell/Brand"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { GroupMeAvatar } from "./GroupMeAvatar"
+import MobileAgentMenu from "@/components/shell/MobileAgentMenu"
 import MobileAppMenu from "@/components/shell/MobileAppMenu"
 import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
 import StudioSidebar from "./StudioSidebar"
 import Launcher from "./Launcher"
 import StudioHeaderCard from "./StudioHeaderCard"
 import SettingsHeaderSwitcher from "./SettingsHeaderSwitcher"
-import type { NavigationSpace } from "@/lib/navigationSpaces"
 import {
   ShellNavigationContext,
   useShellNavigation,
@@ -829,7 +844,7 @@ export default function Shell(props: ShellProps) {
                   <BrandIcon name="chat-plus" />
                 </button>
               </Show>
-              {/* Library, Code and Customize stay one click away while the
+              {/* Library, Code and the other tools stay one click away while the
                   pane is folded: there is no icon rail any more. */}
               <Launcher placement="bottom-start" />
             </Show>
@@ -852,6 +867,7 @@ export default function Shell(props: ShellProps) {
             quickSearchOpen={quickSearchOpen()}
             quickSearchChatsOnly={quickSearchChatsOnly()}
             onOpenQuickSearch={() => openQuickSearch("header")}
+            onOpenChatHistory={() => openQuickSearch("header", true)}
             onCloseQuickSearch={() => setQuickSearchOpen(false)}
             onDismissQuickSearch={dismissQuickSearch}
           />
@@ -927,6 +943,7 @@ function ActivityIslandBoundary() {
 }
 
 function HeaderWorkspaceBoundary(props: {
+  returnFocusRef?: () => HTMLButtonElement | undefined
   drawerOpen: boolean
   onDrawerOpenChange: (open: boolean) => void
 }) {
@@ -936,6 +953,7 @@ function HeaderWorkspaceBoundary(props: {
     >
       <WorkspaceStrip
         compact
+        returnFocusRef={props.returnFocusRef}
         presentation="header-drawer"
         drawerOpen={props.drawerOpen}
         onDrawerOpenChange={props.onDrawerOpenChange}
@@ -951,6 +969,7 @@ function ShellHeader(props: {
   quickSearchOpen: boolean
   quickSearchChatsOnly: boolean
   onOpenQuickSearch: () => void
+  onOpenChatHistory: () => void
   onCloseQuickSearch: () => void
   onDismissQuickSearch: () => void
 }) {
@@ -963,6 +982,11 @@ function ShellHeader(props: {
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
+  const isContinueHome = () =>
+    mainSurface() === "new-chat" && !pendingAgentThread()
+  let agentMenuTrigger: HTMLButtonElement | undefined
+  let homeMenuTrigger: HTMLButtonElement | undefined
+  let homeMenuAction: (() => void) | undefined
   const isThread = () => mainSurface() === "chat"
   const chatComposerSurface = () =>
     ["chat", "new-chat", "temporary"].includes(mainSurface())
@@ -1016,9 +1040,12 @@ function ShellHeader(props: {
           !contextPanel?.contains(document.activeElement)
         )
           return
-        const target = contextTrigger?.isConnected
-          ? contextTrigger
-          : contextReturnFocus
+        const target =
+          compactAgentHeader() && agentMenuTrigger?.isConnected
+            ? agentMenuTrigger
+            : contextTrigger?.isConnected
+              ? contextTrigger
+              : contextReturnFocus
         if (target?.isConnected) target.focus({ preventScroll: true })
       })
       if (!interfaceSpatialMotionAllowed()) setContextMounted(false)
@@ -1116,6 +1143,24 @@ function ShellHeader(props: {
       ? session
       : null
   })
+  const compactAgentHeader = () =>
+    !props.isDesktop && isThread() && !connectorSession()
+  const openMemoryDrawer = (open: boolean) => {
+    if (open && contextDrawerOpen()) {
+      switchFromContext(() => {
+        toggleNotificationsPopover(false)
+        setMemoryDrawerOpen(true)
+      })
+      return
+    }
+    if (open) toggleNotificationsPopover(false)
+    setMemoryDrawerOpen(open)
+  }
+  const openChatSearch = () => {
+    if (directory.previewTarget()) directory.showList()
+    requestChatSearch()
+    if (!rightSidebarOpen()) toggleContextPane(directory.showList)
+  }
   // A connector chat is named by its own room or contact, not the bridge bot
   // that carries it ("Telegram"); only Ditto's own bots lead the header.
   const activeBot = createMemo(() =>
@@ -1126,6 +1171,7 @@ function ShellHeader(props: {
   const headerTitle = createMemo(() => {
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
+    if (isContinueHome()) return t(msg("Home"))
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
     // The memory list and graph live under /files but are what the Launcher
     // calls Memory (DITTO-1789).
@@ -1140,10 +1186,8 @@ function ShellHeader(props: {
         memories: "Memories",
         "new-chat": "Chats",
         temporary: "Temporary chat",
-        // Desktop renders SettingsHeaderSwitcher for these three instead.
+        // Desktop renders SettingsHeaderSwitcher instead.
         settings: "Settings",
-        ai: "Customize",
-        connections: "Customize",
         archived: "Archive",
       }[surface]
     }
@@ -1164,15 +1208,8 @@ function ShellHeader(props: {
       : `${bot.name} · ${threadTitle}`
   })
 
-  // Settings and Customize name their section in the bar, as its switcher.
-  const configurationSpace = (): NavigationSpace | null => {
-    const surface = mainSurface()
-    return surface === "settings" ||
-      surface === "ai" ||
-      surface === "connections"
-      ? surface
-      : null
-  }
+  // Settings names its section in the bar, as its switcher.
+  const configurationSpace = () => mainSurface() === "settings"
 
   const configurationExitLabel = () =>
     t(msg("Back to {{surface}}"), {
@@ -1251,12 +1288,26 @@ function ShellHeader(props: {
       data-mobile-thread-layout={
         !props.isDesktop && connectorSession() ? "connector" : "standard"
       }
+      data-compact-agent-header={compactAgentHeader() ? "true" : undefined}
       data-header-drawer-layout={headerDrawerLayout()}
     >
       <StudioHeaderCard />
       <div class="studio-header-leading">
-        {/* The one exit from Settings and Customize, at every width: back to
-          the chat (or page) they were opened from. Escape does the same on
+        <Show when={!isContinueHome() && !compactAgentHeader()}>
+          <button
+            type="button"
+            class="studio-icon-button"
+            aria-label={t(msg("Open your home"))}
+            title={t(msg("Your home"))}
+            onClick={() =>
+              switchFromContext(() => surfaces.openChatDirectory())
+            }
+          >
+            <House size={17} aria-hidden="true" />
+          </button>
+        </Show>
+        {/* The one exit from Settings, at every width: back to the chat (or
+          page) it was opened from. Escape does the same on
           desktop (ditto-app#2962). */}
         <Show when={configurationSpace()}>
           <button
@@ -1270,7 +1321,7 @@ function ShellHeader(props: {
             <BrandIcon name="back" />
           </button>
         </Show>
-        <Show when={props.showSidebarTrigger}>
+        <Show when={props.showSidebarTrigger && !isContinueHome()}>
           <button
             type="button"
             class="studio-icon-button"
@@ -1332,37 +1383,111 @@ function ShellHeader(props: {
               when={props.isDesktop && configurationSpace()}
               fallback={
                 <>
-                  <span class="studio-header-title">{headerTitle()}</span>
+                  <Show
+                    when={isContinueHome()}
+                    fallback={
+                      <span class="studio-header-title">{headerTitle()}</span>
+                    }
+                  >
+                    <DropdownMenu placement="bottom-start">
+                      <DropdownMenuTrigger
+                        ref={(element: HTMLButtonElement) => {
+                          homeMenuTrigger = element
+                        }}
+                        class="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-base font-semibold hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                        aria-label={t(msg("Home menu"))}
+                      >
+                        {t(msg("Home"))}{" "}
+                        <ChevronDown
+                          size={16}
+                          class="text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent
+                        class="w-56"
+                        onCloseAutoFocus={(event) => {
+                          const action = homeMenuAction
+                          homeMenuAction = undefined
+                          if (!action) return
+                          event.preventDefault()
+                          action()
+                        }}
+                      >
+                        <DropdownMenuItem
+                          class="min-h-11"
+                          onSelect={() => {
+                            homeMenuAction = () => surfaces.openNewChat()
+                          }}
+                        >
+                          <MessageCircle /> {t(msg("Chat with Ditto"))}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          class="min-h-11"
+                          onSelect={() => {
+                            homeMenuAction = props.onOpenQuickSearch
+                          }}
+                        >
+                          <Search /> {t(msg("Search Ditto"))}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          class="min-h-11"
+                          onSelect={() => {
+                            homeMenuAction = () => {
+                              track("temporary_chat", {
+                                action: "view",
+                                entry: "header",
+                              })
+                              surfaces.openTemporaryChats({ focus: true })
+                            }
+                          }}
+                        >
+                          <Ghost /> {t(msg("Temporary chat"))}
+                        </DropdownMenuItem>
+                        <Show when={props.showSidebarTrigger}>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            class="min-h-11"
+                            onSelect={() => {
+                              homeMenuAction = () =>
+                                props.isDesktop
+                                  ? props.onToggleDesktopSidebar()
+                                  : shellNavigation.openSidebar(homeMenuTrigger)
+                            }}
+                          >
+                            <PanelLeft /> {t(msg("Browse Ditto"))}
+                          </DropdownMenuItem>
+                        </Show>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </Show>
                   <Show when={localHeaderSession()}>
                     <span class="ditto-local-badge">Local</span>
                   </Show>
                 </>
               }
             >
-              {(space) => (
-                <SettingsHeaderSwitcher
-                  space={space()}
-                  activeTab={settingsSurfaceTab()}
-                />
-              )}
+              <SettingsHeaderSwitcher activeTab={settingsSurfaceTab()} />
             </Show>
           </h1>
         </div>
       </div>
-      <button
-        type="button"
-        class="studio-icon-button header-search-trigger"
-        aria-label="Search Ditto"
-        title="Search Ditto"
-        aria-expanded={headerSearchOpen() ? "true" : "false"}
-        onClick={props.onOpenQuickSearch}
-      >
-        <BrandIcon name="search" />
-      </button>
+      <Show when={!isContinueHome()}>
+        <button
+          type="button"
+          class="studio-icon-button header-search-trigger"
+          aria-label="Search Ditto"
+          title="Search Ditto"
+          aria-expanded={headerSearchOpen() ? "true" : "false"}
+          onClick={props.onOpenQuickSearch}
+        >
+          <BrandIcon name="search" />
+        </button>
+      </Show>
       {/* Temporary chat is a header toggle (ChatGPT convention), so the
         composer's slot beside Send can hold Live mode. Pressed while the
         Temporary Chats surface is open; pressing it again returns to Chats. */}
-      <Show when={chatComposerSurface()}>
+      <Show when={chatComposerSurface() && !isContinueHome()}>
         <button
           type="button"
           class="studio-icon-button header-temporary-toggle"
@@ -1389,20 +1514,34 @@ function ShellHeader(props: {
       <Show when={showWorkspaceInHeader()}>
         <HeaderWorkspaceBoundary
           drawerOpen={memoryDrawerOpen()}
-          onDrawerOpenChange={(open) => {
-            if (open && contextDrawerOpen()) {
-              switchFromContext(() => {
-                toggleNotificationsPopover(false)
-                setMemoryDrawerOpen(true)
-              })
-              return
-            }
-            if (open) toggleNotificationsPopover(false)
-            setMemoryDrawerOpen(open)
-          }}
+          returnFocusRef={() =>
+            compactAgentHeader() ? agentMenuTrigger : undefined
+          }
+          onDrawerOpenChange={openMemoryDrawer}
         />
       </Show>
       <ActivityIslandBoundary />
+      <Show when={compactAgentHeader()}>
+        <MobileAgentMenu
+          triggerRef={(element) => {
+            agentMenuTrigger = element
+          }}
+          onOpen={() => {
+            setMemoryDrawerOpen(false)
+            toggleNotificationsPopover(false)
+          }}
+          onHistory={props.onOpenChatHistory}
+          onSearch={openChatSearch}
+          onMemory={() => openMemoryDrawer(true)}
+          onNotifications={() => toggleNotificationsPopover(true)}
+          onDetails={() => toggleContextPane(directory.showList)}
+          onHome={() => switchFromContext(() => surfaces.openChatDirectory())}
+          onTemporaryChat={() => {
+            track("temporary_chat", { action: "view", entry: "header_menu" })
+            surfaces.openTemporaryChats({ focus: true })
+          }}
+        />
+      </Show>
       <Show when={isThread()}>
         <button
           type="button"
@@ -1413,10 +1552,7 @@ function ShellHeader(props: {
           aria-expanded={rightSidebarOpen() ? "true" : "false"}
           onClick={(event) => {
             event.currentTarget.focus({ preventScroll: true })
-            // A file preview hides the overview the search lives in.
-            if (directory.previewTarget()) directory.showList()
-            requestChatSearch()
-            if (!rightSidebarOpen()) toggleContextPane(directory.showList)
+            openChatSearch()
           }}
         >
           <BrandIcon name="search" />

@@ -155,7 +155,7 @@ jobs:
             exit 0
           fi
           account_files="$changed_files"
-          if grep -Eq '^(src/components/(ActingAccountChooser|AccountIdentity|Login)\.tsx|src/screens/(OAuthConsent|AgentClaim|SlackLinkScreen|DiscordLinkScreen)\.tsx|src/hooks/useAuth\.tsx|src/lib/(firebase|sharedSession)\.ts|scripts/tests/account-switcher-preview-smoke\.ts)$' <<< "$account_files"; then
+          if grep -Eq '^(src/components/(ActingAccountChooser|AccountIdentity|Login)\.tsx|src/screens/(OAuthConsent|AgentClaim|SlackLinkScreen|DiscordLinkScreen)\.tsx|src/components/shell/(StudioSidebar|SidebarAccountSwitcher)\.tsx|src/hooks/useAuth\.tsx|src/lib/(firebase|sharedSession)\.ts|scripts/tests/(sidebar-)?account-switcher-preview-smoke\.ts)$' <<< "$account_files"; then
             echo "account_switcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "account_switcher=false" >> "$GITHUB_OUTPUT"
@@ -456,6 +456,27 @@ jobs:
         with:
           name: account-switcher-qa-${{ github.event.pull_request.number }}
           path: test-results/account-switcher-preview
+          if-no-files-found: ignore
+
+      # The sidebar profile menu (DITTO-2482): list both accounts, switch
+      # both ways and after a reload without signing in, keep drafts and
+      # requests per account, recover an ended session, and Log out only
+      # the current account.
+      - name: QA account switcher in the sidebar profile menu
+        if: steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
+        run: bun scripts/tests/sidebar-account-switcher-preview-smoke.ts
+
+      - name: Upload sidebar account switcher QA evidence
+        if: always() && steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidebar-account-switcher-qa-${{ github.event.pull_request.number }}
+          path: test-results/sidebar-account-switcher-preview
           if-no-files-found: ignore
       - name: Link compatibility staging backend on prod-2
         if: steps.backend_alias.outputs.kind == 'alias'

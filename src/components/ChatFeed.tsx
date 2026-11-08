@@ -1,3 +1,4 @@
+import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
 import { registerGenUIDeckCard } from "@/components/shell/genUIDeckIndex"
@@ -26,6 +27,7 @@ import {
   Bot as BotIcon,
   Check as CheckIcon,
   Loader2,
+  X as XIcon,
 } from "@/components/shell/AppIcons"
 import type { Memory } from "@/api/memories"
 import { notificationEventData, NotificationSchema } from "@/api/notifications"
@@ -85,10 +87,6 @@ import {
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
-import {
-  type NavigationSpace,
-  navigationSpaceTitle,
-} from "@/lib/navigationSpaces"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import { codeStartViewActive } from "@/components/code/codeModeState"
 import { CodeTaskBar } from "@/components/code/CodeTaskBar"
@@ -109,11 +107,32 @@ import {
   workflowSuggestionOffer,
 } from "@/lib/workflowSuggestions"
 import { WorkflowSuggestionChip } from "@/components/chat-message/WorkflowSuggestionChip"
-import { getMemoryText, isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import {
+  agentSaveSourceLabel,
+  getMemoryText,
+  isAgentSavedMemoryPair,
+} from "@/lib/memory-utils"
+import {
+  type AgentActivityNoteKind,
+  agentActivityNoteKind,
+  agentActivityPreview,
+  settleAgentActivityNoteKind,
+} from "@/lib/agentActivityNote"
+import { AgentActivityNote } from "./chat-message/AgentActivityNote"
+import { AgentActivityGroupRow } from "./chat-message/AgentActivityGroup"
+import {
+  agentActivityGroups,
+  agentActivityMemberHidden,
+} from "@/lib/agentActivityGroups"
+import { mcpSenderName } from "@/lib/mcpHarness"
 import {
   APP_CONNECTED_ORIGIN,
   appConnectedMarker,
 } from "@/lib/appConnectedEvent"
+import {
+  approvalOutcomeMarker,
+  approvalOutcomeTone,
+} from "@/lib/approvalOutcomeEvent"
 import {
   AGENT_WELCOME_ORIGIN,
   agentWelcomeMarker,
@@ -178,6 +197,7 @@ import ChatScroller from "./chat/ChatScroller"
 import InterruptedReplyNotice from "@/components/chat-message/InterruptedReplyNotice"
 import ChatMessage from "./chat-message/ChatMessage"
 import InferenceTraceTurn from "./chat-message/InferenceTraceTurn"
+import { CardChatProvider } from "./chat-message/cardOutcome"
 import FailedChatPrompt from "./chat-message/FailedChatPrompt"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 import {
@@ -459,6 +479,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
+    !(
+      homeChatPreviewEnabled &&
+      showHome() &&
+      !activeThreadId() &&
+      !pendingAgentThread()
+    ) &&
     !localSelection() &&
     shouldShowComposer(
       mainSurface(),
@@ -1388,9 +1414,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
-  const showConfiguration = createMemo(
-    () => mainSurface() === "ai" || mainSurface() === "connections"
-  )
   const showArchive = createMemo(() => mainSurface() === "archived")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
@@ -1557,6 +1580,17 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
   )
 
+  // The chat this feed's transcript shows, for cards in it that resume the
+  // agent once the person decides (DITTO-2468). Only the transcript rows get
+  // it: every other surface this component switches to (temporary chat, local
+  // chats, files, notifications, ...) is not a chat the agent waits in, so a
+  // card there reports nothing instead of being attributed to Main.
+  const FeedCardChat = (cardProps: { children: JSX.Element }) => (
+    <CardChatProvider sessionId={() => activeThreadId() ?? MAIN_SESSION_ID}>
+      {cardProps.children}
+    </CardChatProvider>
+  )
+
   return (
     <div
       ref={(element) => {
@@ -1642,22 +1676,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             </Loading>
           </Match>
 
-          <Match when={showConfiguration()}>
-            <SettingsEscapeHotkey />
-            <Loading fallback={<SettingsSkeleton />}>
-              <section
-                class="depth-surface settings-surface"
-                data-main-surface={mainSurface()}
-              >
-                <div class="settings-detail">
-                  <SettingsSurface
-                    space={mainSurface() === "ai" ? "ai" : "connections"}
-                  />
-                </div>
-              </section>
-            </Loading>
-          </Match>
-
           <Match when={showArchive()}>
             <section
               class="depth-surface settings-surface"
@@ -1731,26 +1749,28 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                     chatDisplayMessages()
                   )}
                   renderPrivateMessage={(message) => (
-                    <TurnRow
-                      rowKey={turnRowKey(message.id)}
-                      memory={message}
-                      streamingAssistant={streamingAssistant()}
-                      latestMessageId={chatDisplayMessages().at(-1)?.id}
-                    >
-                      <MessageRow
-                        message={message}
+                    <FeedCardChat>
+                      <TurnRow
+                        rowKey={turnRowKey(message.id)}
+                        memory={message}
                         streamingAssistant={streamingAssistant()}
-                        userAvatarSrc={userAvatarSrc()}
-                        resolveSender={resolveSenderTag()}
-                        actorUID={authUser()?.uid}
-                        kgID={activeKgID()}
-                        canModerate={canModerateActiveGraph()}
-                        genUIEnabled={genUIEnabled()}
-                        workflowFromChat={false}
-                        workflowSuggestions={false}
                         latestMessageId={chatDisplayMessages().at(-1)?.id}
-                      />
-                    </TurnRow>
+                      >
+                        <MessageRow
+                          message={message}
+                          streamingAssistant={streamingAssistant()}
+                          userAvatarSrc={userAvatarSrc()}
+                          resolveSender={resolveSenderTag()}
+                          actorUID={authUser()?.uid}
+                          kgID={activeKgID()}
+                          canModerate={canModerateActiveGraph()}
+                          genUIEnabled={genUIEnabled()}
+                          workflowFromChat={false}
+                          workflowSuggestions={false}
+                          latestMessageId={chatDisplayMessages().at(-1)?.id}
+                        />
+                      </TurnRow>
+                    </FeedCardChat>
                   )}
                 />
               </Show>
@@ -1770,206 +1790,215 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                 and flipped this class from "contents" to the layer, leaving an
                 opacity:0 transcript over an empty stage: a black chat feed.
               */}
-              <div
-                class={
-                  // The stage and this layer must use the SAME predicate as the
-                  // surface's own <Show>: they are what makes the pane a stack
-                  // rather than a column. Gated on gen_ui alone, a
-                  // notifications-only user got the surface rendered UNDER a
-                  // still-active transcript, so "View all" hid the composer and
-                  // otherwise appeared to do nothing.
-                  !hasNotificationsSurface()
-                    ? "contents"
-                    : cardSurfaceView() === "chat"
-                      ? "chat-transcript-layer is-active"
-                      : "chat-transcript-layer"
-                }
-                aria-hidden={
-                  hasNotificationsSurface() && cardSurfaceView() === "cards"
-                    ? "true"
-                    : "false"
-                }
-                inert={
-                  hasNotificationsSurface() && cardSurfaceView() === "cards"
-                }
-              >
-                <Show when={connectorDittoSession()}>
-                  {(session) => (
-                    <ConnectorDittoContextBar
-                      session={session()}
-                      onBack={closeConnectorDittoChat}
-                    />
-                  )}
-                </Show>
-                <Show when={activeCodeTask()?.jobId}>
-                  {(jobId) => (
-                    <Loading fallback={null}>
-                      <CodeTaskBar jobId={jobId()} />
-                    </Loading>
-                  )}
-                </Show>
-                <ChatScroller
-                  class={cn(
-                    "messages-container",
-                    showHome() && "home-surface-active"
-                  )}
-                  scrollViewClassName="messages-scroll-view"
-                  resetKey={feedKey()}
-                  resumeReadingPosition={() => takeChatSurfaceReturn(feedKey())}
-                  isStreaming={!!streamingAssistant()}
-                  jumpHidden={
-                    showHome() ||
-                    (hasNotificationsSurface() && cardSurfaceView() === "cards")
+              <FeedCardChat>
+                <div
+                  class={
+                    // The stage and this layer must use the SAME predicate as the
+                    // surface's own <Show>: they are what makes the pane a stack
+                    // rather than a column. Gated on gen_ui alone, a
+                    // notifications-only user got the surface rendered UNDER a
+                    // still-active transcript, so "View all" hid the composer and
+                    // otherwise appeared to do nothing.
+                    !hasNotificationsSurface()
+                      ? "contents"
+                      : cardSurfaceView() === "chat"
+                        ? "chat-transcript-layer is-active"
+                        : "chat-transcript-layer"
                   }
-                  onController={(controller) => {
-                    feedScroll = controller
-                    setFeedScrollReady(!!controller)
-                  }}
-                  onApproachingOlder={() =>
-                    void fetchApproachingOlderMessages(true)
+                  aria-hidden={
+                    hasNotificationsSurface() && cardSurfaceView() === "cards"
+                      ? "true"
+                      : "false"
                   }
-                  onUnderfilled={fillUnderfilledHistory}
-                  overlay={(controls) => <ChatTimePositionBar {...controls} />}
-                  style={{
-                    // opacity: messagesVisible() ? 1 : 0,
-                    transition: UI_CONSTANTS.OPACITY_TRANSITION,
-                  }}
-                  role="log"
-                  aria-label={t(msg("Chat messages"))}
+                  inert={
+                    hasNotificationsSurface() && cardSurfaceView() === "cards"
+                  }
                 >
-                  {/*
+                  <Show when={connectorDittoSession()}>
+                    {(session) => (
+                      <ConnectorDittoContextBar
+                        session={session()}
+                        onBack={closeConnectorDittoChat}
+                      />
+                    )}
+                  </Show>
+                  <Show when={activeCodeTask()?.jobId}>
+                    {(jobId) => (
+                      <Loading fallback={null}>
+                        <CodeTaskBar jobId={jobId()} />
+                      </Loading>
+                    )}
+                  </Show>
+                  <ChatScroller
+                    class={cn(
+                      "messages-container",
+                      showHome() && "home-surface-active"
+                    )}
+                    scrollViewClassName="messages-scroll-view"
+                    resetKey={feedKey()}
+                    resumeReadingPosition={() =>
+                      takeChatSurfaceReturn(feedKey())
+                    }
+                    isStreaming={!!streamingAssistant()}
+                    jumpHidden={
+                      showHome() ||
+                      (hasNotificationsSurface() &&
+                        cardSurfaceView() === "cards")
+                    }
+                    onController={(controller) => {
+                      feedScroll = controller
+                      setFeedScrollReady(!!controller)
+                    }}
+                    onApproachingOlder={() =>
+                      void fetchApproachingOlderMessages(true)
+                    }
+                    onUnderfilled={fillUnderfilledHistory}
+                    overlay={(controls) => (
+                      <ChatTimePositionBar {...controls} />
+                    )}
+                    style={{
+                      // opacity: messagesVisible() ? 1 : 0,
+                      transition: UI_CONSTANTS.OPACITY_TRANSITION,
+                    }}
+                    role="log"
+                    aria-label={t(msg("Chat messages"))}
+                  >
+                    {/*
                 Inner boundary for the message list so a conversation-history
                 re-suspend repaints only the messages (ConversationSkeleton) and
                 never the composer below — the composer subtree stays mounted, so
                 the user keeps focus and caret while typing. Also keeps any such
                 suspend off the app-wide AppSkeleton boundary.
               */}
-                  <Loading fallback={<ConversationSkeleton />}>
-                    <Switch>
-                      <Match when={showLoadingSkeleton()}>
-                        <ConversationSkeleton />
-                      </Match>
+                    <Loading fallback={<ConversationSkeleton />}>
+                      <Switch>
+                        <Match when={showLoadingSkeleton()}>
+                          <ConversationSkeleton />
+                        </Match>
 
-                      <Match when={showHome() && !activeThreadId()}>
-                        <HomeSurface />
-                      </Match>
+                        <Match when={showHome() && !activeThreadId()}>
+                          <HomeSurface />
+                        </Match>
 
-                      {/* Failed cold load: no rendered messages to fall back on, so
+                        {/* Failed cold load: no rendered messages to fall back on, so
                       surface a retryable error instead of an empty state. Gated
                       on !hasContent() so a failed BACKGROUND refetch never
                       clears an already-rendered message list. */}
-                      <Match
-                        when={conversationHistory.isError() && !hasContent()}
-                      >
-                        <ErrorState
-                          class="flex-1"
-                          title={t(msg("Couldn't load this conversation"))}
-                          message={t(
-                            msg(
-                              "Something went wrong while loading your messages. Check your connection and try again."
-                            )
-                          )}
-                          onRetry={() => void conversationHistory.refetch()}
-                        />
-                      </Match>
+                        <Match
+                          when={conversationHistory.isError() && !hasContent()}
+                        >
+                          <ErrorState
+                            class="flex-1"
+                            title={t(msg("Couldn't load this conversation"))}
+                            message={t(
+                              msg(
+                                "Something went wrong while loading your messages. Check your connection and try again."
+                              )
+                            )}
+                            onRetry={() => void conversationHistory.refetch()}
+                          />
+                        </Match>
 
-                      {/* A main chat whose only history is folded chats still
+                        {/* A main chat whose only history is folded chats still
                           shows their pills (DITTO-2110), not the empty state. */}
-                      <Match
-                        when={
-                          !hasContent() &&
-                          foldedThreads().length === 0 &&
-                          !foldedLookupPending() &&
-                          activeThreadId()
-                        }
-                      >
-                        <ThreadEmptyState />
-                      </Match>
+                        <Match
+                          when={
+                            !hasContent() &&
+                            foldedThreads().length === 0 &&
+                            !foldedLookupPending() &&
+                            activeThreadId()
+                          }
+                        >
+                          <ThreadEmptyState />
+                        </Match>
 
-                      <Match
-                        when={
-                          !hasContent() &&
-                          foldedThreads().length === 0 &&
-                          !foldedLookupPending() &&
-                          chatDisplayMessages().length === 0
-                        }
-                      >
-                        <ThreadEmptyState />
-                      </Match>
+                        <Match
+                          when={
+                            !hasContent() &&
+                            foldedThreads().length === 0 &&
+                            !foldedLookupPending() &&
+                            chatDisplayMessages().length === 0
+                          }
+                        >
+                          <ThreadEmptyState />
+                        </Match>
 
-                      <Match
-                        when={
-                          hasContent() ||
-                          chatDisplayMessages().length > 0 ||
-                          foldedThreads().length > 0
-                        }
-                      >
-                        {/* ServerMessages are oldest-first for display. Pagination
+                        <Match
+                          when={
+                            hasContent() ||
+                            chatDisplayMessages().length > 0 ||
+                            foldedThreads().length > 0
+                          }
+                        >
+                          {/* ServerMessages are oldest-first for display. Pagination
                             is owned by the fixed header shelf so it can reveal at
                             the same boundary where the reader encounters it. */}
-                        {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
-                        {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
-                        <AccessibleKnowledgeGraphsContext
-                          value={accessibleGraphs}
-                        >
-                          <MessagesList
-                            reserveLatestTurn={reserveLatestTurn()}
-                            messages={chatDisplayMessages()}
-                            failedPrompts={failedPrompts()}
-                            streamingAssistant={streamingAssistant()}
-                            userAvatarSrc={userAvatarSrc()}
-                            ownerName={ownerName()}
-                            resolveSender={resolveSenderTag()}
-                            actorUID={authUser()?.uid}
-                            kgID={activeKgID()}
-                            canModerate={canModerateActiveGraph()}
-                            genUIEnabled={genUIEnabled()}
-                            workflowFromChat={workflowFromChatEnabled()}
-                            workflowSuggestions={
-                              workflowFromChatEnabled() &&
-                              workflowSuggestionsEnabled()
-                            }
-                            sessionId={activeAgentID()}
-                            isStreaming={!!streamingAssistant()}
-                            isSummarizing={liveMode.isSummarizing()}
-                            compactions={
-                              hasMobileCompactionDrawer()
-                                ? []
-                                : threadCompaction.entries()
-                            }
-                            liveCompaction={
-                              hasMobileCompactionDrawer()
-                                ? null
-                                : threadCompaction.live()
-                            }
-                            hasEarlierMessages={
-                              conversationHistory.hasNextPage() ||
-                              conversationHistory.hasUnrevealedPages()
-                            }
-                            movingConversationPairId={moveConversation.movingPairId()}
-                            queuedConversationPairId={queuedMove()?.id ?? null}
-                            onMoveConversation={moveConversationFrom}
-                            movedFrom={movedFrom()}
-                            foldedThreads={foldedThreads()}
-                            onOpenFoldedThread={openFoldedThread}
-                            foldedThreadOrigin={foldedThreadOrigin() !== null}
-                            onBackToMainChat={backToMainChat}
-                            movingConversationBack={moveConversation.movingBack()}
-                            onMoveConversationBack={() =>
-                              void moveConversation.moveBack()
-                            }
-                            retryAvailable={chatSocket.supports(
-                              CHAT_FAILED_TURN_RETRY_CAPABILITY
-                            )}
-                            onRetryFailed={retryFailedPrompt}
-                            onDismissFailed={dismissFailedPrompt}
-                          />
-                        </AccessibleKnowledgeGraphsContext>
-                      </Match>
-                    </Switch>
-                  </Loading>
-                </ChatScroller>
-              </div>
+                          {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
+                          {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
+                          <AccessibleKnowledgeGraphsContext
+                            value={accessibleGraphs}
+                          >
+                            <MessagesList
+                              reserveLatestTurn={reserveLatestTurn()}
+                              messages={chatDisplayMessages()}
+                              failedPrompts={failedPrompts()}
+                              streamingAssistant={streamingAssistant()}
+                              userAvatarSrc={userAvatarSrc()}
+                              ownerName={ownerName()}
+                              resolveSender={resolveSenderTag()}
+                              actorUID={authUser()?.uid}
+                              kgID={activeKgID()}
+                              canModerate={canModerateActiveGraph()}
+                              genUIEnabled={genUIEnabled()}
+                              workflowFromChat={workflowFromChatEnabled()}
+                              workflowSuggestions={
+                                workflowFromChatEnabled() &&
+                                workflowSuggestionsEnabled()
+                              }
+                              sessionId={activeAgentID()}
+                              isStreaming={!!streamingAssistant()}
+                              isSummarizing={liveMode.isSummarizing()}
+                              compactions={
+                                hasMobileCompactionDrawer()
+                                  ? []
+                                  : threadCompaction.entries()
+                              }
+                              liveCompaction={
+                                hasMobileCompactionDrawer()
+                                  ? null
+                                  : threadCompaction.live()
+                              }
+                              hasEarlierMessages={
+                                conversationHistory.hasNextPage() ||
+                                conversationHistory.hasUnrevealedPages()
+                              }
+                              movingConversationPairId={moveConversation.movingPairId()}
+                              queuedConversationPairId={
+                                queuedMove()?.id ?? null
+                              }
+                              onMoveConversation={moveConversationFrom}
+                              movedFrom={movedFrom()}
+                              foldedThreads={foldedThreads()}
+                              onOpenFoldedThread={openFoldedThread}
+                              foldedThreadOrigin={foldedThreadOrigin() !== null}
+                              onBackToMainChat={backToMainChat}
+                              movingConversationBack={moveConversation.movingBack()}
+                              onMoveConversationBack={() =>
+                                void moveConversation.moveBack()
+                              }
+                              retryAvailable={chatSocket.supports(
+                                CHAT_FAILED_TURN_RETRY_CAPABILITY
+                              )}
+                              onRetryFailed={retryFailedPrompt}
+                              onDismissFailed={dismissFailedPrompt}
+                            />
+                          </AccessibleKnowledgeGraphsContext>
+                        </Match>
+                      </Switch>
+                    </Loading>
+                  </ChatScroller>
+                </div>
+              </FeedCardChat>
               <Show
                 when={
                   hasNotificationsSurface() && cardSurfaceView() === "cards"
@@ -2078,7 +2107,7 @@ export default ChatFeed
 // ============================================================================
 
 /**
- * Escape leaves Settings and Customize for the chat they were opened from.
+ * Escape leaves Settings for the chat it was opened from.
  * Mounted beside the whole surface, not inside the section content, so it
  * also works on Settings → Account, which renders no section content
  * (ditto-app#2962).
@@ -2113,14 +2142,14 @@ const SettingsEscapeHotkey: Component = () => {
   return null
 }
 
-const SettingsSurface: Component<{ space?: NavigationSpace }> = (props) => {
+const SettingsSurface: Component = () => {
   const t = useT()
 
   return (
     <section
       class="main-surface-shell"
-      aria-label={t(navigationSpaceTitle(props.space ?? "settings"))}
-      data-main-surface={props.space ?? "settings"}
+      aria-label={t(msg("Settings"))}
+      data-main-surface="settings"
     >
       <div class="main-surface-body">
         <LazyShow
@@ -2136,7 +2165,6 @@ const SettingsSurface: Component<{ space?: NavigationSpace }> = (props) => {
             <SettingsSurfaceContent
               showDesktopSidebar={false}
               studioNavigation={true}
-              space={props.space ?? "settings"}
             />
           )}
         </LazyShow>
@@ -2388,6 +2416,12 @@ interface ServerMessagesProps {
 // ----------------------------------------------------------------------------
 
 interface MessageRowProps {
+  /**
+   * The audit dialog's open state, held by the feed (keyed by timeline entry)
+   * when given, so regrouping or remounting the row never closes it.
+   */
+  auditDialogOpen?: boolean
+  onAuditDialogOpenChange?: (open: boolean) => void
   inferencePresentation?: { hidePrompt: boolean; skipOutput: number }
   message: Memory
   streamingAssistant: StreamingAssistant | null
@@ -2409,6 +2443,7 @@ interface MessageRowProps {
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
+  const t = useT()
   // Reactive check: is this specific message currently streaming?
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(
@@ -2453,6 +2488,14 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     if (origin !== APP_CONNECTED_ORIGIN && !ownTurn) return null
     return appConnectedMarker(getMemoryText(props.message).prompt, origin)
   })
+  // Ditto resuming after the person decided on a card it was waiting on
+  // (DITTO-2468). Origin only: there is no text fallback to forge.
+  const approvalOutcome = createMemo(() =>
+    approvalOutcomeMarker(
+      getMemoryText(props.message).prompt,
+      props.message.messageOrigin
+    )
+  )
   // A new agent's greeting: its prompt is the "Created <name>" event, so the
   // agent appears to speak first. Same own-turn rule for the text fallback.
   const agentWelcome = createMemo(() => {
@@ -2570,6 +2613,172 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     (props.message.seedMemories?.length ?? 0) > 0
   const live = () => (isPending() ? props.streamingAssistant : null)
 
+  // DITTO-2089: an exchange an agent sent over MCP, or a memory an agent
+  // saved, is machine-to-machine traffic. It rests as a one-line note and the
+  // full pair opens in a modal for audit. Server-owned fields only.
+  // The presentation is settled against the previous one so a live turn does
+  // not flip between note and inline (each flip remounts the pair) and an
+  // open audit dialog is never torn down; see settleAgentActivityNoteKind.
+  const [localDialogOpen, setLocalDialogOpen] = createSignal(false)
+  const noteDialogOpen = () =>
+    props.onAuditDialogOpenChange ? !!props.auditDialogOpen : localDialogOpen()
+  const setNoteDialogOpen = (open: boolean) => {
+    if (props.onAuditDialogOpenChange) props.onAuditDialogOpenChange(open)
+    else setLocalDialogOpen(open)
+  }
+  const noteKind = createMemo<AgentActivityNoteKind | null | undefined>(
+    (previous) =>
+      settleAgentActivityNoteKind(
+        previous,
+        agentActivityNoteKind(props.message, {
+          pending: isPending(),
+          output: live()?.output,
+        }),
+        { pending: isPending(), dialogOpen: noteDialogOpen() }
+      )
+  )
+  const noteLabel = () => {
+    if (noteKind() === "saved") {
+      return t(msg("Saved to memory by {{agent}}"), {
+        agent: agentSaveSourceLabel(props.message, t(msg("an agent"))),
+      })
+    }
+    const peer = props.message.messageContext?.peerMessage
+    if (peer) {
+      return t(msg("Message from {{name}} via Ditto"), {
+        name: peer.sender.name || peer.sender.address,
+      })
+    }
+    // DITTO-2489: an exchange names the connection or recognized client the
+    // server recorded as its sender; otherwise the generic label stays.
+    const sender = mcpSenderName(props.message.metadata)
+    if (sender) return t(msg("Message from {{name}} via MCP"), { name: sender })
+    return t(msg("Agent message via MCP"))
+  }
+
+  // The pair as it reads in the feed; an agent activity note mounts the same
+  // content inside its audit modal instead.
+  const pairBody = () => (
+    <>
+      <Show when={appConnected()}>
+        {(marker) => (
+          <p class="app-connected-marker" data-app-connected-marker>
+            <CheckIcon size={14} aria-hidden="true" />
+            <span>{marker()}</span>
+          </p>
+        )}
+      </Show>
+      <Show when={approvalOutcome()}>
+        {(marker) => (
+          <p
+            class="app-connected-marker"
+            data-approval-outcome-marker={approvalOutcomeTone(marker())}
+          >
+            {/* A check only for a decision that went ahead: a declined,
+                dismissed or failed card must not read as a success. */}
+            <Switch fallback={<BotIcon size={14} aria-hidden="true" />}>
+              <Match when={approvalOutcomeTone(marker()) === "positive"}>
+                <CheckIcon size={14} aria-hidden="true" />
+              </Match>
+              <Match when={approvalOutcomeTone(marker()) === "negative"}>
+                <XIcon size={14} aria-hidden="true" />
+              </Match>
+            </Switch>
+            <span>{marker()}</span>
+          </p>
+        )}
+      </Show>
+      <Show when={agentWelcome()}>
+        {(marker) => (
+          <p class="app-connected-marker" data-agent-welcome-marker>
+            <BotIcon size={14} aria-hidden="true" />
+            <span>{marker()}</span>
+          </p>
+        )}
+      </Show>
+      {/* User message - always from cache (stable DOM) */}
+      <Show
+        when={
+          !appConnected() &&
+          !approvalOutcome() &&
+          !agentWelcome() &&
+          props.message.input &&
+          props.message.input.length > 0
+        }
+      >
+        <ChatMessage
+          inputParts={props.message.input}
+          timestamp={props.message.timestamp}
+          isUser={true}
+          source={props.message.source}
+          memoryMetadata={props.message.metadata}
+          messageOrigin={props.message.messageOrigin}
+          messageContext={props.message.messageContext}
+          isAgentSaved={isAgentSavedMemory()}
+          inference={inferenceContext()}
+          userAvatarSrc={props.userAvatarSrc}
+          senderTag={senderTag()}
+          authorUID={props.message.authorUID}
+          actorUID={props.actorUID}
+          kgID={props.kgID}
+          canModerate={props.canModerate}
+          genUIEnabled={props.genUIEnabled}
+          isLatestMessagePair={isLatestEditablePair()}
+          canForwardToAgent
+          menuProps={{
+            id: props.message.id,
+          }}
+        />
+      </Show>
+
+      {/* Assistant message: one instance whether streaming or finished. */}
+      <Show when={showReply()}>
+        <ChatMessage
+          outputParts={live()?.output ?? finalizedOutputParts()}
+          streamingArgs={live()?.streamingArgs}
+          pendingModerationText={live()?.pendingModerationText}
+          timestamp={props.message.timestamp}
+          isUser={false}
+          isOptimistic={isPending()}
+          isStreaming={isLiveStreaming()}
+          imagePartial={live()?.generatedImagePartial}
+          // Ditto tuning the request shows only while the reply starts; a
+          // finished reply keeps the details in its ⋯ menu instead.
+          autoDecision={live()?.autoDecision}
+          source={isPending() ? undefined : props.message.source}
+          inference={isPending() ? undefined : inferenceContext()}
+          feedbackType={isPending() ? undefined : props.message.feedbackType}
+          feedbackComment={
+            isPending() ? undefined : props.message.feedbackComment
+          }
+          authorUID={isPending() ? undefined : props.message.authorUID}
+          actorUID={props.actorUID}
+          kgID={props.kgID}
+          canModerate={props.canModerate}
+          genUIEnabled={props.genUIEnabled}
+          saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
+          canForwardToAgent
+          afterReply={
+            <Show when={!isPending() && workflowSuggestion()}>
+              {(offer) => (
+                <WorkflowSuggestionChip
+                  source={offer().source}
+                  suggestion={offer().suggestion}
+                />
+              )}
+            </Show>
+          }
+          menuProps={{
+            id: props.message.id,
+          }}
+        />
+      </Show>
+      <Show when={props.message.interrupted && !isPending()}>
+        <InterruptedReplyNotice message={props.message} />
+      </Show>
+    </>
+  )
+
   return (
     <>
       <Show when={inferenceContext()}>
@@ -2601,100 +2810,23 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           />
         )}
       </Show>
-      <Show when={!inferenceContext() && !platformActivity()}>
-        <Show when={appConnected()}>
-          {(marker) => (
-            <p class="app-connected-marker" data-app-connected-marker>
-              <CheckIcon size={14} aria-hidden="true" />
-              <span>{marker()}</span>
-            </p>
-          )}
-        </Show>
-        <Show when={agentWelcome()}>
-          {(marker) => (
-            <p class="app-connected-marker" data-agent-welcome-marker>
-              <BotIcon size={14} aria-hidden="true" />
-              <span>{marker()}</span>
-            </p>
-          )}
-        </Show>
-        {/* User message - always from cache (stable DOM) */}
-        <Show
-          when={
-            !appConnected() &&
-            !agentWelcome() &&
-            props.message.input &&
-            props.message.input.length > 0
-          }
-        >
-          <ChatMessage
-            inputParts={props.message.input}
-            timestamp={props.message.timestamp}
-            isUser={true}
-            source={props.message.source}
-            memoryMetadata={props.message.metadata}
-            messageOrigin={props.message.messageOrigin}
-            messageContext={props.message.messageContext}
-            isAgentSaved={isAgentSavedMemory()}
-            inference={inferenceContext()}
-            userAvatarSrc={props.userAvatarSrc}
-            senderTag={senderTag()}
-            authorUID={props.message.authorUID}
-            actorUID={props.actorUID}
-            kgID={props.kgID}
-            canModerate={props.canModerate}
-            genUIEnabled={props.genUIEnabled}
-            isLatestMessagePair={isLatestEditablePair()}
-            menuProps={{
-              id: props.message.id,
-            }}
-          />
-        </Show>
-
-        {/* Assistant message: one instance whether streaming or finished. */}
-        <Show when={showReply()}>
-          <ChatMessage
-            outputParts={live()?.output ?? finalizedOutputParts()}
-            streamingArgs={live()?.streamingArgs}
-            pendingModerationText={live()?.pendingModerationText}
-            timestamp={props.message.timestamp}
-            isUser={false}
-            isOptimistic={isPending()}
-            isStreaming={isLiveStreaming()}
-            imagePartial={live()?.generatedImagePartial}
-            // Ditto tuning the request shows only while the reply starts; a
-            // finished reply keeps the details in its ⋯ menu instead.
-            autoDecision={live()?.autoDecision}
-            source={isPending() ? undefined : props.message.source}
-            inference={isPending() ? undefined : inferenceContext()}
-            feedbackType={isPending() ? undefined : props.message.feedbackType}
-            feedbackComment={
-              isPending() ? undefined : props.message.feedbackComment
-            }
-            authorUID={isPending() ? undefined : props.message.authorUID}
-            actorUID={props.actorUID}
-            kgID={props.kgID}
-            canModerate={props.canModerate}
-            genUIEnabled={props.genUIEnabled}
-            saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
-            afterReply={
-              <Show when={!isPending() && workflowSuggestion()}>
-                {(offer) => (
-                  <WorkflowSuggestionChip
-                    source={offer().source}
-                    suggestion={offer().suggestion}
-                  />
-                )}
-              </Show>
-            }
-            menuProps={{
-              id: props.message.id,
-            }}
-          />
-        </Show>
-        <Show when={props.message.interrupted && !isPending()}>
-          <InterruptedReplyNotice message={props.message} />
-        </Show>
+      <Show when={!inferenceContext() && !platformActivity() && noteKind()}>
+        {(kind) => (
+          <AgentActivityNote
+            kind={kind()}
+            label={noteLabel()}
+            preview={agentActivityPreview(getMemoryText(props.message).prompt)}
+            pairId={props.message.id}
+            live={isLiveStreaming()}
+            open={noteDialogOpen()}
+            onOpenChange={setNoteDialogOpen}
+          >
+            {pairBody}
+          </AgentActivityNote>
+        )}
+      </Show>
+      <Show when={!inferenceContext() && !platformActivity() && !noteKind()}>
+        {pairBody()}
       </Show>
     </>
   )
@@ -2798,10 +2930,72 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   const timelineByKey = createMemo(
     () => new Map(timeline().map((entry) => [entry.key, entry]))
   )
+  // DITTO-2489: runs of agent traffic and compaction markers collapse into
+  // one row. The latest turn and a live one never join a run: the scroll
+  // controller needs them on screen (agentActivityGroups).
+  const activityGroups = createMemo(() =>
+    agentActivityGroups(timeline(), {
+      isNote: (message) =>
+        agentActivityNoteKind(message, { pending: false }) !== null,
+      senderOf: (message) => agentActivitySender(message),
+      isPinned: (message) =>
+        message.id === props.latestMessageId ||
+        message.id === props.streamingAssistant?.pendingMessageId ||
+        message.id.startsWith("pending-") ||
+        message.id.startsWith("remote-") ||
+        message.id.startsWith("sending-"),
+    })
+  )
+  // Open groups, by member key: a group stays open while any of its members
+  // does, so it survives growing or a page of older rows loading above it.
+  const [openMembers, setOpenMembers] = createSignal<ReadonlySet<string>>(
+    new Set()
+  )
+  const groupOpen = (memberKeys: readonly string[]) =>
+    memberKeys.some((key) => openMembers().has(key))
+  // The one audit dialog open in this feed, by timeline entry. Held here, not
+  // in the row, so a background regroup keeps both the row and the dialog.
+  const [auditOpenKey, setAuditOpenKey] = createSignal<string | null>(null)
+  // An entry that leaves the timeline (deleted, moved, paged away) takes its
+  // dialog with it; a stale key would reopen it if the entry came back.
+  createEffect(
+    () => {
+      const key = auditOpenKey()
+      return key !== null && !timelineByKey().has(key)
+    },
+    (gone) => {
+      if (gone) setAuditOpenKey(null)
+    }
+  )
+  const toggleGroup = (memberKeys: readonly string[]) => {
+    const open = groupOpen(memberKeys)
+    setOpenMembers((current) => {
+      const next = new Set(current)
+      for (const key of memberKeys) {
+        if (open) next.delete(key)
+        else next.add(key)
+      }
+      return next
+    })
+  }
 
   return (
     <For each={timelineKeys()}>
       {(entryKey) => {
+        const groupPosition = () => activityGroups().get(entryKey)
+        const groupHeader = () => {
+          const position = groupPosition()
+          return position?.index === 0 ? position.group : undefined
+        }
+        const hiddenInGroup = () => {
+          const position = groupPosition()
+          return agentActivityMemberHidden(
+            position,
+            !!position && groupOpen(position.group.memberKeys),
+            entryKey,
+            auditOpenKey()
+          )
+        }
         const entry = () => timelineByKey().get(entryKey)
         const memory = () => {
           const current = entry()
@@ -2827,7 +3021,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           const current = entry()
           return current?.kind === "folded-thread" ? current.thread : undefined
         }
-        return (
+        const entryBody = () => (
           <>
             <Show when={foldedThread()}>
               {(thread) => (
@@ -2880,6 +3074,16 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                   {(message) => (
                     <MessageRow
                       message={message()}
+                      auditDialogOpen={auditOpenKey() === entryKey}
+                      onAuditDialogOpenChange={(open) =>
+                        setAuditOpenKey((current) =>
+                          open
+                            ? entryKey
+                            : current === entryKey
+                              ? null
+                              : current
+                        )
+                      }
                       inferencePresentation={inferencePresentation().get(
                         message().id
                       )}
@@ -2913,7 +3117,51 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
             </Show>
           </>
         )
+        return (
+          <>
+            <Show when={groupHeader()}>
+              {(group) => (
+                <AgentActivityGroupRow
+                  group={group()}
+                  expanded={groupOpen(group().memberKeys)}
+                  onToggle={() => toggleGroup(group().memberKeys)}
+                />
+              )}
+            </Show>
+            {/* One wrapper whatever the grouping, so a row joining or
+                leaving a run keeps its owner (and any open audit dialog)
+                instead of moving to another branch. Outside a run it is
+                layout-transparent. */}
+            <div
+              class={{ "agent-activity-group-members": !!groupPosition() }}
+              data-timeline-entry
+              data-agent-activity-member={groupPosition() ? "" : undefined}
+              style={
+                hiddenInGroup()
+                  ? { display: "none" }
+                  : groupPosition()
+                    ? {}
+                    : { display: "contents" }
+              }
+            >
+              <Show when={!hiddenInGroup()}>{entryBody()}</Show>
+            </div>
+          </>
+        )
       }}
     </For>
   )
+}
+
+/**
+ * Who a piece of agent traffic came from, for a group's summary: the named
+ * connection or recognized client that saved or sent it, or the peer agent.
+ * "" when Ditto cannot name it (the group then counts it without a name).
+ */
+function agentActivitySender(message: Memory): string {
+  const peer = message.messageContext?.peerMessage
+  if (peer) return peer.sender.name || peer.sender.address
+  if (message.messageOrigin === "mcp")
+    return mcpSenderName(message.metadata) ?? ""
+  return agentSaveSourceLabel(message, "")
 }

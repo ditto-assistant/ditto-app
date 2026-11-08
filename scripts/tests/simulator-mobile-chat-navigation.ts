@@ -49,13 +49,13 @@ async function assertSingleDirectory(page: Page) {
     exact: true,
   })
   assert(
-    (await primary.getByRole("link").count()) === 5 &&
+    (await primary.getByRole("link").count()) === 4 &&
       (await primary
         .getByRole("link", { name: "Chats", exact: true })
         .count()) === 1,
-    "Primary navigation must contain five destination links including Chats"
+    "Primary navigation must contain four destination links including Chats"
   )
-  for (const name of ["Chats", "Library", "Customize", "Friends", "Temporary"])
+  for (const name of ["Chats", "Library", "Friends", "Temporary"])
     await primary.getByRole("link", { name, exact: true }).waitFor()
   assert(
     (await menu(page)
@@ -303,8 +303,14 @@ async function runStudioMobileChatNavigation(page: Page) {
       "Studio mobile drawer must expose exactly one launcher"
     )
     await launcher.click()
-    for (const name of ["Ditto Code", "Library", "Customize"])
+    for (const name of ["Ditto Code", "Library"])
       await page.getByRole("menuitem", { name, exact: true }).waitFor()
+    assert(
+      (await page
+        .getByRole("menuitem", { name: "Customize", exact: true })
+        .count()) === 0,
+      "Customize is part of Settings and must not be a launcher place"
+    )
     assert(
       (await page
         .getByRole("menuitem", { name: "Library", exact: true })

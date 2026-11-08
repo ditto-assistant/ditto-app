@@ -46,6 +46,7 @@ function workspaceIcon(
  * the whole app.
  */
 interface WorkspaceStripProps {
+  returnFocusRef?: () => HTMLButtonElement | undefined
   compact?: boolean
   /** Keep the full accessible name while rendering only the memory glyph. */
   iconOnly?: boolean
@@ -99,6 +100,10 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const isCurrent = (graph: AccessibleKnowledgeGraph) =>
     directory.activeWorkspace()?.alias === graph.alias
 
+  const focusTrigger = () => {
+    const target = props.returnFocusRef?.() ?? triggerRef
+    target?.focus({ preventScroll: true })
+  }
   const isHeaderDrawer = () => props.presentation === "header-drawer"
   const isDrawerOpen = () => isHeaderDrawer() && !!props.drawerOpen
 
@@ -119,7 +124,7 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
       if (event.key !== "Escape") return
       event.preventDefault()
       props.onDrawerOpenChange?.(false)
-      triggerRef?.focus({ preventScroll: true })
+      focusTrigger()
     }
 
     const closeFromFocus = (event: FocusEvent): void => {
@@ -167,7 +172,7 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
             onClick={() => {
               // The pending state removes Retry. Keep focus on the stable
               // trigger instead of letting it fall back to the document.
-              triggerRef?.focus({ preventScroll: true })
+              focusTrigger()
               void directory.refetch()
             }}
           >
@@ -344,7 +349,7 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
               class="studio-drawer-close"
               onClick={() => {
                 props.onDrawerOpenChange?.(false)
-                triggerRef?.focus({ preventScroll: true })
+                focusTrigger()
               }}
             >
               <BrandIcon name="close" />
@@ -376,7 +381,7 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
                         }}
                         onClick={() => {
                           props.onDrawerOpenChange?.(false)
-                          triggerRef?.focus({ preventScroll: true })
+                          focusTrigger()
                           choose(graph())
                         }}
                       >

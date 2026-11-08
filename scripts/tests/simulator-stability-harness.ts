@@ -1698,7 +1698,7 @@ async function withLegacyOrgBilling<T>(page: Page, scenario: () => Promise<T>) {
 async function runSettingsUsageQueryStability(page: Page) {
   // The provider-key form is the draft-bearing surface these usage and
   // billing resets must leave alone. It moved from Plans & usage to
-  // Customize > Models, inside the Options panel (DITTO-2127), where the
+  // Settings > Models, inside the Options panel (DITTO-2127), where the
   // billing snapshot also gates which Models view renders.
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models"))
   const options = page.getByRole("button", { name: "Model options" })
@@ -2704,7 +2704,8 @@ async function runNewChatSettingsReturnFocusStability(
   shell: ShellVariant = "legacy"
 ) {
   const targets = SETTINGS_RETURN_TARGETS[shell]
-  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+  if (shell === "v2") await page.keyboard.press("Alt+n")
+  else await page.evaluate(() => window.__dittoSimulator!.openNewChat())
   const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   await page.waitForTimeout(1_100)
@@ -2730,7 +2731,7 @@ async function runNewChatSettingsReturnFocusStability(
   if (shell === "legacy") {
     await page.keyboard.press("Escape")
   } else {
-    await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+    await page.keyboard.press("Alt+n")
   }
   await page.locator(targets.home).waitFor({
     state: "visible",
@@ -3034,27 +3035,23 @@ const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
-  const destination =
-    tab.id === "models" || tab.id === "apps" ? "Customize" : "Settings"
-  const sectionLabel =
-    destination === "Customize" ? "Customize section" : "Settings section"
-  await openMobileAppMenu(page)
-  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  // Customize (its Ditto and Connections groups) is a launcher item since the
-  // rail left the drawer (DITTO-1753). Settings stays the drawer's footer gear.
-  if (destination === "Settings") {
+  // Settings is the drawer's footer gear, and holds what used to be Customize
+  // (DITTO-2472), so every tab is one picker choice away. While Settings is
+  // open that gear reads "Exit settings", so an open Settings uses its picker.
+  const settingsOpen = await page
+    .locator('[data-main-surface="settings"], [data-main-surface="account"]')
+    .filter({ visible: true })
+    .count()
+  if (!settingsOpen) {
+    await openMobileAppMenu(page)
+    const menu = page.getByRole("dialog", { name: "App menu", exact: true })
     await menu.getByRole("button", { name: "Settings", exact: true }).click()
-  } else {
-    await menu.getByRole("button", { name: /^Apps, code and tools/ }).click()
-    await page.getByRole("menuitem", { name: "Customize", exact: true }).click()
+    await menu.waitFor({
+      state: "detached",
+      timeout: 30_000,
+    })
   }
-  await menu.waitFor({
-    state: "detached",
-    timeout: 30_000,
-  })
-  // Customize's mobile picker lists both its groups, so every tab is one
-  // picker choice away.
-  await selectMobileSettingsSection(page, tab.label, sectionLabel)
+  await selectMobileSettingsSection(page, tab.label, "Settings section")
   try {
     await page
       .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)

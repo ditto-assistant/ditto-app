@@ -1,5 +1,5 @@
 import type { MessageContext } from "@/types/messageContext"
-import { mcpHarnessIdentity } from "@/lib/mcpHarness"
+import { agentSaveSourceLabel } from "@/lib/memory-utils"
 import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
   type Accessor,
@@ -113,6 +113,8 @@ interface ChatMessageProps {
    * structured outputs, and the system-prompt disclosure.
    */
   inference?: InferenceContext | null
+  /** Offer "Send to another agent" in the ⋯ menu (chat feed only). */
+  canForwardToAgent?: boolean
   menuProps: {
     id: string
   }
@@ -323,17 +325,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       .join("")
     return prettyJSON(text)
   })
-  const agentMemorySourceLabel = () => {
-    const harness = mcpHarnessIdentity({
-      mcpHarness: props.memoryMetadata?._dittoMCPHarness,
-    })
-    if (harness) return harness.name
-    // Older records keep their reported source when no recorded client
-    // identity is available; this text does not establish a branded agent.
-    return props.source && props.source !== "mcp"
-      ? props.source
-      : t(msg("an agent"))
-  }
+  const agentMemorySourceLabel = () =>
+    agentSaveSourceLabel(
+      { metadata: props.memoryMetadata, source: props.source },
+      t(msg("an agent"))
+    )
   const isAndroidExplicitContentHidden = () =>
     isNativePlatform() &&
     getPlatformInfo().isAndroid &&
@@ -558,6 +554,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               copyUnformattedSource={getMessageText()}
               saveResponseSource={
                 !connectorSource() && hasCopyableRenderedMarkdown()
+                  ? getMessageText()
+                  : undefined
+              }
+              forwardSource={
+                props.canForwardToAgent &&
+                !connectorSource() &&
+                !isAndroidExplicitContentHidden()
                   ? getMessageText()
                   : undefined
               }

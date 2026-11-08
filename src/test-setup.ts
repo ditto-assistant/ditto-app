@@ -132,6 +132,8 @@ vi.mock("firebase/auth", () => ({
 
 vi.mock("@/lib/firebase", () => ({
   auth: mockAuth,
+  // The sidebar account menu records the active profile (DITTO-2482).
+  rememberAccountProfile: vi.fn(),
 }))
 
 vi.mock("@/firebaseConfig", () => ({

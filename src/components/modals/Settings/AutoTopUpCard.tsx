@@ -25,12 +25,23 @@ import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { isNativePlatform } from "@/lib/platform"
 import { notifyError } from "@/lib/errors"
+import {
+  markAutoTopUpSetupHandoff,
+  peekAutoTopUpSetupHandoff,
+  takeAutoTopUpSetupHandoff,
+} from "@/lib/billingHandoff"
 import { hasErrorStatus } from "@/types/errors"
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
 /** Web only. Saving a Stripe payment method never enables automatic charges. */
-const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
+type AutoTopUpCardProps = {
+  companyId?: string
+  /** Increment to open the setup form, e.g. from the post-subscribe offer. */
+  openRequest?: number
+}
+
+const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -54,6 +65,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   // Turned off here while sales were paused: keep the card to confirm it.
   const [turnedOff, setTurnedOff] = createSignal(false)
   let identity = ""
+  let root = undefined as HTMLDivElement | undefined
   createEffect(
     () => `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
     (next) => {
@@ -105,6 +117,26 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
       }
     }
   )
+  // Back from saving a card on Stripe: reopen the form at step 2 instead of a
+  // collapsed card ("Return here to finish setup"). Decide on a read made
+  // after the return, never on cached data from before the trip, and keep the
+  // marker if that read fails.
+  createEffect(
+    () => `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+    (scope) => {
+      if (scope.startsWith(":") || !peekAutoTopUpSetupHandoff(scope)) return
+      void query.refetch().then((result) => {
+        if (scope !== identity || !result.isSuccess || !result.data) return
+        if (!takeAutoTopUpSetupHandoff(scope)) return
+        if (result.data.enabled || result.data.status === "unavailable") return
+        setConsent(false)
+        setEditing(true)
+        queueMicrotask(() =>
+          root?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+        )
+      })
+    }
+  )
   const limits = () => ({
     amountCents: autoTopUpDollarsToCents(amount()),
     thresholdCents: autoTopUpDollarsToCents(threshold()),
@@ -139,6 +171,22 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   const disableReady = () =>
     !!config() && !query.isError && !query.isPending && !busy()
   const actionReady = () => disableReady() && !paused()
+  // An explicit request (the "Avoid future disruptions" offer) only opens the
+  // form. Consent stays unchecked; enabling still needs the checkbox below.
+  // Handle each request once, so polling refreshes never reset the form.
+  let handledOpenRequest = 0
+  createEffect(
+    () => ({
+      request: props.openRequest ?? 0,
+      ready: !!config() && !paused(),
+    }),
+    ({ request, ready }) => {
+      if (!request || request === handledOpenRequest || !ready) return
+      handledOpenRequest = request
+      setConsent(false)
+      setEditing(true)
+    }
+  )
   const report = (error: unknown) => {
     const displayed = notifyError(error, t, {
       operation: t(msg("Unable to update auto-top-up")),
@@ -198,7 +246,10 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
     setFailure("")
     try {
       const session = await setupAutoTopUp(props.companyId)
-      if (snapshot === identity) window.location.assign(session.url)
+      if (snapshot === identity) {
+        markAutoTopUpSetupHandoff(snapshot)
+        window.location.assign(session.url)
+      }
     } catch (error) {
       if (snapshot === identity) report(error)
     } finally {
@@ -217,7 +268,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
           </T>
         }
       >
-        <div class="space-y-3 p-4">
+        <div ref={root} class="space-y-3 p-4">
           <Show when={query.isPending && !config()}>
             <p role="status">
               <T>Loading auto-top-up settings…</T>
@@ -555,9 +606,12 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   )
 }
 
-const AutoTopUpCard: Component<{ companyId?: string }> = (props) => (
+const AutoTopUpCard: Component<AutoTopUpCardProps> = (props) => (
   <Show when={!isNativePlatform() && !import.meta.env.VITE_SIMULATOR}>
-    <WebAutoTopUpCard companyId={props.companyId} />
+    <WebAutoTopUpCard
+      companyId={props.companyId}
+      openRequest={props.openRequest}
+    />
   </Show>
 )
 

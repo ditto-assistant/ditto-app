@@ -292,6 +292,102 @@ describe("BotSidebar", () => {
     expect(document.querySelector(".bot-list .bot-row")).toBe(firstRow)
   })
 
+  describe("on a heavy account (DITTO-2539)", () => {
+    // A stand-in IntersectionObserver the test drives: the pane is "near the
+    // end of its built rows" only when the test says so.
+    let observers: Array<(near: boolean) => void> = []
+    const setNear = (near: boolean) => {
+      for (const report of observers) report(near)
+      flush()
+    }
+    beforeEach(() => {
+      observers = []
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(callback: IntersectionObserverCallback) {
+            observers.push((near) =>
+              callback(
+                [{ isIntersecting: near } as IntersectionObserverEntry],
+                this as unknown as IntersectionObserver
+              )
+            )
+          }
+          observe() {}
+          disconnect() {}
+        }
+      )
+    })
+    afterEach(() => vi.unstubAllGlobals())
+    const many = Array.from({ length: 60 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const rowCount = () =>
+      document.querySelectorAll(".bot-list .bot-row__name").length
+
+    it("builds only the first screenful until the reader scrolls near the end", async () => {
+      mocks.agents = () => [
+        agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+        ...many,
+      ]
+      render(() => <BotSidebar />)
+      setNear(false)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(rowCount()).toBe(16)
+
+      setNear(true)
+      await vi.waitFor(() => expect(rowCount()).toBe(60))
+    })
+
+    it("reads the next directory page only once the reader nears the last built row", async () => {
+      mocks.agents = () => [
+        agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+        ...many,
+      ]
+      mocks.hasMore = true
+      render(() => <BotSidebar />)
+      setNear(false)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+
+      setNear(true)
+      await vi.waitFor(() => expect(rowCount()).toBe(60))
+      await vi.waitFor(() => expect(mocks.fetchNextPage).toHaveBeenCalled())
+    })
+
+    it("still reads ahead while the loaded pages cannot fill a first screen", () => {
+      mocks.agents = () => [
+        agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+        ...many.slice(0, 3),
+        agent("telegram-bridge", { kind: "connector", name: "Telegram" }),
+      ]
+      mocks.hasMore = true
+      render(() => <BotSidebar />)
+      setNear(false)
+      expect(mocks.fetchNextPage).toHaveBeenCalled()
+    })
+
+    it("keeps Ditto's row on top of the pane, outside the agent list", () => {
+      mocks.agents = () => [
+        agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+        ...many,
+      ]
+      render(() => <BotSidebar />)
+      const sticky = document.querySelector(".bot-primary__sticky")
+      const card = screen.getByRole("button", { name: "Ditto" })
+      expect(sticky?.contains(card)).toBe(true)
+      // A direct child of the full-height pane, so the sticky box spans
+      // the whole list rather than only Ditto's own recent threads.
+      expect(sticky?.parentElement?.classList.contains("bot-sidebar")).toBe(
+        true
+      )
+      const list = screen.getByRole("list", { name: "Agents" })
+      expect(
+        sticky!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    })
+  })
+
   it("keeps agent rows it already built when the directory reorders mid-load", async () => {
     const many = Array.from({ length: 40 }, (_, i) =>
       agent(`agent-${String(i).padStart(2, "0")}`)
@@ -543,6 +639,22 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("list", { name: "Chat apps" })).toBeNull()
   })
 
+  // ditto-app#3743: below the agents, an account with dozens of agents had
+  // to scroll past all of them to find its Telegram chats.
+  it("lists chat apps under Ditto, before the agents", () => {
+    mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+    render(() => <BotSidebar />)
+    const apps = screen.getByRole("list", { name: "Chat apps" })
+    const agents = screen.getByRole("list", { name: "Agents" })
+    const ditto = screen.getByRole("button", { name: "Ditto" })
+    expect(
+      ditto.compareDocumentPosition(apps) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      apps.compareDocumentPosition(agents) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
   it("opens an app's chats at the top of the pane", () => {
     mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
     const scrolled: number[] = []
@@ -568,6 +680,43 @@ describe("BotSidebar", () => {
     render(() => <BotSidebar />)
     expect(screen.queryByRole("list", { name: "Chat apps" })).toBeNull()
     expect(document.body.textContent).not.toContain("Chat apps")
+  })
+
+  // DITTO-2489: Router endpoints (their inference:<slug> session threads
+  // are dev work) are listed under Code in the launcher, never as agents.
+  it("never lists a Router endpoint as an agent, and titles its drill-in by name", () => {
+    const router = agent("external:inference-0b16c0000000", {
+      name: "inference:laptop",
+      metadata: { inference: { endpointId: "ep-laptop", slug: "laptop" } },
+    })
+    mocks.agents = () => [
+      agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+      agent("ops", { name: "Ops agent" }),
+      router,
+      agent("code-ep", {
+        name: "inference:ditto-code",
+        metadata: {
+          inference: { endpointId: "ep-code", systemKind: "ditto-code" },
+        },
+      }),
+      agent("legacy-router", {
+        kind: "inference_endpoint",
+        name: "Coding agent",
+      }),
+    ]
+    render(() => <BotSidebar />)
+    const agents = screen.getByRole("list", { name: "Agents" })
+    expect(agents.textContent).toContain("Ops agent")
+    for (const name of [
+      "inference:laptop",
+      "laptop",
+      "ditto-code",
+      "Coding agent",
+    ])
+      expect(agents.textContent).not.toContain(name)
+    setSidebarDrill({ kind: "agent", agent: router })
+    flush()
+    expect(screen.getByRole("region", { name: "laptop" })).toBeVisible()
   })
 
   // DITTO-2192: rows MCP auto-save made for itself are never listed as

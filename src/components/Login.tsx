@@ -5,6 +5,7 @@ import { FirebaseError } from "firebase/app"
 import {
   type AuthProvider,
   createUserWithEmailAndPassword,
+  fetchSignInMethodsForEmail,
   GithubAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
@@ -84,7 +85,7 @@ import {
 } from "@/lib/pendingRedirect"
 import {
   exchangeMicrosoftSignIn,
-  isMicrosoftSignInEnabled,
+  microsoftAvailableInCurrentShell,
   microsoftProvider,
   parseMicrosoftHandoffPayload,
 } from "@/lib/microsoftSignIn"
@@ -128,6 +129,26 @@ const VERIFICATION_MESSAGES = {
 
 const EMAIL_VERIFICATION_RESEND_COOLDOWN_MS = 60_000
 const EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS = 5 * 60_000
+type LinkProvider = "google" | "github" | "twitter" | "apple" | "microsoft"
+type PendingLink = { email: string; method: LinkProvider }
+const LINK_REDIRECT_KEY = "ditto:pending-provider-link"
+
+const takeLinkRedirect = (): PendingLink | null => {
+  try {
+    const value = sessionStorage.getItem(LINK_REDIRECT_KEY)
+    sessionStorage.removeItem(LINK_REDIRECT_KEY)
+    if (!value) return null
+    const pending = JSON.parse(value) as PendingLink
+    return typeof pending.email === "string" &&
+      ["google", "github", "twitter", "apple", "microsoft"].includes(
+        pending.method
+      )
+      ? pending
+      : null
+  } catch {
+    return null
+  }
+}
 
 type AuthErrorDetails = {
   code?: string
@@ -149,10 +170,6 @@ const credentialFromProviderError = (error: FirebaseError, method: string) => {
       return GithubAuthProvider.credentialFromError(error)
     case "twitter":
       return TwitterAuthProvider.credentialFromError(error)
-    // Firebase refuses Microsoft credentials in linkWithCredential, so a
-    // Microsoft conflict is linked with a popup after sign-in instead.
-    case "microsoft":
-      return null
     default:
       return OAuthProvider.credentialFromError(error)
   }
@@ -188,6 +205,7 @@ const Login = () => {
   const location = useLocation()
   const { user: authUser, signOut } = useAuth()
   const pendingGoogleRedirect = hasPendingGoogleRedirect()
+  const linkFromRedirect = takeLinkRedirect()
   const [email, setEmail] = createSignal("")
   const previewID = previewEnvironmentID(window.location.hostname)
   const [password, setPassword] = createSignal("")
@@ -229,9 +247,16 @@ const Login = () => {
   const [pendingCred, setPendingCred] = createSignal<OAuthCredential | null>(
     null
   )
-  // A Microsoft sign-in hit an existing account; offer to link Microsoft once
-  // the person signs in with their original method.
-  const [pendingMicrosoftLink, setPendingMicrosoftLink] = createSignal(false)
+  const [pendingLink, setPendingLink] = createSignal<PendingLink | null>(
+    pendingGoogleRedirect ? linkFromRedirect : null
+  )
+  const [linkMethods, setLinkMethods] = createSignal<string[]>([])
+  const [linkEmailMode, setLinkEmailMode] = createSignal(false)
+  const [linkAccountMismatch, setLinkAccountMismatch] = createSignal(false)
+  const [microsoftLinkUser, setMicrosoftLinkUser] = createSignal<User | null>(
+    null
+  )
+  const [isLinkingMicrosoft, setIsLinkingMicrosoft] = createSignal(false)
   const [authReasonShown, setAuthReasonShown] = createSignal(false)
   const [searchParams, setSearchParams] = useSearchParams<{
     redirect?: string
@@ -414,7 +439,9 @@ const Login = () => {
         isResolvingGoogleRedirect() ||
         isSubmitting() ||
         socialProviderLoading() !== null ||
-        showTOS(),
+        showTOS() ||
+        pendingLink() !== null ||
+        microsoftLinkUser() !== null,
       redirect: redirectTo(),
     }),
     ({ user, busy, redirect }) => {
@@ -454,10 +481,7 @@ const Login = () => {
         setVerificationMessage(VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED)
         return
       }
-      if (pendingMicrosoftLink()) {
-        setPendingMicrosoftLink(false)
-        offerMicrosoftLink(user)
-      }
+      await prepareProviderLink(user)
 
       track("login", { method: "email" })
       // The navigation will be handled by the createEffect hook
@@ -516,7 +540,7 @@ const Login = () => {
   // Shared post-signin logic for all social providers
   const handlePostSocialSignIn = async (user: User, method: string) => {
     // Link any pending credential from a previous account-exists error
-    const cred = pendingCred()
+    const cred = pendingLink() ? null : pendingCred()
     if (cred) {
       try {
         await linkWithCredential(user, cred)
@@ -530,12 +554,17 @@ const Login = () => {
       }
       setPendingCred(null)
     }
-    if (pendingMicrosoftLink() && method !== "microsoft") {
-      setPendingMicrosoftLink(false)
-      offerMicrosoftLink(user)
+    const pending = pendingLink()
+    if (pending && !matchesPendingLink(user, pending)) {
+      await prepareProviderLink(user)
+      return
     }
 
     const userResult = await getUser()
+    if (pending && !matchesPendingLink(user, pending)) {
+      await prepareProviderLink(user)
+      return
+    }
     const isNewUser = userResult.err || !userResult.ok
 
     if (isNewUser) {
@@ -555,15 +584,10 @@ const Login = () => {
       }
     }
 
-    if (isNewUser) {
-      track("signup_completed", { method })
-      // No Terms pop-up here: the welcome modal in the app asks for them.
-      navigate(redirectTo())
-      return
-    }
-
-    track("login", { method })
-    navigate(redirectTo())
+    const linkInProgress = await prepareProviderLink(user)
+    track(isNewUser ? "signup_completed" : "login", { method })
+    // No Terms pop-up here: the welcome modal in the app asks for them.
+    if (!linkInProgress) navigate(redirectTo())
   }
 
   const copyAuthDebugText = async (text: string, label: string) => {
@@ -696,42 +720,94 @@ const Login = () => {
     })
   }
 
-  /**
-   * Linking needs its own popup, and browsers only open one from a click, so
-   * the link is a toast action rather than a step of the sign-in. Native and
-   * desktop shells have no Microsoft link flow yet, so there the person is
-   * only told to use their original method.
-   */
-  const offerMicrosoftLink = (user: User) => {
-    if (Capacitor.isNativePlatform() || window.dittoDesktop) return
-    toast(t(msg("Link your Microsoft account?")), {
-      description: t(
-        msg("Next time you can sign in to this account with Microsoft too.")
-      ),
-      duration: 20000,
-      action: {
-        label: t(msg("Link Microsoft")),
-        onClick: () => {
-          // The offer outlives the sign-in by a while; link only the account
-          // that is still signed in here.
-          const currentUser = auth.currentUser
-          if (!currentUser || currentUser.uid !== user.uid) return
-          void linkWithPopup(currentUser, microsoftProvider()).then(
-            () => toast.success(t(msg("Microsoft account linked."))),
-            (error: unknown) => {
-              if (
-                error instanceof FirebaseError &&
-                error.code === "auth/provider-already-linked"
-              ) {
-                return
-              }
-              console.error("Error linking Microsoft:", error)
-              toast.error(t(msg("Couldn't link your Microsoft account.")))
-            }
+  const matchesPendingLink = (user: User, pending: PendingLink): boolean =>
+    user.emailVerified &&
+    user.email?.trim().toLowerCase() === pending.email.trim().toLowerCase() &&
+    auth.currentUser?.uid === user.uid
+
+  // A successful original sign-in is not enough if the person picked another
+  // account. Bind the link offer to the email from the conflict and the UID
+  // actually authenticated in this tab; never link on email alone.
+  const prepareProviderLink = async (user: User): Promise<boolean> => {
+    const pending = pendingLink()
+    if (!pending) return false
+    if (!matchesPendingLink(user, pending)) {
+      setLinkAccountMismatch(true)
+      return true
+    }
+    setLinkAccountMismatch(false)
+    setMicrosoftLinkUser(user)
+    const credential = pendingCred()
+    setPendingCred(null)
+    if (credential) {
+      try {
+        await linkWithCredential(user, credential)
+        setPendingLink(null)
+        setMicrosoftLinkUser(null)
+        toast.success(t(msg("Sign-in method linked.")))
+        navigate(redirectTo())
+      } catch (error) {
+        // An expired or unusable credential can still be linked with a fresh
+        // popup after a click. Never claim it succeeded on an error.
+        console.error("Error linking sign-in method:", error)
+      }
+    }
+    return true
+  }
+
+  const finishMicrosoftLink = async () => {
+    const user = microsoftLinkUser()
+    const pending = pendingLink()
+    if (!user || !pending || isLinkingMicrosoft() || isAuthBusy()) return
+    if (auth.currentUser?.uid !== user.uid) {
+      setMicrosoftLinkUser(null)
+      setPendingLink(null)
+      setPendingCred(null)
+      toast.error(
+        t(
+          msg(
+            "Your signed-in account changed. Sign in again to link your account."
           )
-        },
-      },
-    })
+        )
+      )
+      return
+    }
+    setIsLinkingMicrosoft(true)
+    try {
+      const provider =
+        pending.method === "microsoft"
+          ? microsoftProvider()
+          : pending.method === "google"
+            ? googleProvider()
+            : pending.method === "github"
+              ? new GithubAuthProvider()
+              : pending.method === "twitter"
+                ? new TwitterAuthProvider()
+                : new OAuthProvider("apple.com")
+      if (pending.method === "apple" && provider instanceof OAuthProvider) {
+        provider.addScope("email")
+        provider.addScope("name")
+      }
+      await linkWithPopup(user, provider)
+      toast.success(t(msg("Sign-in method linked.")))
+      setPendingLink(null)
+      setMicrosoftLinkUser(null)
+      navigate(redirectTo())
+    } catch (error) {
+      console.error("Error linking sign-in method:", error)
+      toast.error(
+        error instanceof FirebaseError &&
+          error.code === "auth/provider-already-linked"
+          ? t(
+              msg(
+                "This account already has a sign-in method from that provider."
+              )
+            )
+          : t(msg("Couldn't link your sign-in method. Please try again."))
+      )
+    } finally {
+      setIsLinkingMicrosoft(false)
+    }
   }
 
   const handleSocialSignInError = (error: unknown, method: string) => {
@@ -744,11 +820,65 @@ const Login = () => {
       error.code === "auth/account-exists-with-different-credential"
     ) {
       const credential = credentialFromProviderError(error, method)
-      if (method === "microsoft") setPendingMicrosoftLink(true)
+      const conflictEmail =
+        (error.customData?.email as string | undefined) ?? ""
+      if (pendingLink()) {
+        toast.error(
+          t(
+            msg(
+              "That method couldn't sign in to your existing account. Try another method."
+            )
+          )
+        )
+        return
+      }
+      if (
+        conflictEmail &&
+        ["google", "github", "twitter", "apple", "microsoft"].includes(
+          method
+        ) &&
+        !Capacitor.isNativePlatform() &&
+        !window.dittoDesktop
+      ) {
+        setPendingCred(credential)
+        setPendingLink({ email: conflictEmail, method: method as LinkProvider })
+        setLinkAccountMismatch(false)
+        setLinkEmailMode(false)
+        setLinkMethods([])
+        setEmail(conflictEmail)
+        setIsCreatingAccount(false)
+        setEmailSignupMode(false)
+        void fetchSignInMethodsForEmail(auth, conflictEmail)
+          .then((methods) => {
+            if (
+              pendingLink()?.email !== conflictEmail ||
+              pendingLink()?.method !== method
+            )
+              return
+            const supported = methods.filter(
+              (value) =>
+                value !== `${method}.com` &&
+                [
+                  "password",
+                  "google.com",
+                  "github.com",
+                  "twitter.com",
+                  "apple.com",
+                  "microsoft.com",
+                ].includes(value)
+            )
+            setLinkMethods(supported)
+          })
+          .catch(() => {})
+        return
+      }
       if (credential || method === "microsoft") {
-        if (credential) setPendingCred(credential)
-        const conflictEmail =
-          (error.customData?.email as string | undefined) ?? ""
+        if (
+          credential &&
+          (Capacitor.isNativePlatform() || window.dittoDesktop)
+        ) {
+          setPendingCred(credential)
+        }
         const title = conflictEmail
           ? t(msg("An account with {{email}} already exists."), {
               email: conflictEmail,
@@ -777,6 +907,20 @@ const Login = () => {
     )
   }
 
+  // Only non-secret intent survives a redirect. The provider credential stays
+  // in memory; after redirect a fresh popup is used to complete the link.
+  const rememberLinkForRedirect = (): boolean => {
+    const pending = pendingLink()
+    if (!pending) return true
+    try {
+      sessionStorage.setItem(LINK_REDIRECT_KEY, JSON.stringify(pending))
+      return true
+    } catch {
+      toast.error(t(msg("Choose another sign-in method to continue linking.")))
+      return false
+    }
+  }
+
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
     setSocialProviderLoading(method)
     try {
@@ -786,9 +930,11 @@ const Login = () => {
     } catch (error) {
       if (method === "google" && shouldFallbackGooglePopupToRedirect(error)) {
         try {
+          if (!rememberLinkForRedirect()) return
           await beginGoogleRedirectSignIn(provider, redirectTo())
           return
         } catch (redirectError) {
+          takeLinkRedirect()
           handleSocialSignInError(redirectError, method)
           return
         }
@@ -826,7 +972,7 @@ const Login = () => {
   const googleProvider = () => {
     const provider = new GoogleAuthProvider()
     const params: Record<string, string> = {}
-    if (wantsAccountChooser()) params.prompt = "select_account"
+    if (wantsAccountChooser() || pendingLink()) params.prompt = "select_account"
     if (Object.keys(params).length > 0) provider.setCustomParameters(params)
     return provider
   }
@@ -980,8 +1126,10 @@ const Login = () => {
         supportsGoogleRedirectHostname(window.location.hostname)
       ) {
         try {
+          if (!rememberLinkForRedirect()) return
           await beginGoogleRedirectSignIn(provider, redirectTo())
         } catch (error) {
+          takeLinkRedirect()
           handleSocialSignInError(error, "google")
         } finally {
           setSocialProviderLoading(null)
@@ -1139,17 +1287,14 @@ const Login = () => {
   // Older desktop shells reject providers they do not know, so Microsoft only
   // appears in a shell that lists it.
   const microsoftSignInAvailable = () => {
-    if (!isMicrosoftSignInEnabled()) return false
-    const desktopAuth = window.dittoDesktop?.auth
-    if (!desktopAuth?.browserSignIn) return true
-    return desktopAuth.browserSignInProviders?.includes("microsoft") ?? false
+    return microsoftAvailableInCurrentShell()
   }
 
   // Sign-in provider order by platform:
   // - Mac OS / iOS: Apple first (native platform ecosystem)
   // - Android / default: Google first
   // - X and GitHub always come after the primary pair, with X above GitHub
-  // - Microsoft comes last while it is behind its flag (DITTO-2113)
+  // - Microsoft comes last
   // Platform info is cached for the session, so compute once at render time.
   const { isIOS, isMac } = getPlatformInfo()
   // The "or continue with" divider above already provides that context,
@@ -1196,6 +1341,38 @@ const Login = () => {
       : [googleOption, appleOption, twitterOption, githubOption]),
     ...(microsoftSignInAvailable() ? [microsoftOption] : []),
   ]
+  const linkProviderLabel = () => {
+    switch (pendingLink()?.method) {
+      case "google":
+        return "Google"
+      case "github":
+        return "GitHub"
+      case "twitter":
+        return "X.com"
+      case "apple":
+        return "Apple"
+      case "microsoft":
+        return "Microsoft"
+      default:
+        return ""
+    }
+  }
+  const linkChoices = () => {
+    const providerIDs: Record<string, string> = {
+      google: "google.com",
+      github: "github.com",
+      twitter: "twitter.com",
+      apple: "apple.com",
+      microsoft: "microsoft.com",
+    }
+    const methods = linkMethods()
+    return signInOptions.filter(
+      (option) =>
+        option.loadingKey !== pendingLink()?.method &&
+        (methods.length === 0 ||
+          methods.includes(providerIDs[option.loadingKey]))
+    )
+  }
 
   const isWaitingOnBrowser = (loadingKey: string) =>
     socialProviderLoading() === `${loadingKey}-browser`
@@ -1479,7 +1656,11 @@ const Login = () => {
             }
           >
             <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-              {createdAccountEmail() ? (
+              {microsoftLinkUser() ? (
+                <T>Finish linking your account</T>
+              ) : pendingLink() ? (
+                <T>Sign in and link</T>
+              ) : createdAccountEmail() ? (
                 <T>Verify your email</T>
               ) : isPasswordReset() ? (
                 <T>Reset password</T>
@@ -1502,7 +1683,11 @@ const Login = () => {
               )}
             </h1>
             <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
-              {createdAccountEmail() ? (
+              {microsoftLinkUser() ? (
+                <T>You're signed in. Finish linking your sign-in method.</T>
+              ) : pendingLink() ? (
+                <T>Choose the method you already use for this account.</T>
+              ) : createdAccountEmail() ? (
                 <T>Check your inbox and verify your email before signing in.</T>
               ) : isPasswordReset() ? (
                 <T>Enter your email and we will send a reset link.</T>
@@ -1543,7 +1728,14 @@ const Login = () => {
               )}
             </p>
           </Loading>
-          <Show when={!createdAccountEmail() && !isPasswordReset()}>
+          <Show
+            when={
+              !createdAccountEmail() &&
+              !isPasswordReset() &&
+              !pendingLink() &&
+              !microsoftLinkUser()
+            }
+          >
             <p class="mx-auto mt-2 max-w-xs text-center text-xs leading-5 text-muted-foreground/80">
               <T>The AI assistant that remembers you across every chat.</T>
             </p>
@@ -1591,7 +1783,14 @@ const Login = () => {
               </p>
             </aside>
           </Show>
-          <Show when={!createdAccountEmail() && !isPasswordReset()}>
+          <Show
+            when={
+              !createdAccountEmail() &&
+              !isPasswordReset() &&
+              pendingLink() === null &&
+              !microsoftLinkUser()
+            }
+          >
             <SignedInAccountsList
               disabled={isSubmitting() || socialProviderLoading() !== null}
               onSessionEnded={(account) => {
@@ -1600,6 +1799,165 @@ const Login = () => {
             />
           </Show>
           <Switch>
+            <Match when={microsoftLinkUser()}>
+              <div class="space-y-4" role="status">
+                <p class="text-sm text-muted-foreground">
+                  <T>
+                    Confirm the connection so you can use this method next time.
+                  </T>
+                </p>
+                <Button
+                  type="button"
+                  class="h-11 w-full font-semibold"
+                  disabled={isLinkingMicrosoft() || isAuthBusy()}
+                  onClick={() => void finishMicrosoftLink()}
+                >
+                  {isLinkingMicrosoft() ? (
+                    <T>Connecting...</T>
+                  ) : (
+                    <T>
+                      Link <Var>{linkProviderLabel()}</Var>
+                    </T>
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  class="w-full"
+                  disabled={isLinkingMicrosoft() || isAuthBusy()}
+                  onClick={() => {
+                    setMicrosoftLinkUser(null)
+                    setPendingLink(null)
+                    navigate(redirectTo())
+                  }}
+                >
+                  <T>Continue without linking</T>
+                </Button>
+              </div>
+            </Match>
+            <Match when={pendingLink()}>
+              <div class="space-y-4">
+                <p class="break-all text-center text-sm font-medium text-foreground">
+                  {pendingLink()?.email}
+                </p>
+                <p class="text-center text-sm text-muted-foreground">
+                  <T>
+                    Sign in to your existing account to add{" "}
+                    <Var>{linkProviderLabel()}</Var>.
+                  </T>
+                </p>
+                <Show when={linkAccountMismatch()}>
+                  <p role="alert" class="text-center text-sm text-destructive">
+                    <T>
+                      That sign-in didn't match the verified account. Try again
+                      with the email above.
+                    </T>
+                  </p>
+                </Show>
+                <Show when={!linkEmailMode() && linkMethods().length === 0}>
+                  <p class="text-center text-xs leading-5 text-muted-foreground">
+                    <T>
+                      We can't tell which methods are linked. Choose one you've
+                      used before.
+                    </T>
+                  </p>
+                </Show>
+                <Show
+                  when={linkEmailMode()}
+                  fallback={
+                    <div class="flex flex-col gap-2 sm:gap-3">
+                      <For each={linkChoices()}>
+                        {(option) => (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+                            onClick={option.onClick}
+                            aria-label={option.ariaLabel}
+                            disabled={isAuthBusy()}
+                          >
+                            <Dynamic component={option.icon} class="h-4 w-4" />
+                            {socialProviderLoading() === option.loadingKey
+                              ? t(msg("Opening {{label}}..."), {
+                                  label: option.label,
+                                })
+                              : t(msg("Continue with {{label}}"), {
+                                  label: option.label,
+                                })}
+                          </Button>
+                        )}
+                      </For>
+                      <Show
+                        when={
+                          linkMethods().length === 0 ||
+                          linkMethods().includes("password")
+                        }
+                      >
+                        <Button
+                          type="button"
+                          variant="outline"
+                          class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+                          onClick={() => setLinkEmailMode(true)}
+                          disabled={isAuthBusy()}
+                        >
+                          <Mail class="h-4 w-4" />
+                          <T>Continue with email</T>
+                        </Button>
+                      </Show>
+                    </div>
+                  }
+                >
+                  <form onSubmit={handleSignIn} class="space-y-4">
+                    <PasswordInput
+                      id="link-password"
+                      label={t(msg("Password"))}
+                      placeholder={t(msg("Password"))}
+                      value={password()}
+                      onInput={(e) => setPassword(e.currentTarget.value)}
+                      showPassword={showPassword()}
+                      togglePasswordVisibility={togglePasswordVisibility}
+                      autoComplete="current-password"
+                      disabled={isAuthBusy()}
+                      required
+                    />
+                    <Button
+                      type="submit"
+                      class="h-11 w-full font-semibold"
+                      disabled={isAuthBusy()}
+                    >
+                      <T>Sign in and link</T>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      class="w-full"
+                      disabled={isAuthBusy()}
+                      onClick={() => setLinkEmailMode(false)}
+                    >
+                      <T>Other sign-in methods</T>
+                    </Button>
+                  </form>
+                </Show>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  class="w-full"
+                  disabled={isAuthBusy()}
+                  onClick={() => {
+                    setPendingLink(null)
+                    setPendingCred(null)
+                    setLinkEmailMode(false)
+                    setLinkAccountMismatch(false)
+                  }}
+                >
+                  {linkAccountMismatch() ? (
+                    <T>Continue without linking</T>
+                  ) : (
+                    <T>Back to sign in</T>
+                  )}
+                </Button>
+              </div>
+            </Match>
             {/* Email signup success */}
             <Match when={createdAccountEmail()}>
               <div class="space-y-4 text-center sm:space-y-5">
@@ -1937,6 +2295,8 @@ const Login = () => {
           <Show
             when={
               !createdAccountEmail() &&
+              !microsoftLinkUser() &&
+              !pendingLink() &&
               !isCreatingAccount() &&
               !isPasswordReset()
             }
@@ -1956,7 +2316,14 @@ const Login = () => {
             </div>
           </Show>
 
-          <Show when={!createdAccountEmail() && !isPasswordReset()}>
+          <Show
+            when={
+              !createdAccountEmail() &&
+              !isPasswordReset() &&
+              !pendingLink() &&
+              !microsoftLinkUser()
+            }
+          >
             {/* The other flow gets a real button, not a buried text link — new
                 visitors kept missing "Create one here" at the bottom of the
                 sign-in card. */}

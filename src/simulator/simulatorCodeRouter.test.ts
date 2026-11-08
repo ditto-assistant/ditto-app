@@ -3,6 +3,8 @@ import {
   addSimulatorConversation,
   addSimulatorPartsConversation,
   createSimulatorSession,
+  deleteSimulatorConversation,
+  setSimulatorCardFields,
   listSimulatorConversations,
 } from "./mockChatState"
 import { simulatorCodeRouterFeatures } from "./simulatorCodeRouter"
@@ -68,4 +70,51 @@ it("records unique chat pairs without randomUUID even at the same millisecond", 
       (row) => row.id === two.id
     )
   ).toBe(true)
+})
+
+it("lists structured turns in the new-user scenario", () => {
+  history.replaceState(null, "", "/?scenario=new-user")
+  const session = createSimulatorSession({ title: "New user parts" })
+  const parts = addSimulatorPartsConversation(
+    session.id,
+    [{ type: "text", content: "Hello" }],
+    [{ type: "text", content: "Reply" }]
+  )
+  expect(
+    listSimulatorConversations(session.id, new URLSearchParams()).items
+  ).toEqual([parts])
+})
+
+it("updates and deletes structured new-user turns", () => {
+  history.replaceState(null, "", "/?scenario=new-user")
+  const session = createSimulatorSession({ title: "New user card" })
+  const card = addSimulatorPartsConversation(
+    session.id,
+    [],
+    [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "new-user-card",
+          output: JSON.stringify({
+            kind: "feedback_followup_proposal",
+            status: "pending_approval",
+          }),
+        },
+      },
+    ]
+  )
+  setSimulatorCardFields("new-user-card", { status: "applied" })
+  const items = listSimulatorConversations(
+    session.id,
+    new URLSearchParams()
+  ).items
+  expect(JSON.parse(items[0].output![0].toolCallResponse!.output!).status).toBe(
+    "applied"
+  )
+  expect(deleteSimulatorConversation(card.id)).toBe(true)
+  expect(
+    listSimulatorConversations(session.id, new URLSearchParams()).items
+  ).toEqual([])
 })

@@ -53,6 +53,9 @@ const mocks = vi.hoisted(() => ({
   context: {
     data: undefined as Record<string, unknown> | undefined,
     isSuccess: false,
+    isError: false,
+    isLoading: false,
+    refetch: vi.fn(),
   },
   endpoints: {
     data: undefined as Record<string, unknown> | undefined,
@@ -150,6 +153,8 @@ describe("DeviceAuth", () => {
     mocks.searchParams = {}
     mocks.context.data = undefined
     mocks.context.isSuccess = false
+    mocks.context.isError = false
+    mocks.context.isLoading = false
     mocks.endpoints.data = {
       baseUrl: "https://api.test/v1",
       endpoints: [
@@ -436,6 +441,92 @@ describe("DeviceAuth", () => {
     renderPage()
     expect(screen.getByText(/call link_account again/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Link account" })).toBeDisabled()
+  })
+
+  it("requires the owner's connection details before approving inbox recovery", async () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_inbox_recovery" }
+    renderPage()
+    expect(
+      screen.getByRole("heading", { name: "Reconnect an inbox" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Reconnect inbox" })
+    ).toBeDisabled()
+    cleanup()
+
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "pending",
+      intent: "mcp_inbox_recovery",
+      client: "ditto-mcp-inbox",
+      client_version: "",
+      hostname: "",
+      expires_in: 540,
+      wants_endpoint: false,
+      previous_inbox: { name: "Grok Bot", address: "oauth_old" },
+      current_inbox: { name: "Grok", address: "oauth_new" },
+    }
+    mocks.context.isSuccess = true
+    renderPage()
+    const details = screen.getByTestId("inbox-recovery-details")
+    expect(details).toHaveTextContent("Grok Bot")
+    expect(details).toHaveTextContent("oauth_old")
+    expect(details).toHaveTextContent("oauth_new")
+    expect(details).toHaveTextContent("previous connection will lose access")
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect inbox" }))
+    flush()
+    await waitFor(() =>
+      expect(mocks.verify).toHaveBeenCalledWith({
+        userCode: "ABCD-1234",
+        inboxRecovery: {
+          previousAddress: "oauth_old",
+          currentAddress: "oauth_new",
+        },
+      })
+    )
+    await screen.findByRole("heading", { name: "Inbox reconnected" })
+  })
+
+  it("shows that inbox recovery details are loading", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_inbox_recovery" }
+    mocks.context.isLoading = true
+    renderPage()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Loading inbox details"
+    )
+    expect(
+      screen.getByRole("button", { name: "Reconnect inbox" })
+    ).toBeDisabled()
+  })
+
+  it("explains when inbox recovery details cannot be loaded", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_inbox_recovery" }
+    mocks.context.isError = true
+    renderPage()
+    expect(screen.getByRole("alert")).toHaveTextContent("right Ditto account")
+    expect(
+      screen.getByRole("button", { name: "Reconnect inbox" })
+    ).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.context.refetch).toHaveBeenCalledOnce()
+  })
+
+  it("explains incomplete inbox recovery details", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_inbox_recovery" }
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "pending",
+      intent: "mcp_inbox_recovery",
+      wants_endpoint: false,
+    }
+    mocks.context.isSuccess = true
+    renderPage()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Ask your agent to restart"
+    )
+    expect(
+      screen.getByRole("button", { name: "Reconnect inbox" })
+    ).toBeDisabled()
   })
 
   it("shows which account the CLI connects as", () => {

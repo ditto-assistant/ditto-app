@@ -1,3 +1,6 @@
+vi.mock("@/components/continuity/ContinueHome", () => ({
+  default: () => <section aria-label="Your home">Personal Home</section>,
+}))
 vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => [],
@@ -151,6 +154,15 @@ vi.mock("@/hooks/useAuth", () => ({
 // Welcome suggestion fetching is outside these shell ownership contracts.
 // Keep the home surface on its safe loading fallback without mounting the
 // application's query provider in this broad layout test suite.
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({
+    isPending: true,
+    isSuccess: false,
+    isRefetchError: false,
+    data: undefined,
+  }),
+}))
+
 vi.mock("@/hooks/useWelcomeSuggestions", () => ({
   useWelcomeSuggestions: () => ({ data: undefined, isPending: true }),
 }))
@@ -1551,22 +1563,24 @@ describe("V2 desktop content ownership", () => {
     expect(mocks.requestAgentTasks).toHaveBeenCalledTimes(1)
   })
 
-  it("does not repeat the workspace selector on the desktop chat canvas", () => {
-    render(() => <HomeSurface />)
+  it("shows Home without repeating the desktop workspace selector", async () => {
+    render(() => (
+      <TestRouter url="/" routes={[{ path: "*", component: HomeSurface }]} />
+    ))
 
     expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
     expect(
-      screen.getByRole("heading", { name: "What can I help with?" })
+      await screen.findByRole("region", { name: "Your home" })
     ).toBeInTheDocument()
     expect(
       screen.queryByText("Start with the work, not setup")
     ).not.toBeInTheDocument()
   })
 
-  it("lets the mobile shell own the workspace selector above Chats", () => {
+  it("shows Home on mobile without opening a chat draft", async () => {
     mocks.isDesktop.mockReturnValue(false)
 
-    // The phone home enters its draft only on the home URL (DITTO-1937).
+    // The same Home is the default at every viewport.
     render(() => (
       <TestRouter url="/" routes={[{ path: "*", component: HomeSurface }]} />
     ))
@@ -1575,6 +1589,9 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.queryByRole("region", { name: "Dittos and chats" })
     ).not.toBeInTheDocument()
-    expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+    expect(
+      await screen.findByRole("region", { name: "Your home" })
+    ).toBeInTheDocument()
+    expect(mocks.requestNewChat).not.toHaveBeenCalled()
   })
 })

@@ -71,7 +71,7 @@ export default function AccountSurface(props: AccountSurfaceProps) {
   const navigation = useShellNavigation()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const surfaces = useSurfaceCoordinator()
-  const settingsItems = useStudioSettingsItems(() => "settings")
+  const settingsItems = useStudioSettingsItems()
 
   const { user } = useAuth()
   const [accountDetail, setAccountDetail] = createSignal<
@@ -108,7 +108,6 @@ export default function AccountSurface(props: AccountSurfaceProps) {
     <MobileSettingsSectionOwnerContext value={true}>
       <StudioSettingsLayout
         enabled
-        space="settings"
         activeTab={settingsSurfaceTab()}
         items={settingsItems()}
         onSelect={(tab) => surfaces.openSettings(tab)}
@@ -363,6 +362,7 @@ function AccountLanding(props: {
     addAccount,
     switchAccount,
     signOut,
+    signOutAll,
   } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const profile = useUser()
@@ -1095,8 +1095,15 @@ function AccountLanding(props: {
             <BrandIcon name="forward" />
           </button>
           <AccountLanguageRow />
-          <button type="button" onClick={() => void signOut()}>
+          <button type="button" onClick={() => void signOut().catch(() => {})}>
             <span>{t(msg("Log out"))}</span>
+            <BrandIcon name="forward" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void signOutAll().catch(() => {})}
+          >
+            <span>{t(msg("Sign out of all accounts"))}</span>
             <BrandIcon name="forward" />
           </button>
         </div>

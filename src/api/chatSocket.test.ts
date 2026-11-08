@@ -1248,6 +1248,14 @@ describe("delivery origin forward compatibility", () => {
       expect(frame.messageOrigin).toBeUndefined()
     }
   )
+  it("retains the approval outcome origin", () => {
+    expect(
+      ChatSocketEventSchema.parse({
+        type: "stream.start",
+        messageOrigin: "approval_outcome",
+      }).messageOrigin
+    ).toBe("approval_outcome")
+  })
   it("retains recognized MCP origin", () => {
     expect(
       ChatSocketEventSchema.parse({

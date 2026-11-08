@@ -5,8 +5,10 @@ import type { Result } from "@/types/common"
 /**
  * One call held in the backend's tool_approvals queue (see backend
  * pkg/services/toolgate). Chat parks outbound Google Workspace actions such as
- * gmail_send here and renders them as an approval card; approving runs that
- * single call, it does not resume the reply that asked for it.
+ * gmail_send here and renders them as an approval card. Approving runs that
+ * single call, and once every call the agent was waiting on is decided the
+ * backend starts the agent's next turn in that chat (DITTO-2468), so it
+ * carries on with the result without anyone typing "continue".
  */
 const ToolApprovalStatusSchema = z.enum([
   "pending",
@@ -56,13 +58,20 @@ export type ToolApproval = z.infer<typeof ToolApprovalSchema>
 export const toolApprovalPath = (approvalId: string) =>
   `/api/v5/tool-approvals/${encodeURIComponent(approvalId)}`
 
+/**
+ * `always` also remembers the person's standing permission for this tool (or,
+ * for a tool that runs any operation, this one operation) in this chat's
+ * graph, so the next such call runs without a card. The server refuses it for
+ * an action that cannot carry one, before anything runs.
+ */
 export function approveToolApproval(
-  approvalId: string
+  approvalId: string,
+  options: { always?: boolean } = {}
 ): Promise<Result<ToolApproval>> {
   return fetchDittoAPI(
     `${toolApprovalPath(approvalId)}/approve`,
     ToolApprovalSchema,
-    { method: "POST", body: {} }
+    { method: "POST", body: options.always ? { always: true } : {} }
   )
 }
 

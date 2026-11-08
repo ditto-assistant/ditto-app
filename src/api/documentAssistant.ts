@@ -9,6 +9,7 @@ export interface DocumentAssistantRequest {
   systemPrompt: string
   prompt: string
   signal: AbortSignal
+  model?: "gpt-4o" | "gpt-4.1"
 }
 
 const MAX_INPUT_BYTES = 200_000
@@ -26,6 +27,7 @@ export async function requestDocumentAssistant({
   systemPrompt,
   prompt,
   signal,
+  model = "gpt-4o",
 }: DocumentAssistantRequest): Promise<string> {
   if (!user?.uid) throw new AuthRequiredError()
   signal.throwIfAborted()
@@ -59,7 +61,7 @@ export async function requestDocumentAssistant({
       headers: { "Content-Type": "application/json", Accept: "text/plain" },
       body: JSON.stringify({
         userID: user.uid,
-        model: "gpt-4o",
+        model,
         userPrompt: prompt,
         systemPrompt,
       }),

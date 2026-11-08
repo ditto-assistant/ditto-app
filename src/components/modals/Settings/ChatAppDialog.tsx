@@ -164,6 +164,8 @@ export function devicePairingNeedsRestart(error?: Error): boolean {
 
 export const ChatAppDialog: Component<{
   app: ChatApp | null
+  /** Open at one section of the app's bot panel ("own-bot" for Discord). */
+  section?: "own-bot"
   paidPlanRequired?: boolean
   billingChecking?: boolean
   billingError?: boolean
@@ -336,6 +338,7 @@ export const ChatAppDialog: Component<{
                     </Match>
                     <Match when={app().bot === "discord"}>
                       <DiscordBotPanel
+                        ownBot={props.section === "own-bot"}
                         paidPlanRequired={props.paidPlanRequired}
                         billingChecking={
                           props.billingChecking || props.billingError
