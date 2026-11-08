@@ -471,6 +471,20 @@ export default defineConfig(({ mode }) => ({
             },
           ]
         : []),
+      // Outside the simulator, the simulator's window hooks are a no-op, so
+      // their mock API, fixtures and route tables are not bundled into the
+      // production app (~300 KiB of FullApp before DITTO-2490).
+      ...(isSimulator
+        ? []
+        : [
+            {
+              find: /^@\/simulator\/installSimulator$/,
+              replacement: resolve(
+                __dirname,
+                "src/simulator/installSimulator.noop.ts"
+              ),
+            },
+          ]),
       { find: "@", replacement: resolve(__dirname, "src") },
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
