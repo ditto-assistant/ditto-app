@@ -206,9 +206,14 @@ describe("simulator space templates", () => {
     ).toHaveLength(1)
     expect(
       getErrorCode(
-        await refusal(url, "POST", { name: "Other" }, {
-          "Idempotency-Key": "key-replay",
-        })
+        await refusal(
+          url,
+          "POST",
+          { name: "Other" },
+          {
+            "Idempotency-Key": "key-replay",
+          }
+        )
       )
     ).toBe("idempotency_conflict")
     expect(getErrorCode(await refusal(url, "POST", { name: "No key" }))).toBe(

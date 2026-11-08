@@ -513,93 +513,102 @@ export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
     template.updatedAt = workspaceNow()
     return { template: summary(template) }
   }),
-  route("POST", "/api/v5/space-templates/:id/spawn", ({ params, body, headers }) => {
-    const template = visibleTemplate(params.id)
-    if (!template) return coded(404, "template_not_found", "template not found")
-    const key = headers?.["idempotency-key"]?.trim() ?? ""
-    if (!key)
-      return coded(400, "idempotency_key_required", "idempotency key required")
-    const requested =
-      typeof body.version === "number" && body.version > 0
-        ? body.version
-        : template.latestVersion
-    const fingerprint = JSON.stringify([
-      template.id,
-      text(body.name),
-      text(body.companyId),
-      requested,
-    ])
-    // A retry of a committed spawn replays it, before any check its own
-    // success could now fail; a different request under the key is refused.
-    const prior = spawns.get(key)
-    if (prior) {
-      if (prior.fingerprint !== fingerprint)
-        return coded(409, "idempotency_conflict", "idempotency key reused")
-      return { ...(prior.result as Record<string, unknown>), replayed: true }
-    }
-    if (requested > template.latestVersion)
-      return coded(400, "template_input_invalid", "no such template version")
-    if (template.retired)
-      return coded(409, "template_retired", "template is retired")
-    if (findApp(template.sourceAppID)?.archived)
-      return coded(409, "template_source_archived", "source is archived")
-    const companyId = text(body.companyId)
-    if (companyId) {
-      const company = findCompany(companyId)
-      if (!company || !isManager(company))
+  route(
+    "POST",
+    "/api/v5/space-templates/:id/spawn",
+    ({ params, body, headers }) => {
+      const template = visibleTemplate(params.id)
+      if (!template)
+        return coded(404, "template_not_found", "template not found")
+      const key = headers?.["idempotency-key"]?.trim() ?? ""
+      if (!key)
         return coded(
-          403,
-          "organization_manager_required",
-          "organization manager required"
+          400,
+          "idempotency_key_required",
+          "idempotency key required"
         )
+      const requested =
+        typeof body.version === "number" && body.version > 0
+          ? body.version
+          : template.latestVersion
+      const fingerprint = JSON.stringify([
+        template.id,
+        text(body.name),
+        text(body.companyId),
+        requested,
+      ])
+      // A retry of a committed spawn replays it, before any check its own
+      // success could now fail; a different request under the key is refused.
+      const prior = spawns.get(key)
+      if (prior) {
+        if (prior.fingerprint !== fingerprint)
+          return coded(409, "idempotency_conflict", "idempotency key reused")
+        return { ...(prior.result as Record<string, unknown>), replayed: true }
+      }
+      if (requested > template.latestVersion)
+        return coded(400, "template_input_invalid", "no such template version")
+      if (template.retired)
+        return coded(409, "template_retired", "template is retired")
+      if (findApp(template.sourceAppID)?.archived)
+        return coded(409, "template_source_archived", "source is archived")
+      const companyId = text(body.companyId)
+      if (companyId) {
+        const company = findCompany(companyId)
+        if (!company || !isManager(company))
+          return coded(
+            403,
+            "organization_manager_required",
+            "organization manager required"
+          )
+      }
+      const name = text(body.name) || template.name
+      if (!name) return failure(422, "Space name is required")
+      const app = newApp({ name, companyId })
+      app.metadata.description = template.description
+      workspace.apps.push(app)
+      const c = template.content
+      const created = (kind: string, n: number) => `${app.appID}-${kind}-${n}`
+      const result = {
+        replayed: false,
+        space: {
+          appID: app.appID,
+          kgID: app.kgID,
+          name: app.name,
+          slug: app.slug,
+          ownerCompanyID: companyId,
+        },
+        template: {
+          id: template.id,
+          name: template.name,
+          version: requested,
+        },
+        created: {
+          agents: c.agents.map((a, i) => ({
+            key: a.key,
+            id: created("agent", i),
+            name: a.name,
+          })),
+          docs: c.docs.map((d, i) => ({
+            key: d.key,
+            id: created("doc", i),
+            path: d.path,
+          })),
+          workflows: c.workflows.map((w, i) => ({
+            key: w.key,
+            id: created("workflow", i),
+            name: w.name,
+          })),
+          schedules: c.schedules.map((s, i) => ({
+            key: s.key,
+            id: created("schedule", i),
+            name: s.name,
+            paused: true,
+          })),
+        },
+        connectorRequirements: c.connectorRequirements,
+      }
+      spawns.set(key, { fingerprint, result })
+      return result
     }
-    const name = text(body.name) || template.name
-    if (!name) return failure(422, "Space name is required")
-    const app = newApp({ name, companyId })
-    app.metadata.description = template.description
-    workspace.apps.push(app)
-    const c = template.content
-    const created = (kind: string, n: number) => `${app.appID}-${kind}-${n}`
-    const result = {
-      replayed: false,
-      space: {
-        appID: app.appID,
-        kgID: app.kgID,
-        name: app.name,
-        slug: app.slug,
-        ownerCompanyID: companyId,
-      },
-      template: {
-        id: template.id,
-        name: template.name,
-        version: requested,
-      },
-      created: {
-        agents: c.agents.map((a, i) => ({
-          key: a.key,
-          id: created("agent", i),
-          name: a.name,
-        })),
-        docs: c.docs.map((d, i) => ({
-          key: d.key,
-          id: created("doc", i),
-          path: d.path,
-        })),
-        workflows: c.workflows.map((w, i) => ({
-          key: w.key,
-          id: created("workflow", i),
-          name: w.name,
-        })),
-        schedules: c.schedules.map((s, i) => ({
-          key: s.key,
-          id: created("schedule", i),
-          name: s.name,
-          paused: true,
-        })),
-      },
-      connectorRequirements: c.connectorRequirements,
-    }
-    spawns.set(key, { fingerprint, result })
-    return result
-  }),
+  ),
 ]
