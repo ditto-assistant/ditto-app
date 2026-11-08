@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand Fast tools balance reserves",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See how Fast tools uses your existing balance",
+          "description": "Fast tools now explains that, when it uses your existing balance, the model-spend limit plus normal fees is temporarily reserved. Any unused amount returns when the turn settles, and your plan stays the same."
+        }
+      ]
+    }
+  ]
+}
