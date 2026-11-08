@@ -310,12 +310,6 @@ export const ALLOWED: Allowed[] = [
     reason: "the context right pane",
   },
   {
-    file: "src/components/code/CodeSurface.tsx",
-    kind: "scrollTo",
-    receiver: "mainScroller",
-    reason: "the Code surface",
-  },
-  {
     file: "src/components/workflows/WorkflowsSurface.tsx",
     kind: "scrollIntoView",
     receiver: "editorAnchor()",

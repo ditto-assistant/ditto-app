@@ -772,9 +772,13 @@
 .code-surface-main:has(> .code-task-view) {
   overflow: hidden;
 }
+/* The page does not scroll here, so the view itself keeps clear of the
+   Android dock (the reachability spacer after it is out of reach). */
 .code-task-view {
+  box-sizing: border-box;
   height: 100%;
   min-height: 0;
+  padding-bottom: var(--native-bottom-reachability-space, 0px);
 }
 .code-task {
   display: flex;

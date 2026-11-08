@@ -1,3 +1,4 @@
+import "@/components/code/Code.css"
 import { createMemo, For, Show } from "solid-js"
 import type { TokenUsage } from "@/api/LLM"
 import type { AgentJobEvent } from "@/api/agentJobs"

@@ -1315,8 +1315,8 @@
     "source": "src/components/agent-tasks/AgentJobDetail.tsx",
     "kind": "composite",
     "fixture": "{\"localComponent\":\"TimeRemaining\"}",
-    "line": 90,
-    "endLine": 123,
+    "line": 78,
+    "endLine": 103,
     "screenId": "task-detail",
     "route": "/files/tasks"
   },
@@ -1336,20 +1336,8 @@
       "Ready",
       "Error"
     ],
-    "line": 125,
-    "endLine": 612,
-    "screenId": "task-detail",
-    "route": "/files/tasks"
-  },
-  {
-    "id": "element-agent-tasks-agent-job-detail-stat-card",
-    "label": "Stat Card",
-    "group": "Agent tasks",
-    "source": "src/components/agent-tasks/AgentJobDetail.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"StatCard\"}",
-    "line": 614,
-    "endLine": 626,
+    "line": 111,
+    "endLine": 532,
     "screenId": "task-detail",
     "route": "/files/tasks"
   },

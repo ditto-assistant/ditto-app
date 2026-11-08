@@ -155,12 +155,16 @@ function isProseAction(label: string): boolean {
  * there: a tail dense with JSON keys (`"role":`, `"stopReason":`), sometimes
  * one level escaped (`\"role\":`). Prose — even prose that quotes some JSON in
  * a code block — has almost no quoted keys outside its code fences, so the
- * test is key density with fenced code removed, not a list of field names.
+ * test is key density with fenced code removed plus a record boundary, not a
+ * list of field names.
  */
 export function isHarnessSessionLog(output: string): boolean {
   const prose = output.replace(/```[\s\S]*?(```|$)/g, "")
   const keys = prose.match(/\\?"[A-Za-z_][\w-]*\\?"\s*:/g)?.length ?? 0
   if (keys < 6) return false
+  // A log runs record into record (`},{`, or `}` then a new line and `{`);
+  // prose that quotes one JSON object inline has no such boundary.
+  if (!/\}\s*[,\n]\s*\{/.test(prose)) return false
   return keys / Math.max(prose.length, 1) >= 1 / 120
 }
 

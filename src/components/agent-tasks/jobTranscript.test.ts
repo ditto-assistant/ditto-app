@@ -323,6 +323,12 @@ describe("isHarnessSessionLog", () => {
         'Updated the config:\n\n```json\n{"name": "app", "version": "1.0.0", "private": true, "type": "module", "main": "index.js", "scripts": {"test": "vitest"}}\n```\n\nThe "name" field is unchanged.'
       )
     ).toBe(false)
+    // Inline, unfenced: dense keys but one object, so still the answer.
+    expect(
+      isHarnessSessionLog(
+        'Set {"name":"app","private":true,"type":"module","main":"i.js","test":"vitest","lint":"oxlint"}.'
+      )
+    ).toBe(false)
   })
 })
 
