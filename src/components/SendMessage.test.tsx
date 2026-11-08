@@ -372,6 +372,9 @@ const mockQueryClient = {
   getQueryData: vi.fn((key: readonly unknown[]) =>
     mockCacheClient.getQueryData(key)
   ),
+  // The composer reads its chat queue from the cache (useChatQueueSnapshot).
+  getQueryState: (key: readonly unknown[]) =>
+    mockCacheClient.getQueryState(key),
   setQueryData: vi.fn(),
 }
 
@@ -1211,6 +1214,10 @@ vi.mock("@tanstack/solid-query", async (importOriginal) => ({
       }
     }
     if (Array.isArray(key) && key[0] === "chatQueue") {
+      // What the real query does on success: the answer lands in the cache,
+      // which is where the composer reads it (DITTO-2553).
+      if (mockChatQueueState !== undefined)
+        mockCacheClient.setQueryData(key, mockChatQueueState)
       return {
         data: mockChatQueueState,
         isLoading: false,
