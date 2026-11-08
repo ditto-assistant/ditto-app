@@ -14,6 +14,33 @@ describe("simulator account-pinned fetch", () => {
     vi.unstubAllGlobals()
   })
 
+  it("keeps pilot capability discovery and denied credit grants off the network", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error("Network escaped"))
+    vi.stubGlobal("fetch", fetchMock)
+    const user = {
+      uid: "sim-user-001",
+      email: "simulator@example.com",
+      getIdToken: async () => "simulator-token",
+    }
+    const status = await fetchWithDittoHeadersForUser(
+      user,
+      `/api/v2/users/${user.uid}/orchestration?kgID=workspace`
+    )
+    expect(status.status).toBe(200)
+    expect(await status.json()).toMatchObject({
+      enabled: false,
+      ready: false,
+      canCreatePreviewCredits: false,
+    })
+    const grant = await fetchWithDittoHeadersForUser(
+      user,
+      `/api/v2/users/${user.uid}/orchestration/preview-credits`,
+      { method: "POST" }
+    )
+    expect(grant.status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it("uses the captured principal for URL and auth headers", async () => {
     const fetchMock = vi
       .fn()
