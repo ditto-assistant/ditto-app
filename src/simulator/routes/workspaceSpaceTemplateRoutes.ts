@@ -463,13 +463,17 @@ export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
       !existing.retired &&
       existing.name === name &&
       existing.description === description &&
-      existing.visibility === visibility
+      existing.visibility === visibility &&
+      existing.companyId === draft.companyId
     if (body.dryRun === true) {
       return {
         dryRun: true,
         unchanged,
+        // What the publish would produce: publishing restores a retired
+        // template.
         preview: preview({
           ...draft,
+          retired: false,
           latestVersion: unchanged
             ? draft.latestVersion
             : draft.latestVersion + 1,
@@ -549,7 +553,11 @@ export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
         return coded(400, "template_input_invalid", "no such template version")
       if (template.retired)
         return coded(409, "template_retired", "template is retired")
-      if (findApp(template.sourceAppID)?.archived)
+      const source = findApp(template.sourceAppID)
+      // Deleting a source Space deletes its template on the backend.
+      if (!source)
+        return coded(404, "template_not_found", "template not found")
+      if (source.archived)
         return coded(409, "template_source_archived", "source is archived")
       const companyId = text(body.companyId)
       if (companyId) {

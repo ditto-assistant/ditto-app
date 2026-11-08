@@ -16,6 +16,7 @@ import {
   unpublishSpaceTemplate,
   type UnpublishTemplateResponse,
 } from "@/api/spaceTemplates"
+import { graphAliasMatches } from "@/hooks/activeGraphParam"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
@@ -57,11 +58,10 @@ export function useSpaceTemplate(id: Accessor<string>) {
 /**
  * Publish, republish or (with `dryRun`) preview a template for a Space the
  * caller manages. The caller reports the outcome (a new version, or
- * `unchanged`); failures are raised here, and the publish dialog also lists
- * secret findings inline from the rejected promise.
+ * `unchanged`) and shows failures in place: the rejected promise carries the
+ * error, its reference and any secret findings.
  */
 export function usePublishSpaceTemplate() {
-  const t = useT()
   const queryClient = useQueryClient()
   return useMutation<PublishTemplateResponse, Error, PublishTemplateInput>(
     () => ({
@@ -72,14 +72,8 @@ export function usePublishSpaceTemplate() {
           queryKey: [SPACE_TEMPLATES_QUERY_KEY],
         })
       },
-      onError: (error, input) => {
-        notifyError(error, t, {
-          operation: input.dryRun
-            ? t(msg("Couldn't check what the template will copy"))
-            : t(msg("Couldn't publish the template")),
-          where: "Settings › Spaces & sharing › Templates",
-        })
-      },
+      // No toast: the publish dialog shows every failure in place, with
+      // its reference, so a second notice would only repeat it.
     })
   )
 }
@@ -239,7 +233,11 @@ export function useSpawnSpaceTemplate(
       const data = queryClient.getQueryData<
         z.infer<typeof AccessibleKnowledgeGraphsResponseSchema>
       >(["accessibleKnowledgeGraphs", user()?.uid])
-      const graph = data?.knowledgeGraphs.find((g) => g.appID === space.appID)
+      const graph = data?.knowledgeGraphs.find(
+        (g) =>
+          graphAliasMatches(g.appID, space.appID) ||
+          graphAliasMatches(g.alias, space.appID)
+      )
       return graph?.alias || space.appID
     },
   }

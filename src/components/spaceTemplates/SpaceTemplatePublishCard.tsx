@@ -448,6 +448,13 @@ export function PublishTemplateDialog(props: {
                     <p class="text-sm text-muted-foreground">
                       {copy().message}
                     </p>
+                    <Show when={copy().referenceId}>
+                      {(ref) => (
+                        <p class="text-xs text-muted-foreground">
+                          {t(msg("Reference: {{ref}}"), { ref: ref() })}
+                        </p>
+                      )}
+                    </Show>
                   </div>
                 )}
               </Match>

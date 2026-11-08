@@ -223,15 +223,14 @@ describe("usePublishSpaceTemplate", () => {
     expect(invalidatedKeys(invalidate)).toEqual([["spaceTemplates"]])
   })
 
-  it("names what failed in the person's words", async () => {
-    mocks.publish.mockResolvedValue({ err: new Error("boom") })
+  it("leaves failures to the dialog, which shows them in place", async () => {
+    const boom = new Error("boom")
+    mocks.publish.mockResolvedValue({ err: boom })
     const { result } = renderWithClient(() => usePublishSpaceTemplate())
-    await result
-      .mutate({ spaceAppId: "a", visibility: "private", dryRun: true })
-      .catch(() => {})
-    expect(mocks.notifyError.mock.calls[0][2]).toMatchObject({
-      operation: "Couldn't check what the template will copy",
-    })
+    await expect(
+      result.mutate({ spaceAppId: "a", visibility: "private", dryRun: true })
+    ).rejects.toBe(boom)
+    expect(mocks.notifyError).not.toHaveBeenCalled()
   })
 })
 
