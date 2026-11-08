@@ -347,6 +347,10 @@ describe("ViewUrlSync", () => {
     ],
     ["/connections/teleport", "settings", "ditto-code", "/settings/ditto-code"],
     ["/ai/teleport", "settings", "ditto-code", "/settings/ditto-code"],
+    // MCP split in two (DITTO-2524); /settings/mcp stays MCP servers.
+    ["/settings/mcp-keys", "settings", "ditto-mcp", "/settings/ditto-mcp"],
+    ["/settings/use-ditto", "settings", "ditto-mcp", "/settings/ditto-mcp"],
+    ["/settings/mcp-servers", "settings", "mcp", "/settings/mcp"],
   ])("redirects %s to the page's home", (path, surface, tab, canonical) => {
     setPathname(path!)
     flush()

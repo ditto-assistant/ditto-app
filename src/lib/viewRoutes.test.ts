@@ -173,6 +173,9 @@ describe("retired Customize URLs open Settings (DITTO-2472)", () => {
     ["/customize/unknown", "instructions"],
     ["/ai/apps", "apps"],
     ["/connections/mcp", "mcp"],
+    // Connecting Ditto into other apps is its own page (DITTO-2524).
+    ["/settings/ditto-mcp", "ditto-mcp"],
+    ["/settings/mcp-keys", "ditto-mcp"],
     // Secrets and Private storage moved to Settings (DITTO-2126).
     ["/connections/storage", "storage"],
     ["/connections/secrets", "secrets"],
@@ -211,6 +214,7 @@ describe("retired Customize URLs open Settings (DITTO-2472)", () => {
     ["consoles", "/settings/consoles"],
     ["apps", "/settings/apps"],
     ["mcp", "/settings/mcp"],
+    ["ditto-mcp", "/settings/ditto-mcp"],
     ["storage", "/settings/storage"],
     ["secrets", "/settings/secrets"],
     ["preferences", "/settings/preferences"],

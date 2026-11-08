@@ -35,7 +35,8 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
     expect(settingsNavTitleForTab("groups")).toBe("Spaces & sharing")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
-    expect(settingsNavTitleForTab("mcp")).toBe("MCP servers & tools")
+    expect(settingsNavTitleForTab("mcp")).toBe("MCP servers")
+    expect(settingsNavTitleForTab("ditto-mcp")).toBe("Use Ditto in other apps")
     expect(settingsNavTitleForTab("consoles")).toBe(
       "Admin & developer consoles"
     )
@@ -150,7 +151,7 @@ describe("settingsNavItems", () => {
         "ditto-code",
         "models",
       ],
-      Connections: ["apps", "mcp"],
+      Connections: ["apps", "mcp", "ditto-mcp"],
       "Data & Privacy": [
         "archived",
         "storage",
@@ -181,8 +182,8 @@ describe("settingsNavItems", () => {
     ])
     expect(actual).toEqual(expected)
     // Teleport is a section of Ditto Code, not a tab (DITTO-2124).
-    expect(items.map((item) => item.id)).toHaveLength(26)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 26)
+    expect(items.map((item) => item.id)).toHaveLength(27)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 27)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
@@ -197,8 +198,14 @@ describe("settingsNavItems", () => {
       pageTitle: "Private Storage",
     })
     expect(items.find((item) => item.id === "mcp")).toMatchObject({
-      label: "MCP servers & tools",
-      pageTitle: "MCP servers & tools",
+      label: "MCP servers",
+      pageTitle: "MCP servers",
+      section: "Connections",
+    })
+    expect(items.find((item) => item.id === "ditto-mcp")).toMatchObject({
+      label: "Use Ditto in other apps",
+      pageTitle: "Use Ditto in other apps",
+      section: "Connections",
     })
     expect(items.find((item) => item.id === "consoles")).toMatchObject({
       label: "Admin & developer",
