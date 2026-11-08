@@ -768,6 +768,47 @@ describe("ThreadProvider", () => {
     }
   )
 
+  it("scopes memory-saving writes to the account and graph that captured them (DITTO-2395)", () => {
+    // Connector session ids carry no user: the same chat can be loaded under
+    // two accounts or graphs. A write captured in one scope must not land in
+    // another, even for the same session id.
+    const external = (memorySaving: boolean): Session => ({
+      ...makeSession("external:telegram-ab12cd"),
+      type: "external",
+      metadata: { provider: "telegram" },
+      memorySaving,
+    })
+    const saving = () =>
+      threads()
+        .sessions()
+        .find((row) => row.id === "external:telegram-ab12cd")?.memorySaving
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(external(true))
+
+    const accountA = threads().captureThreadWriteScope()!
+    expect(accountA.patch("external:telegram-ab12cd", { memorySaving: false })).toBe(true)
+    flush()
+    expect(saving()).toBe(false)
+
+    // Account switch: B loads the same session id with saving on.
+    setAccountScopedStateVersion(1)
+    flush()
+    threads().registerThreadMetadata(external(true))
+    expect(accountA.inScope()).toBe(false)
+    expect(accountA.patch("external:telegram-ab12cd", { memorySaving: false })).toBe(false)
+    expect(accountA.patch("external:telegram-ab12cd", { memorySaving: undefined })).toBe(false)
+    flush()
+    expect(saving()).toBe(true)
+
+    // Graph switch within B.
+    const graphOne = threads().captureThreadWriteScope()!
+    threadMocks.activeKgID.mockReturnValue("other")
+    expect(graphOne.patch("external:telegram-ab12cd", { memorySaving: false })).toBe(false)
+    threadMocks.activeKgID.mockReturnValue("")
+    flush()
+    expect(saving()).toBe(true)
+  })
+
   it("isolates directory title updates by graph and account generation", () => {
     const threads = renderThreadProvider(() => true)
     threads().registerThreadMetadata(makeSession("remote"))

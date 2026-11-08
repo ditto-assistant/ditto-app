@@ -18,29 +18,47 @@ const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
 }))
 
-const [sessions, setSessions] = createSignal<Session[]>([])
+// Per-account session caches. Connector session ids carry no user, so the
+// same chat id can be loaded under two accounts; the fake keeps them apart
+// so a write that lands in the wrong account is visible.
+let currentAccount = "user-a"
+const [stores, setStores] = createSignal<Record<string, Session[]>>({})
+const sessions = () => stores()[currentAccount] ?? []
+const sessionsOf = (account: string) => stores()[account] ?? []
+const setSessions = (rows: Session[], account = currentAccount) =>
+  setStores((all) => ({ ...all, [account]: rows }))
+const switchAccount = (account: string) => {
+  currentAccount = account
+}
 const [activeThreadId, setActiveThreadId] = createSignal<string | null>(null)
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId,
     sessions,
-    applyThreadMemorySaving: (
-      sessionId: string,
-      memorySaving: boolean | undefined
-    ) =>
-      setSessions((rows) =>
-        rows.map((row) =>
-          row.id === sessionId ? { ...row, memorySaving } : row
-        )
-      ),
+    captureThreadWriteScope: () => {
+      const captured = currentAccount
+      const inScope = () => currentAccount === captured
+      return {
+        uid: captured,
+        kgID: "",
+        inScope,
+        patch: (sessionId: string, patch: Partial<Session>) => {
+          if (!inScope()) return false
+          setStores((all) => ({
+            ...all,
+            [captured]: (all[captured] ?? []).map((row) =>
+              row.id === sessionId ? { ...row, ...patch } : row
+            ),
+          }))
+          return true
+        },
+      }
+    },
   }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user-a" }) }),
-}))
-vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useAuth: () => ({ user: () => ({ uid: currentAccount }) }),
 }))
 vi.mock("@/api/connectors", () => ({
   setConnectorThreadMemorySaving: (...args: unknown[]) =>
@@ -83,6 +101,7 @@ const dittoChat: Session = {
 
 function renderToggle(session: Session) {
   setSessions([session])
+  setSessions([{ ...session, memorySaving: true }], "user-b")
   setActiveThreadId(session.id)
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
@@ -101,6 +120,8 @@ const memorySwitch = () =>
 
 describe("ChatMemorySavingToggle", () => {
   beforeEach(() => {
+    currentAccount = "user-a"
+    setStores({})
     mocks.setMemorySaving.mockReset()
     mocks.toastSuccess.mockReset()
     mocks.notifyError.mockReset()
@@ -224,6 +245,8 @@ describe("ChatMemorySavingToggle", () => {
 
 describe("ChatMemorySavingToggle re-entry", () => {
   beforeEach(() => {
+    currentAccount = "user-a"
+    setStores({})
     mocks.setMemorySaving.mockReset()
     mocks.toastSuccess.mockReset()
     mocks.notifyError.mockReset()
@@ -256,5 +279,92 @@ describe("ChatMemorySavingToggle re-entry", () => {
     await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledTimes(1))
     expect(mocks.setMemorySaving).toHaveBeenCalledTimes(1)
     expect(sessions()[0]?.memorySaving).toBe(false)
+  })
+})
+
+describe("ChatMemorySavingToggle account scope", () => {
+  beforeEach(() => {
+    currentAccount = "user-a"
+    setStores({})
+    mocks.setMemorySaving.mockReset()
+    mocks.toastSuccess.mockReset()
+    mocks.notifyError.mockReset()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    cleanup()
+  })
+
+  const ok = (memorySaving: boolean) => ({
+    ok: {
+      sessionId: "external:telegram-ab12cd",
+      memorySaving,
+      catchUpQueued: false,
+    },
+  })
+
+  it("does not repaint another account's copy when a late success lands", async () => {
+    let answer: (value: unknown) => void = () => {}
+    mocks.setMemorySaving.mockReturnValue(
+      new Promise((done) => {
+        answer = done
+      })
+    )
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries")
+    renderToggle(telegram(true))
+    fireEvent.click(memorySwitch())
+    await waitFor(() => expect(mocks.setMemorySaving).toHaveBeenCalledTimes(1))
+    expect(mocks.setMemorySaving.mock.calls[0]?.[2]).toMatchObject({ uid: "user-a" })
+    switchAccount("user-b")
+    answer(ok(false))
+    await waitFor(() => expect(invalidate).toHaveBeenCalled())
+    expect(sessionsOf("user-b")[0]?.memorySaving).toBe(true)
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    // Only the initiating account's cache is marked stale, without a refetch.
+    expect(invalidate).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ["sessions", "", "user-a"], refetchType: "none" })
+    )
+  })
+
+  it("does not roll back over another account's copy when the request fails", async () => {
+    let fail: (value: unknown) => void = () => {}
+    mocks.setMemorySaving.mockReturnValue(
+      new Promise((done) => {
+        fail = done
+      })
+    )
+    renderToggle(telegram(true))
+    fireEvent.click(memorySwitch())
+    await waitFor(() => expect(mocks.setMemorySaving).toHaveBeenCalledTimes(1))
+    // B's copy reads Off, its own real state.
+    setSessions([{ ...telegram(), memorySaving: false }], "user-b")
+    switchAccount("user-b")
+    fail({ err: new Error("network") })
+    // Wait for the toggle to settle (the switch re-enables in `finally`),
+    // so the rollback has run before B's copy is checked.
+    const settled = (el: HTMLElement) =>
+      !el.hasAttribute("disabled") &&
+      el.getAttribute("aria-disabled") !== "true" &&
+      !el.hasAttribute("data-disabled")
+    await waitFor(() => expect(settled(memorySwitch())).toBe(true))
+    expect(sessionsOf("user-b")[0]?.memorySaving).toBe(false)
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it("abandons the toggle when the account changes while reads are cancelled", async () => {
+    let releaseCancel: () => void = () => {}
+    vi.spyOn(QueryClient.prototype, "cancelQueries").mockReturnValue(
+      new Promise<void>((done) => {
+        releaseCancel = done
+      })
+    )
+    renderToggle(telegram(true))
+    fireEvent.click(memorySwitch())
+    switchAccount("user-b")
+    releaseCancel()
+    await new Promise((done) => setTimeout(done, 20))
+    expect(mocks.setMemorySaving).not.toHaveBeenCalled()
+    expect(sessionsOf("user-a")[0]?.memorySaving).toBe(true)
+    expect(sessionsOf("user-b")[0]?.memorySaving).toBe(true)
   })
 })

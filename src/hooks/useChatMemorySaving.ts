@@ -3,7 +3,6 @@ import { type Accessor, createSignal } from "solid-js"
 import type { User } from "firebase/auth"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
@@ -28,6 +27,11 @@ type MemorySavingVariables = {
  * switch paints immediately: every loaded copy of the row is patched before
  * the request, restored if it fails, and re-read once it settles. An absent
  * `memorySaving` (older backends) reads as on.
+ *
+ * Every write is bound to the account and graph that started the toggle
+ * (`captureThreadWriteScope`). Connector session ids carry no user, so the
+ * same chat can be loaded under two accounts; a late success or rollback
+ * from account A must never repaint account B's privacy indicator.
  */
 export function useChatMemorySaving(
   session: Accessor<Session | null | undefined>
@@ -38,9 +42,8 @@ export function useChatMemorySaving(
   isPending: Accessor<boolean>
 } {
   const { user } = useAuth()
-  const activeKgID = useActiveGraphKgID()
   const queryClient = useQueryClient()
-  const { applyThreadMemorySaving } = useThreads()
+  const { captureThreadWriteScope } = useThreads()
   const t = useT()
 
   const mutation = useMutation(() => ({
@@ -71,28 +74,40 @@ export function useChatMemorySaving(
 
   const setEnabled = async (enabled: boolean): Promise<void> => {
     const current = session()
-    const principal = user()
-    const kgID = activeKgID()
-    if (!current || !isConnectedChatSession(current) || !principal) return
-    if (kgID === undefined) return
+    if (!current || !isConnectedChatSession(current)) return
     if (busy) return
+    const scope = captureThreadWriteScope()
+    const principal = user()
+    if (!scope || !principal || principal.uid !== scope.uid) return
     busy = true
     setInFlight(true)
     const sessionId = current.id
     const previous = current.memorySaving
-    const scope = ["sessions", kgID, principal.uid] as const
+    const sessionsKey = ["sessions", scope.kgID, scope.uid] as const
+    let sent = false
     try {
       // Any session read in flight (recent, pinned, unread, search or the
       // selected row) could land the old value over the optimistic one.
-      await queryClient.cancelQueries({ queryKey: scope })
+      await queryClient.cancelQueries({ queryKey: sessionsKey })
+      // The account or graph changed while reads were cancelled: abandon.
+      // Nothing was written or sent, and the view now belongs to another
+      // scope.
+      if (!scope.inScope()) return
       const saved = await optimisticMutate(
         () => {
-          applyThreadMemorySaving(sessionId, enabled)
-          return () => applyThreadMemorySaving(sessionId, previous)
+          scope.patch(sessionId, { memorySaving: enabled })
+          return () => {
+            scope.patch(sessionId, { memorySaving: previous })
+          }
         },
-        () => mutation.mutate({ sessionId, enabled, principal })
+        () => {
+          sent = true
+          return mutation.mutate({ sessionId, enabled, principal })
+        }
       )
-      applyThreadMemorySaving(sessionId, saved.memorySaving)
+      // Out of scope now: the change is saved for the account that made it
+      // (its cache is invalidated below), but this view must not show it.
+      if (!scope.patch(sessionId, { memorySaving: saved.memorySaving })) return
       if (!saved.memorySaving) {
         toast.success(
           t(
@@ -113,14 +128,23 @@ export function useChatMemorySaving(
         toast.success(t(msg("Memory saving is back on.")))
       }
     } catch (error) {
-      notifyError(error, t, {
-        operation: t(msg("Couldn’t change memory saving for this chat")),
-        where: "Chat details › Save to Ditto memories",
-      })
+      if (scope.inScope()) {
+        notifyError(error, t, {
+          operation: t(msg("Couldn’t change memory saving for this chat")),
+          where: "Chat details › Save to Ditto memories",
+        })
+      }
     } finally {
       busy = false
       setInFlight(false)
-      void queryClient.invalidateQueries({ queryKey: scope })
+      if (sent) {
+        // Mark the initiating scope stale; an abandoned scope must not
+        // refetch under a key a newer account generation may now own.
+        void queryClient.invalidateQueries({
+          queryKey: sessionsKey,
+          refetchType: scope.inScope() ? "active" : "none",
+        })
+      }
     }
   }
 

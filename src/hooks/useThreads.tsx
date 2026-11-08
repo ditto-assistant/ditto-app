@@ -100,6 +100,16 @@ type SidebarSearchPageParam = {
   agentsDone?: boolean
 }
 
+/** An account/graph scope captured for a write that lands asynchronously. */
+export type ThreadWriteScope = {
+  uid: string
+  kgID: string
+  /** Whether the account, graph and account-state version are unchanged. */
+  inScope: () => boolean
+  /** Patch every loaded copy of the row if still in scope; false if not. */
+  patch: (sessionId: string, patch: Partial<Session>) => boolean
+}
+
 interface ThreadContextType {
   activeThreadId: Accessor<string | null>
   setActiveThreadId: (
@@ -185,14 +195,14 @@ interface ThreadContextType {
    */
   applyThreadTitle: (sessionId: string, title: string) => void
   /**
-   * Publish a connected chat's memory-saving state onto every loaded copy of
-   * its row. Sends nothing; `undefined` restores the "older backend" reading
-   * (saving on).
+   * Capture the current account, graph and account-state version for an
+   * async write that will land later. Every write through the returned
+   * scope's `patch` applies only while that scope is still current, so a
+   * late success or rollback started in one account cannot patch another
+   * account's copy of the same session id (connector session ids carry no
+   * user). Undefined while signed out or before the graph resolves.
    */
-  applyThreadMemorySaving: (
-    sessionId: string,
-    memorySaving: boolean | undefined
-  ) => void
+  captureThreadWriteScope: () => ThreadWriteScope | undefined
   /** Capture request scope/revisions before fetching remote directory titles. */
   captureDirectoryTitleUpdate: () => (
     rows: readonly { threadId: string; title: string; kgID: string }[]
@@ -562,12 +572,25 @@ export function ThreadProvider(props: {
     patchSidebarSession(sessionId, { title: trimmed })
   }
 
-  const applyThreadMemorySaving = (
-    sessionId: string,
-    memorySaving: boolean | undefined
-  ) => {
-    if (!sessionId) return
-    patchSidebarSession(sessionId, { memorySaving })
+  const captureThreadWriteScope = (): ThreadWriteScope | undefined => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined) return undefined
+    const accountVersion = accountScopedStateVersion()
+    const inScope = () =>
+      user()?.uid === uid &&
+      activeKgID() === kgID &&
+      accountScopedStateVersion() === accountVersion
+    return {
+      uid,
+      kgID,
+      inScope,
+      patch: (sessionId, patch) => {
+        if (!sessionId || !inScope()) return false
+        patchSidebarSession(sessionId, patch)
+        return true
+      },
+    }
   }
 
   const captureDirectoryTitleUpdate = () => {
@@ -1320,7 +1343,7 @@ export function ThreadProvider(props: {
         threadActivityAt,
         createThread,
         applyThreadTitle,
-        applyThreadMemorySaving,
+        captureThreadWriteScope,
         captureDirectoryTitleUpdate,
         updateThread,
         deleteThread,
