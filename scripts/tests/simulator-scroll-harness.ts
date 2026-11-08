@@ -940,9 +940,15 @@ async function autoPageAndCheckAnchor(page: Page, divider: boolean) {
       id: row?.dataset.messageId,
       top: row?.getBoundingClientRect().top,
       rows: el.querySelectorAll(".message-pair[data-message-id]").length,
-      divider: el
-        .querySelector(".messages-list")
-        ?.firstElementChild?.getAttribute("data-testid"),
+      // The oldest entry; each timeline entry sits in one wrapper
+      // (data-timeline-entry), so read the marker inside it.
+      divider: (() => {
+        const first = el.querySelector(".messages-list")?.firstElementChild
+        const entry = first?.hasAttribute("data-timeline-entry")
+          ? first.firstElementChild
+          : first
+        return entry?.getAttribute("data-testid")
+      })(),
     }
   })
   if (!before.id || before.top === undefined)

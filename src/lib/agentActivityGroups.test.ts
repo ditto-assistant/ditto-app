@@ -4,6 +4,7 @@ import type { Memory } from "@/types/memory"
 import {
   agentActivityGroups,
   agentActivityGroupSummary,
+  agentActivityMemberHidden,
 } from "./agentActivityGroups"
 
 // A row is a note when its id starts with "note:"; its sender is the rest.
@@ -136,5 +137,36 @@ describe("agentActivityGroupSummary", () => {
     expect(
       agentActivityGroupSummary({ ...group, senders: ["Claude"] })
     ).toEqual({ names: "Claude", more: 0 })
+  })
+})
+
+describe("agentActivityMemberHidden", () => {
+  const position = {
+    group: {
+      id: "memory:note:a",
+      memberKeys: ["memory:note:a", "memory:note:b"],
+      senders: [],
+      messages: 2,
+      compactions: 0,
+    },
+    index: 1,
+  }
+
+  it("shows an entry outside any group, and members of an open group", () => {
+    expect(agentActivityMemberHidden(undefined, false, null)).toBe(false)
+    expect(agentActivityMemberHidden(position, true, null)).toBe(false)
+  })
+
+  it("folds members of a closed group away", () => {
+    expect(agentActivityMemberHidden(position, false, null)).toBe(true)
+    expect(agentActivityMemberHidden(position, false, "memory:note:z")).toBe(
+      true
+    )
+  })
+
+  it("keeps a closed group's members on the page while one has its audit dialog open", () => {
+    expect(agentActivityMemberHidden(position, false, "memory:note:b")).toBe(
+      false
+    )
   })
 })

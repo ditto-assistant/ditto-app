@@ -443,8 +443,12 @@ body.kb-open
 /* Only turns may anchor the scroll. Day dividers and the conversation-start
    and moved-from markers ride the oldest edge: loading older messages from
    the same day moves the divider above them, and an anchor on it scrolls the
-   reader a whole page to follow. */
-.messages-list > :not(.message-pair) {
+   reader a whole page to follow. Each timeline entry sits in one wrapper
+   (ChatFeed: layout-transparent, or an agent-activity group's indented run),
+   so the rule applies inside it; the wrapper itself must stay a candidate or
+   the turns within it could never anchor. */
+.messages-list > :not(.message-pair):not([data-timeline-entry]),
+.messages-list > [data-timeline-entry] > :not(.message-pair) {
   overflow-anchor: none;
 }
 

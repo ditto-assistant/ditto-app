@@ -120,7 +120,10 @@ import {
 } from "@/lib/agentActivityNote"
 import { AgentActivityNote } from "./chat-message/AgentActivityNote"
 import { AgentActivityGroupRow } from "./chat-message/AgentActivityGroup"
-import { agentActivityGroups } from "@/lib/agentActivityGroups"
+import {
+  agentActivityGroups,
+  agentActivityMemberHidden,
+} from "@/lib/agentActivityGroups"
 import { mcpSenderName } from "@/lib/mcpHarness"
 import {
   APP_CONNECTED_ORIGIN,
@@ -2413,6 +2416,12 @@ interface ServerMessagesProps {
 // ----------------------------------------------------------------------------
 
 interface MessageRowProps {
+  /**
+   * The audit dialog's open state, held by the feed (keyed by timeline entry)
+   * when given, so regrouping or remounting the row never closes it.
+   */
+  auditDialogOpen?: boolean
+  onAuditDialogOpenChange?: (open: boolean) => void
   inferencePresentation?: { hidePrompt: boolean; skipOutput: number }
   message: Memory
   streamingAssistant: StreamingAssistant | null
@@ -2610,7 +2619,13 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // The presentation is settled against the previous one so a live turn does
   // not flip between note and inline (each flip remounts the pair) and an
   // open audit dialog is never torn down; see settleAgentActivityNoteKind.
-  const [noteDialogOpen, setNoteDialogOpen] = createSignal(false)
+  const [localDialogOpen, setLocalDialogOpen] = createSignal(false)
+  const noteDialogOpen = () =>
+    props.onAuditDialogOpenChange ? !!props.auditDialogOpen : localDialogOpen()
+  const setNoteDialogOpen = (open: boolean) => {
+    if (props.onAuditDialogOpenChange) props.onAuditDialogOpenChange(open)
+    else setLocalDialogOpen(open)
+  }
   const noteKind = createMemo<AgentActivityNoteKind | null | undefined>(
     (previous) =>
       settleAgentActivityNoteKind(
@@ -2938,6 +2953,9 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   )
   const groupOpen = (memberKeys: readonly string[]) =>
     memberKeys.some((key) => openMembers().has(key))
+  // The one audit dialog open in this feed, by timeline entry. Held here, not
+  // in the row, so a background regroup keeps both the row and the dialog.
+  const [auditOpenKey, setAuditOpenKey] = createSignal<string | null>(null)
   const toggleGroup = (memberKeys: readonly string[]) => {
     const open = groupOpen(memberKeys)
     setOpenMembers((current) => {
@@ -2960,7 +2978,11 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
         }
         const hiddenInGroup = () => {
           const position = groupPosition()
-          return !!position && !groupOpen(position.group.memberKeys)
+          return agentActivityMemberHidden(
+            position,
+            !!position && groupOpen(position.group.memberKeys),
+            auditOpenKey()
+          )
         }
         const entry = () => timelineByKey().get(entryKey)
         const memory = () => {
@@ -3040,6 +3062,16 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                   {(message) => (
                     <MessageRow
                       message={message()}
+                      auditDialogOpen={auditOpenKey() === entryKey}
+                      onAuditDialogOpenChange={(open) =>
+                        setAuditOpenKey((current) =>
+                          open
+                            ? entryKey
+                            : current === entryKey
+                              ? null
+                              : current
+                        )
+                      }
                       inferencePresentation={inferencePresentation().get(
                         message().id
                       )}
@@ -3084,16 +3116,24 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                 />
               )}
             </Show>
-            <Show when={groupPosition()} fallback={entryBody()}>
-              <Show when={!hiddenInGroup()}>
-                <div
-                  class="agent-activity-group-members"
-                  data-agent-activity-member
-                >
-                  {entryBody()}
-                </div>
-              </Show>
-            </Show>
+            {/* One wrapper whatever the grouping, so a row joining or
+                leaving a run keeps its owner (and any open audit dialog)
+                instead of moving to another branch. Outside a run it is
+                layout-transparent. */}
+            <div
+              class={{ "agent-activity-group-members": !!groupPosition() }}
+              data-timeline-entry
+              data-agent-activity-member={groupPosition() ? "" : undefined}
+              style={
+                hiddenInGroup()
+                  ? { display: "none" }
+                  : groupPosition()
+                    ? {}
+                    : { display: "contents" }
+              }
+            >
+              <Show when={!hiddenInGroup()}>{entryBody()}</Show>
+            </div>
           </>
         )
       }}
