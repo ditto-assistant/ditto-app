@@ -203,7 +203,7 @@
     "marked": "^18.0.0",
     "onnxruntime-web": "^1.26.0",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^5.7.284",
+    "pdfjs-dist": "6.2.108",
     "pele": "1.13.0",
     "perfect-debounce": "^2.1.0",
     "prettier": "3.9.8",
@@ -263,7 +263,7 @@
     "tailwindcss": "4.3.0",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^5.9.3",
-    "vite": "8.0.16",
+    "vite": "8.1.6",
     "vite-env": "^1.0.0",
     "vitest": "5.0.0"
   },

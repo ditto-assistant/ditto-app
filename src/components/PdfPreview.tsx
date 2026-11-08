@@ -100,11 +100,12 @@ const PdfPreview: Component<{
           canvas.style.width = `${Math.floor(baseViewport.width * cssScale)}px`
           canvas.style.height = `${Math.floor(baseViewport.height * cssScale)}px`
 
-          const context = canvas.getContext("2d", { alpha: false })
-          if (!context) throw new Error("Canvas rendering is unavailable")
+          if (!canvas.getContext("2d", { alpha: false })) {
+            throw new Error("Canvas rendering is unavailable")
+          }
 
-          await page.render({ canvas, canvasContext: context, viewport })
-            .promise
+          // pdfjs-dist 6: RenderParameters accepts `canvas`, not `canvasContext`.
+          await page.render({ canvas, viewport }).promise
           if (disposed) return
 
           const pageBlob = await new Promise<Blob | null>((resolve) =>
