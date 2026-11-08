@@ -32,3 +32,5 @@ function initialPreview(): boolean {
 }
 
 export const homeChatPreviewEnabled = initialPreview()
+
+// DITTO-2146/2541 baseline preview marker: comment only, no behaviour change.
