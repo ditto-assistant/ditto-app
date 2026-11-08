@@ -52,10 +52,11 @@ export function JobTranscript(props: {
       events: events().events,
     })
   )
+  // Until the reply has something to show; firstEventAt can land before the
+  // events that make one (the stepper then reads "Agent ready").
   const booting = () =>
     props.isRunning &&
     props.executionKind !== "docx" &&
-    !props.firstEventAt &&
     !turns().some((turn) => turn.role === "assistant")
   return (
     <div class="messages-list code-task-messages" data-testid="job-transcript">
