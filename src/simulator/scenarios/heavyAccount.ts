@@ -181,7 +181,13 @@ export function connectorHeavyAccountFixture(now = Date.now()): {
         index < HEAVY_ACCOUNT_TELEGRAM_CHATS
           ? `Heavy Telegram chat ${index + 1}`
           : `${provider} conversation ${index + 1}`
-      const at = new Date(now - index * 47 * 60 * 1000)
+      // Telegram sessions match their message timeline (heavyTelegramMessages
+      // anchors chat `index` at now - index * 2h); the rest are spread out.
+      const at = new Date(
+        index < HEAVY_ACCOUNT_TELEGRAM_CHATS
+          ? now - index * 2 * HOUR_MS
+          : now - index * 47 * 60 * 1000
+      )
       connectorSessions.push({
         id,
         type: "external",
