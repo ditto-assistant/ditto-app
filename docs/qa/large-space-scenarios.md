@@ -36,12 +36,24 @@ and walks Home in the space, a small chat, the busiest endpoint, its longest
 session, eight pages back through that session, and the endpoint's row in
 the Agents pane. Each phase types into the visible composer, and the probe
 reports per phase the longest task, total blocking time and the longest key
-wait (Event Timing). A row it could not click is reported as
-`ROW NOT FOUND (phase is moot)` rather than as a fast phase.
+wait (Event Timing).
 
-The probe exits non-zero when a task or key wait **after Home** exceeds
+Two outcomes are **inconclusive, never a pass**:
+
+- A moot run: the action could not do its job, because the pane row was not
+  found or scrolling rendered no turns. The run is labelled `INCONCLUSIVE`,
+  left out of the gate's count, and the probe exits **2** when nothing
+  measured went over the bound.
+- A phase that typed nothing, because there is no composer on that surface
+  (a Router session, the scrolled history): its key wait and keys kept read
+  `not measured`, and the result line names it. Its long tasks are still
+  measured and gated, but its input latency is unknown.
+
+The probe exits **1** when a measured task or key wait **after Home** exceeds
 `LS_MAX_TASK_MS` (default 1,000 ms), so it works as a regression gate for the
-in-space interactions. Home includes the cold app load and is reported but
+in-space interactions, and **0** only when every gated run was measured and
+stayed under it. Even a pass is simulator evidence; it is not production or
+device acceptance. Home includes the cold app load and is reported but
 not gated (DITTO-2237 owns first-load cost). A multi-second settle wave lands
 in whichever phase is active when it fires (scroll in one batch, pane in
 another), so read the worst task across the in-space phases, not one phase.

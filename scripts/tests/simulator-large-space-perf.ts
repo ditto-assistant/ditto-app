@@ -25,6 +25,16 @@
  * Timing gives each key's real wait) and records every long task that
  * overlaps it. It reports per phase: longest task, total blocking time (the
  * time beyond 50 ms of each long task), the longest key wait, and keys lost.
+ * Two outcomes are INCONCLUSIVE, never a pass:
+ *   - a moot run: the action could not do its job (the pane row was not
+ *     found, or scrolling rendered no turns). It is left out of the gate's
+ *     count, labelled in the table, and the probe exits 2 when nothing failed.
+ *   - a phase that typed nothing (no composer on that surface, e.g. a Router
+ *     session): its key wait and keys kept read "not measured", and the result
+ *     line names it. Its long tasks are still measured and gated.
+ * Exit codes: 1 a measured run went over the bound, 2 inconclusive (a moot
+ * run, nothing over), 0 every gated run measured and under the bound.
+ *
  * A run FAILS when a task or key wait in any phase after Home exceeds
  * LS_MAX_TASK_MS. Home includes the cold app load, which is reported but
  * not gated here (DITTO-2237 owns first-load cost). The default 1,000 ms
@@ -131,8 +141,10 @@ interface Phase {
   typed: number
   landed: number
   wallMs: number
-  /** What the action did: a row that was not found makes the phase moot. */
+  /** What the action did, e.g. "row clicked" or "40 turns rendered". */
   note?: string
+  /** The action could not do its job, so this run measured nothing useful. */
+  moot?: boolean
   topSelf?: string[]
 }
 
@@ -195,7 +207,7 @@ async function phase(
   cdp: CDPSession,
   name: string,
   run: number,
-  action: () => Promise<string | void>,
+  action: () => Promise<{ note: string; moot?: boolean } | void>,
   /** The action navigates: count from the new document's time origin. */
   fromNavigation = false
 ): Promise<Phase> {
@@ -208,7 +220,7 @@ async function phase(
   // read in the page it left.
   let start = await pageNow(page)
   const wall = Date.now()
-  const note = (await action()) || undefined
+  const outcome = (await action()) || undefined
   if (fromNavigation) start = 0
   const [typed, landed] = await typeFor(page, PHASE_MS)
   const end = await pageNow(page)
@@ -229,11 +241,13 @@ async function phase(
     name,
     longestTask: Math.max(0, ...tasks.map(([, d]) => d)),
     blockingMs: tasks.reduce((sum, [, d]) => sum + Math.max(0, d - 50), 0),
-    maxKeyWait: Math.max(0, ...keys.map((k) => k.delay)),
+    // No typing means no key wait was measured, not a zero wait.
+    maxKeyWait: typed > 0 ? Math.max(0, ...keys.map((k) => k.delay)) : NaN,
     typed,
     landed,
     wallMs: Date.now() - wall,
-    note,
+    note: outcome?.note,
+    moot: outcome?.moot,
     topSelf,
   }
 }
@@ -310,7 +324,7 @@ async function oneRun(
         await page.waitForTimeout(400)
       }
       const turns = await page.locator("[data-turn-key]").count()
-      return `${turns} turns rendered`
+      return { note: `${turns} turns rendered`, moot: turns === 0 }
     })
   )
   phases.push(
@@ -326,7 +340,9 @@ async function oneRun(
         .catch(() => false)
       await page.waitForTimeout(800)
       await page.keyboard.press("Escape").catch(() => {})
-      return clicked ? "row clicked" : "ROW NOT FOUND (phase is moot)"
+      return clicked
+        ? { note: "row clicked" }
+        : { note: "ROW NOT FOUND: inconclusive", moot: true }
     })
   )
   await context.close()
@@ -349,7 +365,7 @@ try {
     all.push({ run, phases })
     for (const p of phases) {
       console.log(
-        `#${run} ${p.name.padEnd(8)} longestTask=${fmt(p.longestTask)} blockingMs=${fmt(p.blockingMs)} maxKeyWait=${fmt(p.maxKeyWait)} keys=${p.landed}/${p.typed} wall=${p.wallMs}${p.note ? ` (${p.note})` : ""}`
+        `#${run} ${p.name.padEnd(8)} longestTask=${fmt(p.longestTask)} blockingMs=${fmt(p.blockingMs)} maxKeyWait=${p.typed > 0 ? fmt(p.maxKeyWait) : "not-measured"} keys=${p.landed}/${p.typed} wall=${p.wallMs}${p.note ? ` (${p.note})` : ""}${p.moot ? " INCONCLUSIVE" : ""}`
       )
       for (const line of p.topSelf ?? []) console.log(`      ${line}`)
     }
@@ -370,20 +386,47 @@ const keysKept = (ps: Phase[]) => {
   const typed = ps.filter((p) => p.typed > 0)
   return typed.length
     ? `${typed.filter((p) => p.landed >= p.typed).length}/${typed.length}`
-    : "—"
+    : "not measured"
 }
 let failed = 0
+let inconclusive = 0
+const inputNotMeasured: string[] = []
 for (const name of all[0]?.phases.map((p) => p.name) ?? []) {
   const ps = all.map((r) => r.phases.find((p) => p.name === name)!)
+  const measured = ps.filter((p) => !p.moot)
+  const moot = ps.length - measured.length
+  const typedRuns = measured.filter((p) => p.typed > 0)
   const over = gated(name)
-    ? ps.filter((p) => p.longestTask > MAX_TASK || p.maxKeyWait > MAX_TASK)
-        .length
+    ? measured.filter(
+        (p) =>
+          p.longestTask > MAX_TASK ||
+          (p.typed > 0 && p.maxKeyWait > MAX_TASK)
+      ).length
     : 0
   failed += over
+  if (gated(name)) {
+    inconclusive += moot
+    if (typedRuns.length === 0) inputNotMeasured.push(name)
+  }
+  const keyWait = typedRuns.length
+    ? fmt(median(typedRuns.map((p) => p.maxKeyWait)))
+    : "not measured"
+  const gate = !gated(name)
+    ? "not gated"
+    : `${over}/${measured.length}${moot ? `, ${moot} INCONCLUSIVE` : ""}`
   console.log(
-    `| ${name} | ${fmt(median(ps.map((p) => p.longestTask)))} | ${fmt(median(ps.map((p) => p.blockingMs)))} | ${fmt(median(ps.map((p) => p.maxKeyWait)))} | ${keysKept(ps)} | ${gated(name) ? `${over}/${ps.length}` : "not gated"} |`
+    `| ${name} | ${fmt(median(measured.map((p) => p.longestTask)))} | ${fmt(median(measured.map((p) => p.blockingMs)))} | ${keyWait} | ${keysKept(measured)} | ${gate} |`
   )
 }
-console.log("(ms, medians across runs)")
+console.log("(ms, medians across measured runs)")
 if (OUT) writeFileSync(OUT, JSON.stringify(all, null, 2))
-process.exit(failed > 0 ? 1 : 0)
+if (inputNotMeasured.length)
+  console.log(
+    `input latency NOT MEASURED (no typing, inconclusive) in: ${inputNotMeasured.join(", ")}`
+  )
+const result =
+  failed > 0 ? "FAIL" : inconclusive > 0 ? "INCONCLUSIVE" : "PASS"
+console.log(
+  `RESULT: ${result} (over bound: ${failed}; moot runs: ${inconclusive}). Simulator evidence only, not production or device acceptance.`
+)
+process.exit(failed > 0 ? 1 : inconclusive > 0 ? 2 : 0)
