@@ -139,7 +139,9 @@ export function archivedSpaceForAlias(
   const matches = spaces.filter((space) => {
     const slug = (space.slug || space.appID).toLowerCase()
     const company = space.companySlug?.toLowerCase()
-    if (!company) return slug === wanted
+    // A company Space is only ever addressed as `company/slug`; without its
+    // company slug the record cannot be verified, so a bare slug names nothing.
+    if (!company) return space.mode !== "company" && slug === wanted
     return wanted === `${company}/${slug}`
   })
   return matches.length === 1 ? matches[0] : undefined

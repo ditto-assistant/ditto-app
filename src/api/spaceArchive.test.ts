@@ -152,6 +152,17 @@ describe("archived Spaces", () => {
     )
   })
 
+  it("matches nothing for a bare slug on a company Space with no company slug", () => {
+    const company = ArchivedSpacesResponseSchema.parse({
+      spaces: [{ ...listBody.spaces[1], companySlug: undefined }],
+    }).spaces
+    expect(company[0].companySlug).toBeUndefined()
+    expect(archivedSpaceForAlias(company, "acme")).toBeUndefined()
+    expect(archivedSpaceForAlias(company, "lawfirm/acme")).toBeUndefined()
+    // Its id is still exact.
+    expect(archivedSpaceForAlias(company, "acme-77")?.appID).toBe("acme-77")
+  })
+
   it("labels a Space by name, then slug, then id", () => {
     const [personal, company] = spaces()
     expect(archivedSpaceLabel(personal)).toBe("Client A")
