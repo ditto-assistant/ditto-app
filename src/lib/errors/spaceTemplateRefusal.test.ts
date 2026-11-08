@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { DittoBackendError } from "@/types/errors"
+import { errorPrimaryAction } from "./notifyError"
 import { toUserFacingError } from "./userFacingError"
 
 const backend = (
@@ -87,6 +88,25 @@ describe("space template error copy", () => {
       })
     )
     expect(unnamed.message).not.toContain("line one")
+  })
+
+  it("offers Try again for an idempotency conflict when the caller can retry", () => {
+    const ue = toUserFacingError(backend(409, "idempotency_conflict"))
+    const t = ((s: unknown) => String(s)) as Parameters<
+      typeof errorPrimaryAction
+    >[1]
+    let retried = 0
+    const action = errorPrimaryAction(ue, t, { onRetry: () => retried++ })
+    expect(action?.label).toBe("Try again")
+    action?.onClick()
+    expect(retried).toBe(1)
+    // A caller with no retry of its own gets no button that would do nothing.
+    expect(errorPrimaryAction(ue, t)).toBeUndefined()
+  })
+
+  it("does not blame the name alone for invalid spawn input", () => {
+    const ue = toUserFacingError(backend(400, "template_input_invalid"))
+    expect(ue.message).toBe("Check the name and version, then try again.")
   })
 
   it("lets an organization-manager refusal be fixed, not reported", () => {

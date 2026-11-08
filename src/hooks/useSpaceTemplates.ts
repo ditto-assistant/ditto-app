@@ -103,15 +103,14 @@ export interface SpawnRequest extends SpawnTemplateInput {
   templateId: string
 }
 
-/** How many recent submissions keep their keys. */
-const REMEMBERED_SUBMISSIONS = 8
-
 /**
  * One Idempotency-Key per submission. The same inputs asked again (a retry
  * after a network failure, a second click) reuse the key, so the backend
  * replays the first create instead of making a second Space, even after other
- * inputs were tried in between. Different inputs get a new key; `reset` (the
- * dialog reopening, a success, a conflict) starts over.
+ * inputs were tried in between. Different inputs get a new key. A key is kept
+ * until its submission succeeds or conflicts (`forget`) or the dialog starts
+ * over (`reset`), never dropped for age: a request whose response was lost may
+ * still have created the Space, so its retry must send the same key.
  */
 export function createIdempotencyKeys(
   newKey: () => string = () => crypto.randomUUID()
@@ -123,10 +122,6 @@ export function createIdempotencyKeys(
       if (key === undefined) {
         key = newKey()
         keys.set(fingerprint, key)
-        // Forget the oldest beyond the bound (Map keeps insertion order).
-        if (keys.size > REMEMBERED_SUBMISSIONS) {
-          keys.delete(keys.keys().next().value as string)
-        }
       }
       return key
     },

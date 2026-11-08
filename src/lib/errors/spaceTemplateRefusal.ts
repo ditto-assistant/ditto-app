@@ -146,7 +146,7 @@ export function spaceTemplateRefusal(
     case "template_input_invalid":
       return {
         title: t(msg("Check the template's details")),
-        message: t(msg("Give it a name, then try again.")),
+        message: t(msg("Check the name and version, then try again.")),
         action: "fix_input",
         retryable: false,
         reportable: false,
@@ -167,7 +167,10 @@ export function spaceTemplateRefusal(
       return {
         title: t(msg("This request changed since you sent it")),
         message: t(msg("Check the details, then try again.")),
-        retryable: false,
+        // A caller that can retry with a new key (template spawn) offers it;
+        // without an onRetry, notifyError shows no button.
+        action: "retry",
+        retryable: true,
         reportable: false,
       }
     case "organization_manager_required":

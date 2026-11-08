@@ -100,6 +100,15 @@ describe("createIdempotencyKeys", () => {
     // Back to the first inputs: the first request may still have landed.
     expect(keys.keyFor("a")).toBe("k1")
   })
+
+  it("never drops an unresolved submission's key for age", () => {
+    let n = 0
+    const keys = createIdempotencyKeys(() => `k${++n}`)
+    expect(keys.keyFor("first")).toBe("k1")
+    for (let i = 0; i < 20; i++) keys.keyFor(`other-${i}`)
+    // Its response may have been lost after the Space was made: same key.
+    expect(keys.keyFor("first")).toBe("k1")
+  })
 })
 
 describe("useSpawnSpaceTemplate", () => {
