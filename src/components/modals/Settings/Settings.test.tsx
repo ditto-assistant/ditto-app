@@ -944,6 +944,13 @@ describe("Studio settings navigation", () => {
       ).toHaveFocus()
     )
     await fireEvent.keyDown(navigation, { key: "ArrowDown" })
+    expect(activeTab()).toBe("receipts")
+    await waitFor(() =>
+      expect(
+        within(navigation).getByRole("tab", { name: "Receipts" })
+      ).toHaveFocus()
+    )
+    await fireEvent.keyDown(navigation, { key: "ArrowDown" })
     expect(activeTab()).toBe("referrals")
     await waitFor(() =>
       expect(
