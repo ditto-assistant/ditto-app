@@ -75,7 +75,7 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
     update({ ...(controls() ?? DEFAULT_TRAJECTORY_CONTROL), ...patch })
 
   return (
-    <Show when={status()?.enabled}>
+    <Show when={status()?.enabled || controls()}>
       <section
         class="my-2 rounded-lg border bg-muted/30 p-3 text-sm"
         aria-label={t(msg("Fast tool orchestration"))}
@@ -110,10 +110,20 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
             <Show
               when={status()?.reason === "funding_unavailable"}
               fallback={
-                <T>
-                  The controller provider is unavailable. Regular chat is still
-                  available with Fast tools off.
-                </T>
+                <Show
+                  when={status()?.enabled}
+                  fallback={
+                    <T>
+                      Your pilot access is unavailable. Turn Fast tools off to
+                      continue with regular chat.
+                    </T>
+                  }
+                >
+                  <T>
+                    The controller provider is unavailable. Regular chat is
+                    still available with Fast tools off.
+                  </T>
+                </Show>
               }
             >
               <T>

@@ -105,4 +105,16 @@ describe("Fast tools control", () => {
     flush()
     expect(screen.queryByRole("switch", { name: "Fast tools" })).toBeNull()
   })
+
+  it("allows a revoked pilot user to clear their remembered opt-in", () => {
+    state.enabled = false
+    state.ready = false
+    writeTrajectoryControl("test-user", "", DEFAULT_TRAJECTORY_CONTROL)
+    render(() => <TrajectoryControl />)
+    flush()
+    fireEvent.click(screen.getByRole("switch", { name: "Fast tools" }))
+    flush()
+    expect(readTrajectoryControl("test-user")).toBeUndefined()
+    expect(screen.queryByRole("switch", { name: "Fast tools" })).toBeNull()
+  })
 })
