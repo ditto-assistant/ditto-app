@@ -181,7 +181,7 @@ export function spaceTemplateRefusal(
       return {
         title: t(msg("You've reached your Space limit")),
         message: t(
-          msg("Upgrade your plan, or archive a Space you no longer use.")
+          msg("Upgrade your plan, or delete a Space you no longer use.")
         ),
         action: "upgrade",
         retryable: false,
