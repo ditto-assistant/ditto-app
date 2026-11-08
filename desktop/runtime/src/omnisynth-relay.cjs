@@ -25,6 +25,7 @@ class OmniSynthRelay {
   status() { return { leaseID: this.leaseID, connected: Boolean(this.leaseID) } }
   stop() {
     const socket = this.socket
+    const changed = Boolean(socket || this.leaseID)
     this.socket = null
     this.leaseID = ""
     this.uid = ""
@@ -34,7 +35,7 @@ class OmniSynthRelay {
     this.pending.clear()
     clearInterval(this.heartbeat)
     socket?.terminate()
-    this.onChange(this.status())
+    if (changed) this.onChange(this.status())
     return this.status()
   }
   async link(uid, token, base) {

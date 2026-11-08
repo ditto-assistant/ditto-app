@@ -8,6 +8,19 @@ const { OmniSynthRelay, relayURL } = require("../src/omnisynth-relay.cjs")
 
 const token = (uid) => "fixture." + Buffer.from(JSON.stringify({ sub: uid, exp: Date.now() / 1000 + 3600 })).toString("base64url") + ".signature-verified-by-server"
 
+test("stopping an already disconnected relay does not notify or probe", async () => {
+  const changes = []
+  const relay = new OmniSynthRelay({ enabled: () => false, omnisynth: {}, onChange: (status) => changes.push(status) })
+  assert.deepEqual(relay.stop(), { leaseID: "", connected: false })
+  await relay.link("owner", token("owner"), "https://api.heyditto.ai")
+  assert.equal(changes.length, 0)
+  relay.leaseID = randomUUID()
+  relay.stop()
+  assert.deepEqual(changes, [{ leaseID: "", connected: false }])
+  relay.stop()
+  assert.equal(changes.length, 1)
+})
+
 test("music relay only sends owner login to approved Ditto origins", async () => {
   for (const base of ["https://evil.invalid", "https://api.heyditto.ai.evil.invalid", "http://api.heyditto.ai", "https://api.heyditto.ai:123", "https://user:password@api.heyditto.ai", "http://127.0.0.1:123"]) assert.throws(() => relayURL(base))
   assert.equal(relayURL("https://be-12-api.heyditto.ai").pathname, "/api/v5/desktop/tools/ws")
