@@ -77,6 +77,7 @@ import {
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { AutoModelControl } from "./AutoModelControl"
+import { TrajectoryControl } from "./TrajectoryControl"
 import { FusionModeControl } from "./FusionModeControl"
 import { ModelFilters } from "./ModelFilters"
 import { ModelBillingSource } from "./ModelBillingSource"
@@ -199,6 +200,7 @@ const AutoOnlyModelPreferences: Component<{
   )
   return (
     <section class="space-y-4 p-4" data-model-preferences="true">
+      <TrajectoryControl disabled={!props.canWrite()} />
       <Show
         when={!auto.isLoading && !auto.isError}
         fallback={
@@ -606,6 +608,7 @@ const ManualModelPreferences: Component<{
             </span>
           </Button>
         </div>
+        <TrajectoryControl disabled={!props.canWrite()} />
         <AutoModelControl
           class="mt-2"
           level={autoModel.level()}
