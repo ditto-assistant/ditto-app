@@ -8,6 +8,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   type TrajectoryControl as Controls,
   DEFAULT_TRAJECTORY_CONTROL,
+  readSavedTrajectoryControl,
   readTrajectoryControl,
   writeTrajectoryControl,
 } from "@/lib/trajectoryControl"
@@ -34,17 +35,18 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
   const [settingUp, setSettingUp] = createSignal(false)
   const [setupFailed, setSetupFailed] = createSignal(false)
   const query = useDittoQuery({
-    queryKey: () => ["chat-orchestration", graph() ?? ""],
+    queryKey: () => ["chat-orchestration", graph() ?? null],
+    enabled: () => graph() !== undefined,
     url: (uid) =>
       `/api/v2/users/${uid}/orchestration?kgID=${encodeURIComponent(graph() ?? "")}`,
     schema: StatusSchema,
     staleTime: 30000,
     retry: false,
   })
-  const status = () => queryData(query)
+  const status = () => (graph() === undefined ? undefined : queryData(query))
   const setupPreviewCredits = async () => {
     const uid = user()?.uid
-    if (!uid || settingUp() || props.disabled) return
+    if (!uid || graph() !== "" || settingUp() || props.disabled) return
     setSettingUp(true)
     setSetupFailed(false)
     try {
@@ -63,16 +65,30 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
   const controls = createMemo(() => {
     revision()
     const uid = user()?.uid
-    return uid ? readTrajectoryControl(uid, graph()) : undefined
+    return uid && graph() !== undefined
+      ? readTrajectoryControl(uid, graph())
+      : undefined
   })
   const update = (next: Controls | undefined) => {
     const uid = user()?.uid
-    if (!uid || props.disabled) return
+    if (!uid || graph() === undefined || props.disabled) return
     writeTrajectoryControl(uid, graph() ?? "", next)
     setRevision((value) => value + 1)
   }
   const set = (patch: Partial<Controls>) =>
     update({ ...(controls() ?? DEFAULT_TRAJECTORY_CONTROL), ...patch })
+  const toggle = (enabled: boolean) => {
+    const uid = user()?.uid
+    if (!uid || graph() === undefined) return
+    update(
+      enabled
+        ? {
+            ...(readSavedTrajectoryControl(uid, graph()) ??
+              DEFAULT_TRAJECTORY_CONTROL),
+          }
+        : undefined
+    )
+  }
 
   return (
     <Show when={status()?.enabled || controls()}>
@@ -100,12 +116,10 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
             aria-label={t(msg("Fast tools"))}
             checked={!!controls()}
             disabled={props.disabled || (!status()?.ready && !controls())}
-            onChange={(enabled) =>
-              update(enabled ? { ...DEFAULT_TRAJECTORY_CONTROL } : undefined)
-            }
+            onChange={toggle}
           />
         </div>
-        <Show when={!status()?.ready}>
+        <Show when={status() !== undefined && !status()?.ready}>
           <p class="mt-2 text-xs text-muted-foreground" role="status">
             <Show
               when={status()?.reason === "funding_unavailable"}

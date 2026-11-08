@@ -1,6 +1,9 @@
 import { queryData } from "@/lib/queryData"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
-import { readTrajectoryControl } from "@/lib/trajectoryControl"
+import {
+  parseTrajectoryControl,
+  readTrajectoryControl,
+} from "@/lib/trajectoryControl"
 import { compactionEntryKey } from "@/api/threadCompaction"
 import {
   CompactionDrawerEntry,
@@ -5389,6 +5392,7 @@ export default function SendMessage(props: SendMessageProps) {
         : undefined
     return {
       skipMemories: metadata.skipMemories === true ? true : undefined,
+      orchestration: parseTrajectoryControl(metadata.orchestration) ?? null,
       memorySourceProviders,
       contextMentions,
       a2uiAction: parsedAction.success ? parsedAction.data : undefined,
@@ -5789,6 +5793,7 @@ export default function SendMessage(props: SendMessageProps) {
         kgID: target.kgID,
         clientMessageID,
         skipMemories: queuedOptions.skipMemories,
+        orchestration: queuedOptions.orchestration,
         memorySourceProviders: queuedOptions.memorySourceProviders,
         contextMentions: queuedOptions.contextMentions,
         a2uiAction: queuedOptions.a2uiAction,

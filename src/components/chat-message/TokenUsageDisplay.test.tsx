@@ -20,6 +20,44 @@ const baseUsage: TokenUsage = {
 }
 
 describe("TokenUsageDisplay", () => {
+  it("labels pending controller usage without claiming the step was free", () => {
+    render(() => (
+      <TokenUsageDisplay
+        detailsOnly
+        usage={{
+          ...baseUsage,
+          execution: {
+            requestedModel: "main",
+            finalModel: "main",
+            totalAttempts: 0,
+            attempts: [],
+            orchestration: {
+              mode: "mercury_jev",
+              mainModel: "main",
+              costNanoUsd: 1000,
+              limitNanoUsd: 1e9,
+              steps: [
+                {
+                  role: "jev",
+                  model: "typesafe/jev-1.13",
+                  elapsedMs: 20,
+                  costNanoUsd: 0,
+                  usagePending: true,
+                },
+              ],
+            },
+          },
+        }}
+      />
+    ))
+    flush()
+    expect(screen.getByLabelText("Tool orchestration")).toHaveTextContent(
+      "Usage pending"
+    )
+    expect(
+      screen.getByLabelText("Tool orchestration").querySelector("li")
+    ).not.toHaveTextContent("$0.00000")
+  })
   it("shows only the cost until the user expands usage details", () => {
     render(() => <TokenUsageDisplay usage={baseUsage} />)
     const trigger = screen.getByRole("button")

@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
   enabled: true,
   ready: true,
   canCreatePreviewCredits: false,
+  known: true,
+  graph: "" as string | undefined,
 }))
 const setup = vi.hoisted(() => ({
   post: vi.fn().mockResolvedValue({}),
@@ -28,24 +30,66 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => () => state.graph,
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({ data: state, refetch: setup.refetch }),
 }))
-vi.mock("@/lib/queryData", () => ({ queryData: () => state }))
+vi.mock("@/lib/queryData", () => ({
+  queryData: () => (state.known ? state : undefined),
+}))
 
 beforeEach(() => {
   localStorage.clear()
   state.enabled = true
   state.ready = true
   state.canCreatePreviewCredits = false
+  state.known = true
+  state.graph = ""
   setup.post.mockClear()
   setup.refetch.mockClear()
 })
 afterEach(cleanup)
 
 describe("Fast tools control", () => {
+  it("does not claim revocation before status is known", () => {
+    state.known = false
+    writeTrajectoryControl("test-user", "", DEFAULT_TRAJECTORY_CONTROL)
+    render(() => <TrajectoryControl />)
+    flush()
+    expect(screen.queryByRole("status")).toBeNull()
+    fireEvent.click(screen.getByRole("switch", { name: "Fast tools" }))
+    flush()
+    expect(readTrajectoryControl("test-user")).toBeUndefined()
+  })
+
+  it("does not expose Personal Main controls while the workspace is unresolved", () => {
+    state.graph = undefined
+    writeTrajectoryControl("test-user", "", DEFAULT_TRAJECTORY_CONTROL)
+    render(() => <TrajectoryControl />)
+    flush()
+    expect(screen.queryByRole("switch", { name: "Fast tools" })).toBeNull()
+    expect(readTrajectoryControl("test-user")).toEqual(
+      DEFAULT_TRAJECTORY_CONTROL
+    )
+  })
+
+  it("restores the chosen spend and checkpoint settings after opting out", () => {
+    const saved = {
+      ...DEFAULT_TRAJECTORY_CONTROL,
+      maxCostNanoUsd: "250000000",
+      maxMainCheckpoints: 0,
+    }
+    writeTrajectoryControl("test-user", "", saved)
+    render(() => <TrajectoryControl />)
+    flush()
+    fireEvent.click(screen.getByRole("switch", { name: "Fast tools" }))
+    flush()
+    expect(readTrajectoryControl("test-user")).toBeUndefined()
+    fireEvent.click(screen.getByRole("switch", { name: "Fast tools" }))
+    flush()
+    expect(readTrajectoryControl("test-user")).toEqual(saved)
+  })
   it("creates a preview test balance only after an explicit setup click", async () => {
     state.ready = false
     state.canCreatePreviewCredits = true

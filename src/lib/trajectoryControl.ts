@@ -26,7 +26,17 @@ export function readTrajectoryControl(
   try {
     const raw = localStorage.getItem(key(uid, kgID))
     if (!raw) return undefined
-    const control: TrajectoryControl = JSON.parse(raw)
+    return parseTrajectoryControl(JSON.parse(raw))
+  } catch {
+    return undefined
+  }
+}
+
+export function parseTrajectoryControl(
+  value: unknown
+): TrajectoryControl | undefined {
+  try {
+    const control = value as TrajectoryControl
     if (
       control.version !== 1 ||
       !["mercury", "mercury_jev"].includes(control.mode) ||
@@ -38,7 +48,24 @@ export function readTrajectoryControl(
       ![0, 1].includes(control.maxMainCheckpoints)
     )
       return undefined
-    return control
+    return {
+      version: control.version,
+      mode: control.mode,
+      maxCostNanoUsd: control.maxCostNanoUsd,
+      deadlineMs: control.deadlineMs,
+      maxRounds: control.maxRounds,
+      maxMainCheckpoints: control.maxMainCheckpoints,
+    }
+  } catch {
+    return undefined
+  }
+}
+
+export function readSavedTrajectoryControl(uid: string, kgID = "") {
+  try {
+    return parseTrajectoryControl(
+      JSON.parse(localStorage.getItem(`${key(uid, kgID)}:settings`) ?? "null")
+    )
   } catch {
     return undefined
   }
@@ -49,6 +76,9 @@ export function writeTrajectoryControl(
   kgID: string,
   control: TrajectoryControl | undefined
 ) {
+  const saved = control ?? readTrajectoryControl(uid, kgID)
+  if (saved)
+    localStorage.setItem(`${key(uid, kgID)}:settings`, JSON.stringify(saved))
   if (control) localStorage.setItem(key(uid, kgID), JSON.stringify(control))
   else localStorage.removeItem(key(uid, kgID))
 }

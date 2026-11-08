@@ -12,7 +12,10 @@ import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
-import { readTrajectoryControl } from "@/lib/trajectoryControl"
+import {
+  readTrajectoryControl,
+  type TrajectoryControl,
+} from "@/lib/trajectoryControl"
 import type { PromptContentType } from "@/types/content"
 import {
   DittoBackendError,
@@ -536,6 +539,8 @@ export async function prompt(opts: {
   // kgID is the active knowledge graph this turn saves into. Empty/omitted = the
   // user's main KG. A company graph requires write access (enforced server-side).
   kgID?: string
+  /** Queue replay pins the captured contract; null explicitly preserves opt-out. */
+  orchestration?: TrajectoryControl | null
   // Source tags the memory pair origin (e.g. "artifact_edit").
   source?: string
   // When true the backend skips automatic long-term memory retrieval for this
@@ -644,7 +649,10 @@ export async function prompt(opts: {
       !opts.a2uiAction &&
       opts.input.every((part) => part.type === "text")
     ) {
-      const orchestration = readTrajectoryControl(tok.ok.userID, opts.kgID)
+      const orchestration =
+        opts.orchestration === undefined
+          ? readTrajectoryControl(tok.ok.userID, opts.kgID)
+          : opts.orchestration
       if (orchestration) body.orchestration = orchestration
     }
 

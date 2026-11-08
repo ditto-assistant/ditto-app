@@ -392,8 +392,10 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                           {step.role} · {step.model}
                         </span>
                         <span class="tabular-nums">
-                          {step.elapsedMs} ms · $
-                          {(step.costNanoUsd / 1e9).toFixed(5)}
+                          {step.elapsedMs} ms ·{" "}
+                          {step.usagePending
+                            ? t(msg("Usage pending"))
+                            : `$${(step.costNanoUsd / 1e9).toFixed(5)}`}
                         </span>
                       </li>
                     )}
