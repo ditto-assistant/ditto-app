@@ -7642,9 +7642,23 @@ export default function SendMessage(props: SendMessageProps) {
               if (!sameSubmissionAccount()) return
               if (heldScope !== undefined && composerScopeKey() !== heldScope)
                 return
-              if (!turnID) {
-                // Nothing named the turn: leave it to its frames.
-                if (sameSubmissionScope()) finishSubmissionWaiting()
+              // Stop acts on the composer's current turn; a newer send now
+              // owns it, so this Stop must not take it over.
+              const newerSend =
+                submitInFlight ||
+                (activeSubmission !== null &&
+                  activeSubmission !== ownedSubmission)
+              if (!turnID || newerSend) {
+                // The Stop cannot be carried out on this turn: say so rather
+                // than drop it, or the turn runs on as if Stop were ignored.
+                if (!turnID && sameSubmissionScope()) finishSubmissionWaiting()
+                toast.info(
+                  t(
+                    msg(
+                      "Couldn't stop the response yet. Press Stop once it starts."
+                    )
+                  )
+                )
                 return
               }
               setActiveCommandTurnID(turnID)

@@ -882,6 +882,12 @@ vi.mock("@/api/LLM", () => ({
     mockGetStreamStatus(...args),
 }))
 
+// A Stop held during a send waits for the turn's name; keep that short here.
+vi.mock(import("@/lib/chatTurnAcceptance"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  HELD_STOP_NAME_WAIT_MS: 300,
+}))
+
 vi.mock(import("@/api/chatSocket"), async (importOriginal) => {
   const actual = await importOriginal()
   return {
@@ -9596,6 +9602,115 @@ describe("SendMessage", () => {
             )
           )
           expect(unsent()).toEqual([])
+        } finally {
+          mockSocketExecuteCommand.mockReset()
+        }
+      })
+
+      it("says so when a held Stop never finds the accepted turn to stop", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        let failSubmit!: (error: unknown) => void
+        mockSocketExecuteCommand.mockImplementation(
+          async (command: {
+            name: string
+            payload: Record<string, unknown>
+          }) => {
+            if (command.name !== "turn.submit") throw new Error("unexpected")
+            emitSocketEvent({
+              type: "message",
+              clientMessageID: command.payload.clientMessageID,
+              id: command.payload.clientMessageID,
+              messageID: "",
+              status: "queued",
+              role: "user",
+              content: "Write a 600-word story",
+            })
+            return new Promise((_resolve, reject) => {
+              failSubmit = reject
+            })
+          }
+        )
+        try {
+          renderSendMessage()
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          )
+          fireEvent.click(await screen.findByLabelText("Stop generation"))
+          failSubmit(new Error("Chat command acknowledgement timed out"))
+
+          await waitFor(() =>
+            expect(toast.info).toHaveBeenCalledWith(
+              "Couldn't stop the response yet. Press Stop once it starts."
+            )
+          )
+          expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          expect(unsent()).toEqual([])
+        } finally {
+          mockSocketExecuteCommand.mockReset()
+        }
+      })
+
+      it("does not let a held Stop take over a newer send", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        let failFirst!: (error: unknown) => void
+        let firstClientMessageID = ""
+        mockSocketExecuteCommand.mockImplementation(
+          async (command: {
+            name: string
+            payload: Record<string, unknown>
+          }) => {
+            if (command.name !== "turn.submit") return { type: "command.ack" }
+            if (!firstClientMessageID) {
+              firstClientMessageID = String(command.payload.clientMessageID)
+              emitSocketEvent({
+                type: "message",
+                clientMessageID: firstClientMessageID,
+                id: firstClientMessageID,
+                messageID: "",
+                status: "queued",
+                role: "user",
+                content: "Write a 600-word story",
+              })
+              return new Promise((_resolve, reject) => {
+                failFirst = reject
+              })
+            }
+            // The newer send stays in flight.
+            return new Promise(() => {})
+          }
+        )
+        try {
+          renderSendMessage()
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          )
+          fireEvent.click(await screen.findByLabelText("Stop generation"))
+          failFirst(new Error("Chat command acknowledgement timed out"))
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          // A newer send starts before the first turn is named.
+          mockMessage[1]("Second question")
+          fireEvent.click(await screen.findByLabelText("Send message"))
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
+          )
+          emitSocketEvent({
+            type: "stream.start",
+            clientMessageID: firstClientMessageID,
+            turnID: "turn-first",
+            messageID: "turn-first",
+          })
+          await waitFor(() =>
+            expect(toast.info).toHaveBeenCalledWith(
+              "Couldn't stop the response yet. Press Stop once it starts."
+            )
+          )
+          expect(mockSocketExecuteCommand).not.toHaveBeenCalledWith(
+            expect.objectContaining({ name: "turn.cancel" })
+          )
         } finally {
           mockSocketExecuteCommand.mockReset()
         }

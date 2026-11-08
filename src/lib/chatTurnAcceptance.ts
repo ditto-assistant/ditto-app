@@ -9,7 +9,7 @@ import type { ChatSocketClient, ChatSocketEvent } from "@/api/chatSocket"
 export const TURN_ACCEPTANCE_GRACE_MS = 4_000
 
 /** How long a Stop held during a send waits for a frame to name the turn. */
-export const HELD_STOP_NAME_WAIT_MS = 15_000
+export const HELD_STOP_NAME_WAIT_MS: number = 15_000
 
 /** Proof the server holds a turn. `turnID` is null when no frame named it. */
 export interface TurnAcceptance {
