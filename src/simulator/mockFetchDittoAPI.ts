@@ -519,6 +519,131 @@ export function updateSimulatorArtifacts(
   simulatorArtifacts = update(simulatorArtifacts)
 }
 
+/** Fixtures for GET /api/v5/links/home: one per card shape (DITTO-2397). */
+function simulatorHomeLinks() {
+  const ago = (hours: number) =>
+    new Date(Date.now() - hours * 3_600_000).toISOString()
+  const link = (
+    id: string,
+    url: string,
+    provider: string,
+    kind: string,
+    ref: string,
+    hours: number,
+    extra: Record<string, unknown> = {}
+  ) => ({
+    id: `00000000-0000-4000-8000-${id.padStart(12, "0")}`,
+    url,
+    provider,
+    kind,
+    ref,
+    firstSeenAt: ago(hours),
+    lastSeenAt: ago(hours),
+    mentionCount: 1,
+    source: "slack",
+    fromSelf: false,
+    unread: false,
+    senderName: "Omar",
+    previewPending: false,
+    ...extra,
+  })
+  return {
+    sealed: false,
+    recent: [
+      link(
+        "1",
+        "https://github.com/ditto-assistant/backend/pull/4100",
+        "github",
+        "pull_request",
+        "ditto-assistant/backend #4100",
+        2,
+        {
+          preview: {
+            title: "feat(home): index mentioned links",
+            siteName: "GitHub",
+          },
+          mentionCount: 3,
+        }
+      ),
+      link(
+        "2",
+        "https://omniaura-team.atlassian.net/browse/DITTO-2397",
+        "jira",
+        "issue",
+        "DITTO-2397",
+        5,
+        { source: "chat", fromSelf: true, senderName: "" }
+      ),
+      link(
+        "3",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "youtube",
+        "video",
+        "",
+        20,
+        {
+          source: "telegram",
+          preview: {
+            title: "Demo walkthrough",
+            author: "Ditto",
+          },
+        }
+      ),
+      link(
+        "4",
+        "https://www.figma.com/design/AbC123/Home-Links-v2",
+        "figma",
+        "file",
+        "Home Links v2",
+        30,
+        { previewPending: true }
+      ),
+    ],
+    missed: [
+      link(
+        "5",
+        "https://linear.app/ditto/issue/ENG-42/fix-sync",
+        "linear",
+        "issue",
+        "ENG-42",
+        72,
+        { unread: true, source: "telegram", senderName: "Sam" }
+      ),
+      link(
+        "6",
+        "https://x.com/heyditto/status/1234567890",
+        "x",
+        "post",
+        "@heyditto",
+        96,
+        {
+          preview: {
+            title: "Ditto on X",
+            description: "Links on Home are live.",
+          },
+          mentionCount: 2,
+        }
+      ),
+      link(
+        "7",
+        "https://example.com/a-long-article-about-memory",
+        "web",
+        "link",
+        "",
+        200,
+        {
+          source: "whatsapp",
+          senderName: "Alex",
+          preview: {
+            title: "A long article about memory",
+            siteName: "Example",
+          },
+        }
+      ),
+    ],
+  }
+}
+
 function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
   const projectDir = (artifact.metadata as Record<string, unknown> | undefined)
     ?.projectDir
@@ -6575,6 +6700,18 @@ const handleSimulatorRequest = (
       status: 200,
       body: { bookmarks: simulatorBookmarks },
     }
+  }
+
+  // Home links module (DITTO-2397). Served so Home never falls through to a
+  // real backend; the fixtures cover each card shape the module draws.
+  if (path.startsWith("/api/v5/links/home") && method === "GET") {
+    return { handled: true, status: 200, body: simulatorHomeLinks() }
+  }
+  if (
+    /^\/api\/v5\/links\/[^/]+\/(opened|dismiss)$/.test(path) &&
+    method === "POST"
+  ) {
+    return { handled: true, status: 204 }
   }
 
   // Cross-agent Files feed. The real endpoint replaced a client fan-out of one

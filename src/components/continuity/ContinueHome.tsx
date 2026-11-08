@@ -23,6 +23,7 @@ import {
 import type { RecentArtifact } from "@/api/agentArtifacts"
 import { inferenceHarnessLabel } from "@/api/sessions"
 import { useContinueHome } from "@/hooks/useContinueHome"
+import { HomeLinks } from "@/components/continuity/HomeLinks"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -1099,6 +1100,11 @@ export function ContinueHomeContent() {
             </Show>
           </section>
         </div>
+        {/* Links are not among the sources an answer can cite, so they step
+            aside while an answer is filtering Home (DITTO-2397). */}
+        <Show when={sourceFilter() === null}>
+          <HomeLinks />
+        </Show>
         <Show
           when={
             visible("conversation", home.threads().length) &&
