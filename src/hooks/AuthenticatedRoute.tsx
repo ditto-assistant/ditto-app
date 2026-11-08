@@ -51,11 +51,15 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
         // discarded after logout.
         const invitationDestination =
           /^\/settings\/(friends|companies)\/?$/.test(pathname)
+        // /connections and /customize are retired Customize prefixes that
+        // older emails and notices still use (DITTO-2472).
         const connectorDestination =
-          (/^\/(?:settings\/apps|connections(?:\/apps)?)\/?$/.test(pathname) &&
+          (/^\/(?:settings\/apps|connections(?:\/apps)?|customize\/apps)\/?$/.test(
+            pathname
+          ) &&
             new URLSearchParams(search).has("connect")) ||
           // A lapsed MCP sign-in's notice (DITTO-1639).
-          (/^\/connections\/mcp\/?$/.test(pathname) &&
+          (/^\/(?:settings|connections|customize)\/mcp\/?$/.test(pathname) &&
             new URLSearchParams(search).has("reconnect"))
         if (
           preserveRedirect === false &&

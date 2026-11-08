@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
+import UsageForecastSection from "./UsageForecast"
 
 export function resourceBillingLabel(
   key: string,
@@ -166,6 +167,9 @@ const ResourceUsageCard: Component<{
                       </p>
                     </div>
                   )}
+                </Show>
+                <Show when={!props.companyId}>
+                  <UsageForecastSection />
                 </Show>
                 <For
                   each={current().capacities.filter((capacity) =>

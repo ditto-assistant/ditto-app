@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg } from "@/i18n"
 import { SettingsSectionSelector } from "./MobileSettingsSections"
-import { visibleNavigationSpaceItems } from "./settingsNav"
+import { visibleSettingsTabItems } from "./settingsNav"
 
 // The Workflows item's suggestion count has its own tests; it reads the
 // account's suggestions, which this suite does not set up.
@@ -25,9 +25,7 @@ afterEach(cleanup)
 function setup(initial: SettingsSurfaceTab = "general") {
   const [active, setActive] = createSignal(initial)
   const change = vi.fn((tab: SettingsSurfaceTab) => setActive(tab))
-  const [items, setItems] = createSignal(
-    visibleNavigationSpaceItems("settings", () => true)
-  )
+  const [items, setItems] = createSignal(visibleSettingsTabItems(() => true))
   render(() => (
     <SettingsSectionSelector
       items={items()}
@@ -84,16 +82,16 @@ describe("mobile Settings section picker", () => {
     const change = vi.fn()
     render(() => (
       <SettingsSectionSelector
-        items={visibleNavigationSpaceItems("ai", () => true)}
+        items={visibleSettingsTabItems(() => true)}
         activeTab="models"
-        contextLabel="Customize"
-        label="Customize section"
+        contextLabel="Settings"
+        label="Settings section"
         onSelect={change}
       />
     ))
-    const trigger = screen.getByRole("button", { name: "Customize section" })
+    const trigger = screen.getByRole("button", { name: "Settings section" })
     expect(trigger).toHaveAccessibleDescription("Models")
-    expect(trigger).toHaveTextContent("Customize")
+    expect(trigger).toHaveTextContent("Settings")
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     expect(
       await screen.findByRole("menuitemradio", { name: "Models" })
@@ -125,9 +123,9 @@ describe("mobile Settings section picker", () => {
     })
     observer.observe(menu, { childList: true, subtree: true })
     try {
-      // visibleNavigationSpaceItems builds new objects when unchanged feature flags
+      // visibleSettingsTabItems builds new objects when unchanged feature flags
       // refresh. Keep the same live option a pending scroll/click targets.
-      setItems(visibleNavigationSpaceItems("settings", () => true))
+      setItems(visibleSettingsTabItems(() => true))
       flush()
       await Promise.resolve()
       expect(screen.getByRole("menu", { name: "Settings section" })).toBe(menu)
@@ -160,7 +158,7 @@ describe("mobile Settings section picker", () => {
       screen.getByRole("menuitemradio", { name: "Notifications" })
     ).toBeVisible()
     setItems(
-      visibleNavigationSpaceItems("settings", () => false).map((item) =>
+      visibleSettingsTabItems(() => false).map((item) =>
         item.id === "preferences"
           ? { ...item, label: msg("Zebra appearance") }
           : item
@@ -211,7 +209,7 @@ describe("mobile Settings section picker", () => {
           <Show when={visible()}>
             <section aria-label="Settings surface">
               <SettingsSectionSelector
-                items={visibleNavigationSpaceItems("settings", () => true)}
+                items={visibleSettingsTabItems(() => true)}
                 activeTab="consoles"
                 onSelect={change}
               />

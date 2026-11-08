@@ -10,8 +10,8 @@ import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 
 /**
- * Generic MCP onboarding page — same content as Settings → MCP Keys tab,
- * but as a standalone, deep-linkable page (no app shell). Use this when you
+ * Generic MCP onboarding page — same content as Settings → Use Ditto in
+ * other apps, but as a standalone, deep-linkable page (no app shell). Use this when you
  * need the full setup instructions for every MCP client (Claude, Grok,
  * Cursor, Codex, Antigravity, etc.).
  */

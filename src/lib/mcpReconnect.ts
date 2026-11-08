@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js"
 import { onNotificationScopeReset } from "@/components/notifications/notificationList"
-import { requestConnections } from "@/hooks/useHomeScreen"
+import { requestSettings } from "@/hooks/useHomeScreen"
 
 interface ReconnectRequest {
   serverId: string
@@ -23,12 +23,20 @@ export function clearMCPReconnect(closePopup = true): void {
 
 onNotificationScopeReset(() => clearMCPReconnect())
 
+const MCP_PATHS = new Set([
+  "/settings/mcp",
+  "/connections/mcp",
+  "/customize/mcp",
+])
+
 export function mcpReconnectServerId(href: string): string | undefined {
   try {
     const target = new URL(href, window.location.href)
+    // The backend writes /connections/mcp; MCP is a Settings page now
+    // (DITTO-2472), so its own URL and the /customize alias count too.
     if (
       target.origin !== window.location.origin ||
-      target.pathname !== "/connections/mcp"
+      !MCP_PATHS.has(target.pathname)
     )
       return undefined
     return target.searchParams.get("reconnect")?.trim() || undefined
@@ -49,6 +57,6 @@ export function openMCPReconnect(href: string): boolean {
   setPendingReconnect(currentRequest)
   // Do not strand a blank window if settings cannot finish loading.
   timeout = setTimeout(() => clearMCPReconnect(), 30_000)
-  requestConnections("mcp")
+  requestSettings("mcp")
   return true
 }

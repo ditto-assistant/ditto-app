@@ -9,6 +9,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   chutes: "Chutes",
   deepseek: "DeepSeek",
   engy: "Engy",
+  instant: "Instant",
   gm: "GM",
   google: "Google",
   "google-ai": "Google AI Studio",

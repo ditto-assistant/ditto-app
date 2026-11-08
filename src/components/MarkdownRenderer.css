@@ -528,6 +528,30 @@
   height: 10px;
 }
 
+/* On a mouse/trackpad, an accent copy button beside every inline code span
+   (identifiers, scopes, URLs in backticks) is visual noise. Hide it until the
+   span is hovered or holds keyboard focus. Only opacity changes, so the button
+   keeps its width (no reflow) and stays in the tab order (so :focus-within
+   can reveal it; visibility:hidden would make it unfocusable). The button sits
+   inside the container, so moving the pointer from the code onto the button
+   never leaves :hover and cannot flicker. Touch screens have no hover, so they
+   keep the always-visible button. */
+@media (hover: hover) and (pointer: fine) {
+  .inline-code-container > .inline-copy-button {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .inline-code-container:hover > .inline-copy-button,
+  .inline-code-container:focus-within > .inline-copy-button {
+    opacity: 1;
+  }
+
+  .inline-code-container > .inline-copy-button:hover {
+    opacity: 0.9;
+  }
+}
+
 /* List styling with improved spacing */
 .markdown-content ul,
 .markdown-content ol {

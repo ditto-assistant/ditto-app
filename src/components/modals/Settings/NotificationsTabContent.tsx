@@ -37,6 +37,12 @@ const notificationCopy = {
     label: msg("Replies"),
     hint: msg("When a message finishes while you're somewhere else."),
   },
+  workflow_needs_you_in_chat: {
+    label: msg("Workflow questions in chats"),
+    hint: msg(
+      "When a workflow you started in a chat stops to ask you something. Off unless you turn it on."
+    ),
+  },
   agent_job_awaiting_approval: {
     label: msg("Agent tasks awaiting approval"),
     hint: msg("A Ditto Code plan is ready for your review."),
@@ -104,7 +110,10 @@ const notificationCopy = {
 } as const
 
 const notificationGroups = [
-  { title: msg("Chat"), kinds: ["turn_completed"] },
+  {
+    title: msg("Chat"),
+    kinds: ["turn_completed", "workflow_needs_you_in_chat"],
+  },
   {
     title: msg("Tasks and workflows"),
     kinds: [

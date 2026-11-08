@@ -4,12 +4,16 @@ import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
-import { createMemo, For, Loading, Show } from "solid-js"
+import { createEffect, createSignal, For, Loading, Show } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { AppMark, BrandIcon, Wordmark } from "./Brand"
 import TemporaryChatsSidebar from "./TemporaryChatsSidebar"
 import { useProfileIdentity } from "./ProfileMenu"
+import {
+  SidebarAccountSwitcher,
+  useRecordActiveAccountProfile,
+} from "./SidebarAccountSwitcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
   DropdownMenu,
@@ -18,7 +22,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  settingsReturnSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
@@ -29,13 +38,12 @@ import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
 import BotSidebar from "./BotSidebar"
 import Launcher from "./Launcher"
-import { getSettingsTabSpace } from "@/lib/navigationSpaces"
 import { FilesSidebarDirectory } from "../files/FilesSurface"
 import "./StudioSidebar.css"
 
 /**
- * The left pane (DITTO-1753): Ditto agents and nothing else. Library, Code,
- * Customize and the other tools are in the launcher beside Search; apps and
+ * The left pane (DITTO-1753): Ditto agents and nothing else. Library, Code
+ * and the other tools are in the launcher beside Search; apps and
  * coding clients too, so they are never mistaken for agents. The account
  * sits at the bottom of the pane.
  */
@@ -151,7 +159,7 @@ export default function StudioSidebar(props: {
 
 /**
  * Desktop: one panel. Its header holds Search and the launcher; Library,
- * Code, Customize and Settings take over the panel when open, with a way
+ * Code and Settings take over the panel when open, with a way
  * back to the agents. The shell's top-bar toggle folds the panel away.
  */
 function StudioDesktopSidebar(props: {
@@ -163,30 +171,27 @@ function StudioDesktopSidebar(props: {
   const navigation = useShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
-  const customizeActive = () => destination() === "ai"
   const filesActive = () => destination() === "files"
   const studioActive = () => destination() === "studio"
   const codeActive = () => destination() === "code"
   const agentsActive = () =>
-    !settingsActive() &&
-    !customizeActive() &&
-    !codeActive() &&
-    !studioActive() &&
-    !filesActive()
+    !settingsActive() && !codeActive() && !studioActive() && !filesActive()
+  const configurationExitLabel = () =>
+    t(msg("Back to {{surface}}"), {
+      surface: t(settingsReturnLabel(settingsReturnSurface())),
+    })
   const panelTitle = () =>
     settingsActive()
       ? t(msg("Settings"))
-      : customizeActive()
-        ? t(msg("Customize"))
-        : codeActive()
-          ? t(msg("Code"))
-          : filesActive()
-            ? t(msg("Library"))
-            : studioActive()
-              ? t(msg("Studio"))
-              : destination() === "friends"
-                ? t(msg("Friends"))
-                : t(msg("Agents"))
+      : codeActive()
+        ? t(msg("Code"))
+        : filesActive()
+          ? t(msg("Library"))
+          : studioActive()
+            ? t(msg("Studio"))
+            : destination() === "friends"
+              ? t(msg("Friends"))
+              : t(msg("Agents"))
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -221,6 +226,8 @@ function StudioDesktopSidebar(props: {
           </button>
           <Launcher onNavigate={props.onNavigate} />
         </header>
+        {/* Settings leaves for the chat (or page) it was opened from, and is
+          named for it (ditto-app#2962). */}
         <Show when={settingsActive()}>
           <button
             type="button"
@@ -228,17 +235,14 @@ function StudioDesktopSidebar(props: {
             onClick={() => navigate(surfaces.returnFromSettings)}
           >
             <BrandIcon name="back" />
-            <span>
-              <T>Back to app</T>
-            </span>
+            <span>{configurationExitLabel()}</span>
           </button>
+        </Show>
+        <Show when={settingsActive()}>
           <StudioSidebarSettings onNavigate={props.onNavigate} />
         </Show>
         <Show when={!agentsActive() && !settingsActive()}>
           <BackToAgents onNavigate={props.onNavigate} />
-        </Show>
-        <Show when={customizeActive()}>
-          <StudioSidebarCustomize onNavigate={props.onNavigate} />
         </Show>
         <Show when={codeActive()}>
           <div class="studio-sidebar-scroll">
@@ -394,46 +398,16 @@ function ConnectAppsCard(props: { onNavigate?: () => void }) {
   )
 }
 
-/** Customize's panel lists both its groups (Ditto, Connections) as one menu. */
-function StudioSidebarCustomize(props: { onNavigate?: () => void }) {
-  const t = useT()
-  const surfaces = useSurfaceCoordinator()
-  const ai = useStudioSettingsItems(() => "ai")
-  const connections = useStudioSettingsItems(() => "connections")
-  const items = createMemo(() => [...ai(), ...connections()])
-  return (
-    <StudioSettingsNav
-      class="studio-sidebar-settings-nav studio-customize-nav"
-      space={
-        getSettingsTabSpace(settingsSurfaceTab()) === "connections"
-          ? "connections"
-          : "ai"
-      }
-      grouped
-      label={t(msg("Customize sections"))}
-      activeTab={settingsSurfaceTab()}
-      items={items()}
-      onSelect={(tab) => {
-        if (getSettingsTabSpace(tab) === "connections")
-          surfaces.openConnections(tab)
-        else surfaces.openAI(tab)
-        props.onNavigate?.()
-      }}
-    />
-  )
-}
-
 /** Mount the Settings query projection only while its desktop navigation is used. */
 function StudioSidebarSettings(props: {
   collapsed?: boolean
   onNavigate?: () => void
 }) {
-  const items = useStudioSettingsItems(() => "settings")
+  const items = useStudioSettingsItems()
   const surfaces = useSurfaceCoordinator()
   return (
     <StudioSettingsNav
       class="studio-sidebar-settings-nav"
-      space="settings"
       activeTab={settingsSurfaceTab()}
       items={items()}
       collapsed={props.collapsed}
@@ -458,8 +432,16 @@ function StudioAccount(props: {
   const identity = useProfileIdentity()
   const surfaces = useSurfaceCoordinator()
   const appearance = useAppearance()
-  const { signOut } = useAuth()
+  const { signOut, signOutAll } = useAuth()
   const startFeedbackReport = useStartFeedbackReport()
+  useRecordActiveAccountProfile()
+  // Controlled so a switch can keep the menu open until the new account is
+  // active, then close it.
+  const [menuOpen, setMenuOpen] = createSignal(false)
+  const [avatarFailed, setAvatarFailed] = createSignal(false)
+  createEffect(identity.avatarURL, () => {
+    setAvatarFailed(false)
+  })
   // Closing the menu returns focus to its trigger, which would pull it back
   // out of the composer the report starts in. Only skipped when the report
   // started: a leave guard's prompt, or a cancel, still gets the trigger.
@@ -472,6 +454,8 @@ function StudioAccount(props: {
   return (
     <DropdownMenu
       modal={false}
+      open={menuOpen()}
+      onOpenChange={setMenuOpen}
       placement={props.collapsed ? "right-end" : "top-start"}
       gutter={6}
     >
@@ -483,7 +467,16 @@ function StudioAccount(props: {
         title={identity.name()}
       >
         <span class="studio-avatar" aria-hidden="true">
-          {identity.initials()}
+          <Show
+            when={identity.avatarURL() && !avatarFailed()}
+            fallback={identity.initials()}
+          >
+            <img
+              src={identity.avatarURL()}
+              alt=""
+              onError={() => setAvatarFailed(true)}
+            />
+          </Show>
         </span>
         <span class="studio-account-copy">
           <strong>{identity.name()}</strong>
@@ -501,12 +494,24 @@ function StudioAccount(props: {
           event.preventDefault()
         }}
       >
-        <div class="studio-account-menu-identity">
-          <strong>{identity.name()}</strong>
-          <Show when={identity.detail()}>
-            <small>{identity.detail()}</small>
-          </Show>
-        </div>
+        {/* Every signed-in account, the active one checked, and Add
+            another account (DITTO-2482). Replaces the identity header: the
+            checked row is the current account. */}
+        <SidebarAccountSwitcher
+          active={{
+            get name() {
+              return identity.name()
+            },
+            get detail() {
+              return identity.detail()
+            },
+            get avatarURL() {
+              return avatarFailed() ? undefined : identity.avatarURL()
+            },
+          }}
+          onClose={() => setMenuOpen(false)}
+          onNavigate={props.onNavigate}
+        />
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => go(() => surfaces.openSettings("general"))}
@@ -543,9 +548,13 @@ function StudioAccount(props: {
           <T>Send feedback</T>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void signOut()}>
+        <DropdownMenuItem onSelect={() => void signOut().catch(() => {})}>
           <LogOut size={16} aria-hidden="true" />
           <T>Log out</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void signOutAll().catch(() => {})}>
+          <LogOut size={16} aria-hidden="true" />
+          <T>Sign out of all accounts</T>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

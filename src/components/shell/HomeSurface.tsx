@@ -1,6 +1,5 @@
 import { queryData } from "@/lib/queryData"
-import { useLocation } from "@solidjs/router"
-import { createEffect, createMemo, For, Show } from "solid-js"
+import { createMemo, For, lazy, Loading, Show } from "solid-js"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { ConnectorListSchema } from "@/api/connectors"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
@@ -8,22 +7,15 @@ import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnect
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useRunningJobCount } from "@/hooks/useAgentJobs"
-import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
-import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useWelcomeSuggestions } from "@/hooks/useWelcomeSuggestions"
 import { useWorkflowStarter } from "@/hooks/useWorkflowRecommendations"
 import { msg, useT } from "@/i18n"
 import { starterLabel } from "@/lib/workflowRecommendations"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
-import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { isMainAgentID } from "@/lib/mainAgentIdentity"
-import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { parsePathToView } from "@/lib/viewRoutes"
 import { useThreads } from "@/hooks/useThreads"
 import { activeBotFor } from "./activeBot"
 import {
@@ -33,71 +25,51 @@ import {
 } from "./botStarters"
 import AgentAvatar from "./AgentAvatar"
 
-export default function HomeSurface() {
-  const { count: runningJobCount } = useRunningJobCount()
-  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
+const ContinueHome = lazy(() => import("@/components/continuity/ContinueHome"))
 
+export default function HomeSurface() {
+  const t = useT()
   return (
-    <section class="home-surface" aria-label="Chats home">
-      <Show
-        when={!pendingAgentThread()}
-        fallback={
+    <Show
+      when={!pendingAgentThread()}
+      fallback={
+        <section class="home-surface" aria-label={t(msg("Chats home"))}>
           <ThreadEmptyState
             heading={
               pendingAgentThread()?.agentId === "main"
-                ? "What can I help with?"
-                : `Message ${pendingAgentThread()?.agentName ?? "Ditto"}`
+                ? t(msg("What can I help with?"))
+                : t(msg("Message {{name}}"), {
+                    name: pendingAgentThread()?.agentName ?? "Ditto",
+                  })
             }
           />
-        }
+        </section>
+      }
+    >
+      <div
+        class="absolute inset-0 overflow-y-auto overscroll-contain bg-background"
+        data-continue-home-scroll
       >
-        <Show when={isDesktop()} fallback={<NarrowChatHome />}>
-          <Show when={runningJobCount() > 0}>
-            <button
-              type="button"
-              class="whats-next"
-              onClick={requestAgentTasksContextual}
+        <Loading
+          fallback={
+            <div
+              class="mx-auto w-full max-w-[1180px] space-y-7 px-4 py-10 sm:px-7 lg:px-9"
+              role="status"
+              aria-label={t(msg("Loading your home"))}
             >
-              <strong>
-                {runningJobCount()} {runningJobCount() === 1 ? "task" : "tasks"}{" "}
-                in progress
-              </strong>
-              <span>View tasks</span>
-            </button>
-          </Show>
-          <ThreadEmptyState />
-        </Show>
-      </Show>
-    </section>
+              <div class="h-9 w-52 animate-pulse rounded-xl bg-muted" />
+              <div class="grid gap-5 md:grid-cols-2">
+                <div class="h-64 animate-pulse rounded-3xl bg-muted" />
+                <div class="h-64 animate-pulse rounded-3xl bg-muted" />
+              </div>
+            </div>
+          }
+        >
+          <ContinueHome />
+        </Loading>
+      </div>
+    </Show>
   )
-}
-
-function NarrowChatHome() {
-  const surfaces = useSurfaceCoordinator()
-  const auth = useAuth()
-  const location = useLocation()
-  // Only an empty home entry mounts this adapter. Opening the drawer, changing
-  // filters, or refreshing auth cannot replace an existing chat/draft target.
-  // Home is also the default surface while a cold load hydrates its route, so
-  // a deep link (a 560px-wide app-connection popup returning to
-  // /settings/apps) mounts this before the route applies. Enter only when the
-  // URL itself resolves home, or the draft would replace the requested page.
-  let entered = false
-  createEffect(
-    () =>
-      parsePathToView(location.pathname, location.search).surface ===
-        "new-chat" &&
-      !auth.isLoading() &&
-      canAccessAuthenticatedRoutes(auth.user()) &&
-      !surfaces.activeThreadId() &&
-      !pendingAgentThread(),
-    (canEnter) => {
-      if (entered || !canEnter) return
-      entered = true
-      surfaces.openNewChat()
-    }
-  )
-  return <ThreadEmptyState />
 }
 
 export function ThreadEmptyState(props: { heading?: string } = {}) {

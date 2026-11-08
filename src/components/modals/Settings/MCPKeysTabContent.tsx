@@ -24,7 +24,6 @@ import {
   type AgentConnectionValue,
   defaultAgentConnectionValue,
 } from "@/components/agents/AgentConnectionForm"
-import MCPCleanupCard from "@/components/agents/MCPCleanupCard"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
@@ -1475,7 +1474,6 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
       </Match>
       <Match when={auth.user()}>
         <div class="min-w-0 max-w-full space-y-6">
-          <MCPCleanupCard />
           {/* Setup Instructions — expanded by default, primary view */}
           <SetupInstructions
             apiKey={newlyCreatedKey() || undefined}

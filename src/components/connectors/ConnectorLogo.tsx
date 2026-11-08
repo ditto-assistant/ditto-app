@@ -52,6 +52,10 @@ const MCP_BRAND_SVGS: Record<string, string> = {
 
 const BRAND_IMAGES: Record<string, string> = {
   groupme: "/assets/integrations/groupme.png",
+  // HighLevel's official mark (see public/assets/integrations/README.md).
+  // `mcp-highlevel` is its Connectors entry and chat discovery slug.
+  highlevel: "/assets/integrations/highlevel-mark.svg",
+  "mcp-highlevel": "/assets/integrations/highlevel-mark.svg",
 }
 
 function resolveBrandSvg(
@@ -65,6 +69,18 @@ function resolveBrandSvg(
   return Object.hasOwn(BRAND_SVGS, normalized)
     ? BRAND_SVGS[normalized]
     : undefined
+}
+
+/**
+ * Whether a provider has a first-party brand mark bundled here. A surface that
+ * would otherwise draw a remote catalog icon (Composio's) prefers this one, so
+ * Slack shows the same official mark everywhere rather than whatever the
+ * catalog returns, or the generic fallback when its icon fails (DITTO-2572).
+ */
+export function hasBundledBrandLogo(key: string | undefined): boolean {
+  if (resolveBrandSvg(key)) return true
+  const normalized = key?.trim().toLowerCase()
+  return !!normalized && Object.hasOwn(BRAND_IMAGES, normalized)
 }
 
 /**

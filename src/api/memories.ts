@@ -90,11 +90,17 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
   // so pre-flag backend responses still validate.
   agentSaved: z.boolean().optional(),
-  // Server-owned delivery provenance ("mcp", "app_connected", "agent_welcome"); see
-  // Memory.messageOrigin.
+  // Server-owned delivery provenance ("mcp", "app_connected", "agent_welcome",
+  // "chat_platform", "approval_outcome"); see Memory.messageOrigin.
   messageContext: MessageContextSchema.optional().catch(undefined),
   messageOrigin: z
-    .enum(["mcp", "app_connected", "agent_welcome"])
+    .enum([
+      "mcp",
+      "app_connected",
+      "agent_welcome",
+      "chat_platform",
+      "approval_outcome",
+    ])
     .optional()
     .catch(undefined),
   // Per-arm retrieval provenance on a search result (see Memory.retrievedBy).
@@ -176,6 +182,24 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       stopped: z.boolean().optional(),
       execution: z
         .object({
+          orchestration: z
+            .object({
+              mode: z.string(),
+              mainModel: z.string(),
+              costNanoUsd: z.number().nonnegative(),
+              limitNanoUsd: z.number().nonnegative(),
+              steps: z.array(
+                z.object({
+                  role: z.string(),
+                  model: z.string(),
+                  costNanoUsd: z.number().nonnegative(),
+                  elapsedMs: z.number().nonnegative(),
+                  usagePending: z.boolean().optional(),
+                })
+              ),
+            })
+            .optional()
+            .catch(undefined),
           requestID: z.string().optional(),
           // Display-only. A record with an odd routing block drops just that
           // block: one unparseable pair would fail the whole conversations page.
@@ -380,7 +404,7 @@ export async function deleteExternalMemory(id: string) {
 }
 
 // Full response schema with memories and details
-const SearchWithDetailsResponseSchema = z.object({
+export const SearchWithDetailsResponseSchema = z.object({
   memories: z.array(MemorySchema),
   details: z.record(z.string(), SearchWithDetailsPairSchema),
   externalMemories: z.array(ExternalMemorySchema).optional().default([]),

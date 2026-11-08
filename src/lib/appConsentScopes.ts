@@ -1,0 +1,106 @@
+import { msg } from "solid-translate"
+
+// Human-readable label for a memories scope.
+export function scopeLabel(scope: string): string {
+  switch (scope) {
+    case "memories:read:main":
+      return msg("Read your personal Space")
+    case "memories:create:main":
+      return msg("Save new memories to your personal Space")
+    case "memories:update:main":
+      return msg("Update existing memories in your personal Space")
+    case "memories:delete:main":
+      return msg("Delete memories in your personal Space")
+    case "memories:archive:main":
+      return msg("Archive memories in your personal Space")
+    case "memories:read:app":
+      return msg("Read its own app memory")
+    case "memories:create:app":
+      return msg("Save new memories to its app memory")
+    case "memories:update:app":
+      return msg("Update its app memories")
+    case "memories:delete:app":
+      return msg("Delete its app memories")
+    case "memories:archive:app":
+      return msg("Archive its app memories")
+    // Legacy: pre-split "write" grants (migrated to the granular verbs).
+    case "memories:write:main":
+      return msg("Write to your personal Space")
+    case "memories:write:app":
+      return msg("Write to its own app memory")
+    case "memories:read:subscriptions":
+      return msg("Read the workspaces you've subscribed to")
+    case "profile:read:name":
+      return msg("Read your name")
+    case "profile:read:username":
+      return msg("Read your username (@handle)")
+    default:
+      return scope
+  }
+}
+
+// A longer, plain-language description of what granting a scope lets the app do.
+// Shown under the label on the consent screen so the user understands the ask.
+export function scopeDescription(scope: string): string {
+  switch (scope) {
+    case "memories:read:main":
+      return msg("The app can read everything in your personal Space.")
+    case "memories:create:main":
+      return msg(
+        "The app can save NEW memories into your personal Space. It cannot change or remove existing ones."
+      )
+    case "memories:update:main":
+      return msg(
+        "The app can modify EXISTING memories in your personal Space. This is sensitive — it can rewrite what you've stored."
+      )
+    case "memories:delete:main":
+      return msg(
+        "The app can permanently DELETE memories from your personal Space. This is sensitive."
+      )
+    case "memories:archive:main":
+      return msg(
+        "The app can ARCHIVE memories in your personal Space, removing them from active use."
+      )
+    case "memories:read:app":
+      return msg(
+        "The app can read the isolated memory it keeps just for you. It cannot see your personal Space."
+      )
+    case "memories:create:app":
+      return msg(
+        "The app can save new memories into the isolated memory it keeps just for you. It cannot touch your personal Space."
+      )
+    case "memories:update:app":
+      return msg(
+        "The app can update memories in the isolated memory it keeps just for you. It cannot touch your personal Space."
+      )
+    case "memories:delete:app":
+      return msg(
+        "The app can delete memories from the isolated memory it keeps just for you. It cannot touch your personal Space."
+      )
+    case "memories:archive:app":
+      return msg(
+        "The app can archive memories in the isolated memory it keeps just for you. It cannot touch your personal Space."
+      )
+    // Legacy: pre-split "write" grants (migrated to the granular verbs).
+    case "memories:write:main":
+      return msg("The app can add to and change your personal Space.")
+    case "memories:write:app":
+      return msg(
+        "The app can write to the isolated memory it keeps just for you. It cannot touch your personal Space."
+      )
+    case "memories:read:subscriptions":
+      return msg(
+        "The app can read the public workspaces you've chosen to subscribe to."
+      )
+    case "profile:read:name":
+      return msg("The app can see your display name.")
+    case "profile:read:username":
+      return msg("The app can see your @username.")
+    default:
+      return msg("Grant this permission to the app.")
+  }
+}
+
+export function isMainScope(scope: string): boolean {
+  return scope.endsWith(":main")
+}

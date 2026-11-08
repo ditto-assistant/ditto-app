@@ -64,6 +64,15 @@ export const NOTIFICATION_KINDS = [
     hint: "When a message finishes while you're somewhere else.",
   },
   {
+    // An OPT-IN preference rather than a kind: the backend reads it with an
+    // absent-row default of OFF, so a workflow started from a chat that stops
+    // on a question only notifies (as workflow_needs_you) once this is on.
+    kind: "workflow_needs_you_in_chat",
+    label: "Workflow questions in chats",
+    hint: "When a workflow you started in a chat stops to ask you something. Off unless you turn it on.",
+    defaultEnabled: false,
+  },
+  {
     kind: "agent_job_awaiting_approval",
     label: "Agent tasks awaiting approval",
     hint: "A Ditto Code plan is ready for your review.",
@@ -456,9 +465,25 @@ export function dismissInboxNotification(serverId: string): void {
 }
 
 /**
+ * Whether a notification preference is on. The server returns only explicit
+ * rows, so an absent one takes the kind's default: on for the per-kind mutes,
+ * off for an opt-in (`defaultEnabled: false`), matching how the backend reads
+ * each.
+ */
+export function resolveNotificationPreference(
+  preferences: Record<string, boolean>,
+  kind: string
+): boolean {
+  const explicit = preferences[kind]
+  if (explicit !== undefined) return explicit
+  const entry = NOTIFICATION_KINDS.find((item) => item.kind === kind)
+  return !(entry && "defaultEnabled" in entry && entry.defaultEnabled === false)
+}
+
+/**
  * Per-kind mutes. The server returns ONLY explicit rows, so `isEnabled`
- * resolves the documented default (absent = enabled) here rather than
- * expecting the server to enumerate every kind.
+ * resolves the documented default (absent = enabled, or off for an opt-in)
+ * here rather than expecting the server to enumerate every kind.
  */
 export function useNotificationPreferences() {
   const enabled = useFeature(FLAG_NOTIFICATIONS)
@@ -478,7 +503,8 @@ export function useNotificationPreferences() {
     () => queryData(query)?.preferences ?? {}
   )
 
-  const isEnabled = (kind: string): boolean => preferences()[kind] !== false
+  const isEnabled = (kind: string): boolean =>
+    resolveNotificationPreference(preferences(), kind)
 
   const update = useMutation(() => ({
     mutationFn: (next: Record<string, boolean>) =>

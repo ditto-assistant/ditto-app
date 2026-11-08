@@ -1,4 +1,10 @@
 import { queryData } from "@/lib/queryData"
+import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
+import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
+import {
+  queuedTrajectoryControl,
+  readTrajectoryControl,
+} from "@/lib/trajectoryControl"
 import { compactionEntryKey } from "@/api/threadCompaction"
 import {
   CompactionDrawerEntry,
@@ -480,7 +486,8 @@ export const queuedPromptMetadata = (
   surfaceContext?: ConversationSurfaceContext,
   memorySourceProviders: string[] = [],
   contextMentions: PromptContextMention[] = [],
-  conversationStart?: ConversationStart
+  conversationStart?: ConversationStart,
+  orchestrationUserID?: string
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -497,6 +504,13 @@ export const queuedPromptMetadata = (
   // worker carries it onto the saved pair, which is what draws the feed's
   // "new conversation" divider after a reload.
   ...(conversationStart ? { conversationStart } : {}),
+  ...(orchestrationUserID &&
+  !a2uiAction &&
+  !surfaceContext &&
+  input.every((part) => part.type === "text") &&
+  readTrajectoryControl(orchestrationUserID, kgID)
+    ? { orchestration: readTrajectoryControl(orchestrationUserID, kgID) }
+    : {}),
 })
 
 type UploadProgressState = {
@@ -755,6 +769,11 @@ const STOP_TERMINAL_GRACE_MS = 10_000
  * Submitting without any frame for it (start, finish, error). After that the
  * composer stops claiming a turn it cannot see. */
 const SUBMIT_HANDOFF_GRACE_MS = 15_000
+
+/** How long a lone queued row, with nothing running or waiting beside it, is
+ * read as a turn the server is about to start rather than a wait. A preview
+ * showed queued -> running within a few hundred ms. */
+const ABOUT_TO_START_GRACE_MS = 2_000
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
@@ -980,6 +999,9 @@ export default function SendMessage(props: SendMessageProps) {
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isInternalDragActive, setIsInternalDragActive] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
+  const [voiceRecordingIntent, setVoiceRecordingIntent] = createSignal<
+    "audio" | "dictation"
+  >("audio")
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -1796,6 +1818,10 @@ export default function SendMessage(props: SendMessageProps) {
         return "Anthropic"
       case "chutes":
         return "Chutes"
+      case "engy":
+        return "Engy"
+      case "instant":
+        return "Instant"
       case "gm":
         return "GM"
       case "openrouter":
@@ -1819,6 +1845,8 @@ export default function SendMessage(props: SendMessageProps) {
         return !!queryData(user)?.chutesKey?.enabled
       case "engy":
         return !!queryData(user)?.engyKey?.enabled
+      case "instant":
+        return !!queryData(user)?.instantKey?.enabled
       case "google-ai":
         return !!queryData(user)?.googleAIKey?.enabled
       default:
@@ -3247,27 +3275,24 @@ export default function SendMessage(props: SendMessageProps) {
     retry: false,
   }))
   const [activeQueueState, setActiveQueueState] = createSignal<ChatQueueState>()
-  // A cached .data read can subscribe a memo to Solid Query's resource before
-  // its first microtask settles. Later queue refetches then briefly replace
-  // the entire composer with its Suspense fallback, detaching the textarea.
-  // Effects track queue/key updates without registering a Suspense owner.
+  // Read from the cache, not `chatQueueQuery.data` (DITTO-2553): the query's
+  // async data node for a newly opened agent held the whole thread switch until
+  // this request answered, and a `.data` read in a tracked scope also evicted
+  // the composer into its Suspense fallback on refetch. The snapshot is
+  // undefined until the entry has successful data, as the old gate was.
+  const chatQueueState = useChatQueueSnapshot(() =>
+    chatQueueKey(activeGraph().kgID, activeAgentId())
+  )
   createEffect(
-    () => [queryData(chatQueueQuery), activeAgentId()],
-    () => {
-      if (
-        chatQueueQuery.isLoading ||
-        chatQueueQuery.isPending ||
-        chatQueueQuery.status !== "success"
-      ) {
-        setActiveQueueState(undefined)
-        return
-      }
-      const state = queryData(chatQueueQuery)
-      // Solid Query can briefly expose a previous successful queue snapshot while
-      // the active thread key changes. Never let another agent's queue drive this
-      // visible composer's Queue/Send decision.
+    () => [chatQueueState(), activeAgentId()] as const,
+    ([state, agentID]) => {
+      // Never let another agent's queue drive this visible composer's
+      // Queue/Send decision.
+      // A fresh object per revision, so a patched queue always notifies.
       setActiveQueueState(
-        state?.agentID && state.agentID !== activeAgentId() ? undefined : state
+        state?.agentID && state.agentID !== agentID
+          ? undefined
+          : state && { ...state }
       )
     }
   )
@@ -3537,17 +3562,99 @@ export default function SendMessage(props: SendMessageProps) {
   const activeStartingQueueMessageIDs = createMemo(() =>
     queueRefIDsForAgent(startingQueueMessageRefs(), activeAgentId())
   )
+  // Every device open on a chat sees a new turn arrive `queued` and turn
+  // `running` a moment later: the server starts a turn at once when nothing
+  // else is running or waiting in its chat, and says so in a later frame.
+  // Only the device that sent it can mark it starting, so on every other
+  // device a lone queued row is read as about to start for
+  // ABOUT_TO_START_GRACE_MS. One still queued after that is a real wait, and
+  // rows already waiting when a chat's queue loads show at once.
+  const queuedRowFirstSeen = new Map<string, number>()
+  let queuedRowSeenAgentID: string | null = null
+  const [queuedRowGraceVersion, setQueuedRowGraceVersion] = createSignal(0)
+  let queuedRowGraceTimer: ReturnType<typeof setTimeout> | null = null
+  // Query data is reconciled in place, so a new row does not change the
+  // state's identity: track the queued row ids themselves.
+  createEffect(
+    () => {
+      const state = activeQueueState()
+      return [
+        state === undefined,
+        activeAgentId(),
+        (state?.items ?? [])
+          .filter((row) => row.status === "queued")
+          .map(queueRowID)
+          .filter((key) => key.length > 0),
+      ] as const
+    },
+    ([missing, agentID, queuedKeys]) => {
+      if (missing) {
+        queuedRowSeenAgentID = null
+        return
+      }
+      const loaded = queuedRowSeenAgentID === agentID
+      queuedRowSeenAgentID = agentID
+      // 0 = known before this chat's queue loaded: never about to start.
+      const now = loaded ? Date.now() : 0
+      const present = new Set(queuedKeys)
+      for (const key of present)
+        if (!queuedRowFirstSeen.has(key)) queuedRowFirstSeen.set(key, now)
+      for (const key of queuedRowFirstSeen.keys())
+        if (!present.has(key)) queuedRowFirstSeen.delete(key)
+      if (queuedRowGraceTimer !== null) clearTimeout(queuedRowGraceTimer)
+      queuedRowGraceTimer = null
+      // Wake when the earliest row still in its grace runs out of it, so a
+      // later queue change never pushes back a reveal that is already due.
+      const nowMs = Date.now()
+      let nextReveal = Infinity
+      for (const seen of queuedRowFirstSeen.values()) {
+        const reveal = seen + ABOUT_TO_START_GRACE_MS
+        if (reveal > nowMs && reveal < nextReveal) nextReveal = reveal
+      }
+      if (nextReveal === Infinity) return
+      queuedRowGraceTimer = setTimeout(() => {
+        queuedRowGraceTimer = null
+        setQueuedRowGraceVersion((version) => version + 1)
+      }, nextReveal - nowMs)
+    }
+  )
+  onCleanup(() => {
+    if (queuedRowGraceTimer !== null) clearTimeout(queuedRowGraceTimer)
+  })
+  const isLoneRowAboutToStart = (
+    items: readonly ChatSocketEvent[],
+    row: ChatSocketEvent
+  ) => {
+    if (isThreadWaiting(activeAgentId())) return false
+    const othersActive = items.some(
+      (item) =>
+        item !== row && (item.status === "queued" || item.status === "running")
+    )
+    if (othersActive) return false
+    // A row not recorded yet is new only once this chat's queue has loaded;
+    // before that it was already waiting when the queue arrived.
+    // A row with no id cannot be timed, so it is never held back.
+    const key = queueRowID(row)
+    if (!key) return false
+    const seen =
+      queuedRowFirstSeen.get(key) ??
+      (queuedRowSeenAgentID === activeAgentId() ? Date.now() : 0)
+    return Date.now() - seen < ABOUT_TO_START_GRACE_MS
+  }
   const activeQueuedMessages = createMemo(() => {
+    queuedRowGraceVersion()
     const locallyRunningIDs = activeLocallyRunningQueueMessageIDs()
     const locallyCompletedIDs = activeLocallyCompletedQueueMessageIDs()
     const startingIDs = activeStartingQueueMessageIDs()
-    return (activeQueueState()?.items ?? [])
+    const items = activeQueueState()?.items ?? []
+    return items
       .filter(
         (item) =>
           item.status === "queued" &&
           !queueRowHasTrackedID(item, locallyRunningIDs) &&
           !queueRowHasTrackedID(item, locallyCompletedIDs) &&
-          !queueRowHasTrackedID(item, startingIDs)
+          !queueRowHasTrackedID(item, startingIDs) &&
+          !isLoneRowAboutToStart(items, item)
       )
       .slice()
       .sort(compareQueueRows)
@@ -3694,6 +3801,27 @@ export default function SendMessage(props: SendMessageProps) {
   // What the device capture and the stylesheet read: a projection of the
   // two machines, with the values they had before the machines existed.
   const composerVisualMode = () => composerModeFor(composerSendControl())
+  let compactAttachAction: (() => void) | undefined
+  const compactMobileComposer = () =>
+    !isDesktopViewport() && !codeChromeActive()
+  // A draft (including attachments or edits) always owns Send. While busy,
+  // keep the existing Stop/queue machine in charge rather than offering Live.
+  const showCompactLiveAction = () =>
+    compactMobileComposer() &&
+    hasAudioInput() &&
+    composerDraftState() === "empty" &&
+    composerTurnState() === "idle" &&
+    !editingMessage()
+  // Keep ownership in the composer when its Live button becomes Send. The
+  // header otherwise mistakes the unmounted button for a missing composer
+  // and adds another Live control while the user is typing.
+  registerComposerLiveEntry(
+    () =>
+      compactMobileComposer() &&
+      hasAudioInput() &&
+      !showUsageLimitCard() &&
+      ["chat", "new-chat", "temporary"].includes(mainSurface())
+  )
   // The bot this composer talks to, by name, when it is not Main Ditto:
   // "Message Ditto" in another bot's chat misdirects the reader.
   const activeBotName = createMemo((): string => {
@@ -5092,7 +5220,9 @@ export default function SendMessage(props: SendMessageProps) {
             a2uiAction,
             surfaceContext,
             memorySourceProviders(),
-            contextMentions
+            contextMentions,
+            undefined,
+            userID
           ),
         },
       })
@@ -5223,7 +5353,10 @@ export default function SendMessage(props: SendMessageProps) {
       : [{ type: "text", content: row.content }]
   }
 
-  const queuedPromptRequestOptions = (row: ChatSocketEvent) => {
+  const queuedPromptRequestOptions = (
+    row: ChatSocketEvent,
+    targetKgID: string
+  ) => {
     const metadata = queueEditMetadata(row, row.content)
     const parsedAction = A2UIClientActionSchema.safeParse(metadata.a2uiAction)
     const rawSurface = metadata.surfaceContext
@@ -5260,6 +5393,11 @@ export default function SendMessage(props: SendMessageProps) {
         : undefined
     return {
       skipMemories: metadata.skipMemories === true ? true : undefined,
+      orchestration: queuedTrajectoryControl(
+        metadata.orchestration,
+        metadata.kgID,
+        targetKgID
+      ),
       memorySourceProviders,
       contextMentions,
       a2uiAction: parsedAction.success ? parsedAction.data : undefined,
@@ -5631,7 +5769,10 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const input = queuedPromptInput(claimedPromptRow)
-      const queuedOptions = queuedPromptRequestOptions(claimedPromptRow)
+      const queuedOptions = queuedPromptRequestOptions(
+        claimedPromptRow,
+        target.kgID
+      )
       const messageText =
         input.find((part) => part.type === "text")?.content ??
         claimedPromptRow.content
@@ -5660,6 +5801,7 @@ export default function SendMessage(props: SendMessageProps) {
         kgID: target.kgID,
         clientMessageID,
         skipMemories: queuedOptions.skipMemories,
+        orchestration: queuedOptions.orchestration,
         memorySourceProviders: queuedOptions.memorySourceProviders,
         contextMentions: queuedOptions.contextMentions,
         a2uiAction: queuedOptions.a2uiAction,
@@ -6605,14 +6747,23 @@ export default function SendMessage(props: SendMessageProps) {
         !pinnedTargetThreadID && targetThreadId !== activeThreadId()
       const commandDrivenSubmit = usesBackendQueueScheduler()
 
-      // The draft is personal Main now, whose feed is on screen. Show Main
-      // before this turn's stream starts: ChatFeed leaves the draft surface
-      // the moment a stream begins on the displayed feed, and a surface change
-      // the draft did not carry reads as the chat having changed under it.
+      // The turn lands in the feed on screen. Show that chat before the turn
+      // is drawn: ChatFeed leaves Home the moment a `sending-*` row or a local
+      // stream appears on the displayed feed, and a surface change the draft
+      // did not carry reads as the chat having changed under it. That covers
+      // a Main draft and also Home with no draft at all (desktop Home reached
+      // through history or the chats directory, DITTO-2159), whose send went
+      // to Main and then aborted as "Workspace changed" once ChatFeed moved.
+      // A send that opens another chat leaves Home with that activation below.
+      // A pinned send (Live Mode, an aside) writes a chat that is not on
+      // screen and deliberately stays put, so it leaves nothing.
       if (
-        (draftWritesMain || continuesMain || homePlacement === "main") &&
-        !targetThreadId &&
-        mainSurface() !== "chat"
+        ((draftWritesMain || continuesMain || homePlacement === "main") &&
+          !targetThreadId &&
+          mainSurface() !== "chat") ||
+        (mainSurface() === "new-chat" &&
+          !pinnedTargetThreadID &&
+          !shouldActivateTargetThread)
       ) {
         const mayTransferDraft = composerRevisions.owns(
           submissionRevision,
@@ -6891,6 +7042,10 @@ export default function SendMessage(props: SendMessageProps) {
             beforeActivation
           )
           setActiveThreadId(targetThreadId, { invalidateConversations: false })
+          // Opened from Home (a placed message, a new agent thread): leave Home
+          // in the same step, or ChatFeed does it on the next flush when it
+          // sees this turn's row, after the lease was taken (DITTO-2159).
+          if (mainSurface() === "new-chat") requestMainAgent()
           flush()
           if (mayTransferDraft) {
             submissionRevision = observeComposerRevision()
@@ -7039,7 +7194,8 @@ export default function SendMessage(props: SendMessageProps) {
                 surfaceContext,
                 memorySourceProviders(),
                 contextMentions,
-                conversationStart
+                conversationStart,
+                userID
               ),
             },
           })
@@ -8334,6 +8490,14 @@ export default function SendMessage(props: SendMessageProps) {
       action: "view",
       context: "audio_message",
     })
+    setVoiceRecordingIntent("audio")
+    setIsVoiceRecording(true)
+  }
+
+  const startDictation = () => {
+    if (isSimulator) return gate()
+    track("media", { action: "view", context: "dictation" })
+    setVoiceRecordingIntent("dictation")
     setIsVoiceRecording(true)
   }
 
@@ -8990,9 +9154,13 @@ export default function SendMessage(props: SendMessageProps) {
     contextPointerStarts.delete(event.pointerId)
   }
 
+  // A factory: call it here, under the composer's owner, so the floating Live
+  // orb measures this composer and lifts above Send (DITTO-1356, FB-3).
+  const dockObstacleRef = liveDockObstacleRef()
+
   return (
     <div
-      ref={liveDockObstacleRef}
+      ref={dockObstacleRef}
       class="composer-shell-root relative w-full z-200 border-t border-border"
       style={{
         background: "var(--footer-background)",
@@ -9038,6 +9206,7 @@ export default function SendMessage(props: SendMessageProps) {
         <ComposerFrame
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
+          data-compact-mobile={compactMobileComposer() ? "true" : undefined}
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={composerLayout()}
           data-v2-composer-flow={composerFlowLayout()}
@@ -10024,92 +10193,94 @@ export default function SendMessage(props: SendMessageProps) {
                           </Show>
                         }
                       >
-                        <DropdownMenu
-                          open={isRecallMenuOpen()}
-                          onOpenChange={setIsRecallMenuOpen}
-                        >
-                          <DropdownMenuTrigger
-                            class="composer-context-chip composer-recall-chip"
-                            title={
-                              memoryRecallEnabled()
-                                ? t(msg("Memory recall on"))
-                                : t(msg("Memory recall off"))
-                            }
-                            aria-label={
-                              memoryRecallEnabled()
-                                ? t(msg("Memory recall on"))
-                                : t(msg("Memory recall off"))
-                            }
-                            aria-pressed={
-                              memoryRecallEnabled() ? "true" : "false"
-                            }
-                            tabindex={isContextPanelVisible() ? 0 : -1}
-                            disabled={!isContextPanelVisible()}
-                            ref={[
-                              captureEvent(
-                                "pointerdown",
-                                (
-                                  event: PointerEvent & {
-                                    currentTarget: HTMLButtonElement
-                                  }
-                                ) => {
-                                  event.stopPropagation()
-                                  preserveComposerContextFocus(event)
-                                }
-                              ),
-                              captureEvent(
-                                "pointerup",
-                                (
-                                  event: PointerEvent & {
-                                    currentTarget: HTMLButtonElement
-                                  }
-                                ) => {
-                                  event.stopPropagation()
-                                  if (completeComposerContextTap(event)) {
-                                    setIsRecallMenuOpen(!isRecallMenuOpen())
-                                  }
-                                }
-                              ),
-                              captureEvent(
-                                "pointercancel",
-                                (
-                                  event: PointerEvent & {
-                                    currentTarget: HTMLButtonElement
-                                  }
-                                ) => {
-                                  event.stopPropagation()
-                                  cancelComposerContextTap(event)
-                                }
-                              ),
-                              captureEvent(
-                                "click",
-                                (
-                                  event: MouseEvent & {
-                                    currentTarget: HTMLButtonElement
-                                  }
-                                ) => {
-                                  if (event.detail === 0) return
-                                  event.preventDefault()
-                                  event.stopPropagation()
-                                }
-                              ),
-                            ]}
+                        <Show when={!compactMobileComposer()}>
+                          <DropdownMenu
+                            open={isRecallMenuOpen()}
+                            onOpenChange={setIsRecallMenuOpen}
                           >
-                            <BrandIcon name="bookmark" />
-                            {/* One word, not a status line: "on" is the
+                            <DropdownMenuTrigger
+                              class="composer-context-chip composer-recall-chip"
+                              title={
+                                memoryRecallEnabled()
+                                  ? t(msg("Memory recall on"))
+                                  : t(msg("Memory recall off"))
+                              }
+                              aria-label={
+                                memoryRecallEnabled()
+                                  ? t(msg("Memory recall on"))
+                                  : t(msg("Memory recall off"))
+                              }
+                              aria-pressed={
+                                memoryRecallEnabled() ? "true" : "false"
+                              }
+                              tabindex={isContextPanelVisible() ? 0 : -1}
+                              disabled={!isContextPanelVisible()}
+                              ref={[
+                                captureEvent(
+                                  "pointerdown",
+                                  (
+                                    event: PointerEvent & {
+                                      currentTarget: HTMLButtonElement
+                                    }
+                                  ) => {
+                                    event.stopPropagation()
+                                    preserveComposerContextFocus(event)
+                                  }
+                                ),
+                                captureEvent(
+                                  "pointerup",
+                                  (
+                                    event: PointerEvent & {
+                                      currentTarget: HTMLButtonElement
+                                    }
+                                  ) => {
+                                    event.stopPropagation()
+                                    if (completeComposerContextTap(event)) {
+                                      setIsRecallMenuOpen(!isRecallMenuOpen())
+                                    }
+                                  }
+                                ),
+                                captureEvent(
+                                  "pointercancel",
+                                  (
+                                    event: PointerEvent & {
+                                      currentTarget: HTMLButtonElement
+                                    }
+                                  ) => {
+                                    event.stopPropagation()
+                                    cancelComposerContextTap(event)
+                                  }
+                                ),
+                                captureEvent(
+                                  "click",
+                                  (
+                                    event: MouseEvent & {
+                                      currentTarget: HTMLButtonElement
+                                    }
+                                  ) => {
+                                    if (event.detail === 0) return
+                                    event.preventDefault()
+                                    event.stopPropagation()
+                                  }
+                                ),
+                              ]}
+                            >
+                              <BrandIcon name="bookmark" />
+                              {/* One word, not a status line: "on" is the
                                 norm, so only the exception says so. */}
-                            <span class="composer-recall-label">
-                              {memoryRecallEnabled()
-                                ? t(msg("Memory"))
-                                : t(msg("Memory off"))}
-                            </span>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            onEscapeKeyDown={() => setIsContextFocused(true)}
-                          >
-                            {recallMenuItems()}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                              <span class="composer-recall-label">
+                                {memoryRecallEnabled()
+                                  ? t(msg("Memory"))
+                                  : t(msg("Memory off"))}
+                              </span>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent
+                              onEscapeKeyDown={() => setIsContextFocused(true)}
+                            >
+                              {recallMenuItems()}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </Show>
 
                         <button
                           ref={modelContextTriggerRef}
@@ -10368,6 +10539,7 @@ export default function SendMessage(props: SendMessageProps) {
                   when={!isVoiceRecording()}
                   fallback={
                     <InlineVoiceRecorder
+                      dictation={voiceRecordingIntent() === "dictation"}
                       audioAttachmentDisabledReason={audioInputDisabledReason()}
                       onAttachAudio={handleVoiceAttachAudio}
                       onTranscribe={handleVoiceTranscribe}
@@ -10383,7 +10555,9 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-leading-actions"
                       class="flex min-w-0 flex-1 items-center gap-1.5"
                     >
-                      <Show when={isPhoneComposer()}>
+                      <Show
+                        when={isPhoneComposer() && !compactMobileComposer()}
+                      >
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -10456,9 +10630,17 @@ export default function SendMessage(props: SendMessageProps) {
                                 ? fileInputDisabledReason()
                                 : imageInputDisabledReason()
                             }
+                            trigger={
+                              compactMobileComposer() ? "plain-plus" : "plus"
+                            }
                             triggerLabel={t(msg("Add"))}
                             triggerAriaLabel={t(msg("Add context or action"))}
                             triggerClass="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            contentClass={
+                              compactMobileComposer()
+                                ? "composer-action-menu floating-menu portal-scope compact-composer-menu"
+                                : undefined
+                            }
                             filesAccept={documentPickerAccept()}
                             onCamera={() => {
                               if (isSimulator) return gate()
@@ -10470,7 +10652,25 @@ export default function SendMessage(props: SendMessageProps) {
                               props.onCameraOpen()
                             }}
                             onFiles={(picked) => void attachPickedFiles(picked)}
+                            onCloseAutoFocus={(event) => {
+                              const action = compactAttachAction
+                              compactAttachAction = undefined
+                              if (!action) return
+                              event.preventDefault()
+                              action()
+                            }}
                           >
+                            <Show when={compactMobileComposer()}>
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  compactAttachAction = openMobileMentionMenu
+                                }}
+                                class="composer-menu-item"
+                              >
+                                <AtSign class="brand-icon" />
+                                <T>Add connected source</T>
+                              </DropdownMenuItem>
+                            </Show>
                             <Show when={hasAudioInput()}>
                               <DropdownMenuItem
                                 onClick={startMeetingMode}
@@ -10503,6 +10703,15 @@ export default function SendMessage(props: SendMessageProps) {
                                 <T>Create task</T>
                               </span>
                             </DropdownMenuItem>
+                            <Show when={compactMobileComposer()}>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuGroup>
+                                <DropdownMenuLabel>
+                                  <T>Memory</T>
+                                </DropdownMenuLabel>
+                                {recallMenuItems()}
+                              </DropdownMenuGroup>
+                            </Show>
                           </ComposerAttachMenu>
                         </div>
 
@@ -10626,7 +10835,9 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-trailing-actions"
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
-                      <Show when={!codeChromeActive()}>
+                      <Show
+                        when={!codeChromeActive() && !compactMobileComposer()}
+                      >
                         <div>
                           <DropdownMenu placement="top-end">
                             <Tooltip>
@@ -10669,7 +10880,13 @@ export default function SendMessage(props: SendMessageProps) {
                         </div>
                       </Show>
 
-                      <Show when={hasAudioInput() && !codeChromeActive()}>
+                      <Show
+                        when={
+                          hasAudioInput() &&
+                          !codeChromeActive() &&
+                          !compactMobileComposer()
+                        }
+                      >
                         <Show
                           when={shouldUseCompactMediaControls()}
                           fallback={
@@ -10769,6 +10986,26 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
+                      <Show when={compactMobileComposer() && hasAudioInput()}>
+                        <Tooltip>
+                          <TooltipTrigger
+                            type="button"
+                            class="composer-dictation-button"
+                            aria-label={t(msg("Dictate message"))}
+                            disabled={isUploading() || liveMode.isActive()}
+                            onClick={startDictation}
+                            onPointerDown={vibrateLight}
+                          >
+                            <Mic class="brand-icon" aria-hidden="true" />
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {liveMode.isActive()
+                              ? t(msg("End the live call to dictate a message"))
+                              : t(msg("Dictate message"))}
+                          </TooltipContent>
+                        </Tooltip>
+                      </Show>
+
                       {/* Keep Stop reachable beside a follow-up or file draft.
                           An empty streaming composer retains its single Stop. */}
                       <div
@@ -10805,7 +11042,9 @@ export default function SendMessage(props: SendMessageProps) {
                             when={
                               !codeChromeActive() &&
                               !showSeparateStop() &&
-                              hasAudioInput()
+                              hasAudioInput() &&
+                              (!compactMobileComposer() ||
+                                showCompactLiveAction())
                             }
                           >
                             {/* Live may start mid-reply: voice prompts queue
@@ -10821,114 +11060,133 @@ export default function SendMessage(props: SendMessageProps) {
                               }
                             />
                           </Show>
-                          <Tooltip>
-                            <TooltipTrigger
-                              type="button"
-                              onClick={() => {
-                                if (showStopInSendSlot()) {
-                                  handleStopGeneration()
-                                  return
+                          <Show when={!showCompactLiveAction()}>
+                            <Tooltip>
+                              <TooltipTrigger
+                                type="button"
+                                onClick={() => {
+                                  if (showStopInSendSlot()) {
+                                    handleStopGeneration()
+                                    return
+                                  }
+                                  handleSubmit()
+                                }}
+                                disabled={
+                                  (showStopInSendSlot() && stoppingHere()) ||
+                                  (!showStopInSendSlot() &&
+                                    (showSalesPitch() ||
+                                      isUploading() ||
+                                      isAuthLoading() ||
+                                      codeTaskStartPending() ||
+                                      !!composerWriteBlockedReason() ||
+                                      !!codeThreadReplyBlockedReason()))
                                 }
-                                handleSubmit()
-                              }}
-                              disabled={
-                                (showStopInSendSlot() && stoppingHere()) ||
-                                (!showStopInSendSlot() &&
-                                  (showSalesPitch() ||
-                                    isUploading() ||
-                                    isAuthLoading() ||
-                                    codeTaskStartPending() ||
-                                    !!composerWriteBlockedReason() ||
-                                    !!codeThreadReplyBlockedReason()))
-                              }
-                              aria-label={
-                                showStopInSendSlot()
-                                  ? stopButtonLabel()
-                                  : isAuthLoading()
-                                    ? "Signing in..."
-                                    : codeTaskStartPending()
-                                      ? "Starting task..."
-                                      : isUploading()
-                                        ? "Uploading files..."
-                                        : composerWriteBlockedReason()
-                                          ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                          : queuesNextSend()
-                                            ? "Queue message"
-                                            : editingMessage()
-                                              ? "Save message edit"
-                                              : "Send message"
-                              }
-                              class={cn(
-                                "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
-                                showStopInSendSlot()
-                                  ? "bg-destructive text-destructive-foreground"
-                                  : "bg-card ring-1 ring-border",
-                                composerVisualMode() === "queue" &&
-                                  "flex-col gap-0"
-                              )}
-                              onPointerDown={(event) => {
-                                if (showStopInSendSlot()) {
-                                  vibrateLight()
-                                  return
+                                aria-label={
+                                  showStopInSendSlot()
+                                    ? stopButtonLabel()
+                                    : isAuthLoading()
+                                      ? "Signing in..."
+                                      : codeTaskStartPending()
+                                        ? "Starting task..."
+                                        : isUploading()
+                                          ? "Uploading files..."
+                                          : composerWriteBlockedReason()
+                                            ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                            : queuesNextSend()
+                                              ? "Queue message"
+                                              : editingMessage()
+                                                ? "Save message edit"
+                                                : "Send message"
                                 }
-                                handleSendPointerDown(event)
-                              }}
-                            >
-                              <Show
-                                when={showStopInSendSlot()}
-                                fallback={
-                                  <>
-                                    <Show
-                                      when={codeTaskStartPending()}
-                                      fallback={<BrandIcon name="send" />}
-                                    >
-                                      <Loader2
-                                        class="h-5 w-5 animate-spin"
-                                        aria-hidden="true"
-                                      />
-                                    </Show>
-                                    <Show
-                                      when={composerVisualMode() === "queue"}
-                                    >
-                                      <span
-                                        class="composer-queue-label text-[10px] font-medium leading-none"
-                                        aria-hidden="true"
-                                      >
-                                        <T>Queue</T>
-                                      </span>
-                                    </Show>
-                                  </>
-                                }
+                                class={cn(
+                                  "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
+                                  showStopInSendSlot()
+                                    ? "bg-destructive text-destructive-foreground"
+                                    : "bg-card ring-1 ring-border",
+                                  composerVisualMode() === "queue" &&
+                                    "flex-col gap-0"
+                                )}
+                                onPointerDown={(event) => {
+                                  if (showStopInSendSlot()) {
+                                    vibrateLight()
+                                    return
+                                  }
+                                  handleSendPointerDown(event)
+                                }}
                               >
-                                <Square class="h-5 w-5" />
-                              </Show>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              <Switch fallback={<T>Send message</T>}>
-                                <Match when={showStopInSendSlot()}>
-                                  <T>Stop generation</T>
-                                </Match>
-                                <Match when={showSalesPitch()}>
-                                  <T>Buy credits or add an API key</T>
-                                </Match>
-                                <Match when={isAuthLoading()}>
-                                  <T>Signing in...</T>
-                                </Match>
-                                <Match when={codeTaskStartPending()}>
-                                  <T>Starting task...</T>
-                                </Match>
-                                <Match when={isUploading()}>
-                                  <T>Uploading files...</T>
-                                </Match>
-                                <Match when={queuesNextSend()}>
-                                  <T>Queue message</T>
-                                </Match>
-                                <Match when={editingMessage()}>
-                                  <T>Save message edit</T>
-                                </Match>
-                              </Switch>
-                            </TooltipContent>
-                          </Tooltip>
+                                <Show
+                                  when={showStopInSendSlot()}
+                                  fallback={
+                                    <>
+                                      <Show
+                                        when={codeTaskStartPending()}
+                                        fallback={
+                                          compactMobileComposer() ? (
+                                            <svg
+                                              class="brand-icon"
+                                              viewBox="0 0 24 24"
+                                              fill="none"
+                                              stroke="currentColor"
+                                              stroke-width="1.7"
+                                              stroke-linecap="round"
+                                              stroke-linejoin="round"
+                                              aria-hidden="true"
+                                            >
+                                              <path d="M12 19V5M6 11l6-6 6 6" />
+                                            </svg>
+                                          ) : (
+                                            <BrandIcon name="send" />
+                                          )
+                                        }
+                                      >
+                                        <Loader2
+                                          class="h-5 w-5 animate-spin"
+                                          aria-hidden="true"
+                                        />
+                                      </Show>
+                                      <Show
+                                        when={composerVisualMode() === "queue"}
+                                      >
+                                        <span
+                                          class="composer-queue-label text-[10px] font-medium leading-none"
+                                          aria-hidden="true"
+                                        >
+                                          <T>Queue</T>
+                                        </span>
+                                      </Show>
+                                    </>
+                                  }
+                                >
+                                  <Square class="h-5 w-5" />
+                                </Show>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                <Switch fallback={<T>Send message</T>}>
+                                  <Match when={showStopInSendSlot()}>
+                                    <T>Stop generation</T>
+                                  </Match>
+                                  <Match when={showSalesPitch()}>
+                                    <T>Buy credits or add an API key</T>
+                                  </Match>
+                                  <Match when={isAuthLoading()}>
+                                    <T>Signing in...</T>
+                                  </Match>
+                                  <Match when={codeTaskStartPending()}>
+                                    <T>Starting task...</T>
+                                  </Match>
+                                  <Match when={isUploading()}>
+                                    <T>Uploading files...</T>
+                                  </Match>
+                                  <Match when={queuesNextSend()}>
+                                    <T>Queue message</T>
+                                  </Match>
+                                  <Match when={editingMessage()}>
+                                    <T>Save message edit</T>
+                                  </Match>
+                                </Switch>
+                              </TooltipContent>
+                            </Tooltip>
+                          </Show>
                         </div>
                       </div>
                     </div>

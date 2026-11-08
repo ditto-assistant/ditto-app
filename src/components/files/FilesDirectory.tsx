@@ -66,7 +66,11 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
-import { isImageArtifact, safeBrowserURL } from "@/lib/artifactTypes"
+import {
+  artifactOpenURL,
+  isImageArtifact,
+  safeBrowserURL,
+} from "@/lib/artifactTypes"
 import { previewDownloadName } from "@/components/files/filePreviewChrome"
 import {
   rightSidebarOpen,
@@ -532,8 +536,14 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return names
   })
 
-  const agentOptions = createMemo(() =>
-    buildAgentFilterOptions({
+  const agentOptions = createMemo(() => {
+    // This list is only rendered by Files. Keeping its large roster projection
+    // subscribed while another surface is open makes an account switch walk
+    // thousands of stale agent dependencies as query data becomes pending.
+    // Rebuild from the current scope when Files is opened again; the selected
+    // filter itself remains intact while it is hidden.
+    if (!directoryActive()) return []
+    return buildAgentFilterOptions({
       // Account-wide, including older agents such as Financial Advice that
       // may not appear in the currently loaded chat-sidebar pages.
       agents: completeAgentRoster(),
@@ -547,7 +557,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       sessionTitles: sessionTitles(),
       selectedId: agentFilter(),
     })
-  )
+  })
 
   const agentOptionById = createMemo(
     () => new Map(agentOptions().map((option) => [option.id, option]))
@@ -978,11 +988,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const openArtifact = (artifact: AgentArtifact): void => {
     if (deferSurfaceLeave(() => openArtifact(artifact))) return
     invalidateProjectOpen()
-    const imageURL = isImageArtifact(artifact)
-      ? safeBrowserURL(
-          artifact.fileURL || artifact.downloadURL || artifact.previewURL
-        )
-      : ""
+    // `fileURL` is the durable storage address with its signature stripped,
+    // so private buckets answer it with 403 (DITTO-2388). Show the signed or
+    // sealed preview the API minted for this read, like every other opener.
+    const imageURL = isImageArtifact(artifact) ? artifactOpenURL(artifact) : ""
     if (imageURL) {
       // Snapshot the visible collection before recording the open reorders Recents.
       // Keeping the library mounted also keeps its filters, focus and scroll.
@@ -990,9 +999,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       const gallery = artifacts()
         .filter((file) => isImageArtifact(file))
         .flatMap((file) => {
-          const url = safeBrowserURL(
-            file.fileURL || file.downloadURL || file.previewURL
-          )
+          const url = artifactOpenURL(file)
           return url
             ? [
                 {

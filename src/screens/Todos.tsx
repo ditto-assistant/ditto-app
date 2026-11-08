@@ -1,0 +1,509 @@
+import { useNavigate } from "@solidjs/router"
+import {
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  ChevronsDown,
+  ChevronsUp,
+  Circle,
+  Link2,
+  ListTodo,
+  Play,
+  Sparkles,
+  Trash2,
+  Undo2,
+  X,
+} from "lucide-solid"
+import { createMemo, createSignal, For, Show } from "solid-js"
+import {
+  linkLabel,
+  safeLinkHref,
+  type Todo,
+  todoColumn,
+  type TodoLink,
+  type TodoStatus,
+} from "@/api/todos"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import {
+  useAddTodoLink,
+  useCreateTodo,
+  useDeleteTodo,
+  useRemoveTodoLink,
+  useTodos,
+  useUpdateTodo,
+} from "@/hooks/useTodos"
+import { msg, T, useT } from "@/i18n"
+import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { queryData } from "@/lib/queryData"
+
+// Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
+// has a key ("LIFE-12"), a priority, links to issues elsewhere, and sits in one
+// of three columns. Ditto adds the to-dos it finds in saved memories; the
+// "Ditto found N to-dos" notification links here (/todos).
+
+const SECTIONS: { status: TodoStatus; label: string }[] = [
+  { status: "open", label: msg("To Do") },
+  { status: "doing", label: msg("In Progress") },
+  { status: "done", label: msg("Done") },
+]
+
+const PRIORITY_LABELS: Record<number, string> = {
+  1: msg("Highest"),
+  2: msg("High"),
+  3: msg("Medium"),
+  4: msg("Low"),
+  5: msg("Lowest"),
+}
+
+/** Files each to-do under its column, highest priority first, newest next. */
+export function groupTodos(items: readonly Todo[]): Record<TodoStatus, Todo[]> {
+  const out: Record<TodoStatus, Todo[]> = {
+    open: [],
+    doing: [],
+    done: [],
+    dropped: [],
+  }
+  for (const item of items) out[todoColumn(item.status)].push(item)
+  for (const column of Object.values(out)) {
+    column.sort(
+      (a, b) =>
+        (a.priority ?? 3) - (b.priority ?? 3) ||
+        (a.position ?? 0) - (b.position ?? 0)
+    )
+  }
+  return out
+}
+
+function dueLabel(dueAt: string | undefined): string {
+  if (!dueAt) return ""
+  const d = new Date(dueAt)
+  if (Number.isNaN(d.getTime())) return ""
+  // The backend resolves a due date to midnight in the user's own timezone
+  // ("by Friday" -> Friday 00:00 local), so it is shown in the viewer's zone.
+  // Formatting it in UTC put it on the previous day east of Greenwich.
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+}
+
+function PriorityIcon(props: { priority: number }) {
+  return (
+    <>
+      <Show when={props.priority === 1}>
+        <ChevronsUp class="h-4 w-4 text-destructive" aria-hidden="true" />
+      </Show>
+      <Show when={props.priority === 2}>
+        <ArrowUp class="h-4 w-4 text-destructive" aria-hidden="true" />
+      </Show>
+      <Show when={props.priority === 4}>
+        <ArrowDown class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+      </Show>
+      <Show when={props.priority === 5}>
+        <ChevronsDown
+          class="h-4 w-4 text-muted-foreground"
+          aria-hidden="true"
+        />
+      </Show>
+    </>
+  )
+}
+
+export default function Todos() {
+  const t = useT()
+  const navigate = useNavigate()
+  const todos = useTodos()
+  const create = useCreateTodo()
+  const update = useUpdateTodo()
+  const remove = useDeleteTodo()
+  // The same memory sheet About you opens from "See the memory".
+  const memoryViewer = useMemoryViewer()
+  const [draft, setDraft] = createSignal("")
+
+  const grouped = createMemo(() => groupTodos(queryData(todos)?.items ?? []))
+  const total = createMemo(
+    () => grouped().open.length + grouped().doing.length + grouped().done.length
+  )
+
+  const add = async (event: SubmitEvent) => {
+    event.preventDefault()
+    const title = draft().trim()
+    if (!title) return
+    try {
+      await create.mutate({ title })
+      setDraft("")
+    } catch {
+      // notifyError in the hook shows the reason; the draft is kept.
+    }
+  }
+
+  const setStatus = (item: Todo, status: TodoStatus) => {
+    void update.mutate({ id: item.id, patch: { status } }).catch(() => {})
+  }
+
+  return (
+    <div class="flex min-h-screen justify-center p-4">
+      <Card class="w-full max-w-6xl">
+        <CardHeader>
+          <CardTitle class="flex items-center gap-2">
+            <ListTodo class="h-5 w-5" aria-hidden="true" />
+            <h1 class="text-lg font-semibold">
+              <T>To-dos</T>
+            </h1>
+          </CardTitle>
+          <Show when={queryData(todos)?.extractionEnabled}>
+            <p class="flex items-center gap-1 text-sm text-muted-foreground">
+              <Sparkles class="h-4 w-4" aria-hidden="true" />
+              <T>
+                Ditto adds to-dos it finds in what you write and save. Each one
+                shows the words it came from.
+              </T>
+            </p>
+          </Show>
+        </CardHeader>
+        <CardContent class="space-y-6">
+          <form class="flex max-w-2xl gap-2" onSubmit={add}>
+            <label class="sr-only" for="todo-new">
+              <T>New to-do</T>
+            </label>
+            <Input
+              id="todo-new"
+              class="w-full"
+              placeholder={t(msg("Add a to-do"))}
+              value={draft()}
+              onInput={(e) => {
+                setDraft(e.currentTarget.value)
+              }}
+              maxlength={200}
+            />
+            <Button
+              type="submit"
+              disabled={!draft().trim() || create.isPending}
+            >
+              <T>Add</T>
+            </Button>
+          </form>
+
+          <Show when={todos.isError}>
+            <div class="space-y-2" role="alert">
+              <p class="text-sm">
+                <T>Couldn't load your to-dos.</T>
+              </p>
+              <Button variant="outline" onClick={() => void todos.refetch()}>
+                <T>Try again</T>
+              </Button>
+            </div>
+          </Show>
+
+          <Show when={todos.isPending}>
+            <p class="text-sm text-muted-foreground" aria-live="polite">
+              <T>Loading…</T>
+            </p>
+          </Show>
+
+          <Show when={todos.isSuccess && total() === 0}>
+            <p class="text-sm text-muted-foreground" data-testid="todos-empty">
+              <T>Nothing to do yet.</T>
+            </p>
+          </Show>
+
+          <Show when={total() > 0}>
+            <div class="grid w-full gap-4 md:grid-cols-3">
+              <For each={SECTIONS}>
+                {(section) => (
+                  <section
+                    aria-labelledby={`todos-${section.status}`}
+                    data-testid={`todos-section-${section.status}`}
+                    class="min-w-0 rounded-lg bg-muted/40 p-2"
+                  >
+                    <h2
+                      id={`todos-${section.status}`}
+                      class="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                    >
+                      {t(section.label)} ({grouped()[section.status].length})
+                    </h2>
+                    <ul class="space-y-2">
+                      <For
+                        each={grouped()[section.status]}
+                        keyed={(item) => item.id}
+                      >
+                        {(item) => (
+                          <TodoCard
+                            item={item()}
+                            openingSource={
+                              !!item().sourcePairId &&
+                              memoryViewer.isSourcePairLoading(
+                                item().sourcePairId ?? ""
+                              )
+                            }
+                            onViewSource={() => {
+                              const id = item().sourcePairId
+                              if (id)
+                                void memoryViewer.viewMemoryBySourcePairID(id)
+                            }}
+                            onStatus={(s) => setStatus(item(), s)}
+                            onDelete={() =>
+                              void remove
+                                .mutate({ id: item().id })
+                                .catch(() => {})
+                            }
+                          />
+                        )}
+                      </For>
+                    </ul>
+                  </section>
+                )}
+              </For>
+            </div>
+          </Show>
+
+          <Button variant="outline" onClick={() => navigate("/")}>
+            <T>Go to Ditto</T>
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+function LinkChip(props: { link: TodoLink; onRemove: () => void }) {
+  const t = useT()
+  return (
+    <span class="inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs">
+      <Link2 class="h-3 w-3 shrink-0" aria-hidden="true" />
+      <a
+        href={safeLinkHref(props.link.url)}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="truncate underline-offset-2 hover:underline"
+        data-testid="todo-link"
+        data-provider={props.link.provider}
+      >
+        {linkLabel(props.link)}
+      </a>
+      <button
+        type="button"
+        class="rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        aria-label={t(msg("Remove link {{label}}"), {
+          label: linkLabel(props.link),
+        })}
+        onClick={() => props.onRemove()}
+      >
+        <X class="h-3 w-3" aria-hidden="true" />
+      </button>
+    </span>
+  )
+}
+
+function TodoCard(props: {
+  item: Todo
+  openingSource: boolean
+  onStatus: (status: TodoStatus) => void
+  onDelete: () => void
+  onViewSource: () => void
+}) {
+  const t = useT()
+  const addLink = useAddTodoLink()
+  const removeLink = useRemoveTodoLink()
+  const [linking, setLinking] = createSignal(false)
+  const [url, setUrl] = createSignal("")
+  const done = () => todoColumn(props.item.status) === "done"
+  const doing = () => todoColumn(props.item.status) === "doing"
+  const submitLink = async (event: SubmitEvent) => {
+    event.preventDefault()
+    const value = url().trim()
+    if (!value) return
+    try {
+      await addLink.mutate({ id: props.item.id, url: value })
+      setUrl("")
+      setLinking(false)
+    } catch {
+      // notifyError in the hook shows the reason; the URL is kept.
+    }
+  }
+  return (
+    <li
+      class="group rounded-md border bg-background p-2 shadow-xs"
+      data-testid="todo-row"
+    >
+      <div class="flex items-start gap-2">
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={done() ? "true" : "false"}
+          aria-label={
+            done()
+              ? t(msg("Mark {{title}} as not done"), {
+                  title: props.item.title,
+                })
+              : t(msg("Mark {{title}} as done"), { title: props.item.title })
+          }
+          class="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring sm:h-6 sm:w-6"
+          onClick={() => props.onStatus(done() ? "open" : "done")}
+        >
+          <Show
+            when={done()}
+            fallback={<Circle class="h-5 w-5" aria-hidden="true" />}
+          >
+            <CheckCircle2 class="h-5 w-5 text-primary" aria-hidden="true" />
+          </Show>
+        </button>
+        <div class="min-w-0 flex-1">
+          <p
+            class={[
+              "text-sm",
+              { "text-muted-foreground line-through": done() },
+            ]}
+          >
+            {props.item.title}
+          </p>
+          <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Show when={props.item.key}>
+              <span class="font-mono" data-testid="todo-key">
+                {props.item.key}
+              </span>
+            </Show>
+            <Show when={(props.item.priority ?? 3) !== 3}>
+              <span
+                class="inline-flex items-center gap-0.5"
+                data-testid="todo-priority"
+              >
+                <PriorityIcon priority={props.item.priority ?? 3} />
+                {t(PRIORITY_LABELS[props.item.priority] ?? msg("Medium"))}
+              </span>
+            </Show>
+            <Show when={dueLabel(props.item.dueAt)}>
+              <Badge variant="outline">
+                {t(msg("Due {{date}}"), { date: dueLabel(props.item.dueAt) })}
+              </Badge>
+            </Show>
+            <Show when={props.item.origin === "extracted"}>
+              <Badge variant="secondary">
+                <T>Found by Ditto</T>
+              </Badge>
+            </Show>
+          </div>
+          <Show when={(props.item.links ?? []).length > 0}>
+            <div class="mt-1 flex flex-wrap gap-1">
+              <For each={props.item.links ?? []} keyed={(link) => link.id}>
+                {(link) => (
+                  <LinkChip
+                    link={link()}
+                    onRemove={() =>
+                      void removeLink
+                        .mutate({ id: props.item.id, linkId: link().id })
+                        .catch(() => {})
+                    }
+                  />
+                )}
+              </For>
+            </div>
+          </Show>
+          <Show
+            when={props.item.origin === "extracted" && props.item.sourceText}
+          >
+            {/* Provenance the way About you shows it: what you said, then a
+                way to open the memory it came from. */}
+            <p class="mt-1 text-xs text-muted-foreground">
+              <q class="italic" data-testid="todo-source">
+                {props.item.sourceText}
+              </q>
+              <Show when={props.item.sourcePairId}>
+                {" · "}
+                <button
+                  type="button"
+                  class="underline underline-offset-2 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60"
+                  disabled={props.openingSource}
+                  onClick={() => props.onViewSource()}
+                >
+                  <T>See the memory</T>
+                </button>
+              </Show>
+            </p>
+          </Show>
+          <Show when={props.item.notes}>
+            <p class="mt-1 text-xs text-muted-foreground">{props.item.notes}</p>
+          </Show>
+          <Show when={linking()}>
+            <form class="mt-2 flex gap-1" onSubmit={submitLink}>
+              <label class="sr-only" for={`todo-link-${props.item.id}`}>
+                <T>Link URL</T>
+              </label>
+              <Input
+                id={`todo-link-${props.item.id}`}
+                class="h-8 w-full text-xs"
+                type="url"
+                placeholder={t(msg("Paste a Jira, Linear, GitHub or any link"))}
+                value={url()}
+                onInput={(e) => {
+                  setUrl(e.currentTarget.value)
+                }}
+              />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!url().trim() || addLink.isPending}
+              >
+                <T>Link</T>
+              </Button>
+            </form>
+          </Show>
+        </div>
+      </div>
+      <div class="mt-1 flex justify-end gap-1">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t(msg("Link {{title}} to an issue"), {
+            title: props.item.title,
+          })}
+          aria-expanded={linking() ? "true" : "false"}
+          onClick={() => {
+            setLinking(!linking())
+          }}
+        >
+          <Link2 class="h-4 w-4" aria-hidden="true" />
+        </Button>
+        <Show when={!done()}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={
+              doing()
+                ? t(msg("Move {{title}} back to To Do"), {
+                    title: props.item.title,
+                  })
+                : t(msg("Start {{title}}"), { title: props.item.title })
+            }
+            onClick={() => props.onStatus(doing() ? "open" : "doing")}
+          >
+            <Show
+              when={doing()}
+              fallback={<Play class="h-4 w-4" aria-hidden="true" />}
+            >
+              <Undo2 class="h-4 w-4" aria-hidden="true" />
+            </Show>
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t(msg("Mark {{title}} won't do"), {
+              title: props.item.title,
+            })}
+            onClick={() => props.onStatus("dropped")}
+          >
+            <X class="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </Show>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t(msg("Delete {{title}}"), { title: props.item.title })}
+          onClick={() => props.onDelete()}
+        >
+          <Trash2 class="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </div>
+    </li>
+  )
+}

@@ -7,17 +7,15 @@ import { activeCodeThreadId } from "@/lib/codeThreads"
 import { type Accessor, createSignal } from "solid-js"
 import { cardSurfaceView, showChat } from "@/components/files/cardSurfaceState"
 import {
-  getLastNavigationSpaceTab,
+  getLastSettingsTab,
   mainSurface,
   type MainSurface,
   memoriesTab,
   type MemoriesTab,
   requestAgentTasks,
-  requestAI,
   requestArchive,
   requestBrowser,
   requestCode,
-  requestConnections,
   requestFiles,
   type RequestFilesOptions,
   requestFriends,
@@ -56,7 +54,6 @@ export type PrimarySurfaceDestination =
   | "files"
   | "studio"
   | "temporary"
-  | "ai"
 type OpenTemporaryChatsOptions = {
   /** Put the caret in the composer once the surface is up. */
   focus?: boolean
@@ -119,8 +116,6 @@ export interface SurfaceCoordinator {
   openTemporaryChats: (options?: OpenTemporaryChatsOptions) => void
   openSettings: (tab?: SettingsSurfaceTab) => void
   returnFromSettings: () => void
-  openAI: (tab?: SettingsSurfaceTab) => void
-  openConnections: (tab?: SettingsSurfaceTab) => void
   openArchive: () => void
   openMemories: (tab?: MemoriesTab) => void
   openAgentTasks: () => void
@@ -286,17 +281,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
 
   const openSettings = (tab?: SettingsSurfaceTab): void => {
     leaveCardSurface()
-    requestSettings(tab ?? getLastNavigationSpaceTab("settings"))
-  }
-
-  const openAI = (tab?: SettingsSurfaceTab): void => {
-    leaveCardSurface()
-    requestAI(tab)
-  }
-
-  const openConnections = (tab?: SettingsSurfaceTab): void => {
-    leaveCardSurface()
-    requestConnections(tab)
+    requestSettings(tab ?? getLastSettingsTab())
   }
 
   const openArchive = (): void => {
@@ -351,17 +336,13 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "temporary":
         openTemporaryChats()
         break
-      case "ai":
-        openAI()
-        break
     }
   }
 
   const applyView = (view: ParsedView): void => {
     switch (view.surface) {
       case "new-chat":
-        // Navigating home returns to the directory. ViewUrlSync handles the
-        // one-time ordinary app launch separately through openNewChat().
+        // Home does not create a draft. Chat actions select a pending agent.
         openChatDirectory()
         break
       case "chat":
@@ -388,12 +369,6 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         break
       case "settings":
         openSettings(view.settingsTab ?? undefined)
-        break
-      case "ai":
-        openAI(view.settingsTab ?? undefined)
-        break
-      case "connections":
-        openConnections(view.settingsTab ?? undefined)
         break
       case "archived":
         openArchive()
@@ -456,8 +431,6 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openTemporaryChats: guarded(openTemporaryChats),
     openSettings: guarded(openSettings),
     returnFromSettings: guarded(returnFromSettings),
-    openAI: guarded(openAI),
-    openConnections: guarded(openConnections),
     openArchive: guarded(openArchive),
     openMemories: guarded(openMemories),
     openAgentTasks: guarded(openAgentTasks),

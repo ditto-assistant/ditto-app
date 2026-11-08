@@ -16,7 +16,23 @@ import {
   LARGE_ACCOUNT_SCENARIO,
   largeAccountFixture,
 } from "./scenarios/largeAccount"
+import {
+  CONNECTOR_HEAVY_ACCOUNT_SCENARIO,
+  HEAVY_ACCOUNT_SCENARIO,
+  HEAVY_ACCOUNT_TELEGRAM_CHATS,
+  connectorHeavyAccountFixture,
+  heavyAccountFixture,
+  heavyTelegramChatId,
+  heavyTelegramMessages,
+} from "./scenarios/heavyAccount"
+import {
+  LARGE_SPACE_DITTO_SCENARIO,
+  LARGE_SPACE_SUBNET_SCENARIO,
+  largeSpaceFixture,
+  largeSpaceHistoryPage,
+} from "./scenarios/largeSpace"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
+import { persistSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import servedViews from "@/components/chat-message/served-views.json"
 
@@ -211,7 +227,10 @@ export const setSimulatorCardFields = (
   fields: Record<string, string>,
   kind = "feedback_followup_proposal"
 ) => {
-  for (const memories of simulatorConversationsBySession.values()) {
+  for (const memories of [
+    ...simulatorConversationsBySession.values(),
+    ...newUserConversations.values(),
+  ]) {
     for (const memory of memories) {
       for (const part of memory.output ?? []) {
         const tcr = part.toolCallResponse
@@ -609,6 +628,34 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:19:00.000Z",
   },
   {
+    // An MCP exchange whose reply is a table card, opened in the audit
+    // dialog (which portals outside `.product-shell`).
+    id: "sim-agent-view-dialog",
+    type: "chat",
+    title: "Agent View Dialog QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T01:30:00.000Z",
+    updatedAt: "2026-04-30T01:31:00.000Z",
+  },
+  {
+    // DITTO-2489: a long run of agent traffic and compaction markers between
+    // two human turns, which the feed collapses into one group row.
+    id: "sim-agent-activity-run",
+    type: "chat",
+    title: "Agent Activity Run QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T02:00:00.000Z",
+    updatedAt: "2026-04-30T02:30:00.000Z",
+  },
+  {
     id: "sim-usage-footer-race",
     type: "chat",
     title: "Usage Footer Race QA",
@@ -734,6 +781,9 @@ export const simulatorSessions: Session[] = [
           : {}),
         ...(index === 0 ? { connectorThreadKind: "group" } : {}),
       },
+      // Every connected chat saves to Ditto memories unless turned off; one
+      // starts off so the Chat details switch shows both states.
+      memorySaving: index !== 1,
       createdAt: "2026-04-30T09:00:00.000Z",
       updatedAt: `2026-04-30T1${index}:30:00.000Z`,
     })
@@ -1135,6 +1185,9 @@ export type SimulatorChatAgentRow = Pick<
   Partial<
     Pick<ChatAgent, "kgId" | "metadata" | "connections" | "lastActivityAt">
   >
+
+/** Unread messages a scenario seeds per thread id (see mockChatSidebar). */
+export const simulatorUnreadSeeds = new Map<string, number>()
 
 export const simulatorChatAgentRows: SimulatorChatAgentRow[] = [
   // Quiet agents make the second directory page real without flooding Recents
@@ -1554,6 +1607,26 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   [
+    "sim-agent-view-dialog",
+    [
+      {
+        ...makeSimulatorPartsMemory(
+          "agent-view-dialog-memory",
+          [makeText("Put the comparison in a table.")],
+          viewTurnParts(
+            (servedViews as { type: string }[]).find(
+              (view) => view.type === "table"
+            ),
+            0
+          ),
+          "2026-04-30T01:31:00.000Z"
+        ),
+        messageOrigin: "mcp",
+      },
+    ],
+  ],
+  ["sim-agent-activity-run", simulatorAgentActivityRun()],
+  [
     "sim-usage-footer-race",
     [
       makeSimulatorPartsMemory(
@@ -1913,11 +1986,31 @@ export const updateSimulatorSession = (
   return updated
 }
 
+/**
+ * Mirrors PUT .../connector-threads/{id}/memory-saving. Only connected chats
+ * qualify; turning saving back on queues a catch-up pass. Leaves updatedAt
+ * alone: a settings change is not conversation activity.
+ */
+export const setSimulatorSessionMemorySaving = (
+  sessionId: string,
+  enabled: boolean
+): { memorySaving: boolean; catchUpQueued: boolean } | null => {
+  const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
+  const session = simulatorSessions[idx]
+  if (!session || session.type !== "external" || !session.metadata?.provider)
+    return null
+  const wasOn = session.memorySaving ?? true
+  simulatorSessions[idx] = { ...session, memorySaving: enabled }
+  persistSimulatorSessionMemorySaving(sessionId, enabled)
+  return { memorySaving: enabled, catchUpQueued: enabled && !wasOn }
+}
+
 export const deleteSimulatorSession = (sessionId: string) => {
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   if (idx === -1) return false
   simulatorSessions.splice(idx, 1)
   simulatorConversationsBySession.delete(sessionId)
+  newUserConversations.delete(sessionId)
   return true
 }
 
@@ -1933,6 +2026,15 @@ export const listSimulatorConversations = (
 ) => {
   const limit = Math.max(Number(params.get("limit") ?? "5") || 5, 1)
   const cursor = Math.max(Number(params.get("cursor") ?? "0") || 0, 0)
+  // Large-space threads generate their history per page; turns sent in this
+  // run are stored like any other thread's and sit in front of it.
+  const large = largeSpaceHistoryPage(
+    sessionId,
+    simulatorConversationsBySession.get(sessionId) ?? [],
+    cursor,
+    limit
+  )
+  if (large) return large
   const items = isNewUserScenario()
     ? (newUserConversations.get(sessionId) ?? [])
     : (simulatorConversationsBySession.get(sessionId) ?? [])
@@ -1945,14 +2047,16 @@ export const listSimulatorConversations = (
 }
 
 export const deleteSimulatorConversation = (pairID: string) => {
-  for (const [sessionID, conversations] of simulatorConversationsBySession) {
-    const next = conversations.filter(
-      (conversation) => conversation.id !== pairID
-    )
-    if (next.length === conversations.length) continue
-    simulatorConversationsBySession.set(sessionID, next)
-    updateSimulatorSession(sessionID, {})
-    return true
+  for (const store of [newUserConversations, simulatorConversationsBySession]) {
+    for (const [sessionID, conversations] of store) {
+      const next = conversations.filter(
+        (conversation) => conversation.id !== pairID
+      )
+      if (next.length === conversations.length) continue
+      store.set(sessionID, next)
+      updateSimulatorSession(sessionID, {})
+      return true
+    }
   }
   return false
 }
@@ -1974,8 +2078,11 @@ export const addSimulatorPartsConversation = (
     output,
     new Date().toISOString()
   )
-  const list = simulatorConversationsBySession.get(sessionId) ?? []
-  simulatorConversationsBySession.set(sessionId, [memory, ...list])
+  const store = isNewUserScenario()
+    ? newUserConversations
+    : simulatorConversationsBySession
+  const list = store.get(sessionId) ?? []
+  store.set(sessionId, [memory, ...list])
   updateSimulatorSession(sessionId, {})
   return memory
 }
@@ -3085,10 +3192,194 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
   simulatorSessions.push(...large.sessions)
 }
 
+// ?scenario=heavy-account: the heaviest real account's shape
+// (scenarios/heavyAccount.ts). Telegram messages are built on first read.
+// The large-space scenarios sit on the same account: the people who own
+// Router-heavy spaces are the ones with the heaviest personal directories.
+if (
+  simulatorScenario() === HEAVY_ACCOUNT_SCENARIO ||
+  simulatorScenario() === CONNECTOR_HEAVY_ACCOUNT_SCENARIO ||
+  simulatorScenario() === LARGE_SPACE_SUBNET_SCENARIO ||
+  simulatorScenario() === LARGE_SPACE_DITTO_SCENARIO
+) {
+  const heavy =
+    simulatorScenario() === CONNECTOR_HEAVY_ACCOUNT_SCENARIO
+      ? connectorHeavyAccountFixture()
+      : heavyAccountFixture()
+  simulatorChatAgentRows.push(...heavy.agents)
+  simulatorSessions.push(...heavy.sessions)
+  const lazy = new Map<string, number>()
+  for (let i = 0; i < HEAVY_ACCOUNT_TELEGRAM_CHATS; i++)
+    lazy.set(heavyTelegramChatId(i), i)
+  const map = simulatorConnectorThreadMessages
+  const read = Map.prototype.get
+  map.get = (key: string) => {
+    const index = lazy.get(key)
+    if (index !== undefined && !Map.prototype.has.call(map, key)) {
+      lazy.delete(key)
+      map.set(key, heavyTelegramMessages(index))
+    }
+    return read.call(map, key)
+  }
+}
+
+// ?scenario=large-space-subnet / large-space-ditto: a company space full of
+// Ditto Router data (scenarios/largeSpace.ts). Turns are built per page.
+{
+  const scenario = simulatorScenario()
+  if (
+    scenario === LARGE_SPACE_SUBNET_SCENARIO ||
+    scenario === LARGE_SPACE_DITTO_SCENARIO
+  ) {
+    const space = largeSpaceFixture(scenario)
+    simulatorChatAgentRows.push(...space.agents)
+    simulatorSessions.push(...space.sessions)
+    for (const [id, count] of space.unread) simulatorUnreadSeeds.set(id, count)
+  }
+}
+
 // ?scenario=empty: a real signup has no agents and no threads, Main included.
 // The backend writes Main on the first explicit write (the first message), so
 // until then the agent directory lists nothing (DITTO-2145).
 if (isEmptyAccountScenario()) {
   simulatorChatAgentRows.length = 0
   simulatorSessions.length = 0
+}
+
+/**
+ * DITTO-2489 fixture, newest first: a trailing saved memory (the latest turn,
+ * which stays outside any group), a human turn, then twelve agent rows
+ * (connection-named saves, client-named MCP exchanges and one peer message)
+ * that the compaction history interleaves with three markers, then the human
+ * turn that opened the thread.
+ */
+function simulatorAgentActivityRun(): Memory[] {
+  const at = (minute: number) =>
+    `2026-04-30T02:${String(minute).padStart(2, "0")}:00.000Z`
+  const saved = (
+    id: string,
+    minute: number,
+    connection: string,
+    text: string
+  ): Memory => ({
+    id,
+    score: 1,
+    timestamp: new Date(at(minute)),
+    vector_distance: 0.82,
+    depth: 0,
+    source: "mcp",
+    agentSaved: true,
+    metadata: { _dittoMCPConnection: { name: connection } },
+    input: [makeText(text)],
+    output: [],
+  })
+  const exchange = (
+    id: string,
+    minute: number,
+    harness: string,
+    ask: string
+  ): Memory => ({
+    ...makeSimulatorMemory(id, ask, "Done.", at(minute)),
+    messageOrigin: "mcp",
+    metadata: { _dittoMCPSender: { harness } },
+  })
+  const run: Memory[] = [
+    saved(
+      "run-12",
+      25,
+      "Claude",
+      "Decided to ship the consent change after QA."
+    ),
+    exchange("run-11", 24, "codex", "Which PRs are still waiting on review?"),
+    saved(
+      "run-10",
+      22,
+      "Gmail Desk",
+      "Filed the vendor invoice thread under finance."
+    ),
+    exchange("run-09", 21, "cursor", "Summarize the auth refactor plan."),
+    saved(
+      "run-08",
+      19,
+      "Claude",
+      "The lifetime doc now covers upstream expiry."
+    ),
+    {
+      ...makeSimulatorMemory(
+        "run-07",
+        "The release is ready.",
+        "I will review it.",
+        at(18)
+      ),
+      messageOrigin: "mcp",
+      messageContext: peerMessageFixture,
+    },
+    saved("run-06", 16, "Codex", "Completed hourly GitHub triage."),
+    exchange(
+      "run-05",
+      15,
+      "claude-code",
+      "What did we decide about forever grants?"
+    ),
+    saved("run-04", 13, "Grok Bot", "Reviewer roundtrip marker recorded."),
+    saved("run-03", 12, "Gmail Desk", "Archived three newsletters."),
+    exchange("run-02", 11, "codex", "List the open DITTO-2489 PRs."),
+    saved("run-01", 9, "Claude", "Started the named-connection work."),
+  ]
+  return [
+    saved(
+      "run-latest",
+      29,
+      "Claude",
+      "Latest save stays visible below the group."
+    ),
+    makeSimulatorMemory(
+      "run-human-after",
+      "Thanks, what is left?",
+      "Browser QA and the article.",
+      at(27)
+    ),
+    ...run,
+    makeSimulatorMemory(
+      "run-human-before",
+      "Track agent activity here.",
+      "Will do.",
+      at(5)
+    ),
+  ]
+}
+
+/** Compaction markers interleaved with the run above (anchored by pair). */
+// Newest first, as GET .../compactions returns them (ListThreadCompactions).
+export const simulatorAgentActivityCompactions = [
+  {
+    id: 903,
+    createdAt: at26("23"),
+    foldedPairs: 4,
+    anchorPairID: "run-10",
+    compactedState: { summary: "Agent activity folded (pass 3)." },
+    anchorTimestamp: at26("22"),
+  },
+  {
+    id: 902,
+    createdAt: at26("17"),
+    foldedPairs: 5,
+    anchorPairID: "run-06",
+    compactedState: { summary: "Agent activity folded (pass 2)." },
+    anchorTimestamp: at26("16"),
+  },
+  {
+    id: 901,
+    createdAt: at26("10"),
+    // Each pass folds the pairs since the previous one, up to its anchor:
+    // the opening human turn and run-01 here; run-02..06 (5) and run-07..10
+    // (4) for the later passes.
+    foldedPairs: 2,
+    anchorPairID: "run-01",
+    compactedState: { summary: "Agent activity folded (pass 1)." },
+    anchorTimestamp: at26("09"),
+  },
+]
+function at26(minute: string) {
+  return `2026-04-30T02:${minute}:00.000Z`
 }

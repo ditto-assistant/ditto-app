@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import DOMPurify from "dompurify"
 import {
   editableElementToMarkdown,
   markdownToEditableHtml,
@@ -20,9 +21,23 @@ vi.mock("@/hooks/useMemoryViewer", () => ({
 vi.mock("@/hooks/useSubjectViewer", () => ({
   useSubjectViewer: () => ({ viewSubjectById: vi.fn() }),
 }))
+// Round-trips feed editable DOM text back through markdown→HTML. Sanitize
+// before assigning to innerHTML so DOM text is never reinterpreted raw
+// (CodeQL js/xss-through-dom). Keep legacy <font> fixtures the suite still
+// exercises; production paste uses the same DOMPurify profile.
 const host = (html: string) => {
   const root = document.createElement("div")
-  root.innerHTML = html
+  root.innerHTML = DOMPurify.sanitize(html, {
+    USE_PROFILES: { html: true },
+    ADD_TAGS: ["font"],
+    ADD_ATTR: [
+      "target",
+      "contenteditable",
+      "face",
+      "size",
+      "color",
+    ],
+  })
   return root
 }
 const roundtrip = (root: HTMLElement) => {
@@ -348,9 +363,26 @@ describe("document formatting persistence", () => {
     const unsafe = host(
       '<p style="font-family:Georgia;position:fixed" onclick="alert(1)">Safe <a href="javascript:alert(1)">label</a><script>bad()</script></p>'
     )
+    // Sink sanitization must drop executable markup before any round-trip.
+    expect(unsafe.querySelector("script")).toBeNull()
+    expect(unsafe.querySelector("[onclick]")).toBeNull()
     const saved = roundtrip(unsafe)
     expect(saved.source).not.toMatch(/onclick|position|javascript|<script/)
     expect(saved.restored.querySelector("p")?.style.fontFamily).toBe("Georgia")
+  })
+  it("balances nested same-name allowlisted tags without dynamic RegExp tags", () => {
+    const nested =
+      '<p><span style="font-family:Georgia"><span style="font-size:18px">Nested</span> outer</span></p>'
+    let root = host(nested)
+    for (let pass = 0; pass < 3; pass += 1) {
+      const { source, restored } = roundtrip(root)
+      expect(source).toContain("Nested")
+      expect(source).toContain("outer")
+      expect(restored.querySelectorAll("span").length).toBeGreaterThanOrEqual(1)
+      expect(restored.textContent).toContain("Nested")
+      expect(restored.textContent).toContain("outer")
+      root = restored
+    }
   })
   it.each([
     [2, 1],
@@ -420,14 +452,12 @@ describe("compound Markdown soft endings between inline marks", () => {
     ["> # Heading\n> *foo*\n> *bar*", "foo bar", "em"],
     ["&#65; **foo**\n**bar**", "A foo bar", "strong"],
   ])("preserves exact inline whitespace in %s", (source, expected, mark) => {
-    let root = document.createElement("div")
-    root.innerHTML = markdownToEditableHtml(source)
+    let root = host(markdownToEditableHtml(source))
     for (let cycle = 0; cycle < 3; cycle += 1) {
       expect(root.querySelector("p")?.textContent).toBe(expected)
       expect(root.querySelectorAll(mark)).toHaveLength(2)
       const serialized = editableElementToMarkdown(root)
-      root = document.createElement("div")
-      root.innerHTML = markdownToEditableHtml(serialized)
+      root = host(markdownToEditableHtml(serialized))
     }
   })
 })

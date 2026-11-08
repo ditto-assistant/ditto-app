@@ -48,6 +48,7 @@ vi.mock("@/components/files/FilePreview", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => mocks.activeThreadId }),
 }))
+vi.mock("./ChatMemorySavingToggle", () => ({ default: () => null }))
 vi.mock("./ChatSearchMedia", () => ({
   default: (props: { threadId: string }) => (
     <section aria-label="Search this chat" data-thread={props.threadId} />

@@ -113,6 +113,7 @@ describe("GenerativeCardRuntime", () => {
       // backend#2125's general-purpose card, rendered through the A2UI catalog.
       "gen_ui",
       "ui_action",
+      "discord_bot_setup",
       "settings_proposal",
       "workflow_approval_proposal",
       "job_approval_proposal",
@@ -141,6 +142,14 @@ describe("GenerativeCardRuntime", () => {
       })
     }
   )
+
+  it("draws the Discord setup card only for its own tool's result", () => {
+    const value = { kind: "discord_bot_setup", version: "1" }
+    expect(
+      renderGenerativeCard(value, { originToolName: "ui_action" })
+    ).toBeNull()
+    expect(renderGenerativeCard(value, {})).toBeNull()
+  })
 
   it("leaves unknown tool results to the generic renderer", () => {
     expect(matchGenerativeCard({ kind: "future_card" })).toBeNull()

@@ -36,7 +36,7 @@ export default function DoneStep(props: {
       return t(msg("{{name}} is ready"), { name: props.template.agentName })
     }
     if (allDone()) return t(msg("You're all set"))
-    if (doneCount() > 1) return t(msg("Good start"))
+    if (doneCount() > 1) return t(msg("You're in"))
     return t(msg("Ready when you are"))
   }
 
@@ -122,7 +122,7 @@ export default function DoneStep(props: {
       <Show when={balance() > 0}>
         <p class="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
           <Coins class="h-4 w-4" aria-hidden="true" />
-          {t(msg("{{amount}} free credits are in your balance."), {
+          {t(msg("You have {{amount}} in free credits."), {
             amount: formatDollarBalance(balance()),
           })}
         </p>

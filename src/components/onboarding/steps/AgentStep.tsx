@@ -1,7 +1,8 @@
-import { Check, Copy, Terminal } from "lucide-solid"
+import { Check, Copy, Laptop, Terminal } from "lucide-solid"
 import { createSignal, For, Show } from "solid-js"
 import StepFrame from "@/components/onboarding/StepFrame"
 import { useAgentAccountsList } from "@/hooks/useAgentAccounts"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { queryData } from "@/lib/queryData"
@@ -14,6 +15,29 @@ const AGENTS: { id: AgentChoice; name: string }[] = [
   { id: "claude", name: "Claude Code" },
   { id: "codex", name: "Codex" },
 ]
+
+/**
+ * The command with line-break opportunities after "/" and before ".", so on a
+ * phone the URL wraps at its parts instead of mid-word ("heydit / to.ai").
+ * Copying still uses the plain string.
+ */
+function BreakableCommand(props: { text: string }) {
+  const parts = () =>
+    props.text
+      .replace(/\//g, "/\u0000")
+      .replace(/\./g, "\u0000.")
+      .split("\u0000")
+  return (
+    <>
+      {parts().map((part) => (
+        <>
+          {part}
+          <wbr />
+        </>
+      ))}
+    </>
+  )
+}
 
 export function agentSetupCommand(choice: AgentChoice): string {
   const url = getCurrentMCPURL()
@@ -38,6 +62,7 @@ export default function AgentStep(props: {
   const [choice, setChoice] = createSignal<AgentChoice>("claude")
   const [status, setStatus] = createSignal("")
   const [copied, setCopied] = createSignal(false)
+  const narrow = useMediaQuery("(max-width: 639px)")
 
   const connected = () =>
     Boolean(
@@ -83,24 +108,35 @@ export default function AgentStep(props: {
       title={<T>Give your coding agent Ditto's memory</T>}
       lede={
         <T>
-          One command connects Claude Code or Codex to Ditto over MCP, so it
-          remembers your projects and decisions between sessions.
+          One command connects Claude Code or Codex to Ditto, so it remembers
+          your projects and decisions between sessions.
         </T>
       }
+      // On a phone there is no terminal to run the command in, so skipping is
+      // the real way forward and checking becomes the quiet action.
       primary={
         connected()
           ? { label: <T>Continue</T>, onClick: () => props.onDone(true) }
-          : {
-              label: <T>Check connection</T>,
-              onClick: () => void check(),
-              busy: !agents.isPending && agents.isFetching,
-              testId: "onboarding-agent-check",
-            }
+          : narrow()
+            ? { label: <T>Skip for now</T>, onClick: props.onSkip }
+            : {
+                label: <T>Check connection</T>,
+                onClick: () => void check(),
+                busy: !agents.isPending && agents.isFetching,
+                testId: "onboarding-agent-check",
+              }
       }
       tertiary={
         connected()
           ? undefined
-          : { label: <T>Skip for now</T>, onClick: props.onSkip }
+          : narrow()
+            ? {
+                label: <T>Check connection</T>,
+                onClick: () => void check(),
+                busy: !agents.isPending && agents.isFetching,
+                testId: "onboarding-agent-check",
+              }
+            : { label: <T>Skip for now</T>, onClick: props.onSkip }
       }
     >
       <Show
@@ -112,6 +148,15 @@ export default function AgentStep(props: {
           </p>
         }
       >
+        <Show when={narrow()}>
+          <p class="mb-5 flex items-start gap-3 rounded-xl border border-border bg-muted/25 p-3 text-sm leading-6">
+            <Laptop class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <T>
+              Run this on the computer you code on. You can skip it now and find
+              it later in Settings.
+            </T>
+          </p>
+        </Show>
         <div
           role="radiogroup"
           aria-label={t(msg("Choose your coding agent"))}
@@ -145,8 +190,9 @@ export default function AgentStep(props: {
             class="ml-4 mt-4 h-4 w-4 shrink-0 text-muted-foreground"
             aria-hidden="true"
           />
-          <code class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap px-3 py-3.5 font-mono text-sm">
-            {agentSetupCommand(choice())}
+          {/* Wraps on a phone instead of hiding most of the command. */}
+          <code class="min-w-0 flex-1 whitespace-pre-wrap px-3 py-3.5 font-mono text-sm [overflow-wrap:anywhere] sm:overflow-x-auto sm:whitespace-nowrap">
+            <BreakableCommand text={agentSetupCommand(choice())} />
           </code>
           <button
             type="button"

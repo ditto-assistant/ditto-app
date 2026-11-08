@@ -35,10 +35,15 @@ import NotificationsTabContent from "@/components/modals/Settings/NotificationsT
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
+import {
+  MCPServersLink,
+  UseDittoElsewhereLink,
+} from "@/components/modals/Settings/MCPCrossLinks"
 import ConsolesTabContent from "@/components/modals/Settings/ConsolesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import InstructionExtensionsSection from "@/components/modals/Settings/InstructionExtensionsSection"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
+import ReceiptsTabContent from "@/components/modals/Settings/ReceiptsTabContent"
 import ReferralsTabContent from "@/components/modals/Settings/ReferralsTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
@@ -73,15 +78,8 @@ import {
   MobileSettingsSectionOwnerContext,
   SettingsSectionSelector,
 } from "./MobileSettingsSections"
-import {
-  visibleNavigationSpaceItems,
-  visibleSettingsNavItems,
-} from "./settingsNav"
-import {
-  getSettingsTabSpace,
-  type NavigationSpace,
-  navigationSpaceTitle,
-} from "@/lib/navigationSpaces"
+import { visibleSettingsNavItems, visibleSettingsTabItems } from "./settingsNav"
+import { settingsTabLayout } from "@/lib/navigationSpaces"
 import "./SettingsMobileCraft.css"
 import StudioSettingsLayout from "@/components/shell/StudioSettingsLayout"
 import type { JSX } from "@solidjs/web"
@@ -263,6 +261,8 @@ function useSettingsContent(
         return <KnowledgeGraphsTabContent />
       case "usage":
         return <UsageTabContent />
+      case "receipts":
+        return <ReceiptsTabContent />
       case "referrals":
         return <ReferralsTabContent />
       case "feedback":
@@ -286,8 +286,15 @@ function useSettingsContent(
       case "mcp":
         return (
           <SettingsPage class="settings-mcp-page">
-            <MCPKeysTabContent />
             <MCPServersTabContent />
+            <UseDittoElsewhereLink />
+          </SettingsPage>
+        )
+      case "ditto-mcp":
+        return (
+          <SettingsPage class="settings-mcp-page">
+            <MCPKeysTabContent />
+            <MCPServersLink />
           </SettingsPage>
         )
       case "secrets":
@@ -319,7 +326,6 @@ export function SettingsSurfaceContent(props: {
   onTabChange?: (tab: SettingsSurfaceTab) => void
   showDesktopSidebar?: boolean
   studioNavigation?: boolean
-  space?: NavigationSpace
 }) {
   const t = useT()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
@@ -337,8 +343,8 @@ export function SettingsSurfaceContent(props: {
     () => hasSectionOwner
   )
   // Feature-flag gating for the rollout: hide a tab whose flag is off for this
-  // user (the backend also 403s the create actions). Staff bypass is built into
-  // useFeature (the backend grants all flags to verified @omniaura.ai).
+  // user (the backend also 403s the create actions). Staff get no implicit
+  // flags: a flag is on only where Backroom granted it (user, company, domain).
   const features = useFeatures()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -355,22 +361,10 @@ export function SettingsSurfaceContent(props: {
       ])?.features[flag] === true
     )
   }
-  const space = () => props.space ?? getSettingsTabSpace(activeTab())
-  const spaceTitle = () => t(navigationSpaceTitle(space()))
+  // Every configuration page is a Settings tab (DITTO-2472).
+  const spaceTitle = () => t(msg("Settings"))
   const allVisibleItems = createMemo(() => visibleSettingsNavItems(featureOn))
-  const visibleNavItems = createMemo(() =>
-    visibleNavigationSpaceItems(space(), featureOn)
-  )
-  // Customize's Ditto and Connections groups share one entry, so the
-  // compact mobile picker offers both halves (grouped by their section).
-  const customizePickerItems = createMemo(() =>
-    space() === "settings"
-      ? undefined
-      : [
-          ...visibleNavigationSpaceItems("ai", featureOn),
-          ...visibleNavigationSpaceItems("connections", featureOn),
-        ]
-  )
+  const visibleNavItems = createMemo(() => visibleSettingsTabItems(featureOn))
   const activeTabIsVisible = (): boolean =>
     allVisibleItems().some((item) => item.id === activeTab())
   let settingsScrollRef: HTMLDivElement | undefined
@@ -471,10 +465,8 @@ export function SettingsSurfaceContent(props: {
   return (
     <StudioSettingsLayout
       enabled={!!props.studioNavigation && !hasSectionOwner}
-      space={space()}
       activeTab={activeTab()}
       items={visibleNavItems()}
-      pickerItems={customizePickerItems()}
       onSelect={selectTab}
     >
       <div class="settings-surface-content settings-panel-system flex h-full min-h-0 bg-background text-foreground">
@@ -529,7 +521,7 @@ export function SettingsSurfaceContent(props: {
             }
           >
             <SettingsSectionSelector
-              asPageTitle={space() === "ai" && activeTab() === "models"}
+              asPageTitle={activeTab() === "models"}
               contextLabel={spaceTitle()}
               label={t(msg("{{space}} section"), { space: spaceTitle() })}
               items={visibleNavItems()}
@@ -549,7 +541,7 @@ export function SettingsSurfaceContent(props: {
                 : settingsTabId(activeTab())
             }
             data-settings-tab={activeTab()}
-            data-navigation-space={space()}
+            data-navigation-space={settingsTabLayout(activeTab())}
             class="settings-surface-scroll native-bottom-reachability-scroll min-h-0 flex-1 overflow-auto"
           >
             <div class="settings-route">
@@ -596,6 +588,9 @@ export function SettingsSurfaceContent(props: {
                     <Match when={activeTab() === "usage"}>
                       {content.tabContent("usage")}
                     </Match>
+                    <Match when={activeTab() === "receipts"}>
+                      {content.tabContent("receipts")}
+                    </Match>
                     <Match when={activeTab() === "referrals"}>
                       {content.tabContent("referrals")}
                     </Match>
@@ -628,6 +623,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "mcp"}>
                       {content.tabContent("mcp")}
+                    </Match>
+                    <Match when={activeTab() === "ditto-mcp"}>
+                      {content.tabContent("ditto-mcp")}
                     </Match>
                     <Match when={activeTab() === "secrets"}>
                       {content.tabContent("secrets")}

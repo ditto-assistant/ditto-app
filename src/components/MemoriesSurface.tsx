@@ -130,7 +130,7 @@ const MemoriesSurface: Component = () => {
             </Show>
             {/* Graph selection lives in the single sidebar Graphs switcher (synced to
             ?graph=), so the Memories surface no longer has its own dropdown. */}
-            {/* Sharing for the active graph lives in Customize → Spaces & sharing; surface
+            {/* Sharing for the active graph lives in Settings → Spaces & sharing; surface
             it here so a user browsing their memories can share that graph (with
             a company / friends / publicly) without hunting through Settings. */}
             <button

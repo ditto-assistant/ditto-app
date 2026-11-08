@@ -13,6 +13,10 @@ import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
+import {
+  readTrajectoryControl,
+  type TrajectoryControl,
+} from "@/lib/trajectoryControl"
 import type { PromptContentType } from "@/types/content"
 import {
   DittoBackendError,
@@ -147,6 +151,19 @@ export interface ModelRouting {
 }
 
 export interface ExecutionProvenance {
+  orchestration?: {
+    mode: string
+    mainModel: string
+    costNanoUsd: number
+    limitNanoUsd: number
+    steps: Array<{
+      role: string
+      model: string
+      costNanoUsd: number
+      elapsedMs: number
+      usagePending?: boolean
+    }>
+  }
   /** Set when the model was chosen for the user (Auto). */
   routing?: ModelRouting
   requestID?: string
@@ -523,6 +540,8 @@ export async function prompt(opts: {
   // kgID is the active knowledge graph this turn saves into. Empty/omitted = the
   // user's main KG. A company graph requires write access (enforced server-side).
   kgID?: string
+  /** Queue replay pins the captured contract; null explicitly preserves opt-out. */
+  orchestration?: TrajectoryControl | null
   // Source tags the memory pair origin (e.g. "artifact_edit").
   source?: string
   // When true the backend skips automatic long-term memory retrieval for this
@@ -623,6 +642,21 @@ export async function prompt(opts: {
     }
     if (opts.conversationStart) {
       body.conversationStart = opts.conversationStart
+    }
+
+    // This explicit account/workspace opt-in applies to ordinary typed chat.
+    // Document agents and other specialized surfaces keep their own contracts.
+    if (
+      !opts.source &&
+      !opts.surfaceContext &&
+      !opts.a2uiAction &&
+      opts.input.every((part) => part.type === "text")
+    ) {
+      const orchestration =
+        opts.orchestration === undefined
+          ? readTrajectoryControl(tok.ok.userID, opts.kgID)
+          : opts.orchestration
+      if (orchestration) body.orchestration = orchestration
     }
 
     const headers: Record<string, string> = {

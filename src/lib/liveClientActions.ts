@@ -198,6 +198,8 @@ export interface LiveActionDriver {
   history: (direction: LiveHistoryDirection) => Promise<string | null>
   /** `null` agent id means the active agent. */
   resolveAgent: (agentId: string | null) => LiveAgentRef | null
+  /** Changes when an in-flight lookup must no longer act in the same scope. */
+  agentScope?: () => string
   /**
    * Refetch the agent list (and the sidebar that shows it). The server may
    * name an agent it just created — `create_agent` then `open_agent` — before
@@ -382,6 +384,7 @@ async function resolveAgentFresh(
   driver: LiveActionDriver,
   agentId: string | null
 ): Promise<LiveAgentRef | null> {
+  const scope = driver.agentScope?.()
   const known = driver.resolveAgent(agentId)
   if (known || agentId === null) return known
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -392,6 +395,7 @@ async function resolveAgentFresh(
     }),
   ])
   clearTimeout(timer)
+  if (driver.agentScope?.() !== scope) return null
   return driver.resolveAgent(agentId)
 }
 

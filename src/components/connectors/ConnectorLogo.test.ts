@@ -107,3 +107,14 @@ it.each(["", " ", "unknown-brand"])(
     )
   }
 )
+
+it.each([
+  [{ logoKey: "highlevel", provider: "mcp-highlevel" }],
+  [{ provider: "mcp-highlevel" }],
+])("shows HighLevel's official mark for %o", (props) => {
+  const { container } = render(() => ConnectorLogo(props))
+  expect(container.querySelector("img")?.getAttribute("src")).toBe(
+    "/assets/integrations/highlevel-mark.svg"
+  )
+  expect(container.querySelector("svg.text-muted-foreground")).toBeNull()
+})

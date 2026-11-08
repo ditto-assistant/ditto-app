@@ -1,0 +1,523 @@
+import { randomBytes, timingSafeEqual } from "node:crypto"
+import { z } from "zod"
+import type { ConsentRequest } from "@/api/appGrants"
+import type { ChatAgent } from "@/api/chatAgents"
+import type { FeaturesResponse } from "@/api/features"
+import type { ConsentContext, ConsentProfile } from "@/api/oauth"
+import type { AuthPageData, AuthPublicError, AuthSession } from "./contracts"
+
+const PREVIEW_API = /^(pr|be|br)-([1-9][0-9]*)-api\.heyditto\.ai$/
+const STAGING_API = /^staging-api(?:-([1-9][0-9]*))?\.heyditto\.ai$/
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"])
+const accountSchema = z.object({
+  userID: z.string(),
+  email: z.string(),
+  displayName: z.string().optional(),
+  photoURL: z.string().optional(),
+  emailVerified: z.boolean(),
+  canAccess: z.boolean().optional(),
+  active: z.boolean(),
+})
+const sessionSchema = z.object({
+  userID: z.string(),
+  email: z.string(),
+  emailVerified: z.boolean(),
+  canAccess: z.boolean().optional(),
+  accounts: z.array(accountSchema),
+})
+
+export interface AuthServerConfig {
+  publicOrigin: string
+  apiOrigin: string
+  cookieName: string
+  csrfCookieName: string
+  appURL: string
+  secure: boolean
+}
+
+function cleanOrigin(value: string): URL {
+  const url = new URL(value)
+  if (
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    (url.pathname !== "/" && url.pathname !== "")
+  )
+    throw new Error("Auth origins must be origins without paths or credentials")
+  return url
+}
+
+/** One trusted API per deployment. Link query parameters never select a backend. */
+export function authServerConfig(request: Request): AuthServerConfig {
+  const incoming = new URL(request.url)
+  const local = LOOPBACK.has(incoming.hostname)
+  const publicURL = cleanOrigin(
+    process.env.AUTH_PUBLIC_ORIGIN || (local ? incoming.origin : "")
+  )
+  if (publicURL.origin !== incoming.origin)
+    throw new Error("Request origin does not match AUTH_PUBLIC_ORIGIN")
+  const api = cleanOrigin(
+    process.env.AUTH_API_BASE_URL ||
+      (local ? "http://127.0.0.1:3400" : "https://api.heyditto.ai")
+  )
+  if (
+    api.protocol !== "https:" &&
+    !(api.protocol === "http:" && LOOPBACK.has(api.hostname) && local)
+  )
+    throw new Error("Auth backend must use HTTPS or local loopback")
+  let cookieName = ""
+  const preview = PREVIEW_API.exec(api.hostname)
+  const staging = STAGING_API.exec(api.hostname)
+  if ((preview || staging) && api.port)
+    throw new Error("Auth lane API origins cannot use a custom port")
+  if (preview) {
+    const expected = `${preview[1]}-${preview[2]}-auth.heyditto.ai`
+    if (
+      local ||
+      publicURL.protocol !== "https:" ||
+      publicURL.hostname !== expected ||
+      publicURL.port
+    )
+      throw new Error("Auth preview must use its own lane API")
+    cookieName = `__Host-session_${preview[1]}_${preview[2]}`
+  } else if (staging) {
+    const lane = staging[1] || "1"
+    const expected = `staging-auth${staging[1] ? `-${lane}` : ""}.heyditto.ai`
+    if (
+      local ||
+      publicURL.protocol !== "https:" ||
+      publicURL.hostname !== expected ||
+      publicURL.port
+    )
+      throw new Error("Staging auth must use its own lane API")
+    cookieName = `__Host-session_staging_${lane}`
+  } else if (api.origin === "https://api.heyditto.ai") {
+    if (publicURL.origin !== "https://auth.heyditto.ai")
+      throw new Error(
+        "Production sessions are restricted to the production auth origin"
+      )
+    if (process.env.AUTH_INGRESS_POLICY_READY !== "true")
+      throw new Error(
+        "Production auth ingress policy must be verified before activation"
+      )
+    cookieName = "__session"
+  } else if (local && LOOPBACK.has(api.hostname)) {
+    cookieName = "__session"
+  } else {
+    throw new Error("Unsupported auth/backend origin pair")
+  }
+  const secure = publicURL.protocol === "https:"
+  return {
+    publicOrigin: publicURL.origin,
+    apiOrigin: api.origin,
+    cookieName,
+    csrfCookieName: secure ? "__Host-ditto_auth_csrf" : "ditto_auth_csrf",
+    appURL:
+      cookieName === "__session" && !local
+        ? "https://app.heyditto.ai/"
+        : preview
+          ? `https://${preview[1]}-${preview[2]}-app.heyditto.ai/`
+          : staging
+            ? "https://staging-app.heyditto.ai/"
+            : "http://localhost:5173/",
+    secure,
+  }
+}
+
+function cookies(value: string): Map<string, string> {
+  const result = new Map<string, string>()
+  for (const part of value.split(";")) {
+    const split = part.indexOf("=")
+    if (split < 1) continue
+    const name = part.slice(0, split).trim()
+    const data = part.slice(split + 1).trim()
+    if (!result.has(name)) result.set(name, data)
+  }
+  return result
+}
+
+export function isSessionCookie(
+  name: string,
+  config: AuthServerConfig
+): boolean {
+  return (
+    name === config.cookieName ||
+    (name.startsWith(`${config.cookieName}_a_`) &&
+      /^[0-9a-f]{16}$/.test(name.slice(config.cookieName.length + 3)))
+  )
+}
+
+export interface AuthRequestContext {
+  request: Request
+  config: AuthServerConfig
+  jar: Map<string, string>
+  setCookies: string[]
+  csrfToken: string
+}
+
+export function authRequestContext(request: Request): AuthRequestContext {
+  const config = authServerConfig(request)
+  const incoming = cookies(request.headers.get("Cookie") || "")
+  const existing = incoming.get(config.csrfCookieName)
+  const csrfToken =
+    existing && /^[0-9a-f]{64}$/.test(existing)
+      ? existing
+      : randomBytes(32).toString("hex")
+  const setCookies: string[] = []
+  if (existing !== csrfToken)
+    setCookies.push(
+      `${config.csrfCookieName}=${csrfToken}; Path=/; HttpOnly; SameSite=Lax${config.secure ? "; Secure" : ""}`
+    )
+  return {
+    request,
+    config,
+    csrfToken,
+    setCookies,
+    jar: new Map(
+      [...incoming].filter(([name]) => isSessionCookie(name, config))
+    ),
+  }
+}
+
+export function cloneAuthContext(
+  context: AuthRequestContext
+): AuthRequestContext {
+  return { ...context, jar: new Map(context.jar), setCookies: [] }
+}
+
+function applySetCookies(
+  context: AuthRequestContext,
+  values: string[],
+  relay: boolean
+) {
+  for (const value of values) {
+    const pair = value.split(";", 1)[0]
+    const split = pair.indexOf("=")
+    const name = pair.slice(0, split)
+    const data = pair.slice(split + 1)
+    if (split < 1 || !isSessionCookie(name, context.config)) continue
+    // The Go service owns session attributes. Never relay a cookie for another domain.
+    const domain = /;\s*domain=([^;]+)/i
+      .exec(value)?.[1]
+      .toLowerCase()
+      .replace(/^\./, "")
+    if (
+      domain &&
+      (context.config.cookieName !== "__session" || domain !== "heyditto.ai")
+    )
+      continue
+    if (!data || /;\s*max-age=0(?:;|$)/i.test(value)) context.jar.delete(name)
+    else context.jar.set(name, data)
+    if (relay) context.setCookies.push(value)
+  }
+}
+
+const API_ROUTES = [
+  /^\/api\/v5\/auth\/session(?:\/switch)?$/,
+  /^\/api\/v2\/oauth\/consent-context$/,
+  /^\/api\/v5\/consent-profile\/[^/]+$/,
+  /^\/api\/v5\/chat-agents$/,
+  /^\/api\/v5\/features$/,
+  /^\/api\/v5\/consent-requests\/[^/]+(?:\/approve|\/decline)?$/,
+  /^\/api\/v2\/oauth\/(?:authorize|deny)$/,
+  /^\/api\/v2\/mcp\/device-verify$/,
+  /^\/api\/v2\/users(?:\/[^/]+)?$/,
+]
+
+export interface AuthAPIResult<T> {
+  status: number
+  data: T | null
+  referenceId?: string
+}
+
+/** Internal allowlisted API calls only; this is deliberately not an HTTP proxy. */
+export async function authAPI<T>(
+  context: AuthRequestContext,
+  path: string,
+  options: {
+    method?: string
+    body?: unknown
+    token?: string
+    relayCookies?: boolean
+  } = {}
+): Promise<AuthAPIResult<T>> {
+  const url = new URL(path, context.config.apiOrigin)
+  if (
+    !path.startsWith("/") ||
+    url.origin !== context.config.apiOrigin ||
+    !API_ROUTES.some((pattern) => pattern.test(url.pathname))
+  )
+    throw new Error("Unsupported auth API route")
+  const headers = new Headers({
+    Accept: "application/json",
+    Origin: context.config.publicOrigin,
+  })
+  if (context.jar.size > 0)
+    headers.set(
+      "Cookie",
+      [...context.jar].map(([name, value]) => `${name}=${value}`).join("; ")
+    )
+  if (options.token) headers.set("Authorization", `Bearer ${options.token}`)
+  if (options.body !== undefined)
+    headers.set("Content-Type", "application/json")
+  const response = await fetch(url, {
+    method: options.method || "GET",
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.any([
+      context.request.signal,
+      AbortSignal.timeout(15_000),
+    ]),
+  })
+  applySetCookies(
+    context,
+    response.headers.getSetCookie(),
+    options.relayCookies !== false
+  )
+  const raw = (await response.json().catch(() => null)) as unknown
+  const ref =
+    response.headers.get("Request-Id") ||
+    (raw &&
+    typeof raw === "object" &&
+    "ref" in raw &&
+    typeof raw.ref === "string"
+      ? raw.ref
+      : undefined)
+  return {
+    status: response.status,
+    data: response.ok ? (raw as T) : null,
+    referenceId: ref && /^[A-Za-z0-9_-]{1,160}$/.test(ref) ? ref : undefined,
+  }
+}
+
+export async function readAuthSession(
+  context: AuthRequestContext
+): Promise<AuthSession | null> {
+  const response = await authAPI<unknown>(context, "/api/v5/auth/session")
+  if (response.status === 401) return null
+  const parsed = sessionSchema.safeParse(response.data)
+  if (!parsed.success) throw new Error("Could not read browser session")
+  return {
+    ...parsed.data,
+    canAccess: parsed.data.canAccess ?? parsed.data.emailVerified,
+  }
+}
+
+/** Only local auth/consent routes can be a continuation; never an arbitrary URL. */
+export function safeReturnTo(value: unknown): string {
+  if (
+    typeof value !== "string" ||
+    value.length > 16_384 ||
+    /[\r\n\\]/.test(value)
+  )
+    return "/"
+  try {
+    const url = new URL(value, "https://auth.invalid")
+    if (url.origin !== "https://auth.invalid" || !value.startsWith("/"))
+      return "/"
+    if (
+      url.pathname === "/oauth/consent" ||
+      /^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname)
+    )
+      return url.pathname + url.search
+    return "/"
+  } catch {
+    return "/"
+  }
+}
+
+export function publicError(
+  message: string,
+  result?: { referenceId?: string }
+): AuthPublicError {
+  return {
+    message,
+    ...(result?.referenceId ? { referenceId: result.referenceId } : {}),
+  }
+}
+
+export async function loadAuthPage(
+  context: AuthRequestContext,
+  returnTo?: string,
+  session?: AuthSession | null
+): Promise<AuthPageData> {
+  const url = new URL(context.request.url)
+  const target =
+    returnTo === undefined
+      ? safeReturnTo(
+          url.pathname === "/login" || url.pathname === "/signup"
+            ? url.searchParams.get("redirect")
+            : url.pathname + url.search
+        )
+      : safeReturnTo(returnTo)
+  const page: AuthPageData = {
+    path: url.pathname,
+    returnTo: target,
+    csrfToken: context.csrfToken,
+    session: session === undefined ? await readAuthSession(context) : session,
+    error: null,
+    microsoftEnabled: import.meta.env.VITE_MICROSOFT_SIGN_IN === "true",
+    appURL: context.config.appURL,
+  }
+  const consent = new URL(target, context.config.publicOrigin)
+  if (consent.pathname === "/oauth/consent") {
+    const params: Record<string, string> = {}
+    for (const name of [
+      "client_id",
+      "redirect_uri",
+      "response_type",
+      "scope",
+      "state",
+      "nonce",
+      "code_challenge",
+      "code_challenge_method",
+      "resource",
+    ])
+      params[name] = consent.searchParams.get(name) || ""
+    const clientID = params.client_id
+    const urlClient = /^https?:\/\//i.test(clientID)
+    const profilePromise =
+      clientID && !urlClient
+        ? authAPI<ConsentProfile>(
+            context,
+            `/api/v5/consent-profile/${encodeURIComponent(clientID)}`
+          )
+        : Promise.resolve({ status: 200, data: null })
+    const contextPromise =
+      clientID && !urlClient && page.session?.canAccess
+        ? authAPI<ConsentContext>(
+            context,
+            `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientID)}`
+          )
+        : Promise.resolve({ status: 200, data: null })
+    const [profile, access] = await Promise.all([
+      profilePromise,
+      contextPromise,
+    ])
+    const [agents, features] = page.session?.canAccess
+      ? await Promise.all([
+          authAPI<{ agents: ChatAgent[] }>(
+            context,
+            "/api/v5/chat-agents?status=active"
+          ),
+          authAPI<FeaturesResponse>(context, "/api/v5/features"),
+        ])
+      : [
+          { status: 200, data: null },
+          { status: 200, data: null },
+        ]
+    page.oauth = {
+      params,
+      profile: profile.data,
+      context: access.data,
+      agents: agents.data?.agents ?? [],
+      features: features.data,
+      contextFailed: access.status >= 400,
+      agentsFailed: agents.status >= 400,
+    }
+  } else if (/^\/apps\/consent\//.test(consent.pathname)) {
+    const id = consent.pathname.slice("/apps/consent/".length)
+    const response = await authAPI<{ consentRequest: ConsentRequest }>(
+      context,
+      `/api/v5/consent-requests/${encodeURIComponent(id)}`
+    )
+    page.appConsent = response.data?.consentRequest ?? null
+  }
+  return page
+}
+
+/** Read a small URL-encoded form without allowing an unbounded multipart upload. */
+export async function readAuthForm(request: Request): Promise<FormData | null> {
+  if (
+    !request.headers
+      .get("Content-Type")
+      ?.toLowerCase()
+      .startsWith("application/x-www-form-urlencoded")
+  )
+    return null
+  const reader = request.body?.getReader()
+  if (!reader) return null
+  const chunks: Uint8Array[] = []
+  let bytes = 0
+  for (;;) {
+    const next = await reader.read()
+    if (next.done) break
+    bytes += next.value.byteLength
+    if (bytes > 32_768) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(next.value)
+  }
+  const joined = new Uint8Array(bytes)
+  let offset = 0
+  for (const chunk of chunks) {
+    joined.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  const result = new FormData()
+  for (const [key, value] of new URLSearchParams(
+    new TextDecoder().decode(joined)
+  ))
+    result.append(key, value)
+  return result
+}
+
+export function validAuthPost(
+  context: AuthRequestContext,
+  form: FormData
+): boolean {
+  if (context.request.headers.get("Origin") !== context.config.publicOrigin)
+    return false
+  const values = form.getAll("csrfToken")
+  if (
+    values.length !== 1 ||
+    typeof values[0] !== "string" ||
+    !/^[0-9a-f]{64}$/.test(values[0])
+  )
+    return false
+  return timingSafeEqual(Buffer.from(values[0]), Buffer.from(context.csrfToken))
+}
+
+/** Switch only this immutable request jar. The browser changes only for an explicit account-switch action. */
+export async function actingContext(
+  context: AuthRequestContext,
+  userID: string
+): Promise<AuthRequestContext | null> {
+  if (!userID || userID.length > 256) return null
+  const acting = cloneAuthContext(context)
+  const response = await authAPI(acting, "/api/v5/auth/session/switch", {
+    method: "POST",
+    body: { userID },
+    relayCookies: false,
+  })
+  return response.status >= 200 && response.status < 300 ? acting : null
+}
+
+export function authResponse(
+  context: AuthRequestContext,
+  response: Response
+): Response {
+  response.headers.set("Cache-Control", "private, no-store, max-age=0")
+  response.headers.set("Pragma", "no-cache")
+  response.headers.set("Vary", "Cookie")
+  response.headers.set("Referrer-Policy", "strict-origin")
+  response.headers.set("X-Content-Type-Options", "nosniff")
+  response.headers.set("X-Frame-Options", "DENY")
+  // Browsers apply form-action to the complete redirect chain. OAuth's
+  // registered callback is deliberately cross-origin, including after retry.
+  const oauthPage = /^\/(?:oauth\/consent|auth\/oauth\/(?:approve|deny))$/.test(
+    new URL(context.request.url).pathname
+  )
+  response.headers.set(
+    "Content-Security-Policy",
+    "frame-ancestors 'none'; base-uri 'none'" +
+      (oauthPage ? "" : "; form-action 'self'")
+  )
+  for (const cookie of context.setCookies)
+    response.headers.append("Set-Cookie", cookie)
+  return response
+}

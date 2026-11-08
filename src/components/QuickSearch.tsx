@@ -32,7 +32,6 @@ import {
   requestSettings,
   requestSubjectView,
   requestThreadView,
-  setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
   type SettingsNavItem,
@@ -743,8 +742,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const handleSettingsClick = (setting: SettingsNavItem) => {
     track("quick_search", { action: "settings_click", context: setting.id })
     props.onClose()
-    setSettingsSurfaceTab(setting.id)
-    requestSettings()
+    requestSettings(setting.id)
   }
 
   const handleFeatureClick = (feature: Capability) => {
@@ -756,8 +754,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     if (target?.type === "settings-tab") {
       const tab = normalizeSettingsSurfaceTab(target.tab)
       if (tab) {
-        setSettingsSurfaceTab(tab)
-        requestSettings()
+        requestSettings(tab)
         return
       }
     }

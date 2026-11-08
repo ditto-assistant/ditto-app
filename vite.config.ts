@@ -136,7 +136,11 @@ export default defineConfig(({ mode }) => ({
     setupFiles: ["./src/test-setup.ts"],
     // scripts/release holds the release-notes publish gate; its tests run
     // with the app suite so they cannot silently stop executing.
-    include: ["src/**/*.test.{ts,tsx}", "scripts/release/**/*.test.ts"],
+    include: [
+      "src/**/*.test.{ts,tsx}",
+      "apps/auth/src/**/*.test.{ts,tsx}",
+      "scripts/release/**/*.test.ts",
+    ],
     // Ensure solid-js uses browser build
     deps: {
       optimizer: {
@@ -265,6 +269,8 @@ export default defineConfig(({ mode }) => ({
                 // build — and the update prompt never reaches a one-off
                 // visitor arriving from another app's sign-in (DITTO-1057).
                 /^\/oauth\//,
+                // Returnable app-consent links must reach Hosting redirects too.
+                /^\/apps\/consent(?:\/|$)/,
                 // Firebase Hosting's reserved auth handler and helpers. The
                 // app shell must never answer them, or a sign-in that returns
                 // through this origin lands on "This link doesn't go anywhere".
@@ -465,6 +471,20 @@ export default defineConfig(({ mode }) => ({
             },
           ]
         : []),
+      // Outside the simulator, the simulator's window hooks are a no-op, so
+      // their mock API, fixtures and route tables are not bundled into the
+      // production app (~300 KiB of FullApp before DITTO-2490).
+      ...(isSimulator
+        ? []
+        : [
+            {
+              find: /^@\/simulator\/installSimulator$/,
+              replacement: resolve(
+                __dirname,
+                "src/simulator/installSimulator.noop.ts"
+              ),
+            },
+          ]),
       { find: "@", replacement: resolve(__dirname, "src") },
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],

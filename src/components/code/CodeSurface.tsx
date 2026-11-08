@@ -68,8 +68,8 @@ const focusComposer = () =>
  *
  * Start view: the GitHub gate (when something is missing), then the
  * start-a-task composer with its repository picker. Task view: the selected
- * task's run (the existing job transcript until Phase 2 moves it onto
- * ChatFeed, see docs/design/v2-code-mode.md).
+ * task's run as a chat conversation (AgentJobDetail); a Router task opens as
+ * its chat thread instead.
  *
  * The task list is `CodeSidebarPanel`, which the icon rail's context pane
  * hosts on desktop. On narrow screens the page lists tasks under the composer.
@@ -98,8 +98,6 @@ export function CodeSurface(props: {
   const { approveJob, deleteJob, cancelJob } = useAgentJobActions()
   const { showConfirmationDialog } = useConfirmationDialog()
   const inlinePanel = () => props.showInlinePanel ?? false
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let mainScroller: HTMLDivElement | undefined
 
   // A Router task selected here (a notification, an approval card's "Open
   // task") is a chat thread: open it there.
@@ -117,16 +115,6 @@ export function CodeSurface(props: {
       }
     }
   )
-
-  // Opening a task starts at its top.
-  let firstSelection = true
-  createEffect(selectedId, () => {
-    if (firstSelection) {
-      firstSelection = false
-      return
-    }
-    mainScroller?.scrollTo({ top: 0 })
-  })
 
   const canMutate = (target: AgentJob | undefined) => {
     const current = graph()
@@ -347,10 +335,7 @@ export function CodeSurface(props: {
           <CodeSidebarPanel />
         </aside>
       </Show>
-      <div
-        ref={mainScroller}
-        class="code-surface-main native-bottom-reachability-scroll"
-      >
+      <div class="code-surface-main native-bottom-reachability-scroll">
         <Show
           when={selectedId() && job()}
           fallback={
@@ -380,6 +365,7 @@ export function CodeSurface(props: {
         >
           <div class="code-task-view">
             <AgentJobDetail
+              fill
               job={job()!}
               canMutate={canMutate(job())}
               onBack={back}

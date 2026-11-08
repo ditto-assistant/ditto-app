@@ -45,7 +45,7 @@ key or stale anchor.
 | -------------------------------------------- | ------------------------------------------------------ | --------- | ------- |
 | content types (StoredContentType union)      | `src/types/content.ts`                                 | 27        | 27      |
 | part renderer switch (case labels + default) | `src/components/chat-message/MessagePartsRenderer.tsx` | 18        | 18      |
-| generative + approval card kinds             | `GenerativeCardRuntime.tsx, MessagePartsRenderer.tsx`  | 21        | 21      |
+| generative + approval card kinds             | `GenerativeCardRuntime.tsx, interactiveToolResults.ts` | 21        | 21      |
 | tool names the renderer dispatches on        | `src/components/chat-message/MessagePartsRenderer.tsx` | 5         | 5       |
 | timeline entry kinds                         | `src/lib/chatTimeline.ts`                              | 5         | 5       |
 | turn phases (data-turn-phase)                | `src/components/ChatFeed.tsx`                          | 4         | 4       |

@@ -280,6 +280,12 @@ describe("V2 material style contract", () => {
     expect(exceptionEnd).toBeGreaterThan(exceptionStart)
     expect(exception).toContain("@media (max-width: 1023px)")
     expect(styles).toContain("--app-composer-control: 48px;")
+    // The light theme's `html:not(.dark) .product-shell .composer-form-body`
+    // reset sets padding: 0 !important; the mobile card's inset must outweigh
+    // it or Add and Send sit on the card's border.
+    expect(exception).toMatch(
+      /html:is\(\.dark, :not\(\.dark\)\)\s+\.product-shell\.product-shell\s+\.mobile-command-region\s+\.composer-form-body \{[^}]*?border-radius: calc\(var\(--app-composer-control\) \/ 2 \+ 6px\);[^}]*?padding: 4px 6px 6px !important;/
+    )
     expect(exception).toMatch(
       /\.composer-plus-slot button,[\s\S]*?\.composer-send-slot:not\(\[data-composer-mode="stop"\]\)\s+button:not\(\.composer-stop-button\)[\s\S]*?background: var\(--app-raised\) !important;/
     )

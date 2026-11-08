@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable answers from Home",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Ground historical answers in your memories",
+          "description": "When you ask about the past, Home now bases its answer on memories it retrieves, helping keep responses tied to information it can find."
+        }
+      ]
+    }
+  ]
+}

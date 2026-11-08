@@ -27,6 +27,8 @@ const NOISE_FLOOR = 0.06
 const VISUAL_GAIN = 2.4
 
 interface InlineVoiceRecorderProps {
+  /** Dictation inserts the transcript after Stop; audio messages keep review. */
+  dictation?: boolean
   audioAttachmentDisabledReason?: string
   onAttachAudio: (file: File) => void
   onTranscribe: (text: string) => void
@@ -134,6 +136,23 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
     // If transcription failed, the hook sets error + stays in post-recording.
     // If it succeeded and phase went idle, the createEffect auto-dismisses.
   }
+
+  // Attempt each recording only once automatically. On failure keep the
+  // existing review/retry controls; returning to post-recording must not loop.
+  let attemptedDictation: File | undefined
+  createEffect(
+    () => {
+      const phase = recorder.phase()
+      return props.dictation && phase.state === "post-recording"
+        ? phase.audioFile
+        : undefined
+    },
+    (file) => {
+      if (!file || file === attemptedDictation) return
+      attemptedDictation = file
+      void handleTranscribe()
+    }
+  )
 
   return (
     <div

@@ -53,6 +53,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
   }),
 }))
 import { registerCardProvider } from "@/a2ui/providers/live"
+import { requestLivePrompt } from "@/lib/livePromptEvents"
 import { settingsCard } from "@/a2ui/providers/settings"
 import {
   clearPendingAgentThread,
@@ -63,6 +64,7 @@ import {
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 
 import { rememberCodeThread, setActiveCodeThreadId } from "@/lib/codeThreads"
+import { liveDockObstacles } from "@/lib/liveDockObstacles"
 const codeJobs = vi.hoisted(() => ({ list: vi.fn(), cancel: vi.fn() }))
 vi.mock("@/api/agentJobs", () => ({
   listAgentJobs: codeJobs.list,
@@ -254,6 +256,7 @@ let mockModelDetailsData:
         | "anthropic"
         | "chutes"
         | "engy"
+        | "instant"
         | "google-ai"
       catalogLabel?: string
       modelFamilyDisplayName?: string
@@ -369,6 +372,9 @@ const mockQueryClient = {
   getQueryData: vi.fn((key: readonly unknown[]) =>
     mockCacheClient.getQueryData(key)
   ),
+  // The composer reads its chat queue from the cache (useChatQueueSnapshot).
+  getQueryState: (key: readonly unknown[]) =>
+    mockCacheClient.getQueryState(key),
   setQueryData: vi.fn(),
 }
 
@@ -1141,11 +1147,15 @@ vi.mock("@/components/modals/ModelSwitchModal", () => ({
 vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
     audioAttachmentDisabledReason?: string
+    dictation?: boolean
     onAttachAudio: (file: File) => void
     onTranscribe: (text: string) => void
     onCancel: () => void
   }) => (
-    <div data-testid="inline-voice-recorder">
+    <div
+      data-testid="inline-voice-recorder"
+      data-dictation={props.dictation ? "true" : undefined}
+    >
       <button
         aria-label="Mock transcribe voice recording"
         onClick={() => props.onTranscribe("Transcribed voice message")}
@@ -1204,6 +1214,10 @@ vi.mock("@tanstack/solid-query", async (importOriginal) => ({
       }
     }
     if (Array.isArray(key) && key[0] === "chatQueue") {
+      // What the real query does on success: the answer lands in the cache,
+      // which is where the composer reads it (DITTO-2553).
+      if (mockChatQueueState !== undefined)
+        mockCacheClient.setQueryData(key, mockChatQueueState)
       return {
         data: mockChatQueueState,
         isLoading: false,
@@ -1339,8 +1353,20 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: (props: { children: JSX.Element }) => (
     <div data-testid="dropdown-menu">{props.children}</div>
   ),
-  DropdownMenuContent: (props: { children: JSX.Element }) => (
-    <div data-testid="dropdown-content">{props.children}</div>
+  DropdownMenuContent: (props: {
+    children: JSX.Element
+    onCloseAutoFocus?: (event: Event) => void
+  }) => (
+    <div
+      data-testid="dropdown-content"
+      onClick={() =>
+        props.onCloseAutoFocus?.(
+          new Event("closeAutoFocus", { cancelable: true })
+        )
+      }
+    >
+      {props.children}
+    </div>
   ),
   DropdownMenuGroup: (props: { children: JSX.Element }) => (
     <div role="group">{props.children}</div>
@@ -1689,6 +1715,8 @@ function filedErrors() {
     .filter((entry) => entry?.kind === "error")
 }
 
+const defaultTestMatchMedia = window.matchMedia
+
 beforeEach(() => {
   // Uploads live in a module-level queue so they survive composer remounts.
   composerAttachmentUploads.clear()
@@ -1951,7 +1979,20 @@ beforeEach(() => {
   })
 })
 
+beforeEach(() => {
+  window.matchMedia = vi.fn((query: string) => ({
+    ...defaultTestMatchMedia(query),
+    matches:
+      query === "(min-width: 1024px)"
+        ? !mockPlatformInfo.isMobile && !mockPlatformInfo.isTablet
+        : query === "(max-width: 767px)"
+          ? mockPlatformInfo.isMobile && !mockPlatformInfo.isTablet
+          : defaultTestMatchMedia(query).matches,
+  }))
+})
+
 afterEach(() => {
+  window.matchMedia = defaultTestMatchMedia
   vi.unstubAllEnvs()
   vi.useRealTimers()
   cleanup()
@@ -4659,6 +4700,38 @@ describe("SendMessage", () => {
       }
     })
 
+    it("keeps the same mic while Live switches to Send and back on mobile", () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      renderSendMessage()
+      const field = screen.getByTestId("chat-composer-textarea")
+      const mic = screen.getByLabelText("Dictate message")
+      expect(screen.getByLabelText("Start live mode")).toBeEnabled()
+      expect(screen.queryByLabelText("Send message")).toBeNull()
+      fireEvent.input(field, { target: { value: "Plan today" } })
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+      expect(screen.queryByLabelText("Start live mode")).toBeNull()
+      expect(screen.getByLabelText("Dictate message")).toBe(mic)
+      expect(screen.getByTestId("chat-composer-textarea")).toBe(field)
+      fireEvent.input(field, { target: { value: "" } })
+      expect(screen.getByLabelText("Start live mode")).toBeEnabled()
+      expect(screen.getByLabelText("Dictate message")).toBe(mic)
+    })
+
+    it("dictates into a mobile draft while the audio-message action retains attachment review", () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      mockMessage[1]("Existing draft")
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      expect(screen.getByTestId("inline-voice-recorder")).toHaveAttribute(
+        "data-dictation",
+        "true"
+      )
+      fireEvent.click(screen.getByLabelText("Mock transcribe voice recording"))
+      expect(mockMessage[0]()).toContain("Existing draft")
+      expect(mockMessage[0]()).toContain("Transcribed voice message")
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
     it("renders the send button", () => {
       renderSendMessage()
       const sendBtn = screen.getByLabelText("Send message")
@@ -4700,7 +4773,7 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Add context or action"))
 
       expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
-      expect(screen.getByLabelText("Voice options")).toBeEnabled()
+      expect(screen.getByLabelText("Dictate message")).toBeEnabled()
     })
 
     it("renders the add media button", () => {
@@ -4790,6 +4863,7 @@ describe("SendMessage", () => {
     })
 
     it("keeps the context chips in the phone composer's action row at rest", () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
       renderSendMessage()
 
       // DITTO-2180: on a phone the chips sit beside Add before any focus, and
@@ -4803,8 +4877,8 @@ describe("SendMessage", () => {
       )
       const contextDeck = within(deck as HTMLElement)
       expect(
-        contextDeck.getByRole("button", { name: "Memory recall on" })
-      ).toBeEnabled()
+        contextDeck.queryByRole("button", { name: "Memory recall on" })
+      ).not.toBeInTheDocument()
       expect(
         contextDeck.getByRole("button", {
           name: "Claude Sonnet 4, reasoning Auto",
@@ -4830,6 +4904,7 @@ describe("SendMessage", () => {
     })
 
     it("keeps the V2 context shelf open while its model menu owns focus", () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
       renderSendMessage()
 
       const textarea = screen.getByTestId("chat-composer-textarea")
@@ -4857,10 +4932,10 @@ describe("SendMessage", () => {
         "idle"
       )
       expect(
-        within(deck as HTMLElement).getByRole("button", {
+        within(deck as HTMLElement).queryByRole("button", {
           name: "Memory recall on",
         })
-      ).toBeEnabled()
+      ).not.toBeInTheDocument()
     })
 
     it("keeps the V2 context shelf open while its Recall menu owns focus", () => {
@@ -5299,10 +5374,10 @@ describe("SendMessage", () => {
         screen.getByLabelText("Switch model: Claude Sonnet 4")
       )
       expect(trailingActions).toContainElement(
-        screen.getByLabelText("Voice options")
+        screen.getByLabelText("Dictate message")
       )
       expect(trailingActions).toContainElement(
-        screen.getByLabelText("Send message")
+        screen.getByLabelText("Start live mode")
       )
     })
 
@@ -5318,9 +5393,11 @@ describe("SendMessage", () => {
       const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       const modelSlot = screen.getByTestId("model-button-slot")
       expect(modelBtn).toHaveClass("justify-start")
-      expect(modelBtn).toHaveClass("w-full")
-      expect(modelSlot).toHaveClass("flex-1")
-      expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
+      expect(modelBtn).toHaveClass("w-auto")
+      expect(modelSlot).toHaveClass("flex-[0_1_auto]")
+      expect(modelSlot.getAttribute("style") ?? "").toContain(
+        "max-width: 7.5rem"
+      )
     })
 
     it.each([
@@ -5346,7 +5423,9 @@ describe("SendMessage", () => {
         expect(modelBtn).toHaveClass("px-2.5")
         expect(modelSlot).toHaveClass("flex-[0_1_auto]")
         expect(modelSlot.querySelectorAll("button")).toHaveLength(1)
-        expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
+        expect(modelSlot.getAttribute("style") ?? "").toContain(
+          "max-width: 7.5rem"
+        )
       }
     )
 
@@ -5770,27 +5849,29 @@ describe("SendMessage", () => {
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })
 
-    it("keeps the compact voice menu on native mobile", () => {
+    it("keeps dictation visible and secondary audio actions in Add on native mobile", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
         isIOS: true,
       })
       mockIsNativePlatform = true
-
       renderSendMessage()
-
-      expect(screen.getByLabelText("Voice options")).toBeInTheDocument()
-      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Dictate message")).toBeEnabled()
+      expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
       expect(
-        screen.queryByRole("button", { name: "Live Mode" })
-      ).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Meeting Mode" })).toBeEnabled()
+        screen.getByRole("button", { name: "Start live mode" })
+      ).toBeEnabled()
+      const add = screen
+        .getByLabelText("Add context or action")
+        .closest('[data-testid="dropdown-menu"]')!
       expect(
-        within(screen.getByTestId("composer-trailing-actions")).getByRole(
-          "button",
-          { name: "Audio message" }
-        )
+        within(add as HTMLElement).getByRole("button", { name: "Meeting mode" })
+      ).toBeEnabled()
+      expect(
+        within(add as HTMLElement).getByRole("button", {
+          name: "Audio message",
+        })
       ).toBeEnabled()
     })
 
@@ -6647,6 +6728,31 @@ describe("SendMessage", () => {
       expect(toast.error).not.toHaveBeenCalled()
     })
 
+    it("names Instant in provider-key recovery when its saved key cannot be decrypted", async () => {
+      mockMessage[1]("hello")
+      mockModelDetailsData = {
+        displayName: "GLM 5.3 Flash Uncensored FP8",
+        provider: "instant",
+        catalogProvider: "instant",
+      }
+      mockPrompt.mockRejectedValue(
+        new DittoBackendError({
+          status: 422,
+          message:
+            "saved provider key could not be decrypted — please re-enter it in Settings → Usage",
+        })
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(
+          screen.getByRole("dialog", { name: "Reconnect Instant" })
+        ).toBeInTheDocument()
+      })
+    })
+
     it("treats a missing OpenRouter billing user as a usage error", async () => {
       mockMessage[1]("hello")
       mockPrompt.mockRejectedValue(
@@ -6697,6 +6803,8 @@ describe("SendMessage", () => {
     })
 
     it("clears draft growth when the usage card replaces the textarea", async () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      mockMessage[1]("Draft")
       const { container } = renderSendMessage(true)
       const feed = container.querySelector<HTMLElement>(".chat-feed-container")!
       feed.style.setProperty("--composer-growth", "80px")
@@ -7757,6 +7865,65 @@ describe("SendMessage", () => {
       ).toHaveTextContent(
         "Queue controls require edit access to this workspace"
       )
+    })
+
+    it("captures Fast tools on queued text turns for the submitting account and workspace", () => {
+      const control = {
+        version: 1,
+        mode: "mercury_jev",
+        maxCostNanoUsd: "1000000000",
+        deadlineMs: 60000,
+        maxRounds: 6,
+        maxMainCheckpoints: 0,
+      }
+      const key = "ditto:trajectory:v1:queue-opt-in:main"
+      localStorage.setItem(key, JSON.stringify(control))
+      try {
+        const text = [{ type: "text" as const, content: "Recall my coffee" }]
+        const queued = (
+          input = text,
+          kg = "",
+          uid = "queue-opt-in",
+          surface?: { kind: "temporary_chat"; version: 1 }
+        ) =>
+          queuedPromptMetadata(
+            input,
+            kg,
+            false,
+            undefined,
+            surface,
+            [],
+            [],
+            undefined,
+            uid
+          )
+        expect(queued()).toHaveProperty("orchestration", control)
+        expect(queued(text, "", "other-account")).not.toHaveProperty(
+          "orchestration"
+        )
+        expect(queued(text, "app_other")).not.toHaveProperty("orchestration")
+        expect(
+          queued(text, "", "queue-opt-in", {
+            kind: "temporary_chat",
+            version: 1,
+          })
+        ).not.toHaveProperty("orchestration")
+        expect(
+          queuedPromptMetadata(
+            [{ type: "image", content: "image.png" }],
+            "",
+            false,
+            undefined,
+            undefined,
+            [],
+            [],
+            undefined,
+            "queue-opt-in"
+          )
+        ).not.toHaveProperty("orchestration")
+      } finally {
+        localStorage.removeItem(key)
+      }
     })
 
     it("serializes Personal Main as an explicit empty queue graph", () => {
@@ -12281,6 +12448,22 @@ describe("SendMessage", () => {
 // independent lifecycles
 // ============================================================================
 
+describe("SendMessage live dock", () => {
+  // FB-3: while a Live call is minimized the orb floats bottom-right and must
+  // lift above this composer, so the composer has to register itself.
+  it("registers the composer so the minimized Live orb clears Send", () => {
+    const { container, unmount } = renderSendMessage()
+
+    const shell = container.querySelector(".composer-shell-root")
+    expect(shell).toBeInstanceOf(HTMLElement)
+    expect(liveDockObstacles().has(shell as HTMLElement)).toBe(true)
+
+    unmount()
+    flush()
+    expect(liveDockObstacles().has(shell as HTMLElement)).toBe(false)
+  })
+})
+
 describe("Temporary Chats composer text lifecycle", () => {
   const openTemporarySurface = () => {
     const surfaces = useSurfaceCoordinator()
@@ -13599,5 +13782,142 @@ describe("SendMessage type-during-send", () => {
           .value
       ).toBe("a second message typed while the first was sending")
     )
+  })
+})
+
+// DITTO-2159: Home with no Main draft (desktop Home reached through history or
+// the chats directory) sends into Main. ChatFeed leaves Home on the next flush
+// once it sees the turn's row; the send must carry its draft across that, not
+// abort with "Workspace changed before the message was sent".
+describe("sending from Home without a draft", () => {
+  const WORKSPACE_CHANGED =
+    "Workspace changed before the message was sent. Your draft is kept with its original chat; review it before sending again."
+  // ChatFeed's settle effects call setMainSurface("chat") when a `sending-*`
+  // row or a local stream appears on the displayed feed. They run on the next
+  // flush, after the composer drew the row, so emulate them as deferred.
+  const leaveHomeWhenTurnIsDrawn = () => {
+    const leave = () =>
+      queueMicrotask(() => {
+        if (mainSurface() !== "new-chat") return
+        setMainSurface("chat")
+        // The effect's write lands within that flush, as it does in the app.
+        flush()
+      })
+    mockAddSendingCommandMessage.mockImplementationOnce(leave)
+    mockAddOptimisticMessage.mockImplementationOnce(() => {
+      leave()
+      return "pending-home-pair"
+    })
+  }
+  let previousSurface: ReturnType<typeof mainSurface>
+  // A send draws one of the two rows, so the other emulation is left queued.
+  // vi.clearAllMocks keeps queued implementations: drop them on both sides,
+  // or a later send flips the surface with no row of its own on screen.
+  const resetRowMocks = () => {
+    mockAddSendingCommandMessage.mockReset()
+    mockAddOptimisticMessage.mockReset()
+  }
+  beforeEach(() => {
+    resetRowMocks()
+    previousSurface = mainSurface()
+    // Card lookup is awaited between drawing the row and dispatching, which
+    // is the window in which ChatFeed's surface change lands.
+    localCards.enabled = true
+  })
+  afterEach(() => {
+    resetRowMocks()
+    setMainSurface(previousSurface)
+  })
+
+  for (const commandDriven of [false, true]) {
+    it(`delivers the first ${commandDriven ? "queued" : "streamed"} message into Main`, async () => {
+      setMainSurface("new-chat")
+      expect(pendingAgentThread()).toBeNull()
+      mockCommandProtocolEnabled[1](commandDriven)
+      mockSocketExecuteCommand.mockImplementationOnce(async () => ({
+        type: "command.ack",
+        data: {
+          turnID: "home-turn",
+          messageID: "home-turn",
+          disposition: "starting",
+          message: mockQueueRestEvent("main", {
+            id: "home-turn",
+            status: "running",
+          }),
+        },
+      }))
+      leaveHomeWhenTurnIsDrawn()
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "first words from Home" } })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      await waitFor(() =>
+        expect(
+          commandDriven ? mockSocketExecuteCommand : mockPrompt
+        ).toHaveBeenCalledOnce()
+      )
+      expect(toast.error).not.toHaveBeenCalledWith(WORKSPACE_CHANGED)
+      if (commandDriven) {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "turn.submit",
+            target: expect.objectContaining({ threadID: "main" }),
+          })
+        )
+      } else {
+        expect(mockPrompt.mock.calls[0]![0]).toMatchObject({ sessionId: null })
+      }
+      expect(mainSurface()).toBe("chat")
+      expect(textarea.value).toBe("")
+      expect(document.querySelector("[data-failed-submission]")).toBeNull()
+    })
+  }
+
+  it("leaves Home alone for a pinned send into a chat that is not on screen", async () => {
+    setMainSurface("new-chat")
+    renderSendMessage()
+    const receipt = requestLivePrompt({
+      text: "ask research about Lisbon",
+      threadId: "research-thread",
+    })
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
+      sessionId: "research-thread",
+    })
+    expect(toast.error).not.toHaveBeenCalledWith(WORKSPACE_CHANGED)
+    expect(mainSurface()).toBe("new-chat")
+    await receipt
+  })
+
+  it("delivers a Home message placed into an existing chat", async () => {
+    setMainSurface("new-chat")
+    homePlacement.enabled = true
+    homePlacement.resolve.mockResolvedValue({
+      kind: "thread",
+      threadId: "thread-lisbon",
+      title: "Lisbon trip in May",
+    })
+    startNewAgentThread({
+      agentId: "main",
+      agentName: "Main Ditto",
+      main: true,
+    })
+    leaveHomeWhenTurnIsDrawn()
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "how do I get from the airport to Alfama" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(toast.error).not.toHaveBeenCalledWith(WORKSPACE_CHANGED)
+    expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
+      sessionId: "thread-lisbon",
+    })
+    expect(mainSurface()).toBe("chat")
+    expect(document.querySelector("[data-failed-submission]")).toBeNull()
   })
 })

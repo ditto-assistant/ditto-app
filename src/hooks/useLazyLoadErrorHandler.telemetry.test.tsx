@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 vi.mock("@/lib/updateService", () => ({
   handleLazyLoadError: mocks.handleLazyLoadError,
+  isOutdatedChunkError: () => false,
+  recoverFromBrokenBuild: vi.fn(() => true),
+  applyUpdate: vi.fn(),
 }))
 vi.mock("@/lib/queryClient", () => ({
   attemptPersistedCacheRecovery: mocks.attemptPersistedCacheRecovery,
@@ -21,11 +24,11 @@ vi.mock("@/lib/queryClient", () => ({
 /**
  * Throws once, then renders.
  *
- * This boundary's fallback re-renders `props.children` on purpose — it reports
- * the error through context so consumers can show their own UI — so a probe
- * that throws unconditionally just re-throws forever and escapes. A one-shot
- * throw is also the honest model of what actually reaches here: a lazy chunk
- * import that failed once.
+ * The fallback used to re-render `props.children`, so a probe that threw
+ * unconditionally re-threw and escaped the app's outermost boundary — which is
+ * exactly what a failed lazy() chunk does, and what left the app blank
+ * (DITTO-2475). The fallback now renders on its own; see
+ * useLazyLoadErrorHandler.rendered.test.tsx for the unconditional case.
  */
 let thrown = false
 const Boom = () => {

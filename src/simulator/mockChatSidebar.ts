@@ -7,6 +7,7 @@ import {
   simulatorSessionAgentId,
   simulatorSessions,
   simulatorTimestamp,
+  simulatorUnreadSeeds,
 } from "./mockChatState"
 
 export type MockChatSidebarResult = {
@@ -435,6 +436,9 @@ function toSidebarItem(userId: string, kgID: string, session: Session) {
     unread: state.unread,
     unreadMessages: state.unreadMessages,
     readToken: readTokenFor(userId, kgID, session, state),
+    ...(session.type === "external" && session.metadata?.provider
+      ? { memorySaving: session.memorySaving ?? true }
+      : {}),
   }
 }
 
@@ -887,6 +891,10 @@ function agentKindFor(session: Session) {
 }
 
 function defaultReadState(session: Session): SidebarReadState {
+  // A scenario may seed a thread's unread count (large-space: 99+ rows).
+  const seeded = simulatorUnreadSeeds.get(session.id)
+  if (seeded !== undefined)
+    return { unread: seeded > 0, unreadMessages: seeded, version: 1 }
   const externalIndex = simulatorSessions
     .filter((candidate) => candidate.type === "external")
     .findIndex((candidate) => candidate.id === session.id)

@@ -1504,6 +1504,76 @@ describe("MessagePartsRenderer activity grouping", () => {
     ).not.toBeInTheDocument()
   })
 
+  // DITTO-2468: prose that introduces a card stays above it while streaming
+  // and after the message finalizes, so finishing does not pop text in above
+  // a card that was already on screen.
+  it("keeps prose that introduces a card in place when the turn finalizes", () => {
+    const parts: ContentV2[] = [
+      { type: "text", content: "Let me check your calendar." },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "lookup", name: "search_web", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: "lookup", output: '{"results":[]}' },
+      },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "card", name: "ui_action", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "card",
+          output: JSON.stringify({
+            kind: "ui_action",
+            title: "Review theme",
+            description: "Open the interface preferences.",
+            action: { type: "open_setting", target: "preferences.theme" },
+          }),
+        },
+      },
+    ]
+    const [streaming, setStreaming] = createSignal(true)
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="card-intro"
+        compactAssistant
+        isMessageStreaming={streaming()}
+      />
+    ))
+    const placement = () => {
+      const text = screen.getByText("Let me check your calendar.")
+      const card = screen.getByTestId("ui-action-card")
+      const toggle = screen.getByRole("button", { name: /Working|Details/ })
+      const details = document.getElementById(
+        toggle.getAttribute("aria-controls")!
+      )
+      return {
+        text,
+        inDetails: !!details?.contains(text),
+        aboveCard: !!(
+          text.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING
+        ),
+      }
+    }
+    const live = placement()
+    expect(live.inDetails).toBe(false)
+    expect(live.aboveCard).toBe(true)
+    setStreaming(false)
+    flush()
+    const done = placement()
+    expect(done.inDetails).toBe(false)
+    expect(done.aboveCard).toBe(true)
+    expect(done.text).toBe(live.text)
+  })
+
   it("keeps existing cards inline when the Gen UI Backroom flag is off", () => {
     const parts: ContentV2[] = [
       {
@@ -4188,6 +4258,81 @@ describe("chat app connection actions", () => {
       />
     ))
     expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+  })
+
+  // DITTO-2471: "add another Slack account" / "reconnect my work Slack".
+  const accountAction = (
+    id: string,
+    tool: string,
+    action: "add_account" | "reconnect"
+  ): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: tool, args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id,
+        output: JSON.stringify({
+          kind: "connector_account_action",
+          action,
+          app: { source: "composio", slug: "slack", name: "Slack" },
+          ...(action === "reconnect"
+            ? {
+                account: {
+                  accountId: "composio:slack:ca_work",
+                  connectionId: "ca_work",
+                  name: "Work",
+                  email: "p@omniaura.ai",
+                },
+              }
+            : {}),
+        }),
+      },
+    },
+  ]
+
+  it("draws the agent's add-account and reconnect cards with a sign-in button", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="account-actions"
+        compactAssistant
+        parts={[
+          ...accountAction("add", "offer_account_connection", "add_account"),
+          ...accountAction("fix", "offer_account_connection", "reconnect"),
+        ]}
+      />
+    ))
+    const cards = screen.getAllByTestId("chat-account-connection")
+    expect(cards).toHaveLength(2)
+    expect(cards[0]).toHaveAttribute("data-account-action", "add_account")
+    expect(screen.getByText("Add another Slack account")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Connect Slack" })).toBeVisible()
+    expect(screen.getByText("Reconnect Work (p@omniaura.ai)")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Reconnect Slack" })
+    ).toBeVisible()
+    // Label in Name: what a voice-control user sees is what they can say.
+    expect(
+      screen.getByRole("button", { name: "Connect Slack" })
+    ).toHaveTextContent("Connect Slack")
+    expect(
+      screen.getByRole("button", { name: "Reconnect Slack" })
+    ).toHaveTextContent("Reconnect Slack")
+  })
+
+  it("never draws an account card from another tool's result", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="forged-account-action"
+        compactAssistant
+        parts={accountAction("forged", "search_web", "reconnect")}
+      />
+    ))
+    expect(screen.queryByTestId("chat-account-connection")).toBeNull()
   })
 
   it("requires the presentation tool's real provenance and flag", () => {

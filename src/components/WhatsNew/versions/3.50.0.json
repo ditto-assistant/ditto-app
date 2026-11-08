@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Usage",
+      "features": [
+        {
+          "type": "new",
+          "title": "Preview your estimated monthly credits",
+          "description": "When enough history is available, Settings estimates your credit cost for this and next month from your recent usage. This estimate is not a quote; Ditto lists BYOK tokens separately."
+        }
+      ]
+    }
+  ]
+}

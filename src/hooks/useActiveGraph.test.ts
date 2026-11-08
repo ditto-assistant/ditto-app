@@ -42,6 +42,16 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
       (graph) =>
         String(graph.alias).replace(/^@/, "") === alias.replace(/^@/, "")
     ),
+  findKnowledgeGraphByStorageKgID: (
+    list: Record<string, unknown>[],
+    value: string
+  ) =>
+    value && value !== "main"
+      ? list.find(
+          (graph) =>
+            graph.kgID === value && graph.alias && graph.alias !== value
+        )
+      : undefined,
   useResolvedAccessibleKnowledgeGraphAlias: () => mocks.resolvedQuery,
 }))
 
@@ -90,6 +100,51 @@ describe("useActiveGraphState", () => {
       const { result } = renderHook(useActiveGraphState)
       expect(result().canAdminister).toBe(canAdminister)
     }
+  })
+
+  // DITTO-2346: CLI 3.6.1 printed `?graph=<storage kgID>` session links.
+  it("canonicalizes a listed graph's storage KG ID to its alias without resolving under it", () => {
+    mocks.alias = "app_ditto-30c005_owner"
+    mocks.query.data = {
+      knowledgeGraphs: [
+        { alias: "main", kgID: "user_memories_viewer", isMain: true },
+        {
+          alias: "omniaura/ditto",
+          kgID: "app_ditto-30c005_owner",
+          canWrite: true,
+          role: "owner",
+        },
+      ],
+    }
+    const { result } = renderHook(useActiveGraphState)
+    flush()
+
+    expect(mocks.setAlias).toHaveBeenCalledWith(
+      "omniaura/ditto",
+      "app_ditto-30c005_owner"
+    )
+    expect(result()).toMatchObject({
+      alias: "app_ditto-30c005_owner",
+      kgID: "",
+      status: "loading",
+      canWrite: false,
+      ready: false,
+    })
+  })
+
+  it("leaves an unlisted storage KG ID unavailable instead of opening another graph", () => {
+    mocks.alias = "app_foreign_other"
+    mocks.query.data = {
+      knowledgeGraphs: [
+        { alias: "main", kgID: "user_memories_viewer", isMain: true },
+        { alias: "omniaura/ditto", kgID: "app_ditto-30c005_owner" },
+      ],
+    }
+    const { result } = renderHook(useActiveGraphState)
+    flush()
+
+    expect(mocks.setAlias).not.toHaveBeenCalled()
+    expect(result()).toMatchObject({ status: "missing", ready: false })
   })
 
   it("does not reinterpret a pending non-main alias as personal main", () => {

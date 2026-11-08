@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover from update problems",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Get back into Ditto after a failed update",
+          "description": "If an app update or part of the app fails to load, you can now recover instead of getting stuck on a blank screen. Reload to try again; Ditto keeps your offline avatars and web push setup intact."
+        }
+      ]
+    }
+  ]
+}

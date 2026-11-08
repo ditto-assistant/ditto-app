@@ -4,6 +4,7 @@ import { z } from "zod"
 import { confirmBrowserAction } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
 import { T } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 const BrowserTargetSchema = z.object({
   element_id: z.string().optional(),
@@ -44,11 +45,15 @@ export const BrowserActionApprovalCard: Component<{
     "pending" | "running" | "completed" | "cancelled" | "error"
   >("pending")
   const [error, setError] = createSignal("")
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
 
   const targetLabel = () => {
     const target = props.proposal.dry_run.target
     return target.name || target.text || target.role || "the selected control"
   }
+  const outcomeTitle = () =>
+    `${actionLabel(props.proposal.action)} ${targetLabel()}`
 
   const confirm = async () => {
     setState("running")
@@ -56,6 +61,7 @@ export const BrowserActionApprovalCard: Component<{
     try {
       await confirmBrowserAction(props.proposal.confirmationToken)
       setState("completed")
+      reportOutcome("approved", outcomeTitle())
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Browser action failed")
       setState("error")
@@ -116,7 +122,10 @@ export const BrowserActionApprovalCard: Component<{
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => setState("cancelled")}
+                onClick={() => {
+                  setState("cancelled")
+                  reportOutcome("dismissed", outcomeTitle())
+                }}
                 disabled={state() === "running"}
               >
                 <X size={14} /> <T>Cancel</T>

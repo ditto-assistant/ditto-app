@@ -3,6 +3,7 @@ import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { type Accessor, createEffect, createMemo } from "solid-js"
 import {
   findKnowledgeGraphByAlias,
+  findKnowledgeGraphByStorageKgID,
   useAccessibleKnowledgeGraphs,
   useResolvedAccessibleKnowledgeGraphAlias,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
@@ -132,6 +133,23 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       }
     }
   )
+  // A legacy `?graph=<storage kgID>` link (CLI 3.6.1 session links) names a
+  // graph the caller can already open under its real alias. Rewrite the URL to
+  // that alias; until it lands the state below stays "loading", so nothing
+  // reads or writes under a spelling the rest of the app cannot resolve.
+  const storageKgMatch = () => {
+    const requested = alias()
+    if (accessible.isPending) return undefined
+    const list = untrackedQueryData(accessible)?.knowledgeGraphs ?? []
+    if (findKnowledgeGraphByAlias(list, requested)) return undefined
+    return findKnowledgeGraphByStorageKgID(list, requested)
+  }
+  createEffect(
+    () => ({ match: storageKgMatch()?.alias, requestedAlias: alias() }),
+    ({ match, requestedAlias }) => {
+      if (match) canonicalizeActiveGraphAlias(match, requestedAlias)
+    }
+  )
   return createMemo<ActiveGraphState>(() => {
     const requestedAlias = alias()
     if (!requestedAlias || requestedAlias === "main") {
@@ -179,6 +197,16 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         }
       }
       match = redirected.isSuccess ? queryData(redirected) : undefined
+    }
+    if (!match && storageKgMatch()) {
+      return {
+        alias: requestedAlias,
+        kgID: "",
+        status: "loading",
+        label: "Loading Space…",
+        canWrite: false,
+        ready: false,
+      }
     }
     if (!match) {
       return {

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign-in",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A familiar look across Ditto sign-in pages",
+          "description": "The Ditto sign-in and account approval pages now share the app's branding and controls, and follow your light or dark appearance preference."
+        }
+      ]
+    }
+  ]
+}

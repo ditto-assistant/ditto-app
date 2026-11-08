@@ -152,7 +152,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
-import { requestAI } from "@/hooks/useHomeScreen"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import {
   formatErrorDetails,
@@ -3284,7 +3284,7 @@ export const WorkflowEditor: Component<{
                     <Show when={unmet().some((u) => u.kind === "connect_app")}>
                       <SecondaryAction
                         onClick={() =>
-                          runAfterSurfaceLeave(() => requestAI("apps"))
+                          runAfterSurfaceLeave(() => requestSettings("apps"))
                         }
                       >
                         <T>Open Connectors</T>

@@ -1,4 +1,8 @@
 import { flush } from "solid-js"
+import {
+  secretFormRequest,
+  setSecretFormRequest,
+} from "@/lib/secretFormRequest"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
@@ -12,16 +16,14 @@ import {
   browserOpen,
   closeBrowser,
   filesReturnSurface,
-  getLastNavigationSpaceTab,
+  getLastSettingsTab,
   mainSurface,
   memoriesTab,
   normalizeSettingsSurfaceTab,
   rearmBrowserAutoOpen,
   requestAgentTasks,
-  requestAI,
   requestArchive,
   requestBrowser,
-  requestConnections,
   requestedFilesNavigation,
   requestedFilesWorkspaceId,
   requestFiles,
@@ -63,6 +65,20 @@ const resetHomeScreen = () => {
 }
 
 describe("useHomeScreen settings navigation", () => {
+  it("cancels an unconsumed secure-form request on leaving Settings", () => {
+    requestSettings("secrets")
+    flush()
+    setSecretFormRequest({ userId: "qa-owner", provider: "discord" })
+    flush()
+    expect(secretFormRequest()?.userId).toBe("qa-owner")
+    returnFromSettings()
+    flush()
+    expect(secretFormRequest()).toBeUndefined()
+    requestSettings("secrets")
+    flush()
+    expect(secretFormRequest()).toBeUndefined()
+  })
+
   beforeEach(() => {
     resetHomeScreen()
     flush()
@@ -194,6 +210,49 @@ describe("useHomeScreen settings navigation", () => {
     flush()
     expect(mainSurface()).toBe("files")
   })
+
+  // Friends and Archive are pages of their own, so neither can be the active
+  // tab while the Settings surface is showing (DITTO-2472, review on #3934):
+  // every way of selecting one from Settings moves to its own surface.
+  it.each(["friends", "archived"] as const)(
+    "never keeps %s active on the Settings surface",
+    (tab) => {
+      setMainSurface("chat")
+      flush()
+      requestSettings("models")
+      flush()
+      expect(mainSurface()).toBe("settings")
+      requestSettings(tab)
+      flush()
+      expect(mainSurface()).toBe(tab)
+      requestSettings("models")
+      flush()
+      expect(mainSurface()).toBe("settings")
+      // A Settings panel that selects the tab directly is routed out too.
+      setSettingsSurfaceTab(tab)
+      flush()
+      expect(mainSurface()).toBe(tab)
+    }
+  )
+
+  // Review on #3934: Friends and Archive are pages of their own, so a panel
+  // selecting one must not make the next plain requestSettings() open it.
+  it.each(["friends", "archived"] as const)(
+    "opens a Settings page by default after a panel selected %s",
+    (tab) => {
+      setMainSurface("chat")
+      flush()
+      requestSettings("models")
+      flush()
+      setSettingsSurfaceTab(tab)
+      flush()
+      expect(mainSurface()).toBe(tab)
+      requestSettings()
+      flush()
+      expect(mainSurface()).toBe("settings")
+      expect(settingsSurfaceTab()).not.toBe(tab)
+    }
+  )
 
   it("normalizes legacy settings tab aliases", () => {
     expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
@@ -496,7 +555,7 @@ describe("useHomeScreen browser auto-open", () => {
   })
 })
 
-describe("configuration destination ownership", () => {
+describe("Settings is the one configuration surface (DITTO-2472)", () => {
   beforeEach(() => {
     localStorage.clear()
     resetHomeScreen()
@@ -504,14 +563,14 @@ describe("configuration destination ownership", () => {
   })
 
   it.each([
-    ["agents", "ai"],
-    ["workflows", "ai"],
-    ["models", "ai"],
-    ["apps", "connections"],
-    ["mcp", "connections"],
-    // Ditto Code joined the Ditto group, Teleport inside it (DITTO-2124).
-    ["ditto-code", "ai"],
-    // Data and credentials live in Settings (DITTO-2126).
+    ["agents", "settings"],
+    ["workflows", "settings"],
+    ["models", "settings"],
+    ["apps", "settings"],
+    ["mcp", "settings"],
+    ["ditto-code", "settings"],
+    ["instructions", "settings"],
+    ["groups", "settings"],
     ["storage", "settings"],
     ["secrets", "settings"],
     ["general", "settings"],
@@ -526,47 +585,62 @@ describe("configuration destination ownership", () => {
     expect(mainSurface()).toBe(surface)
   })
 
-  it("remembers each space independently", () => {
+  it("remembers the last Settings page, including a former Customize page", () => {
     requestSettings("preferences")
     flush()
-    requestAI("models")
+    requestSettings("models")
     flush()
-    requestConnections("mcp")
+    expect(getLastSettingsTab()).toBe("models")
+    returnFromSettings()
     flush()
-    expect(getLastNavigationSpaceTab("settings")).toBe("preferences")
-    expect(getLastNavigationSpaceTab("ai")).toBe("models")
-    expect(getLastNavigationSpaceTab("connections")).toBe("mcp")
-    requestAI()
+    requestSettings()
     flush()
+    expect(mainSurface()).toBe("settings")
     expect(settingsSurfaceTab()).toBe("models")
   })
 
-  it("rejects obsolete stored Settings ownership and cross-space requests", () => {
+  it("ignores Customize's retired per-space memory and unknown stored tabs", () => {
+    localStorage.setItem("ai:lastTab", "models")
+    localStorage.setItem("connections:lastTab", "mcp")
+    localStorage.setItem("settings:lastTab", "not-a-tab")
+    expect(getLastSettingsTab()).toBe("general")
     localStorage.setItem("settings:lastTab", "apps")
-    expect(getLastNavigationSpaceTab("settings")).toBe("general")
-    requestAI("storage")
-    flush()
-    // Customize's default tab: the first of its Ditto group (DITTO-2122).
-    expect(settingsSurfaceTab()).toBe("instructions")
-    expect(mainSurface()).toBe("ai")
+    expect(getLastSettingsTab()).toBe("apps")
   })
 
-  it("returns to the preceding configuration space and its selected tab", () => {
+  it("returns to the chat after hopping across former Customize pages", () => {
     requestFiles()
     flush()
-    requestAI()
+    requestSettings("instructions")
     flush()
-    requestConnections("mcp")
+    requestSettings("mcp")
     flush()
     requestSettings("general")
     flush()
+    requestSettings("models")
+    flush()
     returnFromSettings()
     flush()
-    expect(mainSurface()).toBe("connections")
-    expect(settingsSurfaceTab()).toBe("mcp")
+    // Back from Settings never lands on another configuration page.
+    expect(mainSurface()).toBe("files")
     requestArchive()
     flush()
     expect(mainSurface()).toBe("archived")
+  })
+
+  it("never returns to Settings itself, however often Back is pressed", () => {
+    requestNewChat()
+    flush()
+    for (const tab of ["models", "apps", "general", "workflows"] as const) {
+      requestSettings(tab)
+      flush()
+    }
+    returnFromSettings()
+    flush()
+    expect(mainSurface()).toBe("new-chat")
+    returnFromSettings()
+    flush()
+    expect(mainSurface()).toBe("new-chat")
   })
 })
 

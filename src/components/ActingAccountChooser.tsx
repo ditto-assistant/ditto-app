@@ -7,6 +7,7 @@ import {
   accountDetail,
   type AccountIdentity,
   accountLabel,
+  endedSessionMessage,
 } from "@/components/AccountIdentity"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -15,16 +16,6 @@ import type { DittoAccountSession } from "@/lib/firebase"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
-
-/** Copy for a saved account whose session ended before it could be used. */
-function endedSessionMessage(
-  t: ReturnType<typeof useT>,
-  account: DittoAccountSession
-): string {
-  return t(msg("{{account}} was signed out on this device. Sign in again."), {
-    account: account.email ?? t(accountLabel(account)),
-  })
-}
 
 /** Returns to the current page after an added account signs in. */
 function loginRedirectFor(returnPath: string): string {
@@ -282,7 +273,9 @@ export function SignedInAccountsList(props: {
   onSessionEnded?: (account: DittoAccountSession) => void
 }): JSX.Element {
   const t = useT()
-  const { user, accountSessions, activeAccountID, switchAccount } = useAuth()
+  const location = useLocation()
+  const { user, accountSessions, activeAccountID, switchAccount, signOutAll } =
+    useAuth()
   const [switchingAccountID, setSwitchingAccountID] = createSignal<
     string | null
   >(null)
@@ -337,6 +330,20 @@ export function SignedInAccountsList(props: {
               />
             )}
           </For>
+        </div>
+        <div class="flex gap-4 px-2 text-sm">
+          {/* Keep the login method and return destination. */}
+          <a href={`/login${location.search}`} class="text-primary">
+            <T>Add account</T>
+          </a>
+          <button
+            type="button"
+            class="text-destructive"
+            disabled={switchingAccountID() !== null || props.disabled}
+            onClick={() => void signOutAll().catch(() => {})}
+          >
+            <T>Sign out of all accounts</T>
+          </button>
         </div>
         <Show when={error()}>
           <p role="alert" class="px-2 text-sm text-destructive">

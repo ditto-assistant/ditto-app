@@ -2,7 +2,9 @@ import { createMemo, For, Show } from "solid-js"
 import { z } from "zod"
 import AppIcon from "@/components/apps/AppIcon"
 import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
-import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import ConnectorLogo, {
+  hasBundledBrandLogo,
+} from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { Check, Plug } from "@/components/shell/AppIcons"
 import { useAuth } from "@/hooks/useAuth"
@@ -311,8 +313,14 @@ const connectionTileClass =
 function ChatAppTileIdentity(props: { app: ChatAppDiscoveryApp }) {
   return (
     <>
+      {/* A bundled first-party mark wins over the remote catalog icon, so a
+          Composio-sourced Slack tile still shows Slack's logo (DITTO-2572). */}
       <Show
-        when={props.app.source === "composio" || props.app.slug === "teamsnap"}
+        when={
+          (props.app.source === "composio" &&
+            !hasBundledBrandLogo(props.app.slug)) ||
+          props.app.slug === "teamsnap"
+        }
         fallback={
           <span class="flex h-10 w-10 shrink-0 items-center justify-center">
             <ConnectorLogo provider={props.app.slug} size={32} decorative />

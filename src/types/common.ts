@@ -21,8 +21,13 @@ export interface UpdateServiceState {
 // Add window interfaces
 declare global {
   interface Window {
-    __updateSW?: (reloadPage?: boolean) => void
-    lazyLoadErrorHandler?: (error: Error) => boolean
+    __updateSW?: (reason?: "consent" | "recovery") => void | Promise<void>
+    /** Set once the app has rendered; index.html's boot guard reads it. */
+    __dittoBooted?: boolean
+    /** Receives chunk errors that index.html caught after boot. */
+    __dittoStaleChunk?: (error: unknown) => void
+    /** index.html: drop cached builds, ask the worker for the deploy, reload. */
+    __dittoResetCachedBuild?: () => void
   }
 }
 

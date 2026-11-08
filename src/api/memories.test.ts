@@ -102,7 +102,13 @@ function makeExternalMemory(overrides: Record<string, unknown> = {}) {
 
 describe("MemorySchema", () => {
   it("preserves app-event provenance alongside MCP provenance", () => {
-    for (const messageOrigin of ["mcp", "app_connected", "agent_welcome"]) {
+    for (const messageOrigin of [
+      "mcp",
+      "app_connected",
+      "agent_welcome",
+      "chat_platform",
+      "approval_outcome",
+    ]) {
       expect(
         MemorySchema.parse({ ...makeMemory(), messageOrigin }).messageOrigin
       ).toBe(messageOrigin)
@@ -193,6 +199,49 @@ describe("MemorySchema", () => {
     })
     const result = MemorySchema.parse(memory)
     expect(result.tokenUsage?.execution?.attempts).toEqual([])
+  })
+
+  it("keeps the Fast tools receipt trace when saved history is hydrated", () => {
+    const orchestration = {
+      mode: "mercury_jev",
+      mainModel: "google/gemini-3.1-flash-lite",
+      costNanoUsd: 12345,
+      limitNanoUsd: 250000000,
+      steps: [
+        {
+          role: "mercury",
+          model: "inception/mercury-3",
+          costNanoUsd: 12345,
+          elapsedMs: 210,
+        },
+      ],
+    }
+    const memory = (trace: unknown) =>
+      makeMemory({
+        tokenUsage: {
+          model: orchestration.mainModel,
+          agentTurns: 1,
+          inputTokens: 10,
+          outputTokens: 10,
+          costCredits: 12345,
+          billed: true,
+          costAvailable: true,
+          execution: {
+            requestedModel: orchestration.mainModel,
+            totalAttempts: 0,
+            attempts: [],
+            orchestration: trace,
+          },
+        },
+      })
+    expect(
+      MemorySchema.parse(memory(orchestration)).tokenUsage?.execution
+        ?.orchestration
+    ).toEqual(orchestration)
+    expect(
+      MemorySchema.parse(memory({ ...orchestration, steps: null })).tokenUsage
+        ?.execution?.orchestration
+    ).toBeUndefined()
   })
 
   it("drops an odd Auto routing block instead of rejecting the memory", () => {

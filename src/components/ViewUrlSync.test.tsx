@@ -30,7 +30,11 @@ const [emailVerified, setEmailVerified] = createSignal(true)
 const [tokenRevision, setTokenRevision] = createSignal(0)
 const [threadId, setThreadId] = createSignal<string | null>(null)
 let beforeLeave: (event: BeforeLeaveEventArgs) => void
-const navigate = vi.fn((path: string) => setPathname(path.split("?")[0]))
+// A numeric delta is a history traversal (ViewUrlSync pops its own Settings
+// entry with navigate(-1)); it does not move this mocked location.
+const navigate = vi.fn((path: string | number) => {
+  if (typeof path === "string") setPathname(path.split("?")[0])
+})
 
 vi.mock("@solidjs/router", () => ({
   useLocation: () => ({
@@ -143,26 +147,25 @@ describe("ViewUrlSync", () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
-  it.each(["/"])("opens %s as a local Main draft on launch", (path) => {
-    setPathname(path)
-    flush()
-    setSearch("")
-    flush()
-    render(() => <ViewUrlSync />)
-    // Opened as Main: a child thread, unless Main is still unused.
-    flush()
-    expect(pendingAgentThread()).toEqual({
-      agentId: "main",
-      agentName: "Main Ditto",
-      main: true,
-    })
-    flush()
-    expect(threadId()).toBeNull()
-    flush()
-    expect(mainSurface()).toBe("new-chat")
-    flush()
-    expect(pathname()).toBe("/")
-  })
+  it.each(["/"])(
+    "opens %s as Home without creating a draft on launch",
+    (path) => {
+      setPathname(path)
+      flush()
+      setSearch("")
+      flush()
+      render(() => <ViewUrlSync />)
+      // Home has no pending agent target and does not create a server thread.
+      flush()
+      expect(pendingAgentThread()).toBeNull()
+      flush()
+      expect(threadId()).toBeNull()
+      flush()
+      expect(mainSurface()).toBe("new-chat")
+      flush()
+      expect(pathname()).toBe("/")
+    }
+  )
 
   it.each(["", "?graph=team-space", "?graph=main", "?graph="])(
     "keeps explicit /chat%s on its existing Main (DITTO-1771)",
@@ -203,9 +206,12 @@ describe("ViewUrlSync", () => {
     setSignedIn(true)
     flush()
     expect(pendingAgentThread()).toBeNull()
+    expect(window.__dittoInitialViewHydrated).not.toBe(true)
     setEmailVerified(true)
     flush()
-    expect(pendingAgentThread()?.agentId).toBe("main")
+    expect(pendingAgentThread()).toBeNull()
+    expect(mainSurface()).toBe("new-chat")
+    expect(window.__dittoInitialViewHydrated).toBe(true)
   })
 
   it("does not turn later directory navigation into another launch, including remounts", () => {
@@ -259,7 +265,8 @@ describe("ViewUrlSync", () => {
     flush()
     render(() => <ViewUrlSync />)
     flush()
-    expect(pendingAgentThread()?.agentId).toBe("main")
+    expect(pendingAgentThread()).toBeNull()
+    expect(mainSurface()).toBe("new-chat")
     flush()
     expect(navigate).not.toHaveBeenCalled()
     setMainSurface("files")
@@ -289,7 +296,7 @@ describe("ViewUrlSync", () => {
   it.each([
     ["/chat/existing", "chat", "existing"],
     ["/chat/main", "chat", "main"],
-    ["/settings/models", "ai", null],
+    ["/settings/models", "settings", null],
     ["/files", "files", null],
     ["/files/graph", "files", null],
     ["/temporary", "temporary", null],
@@ -307,23 +314,43 @@ describe("ViewUrlSync", () => {
     expect(pendingAgentThread()).toBeNull()
   })
 
-  // Customize and Settings pages moved between groups (DITTO-2121). Every old
-  // link opens the page where it lives now and replaces the URL with its home,
-  // so bookmarks keep working and Back does not bounce through the old path.
+  // Customize was folded into Settings (DITTO-2472). Every old link opens the
+  // same page in Settings and replaces the URL with its /settings home, so
+  // bookmarks keep working and Back does not bounce through the old path.
   it.each([
-    ["/ai", "ai", "instructions", "/ai/instructions"],
-    ["/ai/apps", "connections", "apps", "/connections/apps"],
-    ["/connections/models", "ai", "models", "/ai/models"],
-    ["/connections/instructions", "ai", "instructions", "/ai/instructions"],
+    ["/ai", "settings", "instructions", "/settings/instructions"],
+    ["/ai/apps", "settings", "apps", "/settings/apps"],
+    ["/ai/models", "settings", "models", "/settings/models"],
+    ["/ai/agents", "settings", "agents", "/settings/agents"],
+    ["/ai/workflows", "settings", "workflows", "/settings/workflows"],
+    ["/ai/groups", "settings", "groups", "/settings/groups"],
+    ["/connections", "settings", "apps", "/settings/apps"],
+    ["/connections/models", "settings", "models", "/settings/models"],
+    ["/connections/mcp", "settings", "mcp", "/settings/mcp"],
+    ["/customize", "settings", "instructions", "/settings/instructions"],
+    ["/customize/models", "settings", "models", "/settings/models"],
+    ["/customize/mcp", "settings", "mcp", "/settings/mcp"],
+    // An unknown page under a retired prefix still lands in Settings.
+    ["/customize/nope", "settings", "instructions", "/settings/instructions"],
     // DITTO-2126
     ["/connections/secrets", "settings", "secrets", "/settings/secrets"],
     ["/connections/storage", "settings", "storage", "/settings/storage"],
     ["/connections/hippius", "settings", "storage", "/settings/storage"],
     // DITTO-2127
-    ["/settings/api-keys", "ai", "models", "/ai/models"],
+    ["/settings/api-keys", "settings", "models", "/settings/models"],
     // DITTO-2124
-    ["/connections/ditto-code", "ai", "ditto-code", "/ai/ditto-code"],
-    ["/connections/teleport", "ai", "ditto-code", "/ai/ditto-code"],
+    [
+      "/connections/ditto-code",
+      "settings",
+      "ditto-code",
+      "/settings/ditto-code",
+    ],
+    ["/connections/teleport", "settings", "ditto-code", "/settings/ditto-code"],
+    ["/ai/teleport", "settings", "ditto-code", "/settings/ditto-code"],
+    // MCP split in two (DITTO-2524); /settings/mcp stays MCP servers.
+    ["/settings/mcp-keys", "settings", "ditto-mcp", "/settings/ditto-mcp"],
+    ["/settings/use-ditto", "settings", "ditto-mcp", "/settings/ditto-mcp"],
+    ["/settings/mcp-servers", "settings", "mcp", "/settings/mcp"],
   ])("redirects %s to the page's home", (path, surface, tab, canonical) => {
     setPathname(path!)
     flush()
@@ -411,6 +438,117 @@ describe("ViewUrlSync", () => {
 })
 
 describe("guarded router history", () => {
+  // Review on #3934: while our own pop out of Settings is pending, only the
+  // first Back (ours) skips the leave guard. A second Back the user presses
+  // in that window must still be asked about unsaved changes.
+  // Review on #3934: when another guard already prevented our own pop, the
+  // one-shot bypass must be spent, not left for the user's next Back.
+  it("spends the bypass when another guard prevented its own pop", async () => {
+    setPathname("/settings/models")
+    flush()
+    setSearch("")
+    flush()
+    window.history.replaceState(
+      { _depth: 1, dittoSettingsReturn: "/chat/research-main" },
+      ""
+    )
+    render(() => <ViewUrlSync />)
+    flush()
+    setThreadId("research-main")
+    flush()
+    setMainSurface("chat")
+    flush()
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(-1))
+    const asked = vi.fn(async () => true)
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: asked,
+    })
+    const event = (prevented: boolean) => ({
+      to: -1,
+      from: {
+        pathname: pathname(),
+        search: search(),
+        hash: "",
+        state: null,
+        key: "old",
+        query: {},
+      },
+      options: {},
+      defaultPrevented: prevented,
+      preventDefault: vi.fn(),
+      retry: vi.fn(),
+    })
+    try {
+      // Our pop, already stopped by another handler.
+      beforeLeave(event(true))
+      flush()
+      // The user's next Back must meet the guard.
+      const users = event(false)
+      beforeLeave(users)
+      flush()
+      expect(users.preventDefault).toHaveBeenCalledOnce()
+      await waitFor(() => expect(asked).toHaveBeenCalledOnce())
+    } finally {
+      unregister()
+      window.history.replaceState(null, "")
+    }
+  })
+
+  it("lets only its own pending pop out of Settings skip the leave guard", async () => {
+    setPathname("/settings/models")
+    flush()
+    setSearch("")
+    flush()
+    window.history.replaceState(
+      { _depth: 1, dittoSettingsReturn: "/chat/research-main" },
+      ""
+    )
+    render(() => <ViewUrlSync />)
+    flush()
+    expect(mainSurface()).toBe("settings")
+    setThreadId("research-main")
+    flush()
+    setMainSurface("chat")
+    flush()
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(-1))
+    const asked = vi.fn(async () => true)
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: asked,
+    })
+    const event = () => ({
+      to: -1,
+      from: {
+        pathname: pathname(),
+        search: search(),
+        hash: "",
+        state: null,
+        key: "old",
+        query: {},
+      },
+      options: {},
+      defaultPrevented: false,
+      preventDefault: vi.fn(),
+      retry: vi.fn(),
+    })
+    try {
+      const ours = event()
+      beforeLeave(ours)
+      flush()
+      expect(ours.preventDefault).not.toHaveBeenCalled()
+      expect(asked).not.toHaveBeenCalled()
+      const users = event()
+      beforeLeave(users)
+      flush()
+      expect(users.preventDefault).toHaveBeenCalledOnce()
+      await waitFor(() => expect(asked).toHaveBeenCalledOnce())
+    } finally {
+      unregister()
+      window.history.replaceState(null, "")
+    }
+  })
+
   it.each([false, true])(
     "keeps URL and thread stable until browser Back is allowed (%s)",
     async (allowed) => {
@@ -502,7 +640,7 @@ describe("guarded router history", () => {
     }
     try {
       beforeLeave({ ...event, to: -1, retry: first })
-      beforeLeave({ ...event, to: "/connections/apps", retry: latest })
+      beforeLeave({ ...event, to: "/settings/apps", retry: latest })
       flush()
       expect(before).toHaveBeenCalledOnce()
       resolve(true)

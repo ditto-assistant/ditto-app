@@ -49,7 +49,6 @@ import {
   requestMemories,
   requestNewChat,
   requestSettings,
-  setSettingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
@@ -582,8 +581,7 @@ export function installSimulatorControls(
       requestFiles()
     },
     openSettingsTab: (tab) => {
-      setSettingsSurfaceTab(tab)
-      requestSettings()
+      requestSettings(tab)
     },
     invalidateConversations: async () => {
       await queryClient.invalidateQueries({

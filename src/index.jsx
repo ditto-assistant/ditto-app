@@ -1,3 +1,6 @@
+// Must stay the first import: index.html's boot guard uses it to tell a bundle
+// that never loaded from one that loaded and failed to render (DITTO-2475).
+import "./lib/bootMarker"
 // Early Firebase initialization - must be first to ensure auth state is ready ASAP
 import "./lib/firebase"
 

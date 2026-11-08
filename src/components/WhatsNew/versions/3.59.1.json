@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Switch accounts more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep Files responsive when changing accounts",
+          "description": "Switching accounts is now smoother, especially for accounts with many agents."
+        }
+      ]
+    }
+  ]
+}

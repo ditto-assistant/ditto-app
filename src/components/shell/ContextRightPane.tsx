@@ -16,6 +16,7 @@ import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { closeContextPane } from "./contextPaneNavigation"
 import { useActiveChatContact } from "./useActiveChatContact"
 import ChatSearchMedia from "./ChatSearchMedia"
+import ChatMemorySavingToggle from "./ChatMemorySavingToggle"
 import { useThreads } from "@/hooks/useThreads"
 import "./ConversationContext.css"
 
@@ -184,15 +185,18 @@ export default function ContextRightPane(
             embeddedDetails
             onNavigate={handleContactNavigate}
             contextContent={
-              <Loading
-                fallback={
-                  <p role="status">
-                    <T>Loading context…</T>
-                  </p>
-                }
-              >
-                <ConversationContext />
-              </Loading>
+              <>
+                <ChatMemorySavingToggle />
+                <Loading
+                  fallback={
+                    <p role="status">
+                      <T>Loading context…</T>
+                    </p>
+                  }
+                >
+                  <ConversationContext />
+                </Loading>
+              </>
             }
             contextFooter={<ConversationMemories />}
           />

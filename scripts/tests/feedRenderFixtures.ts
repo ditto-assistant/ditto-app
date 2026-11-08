@@ -1447,7 +1447,9 @@ export const FEED_FIXTURES: FeedFixture[] = [
     covers: ["origin:mcp", "row:agent-saved"],
     note: "Seeded MCP-delivered and agent-saved turns.",
     thread: "sim-agent-message-origin",
-    expect: { selector: ['[data-testid="agent-message-label"]'] },
+    expect: {
+      selector: ['[data-testid="agent-activity-note"][data-kind="exchange"]'],
+    },
   },
   {
     id: "app-connected-and-welcome",
@@ -1462,6 +1464,34 @@ export const FEED_FIXTURES: FeedFixture[] = [
       }),
     ],
     expect: { text: ["QA welcome reply", "QA connected reply"] },
+  },
+  {
+    id: "chat-platform-activity",
+    covers: ["origin:chat_platform"],
+    note: "A Discord mention the agent's bot answered, folded into one row.",
+    items: [
+      pair(
+        "qa-discord-1",
+        "QA discord mention: is the miner down?",
+        "QA discord reply: checking the logs",
+        {
+          messageOrigin: "chat_platform",
+          source: "discord",
+          sourceContext: "discord channel 123",
+        }
+      ),
+    ],
+    expect: {
+      selector: ['[data-testid="chat-platform-activity"]'],
+      // The harness opens every disclosure before checking, so the exchange
+      // is read through the opened row. That it starts collapsed is pinned by
+      // ChatPlatformActivityRow.test.tsx.
+      text: [
+        "Mentioned in Discord, agent replied",
+        "QA discord mention: is the miner down?",
+        "QA discord reply: checking the logs",
+      ],
+    },
   },
   {
     id: "connector-transcript",

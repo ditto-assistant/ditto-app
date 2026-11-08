@@ -57,9 +57,8 @@ import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { ReferralClaimSync } from "@/hooks/useReferralClaim"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
 import { markAppBooted } from "@/lib/updateService"
-import { installSimulatorControls } from "@/simulator/simulatorControls"
-import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
-import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
+// Resolves to a no-op outside simulator builds (vite.config.ts alias).
+import { installSimulatorHooks } from "@/simulator/installSimulator"
 import type { JSX } from "@solidjs/web"
 
 // Desktop-only; never downloaded unless the Electron bridge exposes it.
@@ -94,6 +93,7 @@ const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
+const Todos = lazy(() => import("@/screens/Todos"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
 const ReferralLanding = lazy(() => import("@/screens/ReferralLanding"))
@@ -505,6 +505,21 @@ const FullAppRouter = createRouter({
         },
 
         {
+          // Ditto to-dos (DITTO-2398); the "Ditto found a to-do" notification
+          // links here.
+          path: "/todos",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  <Todos />
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
           path: "/kg/claim/:token",
           component: () => (
             <Loading fallback={<PageLoader />}>
@@ -669,11 +684,7 @@ export default FullApp
 function SimulatorSnapshotController() {
   const threads = useThreads()
 
-  onSettled(() => {
-    installSimulatorScrollProbe()
-    installSimulatorControls(threads, queryClient)
-    installSimulatorSnapshotController(threads)
-  })
+  onSettled(() => installSimulatorHooks(threads, queryClient))
 
   return null
 }

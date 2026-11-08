@@ -6,6 +6,7 @@ import UsageTabContent from "./UsageTabContent"
 
 const mocks = vi.hoisted(() => ({
   openProviderKeys: vi.fn(),
+  requestSettings: vi.fn(),
   userQuery: {
     data: { balance: 2_500_000_000 } as { balance?: number } | undefined,
     dataUpdatedAt: 1,
@@ -54,6 +55,10 @@ vi.mock("@/components/modals/Settings/ReceiptsSection", () => ({
   default: () => <div>Receipts content</div>,
 }))
 
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: mocks.requestSettings,
+}))
+
 describe("UsageTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -88,6 +93,16 @@ describe("UsageTabContent", () => {
       screen.getByRole("button", { name: "Manage them in Models" })
     )
     expect(mocks.openProviderKeys).toHaveBeenCalledOnce()
+  })
+
+  // Receipts moved to their own paged Settings page; a busy month made this
+  // page hundreds of rows long.
+  it("links to the Receipts page instead of listing receipts inline", () => {
+    render(() => <UsageTabContent />)
+
+    expect(screen.queryByText("Receipts content")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "View receipts" }))
+    expect(mocks.requestSettings).toHaveBeenCalledWith("receipts")
   })
 
   it("updates the balance when settled query data reconciles in place", () => {

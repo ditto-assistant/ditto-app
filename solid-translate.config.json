@@ -6,6 +6,12 @@
   "model": "google/gemini-2.5-flash",
   "batchSize": 16,
   "concurrency": 4,
-  "include": ["src/**/*.tsx", "src/**/*.ts", ".tmp/i18n/release-notes.ts"],
+  "include": [
+    "src/**/*.tsx",
+    "src/**/*.ts",
+    "apps/auth/**/*.tsx",
+    "apps/auth/**/*.ts",
+    ".tmp/i18n/release-notes.ts"
+  ],
   "maxAttempts": 4
 }

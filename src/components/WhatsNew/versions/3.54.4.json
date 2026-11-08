@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Import Claude conversations",
+      "features": [
+        {
+          "type": "new",
+          "title": "Import Claude and Claude Code together",
+          "description": "Use one Claude import source for a Claude data export or Claude Code session transcripts. Choose an export file or transcript folder, and Ditto detects the format for you."
+        }
+      ]
+    }
+  ]
+}

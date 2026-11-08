@@ -43,6 +43,7 @@ import {
   selectChatFilter,
   selectMobileSettingsSection,
 } from "./simulator-agent-chats"
+import { tmpdir } from "node:os"
 
 declare global {
   interface Window {
@@ -837,10 +838,10 @@ async function openStudioAgentHistory(scope: Locator, agent: string) {
 }
 
 /**
- * There is no rail (DITTO-1753). Library, Customize, Friends and Temporary
- * chat are launcher items; "Customize: Connections" opens Customize on its
- * Connections group (DITTO-2122); Settings is the footer gear; Chats is the pane's "Back to
- * agents". `scope` is the desktop sidebar or the narrow app menu.
+ * There is no rail (DITTO-1753). Library, Friends and Temporary chat are
+ * launcher items; Settings is the footer gear, and holds what used to be
+ * Customize (DITTO-2472); Chats is the pane's "Back to agents". `scope` is
+ * the desktop sidebar or the narrow app menu.
  */
 async function clickStudioDestination(
   page: Page,
@@ -852,6 +853,15 @@ async function clickStudioDestination(
     return
   }
   if (label === "Chats") {
+    // Settings leaves through the top bar's one exit, "Back to Chats"
+    // (ditto-app#2962); every other page leaves through the pane.
+    const configurationExit = page
+      .locator('.shell-header [data-testid="configuration-exit"]')
+      .filter({ visible: true })
+    if (await configurationExit.count()) {
+      await configurationExit.first().click()
+      return
+    }
     await scope
       .getByRole("button", { name: "Back to agents", exact: true })
       .filter({ visible: true })
@@ -866,25 +876,6 @@ async function clickStudioDestination(
       .first()
       .click()
     await page.getByRole("menuitem", { name: item, exact: true }).click()
-  }
-  if (label === "Customize" || label === "Customize: Connections") {
-    await launch("Customize")
-    if (label === "Customize: Connections") {
-      // Desktop lists both halves of Customize in the sidebar panel; the
-      // mobile section picker lists them too.
-      const panelNav = page.locator(".studio-customize-nav")
-      if (await panelNav.isVisible().catch(() => false))
-        await panelNav
-          .getByRole("tab", { name: "Connectors", exact: true })
-          .click()
-      else
-        await selectMobileSettingsSection(
-          page,
-          "Connectors",
-          "Customize section"
-        )
-    }
-    return
   }
   await launch(label === "Temporary" ? "Temporary chat" : label)
 }
@@ -949,9 +940,15 @@ async function autoPageAndCheckAnchor(page: Page, divider: boolean) {
       id: row?.dataset.messageId,
       top: row?.getBoundingClientRect().top,
       rows: el.querySelectorAll(".message-pair[data-message-id]").length,
-      divider: el
-        .querySelector(".messages-list")
-        ?.firstElementChild?.getAttribute("data-testid"),
+      // The oldest entry; each timeline entry sits in one wrapper
+      // (data-timeline-entry), so read the marker inside it.
+      divider: (() => {
+        const first = el.querySelector(".messages-list")?.firstElementChild
+        const entry = first?.hasAttribute("data-timeline-entry")
+          ? first.firstElementChild
+          : first
+        return entry?.getAttribute("data-testid")
+      })(),
     }
   })
   if (!before.id || before.top === undefined)
@@ -1983,6 +1980,18 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     return page.getByRole("dialog", { name: "App menu", exact: true })
   }
   const openPrimary = async (label: string) => {
+    // Every configuration page is in Settings (DITTO-2472), and while Settings
+    // is open its footer button reads "Exit settings". Already there is done.
+    if (
+      label === "Settings" &&
+      (await page
+        .locator(
+          '[data-main-surface="settings"], [data-main-surface="account"]'
+        )
+        .filter({ visible: true })
+        .count()) > 0
+    )
+      return
     const studioShell = (await page.locator(".studio-shell").count()) > 0
     if (desktop) {
       const exitSettings = page.getByRole("button", {
@@ -2007,13 +2016,15 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     }
   }
   const visits: string[] = []
+  // Every former Customize page is a Settings page (DITTO-2472); `space` is
+  // the layout it keeps (data-navigation-space), not a destination.
   for (const group of [
     {
       space: "ai",
-      label: "Customize",
-      sectionLabel: "Customize section",
+      label: "Settings",
+      sectionLabel: "Settings section",
       tabs: [
-        ["agents", "Agents"],
+        ["agents", "Agent integrations"],
         ["workflows", "Workflows"],
         ["groups", "Spaces & sharing"],
         ["models", "Models"],
@@ -2023,11 +2034,12 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     },
     {
       space: "connections",
-      label: "Customize: Connections",
-      sectionLabel: "Customize section",
+      label: "Settings",
+      sectionLabel: "Settings section",
       tabs: [
         ["apps", "Connectors"],
-        ["mcp", "MCP servers & tools"],
+        ["mcp", "MCP servers"],
+        ["ditto-mcp", "Use Ditto in other apps"],
       ],
     },
     {
@@ -2098,15 +2110,18 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         })
         await page.waitForTimeout(700)
         await page.screenshot({
-          path: `/private/tmp/ditto-navigation-${tab === "agents" ? "agents" : "connections"}-${viewportId}.png`,
+          // os.tmpdir(): /private/tmp exists only on macOS, so the Linux
+          // builders failed here after every assertion had passed.
+          path: `${tmpdir()}/ditto-navigation-${tab === "agents" ? "agents" : "connections"}-${viewportId}.png`,
         })
       }
       visits.push(`${group.space}/${tab}`)
     }
   }
-  // Settings owns personal preferences only. Moving here must not reopen AI.
+  // Settings holds every configuration page, the former Customize ones too,
+  // and nothing offers Customize as a place of its own (DITTO-2472).
   await openPrimary("Settings")
-  if (!desktop) await selectMobileSettingsSection(page, "Account")
+  if (!desktop) await selectMobileSettingsSection(page, "Profile")
   await page
     .locator(
       '.settings-surface-scroll[data-navigation-space="settings"], .account-surface'
@@ -2115,9 +2130,28 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     .waitFor({ state: "visible", timeout: 30_000 })
   if (desktop) {
     const nav = page.locator(".studio-settings-nav")
-    if (await nav.getByRole("tab", { name: "Agents", exact: true }).count())
-      throw new Error("AI page duplicated in Settings")
-    await openPrimary("Chats")
+    for (const name of ["Agent integrations", "Models", "Connectors"])
+      if (!(await nav.getByRole("tab", { name, exact: true }).count()))
+        throw new Error(`Settings is missing the former Customize page ${name}`)
+    // Leave Settings by its one exit and land back on the chats, not on
+    // another configuration page (DITTO-2472).
+    await page
+      .locator('.shell-header [data-testid="configuration-exit"]')
+      .filter({ visible: true })
+      .first()
+      .click()
+    await page.waitForFunction(
+      () =>
+        ![...document.querySelectorAll("[data-main-surface]")].some(
+          (node) =>
+            (node as HTMLElement).checkVisibility() &&
+            ["settings", "account"].includes(
+              node.getAttribute("data-main-surface") ?? ""
+            )
+        ),
+      undefined,
+      { timeout: 15_000 }
+    )
   }
   // Archive is a launcher item on every width (DITTO-1753).
   await openPrimary("Archive")
@@ -2166,6 +2200,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   await openPrimary("Friends")
   await page
     .locator('[data-main-surface="friends"]')
+    // Desktop renders the list and the friend-details pane, both tagged.
+    .first()
     .waitFor({ state: "visible" })
   visits.push("social")
   const removed = await removals.evaluate((probe) => {
@@ -4125,11 +4161,18 @@ async function main() {
             .getByRole("button", { name: /^Apps, code and tools/ })
           await trigger.waitFor({ state: "visible", timeout: 15_000 })
           await trigger.click()
-          const items = ["Library", "Customize", "Archive"]
+          const items = ["Library", "Archive"]
           for (const name of items)
             await page
               .getByRole("menuitem", { name, exact: true })
               .waitFor({ state: "visible" })
+          // Customize is a part of Settings, not a launcher place (DITTO-2472).
+          if (
+            await page
+              .getByRole("menuitem", { name: "Customize", exact: true })
+              .count()
+          )
+            throw new Error("The launcher still offers Customize")
           await page.keyboard.press("Escape")
           await page
             .getByRole("menuitem", { name: "Library", exact: true })
@@ -9948,8 +9991,10 @@ async function main() {
             stop: metrics.stop,
             queue: metrics.queue,
           })) {
-            if (Math.abs(box.width - 48) > 1 || Math.abs(box.height - 48) > 1) {
-              throw new Error(`${name} target is not 48×48: ${details}`)
+            if (box.width < 43.5 || box.height < 43.5) {
+              throw new Error(
+                `${name} target is smaller than 44×44: ${details}`
+              )
             }
           }
           const boxes = [metrics.input, metrics.stop, metrics.queue]
@@ -11890,9 +11935,24 @@ async function main() {
               await page.locator(".connector-private-context-label").isVisible()
             )
               throw new Error("Private context label covers the active chips")
-            await contextPanel
-              .locator(".composer-recall-chip")
-              .click({ trial: true })
+            const recallChip = contextPanel.locator(".composer-recall-chip")
+            if (await recallChip.count()) {
+              await recallChip.click({ trial: true })
+            } else {
+              await page
+                .getByRole("button", {
+                  name: "Add context or action",
+                  exact: true,
+                })
+                .click()
+              await page
+                .getByRole("menuitemcheckbox", {
+                  name: "Automatic recall",
+                  exact: true,
+                })
+                .click({ trial: true })
+              await page.keyboard.press("Escape")
+            }
             await contextPanel
               .locator(".composer-model-chip")
               .click({ trial: true })

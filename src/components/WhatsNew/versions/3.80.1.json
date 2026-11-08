@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Security updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Safer PDF previews",
+          "description": "PDF previews now include fixes for known security vulnerabilities, helping protect you when viewing documents."
+        }
+      ]
+    }
+  ]
+}

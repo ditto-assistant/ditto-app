@@ -29,12 +29,12 @@ import {
   type SidebarDrill,
   useAgentPaneDirectory,
 } from "./agentPane"
+import { routerEndpointName } from "./dittoCodeFilter"
 import "./Launcher.css"
 
 /** Destinations that left the pane for the launcher, in the order shown. */
 const TOOL_DESTINATIONS: readonly PrimaryDestination[] = [
   "files",
-  "ai",
   "studio",
   "friends",
   "temporary",
@@ -67,7 +67,7 @@ export default function Launcher(props: {
     action()
     props.onNavigate?.()
   }
-  // The pane shows chats only on chat surfaces; leave Library or Customize
+  // The pane shows chats only on chat surfaces; leave Library or Settings
   // for the chat home first so the drill-in is visible. Drilling in does not
   // call onNavigate: on a phone the pane IS the drawer, and closing it would
   // hide the very chat list the user just asked for. Picking a chat row
@@ -194,6 +194,18 @@ export default function Launcher(props: {
               {(agent) => (
                 <Cell
                   label={clientName(agent())}
+                  icon={() => <AgentAvatar agent={agent()} size={28} />}
+                  onSelect={() => drillInto({ kind: "agent", agent: agent() })}
+                />
+              )}
+            </For>
+            {/* Ditto Router endpoints and their recorded sessions
+                (DITTO-2489): dev work, kept out of the agent list. A
+                finished session is archived from its row menu. */}
+            <For each={pane.routers()} keyed={(agent) => agent.id}>
+              {(agent) => (
+                <Cell
+                  label={routerEndpointName(agent()) || t(msg("Router"))}
                   icon={() => <AgentAvatar agent={agent()} size={28} />}
                   onSelect={() => drillInto({ kind: "agent", agent: agent() })}
                 />

@@ -5,7 +5,10 @@ import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { toast } from "@/lib/toast"
 import NotificationsTabContent from "./NotificationsTabContent"
-import { NOTIFICATION_KINDS } from "@/hooks/useNotificationInbox"
+import {
+  NOTIFICATION_KINDS,
+  resolveNotificationPreference,
+} from "@/hooks/useNotificationInbox"
 const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   platform: "web",
@@ -107,7 +110,7 @@ it("renders every real notification kind exactly once and writes only the chosen
       <NotificationsTabContent />
     </TranslationProvider>
   ))
-  expect(NOTIFICATION_KINDS).toHaveLength(17)
+  expect(NOTIFICATION_KINDS).toHaveLength(18)
   expect(
     NOTIFICATION_KINDS.some(
       (entry) => entry.kind === "connector_reconnect_required"
@@ -152,4 +155,27 @@ it("offers device notifications in an installed web app and explains a block", (
     screen.queryByRole("button", { name: "Open Settings" })
   ).not.toBeInTheDocument()
   mocks.pwa = false
+})
+
+// DITTO-2251: questions from workflows started in a chat are opt-in. An absent
+// row must read as off for that preference and as on for every mute.
+it("reads the chat-question opt-in as off until it is turned on", () => {
+  expect(resolveNotificationPreference({}, "workflow_needs_you_in_chat")).toBe(
+    false
+  )
+  expect(
+    resolveNotificationPreference(
+      { workflow_needs_you_in_chat: true },
+      "workflow_needs_you_in_chat"
+    )
+  ).toBe(true)
+  expect(resolveNotificationPreference({}, "workflow_needs_you")).toBe(true)
+  expect(resolveNotificationPreference({}, "turn_completed")).toBe(true)
+  expect(
+    resolveNotificationPreference({ turn_completed: false }, "turn_completed")
+  ).toBe(false)
+  const optIns = NOTIFICATION_KINDS.filter(
+    (item) => "defaultEnabled" in item && item.defaultEnabled === false
+  ).map((item) => item.kind)
+  expect(optIns).toEqual(["workflow_needs_you_in_chat"])
 })

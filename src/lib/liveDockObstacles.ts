@@ -23,8 +23,16 @@ export function registerLiveDockObstacle(el: HTMLElement): () => void {
     })
 }
 
-/** A `ref` that registers the element for its owner's lifetime. */
-export function liveDockObstacleRef(): (el: HTMLElement) => void {
+/**
+ * Makes a `ref` that registers the element for its owner's lifetime. Call it
+ * in the component body and pass the result: `ref={dockObstacleRef}`. Passing
+ * the factory itself (`ref={liveDockObstacleRef}`) registers nothing, and the
+ * orb then covers the composer's Send button (FB-3); the `never` parameter
+ * turns that mistake into a type error.
+ */
+export function liveDockObstacleRef(
+  _notAnElement?: never
+): (el: HTMLElement) => void {
   let element: HTMLElement | undefined
   onSettled(() => {
     if (element) return registerLiveDockObstacle(element)

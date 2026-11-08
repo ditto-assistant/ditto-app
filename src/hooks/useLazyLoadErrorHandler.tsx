@@ -3,8 +3,11 @@ import {
   createSignal,
   Errored,
   onSettled,
+  Show,
   useContext,
 } from "solid-js"
+import { AppErrorFallback } from "@/components/RouterErrorBoundary"
+import PageLoader from "@/components/ui/loading/PageLoader"
 import { handleLazyLoadError } from "@/lib/updateService"
 import { attemptPersistedCacheRecovery } from "@/lib/queryClient"
 import { track } from "@/lib/analytics"
@@ -43,6 +46,7 @@ function LazyLoadErrorBoundary(props: {
     const caught = readError()
     const error = caught instanceof Error ? caught : new Error(String(caught))
     const outdated = handleLazyLoadError(error)
+    const [reloading, setReloading] = createSignal(false)
     onSettled(() => {
       // Check if error is related to outdated app version
       setHasError(true)
@@ -77,7 +81,8 @@ function LazyLoadErrorBoundary(props: {
           component: "AppRoot",
           action: "cache_recovery_reload",
         })
-        // Reload scheduled — render nothing meaningful in the meantime.
+        // Reload scheduled — show a loader, not the crash card, meanwhile.
+        setReloading(true)
         return
       }
     })
@@ -96,9 +101,21 @@ function LazyLoadErrorBoundary(props: {
       },
     }
 
+    // Never `props.children` here. Re-rendering the subtree that just threw
+    // re-runs the same failed import — a lazy() holds on to its rejected
+    // promise — and this is the OUTERMOST boundary, so the second throw has
+    // nowhere to go: the whole app unmounted to a blank page. That was the
+    // white screen when FullApp's own chunk was missing after a deploy
+    // (DITTO-2475). The fallback renders on its own and recovers from there.
     return (
       <ErrorBoundaryContext value={contextValue}>
-        {props.children}
+        <Show when={!reloading()} fallback={<PageLoader />}>
+          <AppErrorFallback
+            error={error}
+            component="AppRoot"
+            reportCrash={false}
+          />
+        </Show>
       </ErrorBoundaryContext>
     )
   }

@@ -11,7 +11,7 @@ import {
 } from "@/hooks/useNativeApps"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
-import { requestConnections } from "@/hooks/useHomeScreen"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { getErrorMessage } from "@/types/errors"
 import { toast } from "@/lib/toast"
 import { msg, T, useT, Var } from "@/i18n"
@@ -396,7 +396,7 @@ export default function NativeAppConnectionDialog(props: {
                     const appId = app().id
                     props.onOpenChange(false)
                     if (props.onManageChat) props.onManageChat(appId)
-                    else requestConnections("apps")
+                    else requestSettings("apps")
                   }}
                 >
                   <T>Manage chat connection</T>

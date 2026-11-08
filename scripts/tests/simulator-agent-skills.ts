@@ -174,8 +174,10 @@ try {
   await page
     .getByRole("textbox", { name: "Message Ditto", exact: true })
     .fill("")
-  await page.getByRole("link", { name: "Customize", exact: true }).click()
-  await page.getByRole("tab", { name: "Workflows", exact: true }).click()
+  // Workflows is a Settings page; Customize is gone (DITTO-2472).
+  await page.evaluate(() =>
+    window.__dittoSimulator!.openSettingsTab("workflows")
+  )
   await page.getByRole("button", { name: /^Trip packing coach 1 step/ }).click()
   await button("Download SKILL.md").waitFor({ state: "visible" })
   const guide = await download(

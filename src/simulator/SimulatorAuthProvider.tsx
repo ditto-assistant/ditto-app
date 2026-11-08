@@ -4,7 +4,13 @@
  * Provides the exact same AuthContextType interface with a fake user.
  */
 
-import { Accessor, createContext, useContext } from "solid-js"
+import {
+  Accessor,
+  createContext,
+  createSignal,
+  onCleanup,
+  useContext,
+} from "solid-js"
 import type { DittoAccountSession } from "@/lib/firebase"
 import {
   SIMULATOR_DISPLAY_NAME,
@@ -12,6 +18,11 @@ import {
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
+import {
+  onSimulatorAuthChange,
+  simulatorSignedIn,
+  simulatorSignOut,
+} from "./simulatorAuthSession"
 import type { JSX } from "@solidjs/web"
 
 const simulatorEmail = () => {
@@ -102,8 +113,13 @@ export const AuthProvider = (props: AuthProviderProps) => {
     },
   ]
 
+  // `?simSignedOut=1` starts signed out and signs in from the Login screen
+  // (simulatorAuthSession.ts), so the sign-in → first load path runs.
+  const [signedIn, setSignedIn] = createSignal(simulatorSignedIn())
+  onCleanup(onSimulatorAuthChange(setSignedIn))
+
   const value: AuthContextType = {
-    user: () => (SIMULATOR_SIGNED_OUT ? null : fakeUser),
+    user: () => (SIMULATOR_SIGNED_OUT || !signedIn() ? null : fakeUser),
     isLoading: () => false,
     error: () => null,
     accountSessions: () => accountSessions,
@@ -112,8 +128,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
     addAccount: async () => {},
     switchAccount: async () => {},
     removeAccount: async () => {},
-    signOut: async () => {},
-    getToken: async () => SIMULATOR_TOKEN,
+    signOut: async () => simulatorSignOut(),
+    // No token while signed out, as with a real signed-out session.
+    getToken: async () =>
+      SIMULATOR_SIGNED_OUT || !signedIn() ? undefined : SIMULATOR_TOKEN,
   }
 
   return <AuthContext value={value}>{props.children}</AuthContext>

@@ -53,6 +53,21 @@ const ToolApprovalProposalSchema = z.object({
     summary: z.string().nullish(),
     arguments: z.record(z.string(), z.unknown()).nullish(),
     expiresAt: z.string().nullish(),
+    /** The operation a generic "run an operation" tool performs (HighLevel's
+     * execute_operation), as the connection's own schema names it. */
+    operation: z.string().nullish(),
+    /** The connected app's display name, for an MCP call. */
+    app: z.string().nullish(),
+    /** Argument labels in Title Case from the backend's one case formatter
+     * (go-kit caseconv). Values always come from the server row. */
+    fields: z
+      .array(z.object({ key: z.string(), label: z.string() }).passthrough())
+      .nullish()
+      .catch(undefined),
+    /** Present when the card may offer "Always allow". */
+    alwaysAllowKey: z.string().nullish(),
+    /** A send the agent finished talking around: it is not waiting on it. */
+    continue: z.boolean().nullish(),
   }),
 })
 
@@ -193,9 +208,11 @@ export const ToolApprovalCard: Component<{
   const approvalId = () => props.proposal.spec.approvalId
   const query = useToolApproval(approvalId)
 
-  const [deciding, setDeciding] = createSignal<"approve" | "reject" | null>(
-    null
-  )
+  const [deciding, setDeciding] = createSignal<
+    "approve" | "always" | "reject" | null
+  >(null)
+  // "Always allow" was what landed, for the outcome line.
+  const [alwaysAllowed, setAlwaysAllowed] = createSignal(false)
   const [decisionError, setDecisionError] = createSignal("")
   const [decidedHere, setDecidedHere] = createSignal(false)
   // The reference the approve call answered with, until the row carries one.
@@ -218,6 +235,7 @@ export const ToolApprovalCard: Component<{
       setDecidedHere(false)
       setResponseRef(undefined)
       setRetrying(false)
+      setAlwaysAllowed(false)
     }
   )
   onCleanup(() => {
@@ -243,7 +261,7 @@ export const ToolApprovalCard: Component<{
 
   const state = createMemo<CardState>(() => {
     const local = deciding()
-    if (local) return local === "approve" ? "approving" : "rejecting"
+    if (local) return local === "reject" ? "rejecting" : "approving"
     const current = row()
     if (current) {
       const fromRow = stateFromRow(current)
@@ -260,11 +278,35 @@ export const ToolApprovalCard: Component<{
     return "loading"
   })
 
+  // A tool that runs any operation is stored under its generic title
+  // ("Execute Operation"), which says nothing about what is being approved.
+  // The envelope's operation title is used only when the server row is an
+  // operation-running tool whose operation argument names that same
+  // operation: the row stays the authority.
+  const operationTitle = () => {
+    const operation = props.proposal.spec.operation?.trim()
+    const named = props.proposal.spec.toolTitle?.trim()
+    if (!operation || !named) return undefined
+    const current = row()
+    if (!current) return named
+    if (!isOperationRunnerTool(current.toolName)) return undefined
+    return rowOperation(current.arguments ?? undefined) === operation
+      ? named
+      : undefined
+  }
+
   const title = () =>
+    operationTitle() ||
     row()?.toolTitle?.trim() ||
     props.proposal.spec.toolTitle?.trim() ||
     row()?.toolName ||
     props.proposal.spec.toolName
+
+  const appName = () => props.proposal.spec.app?.trim() || undefined
+  const offersAlwaysAllow = () => !!props.proposal.spec.alwaysAllowKey
+  // A held send the agent talked around ("ready for you to send"); anything
+  // else stopped the agent, which carries on once this is decided.
+  const isSend = () => !!props.proposal.spec.continue
 
   // Before the row loads the envelope fills the card so it does not jump, but
   // Approve stays disabled until the server's copy replaces it.
@@ -274,12 +316,39 @@ export const ToolApprovalCard: Component<{
     return props.proposal.spec.arguments ?? {}
   })
 
-  const rows = createMemo(() =>
-    HIGHLIGHT_FIELDS.flatMap((key) => {
-      const value = displayValue(args()[key])
-      return value ? [{ key, label: FIELD_LABELS[key], value }] : []
+  // Labels the backend formatted for this card, by argument key.
+  const serverLabels = createMemo(() => {
+    const labels = new Map<string, string>()
+    for (const field of props.proposal.spec.fields ?? []) {
+      if (field.key && field.label) labels.set(field.key, field.label)
+    }
+    return labels
+  })
+
+  // Readable rows: the familiar fields first (translated labels), then every
+  // other argument the backend labelled, so an unfamiliar tool (a HighLevel
+  // calendar lookup) still shows what it will do. Values are the server row's.
+  const rows = createMemo(() => {
+    const current = args()
+    const known = HIGHLIGHT_FIELDS.flatMap((key) => {
+      const value = displayValue(current[key])
+      return value ? [{ key, label: t(FIELD_LABELS[key]), value }] : []
     })
-  )
+    const shown = new Set<string>(known.map((item) => item.key))
+    const operation = props.proposal.spec.operation?.trim()
+    const labelled = [...serverLabels()].flatMap(([key, label]) => {
+      if (shown.has(key)) return []
+      const raw = current[key]
+      // The operation is the card's title already.
+      if (operation && typeof raw === "string" && raw.trim() === operation)
+        return []
+      const value =
+        displayValue(raw) ??
+        (raw && typeof raw === "object" ? JSON.stringify(raw) : null)
+      return value ? [{ key, label, value }] : []
+    })
+    return [...known, ...labelled].slice(0, 10)
+  })
 
   const argumentsJSON = createMemo(() => JSON.stringify(args(), null, 2))
   const isWhatsAppSend = () => row()?.toolName === "whatsapp_send_message"
@@ -344,7 +413,7 @@ export const ToolApprovalCard: Component<{
     }
   }
 
-  const decide = async (decision: "approve" | "reject") => {
+  const decide = async (decision: "approve" | "always" | "reject") => {
     if (decisionInFlight || deciding() || state() !== "pending") return
     const id = approvalId()
     const uid = auth.user()?.uid
@@ -353,9 +422,9 @@ export const ToolApprovalCard: Component<{
     const generation = decisionGeneration
     setDecisionError("")
     setDeciding(decision)
-    const response = await (decision === "approve"
-      ? approveToolApproval(id)
-      : rejectToolApproval(id))
+    const response = await (decision === "reject"
+      ? rejectToolApproval(id)
+      : approveToolApproval(id, { always: decision === "always" }))
     // Whatever the outcome, the server row moved (or was already settled), so
     // the agent pane's "needs you" badge is re-read.
     void refreshAgentDirectoryHeads(queryClient)
@@ -367,6 +436,7 @@ export const ToolApprovalCard: Component<{
       return
     decisionInFlight = false
     if (!response.err) {
+      setAlwaysAllowed(decision === "always")
       setConfirmed(response.ok)
       queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
       // The response already contains the authoritative outcome. Settling it
@@ -447,11 +517,30 @@ export const ToolApprovalCard: Component<{
               <T>Approved</T>
             </Show>
           </p>
-          <h3 class="mt-0.5 font-medium">{title()}</h3>
+          <h3 class="mt-0.5 font-medium" data-tool-approval-title>
+            {title()}
+          </h3>
           <p class="mt-1 text-sm text-muted-foreground">
             <Show
               when={whatsAppApproved()}
-              fallback={<T>Ditto wants to do this on your behalf.</T>}
+              fallback={
+                <>
+                  <Show when={appName()}>
+                    {(app) => <span class="font-medium">{app()} · </span>}
+                  </Show>
+                  <Show
+                    when={isSend()}
+                    fallback={
+                      <T>
+                        Ditto is waiting for your answer and continues once you
+                        decide.
+                      </T>
+                    }
+                  >
+                    <T>Ready for you to review and send.</T>
+                  </Show>
+                </>
+              }
             >
               <T>Approved for this message.</T>
             </Show>
@@ -462,9 +551,7 @@ export const ToolApprovalCard: Component<{
               <For each={rows()}>
                 {(item) => (
                   <div class="grid grid-cols-[5.5rem_1fr] gap-2">
-                    <dt class="text-xs text-muted-foreground">
-                      {t(item.label)}
-                    </dt>
+                    <dt class="text-xs text-muted-foreground">{item.label}</dt>
                     <dd class="min-w-0 whitespace-pre-wrap break-words">
                       {item.value}
                     </dd>
@@ -517,7 +604,14 @@ export const ToolApprovalCard: Component<{
                 onClick={() => void decide("approve")}
                 disabled={state() !== "pending"}
               >
-                <Show when={state() === "approving"} fallback={<T>Approve</T>}>
+                <Show
+                  when={state() === "approving" && deciding() !== "always"}
+                  fallback={
+                    <Show when={isSend()} fallback={<T>Approve</T>}>
+                      <T>Send</T>
+                    </Show>
+                  }
+                >
                   <Loader2 size={14} class="animate-spin" aria-hidden="true" />{" "}
                   <Show
                     when={isWhatsAppSend()}
@@ -531,6 +625,28 @@ export const ToolApprovalCard: Component<{
                   </Show>
                 </Show>
               </Button>
+              <Show when={offersAlwaysAllow()}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="min-h-11 sm:min-h-9"
+                  onClick={() => void decide("always")}
+                  disabled={state() !== "pending"}
+                  data-tool-approval-always
+                >
+                  <Show
+                    when={deciding() === "always"}
+                    fallback={<T>Always allow</T>}
+                  >
+                    <Loader2
+                      size={14}
+                      class="animate-spin"
+                      aria-hidden="true"
+                    />{" "}
+                    <T>Running…</T>
+                  </Show>
+                </Button>
+              </Show>
               <Button
                 size="sm"
                 variant="outline"
@@ -691,7 +807,7 @@ export const ToolApprovalCard: Component<{
                     <>
                       <X size={14} aria-hidden="true" />
                       {state() === "rejected" ? (
-                        <T>Rejected — nothing was sent or changed</T>
+                        <T>Rejected. Nothing was sent or changed.</T>
                       ) : state() === "expired" ? (
                         <T>Expired — nothing was sent or changed</T>
                       ) : (
@@ -708,7 +824,16 @@ export const ToolApprovalCard: Component<{
                   </Show>
                   <Show
                     when={isWhatsAppSend()}
-                    fallback={<T>Approved and done</T>}
+                    fallback={
+                      <Show
+                        when={alwaysAllowed()}
+                        fallback={
+                          <T>Approved. Ditto is picking it up from here.</T>
+                        }
+                      >
+                        <T>Always allowed. Ditto is picking it up from here.</T>
+                      </Show>
+                    }
                   >
                     <Show
                       when={whatsAppSendConfirmed()}
@@ -730,4 +855,33 @@ export const ToolApprovalCard: Component<{
       </div>
     </div>
   )
+}
+
+// Mirrors backend core.IsOperationRunnerTool: a tool that runs whichever
+// operation its arguments name (HighLevel's execute_operation).
+function isOperationRunnerTool(toolName: string | undefined): boolean {
+  const name = toolName ?? ""
+  const i = name.lastIndexOf("__")
+  return (i >= 0 ? name.slice(i + 2) : name) === "execute_operation"
+}
+
+// Mirrors backend core.OperationArgument: the operation a recorded call names
+// under an operation key (operation / operationId / operationName, any case,
+// "_" and "-" ignored), or "" when it names none or two different ones. Any
+// other argument — a subject line, a note — never counts.
+function rowOperation(args: Record<string, unknown> | undefined): string {
+  let found = ""
+  for (const [key, value] of Object.entries(args ?? {})) {
+    const normalized = key.toLowerCase().replace(/[_-]/g, "")
+    if (
+      normalized !== "operation" &&
+      normalized !== "operationid" &&
+      normalized !== "operationname"
+    )
+      continue
+    const op = typeof value === "string" ? value.trim() : ""
+    if (!op || (found && found !== op)) return ""
+    found = op
+  }
+  return found
 }

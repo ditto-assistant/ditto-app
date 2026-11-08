@@ -149,7 +149,10 @@ vi.mock("./filesState", async (importOriginal) => ({
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    sidebarAgents: () => [...mocks.sidebarAgents, ...mocks.agentMetadata],
+    sidebarAgents: () => {
+      mocks.feed.revision()
+      return [...mocks.sidebarAgents, ...mocks.agentMetadata]
+    },
     sessions: () =>
       mocks.sessionsEmpty
         ? []
@@ -880,8 +883,13 @@ describe("FilesDirectory", () => {
       originalFilename: "beach.jpg",
       fileType: "jpg",
       contentType: "image/jpeg",
-      fileURL: "https://example.com/original.jpg",
-      previewURL: "https://example.com/thumbnail.jpg",
+      // The API's shape (withPresignedPreview): `fileURL` is the durable
+      // object address with the signature stripped, which a private bucket
+      // answers with 403; preview and download carry the signed read
+      // (DITTO-2388).
+      fileURL: "https://storage.example.com/beach.jpg",
+      downloadURL: "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
+      previewURL: "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
     }
     const next = {
       ...image,
@@ -913,7 +921,7 @@ describe("FilesDirectory", () => {
     expect(directory.view()).toBe("list")
     expect(directory.previewTarget()).toBeNull()
     expect(mocks.openImage).toHaveBeenCalledWith(
-      "https://example.com/original.jpg",
+      "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
       expect.objectContaining({
         filename: "beach.jpg",
         artifact: expect.objectContaining({
@@ -923,8 +931,9 @@ describe("FilesDirectory", () => {
         }),
         gallery: [
           expect.objectContaining({
-            url: "https://example.com/original.jpg",
-            thumbnailURL: "https://example.com/thumbnail.jpg",
+            url: "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
+            thumbnailURL:
+              "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
             artifact: expect.objectContaining({ id: "photo-a" }),
           }),
           expect.objectContaining({
@@ -1519,6 +1528,128 @@ describe("FilesDirectory", () => {
       "Project brief,Meeting notes,Shared roadmap"
     )
   })
+
+  it("rebuilds agent options on return to Files for the current account", async () => {
+    const [scope, setScope] = createSignal({
+      uid: "user-1",
+      kgID: "",
+      surface: "files",
+    })
+    mocks.scope = scope
+    mocks.sessionsEmpty = true
+    mocks.feed.loaded = []
+    mocks.sidebarAgents = [financialAdviceAgent]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    expect(directory.agentOptions().map((option) => option.label)).toContain(
+      "Financial Advice"
+    )
+    directory.selectAgentFilter("agent-financial-advice")
+    flush()
+
+    setScope({ uid: "user-1", kgID: "", surface: "chat" })
+    flush()
+    expect(directory.agentOptions()).toEqual([])
+    expect(directory.agentFilter()).toBe("agent-financial-advice")
+    setScope({ uid: "user-1", kgID: "", surface: "files" })
+    flush()
+    expect(directory.agentFilterLabel()).toBe("Financial Advice")
+
+    directory.selectAgentFilter(null)
+    setScope({ uid: "user-1", kgID: "", surface: "chat" })
+    flush()
+    mocks.sidebarAgents = [
+      { ...financialAdviceAgent, id: "agent-boreal", name: "Boreal Agent" },
+    ]
+    mocks.feed.bump()
+    setScope({ uid: "user-2", kgID: "", surface: "chat" })
+    flush()
+    expect(directory.agentOptions()).toEqual([])
+    setScope({ uid: "user-2", kgID: "", surface: "files" })
+    flush()
+    const labels = directory.agentOptions().map((option) => option.label)
+    expect(labels).toContain("Boreal Agent")
+    expect(labels).not.toContain("Financial Advice")
+  })
+
+  it.each([
+    { label: "account", uid: "user-2", kgID: "" },
+    { label: "graph", uid: "user-1", kgID: "graph-2" },
+  ])(
+    "retains a selected filter without retaining the old roster across a $label switch",
+    ({ uid, kgID }) => {
+      const [scope, setScope] = createSignal({
+        uid: "user-1",
+        kgID: "",
+        surface: "files",
+      })
+      mocks.scope = scope
+      mocks.sessionsEmpty = true
+      mocks.sidebarAgents = [financialAdviceAgent]
+      mocks.feed.loaded = [
+        { items: [{ ...artifact, agentId: financialAdviceAgent.id }] },
+      ]
+      mocks.feed.bump()
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <div />
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+
+      directory.selectAgentFilter(financialAdviceAgent.id)
+      flush()
+      expect(directory.agentFilterLabel()).toBe("Financial Advice")
+      expect(directory.artifacts().map((item) => item.id)).toContain(
+        artifact.id
+      )
+
+      setScope({ uid: "user-1", kgID: "", surface: "chat" })
+      flush()
+      mocks.sidebarAgents = [
+        { ...financialAdviceAgent, id: "agent-boreal", name: "Boreal Agent" },
+      ]
+      mocks.feed.loaded = [
+        {
+          items: [{ ...artifact, id: "boreal-file", agentId: "agent-boreal" }],
+        },
+      ]
+      mocks.feed.bump()
+      setScope({ uid, kgID, surface: "chat" })
+      flush()
+      expect(directory.agentOptions()).toEqual([])
+      expect(directory.agentFilter()).toBe(financialAdviceAgent.id)
+
+      setScope({ uid, kgID, surface: "files" })
+      flush()
+      expect(directory.agentFilter()).toBe(financialAdviceAgent.id)
+      expect(directory.agentFilterLabel()).not.toBe("Financial Advice")
+      expect(directory.agentOptions().map((option) => option.label)).toContain(
+        "Boreal Agent"
+      )
+      expect(directory.artifacts()).toEqual([])
+
+      directory.selectAgentFilter("agent-boreal")
+      flush()
+      expect(directory.agentFilterLabel()).toBe("Boreal Agent")
+      expect(directory.artifacts().map((item) => item.id)).toEqual([
+        "boreal-file",
+      ])
+    }
+  )
 
   // Both halves of the same report: "I don't see files from certain agents"
   // and "the filter doesn't show all my agents / chat apps". The feed is

@@ -1,6 +1,6 @@
-import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AppTranslationProvider, LOCALE_STORAGE_KEY } from "@/i18n"
 import type { AgentJob } from "@/api/agentJobs"
@@ -8,8 +8,12 @@ import type { AgentJob } from "@/api/agentJobs"
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "actor" }) }),
 }))
+const jobEvents = vi.hoisted(() => ({ read: (): unknown[] => [] }))
 vi.mock("@/hooks/useAgentJobs", () => ({
-  useAgentJobEvents: () => ({ events: () => [], isLoading: () => false }),
+  useAgentJobEvents: () => ({
+    events: () => jobEvents.read(),
+    isLoading: () => false,
+  }),
   useAgentJobArtifacts: () => ({
     isPending: false,
     isSuccess: true,
@@ -21,14 +25,33 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({ requestFiles: vi.fn() }))
-vi.mock("@/components/MarkdownRenderer", () => ({
-  default: (props: { children: string }) => <div>{props.children}</div>,
+vi.mock("@/hooks/useProjects", () => ({
+  useProjects: () => ({ byId: () => new Map() }),
 }))
 vi.mock("@/lib/queryClient", () => ({
   queryClient: { invalidateQueries: vi.fn() },
 }))
+vi.mock("@/components/code/TaskRecoveryStatus", () => ({
+  TaskRecoveryStatus: () => null,
+}))
+vi.mock("@/components/chat/ChatScroller", () => ({
+  default: (props: { children: unknown }) => (
+    <div>{props.children as never}</div>
+  ),
+}))
 vi.mock("./AgentJobArtifacts", () => ({ AgentJobArtifacts: () => null }))
-vi.mock("./JobQAPanel", () => ({ JobQAPanel: () => null }))
+// The transcript is the chat's own ChatMessage (covered by its tests and
+// jobTranscript.test.ts); here only what the view hands it matters.
+vi.mock("./JobTranscript", () => ({
+  JobTranscript: (props: { prompt: string; usage?: unknown }) => (
+    <div
+      data-testid="transcript"
+      data-usage={props.usage ? JSON.stringify(props.usage) : ""}
+    >
+      {props.prompt}
+    </div>
+  ),
+}))
 
 import { AgentJobDetail } from "./AgentJobDetail"
 
@@ -71,44 +94,56 @@ const completedAgentJob = {
   runtimeSeconds: 75,
 } as AgentJob
 
-describe("AgentJobDetail mobile accessibility", () => {
+const runningAgentJob = {
+  ...completedAgentJob,
+  id: "running-agent-job",
+  status: "running",
+  startedAt: new Date().toISOString(),
+  firstEventAt: new Date().toISOString(),
+} as AgentJob
+
+const noop = () => Promise.resolve()
+
+function renderDetail(target: AgentJob, canMutate = true) {
+  const handlers = {
+    onBack: vi.fn(),
+    onApprove: vi.fn(noop),
+    onDelete: vi.fn(noop),
+    onCancel: vi.fn(noop),
+  }
+  render(() => (
+    <AgentJobDetail job={target} canMutate={canMutate} {...handlers} />
+  ))
+  return handlers
+}
+
+async function openTaskActions() {
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Task actions" }), {
+    button: 0,
+    pointerType: "mouse",
+  })
+  return screen.findByRole("menu")
+}
+
+describe("AgentJobDetail", () => {
   beforeEach(() => {
-    document.getElementById("modal-root")?.remove()
-    const modalRoot = document.createElement("div")
-    modalRoot.id = "modal-root"
-    document.body.appendChild(modalRoot)
     HTMLElement.prototype.scrollTo = vi.fn()
     window.scrollTo = vi.fn()
-    Object.defineProperty(window, "innerWidth", {
-      value: 390,
-      configurable: true,
-    })
-    Object.defineProperty(window, "innerHeight", {
-      value: 844,
-      configurable: true,
-    })
   })
 
-  it("uses the plain worker label when a historical workflow title is blank", () => {
-    render(() => (
-      <AgentJobDetail
-        job={{
-          ...completedAgentJob,
-          title: "",
-          prompt: "# Workflow context\nInternal context",
-          subjobLabel: "## **Audit backend**",
-        }}
-        canMutate
-        onBack={vi.fn()}
-        onApprove={vi.fn()}
-        onDelete={vi.fn()}
-        onCancel={vi.fn()}
-      />
-    ))
-    expect(screen.getByRole("button", { name: "Audit backend" })).toBeTruthy()
-    expect(
-      screen.queryByRole("button", { name: "# Workflow context" })
-    ).toBeNull()
+  it("titles the bar with the plain worker label when a workflow title is blank", () => {
+    renderDetail({
+      ...completedAgentJob,
+      title: "",
+      prompt: "# Workflow context\nInternal context",
+      subjobLabel: "## **Audit backend**",
+    })
+    expect(screen.getByTestId("code-task-bar")).toHaveTextContent(
+      "Audit backend"
+    )
+    expect(screen.getByTestId("code-task-bar")).not.toHaveTextContent(
+      "# Workflow context"
+    )
   })
 
   it("translates an empty task title with the active French dictionary", async () => {
@@ -132,166 +167,118 @@ describe("AgentJobDetail mobile accessibility", () => {
         </AppTranslationProvider>
       ))
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Tâche" })).toBeTruthy()
+        expect(screen.getByTestId("code-task-bar")).toHaveTextContent("Tâche")
       )
     } finally {
       localStorage.removeItem(LOCALE_STORAGE_KEY)
     }
   })
 
-  it("uses named 44px controls and wrapping header/actions at 390x844", () => {
-    render(() => (
-      <AgentJobDetail
-        job={job}
-        canMutate
-        onBack={vi.fn()}
-        onApprove={vi.fn()}
-        onDelete={vi.fn()}
-        onCancel={vi.fn()}
-      />
-    ))
+  it("opens on the prompt as the first message, with no separate task dialog", () => {
+    renderDetail(completedAgentJob)
+    expect(screen.getByTestId("transcript")).toHaveTextContent(
+      "Restyle the report"
+    )
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Agent Activity" })).toBeNull()
+  })
 
-    const back = screen.getByRole("button", { name: "Back to tasks" })
-    flush()
-    expect(back.className).toContain("h-11")
-    flush()
-    expect(back.className).toContain("focus-visible:ring-2")
-    flush()
+  it("hands the run's usage to the transcript instead of a usage panel", () => {
+    renderDetail(completedAgentJob)
     expect(
-      screen.getByRole("button", { name: /approve & run/i }).className
-    ).toContain("min-h-11")
-    flush()
-    expect(screen.getByRole("button", { name: "Cancel" }).className).toContain(
-      "min-h-11"
+      JSON.parse(screen.getByTestId("transcript").dataset.usage!)
+    ).toMatchObject({
+      model: "anthropic/claude-sonnet-4",
+      agentTurns: 2,
+      inputTokens: 120,
+      outputTokens: 80,
+    })
+    expect(screen.queryByRole("button", { name: "Usage" })).toBeNull()
+    // Runtime stays on the status line.
+    expect(screen.getByTestId("code-task-status")).toHaveTextContent("1m 15s")
+  })
+
+  it("names every control and keeps Delete in the task's menu", async () => {
+    const handlers = renderDetail(job)
+    fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
+    expect(handlers.onBack).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("button", { name: /approve & run/i }))
+    await waitFor(() =>
+      expect(handlers.onApprove).toHaveBeenCalledWith("docx-job")
     )
-    flush()
-    expect(screen.getByRole("button", { name: "Delete" }).className).toContain(
-      "min-h-11"
+    // Each action holds the others until it settles.
+    const cancel = screen.getByRole("button", { name: "Cancel" })
+    await waitFor(() => expect(cancel).toBeEnabled())
+    fireEvent.click(cancel)
+    await waitFor(() =>
+      expect(handlers.onCancel).toHaveBeenCalledWith("docx-job")
     )
-    flush()
-    expect(screen.getByTestId("task-detail-header").className).toContain(
-      "flex-wrap"
+    await waitFor(() => expect(cancel).toBeEnabled())
+    await openTaskActions()
+    const remove = screen.getByRole("menuitem", { name: "Delete" })
+    fireEvent.pointerDown(remove, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(remove, { button: 0, pointerType: "mouse" })
+    fireEvent.click(remove)
+    await waitFor(() =>
+      expect(handlers.onDelete).toHaveBeenCalledWith("docx-job")
     )
-    flush()
-    expect(screen.getByTestId("task-detail-actions").className).toContain(
-      "max-sm:w-full"
-    )
+  })
+
+  it("offers Pause and the steer composer only while the agent runs", async () => {
+    renderDetail(runningAgentJob)
+    expect(
+      screen.getByRole("textbox", { name: "Message the agent to steer it…" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument()
+    await openTaskActions()
+    expect(screen.getByRole("menuitem", { name: "Pause" })).toBeInTheDocument()
   })
 
   it("fails closed by removing every task mutation for a viewer", () => {
-    render(() => (
-      <AgentJobDetail
-        job={job}
-        canMutate={false}
-        onBack={vi.fn()}
-        onApprove={vi.fn()}
-        onDelete={vi.fn()}
-        onCancel={vi.fn()}
-      />
-    ))
-
-    flush()
+    renderDetail(job, false)
     expect(
       screen.queryByRole("button", { name: /approve & run/i })
     ).not.toBeInTheDocument()
-    flush()
     expect(
       screen.queryByRole("button", { name: "Cancel" })
     ).not.toBeInTheDocument()
-    flush()
     expect(
-      screen.queryByRole("button", { name: "Delete" })
+      screen.queryByRole("button", { name: "Task actions" })
     ).not.toBeInTheDocument()
-    flush()
     expect(
       screen.getByRole("button", { name: "Back to tasks" })
     ).toBeInTheDocument()
-    flush()
-    expect(
-      screen.getByRole("button", { name: "Restyle the report" })
-    ).toBeInTheDocument()
+    expect(screen.getByTestId("code-task-bar")).toHaveTextContent(
+      "Restyle the report"
+    )
   })
 
-  it("keeps the activity and usage disclosures at least 44px tall", () => {
-    render(() => (
-      <AgentJobDetail
-        job={completedAgentJob}
-        canMutate
-        onBack={vi.fn()}
-        onApprove={vi.fn()}
-        onDelete={vi.fn()}
-        onCancel={vi.fn()}
-      />
-    ))
-
-    const activity = screen.getByRole("button", { name: "Agent Activity" })
-    flush()
-    expect(activity.className).toContain("min-h-11")
-    flush()
-    expect(activity).toHaveAttribute("aria-expanded", "true")
-    fireEvent.click(activity)
-    flush()
-    expect(activity).toHaveAttribute("aria-expanded", "false")
-
-    const usage = screen.getByRole("button", { name: "Usage" })
-    flush()
-    expect(usage.className).toContain("min-h-11")
-    flush()
-    expect(usage).toHaveAttribute("aria-expanded", "false")
-    fireEvent.click(usage)
-    flush()
-    expect(usage).toHaveAttribute("aria-expanded", "true")
+  it("keeps the composer ready through a blank poll once the agent worked", () => {
+    const work = {
+      id: 1,
+      jobId: "running-agent-job",
+      eventType: "agent_action",
+      payload: { label: "bash", content: "ls" },
+      createdAt: new Date().toISOString(),
+    }
+    const [events, setEvents] = createSignal<unknown[]>([work])
+    jobEvents.read = events
+    try {
+      renderDetail({ ...runningAgentJob, firstEventAt: null })
+      const field = screen.getByRole("textbox", {
+        name: "Message the agent to steer it…",
+      })
+      expect(field).toBeEnabled()
+      setEvents([])
+      flush()
+      expect(field).toBeEnabled()
+    } finally {
+      jobEvents.read = () => []
+    }
   })
 
-  it("names the task dialog close action and preserves every dismissal path", async () => {
-    render(() => (
-      <AgentJobDetail
-        job={completedAgentJob}
-        canMutate
-        onBack={vi.fn()}
-        onApprove={vi.fn()}
-        onDelete={vi.fn()}
-        onCancel={vi.fn()}
-      />
-    ))
-
-    const trigger = screen.getByRole("button", {
-      name: "Prepare the mobile accessibility review",
-    })
-    fireEvent.click(trigger)
-    flush()
-
-    flush()
-    expect(await screen.findByRole("dialog")).toBeInTheDocument()
-    const close = screen.getByRole("button", { name: "Close Task details" })
-    flush()
-    expect(close.className).toContain("h-11")
-    flush()
-    expect(close.className).toContain("w-11")
-    fireEvent.click(close)
-    flush()
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    await waitFor(() => expect(trigger).toHaveFocus())
-
-    fireEvent.click(trigger)
-    flush()
-    expect(await screen.findByRole("dialog")).toBeInTheDocument()
-    fireEvent.keyDown(document, { key: "Escape" })
-    fireEvent.keyUp(document, { key: "Escape" })
-    flush()
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    await waitFor(() => expect(trigger).toHaveFocus())
-
-    fireEvent.click(trigger)
-    flush()
-    expect(await screen.findByRole("dialog")).toBeInTheDocument()
-    const overlay = document.querySelector(
-      "[data-slot='dialog-overlay']"
-    ) as HTMLElement
-    await new Promise((resolve) => window.setTimeout(resolve, 0))
-    fireEvent.pointerDown(overlay, { pointerType: "mouse" })
-    flush()
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    await waitFor(() => expect(trigger).toHaveFocus())
+  it("keeps the steer composer from a viewer of a running task", () => {
+    renderDetail(runningAgentJob, false)
+    expect(screen.queryByRole("textbox")).toBeNull()
   })
 })

@@ -74,18 +74,21 @@ const FeedbackTabContent: Component = () => {
   const summary = useFeedbackSummary()
   const selected = useFeedbackReport(selectedId)
 
+  // The list, summary and detail poll while visible. A failed background
+  // refetch keeps the last settled data on screen (queryData returns it on
+  // isRefetchError) instead of swapping the list for an error state.
+  const hasData = (q: { isSuccess: boolean; isRefetchError: boolean }) =>
+    q.isSuccess || q.isRefetchError
   const visible = createMemo(() =>
-    reports.isSuccess ? filterReports(queryData(reports) ?? [], filter()) : []
+    filterReports(queryData(reports) ?? [], filter())
   )
-  const counts = () =>
-    summary.isSuccess ? (queryData(summary)?.counts ?? {}) : {}
+  const counts = () => queryData(summary)?.counts ?? {}
   const openCount = () =>
     Object.entries(counts())
       .filter(([status]) => isFeedbackOpen(status))
       .reduce((sum, [, n]) => sum + n, 0)
   const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
-  const selectedReport = () =>
-    selected.isSuccess ? queryData(selected) : undefined
+  const selectedReport = () => queryData(selected)
   const startReportInChat = useStartFeedbackReport()
 
   return (
@@ -99,7 +102,7 @@ const FeedbackTabContent: Component = () => {
           </T>
         }
       />
-      <Show when={summary.isSuccess}>
+      <Show when={hasData(summary)}>
         <p class="mt-2 text-xs text-muted-foreground">
           <T>
             <Var>{openCount()}</Var> open · <Var>{counts().draft ?? 0}</Var>{" "}
@@ -107,7 +110,7 @@ const FeedbackTabContent: Component = () => {
           </T>
         </p>
       </Show>
-      <Show when={reports.isSuccess}>
+      <Show when={hasData(reports)}>
         <div
           class="grid min-w-0 grid-cols-4 gap-2 sm:flex sm:flex-wrap"
           role="group"
@@ -135,14 +138,14 @@ const FeedbackTabContent: Component = () => {
           <Skeleton class="h-16 w-full" />
         </div>
       </Show>
-      <Show when={reports.isError}>
+      <Show when={reports.isLoadingError}>
         <ErrorState
           title={t(msg("Couldn't load your feedback"))}
           message={reports.error?.message ?? ""}
           onRetry={() => void reports.refetch()}
         />
       </Show>
-      <Show when={reports.isSuccess && visible().length === 0}>
+      <Show when={hasData(reports) && visible().length === 0}>
         <div class="flex flex-col items-center gap-3 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           <Inbox class="h-6 w-6" />
           <Show
@@ -171,7 +174,7 @@ const FeedbackTabContent: Component = () => {
           </Show>
         </div>
       </Show>
-      <Show when={reports.isSuccess && visible().length > 0}>
+      <Show when={hasData(reports) && visible().length > 0}>
         <ul class="divide-y rounded-lg border bg-card">
           <For each={visible()}>
             {(r) => (

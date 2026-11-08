@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { AccessibleKnowledgeGraphSchema } from "@/api/accessibleKnowledgeGraphs"
 import { ChatSocketEventSchema } from "@/api/chatSocket"
 import type { ChatQueueState } from "@/lib/chatSocketBridge"
+import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import {
   createChatFeedFailedPrompts,
   createChatFeedModeration,
@@ -62,7 +63,7 @@ function setup() {
   const replies = new Map<string, (data: any) => void>()
   const fallback = vi.fn(() => <span>Loading feed</span>)
   const Shell = () => {
-    const queueQuery = useQuery(() => ({
+    useQuery(() => ({
       queryKey: ["queue", thread()],
       queryFn: () =>
         new Promise<ChatQueueState>((resolve) => replies.set("queue", resolve)),
@@ -79,7 +80,8 @@ function setup() {
           replies.set("companies", resolve)
         ),
     }))
-    const failed = createChatFeedFailedPrompts(queueQuery, thread, uid)
+    const queueState = useChatQueueSnapshot(() => ["queue", thread()])
+    const failed = createChatFeedFailedPrompts(queueState, thread, uid)
     const moderate = createChatFeedModeration(graphQuery, companyQuery, kgID)
     return (
       <div>

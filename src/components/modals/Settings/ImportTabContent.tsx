@@ -1,3 +1,5 @@
+import { toUserFacingError } from "@/lib/errors"
+import { useAuth } from "@/hooks/useAuth"
 import { useQuery } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
 import {
@@ -36,6 +38,7 @@ import {
   PassportVendor,
   PassportVendorID,
   PassportVendorIDSchema,
+  unlockPassport,
   uploadPassportImport,
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
@@ -122,6 +125,8 @@ function extractPastedJSON(raw: string): string {
 
 export default function ImportTabContent() {
   const t = useT()
+  const { user: passportUser } = useAuth()
+  const [passportCredential, setPassportCredential] = createSignal("")
   const { showConfirmationDialog } = useConfirmationDialog()
   // The v5 passport backend resolves ?kg as a FULL kg_id, not the short alias.
   // ActiveGraphState keeps main distinct from a loading or invalid non-main
@@ -184,7 +189,11 @@ export default function ImportTabContent() {
   // vendor id that isn't in VENDOR_DETAILS — which would crash on .hint/.instructions.
   const selectedVendor = (): PassportVendorID => {
     const parsed = PassportVendorIDSchema.safeParse(params.source)
-    return parsed.success ? parsed.data : "paste"
+    return parsed.success
+      ? parsed.data === "claude_code"
+        ? "claude"
+        : parsed.data
+      : "paste"
   }
   const setSelectedVendor = (id: PassportVendorID): void =>
     setParams({ source: id === "paste" ? undefined : id }, { replace: true })
@@ -334,6 +343,7 @@ export default function ImportTabContent() {
   }
 
   const handleUpload = async () => {
+    const actorUID = passportUser()?.uid
     const graph = activeGraph()
     if (!graph.ready || !graph.canWrite) {
       toast.error(
@@ -385,8 +395,34 @@ export default function ImportTabContent() {
       const target = {
         alias: graph.alias,
         kgID: graph.kgID,
+        companyID: graph.companyID,
+        companySlug: graph.companySlug,
+        companyName: graph.companyName,
         label:
           graph.status === "main" ? t(msg("your personal Space")) : graph.label,
+      }
+      if (vendor === "ditto" && passportCredential()) {
+        const credential = passportCredential()
+        setPassportCredential("")
+        const unlocked = await unlockPassport(file, credential)
+        if (unlocked.err) {
+          setErrorMessage(toUserFacingError(unlocked.err, t).message)
+          return
+        }
+        file = unlocked.ok
+        if (
+          passportUser()?.uid !== actorUID ||
+          !activeGraphTargetMatches(target, activeGraph())
+        ) {
+          setErrorMessage(
+            t(
+              msg(
+                "Your account or workspace changed. Choose the passport again to restore it."
+              )
+            )
+          )
+          return
+        }
       }
       const result = await uploadPassportImport(vendor, file, target.kgID)
       if (result.err || !result.ok) {
@@ -492,6 +528,22 @@ export default function ImportTabContent() {
     setPasteJSON("")
     setSelectedVendor("paste")
   }
+
+  const credentialScope = createMemo(() =>
+    JSON.stringify([
+      selectedVendor(),
+      activeGraph().alias,
+      activeGraph().kgID,
+      activeGraph().companyID,
+      passportUser()?.uid,
+    ])
+  )
+  createEffect(credentialScope, () => {
+    setPassportCredential("")
+  })
+  createEffect(selectedFile, () => {
+    setPassportCredential("")
+  })
 
   const currentVendorDetails = createMemo(
     () => VENDOR_DETAILS[selectedVendor()]
@@ -605,6 +657,34 @@ export default function ImportTabContent() {
         </div>
 
         <Show when={!job()}>
+          <Show when={selectedVendor() === "ditto"}>
+            <div class="space-y-2">
+              <label for="passport-credential" class="text-sm font-medium">
+                <T>Vault password or recovery code</T>
+              </label>
+              <input
+                id="passport-credential"
+                type="password"
+                autocomplete="off"
+                class="min-h-11 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                value={passportCredential()}
+                onInput={(e) => setPassportCredential(e.currentTarget.value)}
+                disabled={uploading()}
+                aria-describedby="passport-credential-hint"
+              />
+              <p
+                id="passport-credential-hint"
+                class="text-xs text-muted-foreground"
+              >
+                <T>
+                  For an encrypted passport, use the vault password or recovery
+                  code from when it was downloaded. Leave blank for an
+                  unencrypted passport.
+                </T>
+              </p>
+            </div>
+          </Show>
+
           <Show
             when={selectedVendor() !== "paste"}
             fallback={
@@ -678,6 +758,7 @@ export default function ImportTabContent() {
                 !isVendorEnabled(selectedVendor())
               }
               allowFolder={currentVendorDetails().supportsFolder}
+              folderExtensions={currentVendorDetails().folderExtensions}
               zipName={`${selectedVendor()}-folder.zip`}
               onSelect={handleFileSelect}
             />
@@ -812,6 +893,7 @@ function FileDropzone(props: {
   /** When true, a folder (e.g. an Obsidian vault) can be picked or dropped; it
    * is zipped client-side before upload. */
   allowFolder?: boolean
+  folderExtensions?: readonly string[]
   /** Name for the client-side zip produced from a picked folder. */
   zipName?: string
   onSelect: (file: File | null) => void
@@ -838,9 +920,9 @@ function FileDropzone(props: {
     (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
 
   const zipFolder = async (files: File[]) => {
-    const notes = filterNoteFiles(files)
+    const notes = filterNoteFiles(files, props.folderExtensions)
     if (notes.length === 0) {
-      toast.error(t(msg("No .md or .txt notes found in that folder.")))
+      toast.error(t(msg("No supported import files found in that folder.")))
       return
     }
     // Guard before zipFilesToFile reads every note into memory: a vault whose
@@ -1000,7 +1082,7 @@ function FileDropzone(props: {
                 disabled={busy()}
                 onClick={openPicker}
               >
-                <T>a .zip</T>
+                <T>choose a file</T>
               </button>
             </Show>
           </p>
