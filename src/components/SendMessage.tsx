@@ -1770,10 +1770,12 @@ export default function SendMessage(props: SendMessageProps) {
       [
         authUser(),
         accountScopedStateVersion(),
+        isCurrentPrincipal(),
         appliedAccountScope(),
         promptComposing(),
         accountTransitionMasked(),
         transitionInputScope(),
+        composerSurfaceBelongsToActiveAccount(),
         deferredRestoreRevision(),
         actionDraftRecoveryRevision(),
       ] as const,
@@ -1783,6 +1785,8 @@ export default function SendMessage(props: SendMessageProps) {
         !isCurrentPrincipal() ||
         promptComposing() ||
         accountTransitionMasked() ||
+        !transitionInputScope().graphReady ||
+        !composerSurfaceBelongsToActiveAccount() ||
         appliedAccountScope() !== scope
       )
         return
