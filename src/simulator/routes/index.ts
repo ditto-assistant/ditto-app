@@ -11,6 +11,7 @@ import { documentAssistantRoutes } from "./documentAssistant"
 import { memoryRoutes } from "./memory"
 import { memoryFactRoutes } from "./memoryFacts"
 import { onboardingProfileRoutes } from "./onboarding"
+import { orchestrationRoutes } from "./orchestration"
 import { createRouter } from "./router"
 import { workspaceRoutes } from "./workspace"
 
@@ -24,4 +25,5 @@ export const handleSimulatorRoutes = createRouter([
   ...workspaceRoutes,
   ...connectionRoutes,
   ...onboardingProfileRoutes,
+  ...orchestrationRoutes,
 ])
