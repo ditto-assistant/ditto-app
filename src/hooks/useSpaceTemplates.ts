@@ -184,8 +184,10 @@ export function useSpawnSpaceTemplate(
           idempotencyKey
         )
       ),
-    onSuccess: async (result) => {
-      keys.reset()
+    onSuccess: async (result, vars) => {
+      // Only this request is done: another submission still in flight
+      // keeps its key, so a retry of it replays.
+      keys.forget(spawnFingerprint(vars.request))
       const invalidations = [
         queryClient.invalidateQueries({
           queryKey: ["accessibleKnowledgeGraphs"],

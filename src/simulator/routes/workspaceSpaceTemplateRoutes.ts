@@ -397,8 +397,11 @@ const visibleTemplate = (id: string) =>
 
 const secretFindings = (name: string, description: string) =>
   [
-    /sk-/i.test(name) ? { path: "space.name", rules: ["api_key"] } : null,
-    /sk-/i.test(description)
+    // Key-shaped tokens only ("sk-live-…"), never prose like "Risk-free".
+    /(^|[^a-z0-9])sk-[a-z0-9]/i.test(name)
+      ? { path: "space.name", rules: ["api_key"] }
+      : null,
+    /(^|[^a-z0-9])sk-[a-z0-9]/i.test(description)
       ? { path: "space.description", rules: ["api_key"] }
       : null,
   ].filter(Boolean)
@@ -527,9 +530,6 @@ export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
     "POST",
     "/api/v5/space-templates/:id/spawn",
     ({ params, body, headers }) => {
-      const template = visibleTemplate(params.id)
-      if (!template)
-        return coded(404, "template_not_found", "template not found")
       const key = headers?.["idempotency-key"]?.trim() ?? ""
       if (!key)
         return coded(
@@ -537,24 +537,29 @@ export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
           "idempotency_key_required",
           "idempotency key required"
         )
-      const requested =
-        typeof body.version === "number" && body.version > 0
-          ? body.version
-          : template.latestVersion
+      // The request as asked (0 = latest), like the backend: a retry after a
+      // republish is the same request.
+      const asked =
+        typeof body.version === "number" && body.version > 0 ? body.version : 0
       const fingerprint = JSON.stringify([
-        template.id,
+        params.id,
         text(body.name),
         text(body.companyId),
-        requested,
+        asked,
       ])
-      // A retry of a committed spawn replays it, before any check its own
-      // success could now fail; a different request under the key is refused.
+      // A retry of a committed spawn replays it before anything that could
+      // now fail it (a retired, unshared or deleted template); a different
+      // request under the key is refused.
       const prior = spawns.get(key)
       if (prior) {
         if (prior.fingerprint !== fingerprint)
           return coded(409, "idempotency_conflict", "idempotency key reused")
         return { ...(prior.result as Record<string, unknown>), replayed: true }
       }
+      const template = visibleTemplate(params.id)
+      if (!template)
+        return coded(404, "template_not_found", "template not found")
+      const requested = asked || template.latestVersion
       if (requested > template.latestVersion)
         return coded(400, "template_input_invalid", "no such template version")
       if (template.retired)

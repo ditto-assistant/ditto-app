@@ -338,7 +338,9 @@ export function PublishTemplateDialog(props: {
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) props.onClose()
+        // Not while publishing: the card would offer Stop offering while the
+        // publish could still finish after it.
+        if (!open && phase() !== "publishing") props.onClose()
       }}
     >
       <DialogContent
@@ -502,6 +504,7 @@ export function PublishTemplateDialog(props: {
               type="button"
               variant="outline"
               class={target}
+              disabled={phase() === "publishing"}
               onClick={() => props.onClose()}
             >
               <T>Cancel</T>

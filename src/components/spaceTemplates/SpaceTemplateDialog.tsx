@@ -57,6 +57,9 @@ export function SpaceTemplateDialog(props: {
   // again", so the dialog always switches into it and shows what is next.
   const spawner = useSpawnSpaceTemplate({
     onSpawned: (created) => {
+      // A create that finishes after the dialog moved to another template
+      // (or closed) is not this dialog's to show or switch into.
+      if (created.template.id !== id()) return
       const alias = spawner.aliasFor(created.space)
       runAfterSurfaceLeave(() => setActiveGraphAlias(alias))
       toast.success(
