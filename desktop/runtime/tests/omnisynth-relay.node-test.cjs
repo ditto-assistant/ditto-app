@@ -2,11 +2,51 @@ const assert = require("node:assert/strict")
 const { test } = require("node:test")
 const { createServer } = require("node:http")
 const { randomUUID } = require("node:crypto")
-const { once } = require("node:events")
+const { once, EventEmitter } = require("node:events")
 const { WebSocketServer } = require("ws")
 const { OmniSynthRelay, relayURL } = require("../src/omnisynth-relay.cjs")
 
 const token = (uid) => "fixture." + Buffer.from(JSON.stringify({ sub: uid, exp: Date.now() / 1000 + 3600 })).toString("base64url") + ".signature-verified-by-server"
+
+test("backpressure preserves pending replies and the authenticated lease", async () => {
+  let finish
+  const result = new Promise((resolve) => { finish = resolve })
+  const responses = []
+  const socket = { readyState: 1, send: (data) => responses.push(JSON.parse(data)), terminate() {} }
+  const relay = new OmniSynthRelay({ enabled: () => true, omnisynth: { state: () => result }, WebSocketImpl: { OPEN: 1 } })
+  relay.socket = socket
+  relay.leaseID = randomUUID()
+  const turnID = randomUUID()
+  relay.turns.set(turnID, Date.now() + 120000)
+  const frame = () => ({ id: randomUUID(), turnID, method: "call", params: { name: "state" }, deadline: Math.floor(Date.now() / 1000) + 5 })
+  const pending = Array.from({ length: 8 }, () => relay.handle(socket, frame()))
+  await relay.handle(socket, frame())
+  assert.equal(relay.status().connected, true, "A busy request disconnected the existing lease")
+  assert.equal(responses[0].result.retryable, true)
+  finish({ musicEngine: "strudel" })
+  await Promise.all(pending)
+  assert.equal(responses.filter((response) => response.result.ok).length, 8)
+  assert.equal(relay.pending.size, 0)
+})
+
+test("revocation fences a pending ready frame", async () => {
+  class Socket extends EventEmitter {
+    static OPEN = 1
+    readyState = 1
+    terminate() { this.emit("close") }
+  }
+  let enabled = true
+  const changes = []
+  const relay = new OmniSynthRelay({ enabled: () => enabled, omnisynth: {}, WebSocketImpl: Socket, onChange: (status) => changes.push(status) })
+  const linking = relay.link("owner", token("owner"), "https://api.heyditto.ai")
+  const socket = relay.socket
+  enabled = false
+  relay.stop()
+  socket.emit("message", Buffer.from(JSON.stringify({ type: "ready", leaseID: randomUUID() })))
+  await assert.rejects(linking, /disconnected/)
+  assert.equal(relay.status().connected, false)
+  assert.ok(changes.every((status) => !status.connected))
+})
 
 test("closing during the availability probe cannot reopen a music turn", async () => {
   let finishProbe
@@ -44,6 +84,7 @@ test("stopping an already disconnected relay does not notify or probe", async ()
 test("music relay only sends owner login to approved Ditto origins", async () => {
   for (const base of ["https://evil.invalid", "https://api.heyditto.ai.evil.invalid", "http://api.heyditto.ai", "https://api.heyditto.ai:123", "https://user:password@api.heyditto.ai", "http://127.0.0.1:123"]) assert.throws(() => relayURL(base))
   assert.equal(relayURL("https://be-12-api.heyditto.ai").pathname, "/api/v5/desktop/tools/ws")
+  assert.equal(relayURL("https://br-12-api.heyditto.ai").pathname, "/api/v5/desktop/tools/ws")
   const relay = new OmniSynthRelay({ enabled: () => true, omnisynth: {} })
   await assert.rejects(relay.link("owner", token("other"), "https://api.heyditto.ai"), /Sign in/)
   await assert.rejects(relay.link("owner", "fixture.bnVsbA.signature", "https://api.heyditto.ai"), /Sign in/)

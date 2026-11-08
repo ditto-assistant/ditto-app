@@ -4,7 +4,7 @@ const TOOLS = new Set(["state", "evaluate_strudel", "strudel_status", "stop"])
 
 function relayURL(base, allowLocal = false) {
   const url = new URL(base)
-  const trusted = url.protocol === "https:" && /^(?:api|staging-api|(?:pr|be)-\d+-api)\.heyditto\.ai$/.test(url.hostname)
+  const trusted = url.protocol === "https:" && /^(?:api|staging-api|(?:pr|be|br)-\d+-api)\.heyditto\.ai$/.test(url.hostname)
   const local = allowLocal && url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname)
   if ((!trusted && !local) || url.username || url.password || url.search || url.hash || (trusted && url.port)) throw new Error("Unsupported Ditto API.")
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:"
@@ -87,7 +87,10 @@ class OmniSynthRelay {
   }
   async handle(socket, frame) {
     if (!frame || !UUID.test(frame.id) || !UUID.test(frame.turnID) || !Number.isFinite(frame.deadline) || frame.deadline * 1000 < Date.now() || frame.deadline * 1000 > Date.now() + 125000 || this.pending.has(frame.id) || this.seen.has(frame.id)) return
-    if (this.pending.size >= 8) { this.stop(); return }
+    if (this.pending.size >= 8) {
+      if (socket.readyState === this.WebSocket.OPEN) socket.send(JSON.stringify({ id: frame.id, result: { ok: false, retryable: true, error: "OmniSynth is busy; retry in a moment." } }))
+      return
+    }
     this.pending.add(frame.id)
     const lease = this.leaseID
     let result
