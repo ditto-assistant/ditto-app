@@ -1,6 +1,9 @@
 import { z } from "zod"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import {
+  type FetchDittoAPIOptions,
+  fetchDittoAPIOrThrow,
+} from "@/lib/fetchDittoAPI"
 
 // Archivable Spaces (backend docs/space-archive.md). Archiving keeps everything
 // in a Space, makes it read-only, takes it out of the pickers and the plan's
@@ -31,6 +34,8 @@ export type ArchivedSpace = z.infer<typeof ArchivedSpaceSchema>
 
 export const ArchivedSpacesResponseSchema = z.object({
   spaces: z.array(ArchivedSpaceSchema),
+  // Present while more pages remain (keyset paging on the backend).
+  nextCursor: z.string().optional(),
 })
 
 /** The state a Space is left in by an archive or restore call. */
@@ -56,6 +61,31 @@ export type SpaceArchiveResult = z.infer<
 
 export const ARCHIVED_SPACES_URL = "/api/v5/graphs/archived"
 
+// A bound on pages fetched for one list, so a misbehaving cursor cannot loop.
+const MAX_ARCHIVED_SPACE_PAGES = 50
+
+/** Every archived Space the user can read, following the backend's pages. */
+export async function listAllArchivedSpaces(
+  options: Pick<FetchDittoAPIOptions, "signal" | "user"> = {}
+): Promise<ArchivedSpace[]> {
+  const spaces: ArchivedSpace[] = []
+  let cursor = ""
+  for (let page = 0; page < MAX_ARCHIVED_SPACE_PAGES; page++) {
+    const url = cursor
+      ? `${ARCHIVED_SPACES_URL}?cursor=${encodeURIComponent(cursor)}`
+      : ARCHIVED_SPACES_URL
+    const result = await fetchDittoAPIOrThrow(
+      url,
+      ArchivedSpacesResponseSchema,
+      options
+    )
+    spaces.push(...result.spaces)
+    if (!result.nextCursor) break
+    cursor = result.nextCursor
+  }
+  return spaces
+}
+
 export async function archiveSpace(appID: string): Promise<SpaceArchiveResult> {
   const result = await fetchDittoAPIOrThrow(
     `/api/v5/graphs/${encodeURIComponent(appID)}/archive`,
@@ -78,8 +108,11 @@ export async function unarchiveSpace(
 
 /**
  * The archived Space an alias from the URL (`?graph=`) names, if any. Personal
- * Spaces are addressed by app id; organization Spaces by `company/path`, whose
- * last segment is the Space's slug.
+ * Spaces are addressed by app id (or, in older links, slug); organization
+ * Spaces by `company/path`, whose last segment is the Space's slug. The list
+ * carries no full company path, so a nested alias that fits more than one
+ * archived Space matches none: the caller then shows "unavailable" rather
+ * than offering to restore the wrong Space.
  */
 export function archivedSpaceForAlias(
   spaces: readonly ArchivedSpace[],
@@ -87,17 +120,19 @@ export function archivedSpaceForAlias(
 ): ArchivedSpace | undefined {
   const wanted = alias.trim().toLowerCase()
   if (!wanted || wanted === "main") return undefined
-  return spaces.find((space) => {
-    if (space.appID.toLowerCase() === wanted) return true
-    if (space.kgID.toLowerCase() === wanted) return true
-    const company = space.companySlug?.toLowerCase()
+  const exact = spaces.filter(
+    (space) =>
+      space.appID.toLowerCase() === wanted ||
+      space.kgID.toLowerCase() === wanted
+  )
+  if (exact.length === 1) return exact[0]
+  const matches = spaces.filter((space) => {
     const slug = (space.slug || space.appID).toLowerCase()
-    return (
-      !!company &&
-      wanted.startsWith(`${company}/`) &&
-      wanted.endsWith(`/${slug}`)
-    )
+    const company = space.companySlug?.toLowerCase()
+    if (!company) return slug === wanted
+    return wanted.startsWith(`${company}/`) && wanted.endsWith(`/${slug}`)
   })
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 /**
@@ -109,7 +144,16 @@ export function canArchiveAccessibleGraph(
   graph: AccessibleKnowledgeGraph,
   canManage: boolean
 ): boolean {
-  return canManage && !graph.isMain && !graph.isCompanyMain && !!graph.appID
+  // A personal Space another app created for the user is not theirs to
+  // archive; it has its own "delete your data" flow under App Spaces.
+  const appProvisioned = !graph.companyID && !graph.owned
+  return (
+    canManage &&
+    !graph.isMain &&
+    !graph.isCompanyMain &&
+    !!graph.appID &&
+    !appProvisioned
+  )
 }
 
 export function archivedSpaceLabel(space: ArchivedSpace): string {

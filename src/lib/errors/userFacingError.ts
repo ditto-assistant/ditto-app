@@ -346,6 +346,7 @@ function classify(
           "It's read-only, and everything in it is kept. Restore it from Settings → Spaces & sharing to change anything in it."
         )
       ),
+      action: "update_settings",
       retryable: false,
       reportable: false,
     }

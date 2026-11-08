@@ -19,7 +19,10 @@ export function ErrorActionHost() {
           : error.code === "orchestration_unavailable" ||
               error.code === "orchestration_stopped"
             ? "models"
-            : "usage"
+            : // Archived Spaces are restored from Spaces & sharing.
+              error.code === "space_archived"
+              ? "groups"
+              : "usage"
       ),
     reconnect: () => surfaces.openSettings("apps"),
     // A 401 that reached a toast means the token could not be refreshed;

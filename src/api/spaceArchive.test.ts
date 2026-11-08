@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }))
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: fetchMock }))
+
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import {
   type ArchivedSpace,
@@ -6,6 +10,7 @@ import {
   archivedSpaceLabel,
   ArchivedSpacesResponseSchema,
   canArchiveAccessibleGraph,
+  listAllArchivedSpaces,
   SpaceArchiveResultSchema,
 } from "./spaceArchive"
 
@@ -93,6 +98,22 @@ describe("archived Spaces", () => {
     expect(archivedSpaceForAlias(list, "")).toBeUndefined()
     expect(archivedSpaceForAlias(list, "other")).toBeUndefined()
     expect(archivedSpaceForAlias(list, "otherfirm/acme")).toBeUndefined()
+    // Older personal links used the slug.
+    expect(archivedSpaceForAlias(list, "client-a")?.appID).toBe("client-a-9f2")
+  })
+
+  it("matches nothing when a nested alias fits two archived Spaces", () => {
+    const list = spaces()
+    const twin: ArchivedSpace = {
+      ...list[1],
+      appID: "acme-88",
+      kgID: "app_acme-88_u2",
+      parentAppID: "other-parent",
+    }
+    const both = [...list, twin]
+    expect(archivedSpaceForAlias(both, "lawfirm/clients/acme")).toBeUndefined()
+    // An exact id still finds the right one.
+    expect(archivedSpaceForAlias(both, "acme-88")?.appID).toBe("acme-88")
   })
 
   it("labels a Space by name, then slug, then id", () => {
@@ -134,5 +155,40 @@ describe("archived Spaces", () => {
       )
     ).toBe(false)
     expect(canArchiveAccessibleGraph(graph({ appID: "" }), true)).toBe(false)
+    // A Space another app provisioned for the user.
+    expect(canArchiveAccessibleGraph(graph({ owned: false }), true)).toBe(false)
+    // An organization Space the user manages without owning the organization.
+    expect(
+      canArchiveAccessibleGraph(
+        graph({ owned: false, mode: "company", companyID: "c1" }),
+        true
+      )
+    ).toBe(true)
+  })
+})
+
+describe("listAllArchivedSpaces", () => {
+  beforeEach(() => fetchMock.mockReset())
+
+  it("follows the backend's pages until there is no next cursor", async () => {
+    const [personal, company] = spaces()
+    fetchMock
+      .mockResolvedValueOnce({ spaces: [personal], nextCursor: "c/1+=" })
+      .mockResolvedValueOnce({ spaces: [company] })
+    const all = await listAllArchivedSpaces()
+    expect(all.map((space: ArchivedSpace) => space.appID)).toEqual([
+      "client-a-9f2",
+      "acme-77",
+    ])
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      "/api/v5/graphs/archived",
+      "/api/v5/graphs/archived?cursor=c%2F1%2B%3D",
+    ])
+  })
+
+  it("stops after a bounded number of pages", async () => {
+    fetchMock.mockResolvedValue({ spaces: [], nextCursor: "again" })
+    await listAllArchivedSpaces()
+    expect(fetchMock).toHaveBeenCalledTimes(50)
   })
 })

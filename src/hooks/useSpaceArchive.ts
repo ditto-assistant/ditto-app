@@ -1,11 +1,10 @@
 import { type Accessor, createMemo } from "solid-js"
-import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
-  ARCHIVED_SPACES_URL,
   type ArchivedSpace,
   archivedSpaceForAlias,
-  ArchivedSpacesResponseSchema,
   archiveSpace,
+  listAllArchivedSpaces,
   type SpaceArchiveResult,
   unarchiveSpace,
 } from "@/api/spaceArchive"
@@ -15,7 +14,7 @@ import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
-import { useDittoQuery } from "@/lib/useDittoQuery"
+import { useAuth } from "@/hooks/useAuth"
 
 export const ARCHIVED_SPACES_QUERY_KEY = "archivedSpaces"
 
@@ -25,13 +24,23 @@ export const ARCHIVED_SPACES_QUERY_KEY = "archivedSpaces"
  * ask only when it needs the answer.
  */
 export function useArchivedSpaces(enabled: Accessor<boolean> = () => true) {
-  return useDittoQuery({
-    queryKey: ARCHIVED_SPACES_QUERY_KEY,
-    url: ARCHIVED_SPACES_URL,
-    schema: ArchivedSpacesResponseSchema,
-    enabled,
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
+  const { user } = useAuth()
+  return useQuery(() => {
+    // Captured with the key, as useDittoQuery does, so an account switch can
+    // never store one account's pages under the other's key.
+    const queryUser = user()
+    return {
+      queryKey: [ARCHIVED_SPACES_QUERY_KEY, queryUser?.uid],
+      queryFn: async ({ signal }) => ({
+        spaces: await listAllArchivedSpaces({
+          signal,
+          user: queryUser ?? undefined,
+        }),
+      }),
+      enabled: enabled() && !!queryUser?.uid,
+      staleTime: 30_000,
+      refetchOnWindowFocus: true,
+    }
   })
 }
 

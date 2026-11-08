@@ -199,7 +199,7 @@ describe("toUserFacingError", () => {
     expect(ue.title).toBe("Couldn't send the message")
     expect(ue.message).toContain("read-only")
     expect(ue.message).not.toContain("billing_ledger")
-    expect(ue.action).toBeUndefined()
+    expect(ue.action).toBe("update_settings")
     expect(ue.reportable).toBe(false)
     const plain = toUserFacingError({ code: "space_archived", status: 409 })
     expect(plain.title).toBe("This Space is archived")

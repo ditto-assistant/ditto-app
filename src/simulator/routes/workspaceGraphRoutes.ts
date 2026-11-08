@@ -113,11 +113,13 @@ function ownedApp(appID: string) {
 function archivedSpaceResponse(app: SimApp) {
   const company = app.companyId ? findCompany(app.companyId) : undefined
   return {
+    parentAppID: app.parentAppID || app.parentGroupId || undefined,
     appID: app.appID,
     kgID: app.kgID,
     name: app.name,
     slug: app.slug || app.appID,
-    archivedAt: app.archivedAt ?? workspaceNow(),
+    // Never stamped at read time: a GET must not move the simulator clock.
+    archivedAt: app.archivedAt ?? app.createdAt,
     archivedBy: SIMULATOR_USER_ID,
     mode: company ? "company" : "personal",
     companyID: company?.id,
@@ -139,7 +141,13 @@ function setSpaceArchived(appID: string, archive: boolean) {
   if (archive && !app.archived) {
     if (app.isMain)
       return failure(409, "An organization's main Space can't be archived")
-    if (workspace.apps.some((a) => a.parentAppID === app.appID && !a.archived))
+    if (
+      workspace.apps.some(
+        (a) =>
+          (a.parentAppID === app.appID || a.parentGroupId === app.appID) &&
+          !a.archived
+      )
+    )
       return failure(409, "Archive this space's sub-spaces first")
   }
   const changed = app.archived !== archive
@@ -224,7 +232,10 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
       app.name = name
     }
     if (typeof body.enabled === "boolean") app.enabled = body.enabled
-    if (typeof body.archived === "boolean") app.archived = body.archived
+    if (typeof body.archived === "boolean" && body.archived !== app.archived) {
+      app.archived = body.archived
+      app.archivedAt = body.archived ? workspaceNow() : undefined
+    }
     for (const field of METADATA_FIELDS) {
       if (typeof body[field] === "string")
         app.metadata[field] = (body[field] as string).trim()
@@ -412,8 +423,15 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
 
   // ----- archivable Spaces (backend docs/space-archive.md) -----
   route("GET", "/api/v5/graphs/archived", () => ({
+    // Only Spaces the simulated user can read: personal ones, and those of
+    // companies they belong to.
     spaces: workspace.apps
-      .filter((a) => a.kind === "graph" && a.archived)
+      .filter(
+        (a) =>
+          a.kind === "graph" &&
+          a.archived &&
+          (!a.companyId || !!findCompany(a.companyId))
+      )
       .map(archivedSpaceResponse),
   })),
   route("POST", "/api/v5/graphs/:appId/archive", ({ params }) =>
