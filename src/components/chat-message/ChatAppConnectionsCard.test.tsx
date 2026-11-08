@@ -286,3 +286,49 @@ it("presents the email screenshot's attention state without discarding valid app
   expect(attention.querySelector("a,button")).toBeNull()
   expect(screen.getByRole("button", { name: "Connect Mixmax" })).toBeVisible()
 })
+
+// DITTO-2572: Slack showed the generic storefront glyph when its tile came
+// from Composio and the catalog icon did not load. Both sources must draw the
+// bundled Slack mark (its #36C5F0 path) and never fetch the catalog icon.
+it.each(["composio", "ditto"] as const)(
+  "draws the bundled Slack mark for a %s Slack tile",
+  (source) => {
+    render(() => (
+      <ChatAppConnectionsCard
+        apps={[
+          {
+            slug: "slack",
+            name: "Slack",
+            source,
+            connectionStatus: "available",
+            connectUrl: `/connections/apps?connect=slack&connectSource=${source}`,
+          },
+        ]}
+      />
+    ))
+    const card = screen.getByTestId("chat-app-connections")
+    expect(card.querySelector('path[fill="#36C5F0"]')).not.toBeNull()
+    expect(card.querySelector("img")).toBeNull()
+    expect(card.querySelector(".lucide-store")).toBeNull()
+  }
+)
+
+it("keeps the catalog icon for a Composio app with no bundled mark", () => {
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "gmail",
+          name: "Gmail",
+          source: "composio",
+          connectionStatus: "available",
+          connectUrl: "/connections/apps?connect=gmail&connectSource=composio",
+        },
+      ]}
+    />
+  ))
+  const img = screen.getByTestId("chat-app-connections").querySelector("img")
+  expect(img?.getAttribute("src")).toMatch(
+    /\/api\/v2\/composio\/apps\/gmail\/icon$/
+  )
+})

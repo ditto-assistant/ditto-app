@@ -1343,6 +1343,16 @@ body.platform-native.native-keyboard-animating
   text-align: center;
 }
 
+/* HomeSurface's Main draft puts the greeting straight in the scrolling
+   .home-surface. As a shrinking flex item it was squeezed to the surface's
+   height and .thread-zero-compact clipped the rest, so the surface had
+   nothing to scroll and the last connect tiles, "More apps" and the starter
+   chips sat out of reach above the composer (DITTO-2571). Keep its content
+   height; the surface scrolls it. */
+.home-surface > .thread-zero {
+  flex: 1 0 auto;
+}
+
 .thread-zero h2 {
   margin: 0;
   font-size: 20px;
