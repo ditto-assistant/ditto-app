@@ -189,7 +189,8 @@ async function typeFor(
     await page.waitForTimeout(80)
   }
   await page.waitForTimeout(300)
-  if (!composer) return { typed, landed: typed, composer }
+  // Shift types nothing, so no key landed anywhere: keys kept does not apply.
+  if (!composer) return { typed, landed: 0, composer }
   const after = (await box.inputValue().catch(() => "")).length
   await box.fill("").catch(() => {})
   return { typed, landed: Math.max(0, after - before), composer }
