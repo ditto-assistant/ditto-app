@@ -250,13 +250,15 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
     const name = body.name === undefined ? undefined : text(body.name)
     if (name === "") return failure(422, "Name is required")
     // The archive transition goes first: a refused archive must leave the
-    // other fields of the same request unapplied. A Space goes through the
-    // archive rules; an app is only delisted.
-    if (typeof body.archived === "boolean" && body.archived !== app.archived) {
+    // other fields of the same request unapplied. Every archive request on a
+    // Space goes through the archive rules, a repeat included (a deleted
+    // Space is 404 either way, as on the dedicated routes); an app is only
+    // delisted.
+    if (typeof body.archived === "boolean") {
       if (app.kind === "graph") {
         const refused = applySpaceArchived(app, body.archived)
         if (refused) return refused
-      } else {
+      } else if (body.archived !== app.archived) {
         app.archived = body.archived
         app.archivedAt = body.archived ? workspaceNow() : undefined
       }

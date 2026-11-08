@@ -11,8 +11,12 @@ const { state, archiveMutate, restoreMutate, showConfirmation } = vi.hoisted(
       archived: {
         isPending: false,
         isSuccess: true,
+        isError: false,
         isRefetchError: false,
-        data: { spaces: [] as ArchivedSpace[] },
+        data: { spaces: [] as ArchivedSpace[] } as
+          | { spaces: ArchivedSpace[] }
+          | undefined,
+        refetch: vi.fn(() => Promise.resolve()),
       },
       uid: "u1",
     },
@@ -88,12 +92,27 @@ describe("ArchivedSpacesPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     state.archived.data = { spaces: [] }
+    state.archived.isSuccess = true
+    state.archived.isError = false
   })
 
   it("is hidden when nothing is archived", () => {
     const { container } = render(() => <ArchivedSpacesPanel />)
     flush()
     expect(container.textContent).toBe("")
+  })
+
+  it("says so, with a retry, when archived Spaces fail to load", () => {
+    state.archived.data = undefined
+    state.archived.isSuccess = false
+    state.archived.isError = true
+    render(() => <ArchivedSpacesPanel />)
+    flush()
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Archived Spaces couldn't be loaded."
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(state.archived.refetch).toHaveBeenCalledTimes(1)
   })
 
   it("offers Restore only on Spaces the user can restore", () => {

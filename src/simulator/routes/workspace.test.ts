@@ -769,6 +769,11 @@ describe("simulator Space archive", () => {
     )
     expect(archived.spaces.map((s) => s.appID)).not.toContain("subnet")
     expect(await status("/api/v5/graphs/subnet/unarchive", "POST")).toBe(404)
+    // The admin PATCH follows the same rules, a repeat of the current state
+    // included.
+    expect(
+      await status("/api/v5/admin/apps/subnet", "PATCH", { archived: true })
+    ).toBe(404)
     expect(await status("/api/v5/graphs/ditto/archive", "POST")).toBe("ok")
   })
 

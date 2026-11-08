@@ -133,7 +133,34 @@ export function ArchivedSpacesPanel() {
     restore.isPending ? restore.variables?.appID : undefined
 
   return (
-    <Show when={spaces().length > 0}>
+    <Show
+      when={spaces().length > 0}
+      fallback={
+        // Nothing archived hides the panel; a list that failed to load must
+        // not look the same, or archived Spaces become impossible to find.
+        <Show when={archived.isError}>
+          <section
+            aria-labelledby="archived-spaces-heading"
+            class="space-y-2"
+            role="alert"
+          >
+            <h3 id="archived-spaces-heading" class="text-sm font-semibold">
+              <T>Archived Spaces</T>
+            </h3>
+            <p class="text-sm text-muted-foreground">
+              <T>Archived Spaces couldn't be loaded.</T>
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void archived.refetch()}
+            >
+              <T>Try again</T>
+            </Button>
+          </section>
+        </Show>
+      }
+    >
       <section aria-labelledby="archived-spaces-heading" class="space-y-3">
         <div>
           <h3 id="archived-spaces-heading" class="text-sm font-semibold">
