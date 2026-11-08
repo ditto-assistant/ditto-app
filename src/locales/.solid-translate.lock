@@ -46897,6 +46897,18 @@
     "Up to six planning rounds and one minute. Memory reads only. Select Ditto balance and turn Fusion off. Normal credit pricing applies.": {
       "hash": "9b9eebbfa98b7a58",
       "source": "Up to six planning rounds and one minute. Memory reads only. Select Ditto balance and turn Fusion off. Normal credit pricing applies."
+    },
+    "Open chats while messages load": {
+      "hash": "5f590835b7f6c5cf",
+      "source": "Open chats while messages load"
+    },
+    "Opening a chat no longer waits for its queued-message request before updating the conversation, so switching chats feels more responsive even when that request is slow.": {
+      "hash": "fc4437a652b5f580",
+      "source": "Opening a chat no longer waits for its queued-message request before updating the conversation, so switching chats feels more responsive even when that request is slow."
+    },
+    "Switch chats sooner": {
+      "hash": "1730926a21f6e32f",
+      "source": "Switch chats sooner"
     }
   }
 }
