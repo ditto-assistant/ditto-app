@@ -5,7 +5,8 @@ import {
   HOME_SESSION_TTL_MS,
   homeSessionKey,
   parseHomeSession,
-  pruneHomeSessionsOutsideUser,
+  HOME_SESSIONS_PER_USER,
+  pruneHomeSessions,
   readHomeSession,
   serializeHomeSession,
   writeHomeSession,
@@ -235,7 +236,7 @@ describe("Home session store", () => {
     expect(
       readHomeSession(scope("carol"), { backend: BACKEND, now: NOW })
     ).toBeNull()
-    expect(pruneHomeSessionsOutsideUser("alice")).toBe(1)
+    expect(pruneHomeSessions("alice", { now: NOW })).toBe(1)
     expect(localStorage.getItem(homeSessionKey(scope("bob")))).toBeNull()
     expect(
       readHomeSession(scope("alice"), { backend: BACKEND, now: NOW })
@@ -248,5 +249,63 @@ describe("Home session store", () => {
     ).not.toBeNull()
     // A key of an unknown shape is not ours to delete.
     expect(localStorage.getItem("ditto:home-session:v1:not-a-scope")).toBe("x")
+  })
+
+  it("keeps a restored answer's recipes when it is written before its evidence returns", () => {
+    const raw = serializeHomeSession({
+      backend: BACKEND,
+      now: NOW,
+      messages,
+      result: result(),
+      pending: null,
+    })
+    const restored = parseHomeSession(raw, { backend: BACKEND, now: NOW })!
+    // A follow-up is asked while the restored evidence is still loading.
+    const rewritten = serializeHomeSession({
+      backend: BACKEND,
+      now: NOW,
+      messages: restored.messages,
+      result: restored.result,
+      pending: "Make it shorter",
+      recipes: {
+        dataRecipes: restored.dataRecipes,
+        memoryRecipe: restored.memoryRecipe,
+      },
+    })
+    const again = parseHomeSession(rewritten, { backend: BACKEND, now: NOW })!
+    expect(again.dataRecipes).toEqual([
+      { sourceId: calendar.id, request: calendar.request },
+    ])
+    expect(again.memoryRecipe).toEqual({ query: "garden plans" })
+    expect(again.interrupted).toBe("Make it shorter")
+  })
+
+  it("removes this account's expired sessions and bounds how many it keeps", () => {
+    const write = (kg: string, at: number) =>
+      writeHomeSession(scope("alice", kg), {
+        backend: BACKEND,
+        now: at,
+        messages,
+        result: result(),
+        pending: null,
+      })
+    write("old", NOW - HOME_SESSION_TTL_MS - 1)
+    write("future", NOW + 60_000)
+    for (let index = 0; index < HOME_SESSIONS_PER_USER + 3; index += 1)
+      write(`kg-${index}`, NOW - index * 1000)
+    // The active context is kept even though it is the oldest fresh one.
+    const active = homeSessionKey(
+      scope("alice", `kg-${HOME_SESSIONS_PER_USER + 2}`)
+    )
+    pruneHomeSessions("alice", { keepKey: active, now: NOW })
+    const keys = Array.from(
+      { length: localStorage.length },
+      (_, i) => localStorage.key(i)!
+    )
+    expect(keys).toHaveLength(HOME_SESSIONS_PER_USER)
+    expect(keys).toContain(active)
+    expect(keys).not.toContain(homeSessionKey(scope("alice", "old")))
+    expect(keys).not.toContain(homeSessionKey(scope("alice", "future")))
+    expect(keys).toContain(homeSessionKey(scope("alice", "kg-0")))
   })
 })

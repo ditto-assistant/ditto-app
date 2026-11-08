@@ -109,6 +109,12 @@ function dataRecipes(datasets: HomeDataset[]): HomeDataRecipe[] {
   })
 }
 
+/** Recipes a restored answer still owes, until its evidence is fetched again. */
+export interface HomeSessionRecipes {
+  dataRecipes: HomeDataRecipe[]
+  memoryRecipe: HomeMemoryRecipe | null
+}
+
 /** The storable part of a live Home state; null when nothing is worth keeping. */
 export function serializeHomeSession(input: {
   backend: string
@@ -116,6 +122,12 @@ export function serializeHomeSession(input: {
   messages: HomeMessage[]
   result: HomePanelsResult | null
   pending: string | null
+  /**
+   * A restored answer's recipes. Its datasets and memory search are empty
+   * until fetched again, so recipes derived from it would be empty; these
+   * keep a write in that window from erasing them.
+   */
+  recipes?: HomeSessionRecipes | null
 }): string | null {
   const pending = input.pending?.trim() ? input.pending.trim() : null
   if (!input.result && !pending && !input.messages.length) return null
@@ -132,9 +144,16 @@ export function serializeHomeSession(input: {
             panels: input.result.panels,
           },
           requests: input.result.requests,
-          dataRecipes: dataRecipes(input.result.datasets),
-          ...(memoryRecipe(input.result.memorySearch)
-            ? { memoryRecipe: memoryRecipe(input.result.memorySearch) }
+          dataRecipes: input.result.datasets.length
+            ? dataRecipes(input.result.datasets)
+            : (input.recipes?.dataRecipes ?? []),
+          ...((memoryRecipe(input.result.memorySearch) ??
+          input.recipes?.memoryRecipe)
+            ? {
+                memoryRecipe:
+                  memoryRecipe(input.result.memorySearch) ??
+                  input.recipes!.memoryRecipe!,
+              }
             : {}),
         }
       : null,
@@ -242,23 +261,30 @@ export function clearHomeSession(
   }
 }
 
+/** At most this many saved Home sessions per account (one per context). */
+export const HOME_SESSIONS_PER_USER = 8
+
 /**
- * Removes Home sessions that belong to any other account. Keys are already
- * principal-scoped, so this is not what prevents leakage; it means a shared
- * device does not keep one person's Home answers after another signs in.
+ * Keeps Home session storage bounded. Removes every other account's sessions
+ * (keys are already principal-scoped, so this is not what prevents leakage; a
+ * shared device simply does not keep one person's Home after another signs
+ * in), this account's expired or future-dated ones, and all but the newest
+ * HOME_SESSIONS_PER_USER of the rest. `keepKey`, the active context, is never
+ * removed. Unreadable records and keys of an unknown shape are left alone.
  */
-export function pruneHomeSessionsOutsideUser(
+export function pruneHomeSessions(
   uid: string,
+  options: { keepKey?: string | null; now?: number } = {},
   store: SessionStorage | null = storage()
 ): number {
   if (!store) return 0
+  const now = options.now ?? Date.now()
   const doomed: string[] = []
+  const mine: { key: string; savedAt: number }[] = []
   try {
     for (let index = 0; index < store.length; index += 1) {
       const key = store.key(index)
       if (!key?.startsWith(HOME_SESSION_KEY_PREFIX)) continue
-      // Scopes are JSON [uid, workspace]; a key of any other shape is not ours
-      // to judge and is left alone.
       let owner: unknown
       try {
         const parts: unknown = JSON.parse(
@@ -269,8 +295,27 @@ export function pruneHomeSessionsOutsideUser(
       } catch {
         continue
       }
-      if (owner !== uid) doomed.push(key)
+      if (owner !== uid) {
+        doomed.push(key)
+        continue
+      }
+      if (key === options.keepKey) continue
+      let savedAt: number | null = null
+      try {
+        const raw = store.getItem(key)
+        if (!raw || raw.length > MAX_RAW_LENGTH) continue
+        const session = sessionSchema.safeParse(JSON.parse(raw))
+        if (!session.success) continue
+        savedAt = session.data.savedAt
+      } catch {
+        continue
+      }
+      if (savedAt > now || now - savedAt > HOME_SESSION_TTL_MS) doomed.push(key)
+      else mine.push({ key, savedAt })
     }
+    const room = HOME_SESSIONS_PER_USER - (options.keepKey ? 1 : 0)
+    mine.sort((a, b) => b.savedAt - a.savedAt)
+    for (const extra of mine.slice(Math.max(0, room))) doomed.push(extra.key)
     for (const key of doomed) store.removeItem(key)
   } catch {
     return 0

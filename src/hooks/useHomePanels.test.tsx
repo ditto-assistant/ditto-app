@@ -5,13 +5,19 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { requestHomePanels } from "@/api/homePanels"
 import type { HomePlan, HomeSource } from "@/lib/homePanels"
+import { writeHomeSession } from "@/lib/homeSession"
 import { useHomePanels } from "./useHomePanels"
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
+  homeData: vi.fn(),
   backend: "https://api.test",
 }))
 vi.mock("@/firebaseConfig", () => ({ getAPIBaseURL: () => mocks.backend }))
+vi.mock(import("@/api/homeData"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  requestHomeData: (...args: unknown[]) => mocks.homeData(...args),
+}))
 vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: (input: { systemPrompt: string }) =>
     input.systemPrompt.startsWith("HOME_DATA_REQUESTS_V1")
@@ -461,6 +467,85 @@ describe("Home conversation survives a reload (DITTO-2146)", () => {
       first.view.unmount()
       const reloaded = mount()
       expect(reloaded.hook().interrupted()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("still fetches a restored answer's evidence after a follow-up fails before it returned", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const request = {
+        id: "calendar",
+        kind: "calendar" as const,
+        from: "2026-11-08T00:00:00Z",
+        to: "2026-11-15T00:00:00Z",
+        timezone: "UTC",
+      }
+      writeHomeSession(
+        JSON.stringify(["user-a", "graph-a", "graph-a", "UTC"]),
+        {
+          backend: mocks.backend,
+          messages: [
+            { id: "u", role: "user", content: "My week" },
+            { id: "a", role: "assistant", content: "Here is your week." },
+          ],
+          result: {
+            ...result(),
+            message: "Here is your week.",
+            requests: [request],
+            datasets: [
+              {
+                id: "dataset:week",
+                requestId: "calendar",
+                kind: "calendar",
+                status: "unavailable",
+                scope: "personal_account",
+                scopeKey: "synthetic",
+                fetchedAt: "2026-11-08T00:00:00Z",
+                from: request.from,
+                to: request.to,
+                timezone: "UTC",
+                request,
+                reason: "not_connected",
+                action: "connect_calendar",
+              } as never,
+            ],
+          },
+          pending: null,
+        }
+      )
+      // The evidence fetch never answers before the follow-up.
+      mocks.homeData.mockReturnValue(new Promise(() => {}))
+      const first = mount()
+      expect(first.hook().restored()).toBe(true)
+      expect(mocks.homeData).toHaveBeenCalledTimes(1)
+      mocks.request.mockRejectedValue(new Error("model unavailable"))
+      await first.hook().submit("Make it shorter")
+      vi.advanceTimersByTime(2_000)
+      first.view.unmount()
+
+      const second = mount()
+      expect(second.hook().result()?.message).toBe("Here is your week.")
+      // The recipes survived the failed follow-up's writes.
+      expect(mocks.homeData).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("clears a failed question after a back/forward-cache visit", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      mocks.request.mockRejectedValue(new TypeError("Failed to fetch"))
+      const first = mount()
+      await first.hook().submit("Make me a catch-up brief")
+      expect(storedKeys()).toHaveLength(1)
+      // Into the back/forward cache and out again before the timer ran.
+      window.dispatchEvent(new Event("pagehide"))
+      window.dispatchEvent(new Event("pageshow"))
+      vi.advanceTimersByTime(2_000)
+      expect(storedKeys()).toHaveLength(0)
     } finally {
       vi.useRealTimers()
     }

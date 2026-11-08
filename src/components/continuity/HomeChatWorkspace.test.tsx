@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   filter: vi.fn(),
   hidden: vi.fn(),
   focus: vi.fn(),
+  reset: vi.fn(),
   restored: null as null | {
     result: HomePanelsResult | null
     question: string | null
@@ -61,7 +62,10 @@ vi.mock("@/hooks/useHomePanels", async () => {
         restored: () => !!restored,
         interrupted: () => restored?.interrupted ?? null,
         stop: vi.fn(),
-        reset: () => setResult(null),
+        reset: () => {
+          mocks.reset()
+          setResult(null)
+        },
         submit: async () => {
           if (mocks.fail) {
             setError("Home could not respond. Try again.")
@@ -399,6 +403,37 @@ describe("Home after a reload (DITTO-2146)", () => {
     mount()
     expect(screen.getByRole("textbox")).toHaveValue("Make me a catch-up brief")
     expect(screen.queryByRole("region", { name: "Home response" })).toBeNull()
+  })
+
+  it("forgets the restored answer on Show everything, so a reload cannot refilter", async () => {
+    mocks.restored = {
+      result: {
+        datasets: [],
+        requests: [],
+        message: "One conversation to return to.",
+        filter: { sourceIds: ["conversation:c1"] },
+        panels: [
+          {
+            id: "result",
+            title: "Weekend plans",
+            layout: "list",
+            sourceIds: ["conversation:c1"],
+          },
+        ],
+      },
+      question: "Show my plans",
+      interrupted: null,
+    }
+    mount()
+    await waitFor(() =>
+      expect(mocks.filter).toHaveBeenLastCalledWith(["conversation:c1"])
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show everything" })
+    )
+    // reset() is the hook call that clears the saved session.
+    expect(mocks.reset).toHaveBeenCalledOnce()
+    expect(mocks.filter).toHaveBeenLastCalledWith(null)
   })
 
   it("opens the ordinary empty Home when nothing was saved", () => {

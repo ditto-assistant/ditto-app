@@ -345,3 +345,33 @@ it("includes canonical Markdown memory content in answer evidence", async () => 
   expect(result.sources[0].excerpt).toContain("Keep cards configurable")
   expect(result.sources[0].title).toContain("Project decision")
 })
+
+it("returns the scope an image search ran in, so it can be asked again", async () => {
+  mocks.read.mockResolvedValue({
+    memories: [
+      {
+        id: "buddy",
+        timestamp: "2024-10-26T12:00:00Z",
+        input: [
+          { type: "text", content: "My dog Buddy" },
+          { type: "image", content: "https://photos.test/buddy.jpg" },
+        ],
+        output: [],
+      },
+    ],
+    details: {},
+    externalMemories: [],
+  })
+  const window = {
+    since: "2024-10-01T00:00:00Z",
+    until: "2024-11-01T00:00:00Z",
+  }
+  const result = await searchHomeMemories({
+    ...input,
+    media: "images",
+    window,
+    additionalQueries: ["Buddy outdoors"],
+  })
+  expect(result.window).toEqual(window)
+  expect(result.additionalQueries).toEqual(["Buddy outdoors"])
+})

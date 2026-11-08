@@ -23,7 +23,9 @@ import {
 } from "@/lib/homePanels"
 import {
   clearHomeSession,
-  pruneHomeSessionsOutsideUser,
+  homeSessionKey,
+  type HomeSessionRecipes,
+  pruneHomeSessions,
   readHomeSession,
   type RestoredHomeSession,
   writeHomeSession,
@@ -43,6 +45,8 @@ interface HomeState {
   restored: boolean
   /** A question a reload cut off. The composer offers it again; never re-sent. */
   interrupted: string | null
+  /** A restored answer's evidence recipes, kept until a new answer replaces it. */
+  recipes: HomeSessionRecipes | null
 }
 
 /**
@@ -113,7 +117,7 @@ export function useHomePanels(options: {
   } | null => {
     const uid = options.user()?.uid
     if (!uid) return null
-    pruneHomeSessionsOutsideUser(uid)
+    pruneHomeSessions(uid, { keepKey: homeSessionKey(sessionScope()!) })
     const saved = readHomeSession(sessionScope()!, {
       backend: getAPIBaseURL(),
     })
@@ -129,6 +133,10 @@ export function useHomePanels(options: {
         result: saved.result,
         restored: true,
         interrupted: saved.interrupted,
+        recipes: {
+          dataRecipes: saved.dataRecipes,
+          memoryRecipe: saved.memoryRecipe,
+        },
       },
     }
   }
@@ -145,6 +153,7 @@ export function useHomePanels(options: {
       messages: state.messages,
       result: state.result,
       pending,
+      recipes: state.recipes,
     })
   }
 
@@ -175,9 +184,10 @@ export function useHomePanels(options: {
     clearTimeout(settling.timer)
     if (run) settling.run()
   }
+  // pagehide leaves a pending clear alone: an unloading page never runs it,
+  // and a page kept in the back/forward cache runs it once it is shown again.
   const markLeaving = () => {
     leaving = true
-    settlePendingClear(false)
   }
   // A page restored from the back/forward cache is alive again.
   const markShown = () => {
@@ -331,6 +341,7 @@ export function useHomePanels(options: {
           result: null,
           restored: false,
           interrupted: null,
+          recipes: null,
         }
     if (!user?.uid || instruction.length > 4_000) {
       setState({
@@ -402,6 +413,7 @@ export function useHomePanels(options: {
         result: plan,
         restored: false,
         interrupted: null,
+        recipes: null,
         messages: [
           ...initial.messages.slice(-6),
           { id: crypto.randomUUID(), role: "user", content: instruction },
@@ -447,6 +459,7 @@ export function useHomePanels(options: {
             messages: initial.messages,
             result: initial.result,
             pending: null,
+            recipes: initial.recipes,
           })
         pendingClear = {
           run,
