@@ -67,7 +67,8 @@ const findPerson = (target: string) => {
   )
 }
 
-function newApp(fields: Partial<SimApp> & { name: string }): SimApp {
+/** A new graph or app row with every field a fresh one has. */
+export function newApp(fields: Partial<SimApp> & { name: string }): SimApp {
   const n = nextWorkspaceId()
   const slug = slugifyHandle(fields.name) || `space-${n}`
   const appID = `sim-${slug}-${n}`

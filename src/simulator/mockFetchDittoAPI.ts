@@ -867,6 +867,9 @@ const simulatorFeatureFlagSeedKeys = [
   "company_creation_whitelist",
   // Settings → Referrals, rendered from src/simulator/mockReferrals.ts.
   "referrals",
+  // Settings → Spaces & sharing → Templates and the switcher's "From a
+  // template" row, answered by routes/workspaceSpaceTemplateRoutes.ts.
+  "space_templates",
   // Conversation → workflow: "Save as workflow" and trying a workflow, the
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
