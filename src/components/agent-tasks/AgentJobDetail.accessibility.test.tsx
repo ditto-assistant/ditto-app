@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AppTranslationProvider, LOCALE_STORAGE_KEY } from "@/i18n"
 import type { AgentJob } from "@/api/agentJobs"
@@ -7,8 +8,12 @@ import type { AgentJob } from "@/api/agentJobs"
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "actor" }) }),
 }))
+const jobEvents = vi.hoisted(() => ({ read: (): unknown[] => [] }))
 vi.mock("@/hooks/useAgentJobs", () => ({
-  useAgentJobEvents: () => ({ events: () => [], isLoading: () => false }),
+  useAgentJobEvents: () => ({
+    events: () => jobEvents.read(),
+    isLoading: () => false,
+  }),
   useAgentJobArtifacts: () => ({
     isPending: false,
     isSuccess: true,
@@ -246,6 +251,30 @@ describe("AgentJobDetail", () => {
     expect(screen.getByTestId("code-task-bar")).toHaveTextContent(
       "Restyle the report"
     )
+  })
+
+  it("keeps the composer ready through a blank poll once the agent worked", () => {
+    const work = {
+      id: 1,
+      jobId: "running-agent-job",
+      eventType: "agent_action",
+      payload: { label: "bash", content: "ls" },
+      createdAt: new Date().toISOString(),
+    }
+    const [events, setEvents] = createSignal<unknown[]>([work])
+    jobEvents.read = events
+    try {
+      renderDetail({ ...runningAgentJob, firstEventAt: null })
+      const field = screen.getByRole("textbox", {
+        name: "Message the agent to steer it…",
+      })
+      expect(field).toBeEnabled()
+      setEvents([])
+      flush()
+      expect(field).toBeEnabled()
+    } finally {
+      jobEvents.read = () => []
+    }
   })
 
   it("keeps the steer composer from a viewer of a running task", () => {

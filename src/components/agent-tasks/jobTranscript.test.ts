@@ -211,6 +211,22 @@ describe("jobTranscript", () => {
     ])
   })
 
+  it("dates an answer that arrives only as output after the last event", () => {
+    const steer = event(5, "user_message", "", "")
+    steer.payload = { message: "And count lines" }
+    const turns = jobTranscript({
+      jobId: "j",
+      prompt: "List files",
+      createdAt: "2026-09-23T23:13:00Z",
+      output: "Two files, 12 lines.",
+      events: [steer],
+    })
+    expect(turns.at(-1)).toMatchObject({
+      role: "assistant",
+      at: steer.createdAt,
+    })
+  })
+
   it("wraps a non-JSON action as tool input and does not repeat the output", () => {
     const turns = jobTranscript({
       jobId: "j",

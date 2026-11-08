@@ -142,13 +142,18 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   // started producing events. The events are polled faster than the job, so a
   // recorded work event counts too: the composer must not say "starting up"
   // under the agent's first reply.
-  const agentReady = () =>
-    isLive() &&
-    !isDocx() &&
-    (!!props.job.firstEventAt ||
+  // Once seen, a work event stays seen for this job: a blank poll must not
+  // put the composer back to "starting up".
+  const sawWork = createMemo((previous?: { jobId: string; seen: boolean }) => ({
+    jobId: props.job.id,
+    seen:
+      (previous?.jobId === props.job.id && previous.seen) ||
       eventsQuery
         .events()
-        .some((event) => event.eventType.startsWith("agent_")))
+        .some((event) => event.eventType.startsWith("agent_")),
+  }))
+  const agentReady = () =>
+    isLive() && !isDocx() && (!!props.job.firstEventAt || sawWork().seen)
   const usage = createMemo(() => jobTokenUsage(props.job))
   const roomy = useMediaQuery("(min-width: 640px)")
 

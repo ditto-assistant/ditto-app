@@ -350,7 +350,8 @@ export function jobTranscript(input: {
           id: `${input.jobId}:output`,
           role: "assistant",
           parts: [text(output)],
-          at: input.createdAt,
+          // After the last thing that happened, never before a steer.
+          at: input.events.at(-1)?.createdAt ?? input.createdAt,
         })
     }
   }

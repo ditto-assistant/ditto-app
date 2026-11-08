@@ -374,6 +374,7 @@ const SIMULATOR_CODE_TASKS: AgentJob[] = [
     // Its events below are a pi run, which is what Ditto Code runs.
     harness: "ditto-code",
     firstEventAt: ago(8),
+    updatedAt: ago(1),
     completedAt: null,
   }),
   codeTask("sim-code-app-2", 95, {
