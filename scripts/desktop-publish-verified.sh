@@ -8,6 +8,7 @@ repo=ditto-assistant/ditto-desktop-releases
 version="${TAG#desktop-v}"
 version="${version%-*}"
 zip="Ditto-$version-mac-arm64.zip"
+dmg="Ditto-$version-mac-arm64.dmg"
 cd "$RUNNER_TEMP"
 # GitHub's by-tag REST endpoint excludes drafts until their tag is created.
 # List all pages and require exactly one matching draft before verifying it.
@@ -16,8 +17,11 @@ read_draft() {
     jq -e --arg tag "$TAG" '[.[][] | select(.tag_name == $tag and .draft == true)] | if length == 1 then .[0] else error("expected exactly one draft release") end' > "$1"
 }
 read_draft draft.json
-gh release download "$TAG" -R "$repo" --pattern "$zip" --pattern latest-mac.yml
-node "$GITHUB_WORKSPACE/scripts/desktop-verify-release.mjs" draft.json latest-mac.yml "$zip" "$TAG" "$SOURCE" "$ZIP_SHA256"
+gh release download "$TAG" -R "$repo" --pattern "$zip" --pattern "$dmg" --pattern latest-mac.yml --pattern SHA256SUMS.txt
+node "$GITHUB_WORKSPACE/scripts/desktop-verify-release.mjs" draft.json latest-mac.yml "$zip" "$TAG" "$SOURCE" "$ZIP_SHA256" "$dmg" SHA256SUMS.txt
+# The DMG is the download people open first; Gatekeeper refuses it unless it is
+# itself signed, notarized and stapled (DITTO-2435).
+bash "$GITHUB_WORKSPACE/scripts/desktop/verify-dmg.sh" "$PWD/$dmg" "$version" "$TEAM_ID"
 mkdir extracted
 ditto -x -k "$zip" extracted
 app=extracted/Ditto.app
@@ -47,5 +51,5 @@ else
   exit 1
 fi
 read_draft final-draft.json
-node "$GITHUB_WORKSPACE/scripts/desktop-verify-release.mjs" final-draft.json latest-mac.yml "$zip" "$TAG" "$SOURCE" "$ZIP_SHA256"
+node "$GITHUB_WORKSPACE/scripts/desktop-verify-release.mjs" final-draft.json latest-mac.yml "$zip" "$TAG" "$SOURCE" "$ZIP_SHA256" "$dmg" SHA256SUMS.txt
 gh release edit "$TAG" -R "$repo" --draft=false --latest

@@ -270,6 +270,11 @@ if (release) {
       "desktop/entitlements.mac.plist"
     )
     config.mac.notarize = notarizing
+    // The DMG is the file people download, and Gatekeeper assesses it before
+    // the app inside (DITTO-2435). Sign it with the same Developer ID here;
+    // it is notarized and stapled after electron-builder finishes. Stapling
+    // rewrites the DMG, so skip its blockmap, which nothing ships or reads.
+    config.dmg = { ...config.dmg, sign: true, writeUpdateInfo: false }
   }
 }
 const configFile = join(snapshot, "electron-builder.yml")
@@ -332,4 +337,19 @@ const result = spawnSync(
   { cwd: root, stdio: "inherit", env: { ...env, PATH: builderPath } }
 )
 if (result.error) throw result.error
-process.exitCode = result.status ?? 1
+if (result.status !== 0) process.exit(result.status ?? 1)
+if (release && signing && notarizing) {
+  // electron-builder notarized the app only; notarize and staple the DMG too.
+  const dmg = join(
+    root,
+    config.directories.output,
+    `Ditto-${packageData.version}-mac-arm64.dmg`
+  )
+  const notarized = spawnSync(
+    process.execPath,
+    [join(root, "scripts/desktop/notarize-dmg.mjs"), dmg],
+    { cwd: root, stdio: "inherit", env }
+  )
+  if (notarized.error) throw new Error("Could not run DMG notarization")
+  process.exitCode = notarized.status ?? 1
+}
