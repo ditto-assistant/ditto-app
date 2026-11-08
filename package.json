@@ -218,7 +218,7 @@
     "ws": "8.22.0",
     "yaml": "2.9.0",
     "yazl": "3.3.1",
-    "zod": "^4.3.6"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@capacitor/cli": "8.4.3",
