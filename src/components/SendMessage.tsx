@@ -3288,8 +3288,11 @@ export default function SendMessage(props: SendMessageProps) {
     ([state, agentID]) => {
       // Never let another agent's queue drive this visible composer's
       // Queue/Send decision.
+      // A fresh object per revision, so a patched queue always notifies.
       setActiveQueueState(
-        state?.agentID && state.agentID !== agentID ? undefined : state
+        state?.agentID && state.agentID !== agentID
+          ? undefined
+          : state && { ...state }
       )
     }
   )

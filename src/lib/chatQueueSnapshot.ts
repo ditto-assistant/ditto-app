@@ -30,11 +30,17 @@ export function useChatQueueSnapshot(
 ): Accessor<ChatQueueState | undefined> {
   const client = useQueryClient()
   const revision = useQueryCacheRevision(queryKey)
-  return createMemo(() => {
-    const key = queryKey()
-    revision()
-    const state = client.getQueryState<ChatQueueState>(key)
-    if (!state || state.status !== "success") return undefined
-    return state.data
-  })
+  // equals: false — every cache revision propagates, even one that hands back
+  // the same data reference, so nothing here depends on writers replacing
+  // the object rather than patching it.
+  return createMemo(
+    () => {
+      const key = queryKey()
+      revision()
+      const state = client.getQueryState<ChatQueueState>(key)
+      if (!state || state.status !== "success") return undefined
+      return state.data
+    },
+    { equals: false }
+  )
 }

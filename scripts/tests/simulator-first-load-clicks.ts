@@ -176,13 +176,15 @@ async function oneRun(
 
   const openChatMs: number[] = []
   const openChatPaintMs: number[] = []
-  // A wait that timed out is not a latency; it is counted separately.
+  // A chat open whose wait timed out is not a latency; such opens are
+  // counted separately, once each.
   let openChatTimeouts = 0
   for (let i = 1; i <= 4; i++) {
     const target = await center(page, CHAT_ROW, i)
     if (!target) break
     const title = (await page.locator(CHAT_ROW).nth(i).textContent())?.trim()
     const t0 = Date.now()
+    let timedOut = false
     await page.mouse.click(target.x, target.y)
     // The row takes aria-current and the chat's header shows its title;
     // checked once per frame, so the time is when the page could show it.
@@ -196,7 +198,9 @@ async function oneRun(
       )
       .then(
         () => openChatMs.push(Date.now() - t0),
-        () => openChatTimeouts++
+        () => {
+          timedOut = true
+        }
       )
     await page
       .waitForFunction(
@@ -210,8 +214,11 @@ async function oneRun(
       )
       .then(
         () => openChatPaintMs.push(Date.now() - t0),
-        () => openChatTimeouts++
+        () => {
+          timedOut = true
+        }
       )
+    if (timedOut) openChatTimeouts++
     await page.waitForTimeout(800)
   }
 
