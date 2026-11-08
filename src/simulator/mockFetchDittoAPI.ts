@@ -78,6 +78,7 @@ import {
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
   setSimulatorCardFields,
+  setSimulatorSessionMemorySaving,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
@@ -4339,6 +4340,45 @@ const handleSimulatorRequest = (
         ),
         providerSynced: true,
       },
+    }
+  }
+  const connectorMemorySavingMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/memory-saving$/
+  )
+  if (method === "PUT" && connectorMemorySavingMatch) {
+    const sessionId = decodeURIComponent(connectorMemorySavingMatch[1])
+    let body: { enabled?: unknown } = {}
+    try {
+      const rawBody: unknown =
+        typeof options.body === "string"
+          ? JSON.parse(options.body)
+          : options.body
+      if (rawBody !== null && typeof rawBody === "object") {
+        body = rawBody as { enabled?: unknown }
+      }
+    } catch {
+      // Leave the body empty so invalid JSON follows the 400 path below.
+    }
+    if (typeof body.enabled !== "boolean") {
+      return {
+        handled: true,
+        status: 400,
+        body: { error: "enabled must be a boolean" },
+      }
+    }
+    const saved = setSimulatorSessionMemorySaving(sessionId, body.enabled)
+    if (!saved) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "Connected chat not found" },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: { sessionId, ...saved },
+      delayMs: 250,
     }
   }
   // --- Per-message operations: react, edit, delete, and the mention roster ---

@@ -47,6 +47,7 @@ const ChatSidebarItemRawSchema = z.object({
   unread: z.boolean().optional(),
   unreadMessages: z.number().int().optional(),
   readToken: z.string().optional(),
+  memorySaving: z.boolean().optional(),
 })
 
 export const ChatSidebarItemSchema = ChatSidebarItemRawSchema.transform(
@@ -66,6 +67,7 @@ export const ChatSidebarItemSchema = ChatSidebarItemRawSchema.transform(
       readToken: item.readToken,
       agentId: item.agentId || undefined,
       threadKind: item.threadKind,
+      memorySaving: item.memorySaving,
     })
 )
 

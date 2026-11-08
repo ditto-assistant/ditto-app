@@ -32,6 +32,7 @@ import {
   largeSpaceHistoryPage,
 } from "./scenarios/largeSpace"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
+import { persistSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import servedViews from "@/components/chat-message/served-views.json"
 
@@ -766,6 +767,9 @@ export const simulatorSessions: Session[] = [
           : {}),
         ...(index === 0 ? { connectorThreadKind: "group" } : {}),
       },
+      // Every connected chat saves to Ditto memories unless turned off; one
+      // starts off so the Chat details switch shows both states.
+      memorySaving: index !== 1,
       createdAt: "2026-04-30T09:00:00.000Z",
       updatedAt: `2026-04-30T1${index}:30:00.000Z`,
     })
@@ -1947,6 +1951,25 @@ export const updateSimulatorSession = (
   if (params.metadata !== undefined || allowedTools !== undefined)
     persistSimulatorSessionMetadata(updated)
   return updated
+}
+
+/**
+ * Mirrors PUT .../connector-threads/{id}/memory-saving. Only connected chats
+ * qualify; turning saving back on queues a catch-up pass. Leaves updatedAt
+ * alone: a settings change is not conversation activity.
+ */
+export const setSimulatorSessionMemorySaving = (
+  sessionId: string,
+  enabled: boolean
+): { memorySaving: boolean; catchUpQueued: boolean } | null => {
+  const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
+  const session = simulatorSessions[idx]
+  if (!session || session.type !== "external" || !session.metadata?.provider)
+    return null
+  const wasOn = session.memorySaving ?? true
+  simulatorSessions[idx] = { ...session, memorySaving: enabled }
+  persistSimulatorSessionMemorySaving(sessionId, enabled)
+  return { memorySaving: enabled, catchUpQueued: enabled && !wasOn }
 }
 
 export const deleteSimulatorSession = (sessionId: string) => {

@@ -14,6 +14,7 @@ import {
   fetchConnectorAttachment,
   fetchConnectorAvatar,
   sendConnectorMessage,
+  setConnectorThreadMemorySaving,
 } from "./connectors"
 
 const fetchWithDittoHeadersMock = vi.hoisted(() => vi.fn())
@@ -109,6 +110,54 @@ it("sends edits with the immutable principal rather than ambient account auth", 
   expect(fetchForUserMock.mock.calls[0][1](principal.uid)).toContain(
     "/users/edit-owner/connector-threads/session-a/messages/owned-message"
   )
+})
+
+it("puts memory saving on the encoded connector thread and parses the result", async () => {
+  const principal = { uid: "memory-owner" } as import("firebase/auth").User
+  fetchForUserMock.mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        sessionId: "external:telegram-ab12cd",
+        memorySaving: true,
+        catchUpQueued: true,
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    )
+  )
+  const result = await setConnectorThreadMemorySaving(
+    "external:telegram-ab12cd",
+    true,
+    principal
+  )
+  expect(result.ok).toEqual({
+    sessionId: "external:telegram-ab12cd",
+    memorySaving: true,
+    catchUpQueued: true,
+  })
+  expect(fetchForUserMock).toHaveBeenCalledWith(
+    principal,
+    expect.any(Function),
+    expect.objectContaining({
+      method: "PUT",
+      body: JSON.stringify({ enabled: true }),
+    })
+  )
+  expect(fetchForUserMock.mock.calls[0][1](principal.uid)).toMatch(
+    /\/api\/v5\/users\/memory-owner\/connector-threads\/external%3Atelegram-ab12cd\/memory-saving$/
+  )
+})
+
+it("reports a 404 for a chat that is not connected as an error", async () => {
+  const principal = { uid: "memory-owner" } as import("firebase/auth").User
+  fetchForUserMock.mockResolvedValue(
+    new Response(JSON.stringify({ status: 404, message: "not found" }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    })
+  )
+  const result = await setConnectorThreadMemorySaving("main", false, principal)
+  expect(result.ok).toBeUndefined()
+  expect(result.err).toBeInstanceOf(Error)
 })
 
 describe("connector-thread wire schemas (backend#2270)", () => {

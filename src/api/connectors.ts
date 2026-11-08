@@ -683,6 +683,33 @@ function connectorSendForm(
 const connectorThreadURL = (uid: string, sessionID: string) =>
   `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}`
 
+export const ConnectorThreadMemorySavingSchema = z.object({
+  sessionId: z.string(),
+  memorySaving: z.boolean(),
+  // True when turning saving back on queued a pass over the messages that
+  // arrived while it was off.
+  catchUpQueued: z.boolean().optional().default(false),
+})
+export type ConnectorThreadMemorySaving = z.infer<
+  typeof ConnectorThreadMemorySavingSchema
+>
+
+/**
+ * Turns saving a connected chat to Ditto memories on or off. Off keeps the
+ * chat readable but out of what agents can search; nothing is deleted.
+ */
+export function setConnectorThreadMemorySaving(
+  sessionID: string,
+  enabled: boolean,
+  user?: User
+): Promise<Result<ConnectorThreadMemorySaving>> {
+  return fetchDittoAPI(
+    (uid) => `${connectorThreadURL(uid, sessionID)}/memory-saving`,
+    ConnectorThreadMemorySavingSchema,
+    { method: "PUT", body: { enabled }, user }
+  )
+}
+
 /**
  * Sets this account's reaction on a message; an empty emoji removes it.
  * One call either way — providers model a reaction as "the reaction I have on
