@@ -46857,6 +46857,18 @@
     "Security updates": {
       "hash": "e5d43251ceb7e83e",
       "source": "Security updates"
+    },
+    "Connect your apps more easily": {
+      "hash": "adc3d2fcc3321656",
+      "source": "Connect your apps more easily"
+    },
+    "See the full connection greeting": {
+      "hash": "990fd655968c70a4",
+      "source": "See the full connection greeting"
+    },
+    "The app connection greeting now scrolls when it doesn't fit on screen, so you can reach all of its content. Slack's official logo also appears on its connection tile.": {
+      "hash": "fde1cc3190d7c199",
+      "source": "The app connection greeting now scrolls when it doesn't fit on screen, so you can reach all of its content. Slack's official logo also appears on its connection tile."
     }
   }
 }
