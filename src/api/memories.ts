@@ -182,6 +182,24 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       stopped: z.boolean().optional(),
       execution: z
         .object({
+          orchestration: z
+            .object({
+              mode: z.string(),
+              mainModel: z.string(),
+              costNanoUsd: z.number().nonnegative(),
+              limitNanoUsd: z.number().nonnegative(),
+              steps: z.array(
+                z.object({
+                  role: z.string(),
+                  model: z.string(),
+                  costNanoUsd: z.number().nonnegative(),
+                  elapsedMs: z.number().nonnegative(),
+                  usagePending: z.boolean().optional(),
+                })
+              ),
+            })
+            .optional()
+            .catch(undefined),
           requestID: z.string().optional(),
           // Display-only. A record with an odd routing block drops just that
           // block: one unparseable pair would fail the whole conversations page.

@@ -101,13 +101,18 @@ export async function listSignedInUsers(): Promise<
   return []
 }
 
-// Mirrors lib/firebase: the single fake account has no other account's
-// profile to remember for the switcher.
-export function rememberAccountProfile(_uid: string, _profile: unknown): void {}
-
 // Mirrors lib/firebase: the single fake account is the only one that restores.
 export async function restoreAccountSessionUser(
   accountID: string
 ): Promise<unknown> {
   return accountID === "default" ? currentFakeUser() : null
 }
+
+/**
+ * The account switcher (DITTO-2482) records each signed-in account's Ditto
+ * profile so it can show it while another account is active. The simulator
+ * has one account and no registry, so there is nothing to record. Without
+ * this export the switcher's module fails to load and the simulator never
+ * boots ("does not provide an export named 'rememberAccountProfile'").
+ */
+export function rememberAccountProfile(_uid: string, _profile: unknown) {}

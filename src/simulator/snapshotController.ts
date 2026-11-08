@@ -9,7 +9,6 @@ import {
   requestNewChat,
   requestSettings,
   setMemoriesTab,
-  setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
 import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
@@ -86,8 +85,7 @@ export function installSimulatorSnapshotController(threads: ThreadsContext) {
       const tab = normalizeSettingsSurfaceTab(
         snapshot.slice("settings:".length)
       )
-      if (tab) setSettingsSurfaceTab(tab)
-      requestSettings()
+      requestSettings(tab ?? undefined)
       window.setTimeout(markSnapshotReady, 800)
       return
     }

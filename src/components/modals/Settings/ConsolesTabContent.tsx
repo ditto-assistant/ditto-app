@@ -78,18 +78,18 @@ export default function ConsolesTabContent() {
           rel="noopener noreferrer"
           ariaLabel={t(msg("Open the Developer console in a new tab"))}
         />
-        {/* Personal MCP keys have one home, beside the servers they unlock
-            (DITTO-2128); the Developer console links back here for them. */}
+        {/* Personal MCP keys have one home, on Use Ditto in other apps
+            (DITTO-2128, DITTO-2524); the Developer console links back here. */}
         <SettingsActionRow
           title={<T>Your MCP keys</T>}
           description={
             <T>
               Personal keys for Codex, Claude Code, Cursor and other MCP clients
-              are managed in Customize, under MCP servers & tools.
+              are managed in Settings, under Use Ditto in other apps.
             </T>
           }
           icon={<McpSettings size={16} />}
-          onActivate={() => requestSettings("mcp")}
+          onActivate={() => requestSettings("ditto-mcp")}
           ariaLabel={t(msg("Manage your MCP keys"))}
         />
       </SettingsGroup>

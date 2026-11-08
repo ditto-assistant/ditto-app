@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open older graph links",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Legacy graph links open the right space",
+          "description": "Older session links that identify a graph by its storage ID now open that graph when it is already available to you. Links to graphs you can’t access remain unavailable."
+        }
+      ]
+    }
+  ]
+}

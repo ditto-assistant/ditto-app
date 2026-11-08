@@ -1,7 +1,7 @@
 import { ArrowRight, Settings2 } from "@/components/shell/AppIcons"
 import { type Component, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { requestSettingsApp } from "@/lib/settingsAppRequest"
 import {
   settingsAppForUIActionTarget,
@@ -29,8 +29,7 @@ export const UIActionCard: Component<{ action: UIAction }> = (props) => {
       const uid = user()?.uid
       if (!uid) {
         setSecretFormRequest(undefined)
-        setSettingsSurfaceTab(tab)
-        requestSettings()
+        requestSettings(tab)
         return
       }
       setSecretFormRequest({
@@ -41,8 +40,7 @@ export const UIActionCard: Component<{ action: UIAction }> = (props) => {
             : undefined,
       })
     }
-    setSettingsSurfaceTab(tab)
-    requestSettings()
+    requestSettings(tab)
   }
 
   return (

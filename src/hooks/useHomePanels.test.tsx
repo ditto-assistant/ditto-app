@@ -16,7 +16,12 @@ vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: (input: { systemPrompt: string }) =>
     input.systemPrompt.startsWith("HOME_DATA_REQUESTS_V1")
       ? Promise.resolve(
-          JSON.stringify({ version: 1, focus: "sources", reads: [] })
+          JSON.stringify({
+            version: 1,
+            focus: "sources",
+            context: "provided",
+            reads: [],
+          })
         )
       : mocks.request(input),
 }))
@@ -101,7 +106,11 @@ function mount() {
 }
 
 it("uses the captured principal and bounded follow-up context without writing sources", async () => {
-  mocks.request.mockResolvedValue(JSON.stringify(plan()))
+  const aliasedPlan = {
+    ...plan(),
+    panels: [{ ...plan().panels[0], sourceIds: ["source_1"] }],
+  }
+  mocks.request.mockResolvedValue(JSON.stringify(aliasedPlan))
   const h = mount()
   const original = source()
   await h.hook().submit("Show the launch")
@@ -111,8 +120,8 @@ it("uses the captured principal and bounded follow-up context without writing so
   const prompt = JSON.parse(input.prompt)
   expect(input.user).toBe(h.user())
   expect(input.systemPrompt).toContain("HOME_PANELS_PROTOCOL_V1")
-  expect(prompt.sources).toEqual([original])
-  expect(prompt.previousPlan).toEqual(plan())
+  expect(prompt.sources).toEqual([{ ...original, id: "source_1" }])
+  expect(prompt.previousPlan).toEqual(aliasedPlan)
   expect(
     prompt.conversation.map((message: { role: string }) => message.role)
   ).toEqual(["user", "assistant"])
@@ -304,6 +313,7 @@ it("bounds retained conversation and permits an honest empty-snapshot response",
   mocks.request.mockResolvedValueOnce(JSON.stringify(empty))
   await expect(h.hook().submit("What can you see?")).resolves.toEqual({
     ...empty,
+    panels: [expect.objectContaining({ layout: "brief", body: empty.message })],
     datasets: [],
     requests: [],
   })
@@ -324,4 +334,20 @@ it("keeps the captured request and answer when recent Home items refresh", async
   h.setSources([])
   flush()
   expect(h.hook().result()?.message).toBe(plan().message)
+})
+
+it("clears progress when stopped and ignores completion from the abandoned request", async () => {
+  const pending = deferred<string>()
+  mocks.request.mockReturnValueOnce(pending.promise)
+  const h = mount()
+  const submission = h.hook().submit("Arrange my Home")
+  await waitFor(() => expect(h.hook().progress()?.phase).toBe("composing"))
+  h.hook().stop()
+  flush()
+  expect(h.hook().progress()).toBeNull()
+  pending.resolve(JSON.stringify(plan()))
+  await submission
+  flush()
+  expect(h.hook().progress()).toBeNull()
+  expect(h.hook().result()).toBeNull()
 })

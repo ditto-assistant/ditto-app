@@ -1,0 +1,326 @@
+/// <reference lib="dom" />
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Todo } from "@/api/todos"
+import Todos, { groupTodos } from "./Todos"
+
+const todo = (over: Partial<Todo>): Todo => ({
+  id: "t",
+  kgId: "",
+  status: "open",
+  origin: "user",
+  title: "Untitled",
+  notes: "",
+  position: 0,
+  createdAt: "",
+  updatedAt: "",
+  key: "LIFE-1",
+  projectKey: "LIFE",
+  number: 1,
+  priority: 3,
+  links: [],
+  ...over,
+})
+
+const mocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  update: vi.fn(() => Promise.resolve({})),
+  remove: vi.fn(() => Promise.resolve({})),
+  create: vi.fn(() => Promise.resolve({})),
+  addLink: vi.fn(() => Promise.resolve({})),
+  removeLink: vi.fn(() => Promise.resolve({})),
+  viewSource: vi.fn(() => Promise.resolve()),
+  query: {
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    refetch: vi.fn(),
+    data: { items: [] as unknown[], extractionEnabled: true },
+  },
+}))
+
+vi.mock("@solidjs/router", () => ({ useNavigate: () => mocks.navigate }))
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({
+    viewMemoryBySourcePairID: mocks.viewSource,
+    isSourcePairLoading: () => false,
+  }),
+}))
+vi.mock("@/hooks/useTodos", () => ({
+  useTodos: () => mocks.query,
+  useCreateTodo: () => ({ mutate: mocks.create, isPending: false }),
+  useUpdateTodo: () => ({ mutate: mocks.update, isPending: false }),
+  useDeleteTodo: () => ({ mutate: mocks.remove, isPending: false }),
+  useAddTodoLink: () => ({ mutate: mocks.addLink, isPending: false }),
+  useRemoveTodoLink: () => ({ mutate: mocks.removeLink, isPending: false }),
+}))
+
+describe("groupTodos", () => {
+  it("files every item under its status and an unknown status under open", () => {
+    const g = groupTodos([
+      todo({ id: "a", status: "done" }),
+      todo({ id: "b", status: "archived-by-a-newer-backend" }),
+      todo({ id: "c", status: "dropped" }),
+    ])
+    expect(g.done.map((t) => t.id)).toEqual(["a"])
+    expect(g.open.map((t) => t.id)).toEqual(["b"])
+    expect(g.dropped.map((t) => t.id)).toEqual(["c"])
+  })
+})
+
+describe("groupTodos ordering", () => {
+  it("puts the highest priority first within a column", () => {
+    const g = groupTodos([
+      todo({ id: "low", priority: 4, position: 1 }),
+      todo({ id: "top", priority: 1, position: 3 }),
+      todo({ id: "med", priority: 3, position: 2 }),
+    ])
+    expect(g.open.map((t) => t.id)).toEqual(["top", "med", "low"])
+  })
+})
+
+describe("Todos", () => {
+  beforeEach(() => {
+    mocks.update.mockClear()
+    mocks.remove.mockClear()
+    mocks.create.mockClear()
+    mocks.query.data = {
+      extractionEnabled: true,
+      items: [
+        todo({
+          id: "x1",
+          title: "Send Dana the deck",
+          origin: "extracted",
+          sourceText: "I need to send Dana the deck by Friday",
+          sourcePairId: "pair-1",
+          dueAt: "2026-11-06T12:00:00Z",
+        }),
+        todo({ id: "x2", title: "Book the venue", status: "doing" }),
+        todo({ id: "x3", title: "Renew passport", status: "done" }),
+        todo({ id: "x4", title: "Learn Rust", status: "dropped" }),
+      ],
+    }
+  })
+  afterEach(cleanup)
+
+  it("groups by status, hides dropped, and shows where an extracted to-do came from", () => {
+    render(() => <Todos />)
+    expect(screen.getByTestId("todos-section-open").textContent).toContain(
+      "Send Dana the deck"
+    )
+    expect(screen.getByTestId("todos-section-doing").textContent).toContain(
+      "Book the venue"
+    )
+    expect(screen.getByTestId("todos-section-done").textContent).toContain(
+      "Renew passport"
+    )
+    expect(screen.queryByText("Learn Rust")).toBeNull()
+    expect(screen.getByText("Found by Ditto")).toBeTruthy()
+    expect(screen.getByTestId("todo-source").textContent).toBe(
+      "I need to send Dana the deck by Friday"
+    )
+    expect(screen.getByText("Due Nov 6")).toBeTruthy()
+  })
+
+  it("opens the source memory the way About you does", () => {
+    mocks.viewSource.mockClear()
+    render(() => <Todos />)
+    fireEvent.click(screen.getByRole("button", { name: "See the memory" }))
+    expect(mocks.viewSource).toHaveBeenCalledWith("pair-1")
+  })
+
+  it("checking a to-do marks it done, and unchecking reopens it", () => {
+    render(() => <Todos />)
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Mark Send Dana the deck as done" })
+    )
+    expect(mocks.update).toHaveBeenCalledWith({
+      id: "x1",
+      patch: { status: "done" },
+    })
+    const done = screen.getByRole("checkbox", {
+      name: "Mark Renew passport as not done",
+    })
+    expect(done.getAttribute("aria-checked")).toBe("true")
+    fireEvent.click(done)
+    expect(mocks.update).toHaveBeenCalledWith({
+      id: "x3",
+      patch: { status: "open" },
+    })
+  })
+
+  it("adds a trimmed to-do and deletes one", async () => {
+    render(() => <Todos />)
+    const input = screen.getByLabelText("New to-do") as HTMLInputElement
+    fireEvent.input(input, { target: { value: "  Call the dentist  " } })
+    flush()
+    fireEvent.submit(input.closest("form") as HTMLFormElement)
+    expect(mocks.create).toHaveBeenCalledWith({ title: "Call the dentist" })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete Book the venue" })
+    )
+    expect(mocks.remove).toHaveBeenCalledWith({ id: "x2" })
+  })
+
+  it("shows a due date on the user's own calendar day east of UTC", () => {
+    // The backend stores "due the 20th" as midnight local; in Berlin that is
+    // 23:00 UTC on the 19th, which a UTC formatter shows as Nov 19.
+    const tz = process.env.TZ
+    process.env.TZ = "Europe/Berlin"
+    try {
+      mocks.query.data = {
+        extractionEnabled: true,
+        items: [
+          todo({
+            id: "b1",
+            title: "Renew the domain",
+            dueAt: "2026-11-19T23:00:00Z",
+          }),
+        ],
+      }
+      render(() => <Todos />)
+      expect(screen.getByText("Due Nov 20")).toBeTruthy()
+    } finally {
+      process.env.TZ = tz
+    }
+  })
+
+  it("shows the key, a non-default priority and issue links, and links and unlinks", async () => {
+    mocks.addLink.mockClear()
+    mocks.removeLink.mockClear()
+    mocks.query.data = {
+      extractionEnabled: true,
+      items: [
+        todo({
+          id: "k1",
+          key: "WORK-7",
+          title: "Fix login",
+          priority: 1,
+          links: [
+            {
+              id: "l1",
+              url: "https://linear.app/ditto/issue/ENG-12/fix-login",
+              ref: "ENG-12",
+              provider: "linear",
+              kind: "issue",
+              createdAt: "",
+            },
+            {
+              id: "l2",
+              url: "https://www.example.com/notes",
+              ref: "",
+              provider: "web",
+              kind: "link",
+              createdAt: "",
+            },
+          ],
+        }),
+      ],
+    }
+    render(() => <Todos />)
+    expect(screen.getByTestId("todo-key").textContent).toBe("WORK-7")
+    expect(screen.getByTestId("todo-priority").textContent).toContain("Highest")
+    const chips = screen.getAllByTestId("todo-link")
+    expect(chips.map((c) => c.textContent)).toEqual(["ENG-12", "example.com"])
+    expect(chips[0].getAttribute("href")).toBe(
+      "https://linear.app/ditto/issue/ENG-12/fix-login"
+    )
+    expect(chips[0].getAttribute("rel")).toContain("noopener")
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove link ENG-12" }))
+    expect(mocks.removeLink).toHaveBeenCalledWith({ id: "k1", linkId: "l1" })
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Link Fix login to an issue" })
+    )
+    flush()
+    const field = screen.getByLabelText("Link URL") as HTMLInputElement
+    fireEvent.input(field, {
+      target: { value: " https://github.com/o/r/issues/3 " },
+    })
+    flush()
+    fireEvent.submit(field.closest("form") as HTMLFormElement)
+    expect(mocks.addLink).toHaveBeenCalledWith({
+      id: "k1",
+      url: "https://github.com/o/r/issues/3",
+    })
+  })
+
+  it("never makes a non-http link navigable", () => {
+    mocks.query.data = {
+      extractionEnabled: false,
+      items: [
+        todo({
+          id: "s1",
+          title: "Sketchy",
+          links: [
+            {
+              id: "bad",
+              url: "javascript:alert(1)",
+              ref: "",
+              provider: "web",
+              kind: "link",
+              createdAt: "",
+            },
+            {
+              id: "data",
+              url: "data:text/html,<script>alert(1)</script>",
+              ref: "",
+              provider: "web",
+              kind: "link",
+              createdAt: "",
+            },
+            {
+              id: "ok",
+              url: "https://example.com/a",
+              ref: "",
+              provider: "web",
+              kind: "link",
+              createdAt: "",
+            },
+          ],
+        }),
+      ],
+    }
+    render(() => <Todos />)
+    const chips = screen.getAllByTestId("todo-link")
+    expect(chips).toHaveLength(3)
+    expect(chips[0].hasAttribute("href")).toBe(false)
+    expect(chips[1].hasAttribute("href")).toBe(false)
+    expect(chips[2].getAttribute("href")).toBe("https://example.com/a")
+  })
+
+  it("hides Medium, the default priority", () => {
+    mocks.query.data = {
+      extractionEnabled: false,
+      items: [todo({ id: "m", title: "Plain" })],
+    }
+    render(() => <Todos />)
+    expect(screen.queryByTestId("todo-priority")).toBeNull()
+  })
+
+  it("renders an item cached before keys, priority and links existed", () => {
+    // The query cache is persisted and rehydrated without the schema, so an
+    // older shape can reach the board. QA on pr-3900 crashed on exactly this.
+    const legacy = {
+      id: "old",
+      status: "open",
+      origin: "user",
+      title: "Old shape",
+      notes: "",
+    } as unknown as Todo
+    mocks.query.data = { extractionEnabled: false, items: [legacy] }
+    render(() => <Todos />)
+    expect(screen.getByText("Old shape")).toBeTruthy()
+    expect(screen.queryByTestId("todo-link")).toBeNull()
+    expect(screen.queryByTestId("todo-priority")).toBeNull()
+  })
+
+  it("says so when there is nothing to do", () => {
+    mocks.query.data = { extractionEnabled: false, items: [] }
+    render(() => <Todos />)
+    expect(screen.getByTestId("todos-empty")).toBeTruthy()
+    expect(screen.queryByText(/Ditto adds to-dos/)).toBeNull()
+  })
+})

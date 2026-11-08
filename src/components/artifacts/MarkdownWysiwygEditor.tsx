@@ -133,26 +133,35 @@ const inlineMarkdownToEditableHtml = (value: string) => {
   const protectedMarkdown = protectEscapedMarkdown(protectInlineCode(value))
   // Lists/headings can contain styled spans while retaining their Markdown
   // structure. Balance equal tags so nested font spans remain one safe atom.
-  const inlineTags = /<(span|mark|u|strong|b|em|i|s|del|strike)\b[^>]*>/gi
+  // Use one static allowlisted pattern (never interpolate a captured tag into
+  // RegExp) so CodeQL js/regexp-injection stays clear while nested same-name
+  // tags still close correctly.
+  const inlineTagTokenSource =
+    "<(\\/?)(span|mark|u|strong|b|em|i|s|del|strike)\\b[^>]*>"
   let styledMarkdown = ""
   let styledCursor = 0
-  for (const opening of protectedMarkdown.matchAll(inlineTags)) {
-    if (opening.index < styledCursor) continue
-    const tag = opening[1]
-    const tags = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi")
-    tags.lastIndex = opening.index
+  for (const opening of protectedMarkdown.matchAll(
+    new RegExp(inlineTagTokenSource, "gi")
+  )) {
+    if (opening.index! < styledCursor) continue
+    // Closings cannot start a styled atom.
+    if (opening[1]) continue
+    const tag = opening[2]!.toLowerCase()
+    const tags = new RegExp(inlineTagTokenSource, "gi")
+    tags.lastIndex = opening.index!
     let depth = 0
     for (
       let match = tags.exec(protectedMarkdown);
       match;
       match = tags.exec(protectedMarkdown)
     ) {
+      if (match[2]!.toLowerCase() !== tag) continue
       depth += match[1] ? -1 : 1
       if (depth !== 0) continue
-      styledMarkdown += protectedMarkdown.slice(styledCursor, opening.index)
+      styledMarkdown += protectedMarkdown.slice(styledCursor, opening.index!)
       styledMarkdown += protect(
         renderSafeStyledHtml(
-          protectedMarkdown.slice(opening.index, tags.lastIndex)
+          protectedMarkdown.slice(opening.index!, tags.lastIndex)
         )
       )
       styledCursor = tags.lastIndex

@@ -47,6 +47,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/toast", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ uid: "user-1" }),
@@ -154,7 +158,7 @@ function installDriver() {
     snapshot,
     navigate: vi.fn(async () => {
       setSnapshot({
-        route: "/ai/groups",
+        route: "/settings/groups",
         surface: "ai.groups",
         activeAgentId: "main",
         activeThreadId: null,
@@ -501,7 +505,7 @@ describe("LiveModeProvider client actions", () => {
 
     flush()
     expect(frames[0]).toMatchObject({
-      route: "/ai/groups",
+      route: "/settings/groups",
       surface: "ai.groups",
     })
   })

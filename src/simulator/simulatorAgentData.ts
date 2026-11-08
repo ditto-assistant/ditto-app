@@ -371,8 +371,10 @@ const SIMULATOR_CODE_TASKS: AgentJob[] = [
       "Add a Code page to the V2 shell: tasks grouped by repository, a repo picker and a start-a-task composer.",
     repoUrl: "https://github.com/omniaura/ditto-app",
     projectId: "sim-project-app",
-    harness: "claude-code",
+    // Its events below are a pi run, which is what Ditto Code runs.
+    harness: "ditto-code",
     firstEventAt: ago(8),
+    updatedAt: ago(1),
     completedAt: null,
   }),
   codeTask("sim-code-app-2", 95, {
@@ -424,45 +426,83 @@ const SIMULATOR_CODE_TASKS: AgentJob[] = [
   }),
 ]
 
+// A pi run as the backend records it: `Reasoning` and `Assistant` fragments
+// as agent_action rows, each tool call an agent_action followed by its
+// agent_observation, a steer as user_message, and lifecycle rows the task
+// view drops.
+let codeEventId = 0
+const codeEvent = (
+  jobId: string,
+  minutesAgo: number,
+  eventType: string,
+  payload: Record<string, unknown>
+): AgentJobEvent => ({
+  id: ++codeEventId,
+  jobId,
+  eventType,
+  payload,
+  createdAt: ago(minutesAgo),
+})
+const bash = (command: string) => JSON.stringify({ command }, null, 2)
+
 const SIMULATOR_CODE_TASK_EVENTS: Record<string, AgentJobEvent[]> = {
   "sim-code-app-1": [
-    {
-      id: 1,
-      jobId: "sim-code-app-1",
-      eventType: "status_change",
-      payload: { status: "running", message: "Sandbox ready, cloning repo." },
-      createdAt: ago(8),
-    },
-    {
-      id: 2,
-      jobId: "sim-code-app-1",
-      eventType: "agent_action",
-      payload: {
-        label: "Read",
-        content: "src/lib/shell.ts: primary destinations and surface map.",
-      },
-      createdAt: ago(6),
-    },
-    {
-      id: 3,
-      jobId: "sim-code-app-1",
-      eventType: "agent_action",
-      payload: {
-        label: "Edit",
-        content: "src/components/code/codeTasks.ts: group tasks by repository.",
-      },
-      createdAt: ago(4),
-    },
-    {
-      id: 4,
-      jobId: "sim-code-app-1",
-      eventType: "agent_action",
-      payload: {
-        label: "Run",
-        content: "bunx vitest run src/components/code: 29 passed.",
-      },
-      createdAt: ago(2),
-    },
+    codeEvent("sim-code-app-1", 8, "status_change", {
+      status: "running",
+      message: "Sandbox ready, cloning repo.",
+    }),
+    codeEvent("sim-code-app-1", 7.5, "agent_action", {
+      label: "Reasoning",
+      content:
+        "**Finding the shell's destinations**\n\nCode needs a rail entry and a surface. The destinations and the surface map live in src/lib/shell.ts, so I'll read that first.",
+    }),
+    codeEvent("sim-code-app-1", 7, "agent_action", {
+      label: "bash",
+      content: bash('rg -n "PrimaryDestination" src/lib/shell.ts | head'),
+    }),
+    codeEvent("sim-code-app-1", 7, "agent_observation", {
+      label: "bash",
+      content:
+        '12:export type PrimaryDestination =\n13:  | "chat"\n14:  | "files"\n15:  | "agents"\n41:export const PRIMARY_DESTINATIONS: PrimaryDestination[] = [',
+    }),
+    codeEvent("sim-code-app-1", 6, "agent_action", {
+      label: "edit",
+      content: JSON.stringify(
+        {
+          path: "src/components/code/codeTasks.ts",
+          oldText: "export function groupTasks(",
+          newText: "export function groupTasksByRepository(",
+        },
+        null,
+        2
+      ),
+    }),
+    codeEvent("sim-code-app-1", 6, "agent_observation", {
+      label: "edit",
+      content: "Edited src/components/code/codeTasks.ts (1 replacement).",
+    }),
+    codeEvent("sim-code-app-1", 5, "user_message", {
+      message: "Keep the no-repository tasks in their own group, last.",
+    }),
+    codeEvent("sim-code-app-1", 4, "agent_action", {
+      label: "Reasoning",
+      content:
+        "**Ordering the groups**\n\nTasks without a repository go in a final bucket, after every project.",
+    }),
+    codeEvent("sim-code-app-1", 3, "agent_action", {
+      label: "bash",
+      content: bash("bunx vitest run src/components/code"),
+    }),
+    codeEvent("sim-code-app-1", 2, "agent_observation", {
+      label: "bash",
+      content:
+        " ✓ src/components/code/codeTasks.test.ts (14 tests)\n ✓ src/components/code/CodeTaskBar.test.tsx (3 tests)\n\n Test Files  9 passed (9)\n      Tests  29 passed (29)",
+    }),
+    codeEvent("sim-code-app-1", 1, "agent_action", {
+      label: "Assistant",
+      content:
+        "Tasks are grouped by repository now, with tasks that have no repository in their own group at the end. All 29 Code tests pass; next I'll add the start-a-task composer.",
+    }),
   ],
 }
 

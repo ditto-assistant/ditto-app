@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { UsageForecastSchema } from "@/api/usageForecast"
-import { niceMax, spendView } from "./monthModel"
+import { type UsagePlanFit, UsageForecastSchema } from "@/api/usageForecast"
+import { fitVerdict, niceMax, spendView } from "./monthModel"
 
 const day = (d: number) => `2026-11-${String(d).padStart(2, "0")}T00:00:00Z`
 const daily = Array.from({ length: 30 }, (_, i) => ({
@@ -88,6 +88,17 @@ describe("spendView", () => {
     expect(v.range).toBe(false)
     expect(v.chart!.band).toBeUndefined()
     expect(v.chart!.expected).toBeDefined()
+    expect(v.noRange).toBe("short_history")
+  })
+
+  it("carries the server's reason for having no range", () => {
+    const v = spendView({
+      ...ready,
+      range_available: false,
+      range_reason: "variable_usage",
+    })
+    if (v.kind !== "ready") throw new Error("expected ready")
+    expect(v.noRange).toBe("variable_usage")
   })
 
   it("adds last month's actual as the reference line", () => {
@@ -113,5 +124,36 @@ describe("niceMax", () => {
     expect(niceMax(87)).toBe(100)
     expect(niceMax(23)).toBe(25)
     expect(niceMax(0)).toBe(1)
+  })
+})
+
+describe("fitVerdict", () => {
+  const fit = (
+    q10: number,
+    q50: number,
+    q90: number,
+    verdict: UsagePlanFit["verdict"] = "may_run_out"
+  ): UsagePlanFit => ({
+    plan: "Solo",
+    verdict,
+    included_remaining_usd: 30,
+    purchased_available_usd: 0,
+    runout_dates_supported: false,
+    consumption_until_reset_usd: { q10, q50, q90 },
+  })
+
+  it("judges on the central estimate, never the upper scenario", () => {
+    expect(fitVerdict(fit(10, 25, 400))).toBe("fits")
+    expect(fitVerdict(fit(10, 31, 40, "fits"))).toBe("may_run_out")
+    expect(fitVerdict(fit(31, 40, 50))).toBe("runs_out")
+  })
+
+  it("keeps verdicts that are not about the range", () => {
+    expect(fitVerdict(fit(1, 2, 3, "no_included_allowance"))).toBe(
+      "no_included_allowance"
+    )
+    expect(
+      fitVerdict({ ...fit(1, 2, 3), consumption_until_reset_usd: undefined })
+    ).toBe("may_run_out")
   })
 })

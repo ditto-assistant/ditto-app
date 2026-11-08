@@ -229,11 +229,11 @@ describe("workflow draft exits", () => {
   it("waits for one draft save and follows the most recent destination", async () => {
     const pending = deferred<{ ok: { id: string } }>()
     state.create.mockReturnValueOnce(pending.promise)
-    home.requestAI("workflows")
+    home.requestSettings("workflows")
     render(() => (
       <Show
         when={
-          home.mainSurface() === "ai" &&
+          home.mainSurface() === "settings" &&
           home.settingsSurfaceTab() === "workflows"
         }
         fallback={
@@ -245,7 +245,7 @@ describe("workflow draft exits", () => {
         <WorkflowEditor
           seedName="Research"
           seedSteps={[{ type: "agentic", goal: "Original goal" }]}
-          onDone={() => home.requestAI("models")}
+          onDone={() => home.requestSettings("models")}
         />
       </Show>
     ))
@@ -255,11 +255,11 @@ describe("workflow draft exits", () => {
     expect(
       screen.getByDisplayValue("Last edit before destination navigation")
     ).toBeVisible()
-    expect(home.mainSurface()).toBe("ai")
-    home.requestAI("models")
+    expect(home.mainSurface()).toBe("settings")
+    home.requestSettings("models")
     pending.resolve({ ok: { id: "draft-1" } })
     await waitFor(() => expect(home.settingsSurfaceTab()).toBe("models"))
-    expect(home.mainSurface()).toBe("ai")
+    expect(home.mainSurface()).toBe("settings")
     expect(state.create).toHaveBeenCalledTimes(1)
     expect(state.create.mock.calls[0][1].steps[0].goal).toBe(
       "Last edit before destination navigation"

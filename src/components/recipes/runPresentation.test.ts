@@ -806,7 +806,7 @@ describe("a failed run", () => {
         []
       )
       expect(reconnectTarget(f)).toEqual({
-        href: "/connections/apps?connect=gmail&connectSource=composio",
+        href: "/settings/apps?connect=gmail&connectSource=composio",
         app: "Gmail",
       })
       expect(runAgainFixes(f)).toBe(false)
@@ -821,7 +821,7 @@ describe("a failed run", () => {
         []
       )
       expect(reconnectTarget(f)).toEqual({
-        href: "/connections/apps?connect=google&connectSource=ditto",
+        href: "/settings/apps?connect=google&connectSource=ditto",
         app: "Google",
       })
     })
@@ -829,14 +829,14 @@ describe("a failed run", () => {
     it("falls back to Apps & services when the app can't be read", () => {
       expect(
         reconnectTarget({ code: "app_reconnect_required", detail: "boom" })
-      ).toEqual({ href: "/connections/apps", app: "" })
+      ).toEqual({ href: "/settings/apps", app: "" })
       expect(
         reconnectTarget({
           code: "app_reconnect_required",
           detail: "app_reconnect_required[composio:notion:]: x (reference r)",
         })
       ).toEqual({
-        href: "/connections/apps?connect=notion&connectSource=composio",
+        href: "/settings/apps?connect=notion&connectSource=composio",
         app: "",
       })
     })

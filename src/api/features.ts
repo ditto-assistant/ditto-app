@@ -12,8 +12,8 @@ export const FLAG_DISCORD = "discord"
 export const FLAG_WHATSAPP = "whatsapp"
 export const FLAG_GOOGLE_MESSAGES = "google_messages"
 export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
-// Gates the chat apps in Settings → Apps and every connector route. Ships off;
-// verified @omniaura.ai staff get it via the backend's staff bypass.
+// Gates the chat apps in Settings → Apps and every connector route. Ships off
+// and is granted per user, company or domain from Backroom.
 export const FLAG_CHAT_CONNECTORS = "chat_connectors"
 // Gates SENDING from the native connector chat view (composer). Read + the
 // native view itself ride on chat_connectors; this one fails closed so the
@@ -77,6 +77,12 @@ export const FLAG_WORKFLOW_RECOMMENDATIONS = "workflow_recommendations"
 // Gates "About you" in Memories: the facts Ditto keeps about the person and
 // carries into every chat (backend memory_facts). Ships off.
 export const FLAG_MEMORY_FACTS = "memory_facts"
+
+// Backend capability (DITTO-2489): a consent that asks for no expiry gets
+// none. While false (the rollout is off, or an older backend) the connection
+// lasts up to 30 days, and the consent screen says so.
+export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
+  "oauth_connections_until_revoked"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({

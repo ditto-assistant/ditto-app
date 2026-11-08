@@ -14,6 +14,7 @@ const PROVIDER_PREFIXES = [
   "Google",
   "IBM Granite",
   "Inception",
+  "Instant",
   "InclusionAI",
   "KwaiPilot",
   "Meta",

@@ -63,7 +63,25 @@ export function homeDataVisualForPanel(
   const basisLabel =
     dataset.projection?.basisLabel ??
     "Recorded memory pairs in this space · not a measure of productivity"
-  if (panel.layout === "stats")
+  if (panel.layout === "stats") {
+    const peakCount = Math.max(
+      0,
+      ...dataset.buckets.map((entry) => entry.count)
+    )
+    const peaks = dataset.buckets.filter((entry) => entry.count === peakCount)
+    const peakDate =
+      peakCount > 0 && peaks[0]
+        ? new Intl.DateTimeFormat("en-US", {
+            month: "short",
+            ...(dataset.bucket === "month" ? {} : { day: "numeric" as const }),
+            year: "numeric",
+            timeZone: "UTC",
+          }).format(
+            new Date(
+              `${peaks[0].key}${dataset.bucket === "month" ? "-01" : ""}T00:00:00Z`
+            )
+          )
+        : ""
     return {
       ...base,
       kind: "stats",
@@ -98,12 +116,13 @@ export function homeDataVisualForPanel(
         },
         {
           id: "peak",
-          label: `Most in a ${dataset.bucket}`,
-          value: Math.max(0, ...dataset.buckets.map((entry) => entry.count)),
+          label: `Most in a ${dataset.bucket}${peakDate ? ` · ${dataset.bucket === "week" ? "week of " : ""}${peakDate}${peaks.length > 1 ? ` (+${peaks.length - 1} tied)` : ""}` : ""}`,
+          value: peakCount,
           sourceIds,
         },
       ],
     }
+  }
   if (!["line", "bar", "area", "scatter"].includes(panel.layout)) return null
   const point = (entry: { key: string; count: number }) => ({
     id: entry.key,

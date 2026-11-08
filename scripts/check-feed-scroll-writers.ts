@@ -250,12 +250,6 @@ export const ALLOWED: Allowed[] = [
     reason: "the markdown editor",
   },
   {
-    file: "src/components/agent-tasks/AgentEventLog.tsx",
-    kind: "scrollTo",
-    receiver: "containerRef",
-    reason: "the agent task event log",
-  },
-  {
     file: "src/components/agent-tasks/AgentJobsList.tsx",
     kind: "scrollTo",
     receiver: "scrollParent",
@@ -314,12 +308,6 @@ export const ALLOWED: Allowed[] = [
     kind: "scrollTop=",
     receiver: "overviewRef",
     reason: "the context right pane",
-  },
-  {
-    file: "src/components/code/CodeSurface.tsx",
-    kind: "scrollTo",
-    receiver: "mainScroller",
-    reason: "the Code surface",
   },
   {
     file: "src/components/workflows/WorkflowsSurface.tsx",

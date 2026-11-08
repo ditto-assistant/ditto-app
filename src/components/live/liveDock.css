@@ -130,6 +130,13 @@
   white-space: nowrap;
 }
 
+.live-dock-timer {
+  flex: none;
+  margin-left: auto;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
 .live-dock-caption-text {
   display: -webkit-box;
   margin-top: 2px;

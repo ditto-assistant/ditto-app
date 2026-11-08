@@ -247,7 +247,7 @@ describe("InlineRunStatus", () => {
       const reconnect = screen.getByRole("link", { name: "Reconnect Gmail" })
       expect(reconnect).toHaveAttribute(
         "href",
-        "/connections/apps?connect=gmail&connectSource=composio"
+        "/settings/apps?connect=gmail&connectSource=composio"
       )
       expect(screen.getByRole("button", { name: /Open run/ })).toBeVisible()
     })

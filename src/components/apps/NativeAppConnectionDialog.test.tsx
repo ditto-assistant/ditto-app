@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   activity: (() => "") as () => string,
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
-  requestConnections: mocks.manageChat,
+  requestSettings: mocks.manageChat,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),

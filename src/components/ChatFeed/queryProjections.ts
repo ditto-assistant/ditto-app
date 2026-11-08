@@ -12,26 +12,15 @@ type Query<T> = {
 }
 
 export function createChatFeedFailedPrompts(
-  chatQueueQuery: Query<ChatQueueState>,
+  queueState: Accessor<ChatQueueState | undefined>,
   activeAgentID: Accessor<string>,
   userID: Accessor<string>
 ) {
-  // This reads the same persisted queue as the composer. Reading its resource
-  // in a memo subscribes the whole feed to Suspense before the startup refetch
-  // settles, detaching the already-focused composer when that response lands.
-  const queueState = createQueryProjection(() => {
-    if (chatQueueQuery.isPending || chatQueueQuery.status !== "success")
-      return undefined
-    const state = chatQueueQuery.data
-    return (
-      state && {
-        agentID: state.agentID,
-        items: state.items.map((item) => ({ ...item })),
-      }
-    )
-  })
-  // Scope guards must not join the query's async graph: a pending key change
-  // holds its old projection until the response arrives.
+  // `queueState` is a cache snapshot (useChatQueueSnapshot), not the query's
+  // `.data`: reading the resource here joined the whole feed to the queue
+  // fetch, so opening a thread whose queue was not cached held the switch
+  // until that request answered (DITTO-2553), and before that detached the
+  // focused composer when a startup refetch landed.
   return createMemo<ChatSocketEvent[]>(() => {
     const agentID = activeAgentID()
     const uid = userID()

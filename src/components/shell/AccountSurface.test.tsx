@@ -108,6 +108,11 @@ vi.mock("@/lib/untrackedQueryData", async (original) => ({
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({ dataUpdatedAt: 1, isPending: false }),
 }))
+// Settings now lists Workflows (DITTO-2472); its suggestion count has its own
+// tests and reads data this suite does not set up.
+vi.mock("@/components/workflows/WorkflowsNavCount", () => ({
+  SettingsNavCount: () => null,
+}))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   returnFromSettings: mocks.returnFromSettings,
@@ -766,17 +771,23 @@ describe("AccountSurface", () => {
       ["usage", "Plans & usage"],
     ]) {
       await press(selector)
-      for (const moved of [
+      // Friends and Archive are pages of their own.
+      for (const elsewhere of ["Friends", "Archived"]) {
+        expect(
+          screen.queryByRole("menuitemradio", { name: elsewhere })
+        ).toBeNull()
+      }
+      // The former Customize pages are Settings pages now (DITTO-2472).
+      for (const name of [
         "Connectors",
         "Models",
-        "Agents",
+        "Agent integrations",
         "Workflows",
-        "Spaces",
-        "MCP servers & tools",
-        "Friends",
-        "Archived",
+        "Spaces & sharing",
+        "MCP servers",
+        "Use Ditto in other apps",
       ]) {
-        expect(screen.queryByRole("menuitemradio", { name: moved })).toBeNull()
+        expect(screen.getByRole("menuitemradio", { name })).toBeInTheDocument()
       }
       await press(await screen.findByRole("menuitemradio", { name: label }))
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())

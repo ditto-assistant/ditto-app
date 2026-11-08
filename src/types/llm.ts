@@ -32,4 +32,5 @@ export type Vendor =
   | "gm"
   | "chutes"
   | "engy"
+  | "instant"
   | "openrouter"

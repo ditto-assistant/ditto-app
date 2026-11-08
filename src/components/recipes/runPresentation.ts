@@ -863,15 +863,15 @@ export function reconnectTarget(
 ): ReconnectTarget | undefined {
   if (failure.code !== FAILURE_APP_RECONNECT) return undefined
   const m = RECONNECT_TARGET.exec(failure.detail)
-  if (!m) return { href: "/connections/apps", app: "" }
+  if (!m) return { href: "/settings/apps", app: "" }
   const [, source, app] = m
   if (source === "google")
     return {
-      href: "/connections/apps?connect=google&connectSource=ditto",
+      href: "/settings/apps?connect=google&connectSource=ditto",
       app: "Google",
     }
   return {
-    href: `/connections/apps?connect=${encodeURIComponent(app)}&connectSource=composio`,
+    href: `/settings/apps?connect=${encodeURIComponent(app)}&connectSource=composio`,
     app: RECONNECT_APP_NAMES[app] ?? "",
   }
 }

@@ -107,15 +107,22 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
       ready: ".studio-panel .studio-sidebar-scroll",
     },
     {
-      name: "Customize",
-      open: () => launch("Customize"),
-      ready: "#studio-settings-content",
-    },
-    {
       name: "Settings",
       open: () =>
         page.getByRole("button", { name: "Settings", exact: true }).click(),
       ready: "#studio-settings-content",
+    },
+    {
+      // A former Customize page, which is a Settings page now (DITTO-2472).
+      // Opened last: the footer's Settings button is not offered while
+      // Settings is already open.
+      name: "Settings: Models",
+      open: () =>
+        page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models")),
+      // The shared Settings container is already visible from the step
+      // above; wait for the Models page itself so a tab switch that never
+      // happens cannot pass by measuring the previous page.
+      ready: '.settings-surface-scroll[data-settings-tab="models"]',
     },
   ]
   const results: Record<string, unknown>[] = []

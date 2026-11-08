@@ -2259,3 +2259,62 @@ html[data-interface-input="keyboard"]
     font-weight: 500;
   }
 }
+
+/* Agent chats on mobile have two controls: navigation and labeled actions.
+   Keep drawer owners mounted so changing header layout never resets content. */
+.studio-shell
+  .shell-header[data-compact-agent-header="true"]
+  > :is(
+    .header-search-trigger,
+    .header-temporary-toggle,
+    .studio-chat-search-toggle,
+    .studio-context-toggle
+  ),
+.studio-shell
+  .shell-header[data-compact-agent-header="true"]
+  .workspace-context
+  > .workspace-trigger,
+.studio-shell
+  .shell-header[data-compact-agent-header="true"]
+  > .card-indicator-anchor
+  > .card-indicator-toggle {
+  display: none;
+}
+.studio-shell
+  .shell-header[data-compact-agent-header="true"]
+  > :is(.workspace-context, .card-indicator-anchor) {
+  width: 0;
+  min-width: 0;
+  flex: 0 0 0;
+  margin: 0;
+}
+.studio-shell
+  .shell-header[data-compact-agent-header="true"]
+  .studio-header-leading {
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+}
+.studio-shell
+  .shell-header[data-compact-agent-header="true"]
+  .studio-breadcrumbs {
+  flex: 1;
+  min-width: 0;
+}
+.studio-shell .shell-header .mobile-agent-menu-trigger {
+  position: relative;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  min-width: 44px;
+}
+.mobile-agent-menu-unread {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}

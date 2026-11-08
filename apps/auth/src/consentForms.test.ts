@@ -76,7 +76,6 @@ function form(values: Record<string, string | string[]> = {}): FormData {
   const result = new FormData()
   const defaults = {
     connection_name: "My connection",
-    connection_duration: "1w",
     session_cooldown_seconds: "600",
     agent_mode: "existing",
     agent_ids: ["main"],
@@ -103,7 +102,7 @@ describe("native OAuth consent", () => {
       code_challenge: "pkce-challenge",
       code_challenge_method: "S256",
       resource: "https://api.heyditto.ai/mcp",
-      authorization_duration_seconds: 604800,
+      authorization_never_expires: true,
       agent_id: "main",
       agent_ids: ["main"],
     })
@@ -268,16 +267,24 @@ describe("native OAuth consent", () => {
     ).toBeNull()
   })
 
-  it("uses the longest sign-in grant and refuses unlimited connection duration", () => {
-    const result = parseOAuthConsentForm(
+  it("keeps a sign-in at 30 days and a connection until revoked, whatever a stale page posts", () => {
+    const signIn = parseOAuthConsentForm(
       form({ connection_duration: "1h" }),
       page("openid email profile")
     )
-    expect(result?.authorization_duration_seconds).toBe(2592000)
-    expect(result?.agent_id).toBeUndefined()
-    expect(
-      parseOAuthConsentForm(form({ connection_duration: "never" }), page())
-    ).toBeNull()
+    expect(signIn?.authorization_duration_seconds).toBe(2592000)
+    expect(signIn?.authorization_never_expires).toBeUndefined()
+    expect(signIn?.agent_id).toBeUndefined()
+    // DITTO-2489: there is no duration picker. A connection_duration posted
+    // by an older cached page is ignored, never trusted.
+    for (const posted of ["1h", "1w", "never", "garbage"]) {
+      const connection = parseOAuthConsentForm(
+        form({ connection_duration: posted }),
+        page()
+      )
+      expect(connection?.authorization_never_expires).toBe(true)
+      expect(connection).not.toHaveProperty("authorization_duration_seconds")
+    }
   })
 
   it("links only separately signed-in accounts when the consent allows linking", () => {

@@ -1,5 +1,6 @@
 import { msg } from "solid-translate"
 import type { TranslateFn } from "@/i18n"
+import { CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED } from "@/api/features"
 import type { OAuthAuthorizeRequest } from "@/api/oauth"
 import {
   type ConnectionDuration,
@@ -20,14 +21,25 @@ import {
   spendingConsentFields,
 } from "./oauthSpendingConsent"
 
-/** The backend caps an authorization at 30 days, so `never` is not offered. */
-export const CONSENT_DURATIONS: readonly ConnectionDuration[] = [
-  "1h",
-  "8h",
-  "1d",
-  "1w",
-  "1mo",
-]
+/**
+ * A connection approved on the consent screen lasts until it is revoked, in
+ * Ditto Settings or by the client (DITTO-2489). There is no picker: the
+ * authorization has no end date, while each access token still lasts an hour
+ * and is checked against the connection on every request.
+ */
+export const CONSENT_DURATION: ConnectionDuration = "never"
+
+/**
+ * Whether a connection approved now really lasts until it is disconnected.
+ * The consent asks for that every time, but the backend stores 30 days until
+ * its rollout is on, and an older backend knows nothing of it; only an
+ * explicit `true` lets the screen promise "until you disconnect it".
+ */
+export function connectionLastsUntilRevoked(
+  features: Record<string, boolean> | null | undefined
+): boolean {
+  return features?.[CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED] === true
+}
 
 /**
  * A member of an organization that trusts the app skips consent, but only for
@@ -367,8 +379,8 @@ export function hasMemoryReadWriteScopes(scope: string): boolean {
 
 /**
  * The consent request body for a connection form value. The grant is a
- * stateful connection: named, bound to an agent (existing or new) and expiring
- * with the chosen duration.
+ * stateful connection: named, bound to an agent (existing or new), and either
+ * lasting until revoked (`never`) or expiring after the chosen duration.
  */
 export function buildConsentRequest(
   params: {
@@ -389,9 +401,15 @@ export function buildConsentRequest(
   automaticRouting = false,
   confirmedOptIns: readonly string[] = []
 ): OAuthAuthorizeRequest | null {
-  const seconds = connectionDurationSeconds(connection.duration)
+  const neverExpires = connection.duration === "never"
+  const seconds = neverExpires
+    ? null
+    : connectionDurationSeconds(connection.duration)
   const withAgent = usesAgentConnection(params.scope) && !automaticRouting
-  if (seconds === null || (withAgent && !agentConnectionValueValid(connection)))
+  if (
+    (!neverExpires && seconds === null) ||
+    (withAgent && !agentConnectionValueValid(connection))
+  )
     return null
   const spending = spendingConsentFields(
     params.scope,
@@ -417,7 +435,9 @@ export function buildConsentRequest(
     ...params,
     ...spending,
     ...optIns,
-    authorization_duration_seconds: seconds,
+    ...(neverExpires || seconds === null
+      ? { authorization_never_expires: true }
+      : { authorization_duration_seconds: seconds }),
     connection_name: connection.name.trim() || undefined,
     ...(target
       ? {

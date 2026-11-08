@@ -2,7 +2,7 @@ import { createSignal } from "solid-js"
 import { requestSettings } from "@/hooks/useHomeScreen"
 
 // Bring-your-own provider keys decide which model runs and who pays, so they
-// live on Customize > Models beside the billing source (DITTO-2127). Callers
+// live on Settings > Models beside the billing source (DITTO-2127). Callers
 // that used to send people to Plans & usage for a key open them here instead.
 const [revealPending, setRevealPending] = createSignal(false)
 // A request the Models page never shows (the leave guard cancelled the
@@ -20,7 +20,7 @@ export function finishProviderKeysReveal(): void {
   setRevealPending(false)
 }
 
-/** Open Customize > Models with its provider keys expanded and in view. */
+/** Open Settings > Models with its provider keys expanded and in view. */
 export function openProviderKeys(): void {
   clearTimeout(revealTimer)
   setRevealPending(true)

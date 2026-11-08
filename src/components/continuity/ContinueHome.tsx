@@ -23,6 +23,7 @@ import {
 import type { RecentArtifact } from "@/api/agentArtifacts"
 import { inferenceHarnessLabel } from "@/api/sessions"
 import { useContinueHome } from "@/hooks/useContinueHome"
+import { HomeLinks } from "@/components/continuity/HomeLinks"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -399,7 +400,7 @@ export function ContinueHomeContent() {
         <HomeChatWorkspace
           scope={JSON.stringify([auth.user()?.uid, home.graph().kgID])}
           graphId={home.graph().kgID}
-          onConnectCalendar={() => surfaces.openConnections("apps")}
+          onConnectCalendar={() => surfaces.openSettings("apps")}
           sources={sources()}
           loading={
             rawHome.threadsPending() ||
@@ -459,7 +460,7 @@ export function ContinueHomeContent() {
         </Show>
 
         <div
-          class={`grid items-stretch gap-5 ${visible("conversation", home.threads().length) && visible("activity", home.jobs().length) ? "min-[850px]:grid-cols-[1.15fr_1fr]" : ""}`}
+          class={`grid grid-cols-1 items-stretch gap-5 ${visible("conversation", home.threads().length) && visible("activity", home.jobs().length) ? "min-[850px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" : ""}`}
         >
           <section
             class="relative flex min-h-[285px] flex-col overflow-hidden rounded-[26px] p-6 sm:p-8"
@@ -539,7 +540,7 @@ export function ContinueHomeContent() {
           </section>
 
           <section
-            class="flex min-h-[285px] flex-col rounded-[26px] border border-border/70 bg-card/50 p-5 sm:p-6"
+            class="flex min-h-[285px] min-w-0 flex-col rounded-[26px] border border-border/70 bg-card/50 p-5 sm:p-6"
             aria-label={t(msg("Agent activity"))}
             style={{
               display: visible("activity", home.jobs().length)
@@ -914,9 +915,10 @@ export function ContinueHomeContent() {
         </Show>
 
         <div
-          class={`mt-9 grid gap-8 ${visible("image", home.images().length) && visible("document", home.documents().length) ? "min-[850px]:grid-cols-[1.15fr_1fr]" : ""}`}
+          class={`mt-9 grid grid-cols-1 gap-8 ${visible("image", home.images().length) && visible("document", home.documents().length) ? "min-[850px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" : ""}`}
         >
           <section
+            class="min-w-0"
             aria-labelledby="continue-images-title"
             style={{
               display: visible("image", home.images().length)
@@ -1022,6 +1024,7 @@ export function ContinueHomeContent() {
           </section>
 
           <section
+            class="min-w-0"
             aria-labelledby="continue-desk-title"
             style={{
               display: visible("document", home.documents().length)
@@ -1099,6 +1102,11 @@ export function ContinueHomeContent() {
             </Show>
           </section>
         </div>
+        {/* Links are not among the sources an answer can cite, so they step
+            aside while an answer is filtering Home (DITTO-2397). */}
+        <Show when={sourceFilter() === null}>
+          <HomeLinks />
+        </Show>
         <Show
           when={
             visible("conversation", home.threads().length) &&

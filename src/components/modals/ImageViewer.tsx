@@ -126,6 +126,25 @@ export default function ImageViewer() {
   )
 }
 
+const MIME_TYPE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/
+
+/**
+ * Whether recovered artifact bytes positively declare a type that is not an
+ * image (an HTML or JSON error body, a PDF). An undeclared type, generic
+ * octet-stream, or a value that is not a MIME type at all says nothing about
+ * the bytes, and `<img>` decodes them by signature. Chat attachments were
+ * long stored with the memory content kind "image" as their type, which both
+ * Chromium and WebKit pass through verbatim as `Blob.type` (DITTO-2388).
+ */
+export const declaresNonImageType = (blobType: string): boolean => {
+  const type = blobType.split(";")[0].trim().toLowerCase()
+  return (
+    MIME_TYPE.test(type) &&
+    !type.startsWith("image/") &&
+    type !== "application/octet-stream"
+  )
+}
+
 function MediaViewer(props: MediaViewerProps) {
   const t = useT()
   const [controlsVisible, setControlsVisible] = createSignal(true)
@@ -179,16 +198,7 @@ function MediaViewer(props: MediaViewerProps) {
       )
       const blob = await response.blob()
       if (request !== imageRequest) return
-      const contentType = (blob.type || "application/octet-stream")
-        .split(";")[0]
-        .trim()
-        .toLowerCase()
-      if (
-        !blob.size ||
-        (contentType &&
-          !contentType.startsWith("image/") &&
-          contentType !== "application/octet-stream")
-      ) {
+      if (!blob.size || declaresNonImageType(blob.type)) {
         throw new Error("Artifact content was not a displayable image")
       }
       clearRecoveredImage()

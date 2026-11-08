@@ -1,3 +1,4 @@
+import type { ActiveGraphState } from "@/hooks/useActiveGraph"
 import { flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { JSX } from "@solidjs/web"
@@ -17,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const passportMocks = vi.hoisted(() => ({
   listVendors: vi.fn(),
+  unlock: vi.fn(),
   upload: vi.fn(),
   commit: vi.fn(),
   getJob: vi.fn(),
@@ -30,7 +32,7 @@ const confirmationMocks = vi.hoisted(() => ({
 }))
 const authState = vi.hoisted(() => ({ uid: "passport-user" }))
 
-const [activeGraph, setActiveGraph] = createSignal({
+const [activeGraph, setActiveGraph] = createSignal<ActiveGraphState>({
   alias: "main",
   kgID: "",
   status: "main" as "main" | "resolved" | "loading" | "missing",
@@ -42,18 +44,19 @@ const [activeGraph, setActiveGraph] = createSignal({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => activeGraph,
   activeGraphTargetMatches: (
-    target: { alias: string; kgID: string },
+    target: { alias: string; kgID: string; companyID?: string },
     graph: {
       alias: string
       kgID: string
       ready: boolean
+      companyID?: string
       canWrite: boolean
     }
   ) =>
     graph.ready &&
     graph.canWrite &&
     graph.alias === target.alias &&
-    graph.kgID === target.kgID,
+    graph.kgID === target.kgID && graph.companyID === target.companyID,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: authState.uid }) }),
@@ -67,6 +70,7 @@ vi.mock("@/api/passport", async (importOriginal) => {
     uploadPassportImport: passportMocks.upload,
     commitPassportImport: passportMocks.commit,
     getPassportJob: passportMocks.getJob,
+    unlockPassport: passportMocks.unlock,
     getPassportExportEstimate: passportMocks.estimate,
     startPassportExport: passportMocks.startExport,
     pollPassportJob: passportMocks.poll,
@@ -166,6 +170,66 @@ describe("passport workspace safety", () => {
     ).toHaveAttribute("rel", "noopener noreferrer")
   })
 
+  it.each([false, true])("restores to a company workspace only while its scope is unchanged (changed=%s)", async (changed) => {
+    setActiveGraph({...activeGraph(),alias:"company/graph",kgID:"app_company_owner",companyID:"company-1",status:"resolved"})
+    passportMocks.listVendors.mockResolvedValue({ok:[{id:"ditto",label:"Ditto passport"}]})
+    const unlocked = deferred<{ok:File}>()
+    passportMocks.unlock.mockReturnValue(unlocked.promise)
+    passportMocks.upload.mockResolvedValue({err:new Error("stop after upload")})
+    const {container} = render(() => <TestRouter url="/settings?source=ditto" routes={[{path:"*",component:ImportTabContent}]} />)
+    const credential = await screen.findByLabelText("Vault password or recovery code")
+    await waitFor(() => expect(screen.getByRole("button",{name:"Upload & preview"})).toBeDefined())
+    const file = new File(["encrypted"],"passport.zip",{type:"application/zip"})
+    fireEvent.change(container.querySelector('input[type="file"]')!,{target:{files:[file]}})
+    flush()
+    await waitFor(() => expect(screen.getByRole("button",{name:"Upload & preview"})).toBeEnabled())
+    fireEvent.input(credential,{target:{value:"password"}})
+    flush()
+    fireEvent.click(screen.getByRole("button",{name:"Upload & preview"}))
+    await waitFor(() => expect(passportMocks.unlock).toHaveBeenCalled())
+    expect(credential).toHaveValue("")
+    if(changed) { setActiveGraph({...activeGraph(),companyID:"company-2"}); flush() }
+    const plain = new File(["verified"],"ditto-passport.zip",{type:"application/zip"})
+    unlocked.resolve({ok:plain})
+    if(changed) {
+      await screen.findByText("Your account or workspace changed. Choose the passport again to restore it.")
+      expect(passportMocks.upload).not.toHaveBeenCalled()
+    } else {
+      await waitFor(() => expect(passportMocks.upload).toHaveBeenCalledWith("ditto",plain,"app_company_owner"))
+    }
+  })
+
+  it("clears a typed passport credential when its workspace changes", async () => {
+    passportMocks.listVendors.mockResolvedValue({ok:[{id:"ditto",label:"Ditto passport"}]})
+    render(() => <TestRouter url="/settings?source=ditto" routes={[{path:"*",component:ImportTabContent}]} />)
+    const credential = await screen.findByLabelText("Vault password or recovery code")
+    fireEvent.input(credential,{target:{value:"private-password"}})
+    expect(credential).toHaveValue("private-password")
+    setActiveGraph({...activeGraph(),alias:"company/graph",kgID:"app_company_owner",companyID:"company-1",status:"resolved"})
+    flush()
+    expect(credential).toHaveValue("")
+  })
+
+  it("explains encrypted passport recovery while keeping download available", async () => {
+    passportMocks.estimate.mockResolvedValueOnce({
+      ok: {
+        memories: 2,
+        subjects: 1,
+        subject_links: 1,
+        approx_bytes: 100,
+        encrypted: true,
+      },
+    })
+    render(() => <ExportPassportCard />)
+    await screen.findByText("Encrypted passport")
+    expect(
+      screen.getByText(/Keep your vault password or recovery kit/)
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Download passport.zip" })
+    ).toBeEnabled()
+  })
+
   it("announces unavailable estimates through a danger-toned Settings row", async () => {
     passportMocks.estimate.mockResolvedValueOnce({
       err: new Error("Estimate service unavailable"),
@@ -182,7 +246,7 @@ describe("passport workspace safety", () => {
       expect(metric?.querySelector("output")).toBeNull()
     }
     expect(error).toHaveAttribute("data-tone", "danger")
-    expect(error).toHaveTextContent("Estimate service unavailable")
+    expect(error).not.toHaveTextContent("Estimate service unavailable")
     expect(
       screen.getByRole("button", { name: "Download passport.zip" })
     ).toBeDisabled()

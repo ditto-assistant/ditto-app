@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   monthCardThrows: false,
   empty: false,
   error: false,
+  links: [] as unknown[],
 }))
 vi.mock("@/lib/homeChatPreview", () => ({
   get homeChatPreviewEnabled() {
@@ -69,6 +70,20 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 vi.mock("@/hooks/useAgentTaskNavigation", () => ({
   requestAgentTask: (...args: unknown[]) => mocks.requestAgentTask(...args),
+}))
+// The links module has its own test (HomeLinks.test.tsx); here it is empty.
+vi.mock("@/hooks/useHomeLinks", () => ({
+  useHomeLinks: () => ({
+    query: {
+      get data() {
+        return { recent: mocks.links, missed: [], sealed: false }
+      },
+      isSuccess: true,
+      isRefetchError: false,
+    },
+    opened: vi.fn(),
+    dismiss: vi.fn(),
+  }),
 }))
 vi.mock("@/hooks/useContinueHome", () => ({
   useContinueHome: () => ({
@@ -208,6 +223,41 @@ describe("personal home", () => {
     expect(
       screen.getByRole("region", { name: "Pick up where you left off" })
     ).toBe(dashboard)
+  })
+
+  it("steps the links module aside while an answer filters Home", async () => {
+    mocks.chatEnabled = true
+    mocks.links = [
+      {
+        id: "l1",
+        url: "https://github.com/ditto-assistant/backend/pull/1",
+        provider: "github",
+        kind: "pull_request",
+        ref: "ditto-assistant/backend #1",
+        firstSeenAt: "2026-11-01T00:00:00Z",
+        lastSeenAt: "2026-11-02T00:00:00Z",
+        mentionCount: 1,
+        source: "slack",
+        fromSelf: false,
+        unread: false,
+        previewPending: false,
+      },
+    ]
+    try {
+      render(() => <ContinueHomeContent />)
+      expect(screen.getByRole("heading", { name: "Links" })).toBeVisible()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Focus question" })
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Filter conversations" })
+      )
+      expect(screen.queryByRole("heading", { name: "Links" })).toBeNull()
+      await fireEvent.click(screen.getByRole("button", { name: "Return Home" }))
+      expect(screen.getByRole("heading", { name: "Links" })).toBeVisible()
+    } finally {
+      mocks.links = []
+    }
   })
 
   it("opens source chats, memory themes and images without sending or approving", async () => {

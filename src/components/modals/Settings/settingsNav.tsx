@@ -20,6 +20,8 @@ import {
   McpSettings,
   Megaphone,
   Models,
+  Plug,
+  ReceiptSettings,
   UsageSettings,
   UserPlus,
   Users,
@@ -30,19 +32,16 @@ import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
-import {
-  NAVIGATION_SPACE_TABS,
-  type NavigationSpace,
-} from "@/lib/navigationSpaces"
+import { SETTINGS_TABS } from "@/lib/navigationSpaces"
 import type { JSX } from "@solidjs/web"
 
-// Shared searchable registry. Each primary destination selects its own pages
-// with visibleNavigationSpaceItems; QuickSearch may search the complete registry.
+// Shared searchable registry. Settings selects its pages with
+// visibleSettingsTabItems; QuickSearch may search the complete registry.
 export const SETTINGS_SECTION_ORDER = [
   "Account",
   "Preferences",
-  // Customize's two groups (DITTO-2122): what Ditto says and does, then what
-  // it can reach. Headings inside one destination, not destinations.
+  // What Ditto says and does, then what it can reach. These were Customize,
+  // a separate destination, until DITTO-2472 made them Settings headings.
   "Ditto",
   "Connections",
   "Data & Privacy",
@@ -185,6 +184,21 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <UsageSettings size={16} />,
     section: "Account",
     aliases: ["credits", "tokens", "billing", "subscription", "plan", "markup"],
+  },
+  {
+    id: "receipts",
+    label: msg("Receipts"),
+    pageTitle: msg("Receipts"),
+    icon: <ReceiptSettings size={16} />,
+    section: "Account",
+    aliases: [
+      "receipts",
+      "spend",
+      "charges",
+      "usage history",
+      "transactions",
+      "billing history",
+    ],
   },
   {
     id: "referrals",
@@ -357,12 +371,49 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
+    // Third-party MCP servers Ditto connects to and uses as tools. Connecting
+    // Ditto INTO other apps is the "ditto-mcp" page below (DITTO-2524).
     id: "mcp",
-    label: msg("MCP servers & tools"),
-    pageTitle: msg("MCP servers & tools"),
+    label: msg("MCP servers"),
+    pageTitle: msg("MCP servers"),
     icon: <McpSettings size={16} />,
     section: "Connections",
-    aliases: ["mcp", "api keys", "agent tools", "tools", "connections"],
+    aliases: [
+      "mcp",
+      "mcp servers",
+      "add server",
+      "custom server",
+      "agent tools",
+      "tools",
+      "tool permissions",
+      "oauth",
+    ],
+  },
+  {
+    id: "ditto-mcp",
+    label: msg("Use Ditto in other apps"),
+    pageTitle: msg("Use Ditto in other apps"),
+    icon: <Plug size={16} />,
+    section: "Connections",
+    aliases: [
+      "mcp",
+      "ditto mcp",
+      "mcp url",
+      "mcp keys",
+      "mcp api keys",
+      "api keys",
+      "claude",
+      "claude code",
+      "claude desktop",
+      "codex",
+      "cursor",
+      "grok",
+      "opencode",
+      "antigravity",
+      "connect claude",
+      "connect cursor",
+      "connections",
+    ],
   },
   {
     id: "secrets",
@@ -495,13 +546,12 @@ export const visibleSettingsNavItems = (
     return !flags || flags.some(featureOn)
   })
 
-/** One ordered contextual nav per primary space, preserving every feature gate. */
-export const visibleNavigationSpaceItems = (
-  space: NavigationSpace,
+/** Every Settings page, in order, preserving every feature gate. */
+export const visibleSettingsTabItems = (
   featureOn: (flag: string) => boolean
 ): SettingsNavItem[] => {
   const visible = visibleSettingsNavItems(featureOn)
-  return NAVIGATION_SPACE_TABS[space].flatMap((id) => {
+  return SETTINGS_TABS.flatMap((id) => {
     const item = visible.find((candidate) => candidate.id === id)
     return item ? [item] : []
   })

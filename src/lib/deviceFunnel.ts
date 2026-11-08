@@ -32,6 +32,7 @@ export function deviceFunnelLabel(destination: string): string {
   switch (deviceFunnelIntent(destination)) {
     case undefined:
     case "mcp_link":
+    case "mcp_inbox_recovery":
       return ""
     case "claude":
       return "Claude Code"

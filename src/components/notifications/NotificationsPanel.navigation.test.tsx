@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   requestAgentTasks: vi.fn(),
   requestFileSuggestionReview: vi.fn(),
   requestThread: vi.fn(),
-  requestConnections: vi.fn(),
+  requestSettings: vi.fn(),
   selectWorkspace: vi.fn(),
   activeWorkspace: vi.fn(),
   workspaces: vi.fn(),
@@ -30,7 +30,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestAgentTasks: mocks.requestAgentTasks,
   requestFileSuggestionReview: mocks.requestFileSuggestionReview,
   requestThread: mocks.requestThread,
-  requestConnections: mocks.requestConnections,
+  requestSettings: mocks.requestSettings,
 }))
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
@@ -93,7 +93,7 @@ describe("V2 notification navigation", () => {
       "_blank",
       "width=600,height=720"
     )
-    expect(mocks.requestConnections).toHaveBeenCalledWith("mcp")
+    expect(mocks.requestSettings).toHaveBeenCalledWith("mcp")
     flush()
     expect(pendingReconnect()?.serverId).toBe("srv-1")
     expect(pendingReconnect()?.popup).toBe(popup)

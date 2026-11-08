@@ -286,3 +286,62 @@ it("keeps moderation on expanded Markdown photos and excludes image URLs from te
   expect(memories.sources[0].excerpt).toContain("My dog Buddy")
   expect(JSON.stringify(memories.sources)).not.toContain("photos.test")
 })
+
+it("sends complementary searches in one bounded graph-scoped request", async () => {
+  mocks.read.mockResolvedValueOnce({ memories: [], details: {} })
+  await searchHomeMemories({
+    ...input,
+    additionalQueries: [
+      "company decisions",
+      "career milestones",
+      "family interests",
+      "excess",
+    ],
+  })
+  const url = new URL(mocks.read.mock.calls[0][2], input.backendURL)
+  expect(url.searchParams.getAll("queries")).toEqual([
+    input.query,
+    "company decisions",
+    "career milestones",
+    "family interests",
+  ])
+  expect(url.searchParams.get("kg")).toBe(input.graphId)
+  expect(mocks.read).toHaveBeenCalledTimes(1)
+})
+
+it("passes evidence dates and the broader result budget to candidate retrieval", async () => {
+  mocks.read.mockResolvedValueOnce({ memories: [], details: {} })
+  const window = {
+    since: "2026-11-01T00:00:00Z",
+    until: "2026-11-08T00:00:00Z",
+  }
+  const result = await searchHomeMemories({ ...input, window })
+  const url = new URL(mocks.read.mock.calls[0][2], input.backendURL)
+  expect(url.searchParams.get("limit")).toBe("8")
+  expect(url.searchParams.get("since")).toBe(window.since)
+  expect(url.searchParams.get("until")).toBe(window.until)
+  expect(result.window).toEqual(window)
+})
+
+it("includes canonical Markdown memory content in answer evidence", async () => {
+  mocks.read.mockResolvedValue({
+    memories: [
+      {
+        id: "markdown",
+        timestamp: "2026-11-07T12:00:00Z",
+        input: [
+          {
+            type: "text/markdown",
+            content: "## Project decision\nKeep cards configurable",
+          },
+        ],
+        output: [],
+      },
+    ],
+    details: {},
+    externalMemories: [],
+  })
+  const result = await searchHomeMemories(input)
+  expect(result.sources[0].excerpt).toContain("Keep cards configurable")
+  expect(result.sources[0].title).toContain("Project decision")
+})

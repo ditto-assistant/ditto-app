@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Get answers grounded in your memories",
+      "features": [
+        {
+          "type": "new",
+          "title": "Ask Home about your memories",
+          "description": "Home now searches your memories to answer questions and create briefings. It grounds answers in retrieved details, including dates and recorded status, to make the context clear."
+        },
+        {
+          "type": "improved",
+          "title": "Follow search progress and read richer answers",
+          "description": "You can follow progress while Home searches, then read formatted answers with details such as totals and peak periods. Follow-up questions can refer back to relevant information, and existing cards stay available if answer formatting fails."
+        }
+      ]
+    }
+  ]
+}

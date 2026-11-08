@@ -83,6 +83,9 @@ const homeSearchResponseSchema = SearchWithDetailsResponseSchema.extend({
 
 export interface HomeMemorySearch {
   query: string
+  additionalQueries?: string[]
+  window?: { since: string; until: string }
+  rollingWindowMs?: number
   media?: "images"
   images?: { sourceId: string; memoryId: string; url: string }[]
   sources: HomeSource[]
@@ -95,6 +98,8 @@ export async function searchHomeMemories(input: {
   user: User
   graphId: string
   query: string
+  additionalQueries?: string[]
+  window?: { since: string; until: string }
   media?: "images"
   backendURL: string
   signal: AbortSignal
@@ -104,7 +109,17 @@ export async function searchHomeMemories(input: {
     stripImages: "true",
     kg: input.graphId || "main",
   })
-  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(20_000)])
+  for (const query of (input.additionalQueries ?? []).slice(0, 3))
+    params.append("queries", query.slice(0, 300))
+  if (input.media !== "images") params.set("limit", "8")
+  if (input.window) {
+    params.set("since", input.window.since)
+    params.set("until", input.window.until)
+  }
+  const signal = AbortSignal.any([
+    input.signal,
+    AbortSignal.timeout(input.media === "images" ? 20_000 : 40_000),
+  ])
   const result = homeSearchResponseSchema.parse(
     await readHomeJSON(
       input.user,
@@ -205,12 +220,16 @@ export async function searchHomeMemories(input: {
   return {
     externalMemories,
     query: input.query,
+    additionalQueries: input.additionalQueries?.slice(0, 3),
+    window: input.window,
     memories: selected,
     sources: [
       ...selected.map((memory): HomeSource => {
         const detail = result.details[memory.id]
         const text = [...(memory.input ?? []), ...(memory.output ?? [])]
-          .filter((part) => part.type === "text")
+          .filter(
+            (part) => part.type === "text" || part.type === "text/markdown"
+          )
           .map((part) => part.content)
           .join("\n")
         return {

@@ -2,10 +2,13 @@ import { queryData } from "@/lib/queryData"
 import { Component, createMemo, Show } from "solid-js"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
 import {
+  SettingsActionRow,
+  SettingsGroup,
   SettingsIntro,
   SettingsPage,
 } from "@/components/shell/SettingsPrimitives"
-import ReceiptsSection from "@/components/modals/Settings/ReceiptsSection"
+import { ReceiptSettings } from "@/components/shell/AppIcons"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useUser } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
@@ -47,7 +50,19 @@ const UsageTabContent: Component = () => {
 
       {/* The native billing surface renders its own balance. */}
       <BillingTabContent embedded showBalance={false} />
-      <ReceiptsSection />
+      {/* Receipts have their own paged page; listing every call here made
+          Plans & usage hundreds of rows long. */}
+      <SettingsGroup class="usage-receipts-link">
+        <SettingsActionRow
+          title={<T>Receipts</T>}
+          description={
+            <T>Every call billed to this account, by billing type and app.</T>
+          }
+          icon={<ReceiptSettings size={16} />}
+          onActivate={() => requestSettings("receipts")}
+          ariaLabel={t(msg("View receipts"))}
+        />
+      </SettingsGroup>
       {/* Provider keys decide which model runs, so they live on Models
           (DITTO-2127); this page only points there. */}
       <p class="usage-provider-pointer text-sm text-muted-foreground">

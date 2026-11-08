@@ -42,8 +42,8 @@ describe("secure vault entry from chat", () => {
       />
     ))
     fireEvent.click(screen.getByRole("button", { name: "Open secure form" }))
-    expect(navigation.tab).toHaveBeenCalledWith("secrets")
-    expect(navigation.open).toHaveBeenCalledOnce()
+    expect(navigation.open).toHaveBeenCalledExactlyOnceWith("secrets")
+    expect(navigation.tab).not.toHaveBeenCalled()
     expect(secretFormRequest()).toBeUndefined()
   })
 
@@ -67,8 +67,8 @@ describe("secure vault entry from chat", () => {
         userId: "owner",
         provider: target === "secrets.discord" ? "discord" : undefined,
       })
-      expect(navigation.tab).toHaveBeenCalledWith("secrets")
-      expect(navigation.open).toHaveBeenCalledOnce()
+      expect(navigation.open).toHaveBeenCalledExactlyOnceWith("secrets")
+      expect(navigation.tab).not.toHaveBeenCalled()
     }
   )
   it("opens the vault list for rename and delete without creating a secret", () => {
@@ -84,6 +84,6 @@ describe("secure vault entry from chat", () => {
     ))
     fireEvent.click(screen.getByRole("button", { name: "Open Settings" }))
     expect(secretFormRequest()).toBeUndefined()
-    expect(navigation.tab).toHaveBeenCalledWith("secrets")
+    expect(navigation.open).toHaveBeenCalledExactlyOnceWith("secrets")
   })
 })

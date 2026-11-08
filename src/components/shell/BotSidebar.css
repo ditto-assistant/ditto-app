@@ -12,7 +12,24 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 4px 0 8px;
+  padding: 0 0 8px;
+}
+
+/* Ditto's own row stays pinned to the top of the scrolling pane. Opaque so
+   agent rows scrolling under it do not show through. */
+.bot-primary__sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-inline: -8px;
+  padding: 4px 8px 2px;
+  background: var(--app-studio-sidebar, var(--app-raised));
+}
+
+/* Marks the end of the built agent rows; the pane builds more as it nears. */
+.bot-rows-end {
+  height: 1px;
+  flex: none;
 }
 
 .bot-primary__card {

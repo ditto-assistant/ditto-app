@@ -30,6 +30,15 @@ export const documentAssistantRoutes = [
         "instruction" in input && typeof input.instruction === "string"
           ? input.instruction.toLowerCase()
           : ""
+      if (instruction.includes("markdown demo")) {
+        return reply({
+          version: 1,
+          context: "provided",
+          focus: "answer",
+          message: "Preview formatted sample cards.",
+          reads: [],
+        })
+      }
       const calendar = /calendar|appointment|schedule|meeting/.test(instruction)
       const memory = /memory|memories|forecast|predict/.test(instruction)
       return reply({
@@ -79,6 +88,35 @@ export const documentAssistantRoutes = [
       }
       const sources = input.sources ?? []
       const instruction = input.instruction?.toLowerCase() ?? ""
+      if (instruction.includes("markdown demo")) {
+        return reply({
+          message: "Simulator preview: three sample Markdown cards.",
+          filter: null,
+          panels: [
+            {
+              id: "markdown-prose",
+              title: "A clearer daily brief",
+              layout: "brief",
+              sourceIds: [],
+              body: "## Your priorities\n\nStart with **what matters**, then follow the evidence.\n\n- Review the latest decisions\n- Pick one next step\n- Keep useful context close\n\n> Sample content for layout QA, not a summary of your account.",
+            },
+            {
+              id: "markdown-table",
+              title: "Compare your options",
+              layout: "brief",
+              sourceIds: [],
+              body: "| View | Best for |\n| --- | --- |\n| Timeline | Seeing what changed |\n| Calendar | Planning your week |\n| Gallery | Rediscovering photos |\n\nTables stay inside their card on a narrow screen.",
+            },
+            {
+              id: "markdown-code",
+              title: "Make it actionable",
+              layout: "brief",
+              sourceIds: [],
+              body: '1. Ask a question\n2. Review the answer\n3. Pin what helps\n\n```js\nconst nextStep = {\n  action: "Review the latest decisions",\n  complete: false,\n}\n```\n\nCode keeps its formatting and scrolls within the card when needed.',
+            },
+          ],
+        })
+      }
       if (input.datasets?.length) {
         const panels = input.datasets
           .filter((entry) => entry.status === "ready")

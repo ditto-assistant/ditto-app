@@ -564,14 +564,6 @@
   }
 }
 
-/* Task view */
-.code-task-view {
-  width: 100%;
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 16px;
-}
-
 /* The workspace chip on the chat composer's context deck (Code mode). The
    deck's chip class supplies the shape; this only bounds the label. */
 .code-workspace-chip {
@@ -658,63 +650,312 @@
   }
 }
 
-/* The strip above a code task's conversation (chat surface). */
+/* The strip above a task's conversation: a chat header (title over one quiet
+   status line), on a Router task's thread and in the task view alike. */
 .code-task-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  width: min(100%, 760px);
-  min-height: 44px;
-  margin: 8px auto 0;
-  padding: 4px 8px 4px 4px;
-  border: 1px solid var(--app-line);
-  border-radius: 14px;
-  background: var(--app-surface);
+  width: min(
+    100%,
+    calc(var(--app-message-rail-max, 740px) + 2 * var(--app-chat-gutter, 16px))
+  );
+  min-height: 52px;
+  margin: 6px auto 0;
+  padding: 4px calc(var(--app-chat-gutter, 16px) - 8px);
   color: var(--app-ink);
-  font-size: 13px;
 }
-.code-task-bar-status {
-  flex: none;
-  color: var(--app-muted);
-  font-size: 12px;
-}
-.code-task-bar-where {
-  display: flex;
+.code-task-bar-heading {
+  display: grid;
   flex: 1;
   min-width: 0;
-  gap: 6px;
+  gap: 1px;
+}
+.code-task-bar-title {
   overflow: hidden;
+  font-size: 15px;
+  font-weight: 620;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* One line where it fits; on a phone it wraps rather than clipping a fact. */
+.code-task-bar-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.code-task-bar-status {
+  display: contents;
+}
+.code-task-bar-status > span {
+  white-space: nowrap;
+}
+/* Trailing, so a wrapped line never starts with a separator. */
+.code-task-bar-status > span:not(:last-child)::after {
+  content: "·";
+  margin-inline-start: 6px;
+}
+.code-task-bar-warning {
+  color: var(--app-warning, var(--status-warning));
 }
 .code-task-bar-chip {
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   max-width: 220px;
   overflow: hidden;
-  padding: 2px 8px;
+  padding: 0 8px;
   border-radius: 999px;
   background: var(--app-raised);
   color: var(--app-ink);
-  font-size: 12px;
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.code-task-bar-stop {
+.code-task-bar-actions {
+  display: flex;
   flex: none;
-  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+}
+/* Recovery details get their own row, under the title. */
+.code-task-bar-below {
+  flex-basis: 100%;
+  min-width: 0;
+  padding-inline-start: 44px;
+}
+.code-task-bar-below:not(:has(*)) {
+  display: none;
+}
+.code-task-bar-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
   padding: 0 12px;
   border: 1px solid var(--app-line);
   border-radius: 999px;
   background: transparent;
   color: var(--app-ink);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
+.code-task-bar-button:hover {
+  background: var(--app-raised);
+}
+.code-task-bar-button.is-primary {
+  border-color: transparent;
+  background: var(--app-ink);
+  color: var(--app-surface, var(--app-bg));
+}
+.code-task-bar-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 @media (pointer: coarse) {
-  .code-task-bar-stop {
+  .code-task-bar-button,
+  .code-task-bar .studio-icon-button {
+    min-width: 44px;
     min-height: 44px;
   }
+  .code-task-bar .studio-icon-button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Task view: the same column as a chat — header, conversation, composer. */
+.code-surface-main:has(> .code-task-view) {
+  overflow: hidden;
+}
+/* The page does not scroll here, so the view itself keeps clear of the
+   Android dock (the reachability spacer after it is out of reach). */
+.code-task-view {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding-bottom: var(--native-bottom-reachability-space, 0px);
+}
+.code-task {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+.code-task.is-fill {
+  height: 100%;
+}
+.code-task-feed {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/* Inline in a scrolling page (Files › Tasks), the conversation is plain flow. */
+.code-task:not(.is-fill) .code-task-scroll {
+  height: auto;
+  overflow: visible;
+  container-type: normal;
+}
+.code-task-scroll > .chat-scroll-content {
+  gap: 12px;
+  padding: 12px 0 24px;
+}
+.code-task-messages,
+.code-task-after {
+  display: flex;
+  flex-direction: column;
+}
+.code-task-messages {
+  gap: 4px;
+}
+.code-task-after {
+  gap: 12px;
+}
+.code-task-after:empty {
+  display: none;
+}
+.code-task-after .chat-reply-interrupted {
+  align-items: flex-start;
+  margin: 0;
+}
+.code-task-after .chat-reply-interrupted p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.code-task-after .chat-reply-interrupted strong {
+  color: var(--app-ink);
+}
+.code-task-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The boot, on the reply side: one line and its hint. */
+.code-task-startup {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+.code-task-startup p {
+  margin: 0;
+}
+.code-task-startup-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--app-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+.code-task-startup-elapsed {
+  color: var(--app-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.code-task-spinner {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid color-mix(in oklch, var(--app-ink) 18%, transparent);
+  border-top-color: var(--app-ink);
+  border-radius: 50%;
+  animation: code-spin 0.9s linear infinite;
+}
+@keyframes code-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .code-task-spinner {
+    animation: none;
+  }
+}
+
+/* Steering a running task: the chat composer's pill. */
+.code-task-steer {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  width: min(
+    100% - 2 * var(--app-chat-gutter, 16px),
+    var(--app-message-rail-max, 740px)
+  );
+  margin: 0 auto max(12px, env(safe-area-inset-bottom));
+  padding: 4px;
+  border: 1px solid var(--app-line);
+  border-radius: 28px;
+  background: var(--app-surface);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.1);
+}
+.code-task:not(.is-fill) .code-task-steer {
+  position: sticky;
+  bottom: 12px;
+}
+.code-task-steer:focus-within {
+  border-color: color-mix(in oklch, var(--app-ink) 28%, var(--app-line));
+}
+.code-task-steer textarea {
+  min-height: var(--app-composer-control, 40px);
+  max-height: 160px;
+  padding: 10px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--app-ink);
+  font: inherit;
+  font-size: max(16px, 1rem);
+  line-height: 20px;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+}
+.code-task-steer textarea:placeholder-shown {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-task-steer textarea:disabled {
+  cursor: not-allowed;
+}
+.code-task-steer-mode,
+.code-task-steer-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--app-composer-control, 40px);
+  min-width: var(--app-composer-control, 40px);
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-raised);
+  color: var(--app-ink);
+  cursor: pointer;
+}
+.code-task-steer-mode {
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.code-task-steer-mode[aria-pressed="true"],
+.code-task-steer-send:not(:disabled) {
+  background: var(--app-ink);
+  color: var(--app-surface, var(--app-bg));
+}
+.code-task-steer-send:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

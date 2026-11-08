@@ -1,4 +1,5 @@
 import {
+  hashKey,
   type InfiniteData,
   type Query,
   type QueryClient,
@@ -344,6 +345,13 @@ export function markAgentDirectoryChatRead(
   )
 }
 
+/** Query actions that can change a directory's data or reset its status. */
+const DATA_ACTIONS: ReadonlySet<string> = new Set([
+  "success",
+  "error",
+  "setState",
+])
+
 /** Agent identities page independently of the activity of their chats. */
 export function useChatAgentDirectory(
   enabled: Accessor<boolean>,
@@ -387,12 +395,22 @@ export function useChatAgentDirectory(
     // query compute builds its cache entry, i.e. inside an owned scope.
     ownedWrite: true,
   })
+  // Every query in the app notifies this subscriber, many times per fetch,
+  // so the match is one string compare against a hash computed when the key
+  // changes, not two JSON encodings per event. Only events that can change
+  // what `agents` reads (the data, or the status a reset leaves) re-derive
+  // the list: fetch, failed, pause, continue and invalidate only move the
+  // fetch status, and re-deriving a heavy account's directory on each of
+  // them rebuilt every agent row's inputs for nothing.
+  const keyHash = createMemo(() => hashKey(queryKey()))
   onCleanup(
     client.getQueryCache().subscribe((event) =>
       untrack(() => {
         if (event.type !== "updated" && event.type !== "removed") return
-        if (JSON.stringify(event.query.queryKey) === JSON.stringify(queryKey()))
-          setRevision((value) => value + 1)
+        if (event.query.queryHash !== keyHash()) return
+        if (event.type === "updated" && !DATA_ACTIONS.has(event.action.type))
+          return
+        setRevision((value) => value + 1)
       })
     )
   )

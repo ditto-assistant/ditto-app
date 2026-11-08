@@ -167,6 +167,10 @@ function json(
   response.end(JSON.stringify(body))
 }
 
+// Whether the fixture backend says a never-expiring consent gets no expiry
+// (its rollout is on). A case flips it to check the 30-day copy.
+let fixtureUntilRevoked = true
+
 const fixture = createServer(async (request, response) => {
   try {
     const url = new URL(request.url || "/", apiOrigin || "http://127.0.0.1")
@@ -284,7 +288,12 @@ const fixture = createServer(async (request, response) => {
       return
     }
     if (url.pathname === "/api/v5/features") {
-      json(response, 200, { features: { partner_program: true } })
+      json(response, 200, {
+        features: {
+          partner_program: true,
+          oauth_connections_until_revoked: fixtureUntilRevoked,
+        },
+      })
       return
     }
     if (/^\/api\/v5\/consent-requests\/[^/]+$/.test(url.pathname)) {
@@ -491,7 +500,121 @@ async function open(
   currentPage = page
   const response = await page.goto(authOrigin + path)
   check(response?.status() === 200, `auth GET should render 200: ${path}`)
+  await checkDarkPage(page, path)
   return { context: created, page }
+}
+
+let darkPages = 0
+/**
+ * Every auth page renders dark from the server (DITTO-2489): the Carbon dark
+ * palette, a dark canvas, and visible text at WCAG AA contrast (4.5:1, or
+ * 3:1 for large text) against whatever it is painted on. Each page checked
+ * is also kept as a screenshot.
+ */
+async function checkDarkPage(page: Page, path: string) {
+  const seen = await page.evaluate(() => {
+    const root = document.documentElement
+    const canvas = document.createElement("canvas")
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!
+    // Resolve any CSS color (oklch, color-mix, rgba) to sRGB over a base.
+    const rgb = (color: string, base = "#000"): number[] => {
+      ctx.clearRect(0, 0, 1, 1)
+      ctx.fillStyle = base
+      ctx.fillRect(0, 0, 1, 1)
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3))
+    }
+    const lum = ([r, g, b]: number[]) => {
+      const f = (v: number) => {
+        v /= 255
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+      }
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+    }
+    const transparent = (c: string) =>
+      !c || c === "transparent" || /rgba\(0, 0, 0, 0\)/.test(c)
+    // The painted background: layers from the element up, composited.
+    const backdrop = (el: Element | null): number[] => {
+      const layers: string[] = []
+      for (; el; el = el.parentElement) {
+        const c = getComputedStyle(el).backgroundColor
+        if (!transparent(c)) layers.push(c)
+      }
+      let base = "#fff"
+      for (const layer of layers.reverse()) {
+        const [r, g, b] = rgb(layer, base)
+        base = `rgb(${r}, ${g}, ${b})`
+      }
+      return rgb(base)
+    }
+    let worst = 99
+    let worstText = ""
+    let inspected = 0
+    for (const el of Array.from(document.body.querySelectorAll("*"))) {
+      const own = Array.from(el.childNodes).some(
+        (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()
+      )
+      const box = (el as HTMLElement).getBoundingClientRect()
+      if (!own || box.width === 0 || box.height === 0) continue
+      if (
+        el.closest(
+          '[disabled], [aria-disabled="true"], [data-disabled], [hidden]'
+        )
+      )
+        continue
+      const style = getComputedStyle(el)
+      if (style.visibility === "hidden" || Number(style.opacity) === 0) continue
+      const back = backdrop(el)
+      const fore = rgb(style.color, `rgb(${back.join(", ")})`)
+      const [hi, lo] = [lum(fore), lum(back)].sort((a, b) => b - a)
+      const ratio = (hi + 0.05) / (lo + 0.05)
+      const size = parseFloat(style.fontSize)
+      const large =
+        size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700)
+      const score = large ? (ratio * 4.5) / 3 : ratio
+      inspected++
+      if (score < worst) {
+        worst = score
+        worstText = `${el.tagName.toLowerCase()} "${el.textContent!.trim().slice(0, 50)}" ${ratio.toFixed(2)}:1`
+      }
+    }
+    return {
+      cls: root.className,
+      mode: root.getAttribute("data-ditto-mode"),
+      theme: root.getAttribute("data-ditto-theme"),
+      scheme: getComputedStyle(root).colorScheme,
+      canvas: lum(backdrop(document.body)),
+      worst,
+      worstText,
+      inspected,
+    }
+  })
+  check(
+    /\bdark\b/.test(seen.cls) &&
+      !/\blight\b/.test(seen.cls) &&
+      seen.mode === "dark" &&
+      seen.theme === "carbon",
+    `auth renders the Carbon dark palette: ${path} (${JSON.stringify(seen)})`
+  )
+  check(seen.scheme === "dark", `native controls are dark: ${path}`)
+  check(seen.canvas < 0.05, `the page canvas is dark: ${path} (${seen.canvas})`)
+  check(seen.inspected > 0, `contrast inspected some text: ${path}`)
+  check(
+    seen.worst >= 4.5,
+    `all visible text meets WCAG AA contrast: ${path} (worst ${seen.worstText})`
+  )
+  darkPages++
+  await page.screenshot({
+    path: `${output}/dark-${String(darkPages).padStart(2, "0")}-${
+      path
+        .split("?")[0]
+        .replace(/[^a-z0-9]+/gi, "-")
+        .replace(/^-|-$/g, "") || "root"
+    }.png`,
+    fullPage: true,
+  })
 }
 
 try {
@@ -540,6 +663,42 @@ try {
         "unattachable active agents must not be offered"
       )
       await page.screenshot({ path: `${output}/oauth-ssr.png`, fullPage: true })
+      // DITTO-2489: no expiry picker; the page says the connection stays
+      // until it is disconnected, and that Ditto is not told which account
+      // of the app is connecting.
+      check(
+        (await page
+          .locator('select[name="connection_duration"], #oauth-duration')
+          .count()) === 0,
+        "the consent screen offers no expiry picker"
+      )
+      const consentText = await page.locator("body").innerText()
+      check(
+        /stays until you disconnect it/.test(consentText) &&
+          !/Allow access for/.test(consentText),
+        "the consent screen says the connection lasts until disconnected"
+      )
+      check(
+        /not told which account is connecting/.test(consentText),
+        "the naming hint is honest about which account connects"
+      )
+      // Before the backend's rollout the same consent lasts 30 days, and the
+      // page must not promise more.
+      fixtureUntilRevoked = false
+      try {
+        const gated = await context()
+        const gatedPage = await gated.newPage()
+        await gatedPage.goto(authOrigin + oauthPath())
+        const gatedText = await gatedPage.locator("body").innerText()
+        check(
+          /lasts up to 30 days/.test(gatedText) &&
+            !/stays until you disconnect it/.test(gatedText),
+          "before the rollout the consent screen says the connection lasts up to 30 days"
+        )
+        await gated.close()
+      } finally {
+        fixtureUntilRevoked = true
+      }
       const csrf = await page
         .locator('form[action="/auth/oauth/approve"] input[name="csrfToken"]')
         .inputValue()
@@ -618,6 +777,11 @@ try {
         "state and resource survive native POST"
       )
       check(call?.body.agent_id === "main", "the selected destination is sent")
+      check(
+        call?.body.authorization_never_expires === true &&
+          !("authorization_duration_seconds" in (call?.body ?? {})),
+        `a connection asks to last until revoked, with no duration (sent ${JSON.stringify({ never: call?.body.authorization_never_expires, seconds: call?.body.authorization_duration_seconds })})`
+      )
     }
   )
 
@@ -917,6 +1081,35 @@ try {
         !html.includes(sentinel),
         "raw upstream sentinel must not reach HTML"
       )
+      await checkDarkPage(page, "upstream error")
+    }
+  )
+
+  await runCase(
+    "signed-out sign-in, sign-up and consent pages render dark",
+    async () => {
+      assert.ok(browser)
+      for (const javaScriptEnabled of [false, true]) {
+        const created = await browser.newContext({
+          javaScriptEnabled,
+          viewport: { width: 390, height: 844 },
+          locale: "en-US",
+        })
+        contexts.push(created)
+        for (const path of ["/login", "/signup", oauthPath()]) {
+          const page = await created.newPage()
+          currentPage = page
+          const response = await page.goto(authOrigin + path)
+          check(
+            response?.status() === 200,
+            `signed-out auth GET should render 200: ${path}`
+          )
+          await checkDarkPage(
+            page,
+            `${javaScriptEnabled ? "js" : "no-js"} signed-out ${path}`
+          )
+        }
+      }
     }
   )
 
@@ -969,14 +1162,12 @@ try {
             styles: downloadedStyles,
             requests,
             sockets,
-            scriptTags: await page
-              .locator("script")
-              .evaluateAll((elements) =>
-                elements.map((element) => ({
-                  src: element.getAttribute("src"),
-                  type: element.getAttribute("type"),
-                }))
-              ),
+            scriptTags: await page.locator("script").evaluateAll((elements) =>
+              elements.map((element) => ({
+                src: element.getAttribute("src"),
+                type: element.getAttribute("type"),
+              }))
+            ),
           },
           null,
           2
@@ -1256,6 +1447,7 @@ try {
     apiOrigin,
     cases: cases.length,
     assertions,
+    darkPagesChecked: darkPages,
     negativeControls: cases.filter(
       (entry) =>
         (entry.name.startsWith("SSR assertion") ||

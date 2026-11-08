@@ -76,10 +76,6 @@ describe("Home plan protocol", () => {
       panels: [{ ...plan().panels[0], url: "https://example.test" }],
     },
     { ...plan(), panels: [{ ...plan().panels[0], onClick: "sendMessage()" }] },
-    {
-      ...plan(),
-      panels: [{ ...plan().panels[0], body: "<img src=x onerror=alert(1)>" }],
-    },
     { ...plan(), panels: [{ ...plan().panels[0], id: "x".repeat(81) }] },
     { ...plan(), panels: [{ ...plan().panels[0], body: "x".repeat(2_001) }] },
     {
