@@ -8,6 +8,7 @@ import type { JSX } from "@solidjs/web"
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/lib/updateService", () => ({
+  handleLazyLoadError: vi.fn(() => true),
   applyUpdate: vi.fn(),
   isOutdatedChunkError: () => false,
   recoverFromBrokenBuild: vi.fn(() => true),
