@@ -153,6 +153,25 @@ export function useHomePanels(options: {
   let requestVersion = 0
   let activeController: AbortController | null = null
   let disposed = false
+  // A reload or navigation aborts the in-flight request from under us. That
+  // is an interruption, not a failure: its pending marker must survive the
+  // page going away, or the question is lost with the reload.
+  let leaving = false
+  const markLeaving = () => {
+    leaving = true
+  }
+  // A page restored from the back/forward cache is alive again.
+  const markShown = () => {
+    leaving = false
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", markLeaving)
+    window.addEventListener("pageshow", markShown)
+    onCleanup(() => {
+      window.removeEventListener("pagehide", markLeaving)
+      window.removeEventListener("pageshow", markShown)
+    })
+  }
 
   /** Fetch again the evidence a restored answer showed. Read-only. */
   const refreshEvidence = (saved: RestoredHomeSession, forIdentity: string) => {
@@ -370,6 +389,21 @@ export function useHomePanels(options: {
       return plan
     } catch (cause) {
       if (!isCurrent()) return null
+      // Aborted by something other than Stop (the page unloading cancels the
+      // fetch): keep the pending marker and offer the question again.
+      if (
+        leaving ||
+        (cause instanceof DOMException && cause.name === "AbortError")
+      ) {
+        setState({
+          ...initial,
+          busy: false,
+          progress: null,
+          error: interruptedMessage(),
+          interrupted: instruction,
+        })
+        return null
+      }
       const error =
         cause instanceof HomePanelsValidationError
           ? t(msg("Ditto couldn't finish this answer. Please try again."))

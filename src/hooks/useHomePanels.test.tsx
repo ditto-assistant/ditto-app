@@ -402,6 +402,27 @@ describe("Home conversation survives a reload (DITTO-2146)", () => {
     expect(mocks.request).toHaveBeenCalledTimes(1)
   })
 
+  it("keeps the question when the reload itself aborts the request", async () => {
+    // The browser cancels in-flight fetches as the page unloads; that reaches
+    // the hook as a rejection while the page is still alive.
+    const pending = deferred<string>()
+    mocks.request.mockReturnValue(pending.promise)
+    const first = mount()
+    const task = first.hook().submit("Make me a catch-up brief")
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+    window.dispatchEvent(new Event("pagehide"))
+    pending.reject(
+      new DOMException("The user aborted a request.", "AbortError")
+    )
+    await expect(task).resolves.toBeNull()
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().interrupted()).toBe("Make me a catch-up brief")
+    expect(reloaded.hook().error()).toContain("didn't finish answering")
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+  })
+
   it("keeps the earlier answer when a follow-up is interrupted", async () => {
     mocks.request.mockResolvedValueOnce(JSON.stringify(plan()))
     const first = mount()
