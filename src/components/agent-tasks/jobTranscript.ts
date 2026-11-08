@@ -127,7 +127,8 @@ export function mergeJobEvents(
   if (previous?.jobId !== jobId) return { jobId, events: incoming }
   // Rows are append-only: an id already seen is already right.
   const byId = new Map(previous.events.map((event) => [event.id, event]))
-  for (const event of incoming) if (!byId.has(event.id)) byId.set(event.id, event)
+  for (const event of incoming)
+    if (!byId.has(event.id)) byId.set(event.id, event)
   if (byId.size === previous.events.length) return previous
   return {
     jobId,
