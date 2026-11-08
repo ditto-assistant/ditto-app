@@ -106,7 +106,7 @@ describe("AgentIntegrationsTabContent", () => {
 
     await fireEvent.click(screen.getByRole("link", { name: /mcp server/i }))
 
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("mcp")
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("ditto-mcp")
     expect(mocks.closeSettingsModal).not.toHaveBeenCalled()
     expect(mocks.returnFromSettings).not.toHaveBeenCalled()
   })

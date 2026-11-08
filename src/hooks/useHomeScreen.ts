@@ -316,6 +316,7 @@ export type SettingsSurfaceTab =
   | "voice"
   | "storage"
   | "mcp"
+  | "ditto-mcp"
   | "secrets"
   | "consoles"
   | "import"
@@ -347,6 +348,7 @@ export const normalizeSettingsSurfaceTab = (
     case "voice":
     case "storage":
     case "mcp":
+    case "ditto-mcp":
     case "secrets":
     case "consoles":
     case "import":
@@ -404,6 +406,15 @@ export const normalizeSettingsSurfaceTab = (
     // Teleport became a section of the Ditto Code page (DITTO-2124).
     case "teleport":
       return "ditto-code"
+    // "MCP servers & tools" split in two (DITTO-2524): /settings/mcp keeps the
+    // third-party servers Ditto uses; connecting Ditto into Claude, Codex,
+    // Cursor and the rest, with the personal MCP keys, is its own page.
+    case "mcp-keys":
+    case "mcp-setup":
+    case "use-ditto":
+      return "ditto-mcp"
+    case "mcp-servers":
+      return "mcp"
     default:
       return null
   }

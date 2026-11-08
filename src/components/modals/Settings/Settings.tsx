@@ -35,6 +35,10 @@ import NotificationsTabContent from "@/components/modals/Settings/NotificationsT
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
+import {
+  MCPServersLink,
+  UseDittoElsewhereLink,
+} from "@/components/modals/Settings/MCPCrossLinks"
 import ConsolesTabContent from "@/components/modals/Settings/ConsolesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import InstructionExtensionsSection from "@/components/modals/Settings/InstructionExtensionsSection"
@@ -279,8 +283,15 @@ function useSettingsContent(
       case "mcp":
         return (
           <SettingsPage class="settings-mcp-page">
-            <MCPKeysTabContent />
             <MCPServersTabContent />
+            <UseDittoElsewhereLink />
+          </SettingsPage>
+        )
+      case "ditto-mcp":
+        return (
+          <SettingsPage class="settings-mcp-page">
+            <MCPKeysTabContent />
+            <MCPServersLink />
           </SettingsPage>
         )
       case "secrets":
@@ -606,6 +617,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "mcp"}>
                       {content.tabContent("mcp")}
+                    </Match>
+                    <Match when={activeTab() === "ditto-mcp"}>
+                      {content.tabContent("ditto-mcp")}
                     </Match>
                     <Match when={activeTab() === "secrets"}>
                       {content.tabContent("secrets")}

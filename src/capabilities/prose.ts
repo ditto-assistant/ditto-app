@@ -422,29 +422,55 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "mcp",
     category: "integrations",
     summary:
-      "Connect Ditto to MCP clients like Codex, Cursor, and Claude, and add custom MCP servers with per-key tool permissions. This is the one place to create and revoke your personal MCP keys; the Developer console links here.",
+      "Add third-party MCP servers whose tools Ditto can use in chats. Each server can be signed in with OAuth, turned off, edited or removed, and its tools reviewed. Connecting Ditto itself to Claude, Codex or Cursor is on the Use Ditto in other apps page.",
     exampleQueries: [
       "add an MCP server",
+      "connect a custom MCP server",
       "manage MCP tools",
-      "connect Cursor",
-      "walk me through MCP connection",
-      "how do I set up MCP",
+      "reconnect an MCP server",
     ],
     howTo: [
-      "Open Settings → MCP servers & tools",
-      "Create an MCP API key (or pick an existing one)",
-      "Choose which tools that key is allowed to use",
-      "To add your own server, enter its name and URL/command under MCP Servers",
-      "Copy the API key into your MCP client (Cursor, Codex, or Claude) to finish connecting",
+      "Open Settings → Connections → MCP servers",
+      "Choose Add Server and enter its name and URL",
+      "If the server uses OAuth, choose Connect and finish signing in",
+      "Expand a server to review its tools, or turn it off without removing it",
     ],
     keywords: [
       "model context protocol",
+      "mcp server",
+      "custom server",
+      "third-party tools",
+      "oauth",
+      "server",
+    ],
+  },
+  {
+    tab: "ditto-mcp",
+    category: "integrations",
+    summary:
+      "Use Ditto from Claude, Codex, Grok, OpenCode, Cursor, Antigravity and other MCP clients: step-by-step setup for each, the Ditto MCP URL, and your personal MCP API keys. This is the one place to create and revoke personal MCP keys; the Developer console links here.",
+    exampleQueries: [
+      "connect Cursor",
+      "connect Claude Code to Ditto",
+      "walk me through MCP connection",
+      "how do I set up MCP",
+      "create an MCP API key",
+    ],
+    howTo: [
+      "Open Settings → Connections → Use Ditto in other apps",
+      "Pick your app (Claude, Codex, Grok, OpenCode, Cursor or Antigravity) and the surface you use",
+      "Follow its steps: most sign in with OAuth using the Ditto MCP URL; others take an API key",
+      "To revoke a key or create a custom-named one, open Manage API Keys",
+    ],
+    keywords: [
+      "model context protocol",
+      "mcp url",
+      "mcp keys",
       "cursor",
       "codex",
-      "connection",
-      "connect",
-      "server",
+      "claude",
       "client",
+      "connect",
     ],
   },
   {
@@ -487,7 +513,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "consoles",
     category: "account",
     summary:
-      "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → MCP servers & tools. These consoles replaced the app's Companies, App development and Model routing pages.",
+      "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → Connections → Use Ditto in other apps. These consoles replaced the app's Companies, App development and Model routing pages.",
     exampleQueries: [
       "create a company",
       "invite someone to my team",
@@ -498,7 +524,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: [
       "Open Settings → Admin & developer",
       "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps, and organization and endpoint keys",
-      "Create or revoke your personal MCP keys in Settings → MCP servers & tools",
+      "Create or revoke your personal MCP keys in Settings → Connections → Use Ditto in other apps",
       "The console opens in a new tab, signed in with the same account",
     ],
     keywords: [
