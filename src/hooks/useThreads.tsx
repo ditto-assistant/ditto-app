@@ -184,6 +184,15 @@ interface ThreadContextType {
    * the sidebar from showing the writer default until the next sessions read.
    */
   applyThreadTitle: (sessionId: string, title: string) => void
+  /**
+   * Publish a connected chat's memory-saving state onto every loaded copy of
+   * its row. Sends nothing; `undefined` restores the "older backend" reading
+   * (saving on).
+   */
+  applyThreadMemorySaving: (
+    sessionId: string,
+    memorySaving: boolean | undefined
+  ) => void
   /** Capture request scope/revisions before fetching remote directory titles. */
   captureDirectoryTitleUpdate: () => (
     rows: readonly { threadId: string; title: string; kgID: string }[]
@@ -551,6 +560,14 @@ export function ThreadProvider(props: {
     if (!sessionId || trimmed === "") return
     advanceTitleRevision(sessionId)
     patchSidebarSession(sessionId, { title: trimmed })
+  }
+
+  const applyThreadMemorySaving = (
+    sessionId: string,
+    memorySaving: boolean | undefined
+  ) => {
+    if (!sessionId) return
+    patchSidebarSession(sessionId, { memorySaving })
   }
 
   const captureDirectoryTitleUpdate = () => {
@@ -1303,6 +1320,7 @@ export function ThreadProvider(props: {
         threadActivityAt,
         createThread,
         applyThreadTitle,
+        applyThreadMemorySaving,
         captureDirectoryTitleUpdate,
         updateThread,
         deleteThread,

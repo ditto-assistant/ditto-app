@@ -58,8 +58,19 @@
   color: var(--app-ink);
   font-size: 14px;
 }
-.contact-context-slot:has(> .conversation-context:empty) {
+.contact-context-slot:has(> .conversation-context:empty):not(
+    :has(> .chat-memory-saving)
+  ) {
   display: none;
+}
+.contact-context-slot > .chat-memory-saving {
+  min-height: 44px;
+  padding-inline: 0;
+}
+.contact-context-slot
+  > .chat-memory-saving
+  + .conversation-context:not(:empty) {
+  margin-top: 16px;
 }
 .conversation-context section + section {
   margin-top: 24px;
