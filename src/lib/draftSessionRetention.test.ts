@@ -2,11 +2,43 @@ import { afterEach, expect, it } from "vitest"
 import {
   clearTransitionInputs,
   rememberTransitionInput,
+  retainedDirtyDrafts,
   takeTransitionInput,
   type TransitionInputScope,
 } from "./draftSessionRetention"
 
-afterEach(clearTransitionInputs)
+afterEach(() => {
+  clearTransitionInputs()
+  retainedDirtyDrafts.clear()
+})
+
+it("warns before unloading while the only copy of an account draft is in memory", () => {
+  const unloading = () => {
+    const event = new Event("beforeunload", { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  const scope: TransitionInputScope = {
+    uid: "account-b",
+    graphAlias: "work",
+    graphReady: true,
+    kgID: "kg-work",
+    agentID: "thread",
+    surface: "chat",
+  }
+  expect(unloading()).toBe(false)
+  rememberTransitionInput(scope, "new typing")
+  expect(unloading()).toBe(true)
+  retainedDirtyDrafts.set("old-account-draft", {
+    prompt: "unsynced text",
+    updatedAt: 1,
+    dirty: true,
+  })
+  clearTransitionInputs()
+  expect(unloading()).toBe(true)
+  retainedDirtyDrafts.clear()
+  expect(unloading()).toBe(false)
+})
 
 it("retains pending input through resolution of the same workspace without sharing it with other scopes", () => {
   const loading: TransitionInputScope = {

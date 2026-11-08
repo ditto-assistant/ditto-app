@@ -4,9 +4,56 @@ import type { DraftRecord, DraftScope } from "./composerDrafts"
 export const DRAFT_KEY_PREFIX = "ditto:composer-draft:v1:"
 
 // Unsynced drafts leave disk while another account is active, but remain in
-// this tab until their owner returns or the account is removed.
-export const retainedDirtyDrafts = new Map<string, DraftRecord>()
-const transitionInputs = new Map<string, { uid: string; value: string }>()
+// this tab until their owner returns or the account is removed. A browser
+// reload would discard that sole copy. Warn on an ordinary unload while one
+// exists, without writing the inactive account's plaintext back to disk.
+let guardedWindow: Window | undefined
+const warnBeforeLosingSessionDrafts = (event: BeforeUnloadEvent) => {
+  event.preventDefault()
+  event.returnValue = ""
+}
+
+function syncSessionDraftUnloadGuard() {
+  const nextWindow = typeof window === "undefined" ? undefined : window
+  const needed = retainedDirtyDrafts.size > 0 || transitionInputs.size > 0
+  if (guardedWindow && (!needed || guardedWindow !== nextWindow)) {
+    guardedWindow.removeEventListener(
+      "beforeunload",
+      warnBeforeLosingSessionDrafts
+    )
+    guardedWindow = undefined
+  }
+  if (nextWindow && needed && !guardedWindow) {
+    nextWindow.addEventListener("beforeunload", warnBeforeLosingSessionDrafts)
+    guardedWindow = nextWindow
+  }
+}
+
+class SessionDraftMap<K, V> extends Map<K, V> {
+  override set(key: K, value: V): this {
+    super.set(key, value)
+    syncSessionDraftUnloadGuard()
+    return this
+  }
+
+  override delete(key: K): boolean {
+    const deleted = super.delete(key)
+    if (deleted) syncSessionDraftUnloadGuard()
+    return deleted
+  }
+
+  override clear(): void {
+    if (!this.size) return
+    super.clear()
+    syncSessionDraftUnloadGuard()
+  }
+}
+
+export const retainedDirtyDrafts = new SessionDraftMap<string, DraftRecord>()
+const transitionInputs = new SessionDraftMap<
+  string,
+  { uid: string; value: string }
+>()
 let activeOwner: { uid: string; accountVersion: number } | null = null
 
 export const setActiveDraftOwner = (owner: typeof activeOwner) => {
