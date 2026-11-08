@@ -20,6 +20,8 @@ import {
   HEAVY_ACCOUNT_SCENARIO,
   HEAVY_ACCOUNT_TELEGRAM_CHATS,
   heavyAccountFixture,
+  connectorHeavyAccountFixture,
+  CONNECTOR_HEAVY_ACCOUNT_SCENARIO,
   heavyTelegramChatId,
   heavyTelegramMessages,
 } from "./scenarios/heavyAccount"
@@ -3118,8 +3120,14 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
 
 // ?scenario=heavy-account: the heaviest real account's shape
 // (scenarios/heavyAccount.ts). Telegram messages are built on first read.
-if (simulatorScenario() === HEAVY_ACCOUNT_SCENARIO) {
-  const heavy = heavyAccountFixture()
+if (
+  simulatorScenario() === HEAVY_ACCOUNT_SCENARIO ||
+  simulatorScenario() === CONNECTOR_HEAVY_ACCOUNT_SCENARIO
+) {
+  const heavy =
+    simulatorScenario() === CONNECTOR_HEAVY_ACCOUNT_SCENARIO
+      ? connectorHeavyAccountFixture()
+      : heavyAccountFixture()
   simulatorChatAgentRows.push(...heavy.agents)
   simulatorSessions.push(...heavy.sessions)
   const lazy = new Map<string, number>()

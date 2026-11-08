@@ -1,4 +1,5 @@
 import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
+import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
 import { registerGenUIDeckCard } from "@/components/shell/genUIDeckIndex"
@@ -540,8 +541,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const threadCompaction = useThreadCompactions(activeAgentID)
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
-  // exact cache key the composer/socket reducers already maintain.
-  const chatQueueQuery = useQuery(() => ({
+  // exact cache key the composer/socket reducers already maintain. The rows
+  // are read from the cache (useChatQueueSnapshot below), never this query's
+  // `.data`, so a thread switch is not held behind this fetch (DITTO-2553).
+  useQuery(() => ({
     queryKey: chatQueueKey(activeGraph().kgID, activeAgentID()),
     queryFn: () =>
       listChatMessagesREST(activeAgentID(), activeGraph().kgID).then(
@@ -559,8 +562,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     refetchOnWindowFocus: false,
     retry: false,
   }))
+  const chatQueueState = useChatQueueSnapshot(() =>
+    chatQueueKey(activeGraph().kgID, activeAgentID())
+  )
   const failedPrompts = createChatFeedFailedPrompts(
-    chatQueueQuery,
+    chatQueueState,
     activeAgentID,
     () => authUser()?.uid ?? ""
   )
