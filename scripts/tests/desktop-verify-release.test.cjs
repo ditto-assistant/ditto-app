@@ -17,6 +17,11 @@ test("publication verification binds the reviewed source, asset and update metad
       createHash(algorithm).update(value).digest(encoding)
     const sha256 = digest("sha256", zip, "hex")
     const sha512 = digest("sha512", zip, "base64")
+    const dmgName = "Ditto-1.2.3-mac-arm64.dmg"
+    const dmg = Buffer.from("fixture DMG")
+    const sums = Buffer.from(
+      `${digest("sha256", dmg, "hex")}  ${dmgName}\n${sha256}  ${name}\n`
+    )
     const metadata = Buffer.from(
       JSON.stringify({
         version: "1.2.3",
@@ -39,15 +44,19 @@ test("publication verification binds the reviewed source, asset and update metad
       assets: [
         record(name, zip),
         record("latest-mac.yml", metadata),
-        record("Ditto-1.2.3-mac-arm64.dmg", zip),
-        record("SHA256SUMS.txt", zip),
+        record(dmgName, dmg),
+        record("SHA256SUMS.txt", sums),
       ],
     }
     const releaseFile = join(dir, "draft.json")
     const metadataFile = join(dir, "latest-mac.yml")
     const zipFile = join(dir, name)
+    const dmgFile = join(dir, dmgName)
+    const sumsFile = join(dir, "SHA256SUMS.txt")
     writeFileSync(zipFile, zip)
     writeFileSync(metadataFile, metadata)
+    writeFileSync(dmgFile, dmg)
+    writeFileSync(sumsFile, sums)
     const check = () => {
       writeFileSync(releaseFile, JSON.stringify(release))
       return spawnSync(
@@ -60,6 +69,8 @@ test("publication verification binds the reviewed source, asset and update metad
           tag,
           source,
           sha256,
+          dmgFile,
+          sumsFile,
         ],
         { encoding: "utf8" }
       ).status
@@ -76,6 +87,26 @@ test("publication verification binds the reviewed source, asset and update metad
     writeFileSync(zipFile, zip)
     writeFileSync(metadataFile, "{}")
     assert.notEqual(check(), 0)
+    writeFileSync(metadataFile, metadata)
+    assert.equal(check(), 0)
+    // The DMG people download must be the bytes GitHub recorded (DITTO-2435).
+    writeFileSync(dmgFile, "tampered DMG")
+    assert.notEqual(check(), 0)
+    writeFileSync(dmgFile, dmg)
+    // A checksum list that disagrees with the DMG is refused even when GitHub
+    // recorded it faithfully.
+    const wrongSums = Buffer.from(
+      `${"0".repeat(64)}  ${dmgName}\n${sha256}  ${name}\n`
+    )
+    writeFileSync(sumsFile, wrongSums)
+    const sumsIndex = release.assets.findIndex(
+      (asset) => asset.name === "SHA256SUMS.txt"
+    )
+    release.assets[sumsIndex] = record("SHA256SUMS.txt", wrongSums)
+    assert.notEqual(check(), 0)
+    writeFileSync(sumsFile, sums)
+    release.assets[sumsIndex] = record("SHA256SUMS.txt", sums)
+    assert.equal(check(), 0)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
