@@ -15,6 +15,26 @@ export const HomePinnedPanelSchema = HomePanelSchema.extend({
   memorySearch: z
     .strictObject({
       query: z.string().trim().min(1).max(300),
+      additionalQueries: z
+        .array(z.string().trim().min(1).max(300))
+        .max(3)
+        .optional(),
+      window: z
+        .strictObject({
+          since: z.string().datetime({ offset: true }),
+          until: z.string().datetime({ offset: true }),
+        })
+        .refine(
+          (value) => Date.parse(value.since) < Date.parse(value.until),
+          "Invalid search window"
+        )
+        .optional(),
+      rollingWindowMs: z
+        .number()
+        .int()
+        .positive()
+        .max(366 * 86_400_000)
+        .optional(),
       media: z.literal("images").optional(),
       backend: z.string().url().max(300),
     })

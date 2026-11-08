@@ -201,3 +201,36 @@ describe("bounded Home read recipes", () => {
     expect(() => resolveHomeRead(memory, "Not/AZone", now)).toThrow()
   })
 })
+
+it.each([
+  { searchQuery: "private facts" },
+  { additionalQueries: ["private facts"] },
+])("rejects memory searches for provided-context plans: %j", (fields) => {
+  expect(() =>
+    parseHomeReadPlan(
+      JSON.stringify({
+        version: 1,
+        focus: "answer",
+        context: "provided",
+        ...fields,
+      }),
+      "Explain gravity"
+    )
+  ).toThrow()
+})
+it("rejects reversed search windows", () => {
+  expect(() =>
+    parseHomeReadPlan(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        searchQuery: "projects",
+        searchWindow: {
+          since: "2026-11-08T00:00:00Z",
+          until: "2026-11-01T00:00:00Z",
+        },
+      }),
+      "Recent projects"
+    )
+  ).toThrow()
+})

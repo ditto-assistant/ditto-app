@@ -33,7 +33,9 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { useHomePinnedData } from "@/hooks/useHomePinnedData"
 import type { HomeDataset } from "@/lib/homeDataRequests"
 import HomeConnectedApps from "./HomeConnectedApps"
+import { HomeQueryStatus } from "./HomeQueryStatus"
 import { HomeAnswerText } from "./HomeAnswerText"
+import { HomeAnswerMarkdown } from "./HomeAnswerMarkdown"
 import { HomeDataGrid, HomeDataPanel } from "./HomeDataPanel"
 import { homeDataVisualForPanel, homeEventSourceId } from "./homeDataAdapter"
 import { useHomePanels } from "@/hooks/useHomePanels"
@@ -306,9 +308,9 @@ function Panel(props: {
         </div>
       </header>
       <Show when={props.panel.body}>
-        <p class="mb-4 whitespace-pre-wrap break-words text-sm leading-relaxed opacity-85 [overflow-wrap:anywhere]">
-          <HomeAnswerText text={props.panel.body!} />
-        </p>
+        <div class="mb-4 opacity-85">
+          <HomeAnswerMarkdown text={props.panel.body!} />
+        </div>
       </Show>
       <Show
         when={dataLayout()}
@@ -913,13 +915,7 @@ export function HomeChatWorkspace(props: {
         </p>
       </Show>
       <Show when={assistant.busy()}>
-        <p
-          role="status"
-          class="mt-5 flex items-center gap-2 text-sm text-muted-foreground"
-        >
-          <Sparkles size={16} class="animate-pulse" />
-          {t(msg("Finding the shape of things…"))}
-        </p>
+        <HomeQueryStatus progress={assistant.progress()} />
       </Show>
       <Show when={assistant.result()}>
         <section
@@ -941,17 +937,31 @@ export function HomeChatWorkspace(props: {
                     .at(-1)?.content
                 }
               </p>
-              <p class="max-w-[70ch] whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]">
+              <p
+                class={[
+                  "max-w-[70ch] whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]",
+                  {
+                    hidden: assistant
+                      .result()!
+                      .panels.some(
+                        (panel) => panel.body === assistant.result()!.message
+                      ),
+                  },
+                ]}
+              >
                 <HomeAnswerText text={assistant.result()!.message} />
               </p>
               <Show when={assistant.result()?.memorySearch}>
                 <p class="mt-2 text-xs text-muted-foreground">
-                  {t(
-                    msg(
-                      "Searched this memory space · {{count}} related results"
-                    ),
-                    { count: assistant.result()!.memorySearch!.sources.length }
-                  )}
+                  {t(msg("Saved memories · {{count}} related results"), {
+                    count: assistant.result()!.memorySearch!.sources.length,
+                  })}
+                  <Show
+                    when={assistant.result()!.memorySearch!.media !== "images"}
+                  >
+                    {" · "}
+                    {t(msg("Current status may have changed"))}
+                  </Show>
                 </p>
               </Show>
               <Show
@@ -1011,6 +1021,14 @@ export function HomeChatWorkspace(props: {
                               memorySearch: {
                                 query: assistant.result()!.memorySearch!.query,
                                 media: assistant.result()!.memorySearch!.media,
+                                additionalQueries:
+                                  assistant.result()!.memorySearch!
+                                    .additionalQueries,
+                                window:
+                                  assistant.result()!.memorySearch!.window,
+                                rollingWindowMs:
+                                  assistant.result()!.memorySearch!
+                                    .rollingWindowMs,
                                 backend: getAPIBaseURL(),
                               },
                             }

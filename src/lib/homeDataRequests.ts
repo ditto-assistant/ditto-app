@@ -70,10 +70,22 @@ export const HomeReadPlanSchema = z
     version: z.literal(1),
     focus: z.enum(["answer", "sources", "data", "clarify"]),
     useConversation: z.boolean().default(false),
+    context: z.enum(["personal", "provided"]).default("personal"),
+    additionalQueries: z
+      .array(z.string().trim().min(1).max(300))
+      .max(3)
+      .default([]),
     message: z.string().max(1_000).default(""),
     reads: z.array(readSchema).max(2).default([]),
     searchQuery: z.string().trim().min(1).max(300).optional(),
     searchMedia: z.literal("images").optional(),
+    searchWindow: z
+      .strictObject({ since: instant, until: instant })
+      .refine(
+        (value) => Date.parse(value.since) < Date.parse(value.until),
+        "Invalid search window"
+      )
+      .optional(),
   })
   .superRefine((plan, ctx) => {
     if (
@@ -83,8 +95,19 @@ export const HomeReadPlanSchema = z
       ctx.addIssue({ code: "custom", message: "Duplicate reads" })
     if ((plan.focus === "data") !== plan.reads.length > 0)
       ctx.addIssue({ code: "custom", message: "Data focus requires a read" })
-    if (plan.searchQuery && plan.focus !== "sources")
+    if (
+      (plan.searchQuery || plan.additionalQueries.length) &&
+      !["sources", "answer"].includes(plan.focus)
+    )
       ctx.addIssue({ code: "custom", message: "Search requires sources focus" })
+    if (
+      plan.context === "provided" &&
+      (plan.searchQuery || plan.additionalQueries.length || plan.searchWindow)
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Provided context must not search memories",
+      })
     if (plan.searchMedia && !plan.searchQuery)
       ctx.addIssue({ code: "custom", message: "Image search requires a query" })
     for (const read of plan.reads) {
@@ -501,8 +524,11 @@ export function parseHomeReadPlan(
 }
 
 export const HOME_READS_SYSTEM_PROMPT = `HOME_DATA_REQUESTS_V1
-Plan read-only data for a Home question. Return ONLY {"version":1,"focus":"answer"|"sources"|"data"|"clarify","message":"Short clarification if needed","reads":[],"searchQuery":"optional memory search"}.
-Home is a general-purpose assistant, not a menu of dashboard use cases. For explanations, writing, coding help, brainstorming, comparisons, reasoning, advice, hypothetical plans, or calculations using user-provided values, use focus answer with reads:[] and no searchQuery. Words such as meeting, agenda, memory, statistics, forecast, or calendar do NOT by themselves require a data read: designing a meeting agenda is an answer; looking up the user's actual meetings is a Calendar read. Do not search personal memories to answer general knowledge. Use clarify only when missing information genuinely prevents a useful answer, not because a topic has no specialized widget. For requests needing unavailable live tools or actions, use answer so the assistant can explain the specific limitation and help with what is possible. Do not pretend to have web search, email reads, or write tools.
+Plan read-only data for a Home question. Return ONLY {"version":1,"focus":"answer"|"sources"|"data"|"clarify","context":"personal"|"provided","message":"Short clarification if needed","reads":[],"searchQuery":"optional memory search","additionalQueries":[]}.
+Home is a general-purpose assistant with access to the user's stored memories, not a menu of dashboard use cases.
+Always classify context as "personal" or "provided". Personal is the default: a request whose answer depends on who the user is, their life, relationships, company, projects, history, priorities or current situation MUST retrieve memory, even if phrased as creative writing, advice, a story, or a briefing. Never classify a real personal/company briefing or autobiography as self-contained writing. "Tell me my life story" needs personal memories about background, career, relationships and milestones. "Give me an Omni Aura daily briefing" needs Omni Aura context, recent decisions, priorities and open loops. Do not require a loaded dashboard or ask the user to repeat facts before searching. Empty dashboard sources say nothing about the memory corpus.
+Set context:"provided" ONLY if the supplied conversation/content or general knowledge is sufficient without knowing anything else about this user, or the user explicitly asks to arrange/filter already visible Home items. Personal requests use focus sources and searchQuery. For broad synthesis add additionalQueries (up to 3 complementary semantic queries) spanning distinct aspects, preserving the subject/company names. Search for the underlying facts, not the literal request "tell me my life story". For briefings search decisions, active work, priorities and open loops; dates of retrieved evidence determine freshness, never assume it is from today. For a life story search background/education, career/company journey, relationships/interests and major milestones. For daily/current/recent briefings, include searchWindow:{"since":"RFC3339 instant","until":"RFC3339 instant"} covering the last 7 days through now, so old semantic matches cannot crowd out recent activity. For an explicit historical period use its actual bounds. Omit searchWindow for a whole-life story or timeless personal context. Never place date words in a query instead of using this window. Do not invent biographical facts or names. Resolve the user's name only from supplied account identity or conversation.
+For SELF-CONTAINED explanations, writing, coding help, brainstorming, comparisons, reasoning, advice, hypothetical plans, or calculations using user-provided values, use context provided, focus answer with reads:[] and no searchQuery. Personalized versions require context personal and retrieval first. Words such as meeting, agenda, memory, statistics, forecast, or calendar do NOT by themselves require a data read: designing a meeting agenda is an answer; looking up the user's actual meetings is a Calendar read. Do not search personal memories to answer general knowledge. Use clarify only when missing information genuinely prevents a useful answer, not because a topic has no specialized widget. For requests needing unavailable live tools or actions, use answer so the assistant can explain the specific limitation and help with what is possible. Do not pretend to have web search, email reads, or write tools.
 Set optional useConversation:true when the latest request continues or revises the previous answer, including shorthand such as "shorter", "more casual", "give me alternatives", or "why?". Otherwise omit it. Resolve follow-up subjects from the supplied conversation.
 For existing supplied chats, worlds, photos, documents or activity use focus sources with no reads. For questions requiring the user's actual Calendar events use focus data and a calendar read. For counts/time series of recorded memories use a memory_stats read. For questions about the user's prior discussions, decisions, people, projects, or facts in memory, use focus sources with searchQuery: a concise semantic search preserving the distinguishing names and topic. This searches the active memory space beyond recent Home items. Only when the user asks to see photos, add the OPTIONAL field searchMedia:"images" alongside searchQuery preserving the distinguishing name. For ordinary memory questions, OMIT searchMedia entirely; never add it just because a memory might contain a photo. For example photos of my dog Buddy requires searchQuery:"Buddy dog", searchMedia:"images". Do not restrict a specific photo request to recent Home images. Use searchQuery only when personal historical context is needed; omit it for general answers and when arranging already supplied recent items. Never answer a historical question from titles alone. You have no arbitrary tools. Never claim Calendar is inaccessible before requesting the supported read. If an exact personal metric is unsupported (e.g. productivity, emotions, project completion or a topic-specific count), use answer to explain what cannot be measured and help with a method or interpretation, or search relevant memories for a qualitative answer. Never substitute a memory-volume chart or fabricate measurements.
 At most two reads, at most one of each kind, unique alphanumeric IDs. Calendar read: {"id":"calendar","kind":"calendar","range":{"preset":"next_7_days"}}. Optional accountId/calendarId MUST exactly match supplied owned choices; omit for the selected/default account and primary calendar. Optional calendarName is an exact calendar name literally mentioned in the latest instruction (e.g. Work); the app matches it against owned calendars and asks on ambiguity. Otherwise the app searches only the selected account primary calendar. Optional q is a literal event search, max160 chars. Use only the distinguishing event keyword literally present in the question, not generic request words such as next, appointment, event, meeting, or calendar. Google matches the whole search expression; "laser appointment" can miss an event titled "Laser". For "When is my next laser appointment? Show it on a calendar and agenda." return {"version":1,"focus":"data","reads":[{"id":"calendar","kind":"calendar","range":{"preset":"next_365_days"},"q":"laser"}]}. For the next matching appointment, use next_365_days so an appointment months away is found. Upcoming windows start at the supplied now, not midnight. Never invent account/calendar IDs, URLs, endpoints or user/graph IDs.

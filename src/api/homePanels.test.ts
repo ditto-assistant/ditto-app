@@ -90,7 +90,12 @@ const dataPlan = {
   ],
 }
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
+  mocks.infer.mockImplementation(async ({ systemPrompt, prompt }) => {
+    if (systemPrompt.includes("GROUNDING REVIEW:"))
+      return JSON.stringify(JSON.parse(prompt).draft)
+    throw new Error("Unexpected model call")
+  })
   mocks.accounts.mockResolvedValue([])
   mocks.data.mockImplementation(async ({ request }) => dataset(request))
 })
@@ -114,6 +119,170 @@ describe("two-stage Home planner", () => {
     expect(mocks.infer).toHaveBeenCalledTimes(3)
     expect(mocks.data).toHaveBeenCalledTimes(1)
   })
+  it.each(["calendar", "memory_stats"] as const)(
+    "keeps trusted %s data visible after two invalid presentation replies",
+    async (kind) => {
+      mocks.data.mockImplementation(async ({ request }) =>
+        kind === "calendar"
+          ? dataset(request)
+          : {
+              id: "dataset:trusted",
+              requestId: request.id,
+              request,
+              kind: "memory_stats",
+              status: "ready",
+              scope: "graph",
+              scopeKey: "scope",
+              graphId: "",
+              fetchedAt: new Date().toISOString(),
+              from: request.from,
+              to: request.to,
+              timezone: request.timezone,
+              bucket: "day",
+              measure: "recorded_memory_pairs",
+              total: 0,
+              buckets: [],
+              complete: true,
+            }
+      )
+      const invalid = JSON.stringify({
+        ...dataPlan,
+        filter: { sourceIds: ["invented-source"] },
+      })
+      mocks.infer
+        .mockResolvedValueOnce(planning(kind))
+        .mockResolvedValueOnce(invalid)
+        .mockResolvedValueOnce(invalid)
+      const result = await requestHomePanels({
+        ...base(),
+        instruction:
+          kind === "calendar"
+            ? "Show my calendar"
+            : "Show my memory activity and statistics",
+      })
+      expect(result.filter).toBeNull()
+      expect(result.panels.map((panel) => panel.layout)).toEqual(
+        kind === "calendar" ? ["calendar"] : ["line", "stats"]
+      )
+      expect(
+        result.panels.every(
+          (panel) =>
+            panel.sourceIds.length === 1 &&
+            panel.sourceIds[0] === "dataset:trusted"
+        )
+      ).toBe(true)
+      expect(mocks.data).toHaveBeenCalledTimes(1)
+      expect(mocks.infer).toHaveBeenCalledTimes(3)
+    }
+  )
+  it.each(["line", "stats", "capped", "capped-stats"])(
+    "retains projection chart and totals for a %s presentation",
+    async (mode) => {
+      mocks.data.mockImplementation(async ({ request }) =>
+        request.kind === "calendar"
+          ? { ...dataset(request), id: "dataset:calendar" }
+          : {
+              id: "dataset:trusted",
+              requestId: request.id,
+              request,
+              kind: "memory_stats",
+              status: "ready",
+              scope: "graph",
+              scopeKey: "scope",
+              graphId: "",
+              fetchedAt: new Date().toISOString(),
+              from: request.from,
+              to: request.to,
+              timezone: request.timezone,
+              bucket: "day",
+              measure: "recorded_memory_pairs",
+              total: 3,
+              buckets: [{ key: "2026-11-06", count: 3 }],
+              complete: true,
+              projection: {
+                method: "trailing_mean_7_days",
+                basisLabel: "Sample baseline",
+                windowDays: 7,
+                horizonDays: 1,
+                points: [{ key: "2026-12-01", count: 3 }],
+              },
+            }
+      )
+      const readPlan = JSON.parse(planning("memory_stats"))
+      if (mode.startsWith("capped"))
+        readPlan.reads.unshift(JSON.parse(planning()).reads[0])
+      mocks.infer
+        .mockResolvedValueOnce(JSON.stringify(readPlan))
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            message: "Projection",
+            filter: null,
+            panels: mode.startsWith("capped")
+              ? [
+                  ...(mode === "capped-stats"
+                    ? [
+                        {
+                          id: "existing-stats",
+                          title: "Existing stats",
+                          layout: "stats",
+                          sourceIds: ["dataset:trusted"],
+                        },
+                      ]
+                    : []),
+                  ...Array.from({ length: 5 }, (_, index) => ({
+                    id: `calendar-${index}`,
+                    title: "Calendar",
+                    layout: "calendar",
+                    sourceIds: ["dataset:calendar"],
+                  })),
+                ]
+              : [
+                  {
+                    id: "data-0-stats",
+                    title: "Chart",
+                    layout: mode,
+                    sourceIds: ["dataset:trusted"],
+                  },
+                ],
+          })
+        )
+      const result = await requestHomePanels({
+        ...base(),
+        instruction:
+          "Project next month's memory activity with an estimated total",
+      })
+      expect(
+        result.panels
+          .filter((panel) => panel.sourceIds[0] === "dataset:trusted")
+          .map((panel) => panel.layout)
+          .sort()
+      ).toEqual(["line", "stats"])
+      expect(result.panels.length).toBeLessThanOrEqual(6)
+      expect(new Set(result.panels.map((panel) => panel.id)).size).toBe(
+        result.panels.length
+      )
+      if (mode.startsWith("capped"))
+        expect(
+          result.panels.some(
+            (panel) => panel.sourceIds[0] === "dataset:calendar"
+          )
+        ).toBe(true)
+      if (mode === "capped-stats") {
+        expect(
+          result.panels.some((panel) => panel.id === "existing-stats")
+        ).toBe(true)
+        expect(
+          result.panels.filter(
+            (panel) => panel.sourceIds[0] === "dataset:calendar"
+          )
+        ).toHaveLength(4)
+      }
+      expect(result.message).toContain("Actual counts may differ")
+      expect(mocks.data).toHaveBeenCalledTimes(
+        mode.startsWith("capped") ? 2 : 1
+      )
+    }
+  )
   it("repairs an invalid read plan once before accessing data", async () => {
     mocks.infer
       .mockResolvedValueOnce(
@@ -157,7 +326,12 @@ describe("two-stage Home planner", () => {
     }
     mocks.infer
       .mockResolvedValueOnce(
-        JSON.stringify({ version: 1, focus: "sources", reads: [] })
+        JSON.stringify({
+          version: 1,
+          focus: "sources",
+          context: "provided",
+          reads: [],
+        })
       )
       .mockResolvedValueOnce(JSON.stringify(plan))
     expect(
@@ -221,7 +395,9 @@ describe("two-stage Home planner", () => {
       instruction: "Show my calendar",
     })
     expect(result.message).toBe("Calendar is unavailable on this backend.")
-    expect(result.panels).toEqual([])
+    expect(result.panels).toEqual([
+      expect.objectContaining({ layout: "brief", body: result.message }),
+    ])
     expect(mocks.infer).toHaveBeenCalledTimes(1)
   })
   it("replaces fabricated data prose and distinguishes an empty partial Calendar read", async () => {
@@ -351,6 +527,7 @@ it("switches from a data view to photos instead without dropping the source requ
       JSON.stringify({
         version: 1,
         focus: "sources",
+        context: "provided",
         message: "",
         reads: [],
       })
@@ -381,7 +558,7 @@ it("switches from a data view to photos instead without dropping the source requ
   expect(result.datasets).toEqual([])
   expect(mocks.data).not.toHaveBeenCalled()
   expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([
-    source,
+    { ...source, id: "source_1" },
   ])
 })
 
@@ -452,7 +629,7 @@ it("renders ready datasets even when the presentation model omits cards", async 
   })
   expect(result.panels).toEqual([
     {
-      id: "data-0",
+      id: "data-0-calendar",
       title: "Calendar",
       layout: "calendar",
       sourceIds: ["dataset:trusted"],
@@ -484,6 +661,20 @@ it("searches the active space for historical questions and renders retrieved evi
     .mockResolvedValueOnce(
       JSON.stringify({ message: "Nothing found", filter: null, panels: [] })
     )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "Peyton proposed notebook-like panels.",
+        filter: null,
+        panels: [
+          {
+            id: "discussion",
+            title: "Discussion",
+            layout: "list",
+            sourceIds: [evidence.id],
+          },
+        ],
+      })
+    )
   const result = await requestHomePanels({
     ...base(),
     graphId: "app_test_owner",
@@ -496,7 +687,7 @@ it("searches the active space for historical questions and renders retrieved evi
     })
   )
   expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([
-    evidence,
+    { ...evidence, id: "source_1" },
   ])
   expect(result.panels[0].sourceIds).toEqual(["memory:old"])
   expect(result.message).not.toContain("Nothing found")
@@ -524,13 +715,11 @@ it("distinguishes memory search failure from zero matches", async () => {
     ...base(),
     instruction: "What did Peyton and I decide?",
   })
-  expect(result.message).toContain("couldn't search")
-  expect(result.panels).toEqual([])
-  expect(mocks.infer).toHaveBeenCalledTimes(2)
-  expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt)).toMatchObject({
-    sources: [],
-    retrievalStatus: "unavailable",
-  })
+  expect(result.message).toContain("couldn't finish")
+  expect(result.panels).toEqual([
+    expect.objectContaining({ layout: "brief", body: result.message }),
+  ])
+  expect(mocks.infer).toHaveBeenCalledTimes(1)
 })
 
 it("does not answer a zero-match historical search using unrelated Home titles", async () => {
@@ -558,7 +747,9 @@ it("does not answer a zero-match historical search using unrelated Home titles",
     ...base(),
     instruction: "What did Peyton and I discuss about the redesign?",
   })
-  expect(result.panels).toEqual([])
+  expect(result.panels).toEqual([
+    expect.objectContaining({ layout: "brief", body: result.message }),
+  ])
   expect(result.message).toContain("search returned no matches")
   expect(mocks.infer).toHaveBeenCalledTimes(2)
   expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt)).toMatchObject({
@@ -632,7 +823,9 @@ it("does not describe a failed photo search as missing photos", async () => {
     instruction: "Photos of my dog Buddy",
   })
   expect(result.message).toContain("does not mean your photos are missing")
-  expect(result.panels).toEqual([])
+  expect(result.panels).toEqual([
+    expect.objectContaining({ layout: "brief", body: result.message }),
+  ])
   expect(mocks.infer).not.toHaveBeenCalled()
 })
 
@@ -693,7 +886,12 @@ it.each([
   async (instruction) => {
     mocks.infer
       .mockResolvedValueOnce(
-        JSON.stringify({ version: 1, focus: "answer", reads: [] })
+        JSON.stringify({
+          version: 1,
+          focus: "answer",
+          context: "provided",
+          reads: [],
+        })
       )
       .mockResolvedValueOnce(JSON.stringify(generalPlan))
     const result = await requestHomePanels({ ...base(), instruction })
@@ -735,6 +933,7 @@ it("retains the previous answer's card text for a semantic follow-up", async () 
       JSON.stringify({
         version: 1,
         focus: "answer",
+        context: "provided",
         reads: [],
         useConversation: true,
       })
@@ -828,4 +1027,645 @@ it("qualifies stale evidence for recency questions even if the model calls it re
   expect(result.message).toContain("may not reflect your latest activity")
   expect(result.message).not.toContain("Recently")
   expect(result.panels[0].title).not.toContain("Latest")
+})
+
+it.each([
+  "Tell me my life story",
+  "Can you give me an Omni Aura daily briefing",
+])(
+  "retrieves personal context even when classified as an answer with an empty Home: %s",
+  async (instruction) => {
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({ version: 1, focus: "answer", reads: [] })
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          message: "From your memories",
+          filter: null,
+          panels: [
+            {
+              id: "story",
+              title: "Your journey",
+              layout: "brief",
+              body: "You started a company.",
+              sourceIds: ["memory:one"],
+            },
+          ],
+        })
+      )
+    mocks.search.mockResolvedValueOnce({
+      query: instruction,
+      memories: [],
+      sources: [
+        {
+          id: "memory:one",
+          kind: "memory",
+          title: "Founding",
+          excerpt: "Started a company",
+        },
+      ],
+    })
+    const progress = vi.fn()
+    const result = await requestHomePanels({
+      ...base(),
+      sources: [],
+      instruction,
+      onProgress: progress,
+    })
+    expect(mocks.search).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: instruction,
+        graphId: "",
+        user: base().user,
+      })
+    )
+    expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt)).toMatchObject({
+      retrievalStatus: "ready",
+      sources: [expect.objectContaining({ id: "source_1" })],
+    })
+    expect(result.panels[0].body).toContain("company")
+    expect(progress.mock.calls.map(([p]) => p.phase)).toEqual([
+      "planning",
+      "searching",
+      "composing",
+      "checking",
+    ])
+  }
+)
+it("uses complementary queries for broad synthesis and reports only actual searches", async () => {
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        context: "personal",
+        searchQuery: "Omni Aura decisions",
+        additionalQueries: [
+          "Omni Aura active projects",
+          "Omni Aura priorities open loops",
+        ],
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "No matching evidence in this search.",
+        filter: null,
+        panels: [],
+      })
+    )
+  mocks.search.mockResolvedValueOnce({
+    query: "Omni Aura decisions",
+    sources: [],
+    memories: [],
+  })
+  const onProgress = vi.fn()
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "Daily briefing",
+    onProgress,
+  })
+  expect(mocks.search).toHaveBeenCalledWith(
+    expect.objectContaining({
+      additionalQueries: [
+        "Omni Aura active projects",
+        "Omni Aura priorities open loops",
+      ],
+    })
+  )
+  expect(onProgress).toHaveBeenCalledWith({
+    phase: "searching",
+    queries: [
+      "Omni Aura decisions",
+      "Omni Aura active projects",
+      "Omni Aura priorities open loops",
+    ],
+  })
+  expect(result.panels[0]).toMatchObject({
+    layout: "brief",
+    body: result.message,
+  })
+})
+it("renders a short general answer as a card even if the model omits cards", async () => {
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({ version: 1, focus: "answer", context: "provided" })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "A queue is first in, first out.",
+        filter: null,
+        panels: [],
+      })
+    )
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What is a queue?",
+  })
+  expect(result.panels).toEqual([
+    expect.objectContaining({ layout: "brief", body: result.message }),
+  ])
+  expect(mocks.search).not.toHaveBeenCalled()
+})
+
+it("bounds a daily briefing search to recent evidence instead of post-filtering stale hits", async () => {
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        searchQuery: "company updates",
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "Nothing matched this window.",
+        filter: null,
+        panels: [],
+      })
+    )
+  mocks.search.mockResolvedValueOnce({
+    query: "company updates",
+    memories: [],
+    sources: [],
+  })
+  const before = Date.now()
+  await requestHomePanels({
+    ...base(),
+    instruction: "Give me a daily briefing",
+  })
+  const window = mocks.search.mock.calls[0][0].window
+  expect(Date.parse(window.until)).toBeGreaterThanOrEqual(before)
+  expect(Date.parse(window.until) - Date.parse(window.since)).toBe(
+    7 * 86_400_000
+  )
+})
+it("preserves an explicit historical window instead of replacing it with recent dates", async () => {
+  const window = {
+    since: "2024-01-01T00:00:00Z",
+    until: "2025-01-01T00:00:00Z",
+  }
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "sources",
+        searchQuery: "company updates",
+        searchWindow: window,
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "Nothing matched this window.",
+        filter: null,
+        panels: [],
+      })
+    )
+  mocks.search.mockResolvedValueOnce({
+    query: "company updates",
+    memories: [],
+    sources: [],
+  })
+  await requestHomePanels({
+    ...base(),
+    instruction: "A briefing on my work in 2024",
+  })
+  expect(mocks.search.mock.calls[0][0].window).toEqual(window)
+})
+
+it("retains original evidence for a follow-up instead of treating assistant prose as fact", async () => {
+  const evidence = {
+    id: "memory:school",
+    kind: "memory" as const,
+    title: "Education",
+    excerpt: "2024-01-01: Studied at Auburn",
+  }
+  const prior: HomePanelsResult = {
+    ...generalPlan,
+    datasets: [],
+    requests: [],
+    memorySearch: { query: "education", sources: [evidence], memories: [] },
+  }
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        version: 1,
+        focus: "answer",
+        context: "provided",
+        reads: [],
+        useConversation: true,
+      })
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        message: "A short bio",
+        filter: null,
+        panels: [
+          {
+            id: "bio",
+            title: "Bio",
+            layout: "brief",
+            body: "I studied at Auburn.",
+            sourceIds: [evidence.id],
+          },
+        ],
+      })
+    )
+  const result = await requestHomePanels({
+    ...base(),
+    previousPlan: prior,
+    instruction: "Make that a concise bio and leave out guesses",
+    messages: [
+      { id: "a", role: "assistant", content: "Unsupported personal claim" },
+    ],
+  })
+  const prompt = JSON.parse(mocks.infer.mock.calls[1][0].prompt)
+  expect(prompt.sources).toEqual([{ ...evidence, id: "source_1" }])
+  expect(result.memorySearch).toEqual(prior.memorySearch)
+  expect(mocks.search).not.toHaveBeenCalled()
+})
+
+it.each(["What's my daily routine like?", "Where do I live today?"])(
+  "does not bound timeless personal context for %s",
+  async (instruction) => {
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          version: 1,
+          focus: "sources",
+          searchQuery: instruction,
+        })
+      )
+      .mockResolvedValueOnce(JSON.stringify(generalPlan))
+    mocks.search.mockResolvedValueOnce({
+      query: instruction,
+      memories: [],
+      sources: [],
+    })
+    await requestHomePanels({ ...base(), instruction })
+    expect(mocks.search.mock.calls[0][0].window).toBeUndefined()
+  }
+)
+
+it("does not carry memory evidence into a calendar follow-up", async () => {
+  const requestPlan = JSON.parse(planning())
+  requestPlan.useConversation = true
+  mocks.infer
+    .mockResolvedValueOnce(JSON.stringify(requestPlan))
+    .mockResolvedValueOnce(JSON.stringify(dataPlan))
+  const previous: HomePanelsResult = {
+    ...generalPlan,
+    datasets: [],
+    requests: [],
+    memorySearch: {
+      query: "history",
+      sources: [
+        {
+          id: "memory:p",
+          kind: "memory",
+          title: "Old topic",
+          excerpt: "Old evidence",
+        },
+      ],
+      memories: [],
+    },
+  }
+  const result = await requestHomePanels({
+    ...base(),
+    previousPlan: previous,
+    instruction: "Now show that in my calendar",
+  })
+  expect(result.memorySearch).toBeUndefined()
+  expect(
+    result.panels.every((panel) =>
+      panel.sourceIds.every((id) => id.startsWith("dataset:"))
+    )
+  ).toBe(true)
+})
+
+it.each(["A concise bio", "x".repeat(1799) + "😀"])(
+  "keeps earlier evidence and discloses a failed follow-up refresh (%#)",
+  async (message) => {
+    const evidence = {
+      id: "memory:p",
+      kind: "memory" as const,
+      title: "Education",
+      excerpt: "Studied at Auburn",
+    }
+    const previous: HomePanelsResult = {
+      ...generalPlan,
+      datasets: [],
+      requests: [],
+      memorySearch: { query: "history", sources: [evidence], memories: [] },
+    }
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          version: 1,
+          focus: "sources",
+          context: "personal",
+          useConversation: true,
+          searchQuery: "education",
+        })
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          message,
+          filter: null,
+          panels: [
+            {
+              id: "bio",
+              title: "Bio",
+              layout: "brief",
+              body: "I studied at Auburn.",
+              sourceIds: [evidence.id],
+            },
+          ],
+        })
+      )
+    mocks.search.mockRejectedValueOnce(new Error("offline"))
+    const result = await requestHomePanels({
+      ...base(),
+      previousPlan: previous,
+      instruction: "Make that a concise bio",
+    })
+    expect(result.memorySearch).toEqual(previous.memorySearch)
+    expect(result.message).toContain("couldn't refresh")
+    expect(result.message).not.toMatch(/[\uD800-\uDBFF]$/)
+    expect(JSON.parse(mocks.infer.mock.calls[1][0].prompt).sources).toEqual([
+      { ...evidence, id: "source_1" },
+    ])
+  }
+)
+
+it("marks a current-minute search window as rolling without changing its first read", async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date("2026-11-07T20:36:47.123Z"))
+  try {
+    const window = {
+      since: "2026-10-31T20:36:00.000Z",
+      until: "2026-11-07T20:36:00.000Z",
+    }
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          version: 1,
+          focus: "sources",
+          searchQuery: "company updates",
+          searchWindow: window,
+        })
+      )
+      .mockResolvedValueOnce(JSON.stringify(generalPlan))
+    mocks.search.mockResolvedValueOnce({
+      query: "company updates",
+      sources: [],
+      memories: [],
+      window,
+    })
+    const result = await requestHomePanels({
+      ...base(),
+      instruction: "Give me a daily briefing",
+    })
+    expect(mocks.search.mock.calls[0][0].window).toEqual(window)
+    expect(result.memorySearch?.rollingWindowMs).toBe(7 * 86_400_000)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+const recordedStatus = {
+  id: "memory:qa",
+  kind: "memory" as const,
+  title: "QA request",
+  excerpt: "2026-11-05: QA was requested for PR 3878.",
+}
+const uncheckedSummary = {
+  message: "Your open work",
+  filter: null,
+  panels: [
+    {
+      id: "followup",
+      title: "QA",
+      layout: "brief",
+      sourceIds: [recordedStatus.id],
+      body: "QA is still pending.",
+    },
+  ],
+}
+function setupPersonalSummary() {
+  mocks.search.mockResolvedValueOnce({
+    query: "QA",
+    sources: [recordedStatus],
+    memories: [],
+  })
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({ version: 1, focus: "sources", searchQuery: "QA" })
+    )
+    .mockResolvedValueOnce(JSON.stringify(uncheckedSummary))
+}
+it("checks personal prose against original evidence before returning the reviewed cards", async () => {
+  setupPersonalSummary()
+  const reviewed = {
+    ...uncheckedSummary,
+    message: "From your saved records",
+    panels: [
+      {
+        ...uncheckedSummary.panels[0],
+        body: "The **November 5** note requested QA. Completion is not verified here.",
+      },
+    ],
+  }
+  mocks.infer.mockResolvedValueOnce(
+    JSON.stringify({
+      ...reviewed,
+      panels: [{ ...reviewed.panels[0], sourceIds: ["source_1"] }],
+    })
+  )
+  const progress = vi.fn()
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What needs follow-up?",
+    onProgress: progress,
+  })
+  expect(result.panels).toEqual(reviewed.panels)
+  const review = mocks.infer.mock.calls[2][0]
+  expect(review.systemPrompt).toContain("GROUNDING REVIEW:")
+  expect(JSON.parse(review.prompt)).toMatchObject({
+    sources: [{ ...recordedStatus, id: "source_1" }],
+    draft: {
+      ...uncheckedSummary,
+      panels: [{ ...uncheckedSummary.panels[0], sourceIds: ["source_1"] }],
+    },
+  })
+  expect(progress).toHaveBeenLastCalledWith({
+    phase: "checking",
+    sourceCount: 1,
+  })
+  expect(mocks.search).toHaveBeenCalledTimes(1)
+})
+it.each(["invalid-reference", "offline"])(
+  "preserves evidence without unchecked prose when grounding fails: %s",
+  async (failure) => {
+    setupPersonalSummary()
+    if (failure === "offline")
+      mocks.infer.mockRejectedValueOnce(new Error("offline"))
+    else
+      mocks.infer.mockResolvedValueOnce(
+        JSON.stringify({
+          ...uncheckedSummary,
+          panels: [
+            { ...uncheckedSummary.panels[0], sourceIds: ["memory:invented"] },
+          ],
+        })
+      )
+    const result = await requestHomePanels({
+      ...base(),
+      instruction: "What needs follow-up?",
+    })
+    expect(result.message).toContain("couldn't finish checking")
+    expect(result.panels).toEqual([
+      expect.objectContaining({
+        layout: "list",
+        sourceIds: [recordedStatus.id],
+      }),
+    ])
+    expect(JSON.stringify(result)).not.toContain("still pending")
+  }
+)
+it("does not publish even a reviewed personal answer after cancellation", async () => {
+  setupPersonalSummary()
+  const controller = new AbortController()
+  mocks.infer.mockImplementationOnce(async () => {
+    controller.abort()
+    return JSON.stringify(uncheckedSummary)
+  })
+  await expect(
+    requestHomePanels({
+      ...base(),
+      signal: controller.signal,
+      instruction: "What needs follow-up?",
+    })
+  ).rejects.toMatchObject({ name: "AbortError" })
+})
+
+it("retains original memory cards after two invalid presentations without rebinding invented references", async () => {
+  mocks.search.mockResolvedValueOnce({
+    query: "QA",
+    sources: [recordedStatus],
+    memories: [],
+  })
+  const invalid = {
+    ...uncheckedSummary,
+    panels: [{ ...uncheckedSummary.panels[0], sourceIds: ["memory:invented"] }],
+  }
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({ version: 1, focus: "sources", searchQuery: "QA" })
+    )
+    .mockResolvedValueOnce(JSON.stringify(invalid))
+    .mockResolvedValueOnce(JSON.stringify(invalid))
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What needs follow-up?",
+  })
+  expect(result.message).toContain("couldn't finish arranging")
+  expect(result.panels).toEqual([
+    expect.objectContaining({ layout: "list", sourceIds: [recordedStatus.id] }),
+  ])
+  expect(JSON.stringify(result)).not.toContain("still pending")
+  expect(JSON.parse(mocks.infer.mock.calls[2][0].prompt)).toMatchObject({
+    validationError: "unknown_source",
+    allowedSourceIds: ["source_1"],
+  })
+  expect(mocks.infer).toHaveBeenCalledTimes(3)
+})
+
+it("checks factual summary messages even on bodyless source cards", async () => {
+  setupPersonalSummary()
+  const draft = {
+    ...uncheckedSummary,
+    message: "QA is still pending",
+    panels: [
+      { ...uncheckedSummary.panels[0], layout: "list", body: undefined },
+    ],
+  }
+  mocks.infer.mockReset()
+  mocks.infer
+    .mockResolvedValueOnce(
+      JSON.stringify({ version: 1, focus: "sources", searchQuery: "QA" })
+    )
+    .mockResolvedValueOnce(JSON.stringify(draft))
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        ...draft,
+        message:
+          "The November 5 note requested QA; current status was not checked.",
+      })
+    )
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What needs follow-up?",
+  })
+  expect(mocks.infer).toHaveBeenCalledTimes(3)
+  expect(result.message).toContain("current status was not checked")
+})
+it("keeps the failed-review disclosure alongside stale-evidence dates", async () => {
+  setupPersonalSummary()
+  mocks.search.mockReset()
+  mocks.search.mockResolvedValueOnce({
+    query: "QA",
+    sources: [recordedStatus],
+    memories: [{ id: "qa", timestamp: new Date("2000-01-01") }],
+  })
+  mocks.infer.mockRejectedValueOnce(new Error("offline"))
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "Give me a daily briefing",
+  })
+  expect(result.message).toContain("couldn't finish checking")
+  expect(result.message).toContain("2000-01-01")
+  expect(result.message).not.toContain("themes")
+})
+
+it("keeps a reviewed answer as a card when the reviewer omits panels", async () => {
+  setupPersonalSummary()
+  const message =
+    "The November 5 note requested QA; completion is not verified here."
+  mocks.infer.mockResolvedValueOnce(
+    JSON.stringify({ message, filter: null, panels: [] })
+  )
+  const result = await requestHomePanels({
+    ...base(),
+    instruction: "What needs follow-up?",
+  })
+  expect(result.message).toBe(message)
+  expect(result.panels).toContainEqual(
+    expect.objectContaining({ layout: "brief", body: message, sourceIds: [] })
+  )
+  expect(result.panels).toContainEqual(
+    expect.objectContaining({ layout: "list", sourceIds: [recordedStatus.id] })
+  )
+})
+it("advertises only dataset references when repairing data-only presentation", async () => {
+  mocks.search.mockResolvedValueOnce({
+    query: "QA",
+    sources: [recordedStatus],
+    memories: [],
+  })
+  const readPlan = JSON.parse(planning())
+  mocks.infer
+    .mockResolvedValueOnce(JSON.stringify(readPlan))
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        ...dataPlan,
+        panels: [{ ...dataPlan.panels[0], id: "invalid id" }],
+      })
+    )
+    .mockResolvedValueOnce(JSON.stringify(dataPlan))
+  await requestHomePanels({ ...base(), instruction: "Show my calendar" })
+  expect(JSON.parse(mocks.infer.mock.calls[2][0].prompt)).toMatchObject({
+    allowedSourceIds: [],
+    allowedDatasetIds: ["source_1"],
+  })
 })

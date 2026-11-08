@@ -8510,7 +8510,6 @@
   "Searched memories in subjects": "Searched memories in subjects",
   "Searched subjects": "Searched subjects",
   "Searched the web": "Searched the web",
-  "Searched this memory space · {{count}} related results": "Searched this memory space · {{count}} related results",
   "Searched TikTok": "Searched TikTok",
   "Searched X": "Searched X",
   "searches {{things}} on {{app}}": "searches {{things}} on {{app}}",
@@ -11463,5 +11462,15 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Searching your memories": "Searching your memories",
+  "Reading your calendar": "Reading your calendar",
+  "Reading memory activity": "Reading memory activity",
+  "Putting your cards together": "Putting your cards together",
+  "Checking your answer against the sources": "Checking your answer against the sources",
+  "Understanding your question": "Understanding your question",
+  "Working with {{count}} sources": "Working with {{count}} sources",
+  "Saved memories · {{count}} related results": "Saved memories · {{count}} related results",
+  "Current status may have changed": "Current status may have changed",
+  "Ditto couldn't finish this answer. Please try again.": "Ditto couldn't finish this answer. Please try again."
 }
