@@ -15,7 +15,10 @@ const warnBeforeLosingSessionDrafts = (event: BeforeUnloadEvent) => {
 
 function syncSessionDraftUnloadGuard() {
   const nextWindow = typeof window === "undefined" ? undefined : window
-  const needed = retainedDirtyDrafts.size > 0 || transitionInputs.size > 0
+  const needed =
+    retainedDirtyDrafts.size > 0 ||
+    transitionInputs.size > 0 ||
+    pendingSessionDrafts.size > 0
   if (guardedWindow && (!needed || guardedWindow !== nextWindow)) {
     guardedWindow.removeEventListener(
       "beforeunload",
@@ -54,6 +57,17 @@ const transitionInputs = new SessionDraftMap<
   string,
   { uid: string; value: string }
 >()
+const pendingSessionDrafts = new Set<symbol>()
+
+/** Keep the unload guard while an async action holds a draft only in memory. */
+export function retainPendingSessionDraft(): () => void {
+  const token = Symbol("pending-session-draft")
+  pendingSessionDrafts.add(token)
+  syncSessionDraftUnloadGuard()
+  return () => {
+    if (pendingSessionDrafts.delete(token)) syncSessionDraftUnloadGuard()
+  }
+}
 let activeOwner: { uid: string; accountVersion: number } | null = null
 
 export const setActiveDraftOwner = (owner: typeof activeOwner) => {

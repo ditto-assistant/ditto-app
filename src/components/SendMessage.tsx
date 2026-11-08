@@ -78,6 +78,7 @@ import { createComposerField } from "@/lib/chat/composerField"
 import { registerAccountTransitionParticipant } from "@/lib/accountTransition"
 import {
   rememberTransitionInput,
+  retainPendingSessionDraft,
   takeTransitionInput,
   type TransitionInputScope,
 } from "@/lib/draftSessionRetention"
@@ -288,7 +289,12 @@ import {
   type LivePromptControl,
   onLivePromptRequest,
 } from "@/lib/livePromptEvents"
-import { createAsideQueue, runAside } from "@/lib/composerAside"
+import {
+  createAsideQueue,
+  restoreAsideList,
+  restoreAsideText,
+  runAside,
+} from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { onRetryReplyRequest } from "@/lib/retryReply"
 import { activeBotFor } from "@/components/shell/activeBot"
@@ -1254,6 +1260,33 @@ export default function SendMessage(props: SendMessageProps) {
     wasMasked: boolean
     previousSourceScope: string | null
   } | null = null
+  const accountDraftRestores = new Map<
+    () => void,
+    { scope: string; deferred: boolean; release: () => void }
+  >()
+  const [deferredRestoreRevision, setDeferredRestoreRevision] = createSignal(0)
+  const registerAccountDraftRestore = (
+    restore: () => void,
+    hasDraft: boolean
+  ) => {
+    accountDraftRestores.set(restore, {
+      scope: activeComposerAccountScope(),
+      deferred: false,
+      release: hasDraft ? retainPendingSessionDraft() : () => {},
+    })
+    return () => {
+      const record = accountDraftRestores.get(restore)
+      if (!record) return
+      accountDraftRestores.delete(restore)
+      record.release()
+    }
+  }
+  const deferAccountDraftRestore = (restore: () => void) => {
+    const record = accountDraftRestores.get(restore)
+    if (!record) return
+    record.deferred = true
+    setDeferredRestoreRevision((value) => value + 1)
+  }
   // Set by the textarea's ref. Tracked so a field the user has not typed in
   // yet is brought back to the draft if anything (the Textarea wrapper's own
   // initial value) wrote over it after the ref ran.
@@ -1687,6 +1720,42 @@ export default function SendMessage(props: SendMessageProps) {
     appliedAccountScope() === activeComposerAccountScope() &&
     composerSurfaceBelongsToActiveAccount() &&
     composerFieldAccountScope === activeComposerAccountScope()
+  onCleanup(() => {
+    const scope = activeComposerAccountScope()
+    for (const [restore, record] of accountDraftRestores) {
+      if (record.scope === scope && appliedAccountScope() === scope) restore()
+      else {
+        accountDraftRestores.delete(restore)
+        record.release()
+      }
+    }
+  })
+  // A cross-tab Firebase change can return to this account while an IME was
+  // still open, without publishing an intervening user. Restore only actions
+  // that finished and explicitly deferred their draft in that window.
+  createEffect(
+    () =>
+      [
+        authUser(),
+        accountScopedStateVersion(),
+        appliedAccountScope(),
+        promptComposing(),
+        deferredRestoreRevision(),
+      ] as const,
+    () => {
+      const scope = activeComposerAccountScope()
+      if (
+        !isCurrentPrincipal() ||
+        promptComposing() ||
+        accountTransitionMasked() ||
+        appliedAccountScope() !== scope
+      )
+        return
+      for (const [restore, record] of accountDraftRestores) {
+        if (record.deferred && record.scope === scope) restore()
+      }
+    }
+  )
   // Only assign ownership once the provider has applied that account and
   // its text has reached the field. Composition can postpone that write.
   createEffect(
@@ -2236,6 +2305,13 @@ export default function SendMessage(props: SendMessageProps) {
         }
       },
       isolate: () => {
+        // Asides temporarily put their own text in the shared composer. Put
+        // the owner's draft back before changing the account so an eventual
+        // async completion cannot restore that draft into the next account.
+        if (accountDraftRestores.size) {
+          for (const restore of [...accountDraftRestores.keys()]) restore()
+          flush()
+        }
         const scope = activeComposerAccountScope()
         if (accountIsolation?.scope === scope && accountTransitionMasked()) {
           const isolation = accountIsolation
@@ -7980,6 +8056,16 @@ export default function SendMessage(props: SendMessageProps) {
         cardTitle,
         actionLabel,
       }) => {
+        const accountScope = activeComposerAccountScope()
+        if (
+          !isCurrentPrincipal() ||
+          appliedAccountScope() !== accountScope ||
+          (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+        )
+          return {
+            status: "blocked",
+            reason: "The account is still switching.",
+          }
         pendingGenUIAction = a2uiAction
         pendingGenUIMeta = cardTitle
           ? { uiId, cardTitle, actionLabel: actionLabel ?? "" }
@@ -7995,12 +8081,42 @@ export default function SendMessage(props: SendMessageProps) {
         const pendingImages = images()
         const pendingDocuments = documents()
         const pendingAudios = audios()
+        let restored = false
+        let unregister = () => {}
+        const restore = () => {
+          if (restored) return
+          restored = true
+          unregister()
+          if (pendingGenUIAction === a2uiAction) {
+            pendingGenUIAction = undefined
+            pendingGenUIMeta = undefined
+          }
+          setMessage(restoreAsideText(draft, response, message()))
+          setImages(restoreAsideList(pendingImages, images()))
+          setDocuments(restoreAsideList(pendingDocuments, documents()))
+          setAudios(restoreAsideList(pendingAudios, audios()))
+        }
+        unregister = registerAccountDraftRestore(
+          restore,
+          !!draft ||
+            pendingImages.length > 0 ||
+            pendingDocuments.length > 0 ||
+            pendingAudios.length > 0
+        )
         try {
           setImages([])
           setDocuments([])
           setAudios([])
           setMessage(response)
           await Promise.resolve()
+          if (
+            !isCurrentPrincipal() ||
+            activeComposerAccountScope() !== accountScope
+          )
+            return {
+              status: "blocked",
+              reason: "The account is still switching.",
+            }
           const receipt = await handleSubmit(
             undefined,
             sessionId ? { targetThreadID: sessionId } : undefined
@@ -8028,12 +8144,16 @@ export default function SendMessage(props: SendMessageProps) {
           }
           return receipt
         } finally {
-          pendingGenUIAction = undefined
-          pendingGenUIMeta = undefined
-          setMessage(draft)
-          setImages(pendingImages)
-          setDocuments(pendingDocuments)
-          setAudios(pendingAudios)
+          if (pendingGenUIAction === a2uiAction) {
+            pendingGenUIAction = undefined
+            pendingGenUIMeta = undefined
+          }
+          if (
+            isCurrentPrincipal() &&
+            activeComposerAccountScope() === accountScope
+          )
+            restore()
+          else deferAccountDraftRestore(restore)
         }
       }
     )
@@ -8068,6 +8188,11 @@ export default function SendMessage(props: SendMessageProps) {
     audios,
     setAudios,
     isEditing: () => !!editingMessage(),
+    registerAccountRestore: registerAccountDraftRestore,
+    deferAccountRestore: deferAccountDraftRestore,
+    accountScope: activeComposerAccountScope,
+    canRestoreAccountScope: (scope: string) =>
+      isCurrentPrincipal() && activeComposerAccountScope() === scope,
     submit: (options?: { targetThreadID?: string }) =>
       handleSubmit(undefined, options),
   }
@@ -8075,8 +8200,17 @@ export default function SendMessage(props: SendMessageProps) {
     text: string,
     options?: { targetThreadID?: string },
     control?: LivePromptControl
-  ): Promise<ComposeSubmitReceipt> =>
-    enqueueAside(() => runAside(asideComposer, text, options, control))
+  ): Promise<ComposeSubmitReceipt> => {
+    const scope = activeComposerAccountScope()
+    return enqueueAside(() => {
+      if (!isCurrentPrincipal() || activeComposerAccountScope() !== scope)
+        return Promise.resolve({
+          status: "blocked" as const,
+          reason: "The account is still switching.",
+        })
+      return runAside(asideComposer, text, options, control)
+    })
+  }
   onSettled(() => {
     const stopListening = onErrorFeedbackRequest(({ prompt }) =>
       submitAside(prompt)

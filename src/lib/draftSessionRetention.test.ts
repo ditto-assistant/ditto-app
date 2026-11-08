@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "vitest"
 import {
   clearTransitionInputs,
   rememberTransitionInput,
+  retainPendingSessionDraft,
   retainedDirtyDrafts,
   takeTransitionInput,
   type TransitionInputScope,
@@ -37,6 +38,11 @@ it("warns before unloading while the only copy of an account draft is in memory"
   clearTransitionInputs()
   expect(unloading()).toBe(true)
   retainedDirtyDrafts.clear()
+  expect(unloading()).toBe(false)
+  const release = retainPendingSessionDraft()
+  expect(unloading()).toBe(true)
+  release()
+  release()
   expect(unloading()).toBe(false)
 })
 

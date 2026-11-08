@@ -40,6 +40,7 @@ import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
 import { runAccountTransition } from "@/lib/accountTransition"
 import { clearTransitionInputs } from "@/lib/draftSessionRetention"
+import { requestGenUIResponse } from "@/lib/genUIEvents"
 
 const composerBilling = vi.hoisted(() => ({
   read: undefined as undefined | (() => BillingResources | undefined),
@@ -2325,6 +2326,81 @@ describe("prompt autocomplete in the real composer", () => {
 })
 
 describe("SendMessage", () => {
+  it("restores a deferred card draft if cross-tab auth returns to the displayed account", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
+    mockMessage[1]("A private draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const action = requestGenUIResponse({
+      uiId: "card",
+      actionId: "accept",
+      response: "approve",
+      a2uiAction: {
+        version: "v0.9",
+        action: {
+          name: "respond",
+          surfaceId: "surface",
+          sourceComponentId: "button",
+          timestamp: "2026-11-08T00:00:00.000Z",
+          context: { actionId: "accept", response: "approve" },
+        },
+      },
+    })
+    await waitFor(() => expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce())
+    mockPrincipalCurrent[1](false)
+    consent.resolve(true)
+    await action
+    expect(mockMessage[0]()).toBe("approve")
+    mockPrincipalCurrent[1](true)
+    mockAuthUser[1]({ uid: "test-user-123" })
+    flush()
+    await waitFor(() => expect(mockMessage[0]()).toBe("A private draft"))
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
+  it("restores a card action's stashed draft before switching accounts, never into the next account", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
+    const file = createTestFile("private.pdf", "application/pdf")
+    mockMessage[1]("A private draft")
+    mockDocuments[1]([file])
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const action = requestGenUIResponse({
+      uiId: "card",
+      actionId: "accept",
+      response: "approve",
+      a2uiAction: {
+        version: "v0.9",
+        action: {
+          name: "respond",
+          surfaceId: "surface",
+          sourceComponentId: "button",
+          timestamp: "2026-11-08T00:00:00.000Z",
+          context: { actionId: "accept", response: "approve" },
+        },
+      },
+    })
+    await waitFor(() => expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce())
+    await runAccountTransition(() => {
+      expect(mockMessage[0]()).toBe("A private draft")
+      expect(mockDocuments[0]()).toEqual([file])
+      mockAuthUser[1]({ uid: "other-account" })
+    })
+    mockMessage[1]("B draft")
+    mockDocuments[1]([])
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
+    flush()
+    consent.resolve(true)
+    await action
+    expect(mockMessage[0]()).toBe("B draft")
+    expect(mockDocuments[0]()).toEqual([])
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
   it("keeps input typed during account and workspace hydration until that workspace resolves", async () => {
     mockMessage[1]("old draft")
     mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
