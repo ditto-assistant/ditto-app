@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand Fast tools routing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when Mercury uses Vercel AI Gateway",
+          "description": "The Fast tools preview now identifies Vercel AI Gateway as the route for Mercury’s planning requests, making it clearer which provider handles that part of orchestration."
+        }
+      ]
+    }
+  ]
+}

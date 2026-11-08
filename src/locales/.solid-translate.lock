@@ -46929,6 +46929,26 @@
     "Reload to get the latest version. Ditto kept your drafts.": {
       "hash": "9b96b5ec54fe9ef5",
       "source": "Reload to get the latest version. Ditto kept your drafts."
+    },
+    "Mercury 3 plans memory reads through Vercel AI Gateway. Jev chooses the next action. Your selected model writes the answer.": {
+      "hash": "5d8f669c2fd530b0",
+      "source": "Mercury 3 plans memory reads through Vercel AI Gateway. Jev chooses the next action. Your selected model writes the answer."
+    },
+    "Mercury uses Vercel AI Gateway with Inception. Jev and your answer model use OpenRouter. An unavailable provider stops the turn.": {
+      "hash": "2b00911a135ddec3",
+      "source": "Mercury uses Vercel AI Gateway with Inception. Jev and your answer model use OpenRouter. An unavailable provider stops the turn."
+    },
+    "See when Mercury uses Vercel AI Gateway": {
+      "hash": "43b18d444d79f36d",
+      "source": "See when Mercury uses Vercel AI Gateway"
+    },
+    "The Fast tools preview now identifies Vercel AI Gateway as the route for Mercury’s planning requests, making it clearer which provider handles that part of orchestration.": {
+      "hash": "15cae8989391e8b4",
+      "source": "The Fast tools preview now identifies Vercel AI Gateway as the route for Mercury’s planning requests, making it clearer which provider handles that part of orchestration."
+    },
+    "Understand Fast tools routing": {
+      "hash": "d8bca001c3d737ba",
+      "source": "Understand Fast tools routing"
     }
   }
 }
