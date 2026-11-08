@@ -218,7 +218,10 @@ export const setSimulatorCardFields = (
   fields: Record<string, string>,
   kind = "feedback_followup_proposal"
 ) => {
-  for (const memories of simulatorConversationsBySession.values()) {
+  for (const memories of [
+    ...simulatorConversationsBySession.values(),
+    ...newUserConversations.values(),
+  ]) {
     for (const memory of memories) {
       for (const part of memory.output ?? []) {
         const tcr = part.toolCallResponse
@@ -1925,6 +1928,7 @@ export const deleteSimulatorSession = (sessionId: string) => {
   if (idx === -1) return false
   simulatorSessions.splice(idx, 1)
   simulatorConversationsBySession.delete(sessionId)
+  newUserConversations.delete(sessionId)
   return true
 }
 
@@ -1952,14 +1956,16 @@ export const listSimulatorConversations = (
 }
 
 export const deleteSimulatorConversation = (pairID: string) => {
-  for (const [sessionID, conversations] of simulatorConversationsBySession) {
-    const next = conversations.filter(
-      (conversation) => conversation.id !== pairID
-    )
-    if (next.length === conversations.length) continue
-    simulatorConversationsBySession.set(sessionID, next)
-    updateSimulatorSession(sessionID, {})
-    return true
+  for (const store of [newUserConversations, simulatorConversationsBySession]) {
+    for (const [sessionID, conversations] of store) {
+      const next = conversations.filter(
+        (conversation) => conversation.id !== pairID
+      )
+      if (next.length === conversations.length) continue
+      store.set(sessionID, next)
+      updateSimulatorSession(sessionID, {})
+      return true
+    }
   }
   return false
 }
@@ -1981,8 +1987,11 @@ export const addSimulatorPartsConversation = (
     output,
     new Date().toISOString()
   )
-  const list = simulatorConversationsBySession.get(sessionId) ?? []
-  simulatorConversationsBySession.set(sessionId, [memory, ...list])
+  const store = isNewUserScenario()
+    ? newUserConversations
+    : simulatorConversationsBySession
+  const list = store.get(sessionId) ?? []
+  store.set(sessionId, [memory, ...list])
   updateSimulatorSession(sessionId, {})
   return memory
 }
