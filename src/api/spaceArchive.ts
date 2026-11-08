@@ -130,11 +130,15 @@ export function archivedSpaceForAlias(
       space.kgID.toLowerCase() === wanted
   )
   if (exact.length === 1) return exact[0]
+  // The archived record has the organization and the Space's own slug, not
+  // the groups between them, so only `company/slug` can be verified. A deeper
+  // path stays "unavailable" rather than offer Restore for a Space the URL may
+  // not name; its id still matches, and it is listed under Archived Spaces.
   const matches = spaces.filter((space) => {
     const slug = (space.slug || space.appID).toLowerCase()
     const company = space.companySlug?.toLowerCase()
     if (!company) return slug === wanted
-    return wanted.startsWith(`${company}/`) && wanted.endsWith(`/${slug}`)
+    return wanted === `${company}/${slug}`
   })
   return matches.length === 1 ? matches[0] : undefined
 }

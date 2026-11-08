@@ -89,9 +89,12 @@ describe("archived Spaces", () => {
       "client-a-9f2"
     )
     expect(archivedSpaceForAlias(list, "lawfirm/acme")?.appID).toBe("acme-77")
-    expect(archivedSpaceForAlias(list, "LawFirm/matters/acme")?.appID).toBe(
-      "acme-77"
-    )
+    // The groups between organization and Space cannot be checked against
+    // the archived record, so a deeper path names nothing.
+    expect(archivedSpaceForAlias(list, "LawFirm/matters/acme")).toBeUndefined()
+    expect(
+      archivedSpaceForAlias(list, "lawfirm/wrongpath/acme")
+    ).toBeUndefined()
     expect(archivedSpaceForAlias(list, "app_acme-77_u2")?.appID).toBe("acme-77")
     // Main, an unrelated Space, another company's same slug: no match.
     expect(archivedSpaceForAlias(list, "main")).toBeUndefined()
@@ -115,6 +118,7 @@ describe("archived Spaces", () => {
     }
     const both = [...list, twin]
     expect(archivedSpaceForAlias(both, "lawfirm/clients/acme")).toBeUndefined()
+    expect(archivedSpaceForAlias(both, "lawfirm/acme")).toBeUndefined()
     // An exact id still finds the right one.
     expect(archivedSpaceForAlias(both, "acme-88")?.appID).toBe("acme-88")
   })
