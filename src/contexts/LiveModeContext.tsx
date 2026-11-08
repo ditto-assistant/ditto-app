@@ -10,6 +10,7 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import { isDelegatedApproval } from "@/lib/liveDelegatedApproval"
 import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
 import { notifyError } from "@/lib/errors"
@@ -143,7 +144,38 @@ export interface PendingApproval {
   id: string
   name: string
   args: Record<string, unknown>
+  /** Server-set: a voice-delegated task's card (backend voice_delegation). */
+  delegated?: boolean
 }
+
+/** Progress of a task voice handed to the attached agent (delegated_task). */
+export type DelegatedTaskStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "awaiting_approval"
+  | "failed"
+  | "canceled"
+  | "incomplete"
+
+export interface DelegatedTask {
+  id: string
+  status: DelegatedTaskStatus
+  agent: string
+  text: string
+}
+
+const DELEGATED_TASK_STATUSES = new Set<DelegatedTaskStatus>([
+  "queued",
+  "running",
+  "completed",
+  "awaiting_approval",
+  "failed",
+  "canceled",
+  "incomplete",
+])
+
+const DELEGATED_TASK_TEXT_MAX = 280
 
 export type ApprovalResolutionStatus =
   | "sending"
@@ -154,6 +186,9 @@ export type ApprovalResolutionStatus =
   | "canceled"
   | "interrupted"
   | "failed"
+  // The approved action asked for one more confirmation in the chat before it
+  // runs (backend DITTO-1337). Nothing has happened yet.
+  | "awaiting_confirmation"
 
 export interface ApprovalResolution extends PendingApproval {
   status: ApprovalResolutionStatus
@@ -166,12 +201,35 @@ const TERMINAL_APPROVAL_STATUSES = new Set<ApprovalResolutionStatus>([
   "canceled",
   "interrupted",
   "failed",
+  "awaiting_confirmation",
 ])
 
 function resolutionHeading(
   resolution: ApprovalResolution,
   t: ReturnType<typeof useT>
 ): string {
+  if (isDelegatedApproval(resolution)) {
+    switch (resolution.status) {
+      case "sending":
+        return t(msg("Approving…"))
+      case "declining":
+        return t(msg("Canceling…"))
+      case "sent":
+        return t(msg("Done"))
+      case "declined":
+        return t(msg("Canceled"))
+      case "interrupted":
+        return t(msg("Result not confirmed"))
+      case "canceled":
+        return t(msg("Approval canceled"))
+      case "expired":
+        return t(msg("Approval expired"))
+      case "failed":
+        return t(msg("It didn’t go through"))
+      case "awaiting_confirmation":
+        return t(msg("Confirm it in the chat"))
+    }
+  }
   switch (resolution.status) {
     case "sending":
       return t(msg("Sending feedback…"))
@@ -189,6 +247,8 @@ function resolutionHeading(
       return t(msg("Approval expired"))
     case "failed":
       return t(msg("Couldn’t send feedback"))
+    case "awaiting_confirmation":
+      return t(msg("Confirm it in the chat"))
   }
 }
 
@@ -196,6 +256,30 @@ function resolutionDescription(
   resolution: ApprovalResolution,
   t: ReturnType<typeof useT>
 ): string {
+  if (isDelegatedApproval(resolution)) {
+    switch (resolution.status) {
+      case "sending":
+      case "declining":
+        return t(msg("Waiting for confirmation."))
+      case "sent":
+        return ""
+      case "declined":
+        return t(msg("Nothing was sent."))
+      case "interrupted":
+        return t(
+          msg(
+            "The connection changed during the action. Check the chat to see whether it happened."
+          )
+        )
+      case "canceled":
+      case "expired":
+        return t(msg("Nothing was sent. You can still answer it in the chat."))
+      case "failed":
+        return t(msg("The action failed. Nothing more will happen."))
+      case "awaiting_confirmation":
+        return t(msg("One more confirmation is needed before it runs."))
+    }
+  }
   switch (resolution.status) {
     case "sending":
     case "declining":
@@ -216,6 +300,8 @@ function resolutionDescription(
       return t(msg("Approval timed out. No feedback was sent."))
     case "failed":
       return t(msg("The server couldn’t file the report."))
+    case "awaiting_confirmation":
+      return t(msg("One more confirmation is needed before it runs."))
   }
 }
 
@@ -269,6 +355,7 @@ interface LiveModeContextValue {
   activeToolCall: Accessor<ToolCallInfo | null>
   pendingApproval: Accessor<PendingApproval | null>
   approvalResolution: Accessor<ApprovalResolution | null>
+  delegatedTasks: Accessor<DelegatedTask[]>
   respondToApproval: (approved: boolean) => void
   amplitude: Accessor<number>
   speechAmplitude: Accessor<number>
@@ -492,6 +579,79 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     return () => clearTimeout(dismissTimer)
   })
   onCleanup(dismissPendingApprovalFeedback)
+
+  // Delegated tasks (backend voice_delegation): one notification per task,
+  // updated in place as the task moves. Server text is shown as plain text
+  // only; a task's spoken result comes from the model separately.
+  const [delegatedTasks, setDelegatedTasks] = createSignal<DelegatedTask[]>([])
+  const openTaskToasts = new Set<string>()
+  // Request text by task id, kept apart from the short visible list so a
+  // task that scrolled out of it still shows its request on a later update.
+  const delegatedTaskText = new Map<string, string>()
+  let unqueuedHandOffs = 0
+  const dismissDelegatedTaskToasts = () => {
+    for (const id of openTaskToasts) toast.dismiss(id)
+    openTaskToasts.clear()
+  }
+  function showDelegatedTask(task: DelegatedTask) {
+    const id = `live-task:${task.id}`
+    const agent = task.agent || t(msg("Your agent"))
+    const text =
+      task.text.length > DELEGATED_TASK_TEXT_MAX
+        ? `${task.text.slice(0, DELEGATED_TASK_TEXT_MAX - 1)}…`
+        : task.text
+    const options = (duration: number) => ({
+      id,
+      description: text,
+      retention: "transient" as const,
+      duration,
+    })
+    switch (task.status) {
+      case "queued":
+      case "running":
+        openTaskToasts.add(id)
+        toast.loading(
+          t(msg("{{agent}} is working on it"), { agent }),
+          options(Infinity)
+        )
+        return
+      case "completed":
+        openTaskToasts.delete(id)
+        toast.success(t(msg("{{agent}} finished"), { agent }), options(8000))
+        return
+      case "awaiting_approval":
+        openTaskToasts.delete(id)
+        toast.info(
+          t(msg("{{agent}} needs your approval"), { agent }),
+          options(8000)
+        )
+        return
+      case "failed":
+        openTaskToasts.delete(id)
+        toast.error(
+          t(msg("{{agent}} couldn’t do it"), { agent }),
+          options(10000)
+        )
+        return
+      case "canceled":
+        openTaskToasts.delete(id)
+        toast.info(
+          t(msg("{{agent}}’s task was canceled"), { agent }),
+          options(6000)
+        )
+        return
+      case "incomplete":
+        openTaskToasts.delete(id)
+        toast.warning(t(msg("Still working"), { agent }), {
+          ...options(10000),
+          description:
+            text ||
+            t(msg("The result will appear in the chat when it’s ready.")),
+        })
+        return
+    }
+  }
+  onCleanup(dismissDelegatedTaskToasts)
 
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
@@ -1236,11 +1396,87 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           id: (data.id as string) ?? "",
           name: (data.name as string) ?? "tool",
           args: (data.args as Record<string, unknown>) ?? {},
+          // Only the server's top-level field marks a delegated card.
+          ...(data.delegated === true ? { delegated: true } : {}),
         })
         break
 
+      case "delegated_task": {
+        if (mode() === "meeting") break
+        const status = data.status as DelegatedTaskStatus
+        if (!DELEGATED_TASK_STATUSES.has(status)) break
+        // A failed hand-off has no task id yet; still show it, each one
+        // separately.
+        const id =
+          typeof data.id === "string" && data.id
+            ? data.id
+            : `unqueued-${++unqueuedHandOffs}`
+        const incoming = typeof data.text === "string" ? data.text.trim() : ""
+        const task: DelegatedTask = {
+          id,
+          status,
+          agent: typeof data.name === "string" ? data.name : "",
+          // The queued frame carries the request; later frames carry the
+          // result. Keep the request until a result replaces it.
+          text: incoming || (delegatedTaskText.get(id) ?? ""),
+        }
+        if (
+          status === "completed" ||
+          status === "failed" ||
+          status === "canceled"
+        ) {
+          // Final: nothing later needs the request. Approval and
+          // still-working states keep it, because the task can resume or be
+          // canceled afterwards with a frame that carries no text.
+          delegatedTaskText.delete(id)
+        } else if ((status === "queued" || status === "running") && incoming) {
+          // Only the request is remembered, never a status line such as
+          // "Waiting for your approval."
+          delegatedTaskText.set(id, incoming)
+          // Safety bound only: settled tasks leave the map, so it holds the
+          // in-progress tasks and never reaches this in practice.
+          if (delegatedTaskText.size > 50) {
+            const oldest = delegatedTaskText.keys().next().value
+            if (oldest !== undefined) delegatedTaskText.delete(oldest)
+          }
+        }
+        setDelegatedTasks((tasks) =>
+          [...tasks.filter((existing) => existing.id !== id), task].slice(-5)
+        )
+        showDelegatedTask(task)
+        break
+      }
+
       case "user_approval_resolved": {
         const id = (data.id as string) ?? ""
+        if (id && data.status === "not_recorded") {
+          // The answer did not land; nothing changed and the card is still
+          // open on the server. Show it again rather than a final failure.
+          const card =
+            (pendingApproval()?.id === id ? pendingApproval() : null) ??
+            (approvalResolution()?.id === id ? approvalResolution() : null)
+          if (card) {
+            const { id: cardId, name, args, delegated } = card
+            setApprovalResolution(null)
+            setPendingApproval({
+              id: cardId,
+              name,
+              args,
+              ...(delegated ? { delegated: true } : {}),
+            })
+          }
+          // Its own toast id: clearing the resolution above dismisses the
+          // pending "Sending…" receipt, which uses live-approval:<id>.
+          toast.warning(t(msg("Your answer wasn’t recorded")), {
+            id: `live-approval-retry:${id}`,
+            description: card
+              ? t(msg("Nothing changed. Try again, or answer it in the chat."))
+              : t(msg("Nothing changed. You can answer it in the chat.")),
+            retention: "transient",
+            duration: 6000,
+          })
+          break
+        }
         const status = approvalStatusFromServer(data.status)
         if (!id || !status) break
         const current =
@@ -1255,6 +1491,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           id,
           name: current?.name ?? (data.name as string) ?? "tool",
           args: current?.args ?? {},
+          ...(current?.delegated ? { delegated: true } : {}),
           status,
         })
         break
@@ -1755,6 +1992,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setActiveToolCall(null)
     setPendingApproval(null)
     setApprovalResolution(null)
+    setDelegatedTasks([])
+    delegatedTaskText.clear()
+    dismissDelegatedTaskToasts()
     sessionStartedAt = 0
     currentConnection = undefined
     setCallThreadId(undefined)
@@ -1908,6 +2148,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     activeToolCall,
     pendingApproval,
     approvalResolution,
+    delegatedTasks,
     respondToApproval,
     amplitude: audio.amplitude,
     speechAmplitude: audio.playbackAmplitude,
