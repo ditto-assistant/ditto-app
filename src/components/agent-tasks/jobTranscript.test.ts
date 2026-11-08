@@ -6,6 +6,7 @@ import {
   isHarnessSessionLog,
   jobTokenUsage,
   jobTranscript,
+  mergeJobEvents,
 } from "./jobTranscript"
 import { startupStepIndex } from "./JobStartupProgress"
 
@@ -56,6 +57,25 @@ describe("collapseAdjacentDuplicateActions", () => {
       event(2, "agent_action", "Assistant", " the"),
     ]
     expect(collapseAdjacentDuplicateActions(events)).toEqual(events)
+  })
+})
+
+describe("mergeJobEvents", () => {
+  const first = [event(1, "agent_action", "bash", "ls")]
+  const seen = mergeJobEvents(undefined, "job-1", first)
+
+  it("keeps the run through a blank or partial poll", () => {
+    expect(mergeJobEvents(seen, "job-1", [])).toBe(seen)
+    const grown = mergeJobEvents(seen, "job-1", [
+      event(3, "agent_answer", "", "done"),
+      event(2, "agent_observation", "bash", "a.txt"),
+    ])
+    expect(grown.events.map((e) => e.id)).toEqual([1, 2, 3])
+    expect(mergeJobEvents(grown, "job-1", first)).toBe(grown)
+  })
+
+  it("starts over for another job", () => {
+    expect(mergeJobEvents(seen, "job-2", []).events).toEqual([])
   })
 })
 
@@ -118,6 +138,39 @@ describe("jobTranscript", () => {
       ["assistant", ["Looking."]],
       ["user", ["Also count lines"]],
       ["assistant", ["12 lines"]],
+    ])
+  })
+
+  it("closes a call whose observation was harness noise", () => {
+    const turns = jobTranscript({
+      jobId: "j",
+      prompt: "",
+      createdAt: "2026-09-23T23:13:00Z",
+      events: [
+        event(1, "agent_action", "bash", '{"command":"true"}'),
+        event(2, "agent_observation", "bash", "No observation"),
+        event(3, "agent_observation", "", "stray"),
+      ],
+    })
+    expect(turns[0].parts.map((p) => p.type)).toEqual([
+      "tool_call",
+      "tool_result",
+      "text",
+    ])
+    expect(turns[0].parts[1].toolCallResponse?.id).toBe("job-j-evt-1")
+  })
+
+  it("shows a DOCX failure's reason", () => {
+    const failed = event(1, "docx_failed", "", "")
+    failed.payload = { error: "The template has no body." }
+    const turns = jobTranscript({
+      jobId: "d",
+      prompt: "",
+      createdAt: "2026-09-23T23:13:00Z",
+      events: [failed],
+    })
+    expect(turns[0].parts).toEqual([
+      { type: "text", content: "The template has no body." },
     ])
   })
 

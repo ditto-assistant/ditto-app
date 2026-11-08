@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import type { JSX } from "@solidjs/web"
 import { JobStartupProgress } from "./JobStartupProgress"
-import { jobTranscript } from "./jobTranscript"
+import { jobTranscript, mergeJobEvents, type SeenJobEvents } from "./jobTranscript"
 
 /**
  * A job's run as a conversation, rendered by the chat's own message component
@@ -30,6 +30,11 @@ export function JobTranscript(props: {
 }): JSX.Element {
   const { user } = useAuth()
   const avatar = useUserAvatar()
+  // A blank or reset poll must not unmount the reply (closing Details the
+  // reader opened) or bring the boot line back over a running task.
+  const events = createMemo((previous?: SeenJobEvents) =>
+    mergeJobEvents(previous, props.jobId, props.events)
+  )
   const turns = createMemo(() =>
     jobTranscript({
       jobId: props.jobId,
@@ -37,7 +42,7 @@ export function JobTranscript(props: {
       createdAt: props.createdAt,
       output: props.output,
       usage: props.usage,
-      events: props.events,
+      events: events().events,
     })
   )
   const booting = () =>
@@ -83,7 +88,7 @@ export function JobTranscript(props: {
           createdAt={props.createdAt}
           cloudRunStatus={props.cloudRunStatus}
           firstEventAt={props.firstEventAt}
-          events={props.events}
+          events={events().events}
         />
       </Show>
     </div>

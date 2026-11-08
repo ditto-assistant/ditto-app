@@ -371,7 +371,8 @@ const SIMULATOR_CODE_TASKS: AgentJob[] = [
       "Add a Code page to the V2 shell: tasks grouped by repository, a repo picker and a start-a-task composer.",
     repoUrl: "https://github.com/omniaura/ditto-app",
     projectId: "sim-project-app",
-    harness: "claude-code",
+    // Its events below are a pi run, which is what Ditto Code runs.
+    harness: "ditto-code",
     firstEventAt: ago(8),
     completedAt: null,
   }),

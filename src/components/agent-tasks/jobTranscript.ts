@@ -58,7 +58,8 @@ function eventText(event: AgentJobEvent): string {
     stringField(p, "message") ||
     stringField(p, "action") ||
     stringField(p, "observation") ||
-    stringField(p, "answer")
+    stringField(p, "answer") ||
+    stringField(p, "error")
   ).trim()
 }
 
@@ -106,6 +107,31 @@ export function collapseAdjacentDuplicateActions(
     collapsed.push(event)
   }
   return collapsed
+}
+
+export interface SeenJobEvents {
+  jobId: string
+  events: readonly AgentJobEvent[]
+}
+
+/**
+ * Within one job the events only grow: merge a poll into what was already
+ * seen, by id, so a blank or reset read keeps the run on screen. Unchanged
+ * input returns the previous value, so nothing downstream recomputes.
+ */
+export function mergeJobEvents(
+  previous: SeenJobEvents | undefined,
+  jobId: string,
+  incoming: readonly AgentJobEvent[]
+): SeenJobEvents {
+  if (previous?.jobId !== jobId) return { jobId, events: incoming }
+  const byId = new Map(previous.events.map((event) => [event.id, event]))
+  for (const event of incoming) byId.set(event.id, event)
+  if (byId.size === previous.events.length) return previous
+  return {
+    jobId,
+    events: [...byId.values()].sort((a, b) => a.id - b.id),
+  }
 }
 
 const text = (content: string): ContentV2 => ({ type: "text", content })
@@ -243,7 +269,18 @@ export function jobTranscript(input: {
       if (body) reply(event).parts.push(text(body))
       continue
     }
-    if (isNoise(event, body)) continue
+    if (isNoise(event, body)) {
+      // The call still ended: close it rather than leave it running.
+      if (type === "agent_observation" && openCall) {
+        reply(event).parts.push({
+          type: "tool_result",
+          content: "",
+          toolCallResponse: { id: openCall, output: "" },
+        })
+        openCall = null
+      }
+      continue
+    }
     const label = stringField(event.payload, "label").trim()
     const lower = label.toLowerCase()
     if (type === "agent_action") {

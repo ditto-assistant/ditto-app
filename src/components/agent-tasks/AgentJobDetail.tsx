@@ -353,7 +353,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
                 </DropdownMenuItem>
               </Show>
               <DropdownMenuItem
-                class="agent-row-menu__danger"
+                variant="destructive"
                 disabled={acting()}
                 onSelect={() => void handleDelete()}
               >

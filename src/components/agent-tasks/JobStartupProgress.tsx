@@ -105,7 +105,7 @@ export function JobStartupProgress(props: {
       <p class="code-task-startup-line">
         <span class="code-task-spinner" aria-hidden="true" />
         <span>{t(STARTUP_STEPS[reached()]?.label ?? msg("Loading"))}…</span>
-        <span class="code-task-startup-elapsed">
+        <span class="code-task-startup-elapsed" aria-hidden="true">
           <T>
             <Var>{elapsed()}</Var>s
           </T>

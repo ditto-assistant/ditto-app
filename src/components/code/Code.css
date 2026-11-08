@@ -696,9 +696,10 @@
 .code-task-bar-status > span {
   white-space: nowrap;
 }
-.code-task-bar-status > span + span::before {
+/* Trailing, so a wrapped line never starts with a separator. */
+.code-task-bar-status > span:not(:last-child)::after {
   content: "·";
-  margin-inline-end: 6px;
+  margin-inline-start: 6px;
 }
 .code-task-bar-warning {
   color: var(--app-warning, var(--status-warning));
@@ -755,6 +756,7 @@
 @media (pointer: coarse) {
   .code-task-bar-button,
   .code-task-bar .studio-icon-button {
+    min-width: 44px;
     min-height: 44px;
   }
   .code-task-bar .studio-icon-button {
