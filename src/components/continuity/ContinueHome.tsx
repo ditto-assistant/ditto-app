@@ -86,7 +86,6 @@ const stamp = (value: string) => {
 
 /** A scope change disposes all local selections before showing another space. */
 export default function ContinueHome() {
-  const t = useT()
   const auth = useAuth()
   const graph = useActiveGraphState()
   const scope = () =>
@@ -132,25 +131,27 @@ function MissingSpaceNotice() {
       }
     >
       {(space) => (
-        <div role="status" class="space-y-3 p-8">
-          <p class="font-medium">
-            {t(msg("{{label}} is archived"), {
-              label: archivedSpaceLabel(space()),
-            })}
-          </p>
-          <p class="text-sm text-muted-foreground">
-            {space().canRestore
-              ? t(
-                  msg(
-                    "Everything in it is kept, read-only. Restore it to work in it again, or choose another space above."
+        <div class="space-y-3 p-8">
+          <div role="status" class="space-y-3">
+            <p class="font-medium">
+              {t(msg("{{label}} is archived"), {
+                label: archivedSpaceLabel(space()),
+              })}
+            </p>
+            <p class="text-sm text-muted-foreground">
+              {space().canRestore
+                ? t(
+                    msg(
+                      "Everything in it is kept, read-only. Restore it to work in it again, or choose another space above."
+                    )
                   )
-                )
-              : t(
-                  msg(
-                    "Everything in it is kept, read-only. Its owner or an organization admin can restore it. Choose another space above."
-                  )
-                )}
-          </p>
+                : t(
+                    msg(
+                      "Everything in it is kept, read-only. Its owner or an organization admin can restore it. Choose another space above."
+                    )
+                  )}
+            </p>
+          </div>
           <Show when={space().canRestore}>
             <button
               type="button"

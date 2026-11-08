@@ -151,7 +151,8 @@ function applySpaceArchived(app: SimApp, archive: boolean) {
       workspace.apps.some(
         (a) =>
           (a.parentAppID === app.appID || a.parentGroupId === app.appID) &&
-          !a.archived
+          !a.archived &&
+          !workspace.deletedKnowledgeGraphs.has(a.appID)
       )
     )
       return failure(409, "Archive this space's sub-spaces first")
@@ -241,14 +242,12 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
   route("PATCH", "/api/v5/admin/apps/:appId", ({ params, body }) => {
     const { app, error } = ownedApp(params.appId)
     if (error) return error
-    if (body.name !== undefined) {
-      const name = text(body.name)
-      if (!name) return failure(422, "Name is required")
-      app.name = name
-    }
-    if (typeof body.enabled === "boolean") app.enabled = body.enabled
+    const name = body.name === undefined ? undefined : text(body.name)
+    if (name === "") return failure(422, "Name is required")
+    // The archive transition goes first: a refused archive must leave the
+    // other fields of the same request unapplied. A Space goes through the
+    // archive rules; an app is only delisted.
     if (typeof body.archived === "boolean" && body.archived !== app.archived) {
-      // A Space goes through the archive rules; an app is only delisted.
       if (app.kind === "graph") {
         const refused = applySpaceArchived(app, body.archived)
         if (refused) return refused
@@ -257,6 +256,8 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
         app.archivedAt = body.archived ? workspaceNow() : undefined
       }
     }
+    if (name) app.name = name
+    if (typeof body.enabled === "boolean") app.enabled = body.enabled
     for (const field of METADATA_FIELDS) {
       if (typeof body[field] === "string")
         app.metadata[field] = (body[field] as string).trim()

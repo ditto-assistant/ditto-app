@@ -69,7 +69,7 @@ import {
 } from "@/api/orgInference"
 import { fetchWithDittoHeaders } from "../mockFetch"
 import { fetchDittoAPI } from "../mockFetchDittoAPI"
-import { resetWorkspaceSimulatorState } from "./workspaceState"
+import { findApp, resetWorkspaceSimulatorState } from "./workspaceState"
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE"
 
@@ -723,5 +723,31 @@ describe("simulator Router, keys and catalogs", () => {
     expect(packs.packs.map((p) => p.tokens)).toEqual([
       5_000_000_000, 20_000_000_000, 50_000_000_000,
     ])
+  })
+})
+
+describe("simulator Space archive", () => {
+  it("refuses an archive without applying the rest of the request", async () => {
+    expect(
+      await status("/api/v5/admin/apps/omniaura", "PATCH", {
+        name: "Renamed while refused",
+        archived: true,
+      })
+    ).toBe(409)
+    expect(findApp("omniaura")?.name).toBe("Omni Aura graph")
+    expect(findApp("omniaura")?.archived).toBeFalsy()
+  })
+
+  it("lets a parent go once its only sub-space is deleted", async () => {
+    expect(await status("/api/v5/graphs/ditto/archive", "POST")).toBe(409)
+    const removed = await fetchWithDittoHeaders(
+      "/api/v5/knowledge-graphs/subnet",
+      { method: "DELETE" }
+    )
+    expect(removed.ok).toBe(true)
+    expect(await status("/api/v5/graphs/ditto/archive", "POST")).toBe("ok")
+    expect(findApp("ditto")?.archived).toBe(true)
+    expect(await status("/api/v5/graphs/ditto/unarchive", "POST")).toBe("ok")
+    expect(findApp("ditto")?.archived).toBe(false)
   })
 })
