@@ -168,9 +168,7 @@ async function oneRun(
   for (let i = 1; i <= 4; i++) {
     const target = await center(page, CHAT_ROW, i)
     if (!target) break
-    const title = (
-      await page.locator(CHAT_ROW).nth(i).textContent()
-    )?.trim()
+    const title = (await page.locator(CHAT_ROW).nth(i).textContent())?.trim()
     const t0 = Date.now()
     await page.mouse.click(target.x, target.y)
     // The row takes aria-current and the chat's header shows its title;
@@ -268,5 +266,7 @@ console.log(
   `median: panePainted=${col((r) => r.panePainted ?? NaN)} maxClickDelay=${col((r) => r.maxClickDelay)} p95ClickDelay=${col((r) => r.p95ClickDelay)} maxClickToPaint=${col((r) => r.maxClickToPaint)} clickWaitSum=${col((r) => r.clickWaitSum)} longestTask=${col((r) => r.longestTaskAfterPaint)} tbtAfterPaint=${col((r) => r.blockingAfterPaintMs)} openChat=${col((r) => median(r.openChatMs))} openChatPaint=${col((r) => median(r.openChatPaintMs))} heapMB=${col((r) => r.heapUsedMB)} nodes=${col((r) => r.domNodes)}`
 )
 if (OUT) writeFileSync(OUT, JSON.stringify(results, null, 2))
-const empty = results.filter((r) => r.agentRows === 0 || r.maxClickToPaint === 0 && r.maxClickDelay === 0)
+const empty = results.filter(
+  (r) => r.agentRows === 0 || (r.maxClickToPaint === 0 && r.maxClickDelay === 0)
+)
 process.exit(empty.length ? 1 : 0)

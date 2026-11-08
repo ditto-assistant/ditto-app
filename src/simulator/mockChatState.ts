@@ -17,11 +17,11 @@ import {
   largeAccountFixture,
 } from "./scenarios/largeAccount"
 import {
+  CONNECTOR_HEAVY_ACCOUNT_SCENARIO,
   HEAVY_ACCOUNT_SCENARIO,
   HEAVY_ACCOUNT_TELEGRAM_CHATS,
-  heavyAccountFixture,
   connectorHeavyAccountFixture,
-  CONNECTOR_HEAVY_ACCOUNT_SCENARIO,
+  heavyAccountFixture,
   heavyTelegramChatId,
   heavyTelegramMessages,
 } from "./scenarios/heavyAccount"

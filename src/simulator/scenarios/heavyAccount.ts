@@ -229,7 +229,10 @@ export function connectorHeavyAccountFixture(now = Date.now()): {
         agentId:
           index % 4 === 0
             ? "main"
-            : ownAgentId(index % (CONNECTOR_HEAVY_CHAT_AGENTS + CONNECTOR_HEAVY_MCP_AGENTS)),
+            : ownAgentId(
+                index %
+                  (CONNECTOR_HEAVY_CHAT_AGENTS + CONNECTOR_HEAVY_MCP_AGENTS)
+              ),
         createdAt: at,
         updatedAt: at,
       }
