@@ -7651,13 +7651,21 @@ export default function SendMessage(props: SendMessageProps) {
               if (!turnID || newerSend) {
                 // The Stop cannot be carried out on this turn: say so rather
                 // than drop it, or the turn runs on as if Stop were ignored.
-                if (!turnID && sameSubmissionScope()) finishSubmissionWaiting()
+                // A newer send's waiting state is its own; leave it alone.
+                if (!turnID && !newerSend && sameSubmissionScope())
+                  finishSubmissionWaiting()
                 toast.info(
-                  t(
-                    msg(
-                      "Couldn't stop the response yet. Press Stop once it starts."
-                    )
-                  )
+                  newerSend
+                    ? t(
+                        msg(
+                          "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message."
+                        )
+                      )
+                    : t(
+                        msg(
+                          "Couldn't stop the response yet. Press Stop once it starts."
+                        )
+                      )
                 )
                 return
               }
