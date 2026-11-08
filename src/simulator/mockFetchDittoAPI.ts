@@ -4347,7 +4347,18 @@ const handleSimulatorRequest = (
   )
   if (method === "PUT" && connectorMemorySavingMatch) {
     const sessionId = decodeURIComponent(connectorMemorySavingMatch[1])
-    const body = (options.body ?? {}) as { enabled?: unknown }
+    let body: { enabled?: unknown } = {}
+    try {
+      const rawBody: unknown =
+        typeof options.body === "string"
+          ? JSON.parse(options.body)
+          : options.body
+      if (rawBody !== null && typeof rawBody === "object") {
+        body = rawBody as { enabled?: unknown }
+      }
+    } catch {
+      // Leave the body empty so invalid JSON follows the 400 path below.
+    }
     if (typeof body.enabled !== "boolean") {
       return {
         handled: true,

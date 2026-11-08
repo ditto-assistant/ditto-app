@@ -221,3 +221,40 @@ describe("ChatMemorySavingToggle", () => {
     expect(screen.getByText(ON_COPY)).toBeTruthy()
   })
 })
+
+describe("ChatMemorySavingToggle re-entry", () => {
+  beforeEach(() => {
+    mocks.setMemorySaving.mockReset()
+    mocks.toastSuccess.mockReset()
+    mocks.notifyError.mockReset()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    cleanup()
+  })
+
+  it("ignores a second toggle while the first is still cancelling reads", async () => {
+    // Hold the first toggle in its query-cancellation await, before its
+    // mutation starts: the window where both calls would capture the same
+    // previous value and the second could roll back over the first.
+    let releaseCancel: () => void = () => {}
+    const held = new Promise<void>((done) => {
+      releaseCancel = done
+    })
+    vi.spyOn(QueryClient.prototype, "cancelQueries").mockReturnValue(held)
+    mocks.setMemorySaving.mockResolvedValue({
+      ok: {
+        sessionId: "external:telegram-ab12cd",
+        memorySaving: false,
+        catchUpQueued: false,
+      },
+    })
+    renderToggle(telegram(true))
+    fireEvent.click(memorySwitch())
+    fireEvent.click(memorySwitch())
+    releaseCancel()
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledTimes(1))
+    expect(mocks.setMemorySaving).toHaveBeenCalledTimes(1)
+    expect(sessions()[0]?.memorySaving).toBe(false)
+  })
+})

@@ -5,6 +5,7 @@ import {
   restoreSimulatorSessionTitles,
 } from "./simulatorSessionTitles"
 import { restoreSimulatorSessionMetadata } from "./simulatorSessionMetadata"
+import { restoreSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import {
   createSimulatorSession,
   deleteSimulatorSession,
@@ -201,6 +202,7 @@ export function hydrateSimulatorChatEdits() {
       if (title?.trim()) row.name = title
     }
     restoreSimulatorSessionMetadata(simulatorSessions)
+    restoreSimulatorSessionMemorySaving(simulatorSessions)
   }
 }
 

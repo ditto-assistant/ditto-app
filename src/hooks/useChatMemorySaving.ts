@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import type { Accessor } from "solid-js"
+import { type Accessor, createSignal } from "solid-js"
 import type { User } from "firebase/auth"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
@@ -60,22 +60,31 @@ export function useChatMemorySaving(
     },
   }))
 
+  // Held from the click until the server answers, including the await on
+  // query cancellation: a second toggle in that window would capture the same
+  // `previous` and could roll back over the first one's success. The guard is
+  // a plain variable because a Solid 2 signal write is not visible to reads
+  // until the next flush, so a second click in the same tick would pass it;
+  // the signal only disables the switch.
+  let busy = false
+  const [inFlight, setInFlight] = createSignal(false)
+
   const setEnabled = async (enabled: boolean): Promise<void> => {
     const current = session()
     const principal = user()
     const kgID = activeKgID()
     if (!current || !isConnectedChatSession(current) || !principal) return
     if (kgID === undefined) return
+    if (busy) return
+    busy = true
+    setInFlight(true)
     const sessionId = current.id
     const previous = current.memorySaving
     const scope = ["sessions", kgID, principal.uid] as const
-    // A selected-row read already in flight would land the old value over
-    // the optimistic one.
-    await queryClient.cancelQueries({
-      queryKey: [...scope, "selected", sessionId],
-      exact: true,
-    })
     try {
+      // Any session read in flight (recent, pinned, unread, search or the
+      // selected row) could land the old value over the optimistic one.
+      await queryClient.cancelQueries({ queryKey: scope })
       const saved = await optimisticMutate(
         () => {
           applyThreadMemorySaving(sessionId, enabled)
@@ -109,6 +118,8 @@ export function useChatMemorySaving(
         where: "Chat details › Save to Ditto memories",
       })
     } finally {
+      busy = false
+      setInFlight(false)
       void queryClient.invalidateQueries({ queryKey: scope })
     }
   }
@@ -117,6 +128,6 @@ export function useChatMemorySaving(
     available: () => isConnectedChatSession(session()),
     enabled: () => session()?.memorySaving ?? true,
     setEnabled,
-    isPending: () => mutation.isPending,
+    isPending: () => inFlight() || mutation.isPending,
   }
 }

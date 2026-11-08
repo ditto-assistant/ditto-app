@@ -24,6 +24,7 @@ import {
   heavyTelegramMessages,
 } from "./scenarios/heavyAccount"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
+import { persistSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import servedViews from "@/components/chat-message/served-views.json"
 
@@ -1956,6 +1957,7 @@ export const setSimulatorSessionMemorySaving = (
     return null
   const wasOn = session.memorySaving ?? true
   simulatorSessions[idx] = { ...session, memorySaving: enabled }
+  persistSimulatorSessionMemorySaving(sessionId, enabled)
   return { memorySaving: enabled, catchUpQueued: enabled && !wasOn }
 }
 
