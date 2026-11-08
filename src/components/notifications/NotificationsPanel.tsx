@@ -780,9 +780,10 @@ export const NotificationsPopover: Component = () => {
   let panelRef: HTMLElement | undefined
   let focusRevision = 0
   const closeAndRestoreFocus = () => {
-    const trigger = document.querySelector<HTMLElement>(
-      ".card-indicator-toggle"
-    )
+    const trigger =
+      document.querySelector<HTMLElement>(
+        '.shell-header[data-compact-agent-header="true"] .mobile-agent-menu-trigger'
+      ) ?? document.querySelector<HTMLElement>(".card-indicator-toggle")
     // Cancel a queued opening focus before handing focus back to the bell.
     focusRevision += 1
     toggleNotificationsPopover(false)
@@ -815,7 +816,7 @@ export const NotificationsPopover: Component = () => {
       if (
         target instanceof Element &&
         target.closest(
-          ".shell-header .workspace-trigger, .shell-header .header-search-trigger"
+          ".shell-header .workspace-trigger, .shell-header .header-search-trigger, .mobile-agent-menu-trigger"
         )
       )
         return
