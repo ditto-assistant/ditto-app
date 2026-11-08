@@ -46729,6 +46729,122 @@
     "When an agent offers to connect an account, use the card in chat to add or reconnect it through the usual sign-in flow. The button tells you which account action it will start.": {
       "hash": "b542a500f4fcd163",
       "source": "When an agent offers to connect an account, use the card in chat to add or reconnect it through the usual sign-in flow. The button tells you which account action it will start."
+    },
+    "Add a to-do": {
+      "hash": "386111dde618c9cc",
+      "source": "Add a to-do"
+    },
+    "Add to-dos and move them between To Do, In Progress, and Done, or delete them when you no longer need them. Set due dates and priorities, link related issues, and, when Ditto finds a to-do in something you saved, see the words it came from and open that memory.": {
+      "hash": "4de5821ba61c2ba1",
+      "source": "Add to-dos and move them between To Do, In Progress, and Done, or delete them when you no longer need them. Set due dates and priorities, link related issues, and, when Ditto finds a to-do in something you saved, see the words it came from and open that memory."
+    },
+    "Couldn't add the link": {
+      "hash": "9e81a25f817c0ccb",
+      "source": "Couldn't add the link"
+    },
+    "Couldn't add the to-do": {
+      "hash": "2052c97f445dac86",
+      "source": "Couldn't add the to-do"
+    },
+    "Couldn't delete the to-do": {
+      "hash": "aa5fed5d02996be6",
+      "source": "Couldn't delete the to-do"
+    },
+    "Couldn't load your to-dos.": {
+      "hash": "929fc71a6206c516",
+      "source": "Couldn't load your to-dos."
+    },
+    "Couldn't remove the link": {
+      "hash": "30c7adfd255672f1",
+      "source": "Couldn't remove the link"
+    },
+    "Couldn't update the to-do": {
+      "hash": "8bd731cfcae86fc7",
+      "source": "Couldn't update the to-do"
+    },
+    "Delete {{title}}": {
+      "hash": "99a77bdd9f7b0ca1",
+      "source": "Delete {{title}}"
+    },
+    "Ditto adds to-dos it finds in what you write and save. Each one shows the words it came from.": {
+      "hash": "823aed6ed8746ae4",
+      "source": "Ditto adds to-dos it finds in what you write and save. Each one shows the words it came from."
+    },
+    "Due {{date}}": {
+      "hash": "2f2619c3612712fa",
+      "source": "Due {{date}}"
+    },
+    "Found by Ditto": {
+      "hash": "e38ec7f49c0ca915",
+      "source": "Found by Ditto"
+    },
+    "Highest": {
+      "hash": "d402ef10d054eac2",
+      "source": "Highest"
+    },
+    "In Progress": {
+      "hash": "b4cc4b07c300103a",
+      "source": "In Progress"
+    },
+    "Keep track of your to-dos": {
+      "hash": "df353d84d4e2bdd1",
+      "source": "Keep track of your to-dos"
+    },
+    "Link {{title}} to an issue": {
+      "hash": "9b6e8c58c174723c",
+      "source": "Link {{title}} to an issue"
+    },
+    "Lowest": {
+      "hash": "5c590931c7cc2ade",
+      "source": "Lowest"
+    },
+    "Mark {{title}} as done": {
+      "hash": "ee433a6ce4081a53",
+      "source": "Mark {{title}} as done"
+    },
+    "Mark {{title}} as not done": {
+      "hash": "637188834829e0ef",
+      "source": "Mark {{title}} as not done"
+    },
+    "Mark {{title}} won't do": {
+      "hash": "af7e315f6f7e6fd4",
+      "source": "Mark {{title}} won't do"
+    },
+    "Move {{title}} back to To Do": {
+      "hash": "0e7333bcc4891fbc",
+      "source": "Move {{title}} back to To Do"
+    },
+    "New to-do": {
+      "hash": "d6a6ae44b728d25f",
+      "source": "New to-do"
+    },
+    "Nothing to do yet.": {
+      "hash": "a87ea667cff369e5",
+      "source": "Nothing to do yet."
+    },
+    "Organize tasks on your to-dos board": {
+      "hash": "8a7eb55ca3e1c973",
+      "source": "Organize tasks on your to-dos board"
+    },
+    "Paste a Jira, Linear, GitHub or any link": {
+      "hash": "6f7a9015b1c88f9a",
+      "source": "Paste a Jira, Linear, GitHub or any link"
+    },
+    "Remove link {{label}}": {
+      "hash": "b172d39285aab603",
+      "source": "Remove link {{label}}"
+    },
+    "Start {{title}}": {
+      "hash": "3e3796538b759cf2",
+      "source": "Start {{title}}"
+    },
+    "To Do": {
+      "hash": "150d92c40cfd0d1e",
+      "source": "To Do"
+    },
+    "To-dos": {
+      "hash": "4c5f6d477e4fd852",
+      "source": "To-dos"
     }
   }
 }
