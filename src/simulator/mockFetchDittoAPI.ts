@@ -103,6 +103,7 @@ import {
   WIDE_CSV_PATH,
   wideCsvContent,
 } from "./scenarios/wideCsv"
+import { LONG_HOME_DOCUMENT, longHomeLinks } from "./scenarios/longHomeLinks"
 import {
   isSimulatorComposioConnected,
   recordSimulatorConnection,
@@ -495,6 +496,21 @@ let simulatorArtifacts = [
         ),
       ]
     : []),
+  // ?scenario=long-links: a document title too long for a phone (DITTO-2557).
+  ...(simulatorScenario() === "long-links"
+    ? [
+        makeArtifact(
+          LONG_HOME_DOCUMENT.id,
+          LONG_HOME_DOCUMENT.path,
+          LONG_HOME_DOCUMENT.title,
+          `# ${LONG_HOME_DOCUMENT.title}\n\nNotes from the offsite.`,
+          {
+            createdAt: LONG_HOME_DOCUMENT.updatedAt,
+            updatedAt: LONG_HOME_DOCUMENT.updatedAt,
+          }
+        ),
+      ]
+    : []),
   // One full keyset page of Main Agent docs. Without these every agent's files
   // fit on page one, and no simulator scenario can reach the state real
   // accounts are permanently in: a filter judging the whole corpus from the
@@ -548,6 +564,10 @@ function simulatorHomeLinks() {
     previewPending: false,
     ...extra,
   })
+  // ?scenario=long-links: rows too long for a phone (DITTO-2557).
+  if (simulatorScenario() === "long-links") {
+    return { sealed: false, ...longHomeLinks(link) }
+  }
   return {
     sealed: false,
     recent: [
