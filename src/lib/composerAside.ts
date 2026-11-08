@@ -94,11 +94,23 @@ export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
   /** Restore the stashed draft before the active account is published. */
   registerAccountRestore?: (
     restore: () => void,
-    hasDraft: boolean
+    hasDraft: boolean,
+    orphan: () => void
   ) => () => void
   deferAccountRestore?: (restore: () => void) => void
   accountScope?: () => string
   canRestoreAccountScope?: (scope: string) => boolean
+  orphanAccountDraft?: (
+    scope: string,
+    snapshot: {
+      draft: string
+      placed: string
+      mentions: Mention[]
+      images: Image[]
+      documents: Doc[]
+      audios: Audio[]
+    }
+  ) => void
   submit: (options?: {
     targetThreadID?: string
   }) => Promise<ComposeSubmitReceipt>
@@ -142,6 +154,20 @@ export async function runAside<Image, Doc, Audio, Mention>(
     )
     composer.setAudios(restoreAsideList(pendingAudios, composer.audios()))
   }
+  const orphan = () => {
+    if (restored || accountScope === undefined || !composer.orphanAccountDraft)
+      return
+    restored = true
+    unregister()
+    composer.orphanAccountDraft(accountScope, {
+      draft,
+      placed: text,
+      mentions: [...draftMentions],
+      images: [...pendingImages],
+      documents: [...pendingDocuments],
+      audios: [...pendingAudios],
+    })
+  }
   unregister =
     composer.registerAccountRestore?.(
       restore,
@@ -149,7 +175,8 @@ export async function runAside<Image, Doc, Audio, Mention>(
         draftMentions.length > 0 ||
         pendingImages.length > 0 ||
         pendingDocuments.length > 0 ||
-        pendingAudios.length > 0
+        pendingAudios.length > 0,
+      orphan
     ) ?? unregister
   try {
     composer.setImages([])

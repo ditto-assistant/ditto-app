@@ -2326,6 +2326,50 @@ describe("prompt autocomplete in the real composer", () => {
 })
 
 describe("SendMessage", () => {
+  it("recovers a card draft and attachment after a different thread causes a remount", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
+    const file = createTestFile("draft.pdf", "application/pdf")
+    mockActiveThreadId[1]("thread-one")
+    mockMessage[1]("first thread draft")
+    mockDocuments[1]([file])
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    const view = renderSendMessage()
+    flush()
+    const action = requestGenUIResponse({
+      uiId: "card",
+      actionId: "accept",
+      response: "approve",
+      a2uiAction: {
+        version: "v0.9",
+        action: {
+          name: "respond",
+          surfaceId: "surface",
+          sourceComponentId: "button",
+          timestamp: "2026-11-08T00:00:00.000Z",
+          context: { actionId: "accept", response: "approve" },
+        },
+      },
+    })
+    await waitFor(() => expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce())
+    mockActiveThreadId[1]("thread-two")
+    mockMessage[1]("second thread draft")
+    mockDocuments[1]([])
+    view.unmount()
+    expect(mockMessage[0]()).toBe("second thread draft")
+    mockMessage[1]("")
+    mockActiveThreadId[1]("thread-one")
+    renderSendMessage()
+    flush()
+    await waitFor(() => expect(mockMessage[0]()).toBe("first thread draft"))
+    expect(mockDocuments[0]()).toEqual([file])
+    consent.resolve(true)
+    await action
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+    expect(mockMessage[0]()).toBe("first thread draft")
+  })
+
   it("keeps a card draft with its original thread when the user navigates during consent", async () => {
     const consent = createDeferred<boolean>()
     mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
