@@ -9,10 +9,12 @@ vi.mock("@/components/notifications/notificationList", () => ({
 
 describe("MobileAgentMenu", () => {
   const setup = () => {
+    const onOpen = vi.fn()
     const onHistory = vi.fn()
     const onMemory = vi.fn()
     render(() => (
       <MobileAgentMenu
+        onOpen={onOpen}
         triggerRef={() => {}}
         onHistory={onHistory}
         onMemory={onMemory}
@@ -26,14 +28,15 @@ describe("MobileAgentMenu", () => {
     const trigger = screen.getByRole("button", {
       name: "Chat actions, 3 unread notifications",
     })
-    return { trigger, onHistory, onMemory }
+    return { trigger, onHistory, onMemory, onOpen }
   }
 
   it("keeps unread status discoverable and hands history off after the menu closes", async () => {
-    const { trigger, onHistory } = setup()
+    const { trigger, onHistory, onOpen } = setup()
     await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
     flush()
     await screen.findByRole("menu")
+    expect(onOpen).toHaveBeenCalledOnce()
     expect(onHistory).not.toHaveBeenCalled()
     const history = screen.getByRole("menuitem", { name: "Chat history" })
     await fireEvent.pointerDown(history, { button: 0, pointerType: "mouse" })

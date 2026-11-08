@@ -1526,10 +1526,14 @@ function ShellHeader(props: {
           triggerRef={(element) => {
             agentMenuTrigger = element
           }}
+          onOpen={() => {
+            setMemoryDrawerOpen(false)
+            toggleNotificationsPopover(false)
+          }}
           onHistory={props.onOpenChatHistory}
           onSearch={openChatSearch}
-          onMemory={() => openMemoryDrawer(!memoryDrawerOpen())}
-          onNotifications={() => toggleNotificationsPopover()}
+          onMemory={() => openMemoryDrawer(true)}
+          onNotifications={() => toggleNotificationsPopover(true)}
           onDetails={() => toggleContextPane(directory.showList)}
           onHome={() => switchFromContext(() => surfaces.openChatDirectory())}
           onTemporaryChat={() => {

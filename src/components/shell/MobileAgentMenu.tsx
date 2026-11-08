@@ -12,6 +12,7 @@ import { msg, useT } from "@/i18n"
 
 /** Secondary chat actions share one touch target; drawers keep their owners. */
 export default function MobileAgentMenu(props: {
+  onOpen?: () => void
   triggerRef: (element: HTMLButtonElement) => void
   onHistory: () => void
   onSearch: () => void
@@ -24,7 +25,12 @@ export default function MobileAgentMenu(props: {
   const t = useT()
   let action: (() => void) | undefined
   return (
-    <DropdownMenu placement="bottom-end">
+    <DropdownMenu
+      placement="bottom-end"
+      onOpenChange={(open) => {
+        if (open) props.onOpen?.()
+      }}
+    >
       <DropdownMenuTrigger
         ref={props.triggerRef}
         class="studio-icon-button mobile-agent-menu-trigger"
