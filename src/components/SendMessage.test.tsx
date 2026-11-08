@@ -1143,11 +1143,15 @@ vi.mock("@/components/modals/ModelSwitchModal", () => ({
 vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
     audioAttachmentDisabledReason?: string
+    dictation?: boolean
     onAttachAudio: (file: File) => void
     onTranscribe: (text: string) => void
     onCancel: () => void
   }) => (
-    <div data-testid="inline-voice-recorder">
+    <div
+      data-testid="inline-voice-recorder"
+      data-dictation={props.dictation ? "true" : undefined}
+    >
       <button
         aria-label="Mock transcribe voice recording"
         onClick={() => props.onTranscribe("Transcribed voice message")}
@@ -1341,8 +1345,20 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: (props: { children: JSX.Element }) => (
     <div data-testid="dropdown-menu">{props.children}</div>
   ),
-  DropdownMenuContent: (props: { children: JSX.Element }) => (
-    <div data-testid="dropdown-content">{props.children}</div>
+  DropdownMenuContent: (props: {
+    children: JSX.Element
+    onCloseAutoFocus?: (event: Event) => void
+  }) => (
+    <div
+      data-testid="dropdown-content"
+      onClick={() =>
+        props.onCloseAutoFocus?.(
+          new Event("closeAutoFocus", { cancelable: true })
+        )
+      }
+    >
+      {props.children}
+    </div>
   ),
   DropdownMenuGroup: (props: { children: JSX.Element }) => (
     <div role="group">{props.children}</div>
@@ -1691,6 +1707,8 @@ function filedErrors() {
     .filter((entry) => entry?.kind === "error")
 }
 
+const defaultTestMatchMedia = window.matchMedia
+
 beforeEach(() => {
   // Uploads live in a module-level queue so they survive composer remounts.
   composerAttachmentUploads.clear()
@@ -1953,7 +1971,20 @@ beforeEach(() => {
   })
 })
 
+beforeEach(() => {
+  window.matchMedia = vi.fn((query: string) => ({
+    ...defaultTestMatchMedia(query),
+    matches:
+      query === "(min-width: 1024px)"
+        ? !mockPlatformInfo.isMobile && !mockPlatformInfo.isTablet
+        : query === "(max-width: 767px)"
+          ? mockPlatformInfo.isMobile && !mockPlatformInfo.isTablet
+          : defaultTestMatchMedia(query).matches,
+  }))
+})
+
 afterEach(() => {
+  window.matchMedia = defaultTestMatchMedia
   vi.unstubAllEnvs()
   vi.useRealTimers()
   cleanup()
@@ -4661,6 +4692,38 @@ describe("SendMessage", () => {
       }
     })
 
+    it("keeps the same mic while Live switches to Send and back on mobile", () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      renderSendMessage()
+      const field = screen.getByTestId("chat-composer-textarea")
+      const mic = screen.getByLabelText("Dictate message")
+      expect(screen.getByLabelText("Start live mode")).toBeEnabled()
+      expect(screen.queryByLabelText("Send message")).toBeNull()
+      fireEvent.input(field, { target: { value: "Plan today" } })
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+      expect(screen.queryByLabelText("Start live mode")).toBeNull()
+      expect(screen.getByLabelText("Dictate message")).toBe(mic)
+      expect(screen.getByTestId("chat-composer-textarea")).toBe(field)
+      fireEvent.input(field, { target: { value: "" } })
+      expect(screen.getByLabelText("Start live mode")).toBeEnabled()
+      expect(screen.getByLabelText("Dictate message")).toBe(mic)
+    })
+
+    it("dictates into a mobile draft while the audio-message action retains attachment review", () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      mockMessage[1]("Existing draft")
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      expect(screen.getByTestId("inline-voice-recorder")).toHaveAttribute(
+        "data-dictation",
+        "true"
+      )
+      fireEvent.click(screen.getByLabelText("Mock transcribe voice recording"))
+      expect(mockMessage[0]()).toContain("Existing draft")
+      expect(mockMessage[0]()).toContain("Transcribed voice message")
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
     it("renders the send button", () => {
       renderSendMessage()
       const sendBtn = screen.getByLabelText("Send message")
@@ -4702,7 +4765,7 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Add context or action"))
 
       expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
-      expect(screen.getByLabelText("Voice options")).toBeEnabled()
+      expect(screen.getByLabelText("Dictate message")).toBeEnabled()
     })
 
     it("renders the add media button", () => {
@@ -4792,6 +4855,7 @@ describe("SendMessage", () => {
     })
 
     it("keeps the context chips in the phone composer's action row at rest", () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
       renderSendMessage()
 
       // DITTO-2180: on a phone the chips sit beside Add before any focus, and
@@ -4805,8 +4869,8 @@ describe("SendMessage", () => {
       )
       const contextDeck = within(deck as HTMLElement)
       expect(
-        contextDeck.getByRole("button", { name: "Memory recall on" })
-      ).toBeEnabled()
+        contextDeck.queryByRole("button", { name: "Memory recall on" })
+      ).not.toBeInTheDocument()
       expect(
         contextDeck.getByRole("button", {
           name: "Claude Sonnet 4, reasoning Auto",
@@ -4832,6 +4896,7 @@ describe("SendMessage", () => {
     })
 
     it("keeps the V2 context shelf open while its model menu owns focus", () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
       renderSendMessage()
 
       const textarea = screen.getByTestId("chat-composer-textarea")
@@ -4859,10 +4924,10 @@ describe("SendMessage", () => {
         "idle"
       )
       expect(
-        within(deck as HTMLElement).getByRole("button", {
+        within(deck as HTMLElement).queryByRole("button", {
           name: "Memory recall on",
         })
-      ).toBeEnabled()
+      ).not.toBeInTheDocument()
     })
 
     it("keeps the V2 context shelf open while its Recall menu owns focus", () => {
@@ -5301,10 +5366,10 @@ describe("SendMessage", () => {
         screen.getByLabelText("Switch model: Claude Sonnet 4")
       )
       expect(trailingActions).toContainElement(
-        screen.getByLabelText("Voice options")
+        screen.getByLabelText("Dictate message")
       )
       expect(trailingActions).toContainElement(
-        screen.getByLabelText("Send message")
+        screen.getByLabelText("Start live mode")
       )
     })
 
@@ -5320,9 +5385,11 @@ describe("SendMessage", () => {
       const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       const modelSlot = screen.getByTestId("model-button-slot")
       expect(modelBtn).toHaveClass("justify-start")
-      expect(modelBtn).toHaveClass("w-full")
-      expect(modelSlot).toHaveClass("flex-1")
-      expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
+      expect(modelBtn).toHaveClass("w-auto")
+      expect(modelSlot).toHaveClass("flex-[0_1_auto]")
+      expect(modelSlot.getAttribute("style") ?? "").toContain(
+        "max-width: 7.5rem"
+      )
     })
 
     it.each([
@@ -5348,7 +5415,9 @@ describe("SendMessage", () => {
         expect(modelBtn).toHaveClass("px-2.5")
         expect(modelSlot).toHaveClass("flex-[0_1_auto]")
         expect(modelSlot.querySelectorAll("button")).toHaveLength(1)
-        expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
+        expect(modelSlot.getAttribute("style") ?? "").toContain(
+          "max-width: 7.5rem"
+        )
       }
     )
 
@@ -5772,27 +5841,29 @@ describe("SendMessage", () => {
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })
 
-    it("keeps the compact voice menu on native mobile", () => {
+    it("keeps dictation visible and secondary audio actions in Add on native mobile", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
         isIOS: true,
       })
       mockIsNativePlatform = true
-
       renderSendMessage()
-
-      expect(screen.getByLabelText("Voice options")).toBeInTheDocument()
-      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Dictate message")).toBeEnabled()
+      expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
       expect(
-        screen.queryByRole("button", { name: "Live Mode" })
-      ).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Meeting Mode" })).toBeEnabled()
+        screen.getByRole("button", { name: "Start live mode" })
+      ).toBeEnabled()
+      const add = screen
+        .getByLabelText("Add context or action")
+        .closest('[data-testid="dropdown-menu"]')!
       expect(
-        within(screen.getByTestId("composer-trailing-actions")).getByRole(
-          "button",
-          { name: "Audio message" }
-        )
+        within(add as HTMLElement).getByRole("button", { name: "Meeting mode" })
+      ).toBeEnabled()
+      expect(
+        within(add as HTMLElement).getByRole("button", {
+          name: "Audio message",
+        })
       ).toBeEnabled()
     })
 
@@ -6724,6 +6795,8 @@ describe("SendMessage", () => {
     })
 
     it("clears draft growth when the usage card replaces the textarea", async () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      mockMessage[1]("Draft")
       const { container } = renderSendMessage(true)
       const feed = container.querySelector<HTMLElement>(".chat-feed-container")!
       feed.style.setProperty("--composer-growth", "80px")

@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
 import { compactionEntryKey } from "@/api/threadCompaction"
 import {
   CompactionDrawerEntry,
@@ -985,6 +986,9 @@ export default function SendMessage(props: SendMessageProps) {
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isInternalDragActive, setIsInternalDragActive] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
+  const [voiceRecordingIntent, setVoiceRecordingIntent] = createSignal<
+    "audio" | "dictation"
+  >("audio")
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -3787,6 +3791,27 @@ export default function SendMessage(props: SendMessageProps) {
   // What the device capture and the stylesheet read: a projection of the
   // two machines, with the values they had before the machines existed.
   const composerVisualMode = () => composerModeFor(composerSendControl())
+  let compactAttachAction: (() => void) | undefined
+  const compactMobileComposer = () =>
+    !isDesktopViewport() && !codeChromeActive()
+  // A draft (including attachments or edits) always owns Send. While busy,
+  // keep the existing Stop/queue machine in charge rather than offering Live.
+  const showCompactLiveAction = () =>
+    compactMobileComposer() &&
+    hasAudioInput() &&
+    composerDraftState() === "empty" &&
+    composerTurnState() === "idle" &&
+    !editingMessage()
+  // Keep ownership in the composer when its Live button becomes Send. The
+  // header otherwise mistakes the unmounted button for a missing composer
+  // and adds another Live control while the user is typing.
+  registerComposerLiveEntry(
+    () =>
+      compactMobileComposer() &&
+      hasAudioInput() &&
+      !showUsageLimitCard() &&
+      ["chat", "new-chat", "temporary"].includes(mainSurface())
+  )
   // The bot this composer talks to, by name, when it is not Main Ditto:
   // "Message Ditto" in another bot's chat misdirects the reader.
   const activeBotName = createMemo((): string => {
@@ -8427,6 +8452,14 @@ export default function SendMessage(props: SendMessageProps) {
       action: "view",
       context: "audio_message",
     })
+    setVoiceRecordingIntent("audio")
+    setIsVoiceRecording(true)
+  }
+
+  const startDictation = () => {
+    if (isSimulator) return gate()
+    track("media", { action: "view", context: "dictation" })
+    setVoiceRecordingIntent("dictation")
     setIsVoiceRecording(true)
   }
 
@@ -9135,6 +9168,7 @@ export default function SendMessage(props: SendMessageProps) {
         <ComposerFrame
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
+          data-compact-mobile={compactMobileComposer() ? "true" : undefined}
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={composerLayout()}
           data-v2-composer-flow={composerFlowLayout()}
@@ -10121,92 +10155,94 @@ export default function SendMessage(props: SendMessageProps) {
                           </Show>
                         }
                       >
-                        <DropdownMenu
-                          open={isRecallMenuOpen()}
-                          onOpenChange={setIsRecallMenuOpen}
-                        >
-                          <DropdownMenuTrigger
-                            class="composer-context-chip composer-recall-chip"
-                            title={
-                              memoryRecallEnabled()
-                                ? t(msg("Memory recall on"))
-                                : t(msg("Memory recall off"))
-                            }
-                            aria-label={
-                              memoryRecallEnabled()
-                                ? t(msg("Memory recall on"))
-                                : t(msg("Memory recall off"))
-                            }
-                            aria-pressed={
-                              memoryRecallEnabled() ? "true" : "false"
-                            }
-                            tabindex={isContextPanelVisible() ? 0 : -1}
-                            disabled={!isContextPanelVisible()}
-                            ref={[
-                              captureEvent(
-                                "pointerdown",
-                                (
-                                  event: PointerEvent & {
-                                    currentTarget: HTMLButtonElement
-                                  }
-                                ) => {
-                                  event.stopPropagation()
-                                  preserveComposerContextFocus(event)
-                                }
-                              ),
-                              captureEvent(
-                                "pointerup",
-                                (
-                                  event: PointerEvent & {
-                                    currentTarget: HTMLButtonElement
-                                  }
-                                ) => {
-                                  event.stopPropagation()
-                                  if (completeComposerContextTap(event)) {
-                                    setIsRecallMenuOpen(!isRecallMenuOpen())
-                                  }
-                                }
-                              ),
-                              captureEvent(
-                                "pointercancel",
-                                (
-                                  event: PointerEvent & {
-                                    currentTarget: HTMLButtonElement
-                                  }
-                                ) => {
-                                  event.stopPropagation()
-                                  cancelComposerContextTap(event)
-                                }
-                              ),
-                              captureEvent(
-                                "click",
-                                (
-                                  event: MouseEvent & {
-                                    currentTarget: HTMLButtonElement
-                                  }
-                                ) => {
-                                  if (event.detail === 0) return
-                                  event.preventDefault()
-                                  event.stopPropagation()
-                                }
-                              ),
-                            ]}
+                        <Show when={!compactMobileComposer()}>
+                          <DropdownMenu
+                            open={isRecallMenuOpen()}
+                            onOpenChange={setIsRecallMenuOpen}
                           >
-                            <BrandIcon name="bookmark" />
-                            {/* One word, not a status line: "on" is the
+                            <DropdownMenuTrigger
+                              class="composer-context-chip composer-recall-chip"
+                              title={
+                                memoryRecallEnabled()
+                                  ? t(msg("Memory recall on"))
+                                  : t(msg("Memory recall off"))
+                              }
+                              aria-label={
+                                memoryRecallEnabled()
+                                  ? t(msg("Memory recall on"))
+                                  : t(msg("Memory recall off"))
+                              }
+                              aria-pressed={
+                                memoryRecallEnabled() ? "true" : "false"
+                              }
+                              tabindex={isContextPanelVisible() ? 0 : -1}
+                              disabled={!isContextPanelVisible()}
+                              ref={[
+                                captureEvent(
+                                  "pointerdown",
+                                  (
+                                    event: PointerEvent & {
+                                      currentTarget: HTMLButtonElement
+                                    }
+                                  ) => {
+                                    event.stopPropagation()
+                                    preserveComposerContextFocus(event)
+                                  }
+                                ),
+                                captureEvent(
+                                  "pointerup",
+                                  (
+                                    event: PointerEvent & {
+                                      currentTarget: HTMLButtonElement
+                                    }
+                                  ) => {
+                                    event.stopPropagation()
+                                    if (completeComposerContextTap(event)) {
+                                      setIsRecallMenuOpen(!isRecallMenuOpen())
+                                    }
+                                  }
+                                ),
+                                captureEvent(
+                                  "pointercancel",
+                                  (
+                                    event: PointerEvent & {
+                                      currentTarget: HTMLButtonElement
+                                    }
+                                  ) => {
+                                    event.stopPropagation()
+                                    cancelComposerContextTap(event)
+                                  }
+                                ),
+                                captureEvent(
+                                  "click",
+                                  (
+                                    event: MouseEvent & {
+                                      currentTarget: HTMLButtonElement
+                                    }
+                                  ) => {
+                                    if (event.detail === 0) return
+                                    event.preventDefault()
+                                    event.stopPropagation()
+                                  }
+                                ),
+                              ]}
+                            >
+                              <BrandIcon name="bookmark" />
+                              {/* One word, not a status line: "on" is the
                                 norm, so only the exception says so. */}
-                            <span class="composer-recall-label">
-                              {memoryRecallEnabled()
-                                ? t(msg("Memory"))
-                                : t(msg("Memory off"))}
-                            </span>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            onEscapeKeyDown={() => setIsContextFocused(true)}
-                          >
-                            {recallMenuItems()}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                              <span class="composer-recall-label">
+                                {memoryRecallEnabled()
+                                  ? t(msg("Memory"))
+                                  : t(msg("Memory off"))}
+                              </span>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent
+                              onEscapeKeyDown={() => setIsContextFocused(true)}
+                            >
+                              {recallMenuItems()}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </Show>
 
                         <button
                           ref={modelContextTriggerRef}
@@ -10465,6 +10501,7 @@ export default function SendMessage(props: SendMessageProps) {
                   when={!isVoiceRecording()}
                   fallback={
                     <InlineVoiceRecorder
+                      dictation={voiceRecordingIntent() === "dictation"}
                       audioAttachmentDisabledReason={audioInputDisabledReason()}
                       onAttachAudio={handleVoiceAttachAudio}
                       onTranscribe={handleVoiceTranscribe}
@@ -10480,7 +10517,9 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-leading-actions"
                       class="flex min-w-0 flex-1 items-center gap-1.5"
                     >
-                      <Show when={isPhoneComposer()}>
+                      <Show
+                        when={isPhoneComposer() && !compactMobileComposer()}
+                      >
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -10553,9 +10592,17 @@ export default function SendMessage(props: SendMessageProps) {
                                 ? fileInputDisabledReason()
                                 : imageInputDisabledReason()
                             }
+                            trigger={
+                              compactMobileComposer() ? "plain-plus" : "plus"
+                            }
                             triggerLabel={t(msg("Add"))}
                             triggerAriaLabel={t(msg("Add context or action"))}
                             triggerClass="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            contentClass={
+                              compactMobileComposer()
+                                ? "composer-action-menu floating-menu portal-scope compact-composer-menu"
+                                : undefined
+                            }
                             filesAccept={documentPickerAccept()}
                             onCamera={() => {
                               if (isSimulator) return gate()
@@ -10567,7 +10614,25 @@ export default function SendMessage(props: SendMessageProps) {
                               props.onCameraOpen()
                             }}
                             onFiles={(picked) => void attachPickedFiles(picked)}
+                            onCloseAutoFocus={(event) => {
+                              const action = compactAttachAction
+                              compactAttachAction = undefined
+                              if (!action) return
+                              event.preventDefault()
+                              action()
+                            }}
                           >
+                            <Show when={compactMobileComposer()}>
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  compactAttachAction = openMobileMentionMenu
+                                }}
+                                class="composer-menu-item"
+                              >
+                                <AtSign class="brand-icon" />
+                                <T>Add connected source</T>
+                              </DropdownMenuItem>
+                            </Show>
                             <Show when={hasAudioInput()}>
                               <DropdownMenuItem
                                 onClick={startMeetingMode}
@@ -10600,6 +10665,15 @@ export default function SendMessage(props: SendMessageProps) {
                                 <T>Create task</T>
                               </span>
                             </DropdownMenuItem>
+                            <Show when={compactMobileComposer()}>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuGroup>
+                                <DropdownMenuLabel>
+                                  <T>Memory</T>
+                                </DropdownMenuLabel>
+                                {recallMenuItems()}
+                              </DropdownMenuGroup>
+                            </Show>
                           </ComposerAttachMenu>
                         </div>
 
@@ -10723,7 +10797,9 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-trailing-actions"
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
-                      <Show when={!codeChromeActive()}>
+                      <Show
+                        when={!codeChromeActive() && !compactMobileComposer()}
+                      >
                         <div>
                           <DropdownMenu placement="top-end">
                             <Tooltip>
@@ -10766,7 +10842,13 @@ export default function SendMessage(props: SendMessageProps) {
                         </div>
                       </Show>
 
-                      <Show when={hasAudioInput() && !codeChromeActive()}>
+                      <Show
+                        when={
+                          hasAudioInput() &&
+                          !codeChromeActive() &&
+                          !compactMobileComposer()
+                        }
+                      >
                         <Show
                           when={shouldUseCompactMediaControls()}
                           fallback={
@@ -10866,6 +10948,26 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
+                      <Show when={compactMobileComposer() && hasAudioInput()}>
+                        <Tooltip>
+                          <TooltipTrigger
+                            type="button"
+                            class="composer-dictation-button"
+                            aria-label={t(msg("Dictate message"))}
+                            disabled={isUploading() || liveMode.isActive()}
+                            onClick={startDictation}
+                            onPointerDown={vibrateLight}
+                          >
+                            <Mic class="brand-icon" aria-hidden="true" />
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {liveMode.isActive()
+                              ? t(msg("End the live call to dictate a message"))
+                              : t(msg("Dictate message"))}
+                          </TooltipContent>
+                        </Tooltip>
+                      </Show>
+
                       {/* Keep Stop reachable beside a follow-up or file draft.
                           An empty streaming composer retains its single Stop. */}
                       <div
@@ -10902,7 +11004,9 @@ export default function SendMessage(props: SendMessageProps) {
                             when={
                               !codeChromeActive() &&
                               !showSeparateStop() &&
-                              hasAudioInput()
+                              hasAudioInput() &&
+                              (!compactMobileComposer() ||
+                                showCompactLiveAction())
                             }
                           >
                             {/* Live may start mid-reply: voice prompts queue
@@ -10918,114 +11022,133 @@ export default function SendMessage(props: SendMessageProps) {
                               }
                             />
                           </Show>
-                          <Tooltip>
-                            <TooltipTrigger
-                              type="button"
-                              onClick={() => {
-                                if (showStopInSendSlot()) {
-                                  handleStopGeneration()
-                                  return
+                          <Show when={!showCompactLiveAction()}>
+                            <Tooltip>
+                              <TooltipTrigger
+                                type="button"
+                                onClick={() => {
+                                  if (showStopInSendSlot()) {
+                                    handleStopGeneration()
+                                    return
+                                  }
+                                  handleSubmit()
+                                }}
+                                disabled={
+                                  (showStopInSendSlot() && stoppingHere()) ||
+                                  (!showStopInSendSlot() &&
+                                    (showSalesPitch() ||
+                                      isUploading() ||
+                                      isAuthLoading() ||
+                                      codeTaskStartPending() ||
+                                      !!composerWriteBlockedReason() ||
+                                      !!codeThreadReplyBlockedReason()))
                                 }
-                                handleSubmit()
-                              }}
-                              disabled={
-                                (showStopInSendSlot() && stoppingHere()) ||
-                                (!showStopInSendSlot() &&
-                                  (showSalesPitch() ||
-                                    isUploading() ||
-                                    isAuthLoading() ||
-                                    codeTaskStartPending() ||
-                                    !!composerWriteBlockedReason() ||
-                                    !!codeThreadReplyBlockedReason()))
-                              }
-                              aria-label={
-                                showStopInSendSlot()
-                                  ? stopButtonLabel()
-                                  : isAuthLoading()
-                                    ? "Signing in..."
-                                    : codeTaskStartPending()
-                                      ? "Starting task..."
-                                      : isUploading()
-                                        ? "Uploading files..."
-                                        : composerWriteBlockedReason()
-                                          ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                          : queuesNextSend()
-                                            ? "Queue message"
-                                            : editingMessage()
-                                              ? "Save message edit"
-                                              : "Send message"
-                              }
-                              class={cn(
-                                "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
-                                showStopInSendSlot()
-                                  ? "bg-destructive text-destructive-foreground"
-                                  : "bg-card ring-1 ring-border",
-                                composerVisualMode() === "queue" &&
-                                  "flex-col gap-0"
-                              )}
-                              onPointerDown={(event) => {
-                                if (showStopInSendSlot()) {
-                                  vibrateLight()
-                                  return
+                                aria-label={
+                                  showStopInSendSlot()
+                                    ? stopButtonLabel()
+                                    : isAuthLoading()
+                                      ? "Signing in..."
+                                      : codeTaskStartPending()
+                                        ? "Starting task..."
+                                        : isUploading()
+                                          ? "Uploading files..."
+                                          : composerWriteBlockedReason()
+                                            ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                            : queuesNextSend()
+                                              ? "Queue message"
+                                              : editingMessage()
+                                                ? "Save message edit"
+                                                : "Send message"
                                 }
-                                handleSendPointerDown(event)
-                              }}
-                            >
-                              <Show
-                                when={showStopInSendSlot()}
-                                fallback={
-                                  <>
-                                    <Show
-                                      when={codeTaskStartPending()}
-                                      fallback={<BrandIcon name="send" />}
-                                    >
-                                      <Loader2
-                                        class="h-5 w-5 animate-spin"
-                                        aria-hidden="true"
-                                      />
-                                    </Show>
-                                    <Show
-                                      when={composerVisualMode() === "queue"}
-                                    >
-                                      <span
-                                        class="composer-queue-label text-[10px] font-medium leading-none"
-                                        aria-hidden="true"
-                                      >
-                                        <T>Queue</T>
-                                      </span>
-                                    </Show>
-                                  </>
-                                }
+                                class={cn(
+                                  "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
+                                  showStopInSendSlot()
+                                    ? "bg-destructive text-destructive-foreground"
+                                    : "bg-card ring-1 ring-border",
+                                  composerVisualMode() === "queue" &&
+                                    "flex-col gap-0"
+                                )}
+                                onPointerDown={(event) => {
+                                  if (showStopInSendSlot()) {
+                                    vibrateLight()
+                                    return
+                                  }
+                                  handleSendPointerDown(event)
+                                }}
                               >
-                                <Square class="h-5 w-5" />
-                              </Show>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              <Switch fallback={<T>Send message</T>}>
-                                <Match when={showStopInSendSlot()}>
-                                  <T>Stop generation</T>
-                                </Match>
-                                <Match when={showSalesPitch()}>
-                                  <T>Buy credits or add an API key</T>
-                                </Match>
-                                <Match when={isAuthLoading()}>
-                                  <T>Signing in...</T>
-                                </Match>
-                                <Match when={codeTaskStartPending()}>
-                                  <T>Starting task...</T>
-                                </Match>
-                                <Match when={isUploading()}>
-                                  <T>Uploading files...</T>
-                                </Match>
-                                <Match when={queuesNextSend()}>
-                                  <T>Queue message</T>
-                                </Match>
-                                <Match when={editingMessage()}>
-                                  <T>Save message edit</T>
-                                </Match>
-                              </Switch>
-                            </TooltipContent>
-                          </Tooltip>
+                                <Show
+                                  when={showStopInSendSlot()}
+                                  fallback={
+                                    <>
+                                      <Show
+                                        when={codeTaskStartPending()}
+                                        fallback={
+                                          compactMobileComposer() ? (
+                                            <svg
+                                              class="brand-icon"
+                                              viewBox="0 0 24 24"
+                                              fill="none"
+                                              stroke="currentColor"
+                                              stroke-width="1.7"
+                                              stroke-linecap="round"
+                                              stroke-linejoin="round"
+                                              aria-hidden="true"
+                                            >
+                                              <path d="M12 19V5M6 11l6-6 6 6" />
+                                            </svg>
+                                          ) : (
+                                            <BrandIcon name="send" />
+                                          )
+                                        }
+                                      >
+                                        <Loader2
+                                          class="h-5 w-5 animate-spin"
+                                          aria-hidden="true"
+                                        />
+                                      </Show>
+                                      <Show
+                                        when={composerVisualMode() === "queue"}
+                                      >
+                                        <span
+                                          class="composer-queue-label text-[10px] font-medium leading-none"
+                                          aria-hidden="true"
+                                        >
+                                          <T>Queue</T>
+                                        </span>
+                                      </Show>
+                                    </>
+                                  }
+                                >
+                                  <Square class="h-5 w-5" />
+                                </Show>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                <Switch fallback={<T>Send message</T>}>
+                                  <Match when={showStopInSendSlot()}>
+                                    <T>Stop generation</T>
+                                  </Match>
+                                  <Match when={showSalesPitch()}>
+                                    <T>Buy credits or add an API key</T>
+                                  </Match>
+                                  <Match when={isAuthLoading()}>
+                                    <T>Signing in...</T>
+                                  </Match>
+                                  <Match when={codeTaskStartPending()}>
+                                    <T>Starting task...</T>
+                                  </Match>
+                                  <Match when={isUploading()}>
+                                    <T>Uploading files...</T>
+                                  </Match>
+                                  <Match when={queuesNextSend()}>
+                                    <T>Queue message</T>
+                                  </Match>
+                                  <Match when={editingMessage()}>
+                                    <T>Save message edit</T>
+                                  </Match>
+                                </Switch>
+                              </TooltipContent>
+                            </Tooltip>
+                          </Show>
                         </div>
                       </div>
                     </div>

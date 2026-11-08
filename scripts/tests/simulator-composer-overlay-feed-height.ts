@@ -205,14 +205,21 @@ export async function runComposerOverlayFeedHeight(
         ;(node as HTMLElement).style.display = show ? "" : "none"
       }, withSummary)
       const boxes = await page.evaluate((showSummary) => {
+        const compact =
+          document
+            .querySelector(".composer-form-body")
+            ?.getAttribute("data-compact-mobile") === "true"
         const selectors = [
           ".composer-form-body",
           ".composer-plus-slot",
-          ".composer-context-panel .composer-recall-chip",
+          ...(!compact
+            ? [".composer-context-panel .composer-recall-chip"]
+            : []),
           ".composer-context-panel .composer-model-chip",
           ...(showSummary
             ? [".composer-context-panel .composer-summary-chip"]
             : []),
+          ...(compact ? [".composer-dictation-button"] : []),
           ".composer-send-slot",
         ]
         return selectors.map((selector) => {

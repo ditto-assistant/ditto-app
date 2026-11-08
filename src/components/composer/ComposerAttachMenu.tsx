@@ -53,13 +53,14 @@ export interface ComposerAttachMenuProps {
   children?: JSX.Element
   /** Trigger presentation: the connector composer uses a paperclip, the main
    *  composer a labelled plus. */
-  trigger?: "paperclip" | "plus"
+  trigger?: "paperclip" | "plus" | "plain-plus"
   triggerClass?: string
   /** Visible text beside a "plus" trigger. */
   triggerLabel?: string
   /** Accessible name for the trigger. A host that appends its own items (a
    *  task, Live mode) names the whole menu, not just attaching. */
   triggerAriaLabel?: string
+  onCloseAutoFocus?: (event: Event) => void
   contentClass?: string
   itemClass?: string
   testId?: string
@@ -144,6 +145,9 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           onPointerDown={vibrateLight}
         >
           <Switch fallback={<BrandIcon name="chat-plus" />}>
+            <Match when={props.trigger === "plain-plus"}>
+              <BrandIcon name="plus" />
+            </Match>
             <Match when={props.trigger === "paperclip"}>
               <BrandIcon name="paperclip" size={18} />
             </Match>
@@ -155,6 +159,7 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           </Show>
         </DropdownMenuTrigger>
         <DropdownMenuContent
+          onCloseAutoFocus={props.onCloseAutoFocus}
           align="start"
           class={
             props.contentClass ??

@@ -9984,8 +9984,10 @@ async function main() {
             stop: metrics.stop,
             queue: metrics.queue,
           })) {
-            if (Math.abs(box.width - 48) > 1 || Math.abs(box.height - 48) > 1) {
-              throw new Error(`${name} target is not 48×48: ${details}`)
+            if (box.width < 43.5 || box.height < 43.5) {
+              throw new Error(
+                `${name} target is smaller than 44×44: ${details}`
+              )
             }
           }
           const boxes = [metrics.input, metrics.stop, metrics.queue]
@@ -11926,9 +11928,24 @@ async function main() {
               await page.locator(".connector-private-context-label").isVisible()
             )
               throw new Error("Private context label covers the active chips")
-            await contextPanel
-              .locator(".composer-recall-chip")
-              .click({ trial: true })
+            const recallChip = contextPanel.locator(".composer-recall-chip")
+            if (await recallChip.count()) {
+              await recallChip.click({ trial: true })
+            } else {
+              await page
+                .getByRole("button", {
+                  name: "Add context or action",
+                  exact: true,
+                })
+                .click()
+              await page
+                .getByRole("menuitemcheckbox", {
+                  name: "Automatic recall",
+                  exact: true,
+                })
+                .click({ trial: true })
+              await page.keyboard.press("Escape")
+            }
             await contextPanel
               .locator(".composer-model-chip")
               .click({ trial: true })
