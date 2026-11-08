@@ -11,11 +11,15 @@ export function ErrorActionHost() {
   const unregister = setErrorActionHandlers({
     add_credits: () => surfaces.openSettings("usage"),
     upgrade: () => surfaces.openSettings("usage"),
-    // A missing Ditto handle is claimed on the Profile tab; every other
-    // settings fix so far (API keys, billing) lives under Usage.
+    // Route each recovery to the setting the user can change.
     update_settings: (error) =>
       surfaces.openSettings(
-        error.code === "handle_required" ? "general" : "usage"
+        error.code === "handle_required"
+          ? "general"
+          : error.code === "orchestration_unavailable" ||
+              error.code === "orchestration_stopped"
+            ? "models"
+            : "usage"
       ),
     reconnect: () => surfaces.openSettings("apps"),
     // A 401 that reached a toast means the token could not be refreshed;

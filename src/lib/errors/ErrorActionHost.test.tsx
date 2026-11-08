@@ -32,6 +32,10 @@ describe("ErrorActionHost", () => {
 
     handler?.(errorWith("provider_key_undecryptable"))
     expect(openSettings).toHaveBeenLastCalledWith("usage")
+    for (const code of ["orchestration_unavailable", "orchestration_stopped"]) {
+      handler?.(errorWith(code))
+      expect(openSettings).toHaveBeenLastCalledWith("models")
+    }
     unmount()
   })
 })

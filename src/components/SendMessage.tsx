@@ -1,5 +1,9 @@
 import { queryData } from "@/lib/queryData"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
+import {
+  queuedTrajectoryControl,
+  readTrajectoryControl,
+} from "@/lib/trajectoryControl"
 import { compactionEntryKey } from "@/api/threadCompaction"
 import {
   CompactionDrawerEntry,
@@ -481,7 +485,8 @@ export const queuedPromptMetadata = (
   surfaceContext?: ConversationSurfaceContext,
   memorySourceProviders: string[] = [],
   contextMentions: PromptContextMention[] = [],
-  conversationStart?: ConversationStart
+  conversationStart?: ConversationStart,
+  orchestrationUserID?: string
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -498,6 +503,13 @@ export const queuedPromptMetadata = (
   // worker carries it onto the saved pair, which is what draws the feed's
   // "new conversation" divider after a reload.
   ...(conversationStart ? { conversationStart } : {}),
+  ...(orchestrationUserID &&
+  !a2uiAction &&
+  !surfaceContext &&
+  input.every((part) => part.type === "text") &&
+  readTrajectoryControl(orchestrationUserID, kgID)
+    ? { orchestration: readTrajectoryControl(orchestrationUserID, kgID) }
+    : {}),
 })
 
 type UploadProgressState = {
@@ -5210,7 +5222,9 @@ export default function SendMessage(props: SendMessageProps) {
             a2uiAction,
             surfaceContext,
             memorySourceProviders(),
-            contextMentions
+            contextMentions,
+            undefined,
+            userID
           ),
         },
       })
@@ -5341,7 +5355,10 @@ export default function SendMessage(props: SendMessageProps) {
       : [{ type: "text", content: row.content }]
   }
 
-  const queuedPromptRequestOptions = (row: ChatSocketEvent) => {
+  const queuedPromptRequestOptions = (
+    row: ChatSocketEvent,
+    targetKgID: string
+  ) => {
     const metadata = queueEditMetadata(row, row.content)
     const parsedAction = A2UIClientActionSchema.safeParse(metadata.a2uiAction)
     const rawSurface = metadata.surfaceContext
@@ -5378,6 +5395,11 @@ export default function SendMessage(props: SendMessageProps) {
         : undefined
     return {
       skipMemories: metadata.skipMemories === true ? true : undefined,
+      orchestration: queuedTrajectoryControl(
+        metadata.orchestration,
+        metadata.kgID,
+        targetKgID
+      ),
       memorySourceProviders,
       contextMentions,
       a2uiAction: parsedAction.success ? parsedAction.data : undefined,
@@ -5749,7 +5771,10 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const input = queuedPromptInput(claimedPromptRow)
-      const queuedOptions = queuedPromptRequestOptions(claimedPromptRow)
+      const queuedOptions = queuedPromptRequestOptions(
+        claimedPromptRow,
+        target.kgID
+      )
       const messageText =
         input.find((part) => part.type === "text")?.content ??
         claimedPromptRow.content
@@ -5778,6 +5803,7 @@ export default function SendMessage(props: SendMessageProps) {
         kgID: target.kgID,
         clientMessageID,
         skipMemories: queuedOptions.skipMemories,
+        orchestration: queuedOptions.orchestration,
         memorySourceProviders: queuedOptions.memorySourceProviders,
         contextMentions: queuedOptions.contextMentions,
         a2uiAction: queuedOptions.a2uiAction,
@@ -7157,7 +7183,8 @@ export default function SendMessage(props: SendMessageProps) {
                 surfaceContext,
                 memorySourceProviders(),
                 contextMentions,
-                conversationStart
+                conversationStart,
+                userID
               ),
             },
           })
