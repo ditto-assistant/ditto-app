@@ -135,6 +135,9 @@ describe("SpaceTemplatePublishCard", () => {
       .mockResolvedValueOnce(
         publishResponse({ dryRun: true, template: null, version: null })
       )
+      .mockResolvedValueOnce(
+        publishResponse({ dryRun: true, template: null, version: null })
+      )
       .mockResolvedValueOnce(publishResponse({ version: 1 }))
     render(() => <SpaceTemplatePublishCard space={orgSpace} />)
     flush()
@@ -157,14 +160,25 @@ describe("SpaceTemplatePublishCard", () => {
       "Memories (214)"
     )
 
+    // Inputs edited after the dry run are checked again before they publish.
     fireEvent.click(dialog.getByLabelText(/Shared with Omni Aura/))
     fireEvent.input(dialog.getByLabelText("Template name"), {
       target: { value: "Ditto starter" },
     })
     flush()
-    fireEvent.click(dialog.getByRole("button", { name: "Publish" }))
+    fireEvent.click(dialog.getByRole("button", { name: "Check changes" }))
     await waitFor(() => expect(state.publish).toHaveBeenCalledTimes(2))
-    expect(state.publish.mock.calls[1][0]).toEqual({
+    expect(state.publish.mock.calls[1][0]).toMatchObject({
+      name: "Ditto starter",
+      visibility: "company",
+      dryRun: true,
+    })
+    await waitFor(() =>
+      expect(dialog.getByRole("button", { name: "Publish" })).toBeEnabled()
+    )
+    fireEvent.click(dialog.getByRole("button", { name: "Publish" }))
+    await waitFor(() => expect(state.publish).toHaveBeenCalledTimes(3))
+    expect(state.publish.mock.calls[2][0]).toEqual({
       spaceAppId: "app-ditto",
       name: "Ditto starter",
       description: "",

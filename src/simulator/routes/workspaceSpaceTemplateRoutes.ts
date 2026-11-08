@@ -354,7 +354,7 @@ function summary(template: SimTemplate) {
       : {}),
     sourceArchived,
     retired: template.retired,
-    spawnable: !template.retired && !sourceArchived,
+    spawnable: !template.retired && !sourceArchived && !!source,
     counts: {
       agents: c.agents.length,
       docs: c.docs.length,
@@ -402,7 +402,10 @@ const secretFindings = (name: string, description: string) =>
 
 export const workspaceSpaceTemplateRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/space-templates", () => ({
+    // A template whose source is gone is gone too (the backend deletes it
+    // with its source).
     templates: templates
+      .filter((t) => !!findApp(t.sourceAppID))
       .filter((t) => manageable(findApp(t.sourceAppID)) || !t.retired)
       .slice()
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))

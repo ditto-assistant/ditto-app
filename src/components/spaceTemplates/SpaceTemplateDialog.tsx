@@ -70,6 +70,10 @@ export function SpaceTemplateDialog(props: {
   const [nameTouched, setNameTouched] = createSignal(false)
   const [companyId, setCompanyId] = createSignal("")
   const [result, setResult] = createSignal<SpawnResult | null>(null)
+  // From Create until the result view (or the failure): the spawn's success
+  // handling refreshes Space lists before it shows the result, and a second
+  // click in that window must not start another create.
+  const [submitting, setSubmitting] = createSignal(false)
 
   // A fresh dialog is a fresh request: new inputs, new Idempotency-Key.
   createEffect(id, () => {
@@ -77,6 +81,7 @@ export function SpaceTemplateDialog(props: {
     setNameTouched(false)
     setCompanyId("")
     setResult(null)
+    setSubmitting(false)
     spawner.startOver()
   })
 
@@ -93,11 +98,13 @@ export function SpaceTemplateDialog(props: {
   const canCreate = () =>
     !!data()?.template.spawnable &&
     effectiveName().trim().length > 0 &&
-    !spawner.isPending
+    !spawner.isPending &&
+    !submitting()
 
   const create = async () => {
     const p = data()
     if (!p || !canCreate()) return
+    setSubmitting(true)
     try {
       // Success is handled by onSpawned above.
       await spawner.spawn({
@@ -109,6 +116,8 @@ export function SpaceTemplateDialog(props: {
       })
     } catch {
       // useSpawnSpaceTemplate has shown the failure, with Try again.
+    } finally {
+      setSubmitting(false)
     }
   }
 

@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
-import { DittoBackendError, getErrorCode } from "@/types/errors"
+import { DittoHTTPError, getErrorCode } from "@/types/errors"
 
 // Space templates (DITTO-1589). A template is a published, versioned snapshot
 // of a Space someone manages; spawning one creates a brand-new Space from that
@@ -375,15 +375,23 @@ export function spawnSpaceTemplate(
 const MAX_SECRET_FINDINGS = 8
 
 /**
- * Where a refused publish found secret-shaped text, from the
- * `template_contains_secret` error's `params.findings[].path`. Only the paths
- * are read: the backend never sends the value, and the rule names are not
- * shown either. Any other error returns [].
+ * The distinct, displayable paths of a `template_contains_secret` refusal's
+ * `params.findings[].path`, from a typed backend error, any HTTP error with a
+ * payload, or a plain error object. Only paths are read: the backend never
+ * sends the value, and rule names are not shown.
  */
-export function templateSecretFindingPaths(error: unknown): string[] {
+function secretFindingPaths(error: unknown): string[] {
   if (getErrorCode(error) !== "template_contains_secret") return []
+  const payload =
+    error instanceof DittoHTTPError
+      ? error.payload
+      : error && typeof error === "object"
+        ? error
+        : undefined
   const params =
-    error instanceof DittoBackendError ? error.payload.params : undefined
+    payload && typeof payload === "object"
+      ? (payload as { params?: { findings?: unknown } }).params
+      : undefined
   const findings = params?.findings
   if (!Array.isArray(findings)) return []
   const paths: string[] = []
@@ -396,15 +404,16 @@ export function templateSecretFindingPaths(error: unknown): string[] {
     const trimmed = path.trim()
     if (!trimmed || trimmed.length > 200 || paths.includes(trimmed)) continue
     paths.push(trimmed)
-    if (paths.length >= MAX_SECRET_FINDINGS) break
   }
   return paths
 }
 
-/** How many findings the error reported in all, for "and N more". */
+/** The paths to list back to the person (at most MAX_SECRET_FINDINGS). */
+export function templateSecretFindingPaths(error: unknown): string[] {
+  return secretFindingPaths(error).slice(0, MAX_SECRET_FINDINGS)
+}
+
+/** How many distinct paths the error named in all, for "and N more". */
 export function templateSecretFindingCount(error: unknown): number {
-  if (getErrorCode(error) !== "template_contains_secret") return 0
-  const params =
-    error instanceof DittoBackendError ? error.payload.params : undefined
-  return Array.isArray(params?.findings) ? params.findings.length : 0
+  return secretFindingPaths(error).length
 }

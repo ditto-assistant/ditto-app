@@ -251,6 +251,12 @@ export function PublishTemplateDialog(props: {
   const [failure, setFailure] = createSignal<unknown>(null)
   const orgName = () => props.space.companyName || t(msg("your organization"))
 
+  // The inputs the shown dry run checked. Publishing other inputs would act
+  // on something the preview did not show, so they need a fresh check first.
+  const [checkedFor, setCheckedFor] = createSignal("")
+  const inputKey = () => JSON.stringify(input(false))
+  const stale = () => phase() === "ready" && checkedFor() !== inputKey()
+
   const input = (dry: boolean): PublishTemplateInput => {
     const trimmedName = name().trim()
     const trimmedDescription = description().trim()
@@ -266,8 +272,10 @@ export function PublishTemplateDialog(props: {
   const check = async () => {
     setPhase("checking")
     setFailure(null)
+    const key = inputKey()
     try {
       setDryRun(await publish.mutate(input(true)))
+      setCheckedFor(key)
       setPhase("ready")
     } catch (error) {
       setFailure(error)
@@ -280,6 +288,10 @@ export function PublishTemplateDialog(props: {
 
   const confirm = async () => {
     if (phase() !== "ready" || !name().trim()) return
+    if (stale()) {
+      await check()
+      return
+    }
     setPhase("publishing")
     try {
       const res = await publish.mutate(input(false))
@@ -462,7 +474,9 @@ export function PublishTemplateDialog(props: {
             <Show when={phase() !== "checking" ? dryRun() : null}>
               {(res) => (
                 <>
-                  <Show when={props.mode === "update" && res().unchanged}>
+                  <Show
+                    when={props.mode === "update" && res().unchanged && !stale()}
+                  >
                     <p class="text-sm text-muted-foreground" role="status">
                       <T>Nothing changed since the last version.</T>
                     </p>
@@ -505,6 +519,9 @@ export function PublishTemplateDialog(props: {
               <Switch fallback={<T>Publish</T>}>
                 <Match when={phase() === "publishing"}>
                   <T>Publishing…</T>
+                </Match>
+                <Match when={stale()}>
+                  <T>Check changes</T>
                 </Match>
                 <Match when={props.mode === "update"}>
                   <T>Publish update</T>

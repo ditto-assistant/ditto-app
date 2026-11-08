@@ -4,7 +4,7 @@ import {
   rawTemplateSummary,
 } from "@/test/spaceTemplateFixtures"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
-import { ResponseValidationError } from "@/types/errors"
+import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 import {
   getSpaceTemplate,
   listSpaceTemplates,
@@ -177,6 +177,23 @@ describe("space template requests", () => {
 })
 
 describe("templateSecretFindingPaths", () => {
+  it("reads findings from any HTTP error and counts distinct paths", () => {
+    const error = new DittoHTTPError(422, "refused", {
+      payload: {
+        code: "template_contains_secret",
+        params: {
+          findings: [
+            { path: 'doc "/a.md"' },
+            { path: 'doc "/a.md"' },
+            { path: "space" },
+          ],
+        },
+      },
+    })
+    expect(templateSecretFindingPaths(error)).toEqual(['doc "/a.md"', "space"])
+    expect(templateSecretFindingCount(error)).toBe(2)
+  })
+
   const refusal = (params: unknown) =>
     parseDittoErrorResponse(
       json({}, 422),
