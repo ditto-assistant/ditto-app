@@ -17,6 +17,7 @@ import {
 import { createMemo, createSignal, For, Show } from "solid-js"
 import {
   linkLabel,
+  safeLinkHref,
   type Todo,
   todoColumn,
   type TodoLink,
@@ -271,7 +272,7 @@ function LinkChip(props: { link: TodoLink; onRemove: () => void }) {
     <span class="inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs">
       <Link2 class="h-3 w-3 shrink-0" aria-hidden="true" />
       <a
-        href={props.link.url}
+        href={safeLinkHref(props.link.url)}
         target="_blank"
         rel="noopener noreferrer"
         class="truncate underline-offset-2 hover:underline"

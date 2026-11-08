@@ -247,6 +247,50 @@ describe("Todos", () => {
     })
   })
 
+  it("never makes a non-http link navigable", () => {
+    mocks.query.data = {
+      extractionEnabled: false,
+      items: [
+        todo({
+          id: "s1",
+          title: "Sketchy",
+          links: [
+            {
+              id: "bad",
+              url: "javascript:alert(1)",
+              ref: "",
+              provider: "web",
+              kind: "link",
+              createdAt: "",
+            },
+            {
+              id: "data",
+              url: "data:text/html,<script>alert(1)</script>",
+              ref: "",
+              provider: "web",
+              kind: "link",
+              createdAt: "",
+            },
+            {
+              id: "ok",
+              url: "https://example.com/a",
+              ref: "",
+              provider: "web",
+              kind: "link",
+              createdAt: "",
+            },
+          ],
+        }),
+      ],
+    }
+    render(() => <Todos />)
+    const chips = screen.getAllByTestId("todo-link")
+    expect(chips).toHaveLength(3)
+    expect(chips[0].hasAttribute("href")).toBe(false)
+    expect(chips[1].hasAttribute("href")).toBe(false)
+    expect(chips[2].getAttribute("href")).toBe("https://example.com/a")
+  })
+
   it("hides Medium, the default priority", () => {
     mocks.query.data = {
       extractionEnabled: false,

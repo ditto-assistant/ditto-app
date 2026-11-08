@@ -118,6 +118,20 @@ export function removeTodoLink(id: string, linkId: string) {
   )
 }
 
+/**
+ * The href a link chip may navigate to: the URL only when it is http(s).
+ * The backend stores only normalized http(s) URLs, but a chip must not depend
+ * on that: a `javascript:` or `data:` URL in an href runs when clicked.
+ */
+export function safeLinkHref(url: string): string | undefined {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === "http:" || protocol === "https:" ? url : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** A link's short label: the issue key or ref when the classifier found one. */
 export function linkLabel(link: TodoLink): string {
   if (link.ref) return link.ref
