@@ -641,6 +641,7 @@ export async function prompt(opts: {
     if (
       !opts.source &&
       !opts.surfaceContext &&
+      !opts.a2uiAction &&
       opts.input.every((part) => part.type === "text")
     ) {
       const orchestration = readTrajectoryControl(tok.ok.userID, opts.kgID)

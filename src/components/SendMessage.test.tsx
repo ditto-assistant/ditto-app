@@ -7859,6 +7859,65 @@ describe("SendMessage", () => {
       )
     })
 
+    it("captures Fast tools on queued text turns for the submitting account and workspace", () => {
+      const control = {
+        version: 1,
+        mode: "mercury_jev",
+        maxCostNanoUsd: "1000000000",
+        deadlineMs: 60000,
+        maxRounds: 6,
+        maxMainCheckpoints: 0,
+      }
+      const key = "ditto:trajectory:v1:queue-opt-in:main"
+      localStorage.setItem(key, JSON.stringify(control))
+      try {
+        const text = [{ type: "text" as const, content: "Recall my coffee" }]
+        const queued = (
+          input = text,
+          kg = "",
+          uid = "queue-opt-in",
+          surface?: { kind: "temporary_chat"; version: 1 }
+        ) =>
+          queuedPromptMetadata(
+            input,
+            kg,
+            false,
+            undefined,
+            surface,
+            [],
+            [],
+            undefined,
+            uid
+          )
+        expect(queued()).toHaveProperty("orchestration", control)
+        expect(queued(text, "", "other-account")).not.toHaveProperty(
+          "orchestration"
+        )
+        expect(queued(text, "app_other")).not.toHaveProperty("orchestration")
+        expect(
+          queued(text, "", "queue-opt-in", {
+            kind: "temporary_chat",
+            version: 1,
+          })
+        ).not.toHaveProperty("orchestration")
+        expect(
+          queuedPromptMetadata(
+            [{ type: "image", content: "image.png" }],
+            "",
+            false,
+            undefined,
+            undefined,
+            [],
+            [],
+            undefined,
+            "queue-opt-in"
+          )
+        ).not.toHaveProperty("orchestration")
+      } finally {
+        localStorage.removeItem(key)
+      }
+    })
+
     it("serializes Personal Main as an explicit empty queue graph", () => {
       const metadata = queuedPromptMetadata(
         [{ type: "text", content: "personal" }],

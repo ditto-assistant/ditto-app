@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TrajectoryControl } from "./TrajectoryControl"
@@ -8,7 +14,16 @@ import {
   writeTrajectoryControl,
 } from "@/lib/trajectoryControl"
 
-const state = vi.hoisted(() => ({ enabled: true, ready: true }))
+const state = vi.hoisted(() => ({
+  enabled: true,
+  ready: true,
+  canCreatePreviewCredits: false,
+}))
+const setup = vi.hoisted(() => ({
+  post: vi.fn().mockResolvedValue({}),
+  refetch: vi.fn(),
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: setup.post }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
 }))
@@ -16,7 +31,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => ({ data: state }),
+  useDittoQuery: () => ({ data: state, refetch: setup.refetch }),
 }))
 vi.mock("@/lib/queryData", () => ({ queryData: () => state }))
 
@@ -24,10 +39,33 @@ beforeEach(() => {
   localStorage.clear()
   state.enabled = true
   state.ready = true
+  state.canCreatePreviewCredits = false
+  setup.post.mockClear()
+  setup.refetch.mockClear()
 })
 afterEach(cleanup)
 
 describe("Fast tools control", () => {
+  it("creates a preview test balance only after an explicit setup click", async () => {
+    state.ready = false
+    state.canCreatePreviewCredits = true
+    render(() => <TrajectoryControl />)
+    flush()
+    expect(setup.post).not.toHaveBeenCalled()
+    expect(
+      screen.getByText(/production plan and card are unchanged/)
+    ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up preview test balance" })
+    )
+    await waitFor(() => expect(setup.refetch).toHaveBeenCalled())
+    expect(setup.post).toHaveBeenCalledWith(
+      "/api/v2/users/test-user/orchestration/preview-credits",
+      expect.anything(),
+      { method: "POST" }
+    )
+    expect(readTrajectoryControl("test-user")).toBeUndefined()
+  })
   it("requires opt-in and permits a zero-checkpoint setting", () => {
     render(() => <TrajectoryControl />)
     flush()

@@ -4,6 +4,12 @@ Open the chat model picker or Settings → Models and enable **Fast tools**.
 The control is independent of the main-model choice. It is off by default and
 stored only for the signed-in account and active workspace on this origin.
 
+If the copied account still uses legacy billing, Personal Main offers an
+explicit **Set up preview test balance** action for verified staff and preview
+test identities. It creates a finite $5 test grant only in this preview's
+database. Production plans and cards remain unchanged; existing credit
+contracts are preserved. Setup does not itself opt the user into Fast tools.
+
 Choose a model-spend ceiling ($0.25, $1 or $5) and zero or one main-model check.
 Ordinary text sends include the typed opt-in contract. Specialized document
 surfaces and attachments keep their existing behavior. The backend capability

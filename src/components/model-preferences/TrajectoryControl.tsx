@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { queryData } from "@/lib/queryData"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   type TrajectoryControl as Controls,
   DEFAULT_TRAJECTORY_CONTROL,
@@ -11,6 +12,7 @@ import {
   writeTrajectoryControl,
 } from "@/lib/trajectoryControl"
 import { Switch } from "@/components/ui/switch"
+import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
 
 const StatusSchema = z.object({
@@ -20,6 +22,7 @@ const StatusSchema = z.object({
   jev: z.string(),
   availabilityNotice: z.string(),
   reason: z.string().optional(),
+  canCreatePreviewCredits: z.boolean().optional(),
 })
 
 /** An explicit per-account/workspace opt-in, independent of the main model. */
@@ -28,6 +31,8 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
   const { user } = useAuth()
   const graph = useActiveGraphKgID()
   const [revision, setRevision] = createSignal(0)
+  const [settingUp, setSettingUp] = createSignal(false)
+  const [setupFailed, setSetupFailed] = createSignal(false)
   const query = useDittoQuery({
     queryKey: () => ["chat-orchestration", graph() ?? ""],
     url: (uid) =>
@@ -37,6 +42,24 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
     retry: false,
   })
   const status = () => queryData(query)
+  const setupPreviewCredits = async () => {
+    const uid = user()?.uid
+    if (!uid || settingUp() || props.disabled) return
+    setSettingUp(true)
+    setSetupFailed(false)
+    try {
+      await fetchDittoAPIOrThrow(
+        `/api/v2/users/${uid}/orchestration/preview-credits`,
+        StatusSchema,
+        { method: "POST" }
+      )
+      await query.refetch()
+    } catch {
+      setSetupFailed(true)
+    } finally {
+      setSettingUp(false)
+    }
+  }
   const controls = createMemo(() => {
     revision()
     const uid = user()?.uid
@@ -99,6 +122,30 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
               </T>
             </Show>
           </p>
+        </Show>
+        <Show when={status()?.canCreatePreviewCredits}>
+          <div class="mt-2 space-y-2 text-xs">
+            <p>
+              <T>
+                Set up a $5 test balance in this preview. It changes only this
+                preview's account copy; your production plan and card are
+                unchanged.
+              </T>
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={props.disabled || settingUp()}
+              onClick={setupPreviewCredits}
+            >
+              <T>Set up preview test balance</T>
+            </Button>
+            <Show when={setupFailed()}>
+              <p role="alert">
+                <T>Preview setup could not complete. Try again.</T>
+              </p>
+            </Show>
+          </div>
         </Show>
         <Show when={controls()}>
           <div class="mt-3 grid grid-cols-2 gap-3">

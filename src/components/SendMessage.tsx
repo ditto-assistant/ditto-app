@@ -1,5 +1,6 @@
 import { queryData } from "@/lib/queryData"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
+import { readTrajectoryControl } from "@/lib/trajectoryControl"
 import { compactionEntryKey } from "@/api/threadCompaction"
 import {
   CompactionDrawerEntry,
@@ -481,7 +482,8 @@ export const queuedPromptMetadata = (
   surfaceContext?: ConversationSurfaceContext,
   memorySourceProviders: string[] = [],
   contextMentions: PromptContextMention[] = [],
-  conversationStart?: ConversationStart
+  conversationStart?: ConversationStart,
+  orchestrationUserID?: string
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -498,6 +500,13 @@ export const queuedPromptMetadata = (
   // worker carries it onto the saved pair, which is what draws the feed's
   // "new conversation" divider after a reload.
   ...(conversationStart ? { conversationStart } : {}),
+  ...(orchestrationUserID &&
+  !a2uiAction &&
+  !surfaceContext &&
+  input.every((part) => part.type === "text") &&
+  readTrajectoryControl(orchestrationUserID, kgID)
+    ? { orchestration: readTrajectoryControl(orchestrationUserID, kgID) }
+    : {}),
 })
 
 type UploadProgressState = {
@@ -5210,7 +5219,9 @@ export default function SendMessage(props: SendMessageProps) {
             a2uiAction,
             surfaceContext,
             memorySourceProviders(),
-            contextMentions
+            contextMentions,
+            undefined,
+            userID
           ),
         },
       })
@@ -7157,7 +7168,8 @@ export default function SendMessage(props: SendMessageProps) {
                 surfaceContext,
                 memorySourceProviders(),
                 contextMentions,
-                conversationStart
+                conversationStart,
+                userID
               ),
             },
           })
