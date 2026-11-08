@@ -46869,6 +46869,34 @@
     "The app connection greeting now scrolls when it doesn't fit on screen, so you can reach all of its content. Slack's official logo also appears on its connection tile.": {
       "hash": "fde1cc3190d7c199",
       "source": "The app connection greeting now scrolls when it doesn't fit on screen, so you can reach all of its content. Slack's official logo also appears on its connection tile."
+    },
+    "For accounts with Fast tools pilot access, the settings now identify when Inception plans memory reads and when OpenRouter handles the next-action and answer-model calls.": {
+      "hash": "b0d5fb2ac19b08ae",
+      "source": "For accounts with Fast tools pilot access, the settings now identify when Inception plans memory reads and when OpenRouter handles the next-action and answer-model calls."
+    },
+    "Mercury 3 plans memory reads through Inception. Jev chooses the next action. Your selected model writes the answer.": {
+      "hash": "6ba2effe937e6675",
+      "source": "Mercury 3 plans memory reads through Inception. Jev chooses the next action. Your selected model writes the answer."
+    },
+    "Mercury uses Inception directly. Jev and your answer model use OpenRouter. An unavailable provider stops the turn.": {
+      "hash": "b4903f537a0a62ea",
+      "source": "Mercury uses Inception directly. Jev and your answer model use OpenRouter. An unavailable provider stops the turn."
+    },
+    "Model calls use OpenRouter. An unavailable model stops the turn.": {
+      "hash": "83be111bd5dbaedb",
+      "source": "Model calls use OpenRouter. An unavailable model stops the turn."
+    },
+    "See which providers power Fast tools": {
+      "hash": "49d5daaf4068de5a",
+      "source": "See which providers power Fast tools"
+    },
+    "Understand Fast tools providers": {
+      "hash": "6edc4948595210c3",
+      "source": "Understand Fast tools providers"
+    },
+    "Up to six planning rounds and one minute. Memory reads only. Select Ditto balance and turn Fusion off. Normal credit pricing applies.": {
+      "hash": "9b9eebbfa98b7a58",
+      "source": "Up to six planning rounds and one minute. Memory reads only. Select Ditto balance and turn Fusion off. Normal credit pricing applies."
     }
   }
 }
