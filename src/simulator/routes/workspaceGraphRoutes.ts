@@ -134,10 +134,16 @@ function archivedSpaceResponse(app: SimApp) {
 // Mirrors core.ArchiveSpace/UnarchiveSpace: managers only, spaces only, an
 // organization's main Space and a parent with live sub-spaces are refused,
 // and repeating a call changes nothing.
-function setSpaceArchived(appID: string, archive: boolean) {
-  const { app, error } = ownedApp(appID)
-  if (error) return error
-  if (app.kind !== "graph") return failure(400, "Only spaces can be archived")
+// The archive state change itself, shared by the archive routes and the
+// admin app PATCH (which, as on the backend, routes a Space through the same
+// rules). Returns a refusal, or undefined after applying the change.
+function applySpaceArchived(app: SimApp, archive: boolean) {
+  if (!archive && app.archived) {
+    const parentID = app.parentAppID || app.parentGroupId
+    const parent = parentID ? findApp(parentID) : undefined
+    if (parent?.archived)
+      return failure(409, "Restore the parent space first, then this space")
+  }
   if (archive && !app.archived) {
     if (app.isMain)
       return failure(409, "An organization's main Space can't be archived")
@@ -150,11 +156,20 @@ function setSpaceArchived(appID: string, archive: boolean) {
     )
       return failure(409, "Archive this space's sub-spaces first")
   }
-  const changed = app.archived !== archive
-  if (changed) {
+  if (app.archived !== archive) {
     app.archived = archive
     app.archivedAt = archive ? workspaceNow() : undefined
   }
+  return undefined
+}
+
+function setSpaceArchived(appID: string, archive: boolean) {
+  const { app, error } = ownedApp(appID)
+  if (error) return error
+  if (app.kind !== "graph") return failure(400, "Only spaces can be archived")
+  const changed = app.archived !== archive
+  const refused = applySpaceArchived(app, archive)
+  if (refused) return refused
   return {
     space: {
       appID: app.appID,
@@ -233,8 +248,14 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
     }
     if (typeof body.enabled === "boolean") app.enabled = body.enabled
     if (typeof body.archived === "boolean" && body.archived !== app.archived) {
-      app.archived = body.archived
-      app.archivedAt = body.archived ? workspaceNow() : undefined
+      // A Space goes through the archive rules; an app is only delisted.
+      if (app.kind === "graph") {
+        const refused = applySpaceArchived(app, body.archived)
+        if (refused) return refused
+      } else {
+        app.archived = body.archived
+        app.archivedAt = body.archived ? workspaceNow() : undefined
+      }
     }
     for (const field of METADATA_FIELDS) {
       if (typeof body[field] === "string")

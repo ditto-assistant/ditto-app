@@ -80,10 +80,13 @@ export async function listAllArchivedSpaces(
       options
     )
     spaces.push(...result.spaces)
-    if (!result.nextCursor) break
+    if (!result.nextCursor) return spaces
     cursor = result.nextCursor
   }
-  return spaces
+  // A partial list would hide Spaces from Restore while looking complete.
+  throw new Error(
+    `archived Spaces list did not end within ${MAX_ARCHIVED_SPACE_PAGES} pages`
+  )
 }
 
 export async function archiveSpace(appID: string): Promise<SpaceArchiveResult> {
@@ -118,7 +121,8 @@ export function archivedSpaceForAlias(
   spaces: readonly ArchivedSpace[],
   alias: string
 ): ArchivedSpace | undefined {
-  const wanted = alias.trim().toLowerCase()
+  // `@handle` and `handle` name the same Space (graphAliasMatches' rule).
+  const wanted = alias.trim().replace(/^@/, "").toLowerCase()
   if (!wanted || wanted === "main") return undefined
   const exact = spaces.filter(
     (space) =>

@@ -100,6 +100,9 @@ describe("archived Spaces", () => {
     expect(archivedSpaceForAlias(list, "otherfirm/acme")).toBeUndefined()
     // Older personal links used the slug.
     expect(archivedSpaceForAlias(list, "client-a")?.appID).toBe("client-a-9f2")
+    // `@handle` and `handle` are the same alias.
+    expect(archivedSpaceForAlias(list, "@client-a")?.appID).toBe("client-a-9f2")
+    expect(archivedSpaceForAlias(list, "@lawfirm/acme")?.appID).toBe("acme-77")
   })
 
   it("matches nothing when a nested alias fits two archived Spaces", () => {
@@ -186,9 +189,9 @@ describe("listAllArchivedSpaces", () => {
     ])
   })
 
-  it("stops after a bounded number of pages", async () => {
+  it("refuses to pass off a list that never ended as complete", async () => {
     fetchMock.mockResolvedValue({ spaces: [], nextCursor: "again" })
-    await listAllArchivedSpaces()
+    await expect(listAllArchivedSpaces()).rejects.toThrow(/50 pages/)
     expect(fetchMock).toHaveBeenCalledTimes(50)
   })
 })

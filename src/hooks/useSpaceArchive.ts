@@ -8,7 +8,11 @@ import {
   type SpaceArchiveResult,
   unarchiveSpace,
 } from "@/api/spaceArchive"
-import { activeGraphAlias, setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import {
+  activeGraphAlias,
+  graphAliasMatches,
+  setActiveGraphAlias,
+} from "@/hooks/activeGraphParam"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
@@ -102,7 +106,7 @@ export function useArchiveSpace() {
   return useMutation(() => ({
     mutationFn: (input: ArchiveSpaceInput) => archiveSpace(input.appID),
     onSuccess: async (result: SpaceArchiveResult, input: ArchiveSpaceInput) => {
-      if (input.alias && activeGraphAlias() === input.alias) {
+      if (input.alias && graphAliasMatches(activeGraphAlias(), input.alias)) {
         setActiveGraphAlias("main")
       }
       await invalidate()
