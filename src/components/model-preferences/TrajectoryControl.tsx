@@ -25,6 +25,7 @@ const StatusSchema = z.object({
   reason: z.string().optional(),
   canCreatePreviewCredits: z.boolean().optional(),
   fundingKind: z.string().optional(),
+  plannerProvider: z.string().optional(),
 })
 
 /** An explicit per-account/workspace opt-in, independent of the main model. */
@@ -107,10 +108,20 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
               </span>
             </div>
             <p class="mt-1 text-xs text-muted-foreground">
-              <T>
-                Mercury plans memory reads. Jev chooses the next action. Your
-                selected model writes the answer.
-              </T>
+              <Show
+                when={status()?.plannerProvider === "inception"}
+                fallback={
+                  <T>
+                    Mercury plans memory reads. Jev chooses the next action.
+                    Your selected model writes the answer.
+                  </T>
+                }
+              >
+                <T>
+                  Mercury 3 plans memory reads through Inception. Jev chooses
+                  the next action. Your selected model writes the answer.
+                </T>
+              </Show>
             </p>
           </div>
           <Switch
@@ -222,15 +233,25 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
           <p class="mt-2 text-xs text-muted-foreground">
             <T>
               Up to six planning rounds and one minute. Memory reads only.
-              Select Ditto balance and turn Fusion off. Model calls use
-              OpenRouter; normal credit pricing applies.
+              Select Ditto balance and turn Fusion off. Normal credit pricing
+              applies.
             </T>
           </p>
           <p class="mt-1 text-xs text-muted-foreground">
-            <T>
-              Mercury 3 is scheduled for retirement November 8. An unavailable
-              model stops the turn.
-            </T>
+            <Show
+              when={status()?.plannerProvider === "inception"}
+              fallback={
+                <T>
+                  Model calls use OpenRouter. An unavailable model stops the
+                  turn.
+                </T>
+              }
+            >
+              <T>
+                Mercury uses Inception directly. Jev and your answer model use
+                OpenRouter. An unavailable provider stops the turn.
+              </T>
+            </Show>
           </p>
         </Show>
       </section>
