@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { type ReceiptsResponse, ReceiptsResponseSchema } from "@/api/receipts"
+import type { ReceiptsPageArgs } from "@/hooks/useReceiptsPage"
 import ReceiptsSection, {
   matchingCalls,
   RECEIPTS_PAGE_SIZE,
@@ -11,7 +12,7 @@ import ReceiptsSection, {
 const mocks = vi.hoisted(() => ({
   data: { receipts: [], summary: [] } as ReceiptsResponse | undefined,
   isSuccess: true,
-  url: undefined as (() => string) | undefined,
+  args: undefined as (() => ReceiptsPageArgs) | undefined,
   isPlaceholderData: false,
 }))
 
@@ -19,11 +20,20 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "receipt-user" }) }),
 }))
 
-vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: (options: { url: () => string }) => {
-    mocks.url = options.url
+// The page on screen is always the first page's response: Next only changes
+// the requested anchor, which is what these tests read back.
+vi.mock("@/hooks/useReceiptsPage", () => ({
+  useReceiptsPage: (args: () => ReceiptsPageArgs) => {
+    mocks.args = args
+    const source = mocks.data
     return {
-      data: mocks.data,
+      data: source && {
+        page: 0,
+        receipts: source.receipts.slice(0, 25),
+        summary: source.summary,
+        hasNext: source.receipts.length > 25,
+        nextOffset: 25,
+      },
       isSuccess: mocks.isSuccess,
       isPending: !mocks.isSuccess,
       isError: false,
@@ -127,16 +137,16 @@ describe("ReceiptsSection pagination", () => {
     mocks.isPlaceholderData = false
   })
 
-  it("shows one page, a total, and asks for the next page by offset", () => {
-    // The section fetches one extra row to learn a next page exists.
+  it("shows one page, a total, and anchors Next on the last row shown", () => {
+    // The page fetcher reports a next page; the section shows 25 rows.
     mocks.data = page(RECEIPTS_PAGE_SIZE + 1)
     render(() => <ReceiptsSection />)
 
     expect(screen.getAllByRole("row")).toHaveLength(RECEIPTS_PAGE_SIZE + 1)
     expect(screen.queryByText(`Model ${RECEIPTS_PAGE_SIZE + 1}`)).toBeNull()
     expect(screen.getByText("1–25 of 58")).toBeInTheDocument()
-    expect(mocks.url?.()).toContain(`limit=${RECEIPTS_PAGE_SIZE + 1}`)
-    expect(mocks.url?.()).not.toContain("offset=")
+    expect(mocks.args?.()).toMatchObject({ page: 0, anchor: { offset: 0 } })
+    expect(mocks.args?.().anchor.after).toBeUndefined()
     expect(screen.getByRole("button", { name: /Previous/ })).toHaveAttribute(
       "aria-disabled",
       "true"
@@ -144,7 +154,13 @@ describe("ReceiptsSection pagination", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Next/ }))
     flush()
-    expect(mocks.url?.()).toContain(`offset=${RECEIPTS_PAGE_SIZE}`)
+    expect(mocks.args?.()).toMatchObject({
+      page: 1,
+      anchor: {
+        offset: RECEIPTS_PAGE_SIZE,
+        after: { id: RECEIPTS_PAGE_SIZE, timestamp: "2026-11-07T14:10:00Z" },
+      },
+    })
   })
 
   it("resets to the first page when a filter changes", () => {
@@ -153,11 +169,14 @@ describe("ReceiptsSection pagination", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Next/ }))
     flush()
-    expect(mocks.url?.()).toContain(`offset=${RECEIPTS_PAGE_SIZE}`)
+    expect(mocks.args?.().page).toBe(1)
     fireEvent.click(screen.getByRole("button", { name: "Your own keys" }))
     flush()
-    expect(mocks.url?.()).toContain("leg=byok")
-    expect(mocks.url?.()).not.toContain("offset=")
+    expect(mocks.args?.()).toMatchObject({
+      leg: "byok",
+      page: 0,
+      anchor: { offset: 0 },
+    })
   })
 
   it("hides a summary total that contradicts a next page", () => {
@@ -174,19 +193,19 @@ describe("ReceiptsSection pagination", () => {
   })
 
   it("labels the rows on screen, not the page being fetched", () => {
-    // After Next, the response on screen still echoes offset 0 until page
-    // two arrives, so the range must not jump ahead of the rows.
-    mocks.data = { ...page(RECEIPTS_PAGE_SIZE + 1), offset: 0 }
+    // After Next, the page on screen is still page one until page two
+    // arrives, so the range must not jump ahead of the rows.
+    mocks.data = page(RECEIPTS_PAGE_SIZE + 1)
     render(() => <ReceiptsSection />)
 
     fireEvent.click(screen.getByRole("button", { name: /Next/ }))
     flush()
-    expect(mocks.url?.()).toContain(`offset=${RECEIPTS_PAGE_SIZE}`)
+    expect(mocks.args?.().page).toBe(1)
     expect(screen.getByText("1–25 of 58")).toBeInTheDocument()
   })
 
   it("keeps the pager focusable but inert while a page loads", () => {
-    mocks.data = { ...page(RECEIPTS_PAGE_SIZE + 1), offset: 0 }
+    mocks.data = page(RECEIPTS_PAGE_SIZE + 1)
     mocks.isPlaceholderData = true
     render(() => <ReceiptsSection />)
 
@@ -199,7 +218,7 @@ describe("ReceiptsSection pagination", () => {
     )
     fireEvent.click(next)
     flush()
-    expect(mocks.url?.()).not.toContain("offset=")
+    expect(mocks.args?.().page).toBe(0)
   })
 
   it("hides the pager when everything fits on one page", () => {

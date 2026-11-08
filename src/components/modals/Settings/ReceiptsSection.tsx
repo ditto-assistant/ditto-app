@@ -11,9 +11,7 @@ import {
 } from "solid-js"
 import {
   type ReceiptLeg,
-  receiptsPath,
-  type ReceiptsResponse,
-  ReceiptsResponseSchema,
+  type ReceiptPageAnchor,
   type ReceiptSummaryLine,
 } from "@/api/receipts"
 import { Button } from "@/components/ui/button"
@@ -23,9 +21,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatSpendingUSD, TOKENS_PER_USD } from "@/lib/oauthSpendingConsent"
 import { formatDateTime } from "@/lib/time"
-import { useDittoQuery } from "@/lib/useDittoQuery"
+import { useReceiptsPage } from "@/hooks/useReceiptsPage"
 
-/** Receipts shown per page. One extra row is fetched to know a next page exists. */
+/** Receipts shown per page. Extra rows are fetched to know a next page exists. */
 export const RECEIPTS_PAGE_SIZE = 25
 
 const LEG_LABELS: Record<string, string> = {
@@ -84,39 +82,37 @@ const ReceiptsSection: Component = () => {
   const [leg, setLegSignal] = createSignal<ReceiptLeg>("")
   const [app, setAppSignal] = createSignal("")
   const [days, setDaysSignal] = createSignal(30)
-  const [page, setPage] = createSignal(0)
+  // One anchor per page opened in this browsing session; the last is the page
+  // on screen. Each later page lists receipts older than the last row of the
+  // page before it, so receipts written while someone pages through never
+  // repeat a row or push one out of view.
+  const FIRST_PAGE: ReceiptPageAnchor[] = [{ offset: 0 }]
+  const [anchors, setAnchors] = createSignal<ReceiptPageAnchor[]>(FIRST_PAGE)
+  const page = () => anchors().length - 1
   // Every filter change starts again from the first page.
   const setLeg = (value: ReceiptLeg) => {
     setLegSignal(value)
-    setPage(0)
+    setAnchors(FIRST_PAGE)
   }
   const setApp = (value: string) => {
     setAppSignal(value)
-    setPage(0)
+    setAnchors(FIRST_PAGE)
   }
   const setDays = (value: number) => {
     setDaysSignal(value)
-    setPage(0)
+    setAnchors(FIRST_PAGE)
   }
-  const query = useDittoQuery({
-    queryKey: () => ["me-receipts", leg(), app(), days(), page()],
-    url: () =>
-      receiptsPath({
-        leg: leg(),
-        app: app(),
-        days: days(),
-        limit: RECEIPTS_PAGE_SIZE + 1,
-        offset: page() * RECEIPTS_PAGE_SIZE,
-      }),
-    schema: ReceiptsResponseSchema,
-    staleTime: 30_000,
-    // Paging keeps the current rows on screen (dimmed) until the next page
-    // arrives, so the table and pager never collapse under the pointer.
-    placeholderData: (previous: ReceiptsResponse | undefined) => previous,
-  })
+  const query = useReceiptsPage(() => ({
+    leg: leg(),
+    app: app(),
+    days: days(),
+    page: page(),
+    pageSize: RECEIPTS_PAGE_SIZE,
+    anchor: anchors()[page()]!,
+  }))
   const data = () => (query.isSuccess ? queryData(query) : undefined)
-  const rows = () => data()?.receipts.slice(0, RECEIPTS_PAGE_SIZE) ?? []
-  const hasNext = () => (data()?.receipts.length ?? 0) > RECEIPTS_PAGE_SIZE
+  const rows = () => data()?.receipts ?? []
+  const hasNext = () => data()?.hasNext === true
   const loadingPage = () => query.isPlaceholderData === true
   const [apps, setApps] = createSignal<[string, string][]>([])
   createEffect(
@@ -125,7 +121,7 @@ const ReceiptsSection: Component = () => {
       setApps([])
       setAppSignal("")
       setLegSignal("")
-      setPage(0)
+      setAnchors(FIRST_PAGE)
     }
   )
   createEffect(
@@ -153,9 +149,9 @@ const ReceiptsSection: Component = () => {
     return out
   })
   // Ranges describe the rows on screen. While the next page loads those are
-  // still the previous response's rows, so read the offset it echoed rather
+  // still the previous page's rows, so read the page they belong to rather
   // than the page just requested.
-  const shownOffset = () => data()?.offset ?? page() * RECEIPTS_PAGE_SIZE
+  const shownOffset = () => (data()?.page ?? page()) * RECEIPTS_PAGE_SIZE
   const firstRow = () => shownOffset() + 1
   const lastRow = () => shownOffset() + rows().length
   // The summary is per (leg, app) for the whole window, so it gives a total
@@ -169,11 +165,24 @@ const ReceiptsSection: Component = () => {
   }
   let tableTop: HTMLDivElement | undefined
   const atFirstPage = () => shownOffset() === 0
-  const goToPage = (next: number) => {
-    // The buttons stay focusable while a page loads (aria-disabled, not
-    // disabled), so keyboard focus never falls back to the document.
-    if (loadingPage() || next < 0 || next === page()) return
-    setPage(next)
+  // The buttons stay focusable while a page loads (aria-disabled, not
+  // disabled), so keyboard focus never falls back to the document.
+  const goNext = () => {
+    const shown = data()
+    const last = shown?.receipts.at(-1)
+    if (loadingPage() || !shown?.hasNext || !last) return
+    setAnchors((current) => [
+      ...current.slice(0, shown.page + 1),
+      {
+        offset: shown.nextOffset,
+        after: { timestamp: last.timestamp, id: last.id },
+      },
+    ])
+    tableTop?.scrollIntoView?.({ block: "nearest" })
+  }
+  const goPrevious = () => {
+    if (loadingPage() || page() === 0) return
+    setAnchors((current) => current.slice(0, -1))
     tableTop?.scrollIntoView?.({ block: "nearest" })
   }
 
@@ -393,7 +402,7 @@ const ReceiptsSection: Component = () => {
                 }
                 class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 onClick={() => {
-                  if (!atFirstPage()) goToPage(page() - 1)
+                  if (!atFirstPage()) goPrevious()
                 }}
               >
                 <ChevronLeft class="h-4 w-4" />
@@ -405,7 +414,7 @@ const ReceiptsSection: Component = () => {
                 aria-disabled={!hasNext() || loadingPage() ? "true" : "false"}
                 class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 onClick={() => {
-                  if (hasNext()) goToPage(page() + 1)
+                  if (hasNext()) goNext()
                 }}
               >
                 <T>Next</T>
