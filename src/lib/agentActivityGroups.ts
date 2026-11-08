@@ -102,18 +102,18 @@ export function agentActivityGroupSummary(group: AgentActivityGroup): {
 }
 
 /**
- * Whether a timeline entry is folded away inside a closed group. An entry
- * whose audit dialog is open never is: a background regroup (its neighbour
- * stops being the latest turn) must not take the row, and the dialog it
- * owns, off the page (DITTO-2489).
+ * Whether a timeline entry is folded away inside a closed group. The entry
+ * whose audit dialog is open never is (only that one: its run stays closed
+ * around it): a background regroup (its neighbour stops being the latest
+ * turn) must not take the row, and the dialog it owns, off the page
+ * (DITTO-2489).
  */
 export function agentActivityMemberHidden(
   position: AgentActivityGroupPosition | undefined,
   groupOpen: boolean,
+  entryKey: string,
   auditOpenKey: string | null
 ): boolean {
   if (!position || groupOpen) return false
-  return !(
-    auditOpenKey !== null && position.group.memberKeys.includes(auditOpenKey)
-  )
+  return entryKey !== auditOpenKey
 }

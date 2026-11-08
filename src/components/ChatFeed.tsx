@@ -2956,6 +2956,17 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // The one audit dialog open in this feed, by timeline entry. Held here, not
   // in the row, so a background regroup keeps both the row and the dialog.
   const [auditOpenKey, setAuditOpenKey] = createSignal<string | null>(null)
+  // An entry that leaves the timeline (deleted, moved, paged away) takes its
+  // dialog with it; a stale key would reopen it if the entry came back.
+  createEffect(
+    () => {
+      const key = auditOpenKey()
+      return key !== null && !timelineByKey().has(key)
+    },
+    (gone) => {
+      if (gone) setAuditOpenKey(null)
+    }
+  )
   const toggleGroup = (memberKeys: readonly string[]) => {
     const open = groupOpen(memberKeys)
     setOpenMembers((current) => {
@@ -2981,6 +2992,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           return agentActivityMemberHidden(
             position,
             !!position && groupOpen(position.group.memberKeys),
+            entryKey,
             auditOpenKey()
           )
         }
