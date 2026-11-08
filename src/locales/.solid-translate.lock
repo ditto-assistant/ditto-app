@@ -47505,6 +47505,18 @@
     "Yours": {
       "hash": "54b26f7d3d0ddc66",
       "source": "Yours"
+    },
+    "More reliable Space settings": {
+      "hash": "a2d0660054dcc273",
+      "source": "More reliable Space settings"
+    },
+    "Settings no longer freezes when you switch to a Space that is still loading, including a newly created Space.": {
+      "hash": "e91303dcc10c8848",
+      "source": "Settings no longer freezes when you switch to a Space that is still loading, including a newly created Space."
+    },
+    "Settings stays responsive while a Space loads": {
+      "hash": "762cce2d6d4198df",
+      "source": "Settings stays responsive while a Space loads"
     }
   }
 }
