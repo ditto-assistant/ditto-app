@@ -2431,19 +2431,35 @@ const LoginForm = (props: LoginFormProps) => {
 const Login = () => {
   const [regionBlocked, setRegionBlocked] = createSignal(false)
   let tracked = false
-  const checkRegionBlocked = async (source: string): Promise<boolean> => {
-    if (regionBlocked()) return true
-    const status = await Promise.race([
-      fetchRegionStatus().catch(() => null),
-      new Promise<null>((done) => setTimeout(() => done(null), 4000)),
-    ])
-    if (!status?.blocked) return false
-    setRegionBlocked(true)
-    if (!tracked) {
-      tracked = true
-      track("Region Blocked", { country: status.countryCode, source })
-    }
-    return true
+  // A served region is remembered, so a later sign-in failure shows its error
+  // at once; a check in flight is shared. A failed or timed-out check is not
+  // remembered, so the next failure asks again.
+  let knownServed = false
+  let inFlight: Promise<boolean> | null = null
+  const checkRegionBlocked = (source: string): Promise<boolean> => {
+    if (regionBlocked()) return Promise.resolve(true)
+    if (knownServed) return Promise.resolve(false)
+    if (inFlight) return inFlight
+    inFlight = (async () => {
+      const status = await Promise.race([
+        fetchRegionStatus().catch(() => null),
+        new Promise<null>((done) => setTimeout(() => done(null), 4000)),
+      ])
+      if (!status) return false
+      if (!status.blocked) {
+        knownServed = true
+        return false
+      }
+      setRegionBlocked(true)
+      if (!tracked) {
+        tracked = true
+        track("Region Blocked", { country: status.countryCode, source })
+      }
+      return true
+    })().finally(() => {
+      inFlight = null
+    })
+    return inFlight
   }
   onSettled(() => {
     void checkRegionBlocked("login")

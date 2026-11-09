@@ -515,6 +515,8 @@ describe("Login", () => {
 
   describe("region blocks (backend#1702)", () => {
     const blocked = { countryCode: "IR", regionNotice: null, blocked: true }
+    // Let the mount-time check settle so a click does not share it.
+    const settle = () => new Promise((done) => setTimeout(done, 0))
 
     it("explains a blocked region before anyone tries to sign in", async () => {
       mocks.fetchRegionStatus.mockResolvedValue(blocked)
@@ -535,8 +537,11 @@ describe("Login", () => {
       mocks.signInWithPopup.mockRejectedValue(
         new FirebaseError("auth/network-request-failed", "network error")
       )
+      // The mount check could not reach the backend; the failure asks again.
+      mocks.fetchRegionStatus.mockRejectedValueOnce(new Error("offline"))
       render(() => <Login />)
       await waitFor(() => expect(mocks.fetchRegionStatus).toHaveBeenCalled())
+      await settle()
       mocks.fetchRegionStatus.mockResolvedValue(blocked)
 
       fireEvent.click(
@@ -550,6 +555,34 @@ describe("Login", () => {
         })
       ).toBeInTheDocument()
       expect(toastError).not.toHaveBeenCalled()
+      toastError.mockRestore()
+    })
+
+    it("asks again after a failed check, but not after a served answer", async () => {
+      const toastError = vi.spyOn(toast, "error")
+      mocks.signInWithPopup.mockRejectedValue(
+        new FirebaseError("auth/network-request-failed", "network error")
+      )
+      mocks.fetchRegionStatus.mockRejectedValueOnce(new Error("offline"))
+      render(() => <Login />)
+      await waitFor(() =>
+        expect(mocks.fetchRegionStatus).toHaveBeenCalledTimes(1)
+      )
+      await settle()
+      const google = () =>
+        screen.getByRole("button", { name: "Continue with Google" })
+
+      // The mount check failed, so the first sign-in failure asks again.
+      fireEvent.click(google())
+      flush()
+      await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+      expect(mocks.fetchRegionStatus).toHaveBeenCalledTimes(2)
+
+      // That answer said served: the next failure shows its error at once.
+      fireEvent.click(google())
+      flush()
+      await waitFor(() => expect(toastError).toHaveBeenCalledTimes(2))
+      expect(mocks.fetchRegionStatus).toHaveBeenCalledTimes(2)
       toastError.mockRestore()
     })
 
