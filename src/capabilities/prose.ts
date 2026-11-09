@@ -2035,7 +2035,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     howTo: [
       "Ditto stores your memories and the subjects it extracts so it can recall them later",
       "Data is encrypted in transit between you, Ditto, and the model providers",
-      "You can delete any memory, or delete your entire account from Settings → Danger Zone",
+      "You can delete any memory, or delete your entire account from Settings → Account → Delete account",
       "You control what connected apps and friends can see of your memory",
     ],
     keywords: ["privacy", "data", "security", "encryption", "delete", "gdpr"],

@@ -886,11 +886,20 @@ const WebResourcePlanCard: Component<{
                 </p>
               </Show>
               {/* With no plan to name, the line read "· Price unavailable"
-                  on its own; leave it out instead. */}
+                  on its own; leave it out instead, but keep the seat count. */}
               <Show
                 when={
                   current().legacy ||
                   !!(resources.snapshot()?.planName || current().planKey)
+                }
+                fallback={
+                  <Show when={(current().includedSeats ?? 1) > 1}>
+                    <p class="text-sm font-medium">
+                      <T>
+                        <Var>{current().paidSeats}</Var> total licensed seats
+                      </T>
+                    </p>
+                  </Show>
                 }
               >
                 <p class="text-sm font-medium">

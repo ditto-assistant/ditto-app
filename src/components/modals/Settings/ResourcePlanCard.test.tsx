@@ -293,6 +293,21 @@ describe("resource plans and voluntary migrations", () => {
       screen.getByRole("button", { name: "Preview plan change" })
     ).toBeEnabled()
   })
+  it("keeps the licensed-seat count when a subscription has no plan name", async () => {
+    mocks.resources.mockResolvedValue(resourcesFixture({ planName: "" }))
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        planKey: "",
+        includedSeats: 4,
+        paidSeats: 4,
+      })
+    )
+    renderCard()
+    expect(await screen.findByText(/4 total licensed seats/)).toBeTruthy()
+    // The name/price line stays hidden rather than reading "· Price ...".
+    expect(screen.queryByText(/Current legacy subscription/)).toBeNull()
+  })
   it("selects Pro with its four included seats for an owner-funded org", async () => {
     mocks.resources.mockResolvedValue(
       resourcesFixture({

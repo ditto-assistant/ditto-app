@@ -2026,7 +2026,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       label: "Settings",
       sectionLabel: "Settings section",
       tabs: [
-        // Agents sits on Connectors but keeps the ai directory layout.
+        // Agents sits on Connectors but keeps the ai directory layout. It is
+        // a quiet tab, opened from Use Ditto in other apps (below).
         ["agents", "Connectors"],
         ["workflows", "Automation"],
         ["groups", "Spaces & sharing"],
@@ -2067,6 +2068,13 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       // rest. A single-tab page renders no strip.
       const pageTab = page.locator(`#settings-page-tab-${tab}`)
       if (await pageTab.count()) await pageTab.click()
+      else if (tab === "agents") {
+        // Agents has no strip tab: it opens from Use Ditto in other apps.
+        await page.locator("#settings-page-tab-ditto-mcp").click()
+        await page
+          .getByRole("button", { name: "Manage agents", exact: true })
+          .click()
+      }
       const panel = page.locator(
         `.settings-surface-scroll[data-settings-tab="${tab}"][data-navigation-space="${group.space}"]`
       )
