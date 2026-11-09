@@ -4293,14 +4293,14 @@ const handleSimulatorRequest = (
       }
     }
     // Like the backend, a reconnect reuses the existing row and keeps the
-    // history it already imported.
+    // history it already imported, along with the account it names.
     const previous = simulatorConnections.find(
       (entry) => entry.provider === provider
     )
     const connection: SimulatorConnection = {
       id: `sim-connection-${provider}`,
       provider,
-      name: provider,
+      name: previous?.name ?? provider,
       displayName: catalogEntry?.name ?? provider,
       status: "active",
       graphId: `app_${provider}_simulator`,
