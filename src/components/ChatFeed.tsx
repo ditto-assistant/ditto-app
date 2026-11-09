@@ -1396,7 +1396,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // A cold reload starts on "new-chat", but durable failed prompts must win over
   // that empty surface so a refresh can never hide the user's retry controls.
   const showHome = createMemo(
-    () => isNewChatSurface() && !isLoading() && failedPrompts().length === 0
+    () =>
+      isNewChatSurface() && !isLoading() && visibleFailedPrompts().length === 0
   )
   // Identity of the transcript on screen. Doubles as the reset key for the
   // fresh-load scroll and as the key the leave-and-return position is filed

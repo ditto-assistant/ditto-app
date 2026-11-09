@@ -4681,7 +4681,9 @@ export default function SendMessage(props: SendMessageProps) {
               msg(
                 "Couldn't finish deleting a message. Ditto will try again the next time it opens."
               )
-            )
+            ),
+            // Several failed deletes coalesce into one notice.
+            { id: "pending-message-delete-failed" }
           ),
       })
     }
