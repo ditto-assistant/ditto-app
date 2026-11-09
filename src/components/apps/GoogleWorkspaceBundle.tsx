@@ -144,11 +144,14 @@ export const GoogleWorkspaceBundleDialog: Component<{
         })
       )
     }
+    // The run's own step states are cleared below; the rows then show what the
+    // refreshed catalog says, which is the only real answer for these steps.
+    // The dialog stays open (see below) so that answer is on screen.
     if (current.unconfirmed.length > 0) {
       toast.info(
         t(
           msg(
-            "Ditto couldn't confirm {{count}} Google connections yet. Check each app's status below."
+            "Ditto couldn't confirm {{count}} Google connections. Apps marked connected below are ready; select any others to try again."
           ),
           { count: current.unconfirmed.length }
         )
