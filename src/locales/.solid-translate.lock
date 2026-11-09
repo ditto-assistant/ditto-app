@@ -47757,6 +47757,46 @@
     "Your personal chat app connections, including Telegram, WhatsApp, Discord, and Slack, now appear in your account's Connected services list. The list flags connections that need you to reconnect and labels your personal Slack connection separately from a Slack workspace installation.": {
       "hash": "15629c530ef57dff",
       "source": "Your personal chat app connections, including Telegram, WhatsApp, Discord, and Slack, now appear in your account's Connected services list. The list flags connections that need you to reconnect and labels your personal Slack connection separately from a Slack workspace installation."
+    },
+    "Couldn't finish deleting a message. Ditto will try again the next time it opens.": {
+      "source": "Couldn't finish deleting a message. Ditto will try again the next time it opens.",
+      "hash": "55890dbdb370cf62"
+    },
+    "Delete messages while they’re saving": {
+      "source": "Delete messages while they’re saving",
+      "hash": "2672b64a76e69948"
+    },
+    "Keep deleted messages out of your chat": {
+      "source": "Keep deleted messages out of your chat",
+      "hash": "521771c65ada0ab2"
+    },
+    "Message deleted. It won't be saved.": {
+      "source": "Message deleted. It won't be saved.",
+      "hash": "fe2bdfa1b0f4523f"
+    },
+    "You can now delete a message before it finishes saving. It disappears from the chat right away and stays hidden through refreshes; if its response is still running, Ditto cancels it when possible.": {
+      "source": "You can now delete a message before it finishes saving. It disappears from the chat right away and stays hidden through refreshes; if its response is still running, Ditto cancels it when possible.",
+      "hash": "226a0edf842875b5"
+    },
+    "Clearer sign-in restrictions": {
+      "hash": "7b6e65d53a50c8df",
+      "source": "Clearer sign-in restrictions"
+    },
+    "Ditto isn't available in your region": {
+      "hash": "397caf590db8724e",
+      "source": "Ditto isn't available in your region"
+    },
+    "Due to regulatory restrictions, Ditto can't be used from your current location.": {
+      "hash": "18bc2b459cf123f3",
+      "source": "Due to regulatory restrictions, Ditto can't be used from your current location."
+    },
+    "Know when your region prevents Google sign-in": {
+      "hash": "71150f1cc1187f54",
+      "source": "Know when your region prevents Google sign-in"
+    },
+    "When Google sign-in isn't available in your region, Ditto now explains the restriction on the sign-in screen instead of showing an unclear Google error.": {
+      "hash": "58e2f9a02d38ceac",
+      "source": "When Google sign-in isn't available in your region, Ditto now explains the restriction on the sign-in screen instead of showing an unclear Google error."
     }
   }
 }
