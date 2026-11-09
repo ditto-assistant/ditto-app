@@ -4,6 +4,7 @@ import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
   type Accessor,
   createContext,
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -370,12 +371,23 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // On a phone a reply bubble holds only its content: its actions move to a
   // sheet opened by a long press (DITTO-2635). Desktop keeps the inline row.
   const isNarrowScreen = useMediaQuery(PHONE_MEDIA_QUERY)
+  // A reply still being written has no actions yet, so it keeps the inline
+  // path until it settles.
   const usesActionSheet = () =>
-    isNarrowScreen() && isAssistantBubble() && !isOnboardingMessage()
+    isNarrowScreen() &&
+    isAssistantBubble() &&
+    !isOnboardingMessage() &&
+    !props.isOptimistic
   const [actionSheetOpen, setActionSheetOpen] = createSignal(false)
   let press: { pointerId: number; x: number; y: number; timer: number } | null =
     null
   let swallowNextClick = false
+  let swallowReset: number | undefined
+  // Leaving the phone layout unmounts the sheet without a close; forget it
+  // was open so returning does not reopen it without a gesture.
+  createEffect(usesActionSheet, (uses) => {
+    if (!uses) setActionSheetOpen(false)
+  })
   const cancelPress = () => {
     if (!press) return
     clearTimeout(press.timer)
@@ -399,7 +411,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         // Only the lift of this finger; a click that lands elsewhere must not
         // leave the flag set for a later keyboard or assistive activation.
         swallowNextClick = true
-        window.setTimeout(() => (swallowNextClick = false), 1_000)
+        clearTimeout(swallowReset)
+        swallowReset = window.setTimeout(
+          () => (swallowNextClick = false),
+          1_000
+        )
         triggerGestureHaptic("menu-open")
         setActionSheetOpen(true)
       }, LONG_PRESS_MS),

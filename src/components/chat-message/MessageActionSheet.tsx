@@ -93,7 +93,10 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
     if (!ok) return
     setCopied(true)
     // Long enough to read the confirmation, then get out of the way.
-    setTimeout(close, 450)
+    // Only from the list: a switch to Select text keeps the sheet open.
+    setTimeout(() => {
+      if (props.open && mode() === "actions") close()
+    }, 450)
   }
 
   const startDrag = (event: PointerEvent) => {

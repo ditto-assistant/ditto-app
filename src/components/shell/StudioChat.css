@@ -274,6 +274,7 @@ html
   .chat-message-row.has-action-sheet
   .chat-message-card
   :is(input, textarea, [contenteditable="true"]) {
+  -webkit-touch-callout: default;
   -webkit-user-select: text;
   user-select: text;
 }
