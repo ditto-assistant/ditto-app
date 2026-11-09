@@ -64,14 +64,21 @@ export interface SettingsNavItem {
    * is the first of them.
    */
   tabs?: SettingsSurfaceTab[]
+  /** Visible tabs that belong to the page without a place in its strip. */
+  quietTabs?: SettingsSurfaceTab[]
 }
 
 export interface SettingsPage {
   label: string
   icon: () => JSX.Element
   section: SettingsSection
-  /** Every tab this page groups, in the order its tab strip shows them. */
+  /** The tabs this page's strip shows, in order. */
   tabs: readonly SettingsSurfaceTab[]
+  /**
+   * Tabs that belong to this page but are opened from inside it rather than
+   * from its strip: Delete account opens from the Account page.
+   */
+  quietTabs?: readonly SettingsSurfaceTab[]
 }
 
 /**
@@ -80,9 +87,10 @@ export interface SettingsPage {
  * Settings used to list every tab on its own, 24 of them, and half the list
  * sat below the fold. Each tab still exists, keeps its `/settings/<tab>` URL
  * and its Quick Search entry; a page groups related tabs behind a tab strip
- * instead. Grouping was chosen from production use: the pages most people
- * touch come first, and the pages only a handful of people have opened sit
- * together under "Advanced".
+ * instead. Grouping was chosen from production use and from the settings of
+ * the assistants people compare us with: the pages most people touch come
+ * first, every concept has one home, and the pages only a handful of people
+ * have opened sit together under "Secrets & developer".
  */
 export const settingsPages = (): SettingsPage[] => [
   {
@@ -96,6 +104,9 @@ export const settingsPages = (): SettingsPage[] => [
     icon: () => <AccountSettings size={16} />,
     section: "Personal",
     tabs: ["general"],
+    // Deleting the account is reached from the bottom of the Account page,
+    // where Claude and Perplexity put it.
+    quietTabs: ["danger"],
   },
   {
     label: msg("Billing"),
@@ -104,12 +115,12 @@ export const settingsPages = (): SettingsPage[] => [
     tabs: ["usage", "receipts", "referrals"],
   },
   {
-    // Moving memory in and out, and deleting the account, sit together the
-    // way ChatGPT's Data controls hold export and deletion.
+    // Export first: it is what people come here for, and it opens in one
+    // click like ChatGPT's Data controls.
     label: msg("Data controls"),
     icon: () => <ExportBackupSettings size={16} />,
     section: "Personal",
-    tabs: ["import", "passport", "danger"],
+    tabs: ["passport", "import"],
   },
   {
     label: msg("Instructions & style"),
@@ -118,7 +129,7 @@ export const settingsPages = (): SettingsPage[] => [
     tabs: ["instructions"],
   },
   {
-    label: msg("Models & keys"),
+    label: msg("Models"),
     icon: () => <Models size={16} />,
     section: "Ditto",
     tabs: ["models"],
@@ -130,16 +141,18 @@ export const settingsPages = (): SettingsPage[] => [
     tabs: ["groups"],
   },
   {
-    label: msg("Agents & automation"),
+    label: msg("Automation"),
     icon: () => <CalendarClock size={16} />,
     section: "Ditto",
-    tabs: ["workflows", "agents", "ditto-code"],
+    tabs: ["workflows", "ditto-code"],
   },
   {
     label: msg("Connectors"),
     icon: () => <LayoutGrid size={16} />,
     section: "Ditto",
-    tabs: ["apps", "mcp", "ditto-mcp"],
+    // Everything that connects Ditto to other software, in one place: apps
+    // Ditto uses, agents and MCP servers, and apps that use Ditto.
+    tabs: ["apps", "agents", "mcp", "ditto-mcp"],
   },
   {
     label: msg("Secrets & developer"),
@@ -351,7 +364,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "agents",
-    label: msg("Agent integrations"),
+    label: msg("Agents"),
     icon: <AgentsSettings size={16} />,
     section: "Ditto",
     aliases: ["agents", "bots", "assistants", "integrations"],
@@ -530,7 +543,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     // (admin.heyditto.ai, developer.heyditto.ai). This page only links out;
     // the aliases keep Quick Search finding what used to live here.
     id: "consoles",
-    label: msg("Admin & developer"),
+    label: msg("Admin consoles"),
     pageTitle: msg("Admin & developer consoles"),
     icon: <DeveloperSettings size={16} />,
     section: "More",
@@ -650,6 +663,9 @@ export const visibleSettingsTabItems = (
       (tab) => visible.has(tab) && SETTINGS_TABS.includes(tab)
     )
     if (tabs.length === 0) return []
+    const quietTabs = (page.quietTabs ?? []).filter(
+      (tab) => visible.has(tab) && SETTINGS_TABS.includes(tab)
+    )
     return [
       {
         id: tabs[0],
@@ -658,6 +674,7 @@ export const visibleSettingsTabItems = (
         icon: page.icon(),
         section: page.section,
         tabs,
+        ...(quietTabs.length > 0 ? { quietTabs } : {}),
       },
     ]
   })
@@ -668,12 +685,18 @@ export const settingsPageIdForTab = (
   tab: SettingsSurfaceTab,
   items: readonly SettingsNavItem[]
 ): SettingsSurfaceTab | undefined =>
-  items.find((item) => item.id === tab || item.tabs?.includes(tab))?.id
+  items.find(
+    (item) =>
+      item.id === tab ||
+      item.tabs?.includes(tab) ||
+      item.quietTabs?.includes(tab)
+  )?.id
 
 /** The heading of the page that holds `tab`, falling back to the tab's own. */
 export const settingsPageTitleForTab = (tab: SettingsSurfaceTab): string =>
-  settingsPages().find((page) => page.tabs.includes(tab))?.label ??
-  settingsNavTitleForTab(tab)
+  settingsPages().find(
+    (page) => page.tabs.includes(tab) || page.quietTabs?.includes(tab)
+  )?.label ?? settingsNavTitleForTab(tab)
 
 /** A tab's short name inside its page's tab strip. */
 export const settingsTabLabel = (tab: SettingsSurfaceTab): string =>

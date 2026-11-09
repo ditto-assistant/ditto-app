@@ -200,7 +200,18 @@ const FeedbackTabContent: Component = () => {
                       )}
                     </span>
                     <FeedbackStatusBadge status={r.status} />
-                    <FeedbackEngineeringBadge state={r.engineering?.state} />
+                    {/* A resolved report whose fix shipped would otherwise
+                        read "Resolved Resolved". */}
+                    <Show
+                      when={
+                        !(
+                          r.status === "resolved" &&
+                          r.engineering?.state === "shipped"
+                        )
+                      }
+                    >
+                      <FeedbackEngineeringBadge state={r.engineering?.state} />
+                    </Show>
                     <Show when={hasUnreadTeamReply(r)}>
                       <span class="inline-flex items-center gap-1 text-xs text-primary">
                         <MessageSquareReply size={12} />

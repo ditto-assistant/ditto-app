@@ -23,7 +23,11 @@ export default function SettingsPageTabs(props: {
 }) {
   const t = useT()
   const page = createMemo(() =>
-    props.items.find((item) => item.tabs?.includes(props.activeTab))
+    props.items.find(
+      (item) =>
+        item.tabs?.includes(props.activeTab) ||
+        item.quietTabs?.includes(props.activeTab)
+    )
   )
   const tabs = () => page()?.tabs ?? []
   const onKeyDown = (event: KeyboardEvent) => {

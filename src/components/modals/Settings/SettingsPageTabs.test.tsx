@@ -100,13 +100,18 @@ describe("SettingsPageTabs", () => {
   })
 
   it("follows the active tab to another page", () => {
-    const { setActive } = setup("danger")
+    const { setActive } = setup("import")
     expect(
       screen.getByRole("tablist", { name: "Data controls" })
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole("tab", { name: "Privacy & account" })
-    ).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: "Import" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    // Delete account is a quiet tab of the single-tab Account page.
+    setActive("danger")
+    flush()
+    expect(screen.queryByRole("tablist")).toBeNull()
     setActive("mcp")
     flush()
     expect(
@@ -137,6 +142,13 @@ describe("SettingsPageTabs", () => {
     )
     expect(screen.getByRole("heading", { level: 1 })).toHaveClass(
       "settings-page-title"
+    )
+    expect(screen.queryByRole("tablist")).toBeNull()
+    // A quiet tab shows its page's heading and still no strip.
+    setActive("danger")
+    flush()
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Account"
     )
     expect(screen.queryByRole("tablist")).toBeNull()
     setActive("receipts")

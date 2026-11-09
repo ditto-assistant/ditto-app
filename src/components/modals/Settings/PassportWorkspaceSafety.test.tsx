@@ -56,7 +56,8 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     graph.ready &&
     graph.canWrite &&
     graph.alias === target.alias &&
-    graph.kgID === target.kgID && graph.companyID === target.companyID,
+    graph.kgID === target.kgID &&
+    graph.companyID === target.companyID,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: authState.uid }) }),
@@ -153,7 +154,7 @@ describe("passport workspace safety", () => {
     expect(metricRows.every((row) => row === metricRows[0])).toBe(true)
     expect(metricRows[0]?.querySelectorAll("output")).toHaveLength(4)
     const download = screen.getByRole("button", {
-      name: "Download passport.zip",
+      name: "Download your data",
     })
     expect(download.closest(".settings-row")).toBe(metricRows[0])
 
@@ -170,42 +171,102 @@ describe("passport workspace safety", () => {
     ).toHaveAttribute("rel", "noopener noreferrer")
   })
 
-  it.each([false, true])("restores to a company workspace only while its scope is unchanged (changed=%s)", async (changed) => {
-    setActiveGraph({...activeGraph(),alias:"company/graph",kgID:"app_company_owner",companyID:"company-1",status:"resolved"})
-    passportMocks.listVendors.mockResolvedValue({ok:[{id:"ditto",label:"Ditto passport"}]})
-    const unlocked = deferred<{ok:File}>()
-    passportMocks.unlock.mockReturnValue(unlocked.promise)
-    passportMocks.upload.mockResolvedValue({err:new Error("stop after upload")})
-    const {container} = render(() => <TestRouter url="/settings?source=ditto" routes={[{path:"*",component:ImportTabContent}]} />)
-    const credential = await screen.findByLabelText("Vault password or recovery code")
-    await waitFor(() => expect(screen.getByRole("button",{name:"Upload & preview"})).toBeDefined())
-    const file = new File(["encrypted"],"passport.zip",{type:"application/zip"})
-    fireEvent.change(container.querySelector('input[type="file"]')!,{target:{files:[file]}})
-    flush()
-    await waitFor(() => expect(screen.getByRole("button",{name:"Upload & preview"})).toBeEnabled())
-    fireEvent.input(credential,{target:{value:"password"}})
-    flush()
-    fireEvent.click(screen.getByRole("button",{name:"Upload & preview"}))
-    await waitFor(() => expect(passportMocks.unlock).toHaveBeenCalled())
-    expect(credential).toHaveValue("")
-    if(changed) { setActiveGraph({...activeGraph(),companyID:"company-2"}); flush() }
-    const plain = new File(["verified"],"ditto-passport.zip",{type:"application/zip"})
-    unlocked.resolve({ok:plain})
-    if(changed) {
-      await screen.findByText("Your account or workspace changed. Choose the passport again to restore it.")
-      expect(passportMocks.upload).not.toHaveBeenCalled()
-    } else {
-      await waitFor(() => expect(passportMocks.upload).toHaveBeenCalledWith("ditto",plain,"app_company_owner"))
+  it.each([false, true])(
+    "restores to a company workspace only while its scope is unchanged (changed=%s)",
+    async (changed) => {
+      setActiveGraph({
+        ...activeGraph(),
+        alias: "company/graph",
+        kgID: "app_company_owner",
+        companyID: "company-1",
+        status: "resolved",
+      })
+      passportMocks.listVendors.mockResolvedValue({
+        ok: [{ id: "ditto", label: "Ditto passport" }],
+      })
+      const unlocked = deferred<{ ok: File }>()
+      passportMocks.unlock.mockReturnValue(unlocked.promise)
+      passportMocks.upload.mockResolvedValue({
+        err: new Error("stop after upload"),
+      })
+      const { container } = render(() => (
+        <TestRouter
+          url="/settings?source=ditto"
+          routes={[{ path: "*", component: ImportTabContent }]}
+        />
+      ))
+      const credential = await screen.findByLabelText(
+        "Vault password or recovery code"
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Upload & preview" })
+        ).toBeDefined()
+      )
+      const file = new File(["encrypted"], "passport.zip", {
+        type: "application/zip",
+      })
+      fireEvent.change(container.querySelector('input[type="file"]')!, {
+        target: { files: [file] },
+      })
+      flush()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Upload & preview" })
+        ).toBeEnabled()
+      )
+      fireEvent.input(credential, { target: { value: "password" } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+      await waitFor(() => expect(passportMocks.unlock).toHaveBeenCalled())
+      expect(credential).toHaveValue("")
+      if (changed) {
+        setActiveGraph({ ...activeGraph(), companyID: "company-2" })
+        flush()
+      }
+      const plain = new File(["verified"], "ditto-passport.zip", {
+        type: "application/zip",
+      })
+      unlocked.resolve({ ok: plain })
+      if (changed) {
+        await screen.findByText(
+          "Your account or workspace changed. Choose the passport again to restore it."
+        )
+        expect(passportMocks.upload).not.toHaveBeenCalled()
+      } else {
+        await waitFor(() =>
+          expect(passportMocks.upload).toHaveBeenCalledWith(
+            "ditto",
+            plain,
+            "app_company_owner"
+          )
+        )
+      }
     }
-  })
+  )
 
   it("clears a typed passport credential when its workspace changes", async () => {
-    passportMocks.listVendors.mockResolvedValue({ok:[{id:"ditto",label:"Ditto passport"}]})
-    render(() => <TestRouter url="/settings?source=ditto" routes={[{path:"*",component:ImportTabContent}]} />)
-    const credential = await screen.findByLabelText("Vault password or recovery code")
-    fireEvent.input(credential,{target:{value:"private-password"}})
+    passportMocks.listVendors.mockResolvedValue({
+      ok: [{ id: "ditto", label: "Ditto passport" }],
+    })
+    render(() => (
+      <TestRouter
+        url="/settings?source=ditto"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    const credential = await screen.findByLabelText(
+      "Vault password or recovery code"
+    )
+    fireEvent.input(credential, { target: { value: "private-password" } })
     expect(credential).toHaveValue("private-password")
-    setActiveGraph({...activeGraph(),alias:"company/graph",kgID:"app_company_owner",companyID:"company-1",status:"resolved"})
+    setActiveGraph({
+      ...activeGraph(),
+      alias: "company/graph",
+      kgID: "app_company_owner",
+      companyID: "company-1",
+      status: "resolved",
+    })
     flush()
     expect(credential).toHaveValue("")
   })
@@ -226,7 +287,7 @@ describe("passport workspace safety", () => {
       screen.getByText(/Keep your vault password or recovery kit/)
     ).toBeVisible()
     expect(
-      screen.getByRole("button", { name: "Download passport.zip" })
+      screen.getByRole("button", { name: "Download your data" })
     ).toBeEnabled()
   })
 
@@ -248,7 +309,7 @@ describe("passport workspace safety", () => {
     expect(error).toHaveAttribute("data-tone", "danger")
     expect(error).not.toHaveTextContent("Estimate service unavailable")
     expect(
-      screen.getByRole("button", { name: "Download passport.zip" })
+      screen.getByRole("button", { name: "Download your data" })
     ).toBeDisabled()
   })
 
@@ -258,7 +319,7 @@ describe("passport workspace safety", () => {
     })
     render(() => <ExportPassportCard />)
     const download = await screen.findByRole("button", {
-      name: "Download passport.zip",
+      name: "Download your data",
     })
     await waitFor(() => expect(download).toBeEnabled())
     download.focus()
@@ -269,7 +330,7 @@ describe("passport workspace safety", () => {
     flush()
 
     expect(passportMocks.estimate).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole("button", { name: "Download passport.zip" })).toBe(
+    expect(screen.getByRole("button", { name: "Download your data" })).toBe(
       download
     )
     expect(screen.getByText("Memories").closest(".settings-row")).toBe(stats)
@@ -280,7 +341,7 @@ describe("passport workspace safety", () => {
   it("clears the estimate and does not refetch after logout", async () => {
     render(() => <ExportPassportCard />)
     const download = await screen.findByRole("button", {
-      name: "Download passport.zip",
+      name: "Download your data",
     })
     await waitFor(() => expect(download).toBeEnabled())
     expect(passportMocks.estimate).toHaveBeenCalledTimes(1)
@@ -309,7 +370,7 @@ describe("passport workspace safety", () => {
       .mockImplementationOnce(() => nextEstimate.promise)
     render(() => <ExportPassportCard />)
     const download = await screen.findByRole("button", {
-      name: "Download passport.zip",
+      name: "Download your data",
     })
     await waitFor(() => expect(download).toBeEnabled())
 
@@ -749,7 +810,7 @@ describe("passport workspace safety", () => {
     render(() => <ExportPassportCard />)
 
     const download = await screen.findByRole("button", {
-      name: "Download passport.zip",
+      name: "Download your data",
     })
     await waitFor(() => expect(download).toBeEnabled())
     fireEvent.click(download)
@@ -758,7 +819,7 @@ describe("passport workspace safety", () => {
       expect(passportMocks.startExport).toHaveBeenCalledWith("app_a_owner")
     )
     await waitFor(() => expect(download).toHaveAttribute("aria-busy", "true"))
-    expect(download).not.toHaveAttribute("aria-label", "Download passport.zip")
+    expect(download).not.toHaveAttribute("aria-label", "Download your data")
     expect(download.getAttribute("aria-label")).toBe(
       download.textContent?.trim()
     )

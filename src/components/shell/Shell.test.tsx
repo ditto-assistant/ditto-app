@@ -3251,7 +3251,7 @@ describe("Shell desktop sidebar", () => {
         within(pane).queryByRole("button", { name: "New chat" })
       ).toBeNull()
       // One entry per page, each id its page's first visible tab. Every flag
-      // is off here, so Connectors opens on MCP servers rather than Apps.
+      // is off here, so Connectors opens on Agents rather than Apps.
       const ids = within(navigation)
         .getAllByRole("tab")
         .map((element) => element.id.replace("studio-settings-tab-", ""))
@@ -3259,24 +3259,21 @@ describe("Shell desktop sidebar", () => {
         "preferences",
         "general",
         "usage",
-        "import",
+        "passport",
         "instructions",
         "models",
         "groups",
         "workflows",
-        "mcp",
+        "agents",
         "secrets",
         "feedback",
       ])
       expect(ids).not.toContain("teleport")
-      // The active tab selects the entry of the page that holds it.
-      const [entryId, entryName] =
-        tab === "agents"
-          ? ["workflows", "Agents & automation"]
-          : ["mcp", "Connectors"]
-      const entry = document.getElementById(`studio-settings-tab-${entryId}`)
+      // The active tab selects the entry of the page that holds it: Agents
+      // and MCP servers both live on Connectors.
+      const entry = document.getElementById("studio-settings-tab-agents")
       expect(entry).toHaveAttribute("aria-selected", "true")
-      expect(entry).toHaveAccessibleName(entryName)
+      expect(entry).toHaveAccessibleName("Connectors")
       expect(
         within(navigation)
           .getAllByRole("tab")
@@ -3287,8 +3284,10 @@ describe("Shell desktop sidebar", () => {
         document.getElementById("studio-settings-tab-models")!
       )
       expect(mocks.openSettings).toHaveBeenCalledWith("models")
-      await fireEvent.click(document.getElementById("studio-settings-tab-mcp")!)
-      expect(mocks.openSettings).toHaveBeenCalledWith("mcp")
+      await fireEvent.click(
+        document.getElementById("studio-settings-tab-agents")!
+      )
+      expect(mocks.openSettings).toHaveBeenCalledWith("agents")
       await fireEvent.click(
         document.getElementById("studio-settings-tab-workflows")!
       )
@@ -3408,11 +3407,12 @@ describe("Shell desktop sidebar", () => {
   })
 
   it.each([
-    ["models", "Models & keys", "Connectors", "mcp"],
-    ["mcp", "Connectors", "Agents & automation", "workflows"],
-    ["mcp", "Connectors", "Models & keys", "models"],
-    ["ditto-mcp", "Connectors", "Models & keys", "models"],
-    ["preferences", "General", "Agents & automation", "workflows"],
+    // Every flag is off here, so Connectors opens on Agents.
+    ["models", "Models", "Connectors", "agents"],
+    ["mcp", "Connectors", "Automation", "workflows"],
+    ["mcp", "Connectors", "Models", "models"],
+    ["ditto-mcp", "Connectors", "Models", "models"],
+    ["preferences", "General", "Automation", "workflows"],
   ] as const)(
     "switches Settings sections from the desktop title on %s, including former Customize pages",
     async (tab, page, target, targetTab) => {

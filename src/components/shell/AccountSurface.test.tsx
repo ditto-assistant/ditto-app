@@ -767,7 +767,7 @@ describe("AccountSurface", () => {
     const selector = screen.getByRole("button", { name: "Settings section" })
     expect(selector).toHaveTextContent("Account")
     // Account is a single-tab page: its landing names the page and has no
-    // tab strip. Privacy & account moved to Data controls.
+    // tab strip. Delete account is a quiet tab of it, opened from the links.
     expect(
       document.querySelector(".mobile-account-settings-owner h1")
     ).toHaveTextContent("Account")
@@ -776,8 +776,14 @@ describe("AccountSurface", () => {
     ).toHaveClass("settings-page-title")
     expect(screen.queryByRole("tablist", { name: "Account" })).toBeNull()
     expect(screen.queryByRole("tab", { name: "Privacy & account" })).toBeNull()
+    const deleteAccount = screen.getByRole("button", { name: "Delete account" })
+    expect(deleteAccount).toHaveClass("account-link-danger")
+    // It is the last account link.
+    expect(deleteAccount.parentElement?.lastElementChild).toBe(deleteAccount)
+    await fireEvent.click(deleteAccount)
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenLastCalledWith("danger")
     for (const [value, label] of [
-      ["import", "Data controls"],
+      ["passport", "Data controls"],
       ["secrets", "Secrets & developer"],
       ["preferences", "General"],
       ["usage", "Billing"],
@@ -792,8 +798,8 @@ describe("AccountSurface", () => {
       // The former Customize pages are Settings pages now (DITTO-2472).
       for (const name of [
         "Connectors",
-        "Models & keys",
-        "Agents & automation",
+        "Models",
+        "Automation",
         "Spaces & sharing",
         "Instructions & style",
       ]) {
@@ -801,11 +807,11 @@ describe("AccountSurface", () => {
       }
       // One row per page: grouped tabs are reached through the page's strip.
       for (const name of [
-        "Agent integrations",
+        "Agents",
         "Workflows",
         "MCP servers",
         "Use Ditto in other apps",
-        "Admin & developer",
+        "Admin consoles",
       ]) {
         expect(screen.queryByRole("menuitemradio", { name })).toBeNull()
       }

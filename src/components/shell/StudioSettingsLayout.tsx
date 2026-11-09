@@ -11,7 +11,6 @@ import { SettingsSectionSelector } from "@/components/modals/Settings/MobileSett
 import {
   type SettingsNavItem,
   settingsPageIdForTab,
-  settingsPageTitleForTab,
   visibleSettingsTabItems,
 } from "@/components/modals/Settings/settingsNav"
 import { createListMotion } from "./listMotion"
@@ -119,17 +118,9 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
             props.enabled && usesDesktopNavigation() ? activeId() : undefined
           }
         >
-          <Show
-            when={
-              props.enabled && layout() !== "settings"
-            }
-          >
-            {/* Every tab of a page shows the same page heading, so switching
-                tabs in its strip never makes the title jump (DITTO-2597). */}
-            <header class="studio-configuration-heading">
-              <h1>{t(settingsPageTitleForTab(props.activeTab))}</h1>
-            </header>
-          </Show>
+          {/* Page titles render with the page's tab strip
+              (SettingsPageTabs), at one left edge on every page
+              (DITTO-2597). */}
           {props.children}
         </div>
       </div>

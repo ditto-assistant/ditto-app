@@ -2975,10 +2975,10 @@ async function runMobileSidebarColdSettingsStability(page: Page) {
   for (const tab of [
     {
       id: "preferences",
-      label: "Appearance",
-      section: "Preferences",
+      label: "General",
+      section: "Personal",
     },
-    { id: "models", label: "Models", section: "Ditto" },
+    { id: "models", label: "Models", section: "Assistant" },
   ] as const) {
     await openMobileSettingsLayoutTab(page, tab)
     await page.waitForTimeout(700)
@@ -3022,16 +3022,19 @@ async function runMobileSidebarColdSettingsStability(page: Page) {
   }
 }
 
+// The picker lists pages (DITTO-2597): `label` is the page that holds the
+// tab, `section` the heading it sits under. A tab that is not its page's
+// first is then chosen from the page's tab strip.
 type MobileSettingsTab = {
   id: "apps" | "consoles" | "models" | "preferences"
-  label: "Connectors" | "Admin & developer" | "Models" | "Appearance"
-  section: "Advanced" | "Connections" | "Preferences" | "Ditto"
+  label: "Connectors" | "Secrets & developer" | "Models" | "General"
+  section: "More" | "Assistant" | "Personal"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
-  { id: "consoles", label: "Admin & developer", section: "Advanced" },
-  { id: "models", label: "Models", section: "Ditto" },
-  { id: "apps", label: "Connectors", section: "Connections" },
+  { id: "consoles", label: "Secrets & developer", section: "More" },
+  { id: "models", label: "Models", section: "Assistant" },
+  { id: "apps", label: "Connectors", section: "Assistant" },
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
@@ -3052,6 +3055,8 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
     })
   }
   await selectMobileSettingsSection(page, tab.label, "Settings section")
+  const pageTab = page.locator(`#settings-page-tab-${tab.id}`)
+  if (await pageTab.count()) await pageTab.click()
   try {
     await page
       .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)

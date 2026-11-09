@@ -999,12 +999,13 @@ body.platform-native
   }
 }
 
-/* The mobile chooser expands inside the page, preserving the settings hierarchy. */
+/* The mobile chooser expands inside the page as one vertical list, like a
+   phone's own settings (DITTO-2597). */
 .studio-shell .studio-settings-section-groups {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px 14px;
-  max-height: min(60dvh, 480px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  max-height: min(72dvh, 620px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 22px 0;
@@ -2022,8 +2023,8 @@ html
   --app-theme-chip-ink: var(--app-ink);
 }
 
-/* AI and connection forms center a 760px page inside the wider workspace.
-   Give their outer title that same measure and gutter. Catalogs never match. */
+/* AI and connection forms use a 760px page inside the wider workspace, at
+   the same left gutter as the page title. Catalogs never match. */
 @media (min-width: 1024px) {
   .studio-shell
     .studio-settings-layout:not([data-space="settings"])
@@ -2052,6 +2053,9 @@ html
       .teleport-settings-page,
       .settings-mcp-page
     ) {
+    /* Start at the panel gutter, under the page title, rather than centred
+       away from it (DITTO-2597). */
+    margin-inline: 0;
     padding-inline: 32px;
   }
   .instructions-editor .instructions-save-bar > [data-slot="button"] {

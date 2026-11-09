@@ -179,35 +179,15 @@ function useSettingsContent(
   // Create the tab content for the danger zone
   const dangerTabContent = (
     <SettingsPage>
-      <SettingsGroup title={<T>Privacy</T>}>
-        <SettingsRow
-          title={<T>Spaces & sharing</T>}
-          description={
-            <T>Review who can access your memories and shared graphs.</T>
-          }
-          action={
-            <ModalButton onClick={() => onTabChange("groups")}>
-              <T>Manage sharing</T>
-            </ModalButton>
-          }
-        />
+      {/* Opened from the Account page (DITTO-2597). Sharing and sign-in have
+          their own pages; only the export a person may want first stays. */}
+      <SettingsGroup title={<T>Before you delete</T>}>
         <SettingsRow
           title={<T>Export & backup</T>}
           description={<T>Keep a copy of your conversations and memory.</T>}
           action={
             <ModalButton onClick={() => onTabChange("passport")}>
               <T>Open exports</T>
-            </ModalButton>
-          }
-        />
-        <SettingsRow
-          title={<T>Account security</T>}
-          description={
-            <T>Manage sign-in methods and account access from your profile.</T>
-          }
-          action={
-            <ModalButton onClick={() => onTabChange("general")}>
-              <T>Open account settings</T>
             </ModalButton>
           }
         />
@@ -548,10 +528,7 @@ export function SettingsSurfaceContent(props: {
             items={visibleNavItems()}
             activeTab={activeTab()}
             onSelect={selectTab}
-            showTitle={
-              !!props.studioNavigation &&
-              settingsTabLayout(activeTab()) === "settings"
-            }
+            showTitle={!!props.studioNavigation}
           />
           <div
             id={SETTINGS_SURFACE_PANEL_ID}

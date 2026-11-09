@@ -26,6 +26,8 @@ import {
   SETTINGS_SECTION_ORDER,
   type SettingsNavItem,
   settingsPageIdForTab,
+  type SettingsSection,
+  settingsSectionLabel,
   visibleSettingsTabItems,
 } from "./settingsNav"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
@@ -250,10 +252,16 @@ export function SettingsSectionSelector(props: {
             <div
               class="studio-settings-section-group"
               role="group"
-              aria-label={section ? t(section) : undefined}
+              aria-label={
+                section
+                  ? t(settingsSectionLabel(section as SettingsSection))
+                  : undefined
+              }
             >
               <Show when={section}>
-                <p class="studio-settings-nav-label">{t(section)}</p>
+                <p class="studio-settings-nav-label">
+                  {t(settingsSectionLabel(section as SettingsSection))}
+                </p>
               </Show>
               <For
                 each={props.items

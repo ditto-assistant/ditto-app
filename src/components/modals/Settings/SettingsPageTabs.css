@@ -1,12 +1,12 @@
-/* The tab strip of a grouped Settings page (DITTO-2597). It sits above the
-   page's scroller so the route's height chain stays untouched, and lines up
-   with the 920px content column below it. */
+/* A Settings page's title and tab strip (DITTO-2597). They sit above the
+   page's scroller so the route's height chain stays untouched. */
 .settings-page-head {
   display: grid;
   flex: none;
   gap: 14px;
-  width: min(100% - 40px, 920px);
-  margin: 18px auto 0;
+  /* The panel's 32px gutter: the same left edge as the form pages' content,
+     whatever layout the page below uses. */
+  margin: 30px 32px 0;
 }
 .settings-page-title {
   margin: 0;
@@ -68,8 +68,12 @@
 
 @media (max-width: 700px) {
   .settings-page-head {
-    width: calc(100% - 32px);
-    margin-top: 12px;
+    margin: 12px 16px 0;
+  }
+  /* A strip wider than the phone fades at its edge, so the clipped tab
+     reads as "scroll for more" rather than a cut-off label. */
+  .settings-page-tabs {
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
   }
 }
 /* Phones name the page in the section picker above; keep the heading for

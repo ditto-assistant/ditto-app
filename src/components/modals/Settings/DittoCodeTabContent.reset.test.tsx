@@ -256,7 +256,7 @@ describe("Ditto Code settings query resets", () => {
     )
     await waitFor(() =>
       expect(
-        screen.queryByRole("heading", { name: "Default harness" })
+        screen.queryByRole("heading", { name: "Default coding agent" })
       ).toBeNull()
     )
   })

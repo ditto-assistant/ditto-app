@@ -91,7 +91,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "instructions",
     category: "chat",
     summary:
-      "Write scoped instructions for your account or a Ditto agent, and pick a response style (tone, length, headers and lists, emoji) with a Default for each. Save response preferences, retain local drafts, and manage evidence-based Instruction keeper updates.",
+      "Write scoped instructions for your account or a Ditto agent, and pick a response style (tone, length, headers and lists, emoji) with a Default for each. Save response preferences, retain local drafts, and let Ditto keep preferences up to date from evidence in your memories.",
     exampleQueries: [
       "change how Ditto responds",
       "edit my custom instructions",
@@ -103,7 +103,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "Open Settings → Instructions & style",
       "Choose your account or an agent",
       "Pick a tone, length, headers and lists, and emoji, or leave each on Default",
-      "Edit instructions and save; optionally configure Instruction keeper",
+      "Edit instructions and save; optionally let Ditto learn preferences from memories",
     ],
     keywords: [
       "custom instructions",
@@ -310,7 +310,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "create an API key for an agent",
     ],
     howTo: [
-      "Open Settings → Agent integrations",
+      "Open Settings → Connectors → Agents",
       "Pick an integration and follow setup",
     ],
     keywords: ["claude code", "openclaw", "hermes", "mcp", "api key"],
@@ -540,7 +540,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "where did Companies go",
     ],
     howTo: [
-      "Open Settings → Admin & developer",
+      "Open Settings → Secrets & developer → Admin consoles",
       "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps, and organization and endpoint keys",
       "Create or revoke your personal MCP keys in Settings → Connections → Use Ditto in other apps",
       "The console opens in a new tab, signed in with the same account",

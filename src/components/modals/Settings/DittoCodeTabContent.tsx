@@ -432,7 +432,7 @@ const DittoCodeTabContent: Component = () => {
         <DittoCodeSettingsGroup title={t(msg("Ditto Code"))}>
           <Show when={multiHarness()}>
             <SettingsSection
-              title={t(msg("Default harness"))}
+              title={t(msg("Default coding agent"))}
               description={t(
                 msg(
                   "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your provider keys). You can still change the harness on each task's approval card."

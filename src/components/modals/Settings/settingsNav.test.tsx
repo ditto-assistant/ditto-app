@@ -36,7 +36,7 @@ describe("settingsNavTitleForTab", () => {
   it("uses the settings item label for section page titles", () => {
     expect(settingsNavTitleForTab("preferences")).toBe("Appearance")
     expect(settingsNavTitleForTab("apps")).toBe("Connectors")
-    expect(settingsNavTitleForTab("agents")).toBe("Agent integrations")
+    expect(settingsNavTitleForTab("agents")).toBe("Agents")
     expect(settingsNavTitleForTab("models")).toBe("Models")
     expect(settingsNavTitleForTab("usage")).toBe("Plans & usage")
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
@@ -221,7 +221,7 @@ describe("settingsNavItems", () => {
       section: "Ditto",
     })
     expect(items.find((item) => item.id === "consoles")).toMatchObject({
-      label: "Admin & developer",
+      label: "Admin consoles",
       pageTitle: "Admin & developer consoles",
     })
   })
@@ -490,7 +490,8 @@ describe("settingsNavItems", () => {
       '[data-v2-icon="danger-zone-settings"]'
     )
     expect(dangerItem?.section).toBe("Personal")
-    expect(settingsPageTitleForTab("danger")).toBe("Data controls")
+    // Delete account is a quiet tab of the Account page.
+    expect(settingsPageTitleForTab("danger")).toBe("Account")
     expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(icon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -570,12 +571,12 @@ describe("settingsPages (DITTO-2597)", () => {
     ],
     ["Account", "Personal", ["general"]],
     ["Billing", "Personal", ["usage", "receipts", "referrals"]],
-    ["Data controls", "Personal", ["import", "passport", "danger"]],
+    ["Data controls", "Personal", ["passport", "import"]],
     ["Instructions & style", "Ditto", ["instructions"]],
-    ["Models & keys", "Ditto", ["models"]],
+    ["Models", "Ditto", ["models"]],
     ["Spaces & sharing", "Ditto", ["groups"]],
-    ["Agents & automation", "Ditto", ["workflows", "agents", "ditto-code"]],
-    ["Connectors", "Ditto", ["apps", "mcp", "ditto-mcp"]],
+    ["Automation", "Ditto", ["workflows", "ditto-code"]],
+    ["Connectors", "Ditto", ["apps", "agents", "mcp", "ditto-mcp"]],
     ["Secrets & developer", "More", ["secrets", "storage", "consoles", "dev"]],
     ["Help & feedback", "More", ["feedback", "about"]],
   ]
@@ -583,15 +584,36 @@ describe("settingsPages (DITTO-2597)", () => {
   it("puts every Settings tab on exactly one page", () => {
     const pages = settingsPages()
     for (const tab of SETTINGS_TABS) {
-      const owners = pages.filter((page) => page.tabs.includes(tab))
+      // A quiet tab belongs to its page without a place in the strip.
+      const owners = pages.filter(
+        (page) => page.tabs.includes(tab) || page.quietTabs?.includes(tab)
+      )
       expect(
         owners.map((page) => page.label),
         tab
       ).toHaveLength(1)
     }
     // ...and no page lists a tab Settings does not serve.
-    for (const tab of pages.flatMap((page) => page.tabs))
+    for (const tab of pages.flatMap((page) => [
+      ...page.tabs,
+      ...(page.quietTabs ?? []),
+    ]))
       expect(SETTINGS_TABS, tab).toContain(tab)
+  })
+
+  it("keeps Delete account on the Account page without a strip tab", () => {
+    const items = visibleSettingsTabItems(() => true)
+    const account = items.find((item) => item.label === "Account")
+    expect(account).toMatchObject({
+      id: "general",
+      tabs: ["general"],
+      quietTabs: ["danger"],
+    })
+    expect(items.flatMap((item) => item.tabs ?? [])).not.toContain("danger")
+    // Only Account carries quiet tabs.
+    expect(
+      items.filter((item) => item.quietTabs).map((item) => item.label)
+    ).toEqual(["Account"])
   })
 
   it("lists the eleven pages in order under Personal, Assistant and More", () => {
@@ -628,18 +650,18 @@ describe("settingsPages (DITTO-2597)", () => {
     ])
   })
 
-  it("opens Connectors on MCP servers when Apps is gated off", () => {
+  it("opens Connectors on Agents when Apps is gated off", () => {
     const connectors = (flags: Record<string, boolean>) =>
       visibleSettingsTabItems(featureOn(flags)).find(
         (item) => item.label === "Connectors"
       )
     expect(connectors({ apps: false, chat_connectors: false })).toMatchObject({
-      id: "mcp",
-      tabs: ["mcp", "ditto-mcp"],
+      id: "agents",
+      tabs: ["agents", "mcp", "ditto-mcp"],
     })
     expect(connectors({ chat_connectors: true })).toMatchObject({
       id: "apps",
-      tabs: ["apps", "mcp", "ditto-mcp"],
+      tabs: ["apps", "agents", "mcp", "ditto-mcp"],
     })
   })
 
@@ -656,11 +678,13 @@ describe("settingsPages (DITTO-2597)", () => {
     const items = visibleSettingsTabItems(() => true)
     expect(settingsPageIdForTab("keyboard", items)).toBe("preferences")
     expect(settingsPageIdForTab("preferences", items)).toBe("preferences")
-    expect(settingsPageIdForTab("danger", items)).toBe("import")
+    expect(settingsPageIdForTab("danger", items)).toBe("general")
     expect(settingsPageIdForTab("ditto-mcp", items)).toBe("apps")
     expect(settingsPageIdForTab("friends", items)).toBeUndefined()
+    expect(settingsPageIdForTab("import", items)).toBe("passport")
+    expect(settingsPageIdForTab("agents", items)).toBe("apps")
     const noApps = visibleSettingsTabItems(featureOn({}))
-    expect(settingsPageIdForTab("ditto-mcp", noApps)).toBe("mcp")
+    expect(settingsPageIdForTab("ditto-mcp", noApps)).toBe("agents")
   })
 
   it("titles a page by its page label and names tabs by their own label", () => {

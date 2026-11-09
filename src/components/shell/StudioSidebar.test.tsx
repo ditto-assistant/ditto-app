@@ -589,7 +589,7 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       document.getElementById("desktop-context-pane")
     ).toHaveAccessibleName("Settings")
-    expect(screen.getByRole("tab", { name: "Models & keys" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute(
       "aria-selected",
       "true"
     )
@@ -635,19 +635,25 @@ describe("Studio sidebar: the agents pane", () => {
     expect(pane).toContainElement(navigation)
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
     // The panel lists pages. Gated tabs stay hidden: with Apps off, the
-    // Connectors page opens on MCP servers and no entry leads to Apps.
+    // Connectors page opens on Agents and no entry leads to Apps.
     expect(
       within(navigation).getByRole("tab", { name: "Connectors" })
-    ).toHaveAttribute("id", "studio-settings-tab-mcp")
+    ).toHaveAttribute("id", "studio-settings-tab-agents")
     expect(document.getElementById("studio-settings-tab-apps")).toBeNull()
     // Grouped tabs are not entries of their own.
-    for (const name of ["Notifications", "Dev", "Keyboard", "Workflows"]) {
+    for (const name of [
+      "Notifications",
+      "Dev",
+      "Keyboard",
+      "Workflows",
+      "Agents",
+    ]) {
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
     }
     // The former Customize pages are listed.
     for (const name of [
-      "Agents & automation",
-      "Models & keys",
+      "Automation",
+      "Models",
       "Instructions & style",
       "Spaces & sharing",
     ]) {
@@ -677,7 +683,7 @@ describe("Studio sidebar: the agents pane", () => {
     appearance.focus()
     expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
       "id",
-      "studio-settings-tab-mcp"
+      "studio-settings-tab-agents"
     )
     mocks.featureFlags = {
       [FLAG_APPS]: true,
@@ -686,13 +692,14 @@ describe("Studio sidebar: the agents pane", () => {
     mocks.devVisible = true
     setVersion(1)
     flush()
-    // Notifications and Dev are tabs inside General and Advanced, so the
-    // panel shows the flag change through Connectors, which now opens on Apps.
+    // Notifications and Dev are tabs inside General and Secrets & developer,
+    // so the panel shows the flag change through Connectors, which now opens
+    // on Apps.
     expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
       "id",
       "studio-settings-tab-apps"
     )
-    expect(document.getElementById("studio-settings-tab-mcp")).toBeNull()
+    expect(document.getElementById("studio-settings-tab-agents")).toBeNull()
     expect(screen.getByRole("tab", { name: "General" })).toBe(appearance)
     expect(appearance).toHaveFocus()
   })

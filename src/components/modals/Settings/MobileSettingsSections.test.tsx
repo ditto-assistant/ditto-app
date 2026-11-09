@@ -90,12 +90,22 @@ describe("mobile Settings section picker", () => {
       />
     ))
     const trigger = screen.getByRole("button", { name: "Settings section" })
-    expect(trigger).toHaveAccessibleDescription("Models & keys")
+    expect(trigger).toHaveAccessibleDescription("Models")
     expect(trigger).toHaveTextContent("Settings")
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    const models = await screen.findByRole("menuitemradio", { name: "Models" })
+    expect(models).toHaveAttribute("aria-checked", "true")
+    // Groups are headed by their section labels; the "Ditto" id reads
+    // "Assistant".
     expect(
-      await screen.findByRole("menuitemradio", { name: "Models & keys" })
-    ).toHaveAttribute("aria-checked", "true")
+      screen
+        .getAllByRole("group")
+        .map((group) => group.getAttribute("aria-label"))
+    ).toEqual(["Personal", "Assistant", "More"])
+    expect(screen.getByRole("group", { name: "Assistant" })).toContainElement(
+      models
+    )
+    expect(screen.queryByText("Ditto")).toBeNull()
     expect(change).not.toHaveBeenCalled()
   })
 

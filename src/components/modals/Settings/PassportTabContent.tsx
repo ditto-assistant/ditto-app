@@ -276,7 +276,7 @@ export function ExportPassportCard() {
 
   return (
     <SettingsGroup
-      title={<T>Download passport.zip</T>}
+      title={<T>Download your data</T>}
       description={<T>A signed export of the selected workspace.</T>}
     >
       <SettingsRow
@@ -434,7 +434,7 @@ function PassportExportSummary(props: {
           aria-label={
             props.exporting
               ? props.status || t(msg("Preparing download…"))
-              : t(msg("Download passport.zip"))
+              : t(msg("Download your data"))
           }
           aria-busy={props.exporting ? "true" : "false"}
         >

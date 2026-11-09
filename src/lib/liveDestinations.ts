@@ -141,7 +141,7 @@ const TAB_DESTINATIONS: Record<
     aliases: ["about", "version", "what's new", "release notes"],
   },
   agents: {
-    label: "Agent integrations",
+    label: "Agents",
     description: "Connect coding agents and other agents to Ditto.",
     aliases: ["agent settings", "integrations", "claude code", "codex"],
   },
