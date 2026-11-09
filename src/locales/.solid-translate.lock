@@ -47517,6 +47517,22 @@
     "Settings stays responsive while a Space loads": {
       "hash": "762cce2d6d4198df",
       "source": "Settings stays responsive while a Space loads"
+    },
+    "Ditto didn't finish answering before you left. Your question is back in the box; send it again when you're ready.": {
+      "hash": "1de5c7cf6d3266ca",
+      "source": "Ditto didn't finish answering before you left. Your question is back in the box; send it again when you're ready."
+    },
+    "Pick up where you left off on Home": {
+      "hash": "7a16e45bfd05609c",
+      "source": "Pick up where you left off on Home"
+    },
+    "Return to Home or reload the app and your recent question and answer are still there. If a reload interrupts an answer, your question returns to the composer so you can choose whether to send it again.": {
+      "hash": "0bfc9d52fea70c71",
+      "source": "Return to Home or reload the app and your recent question and answer are still there. If a reload interrupts an answer, your question returns to the composer so you can choose whether to send it again."
+    },
+    "Your Home conversation survives a reload": {
+      "hash": "58ed3fa482e98372",
+      "source": "Your Home conversation survives a reload"
     }
   }
 }
