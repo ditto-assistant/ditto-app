@@ -30,9 +30,18 @@ export default function SettingsPageTabs(props: {
     )
   )
   const tabs = () => page()?.tabs ?? []
+  // The tab the strip marks current. A quiet tab marks the strip tab it opens
+  // from, and otherwise the first, so the strip always has one focusable tab.
+  const parent = () => page()?.quietUnder?.[props.activeTab]
+  const currentTab = () => {
+    const ids = tabs()
+    if (ids.includes(props.activeTab)) return props.activeTab
+    const under = parent()
+    return under && ids.includes(under) ? under : ids[0]
+  }
   const onKeyDown = (event: KeyboardEvent) => {
     const ids = tabs()
-    const current = ids.indexOf(props.activeTab)
+    const current = ids.indexOf(currentTab())
     if (current < 0) return
     const next =
       event.key === "ArrowRight"
@@ -56,10 +65,10 @@ export default function SettingsPageTabs(props: {
       <div class="settings-page-head">
         <Show when={props.showTitle}>
           <h1 class="settings-page-title">
-            {/* A quiet tab is its own destination inside the page (Delete
-                account), so it is titled by name. */}
+            {/* A quiet tab with no strip tab of its own is a destination
+                inside the page (Delete account), so it is titled by name. */}
             {t(
-              page()?.quietTabs?.includes(props.activeTab)
+              page()?.quietTabs?.includes(props.activeTab) && !parent()
                 ? settingsTabLabel(props.activeTab)
                 : (page()?.label ?? "")
             )}
@@ -79,8 +88,8 @@ export default function SettingsPageTabs(props: {
                   type="button"
                   role="tab"
                   class="settings-page-tab"
-                  aria-selected={props.activeTab === tab ? "true" : "false"}
-                  tabindex={props.activeTab === tab ? 0 : -1}
+                  aria-selected={currentTab() === tab ? "true" : "false"}
+                  tabindex={currentTab() === tab ? 0 : -1}
                   onClick={() => props.onSelect(tab)}
                 >
                   {t(settingsTabLabel(tab))}

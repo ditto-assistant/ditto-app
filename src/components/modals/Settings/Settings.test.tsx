@@ -994,15 +994,18 @@ describe("Studio settings navigation", () => {
       within(navigation).getByRole("tab", { name: "Account" })
     ).toBeInTheDocument()
     // Agents is a quiet tab: it opens from Use Ditto in other apps, keeps
-    // Connectors current, and is titled by its own name.
+    // Connectors current in the rail and that tab current in the strip.
     await press(screen.getByRole("button", { name: "Manage agents" }))
     expect(activeTab()).toBe("agents")
     expect(
       within(navigation).getByRole("tab", { name: "Connectors" })
     ).toHaveAttribute("aria-selected", "true")
     expect(within(main).getByRole("heading", { level: 1 })).toHaveTextContent(
-      "Agents"
+      "Connectors"
     )
+    expect(
+      within(strip).getByRole("tab", { name: "Use Ditto in other apps" })
+    ).toHaveAttribute("aria-selected", "true")
     expect(screen.getByText("Agents settings content")).toBeInTheDocument()
     // A grouped tab is reached through the strip; the rail stays on its page.
     await press(within(strip).getByRole("tab", { name: "Custom tools (MCP)" }))

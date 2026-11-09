@@ -150,18 +150,20 @@ describe("SettingsPageTabs", () => {
       "Delete account"
     )
     expect(screen.queryByRole("tablist")).toBeNull()
-    // Agents is a quiet tab of Connectors: titled "Agents", and no tab of
-    // the Connectors strip claims to be current.
+    // Agents is a quiet tab opened from Use Ditto in other apps: the page
+    // keeps its title, and that tab stays current and focusable.
     setActive("agents")
     flush()
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      "Agents"
+      "Connectors"
     )
-    expect(
-      screen
-        .queryAllByRole("tab")
-        .filter((tab) => tab.getAttribute("aria-selected") === "true")
-    ).toEqual([])
+    const selected = screen
+      .queryAllByRole("tab")
+      .filter((tab) => tab.getAttribute("aria-selected") === "true")
+    expect(selected.map((tab) => tab.textContent)).toEqual([
+      "Use Ditto in other apps",
+    ])
+    expect(selected[0]).toHaveAttribute("tabindex", "0")
     setActive("receipts")
     flush()
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(

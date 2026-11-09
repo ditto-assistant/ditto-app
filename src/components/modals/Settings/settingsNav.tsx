@@ -66,6 +66,8 @@ export interface SettingsNavItem {
   tabs?: SettingsSurfaceTab[]
   /** Visible tabs that belong to the page without a place in its strip. */
   quietTabs?: SettingsSurfaceTab[]
+  /** The strip tab a quiet tab is opened from (see `SettingsPage`). */
+  quietUnder?: Partial<Record<SettingsSurfaceTab, SettingsSurfaceTab>>
 }
 
 export interface SettingsPage {
@@ -79,6 +81,13 @@ export interface SettingsPage {
    * from its strip: Delete account opens from the Account page.
    */
   quietTabs?: readonly SettingsSurfaceTab[]
+  /**
+   * The strip tab a quiet tab is opened from. While the quiet tab is open,
+   * that tab stays current in the strip and the page keeps its own title.
+   * A quiet tab without one is a destination of its own and is titled by
+   * name (Delete account).
+   */
+  quietUnder?: Partial<Record<SettingsSurfaceTab, SettingsSurfaceTab>>
 }
 
 /**
@@ -156,6 +165,7 @@ export const settingsPages = (): SettingsPage[] => [
     // reaches into Ditto), so it has no tab of its own.
     tabs: ["apps", "ditto-mcp", "mcp"],
     quietTabs: ["agents"],
+    quietUnder: { agents: "ditto-mcp" },
   },
   {
     label: msg("Secrets & developer"),
@@ -678,6 +688,7 @@ export const visibleSettingsTabItems = (
         section: page.section,
         tabs,
         ...(quietTabs.length > 0 ? { quietTabs } : {}),
+        ...(page.quietUnder ? { quietUnder: page.quietUnder } : {}),
       },
     ]
   })
