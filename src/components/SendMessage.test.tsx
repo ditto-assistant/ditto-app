@@ -10045,6 +10045,73 @@ describe("SendMessage", () => {
         }
       }, 10_000)
 
+      it("carries out a Stop pressed during the grace period when the turn is accepted after it", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        let failSubmit!: (error: unknown) => void
+        let clientMessageID = ""
+        mockSocketExecuteCommand.mockImplementation(
+          async (command: {
+            name: string
+            payload: Record<string, unknown>
+          }) => {
+            if (command.name === "turn.submit") {
+              clientMessageID = String(command.payload.clientMessageID)
+              return new Promise((_resolve, reject) => {
+                failSubmit = reject
+              })
+            }
+            return {
+              type: "command.ack",
+              data: {
+                turnID: "turn-late",
+                messageID: "turn-late",
+                disposition: "canceled",
+                revision: 2,
+                message: queueRow({
+                  id: "turn-late",
+                  messageID: "turn-late",
+                  status: "canceled",
+                }),
+              },
+            }
+          }
+        )
+        try {
+          renderSendMessage()
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          )
+          failSubmit(new Error("Chat command acknowledgement timed out"))
+          // Stop is pressed while the send is settling, after its error.
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          fireEvent.click(await screen.findByLabelText("Stop generation"))
+          await waitFor(() => expect(unconfirmed()).toHaveLength(1), {
+            timeout: 6_000,
+          })
+          // The turn shows up only after the grace period.
+          emitSocketEvent({
+            type: "stream.start",
+            clientMessageID,
+            turnID: "turn-late",
+            messageID: "turn-late",
+          })
+
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+              expect.objectContaining({
+                name: "turn.cancel",
+                payload: { turnID: "turn-late" },
+              })
+            )
+          )
+          expect(unsent()).toEqual([])
+        } finally {
+          mockSocketExecuteCommand.mockReset()
+        }
+      }, 10_000)
+
       it("does not claim the text is back when it could not be put back", async () => {
         mockCommandProtocolEnabled[1](true)
         mockMessage[1]("Write a 600-word story")
