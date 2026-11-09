@@ -12641,9 +12641,16 @@ async function main() {
           // behaviour, not a scroller left at 0 waiting for the next message
           // to drag it down. Park on a provider row: reseeding replaces those
           // ids, while private Ditto pairs in the same rail remain intact.
+          // Which row sits at a given fraction depends on row heights (a
+          // bubbled private reply is taller than a flat one), so look for a
+          // provider row near the top instead of trusting one fraction.
           await page.waitForTimeout(400)
-          await parkConnectorReader(page, 0.2)
-          const orphan = await readConnector(page)
+          let orphan: ConnectorReading | null = null
+          for (const fraction of [0.2, 0.15, 0.25, 0.1, 0.3, 0.05, 0.35]) {
+            await parkConnectorReader(page, fraction)
+            orphan = await readConnector(page)
+            if (orphan?.first?.startsWith("plat-")) break
+          }
           if (!orphan?.first?.startsWith("plat-"))
             throw new Error(
               `could not park on a replaceable provider row: ${orphan?.first}`
