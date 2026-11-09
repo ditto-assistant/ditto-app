@@ -47889,6 +47889,126 @@
     "The mobile navigation pane now has a dedicated Home row, so you can return Home while you're in a chat.": {
       "hash": "55a8bf0d1655e63b",
       "source": "The mobile navigation pane now has a dedicated Home row, so you can return Home while you're in a chat."
+    },
+    "A clearer Settings experience": {
+      "hash": "520e537ac56abb9b",
+      "source": "A clearer Settings experience"
+    },
+    "About your export file": {
+      "hash": "2072b0c438188b7d",
+      "source": "About your export file"
+    },
+    "Admin consoles": {
+      "hash": "99c62879ad37329e",
+      "source": "Admin consoles"
+    },
+    "Agents that use your memory": {
+      "hash": "581f811b0f27bad6",
+      "source": "Agents that use your memory"
+    },
+    "Apps connected to your memory": {
+      "hash": "bf541dcac431bd12",
+      "source": "Apps connected to your memory"
+    },
+    "Before you delete": {
+      "hash": "87b39ad51ad4658c",
+      "source": "Before you delete"
+    },
+    "Check an export file without signing in": {
+      "hash": "84719849b4ad9964",
+      "source": "Check an export file without signing in"
+    },
+    "Choose the Space whose memories you want to encrypt.": {
+      "hash": "a25fe85001b384d3",
+      "source": "Choose the Space whose memories you want to encrypt."
+    },
+    "Custom tools (MCP)": {
+      "hash": "2e041bc51b0f23f7",
+      "source": "Custom tools (MCP)"
+    },
+    "Data controls": {
+      "hash": "7ad7a861da24e76a",
+      "source": "Data controls"
+    },
+    "Default coding agent": {
+      "hash": "29d8cb49a55d25de",
+      "source": "Default coding agent"
+    },
+    "Defaults": {
+      "hash": "610b7468ce69872f",
+      "source": "Defaults"
+    },
+    "Download your data": {
+      "hash": "fdbb4b35c4c483a4",
+      "source": "Download your data"
+    },
+    "Encrypt this Space's memories": {
+      "hash": "df4d04498f4efa42",
+      "source": "Encrypt this Space's memories"
+    },
+    "Encryption is in Settings › Privacy & security.": {
+      "hash": "60896eedd6909c86",
+      "source": "Encryption is in Settings › Privacy & security."
+    },
+    "Encryption, Secrets, and Private storage now live together on a dedicated Privacy & security page, making your data protections easier to find.": {
+      "hash": "2b57eb343edd08b3",
+      "source": "Encryption, Secrets, and Private storage now live together on a dedicated Privacy & security page, making your data protections easier to find."
+    },
+    "Help & feedback": {
+      "hash": "82d59da3395820a0",
+      "source": "Help & feedback"
+    },
+    "Look and feel": {
+      "hash": "f3a8d6981011626d",
+      "source": "Look and feel"
+    },
+    "Manage agents": {
+      "hash": "d2bfb8aa4f26172a",
+      "source": "Manage agents"
+    },
+    "Manage encryption": {
+      "hash": "f83ad21cb518a3cc",
+      "source": "Manage encryption"
+    },
+    "No data retention": {
+      "hash": "1fdbccb32f559867",
+      "source": "No data retention"
+    },
+    "Privacy & security": {
+      "hash": "f38d325999eb36a6",
+      "source": "Privacy & security"
+    },
+    "Privacy and security in one place": {
+      "hash": "34cc35f34215abef",
+      "source": "Privacy and security in one place"
+    },
+    "Related Settings are now grouped into pages with tab navigation, making it easier to find what you need. Existing settings links and access controls continue to work.": {
+      "hash": "aadd77ca20d89046",
+      "source": "Related Settings are now grouped into pages with tab navigation, making it easier to find what you need. Existing settings links and access controls continue to work."
+    },
+    "See which agents can read and write your Ditto memory, and pause or revoke them.": {
+      "hash": "fa9b5136bba26475",
+      "source": "See which agents can read and write your Ditto memory, and pause or revoke them."
+    },
+    "Settings organized into focused pages": {
+      "hash": "cffef84fa1aaef40",
+      "source": "Settings organized into focused pages"
+    },
+    "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your model provider keys). You can still change the harness on each task's approval card.": {
+      "hash": "2eca66e7d0da0e36",
+      "source": "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your model provider keys). You can still change the harness on each task's approval card."
+    },
+    "Who can see a Space is set in": {
+      "hash": "9e8d883af3aa62b5",
+      "source": "Who can see a Space is set in"
+    },
+    "Your model provider keys": {
+      "hash": "cf44f0883cb60e89",
+      "source": "Your model provider keys"
+    },
+    "Zebra account": {
+      "hash": "4f55a6fab88eb013",
+      "source": "Zebra account"
     }
   }
 }
