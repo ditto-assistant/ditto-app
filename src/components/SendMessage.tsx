@@ -4675,6 +4675,14 @@ export default function SendMessage(props: SendMessageProps) {
           graphID: activeKgID(),
         }),
         cancelTurn: cancelTurnForDelete,
+        onDeleteFailed: () =>
+          toast.error(
+            t(
+              msg(
+                "Couldn't finish deleting a message. Ditto will try again the next time it opens."
+              )
+            )
+          ),
       })
     }
   )

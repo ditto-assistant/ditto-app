@@ -21,7 +21,10 @@
 import { createSignal } from "solid-js"
 import { deleteConversation } from "@/api/userContent"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
-import { onMessageRenderKeyLinked } from "@/lib/messageRenderKeys"
+import {
+  messageRenderAliases,
+  onMessageRenderKeyLinked,
+} from "@/lib/messageRenderKeys"
 
 const STORAGE_PREFIX = "ditto:pending-message-deletes:"
 const TOMBSTONE_TTL_MS = 24 * 60 * 60 * 1000
@@ -60,6 +63,8 @@ export interface PendingDeleteHost {
   cancelTurn?: (turnID: string, scope: PendingDeleteScope) => Promise<unknown>
   /** Delete a saved pair. Resolves true when the server confirmed it. */
   deletePair?: (pairID: string, kgID: string | undefined) => Promise<boolean>
+  /** Every retry of a saved pair's delete failed; the next load tries again. */
+  onDeleteFailed?: (pairID: string) => void
 }
 
 async function deleteSavedPair(
@@ -121,10 +126,24 @@ function readStored(uid: string, now: number): Tombstone[] {
   }
 }
 
+/** Whether the tombstone still has work: no saved pair yet, or one undeleted. */
+const isPendingTombstone = (entry: Tombstone) =>
+  !entry.ids.some((id) => !isUnsavedMessageId(id)) ||
+  entry.ids.some((id) => !isUnsavedMessageId(id) && !entry.deleted.includes(id))
+
 function prune(now: number): void {
-  tombstones = tombstones
-    .filter((entry) => now - entry.createdAt < TOMBSTONE_TTL_MS)
-    .slice(-MAX_TOMBSTONES)
+  const fresh = tombstones.filter(
+    (entry) => now - entry.createdAt < TOMBSTONE_TTL_MS
+  )
+  // The cap only ever drops finished tombstones; one still waiting on a
+  // cancel or a pair delete is kept until it expires.
+  const pending = fresh.filter(isPendingTombstone)
+  const finished = fresh.filter((entry) => !isPendingTombstone(entry))
+  const room = Math.max(0, MAX_TOMBSTONES - pending.length)
+  const keptFinished = new Set(finished.slice(finished.length - room))
+  tombstones = fresh.filter(
+    (entry) => isPendingTombstone(entry) || keptFinished.has(entry)
+  )
 }
 
 /**
@@ -198,9 +217,17 @@ export function withoutPendingDeletes<T extends { id: string }>(
     : messages.filter((message) => !findTombstone(message.id))
 }
 
-/** Whether a failed turn's `remote-<turnID>` row was deleted while saving. */
+/**
+ * Whether a failed turn's row was deleted while saving. `turnID` is a server
+ * turn id (`remote-<turnID>`) or the clientMessageID of a send that failed
+ * before its acknowledgement (`sending-<clientMessageID>`).
+ */
 export function isTurnPendingDelete(turnID: string): boolean {
-  return !!turnID && isMessagePendingDelete(`remote-${turnID}`)
+  return (
+    !!turnID &&
+    (isMessagePendingDelete(`remote-${turnID}`) ||
+      isMessagePendingDelete(`sending-${turnID}`))
+  )
 }
 
 function startTurnCancel(entry: Tombstone, id: string): void {
@@ -224,6 +251,8 @@ function startPairDelete(entry: Tombstone, pairID: string): void {
   startedDeletes.add(pairID)
   const uid = activeUid
   const attempt = async (index: number): Promise<void> => {
+    // A retry timer can outlive an account switch: never act for another.
+    if (uid !== activeUid) return
     const remove = host.deletePair ?? deleteSavedPair
     let confirmed = false
     try {
@@ -242,6 +271,7 @@ function startPairDelete(entry: Tombstone, pairID: string): void {
     // load of this account tries the delete again.
     if (delay === undefined) {
       startedDeletes.delete(pairID)
+      host.onDeleteFailed?.(pairID)
       return
     }
     setTimeout(() => void attempt(index + 1), delay)
@@ -274,11 +304,19 @@ export function requestPendingMessageDelete(
     agentID: scope.agentID,
     createdAt: now,
   }
+  // The row may have been renamed between opening the confirmation and
+  // confirming it (the turn saved meanwhile): act on every id it has had.
+  for (const alias of messageRenderAliases(id))
+    if (!entry.ids.includes(alias)) entry.ids.push(alias)
   tombstones.push(entry)
   prune(now)
   persist()
   bump()
-  follow(entry, id)
+  // A turn that already has its saved pair needs no cancel, only the delete.
+  if (hasSavedId(entry)) {
+    for (const alias of entry.ids)
+      if (!isUnsavedMessageId(alias)) startPairDelete(entry, alias)
+  } else for (const alias of entry.ids) follow(entry, alias)
 }
 
 // A tombstoned row renamed (sending → remote → saved pair) keeps its

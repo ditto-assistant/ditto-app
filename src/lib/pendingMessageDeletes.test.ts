@@ -191,6 +191,67 @@ describe("pending message deletes", () => {
     })
   })
 
+  it("deletes the saved pair when the turn saved before Delete was confirmed", async () => {
+    // The confirmation was opened on `remote-turn-13`; the pair landed first.
+    rememberMessageRenderKey("remote-turn-13", "sending-cm13")
+    rememberMessageRenderKey("pair-13", "remote-turn-13")
+    requestPendingMessageDelete("remote-turn-13", { kgID: "graph-a" })
+    expect(isMessagePendingDelete("pair-13")).toBe(true)
+    expect(isMessagePendingDelete("sending-cm13")).toBe(true)
+    // Already saved: delete the pair, no cancel.
+    expect(cancelTurn).not.toHaveBeenCalled()
+    await settle()
+    expect(mocks.deleteConversation).toHaveBeenCalledExactlyOnceWith(
+      "pair-13",
+      "graph-a"
+    )
+  })
+
+  it("hides a failed send deleted before its acknowledgement", () => {
+    requestPendingMessageDelete("sending-cm14")
+    expect(isTurnPendingDelete("cm14")).toBe(true)
+    expect(isTurnPendingDelete("cm15")).toBe(false)
+  })
+
+  it("never prunes a tombstone that still has work to do", async () => {
+    const now = Date.now()
+    requestPendingMessageDelete("remote-turn-old", { now })
+    for (let index = 0; index < 120; index++) {
+      requestPendingMessageDelete(`remote-turn-f${index}`, { now: now + index })
+      rememberMessageRenderKey(`pair-f${index}`, `remote-turn-f${index}`)
+    }
+    await settle()
+    requestPendingMessageDelete("remote-turn-new", { now: now + 500 })
+    // The oldest tombstone never reached a pair, so it survives the cap.
+    expect(isMessagePendingDelete("remote-turn-old")).toBe(true)
+    // Finished ones beyond the cap are dropped, oldest first.
+    expect(isMessagePendingDelete("pair-f0")).toBe(false)
+    expect(isMessagePendingDelete("pair-f119")).toBe(true)
+  })
+
+  it("does not retry a failed delete after the account changed", async () => {
+    vi.useFakeTimers()
+    mocks.deleteConversation.mockResolvedValue(new Error("offline"))
+    requestPendingMessageDelete("remote-turn-16")
+    rememberMessageRenderKey("pair-16", "remote-turn-16")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(1)
+    loadPendingDeletesForAccount("user-b")
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(1)
+  })
+
+  it("reports a delete that failed every retry", async () => {
+    vi.useFakeTimers()
+    const onDeleteFailed = vi.fn()
+    releaseHost = setPendingDeleteHost({ cancelTurn, onDeleteFailed })
+    mocks.deleteConversation.mockResolvedValue(new Error("offline"))
+    requestPendingMessageDelete("remote-turn-17")
+    rememberMessageRenderKey("pair-17", "remote-turn-17")
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(onDeleteFailed).toHaveBeenCalledExactlyOnceWith("pair-17")
+  })
+
   it("never shows one account's tombstones to another", () => {
     requestPendingMessageDelete("remote-turn-6")
     loadPendingDeletesForAccount("user-b")

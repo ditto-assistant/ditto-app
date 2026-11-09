@@ -1031,7 +1031,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   )
   const visibleFailedPrompts = createMemo(() =>
     failedPrompts().filter(
-      (prompt) => !isTurnPendingDelete(prompt.messageID || prompt.id)
+      (prompt) =>
+        !isTurnPendingDelete(prompt.messageID || prompt.id) &&
+        !isTurnPendingDelete(prompt.clientMessageID)
     )
   )
   // Rows deleted while saving do not count: a thread whose only rows were

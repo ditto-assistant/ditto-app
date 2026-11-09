@@ -37,6 +37,19 @@ export function messageRenderKey(id: string): string {
   return firstIdBySavedId.get(id) ?? id
 }
 
+/**
+ * Every other id the row `id` has had, in either direction: the id it was
+ * first drawn with and every id it was renamed to since.
+ */
+export function messageRenderAliases(id: string): string[] {
+  const root = messageRenderKey(id)
+  const aliases = new Set<string>([root])
+  for (const [savedId, firstId] of firstIdBySavedId)
+    if (firstId === root) aliases.add(savedId)
+  aliases.delete(id)
+  return [...aliases]
+}
+
 export function resetMessageRenderKeys() {
   firstIdBySavedId.clear()
 }
