@@ -698,8 +698,8 @@ describe("AccountSurface", () => {
       scroll.scrollTop = 120
       const trigger = screen.getByRole("button", { name: "Settings section" })
       for (const [label, value] of [
-        ["Appearance", "preferences"],
-        ["Profile", "general"],
+        ["General", "preferences"],
+        ["Account", "general"],
       ]) {
         trigger.focus()
         if (input === "pointer") await press(trigger)
@@ -716,8 +716,9 @@ describe("AccountSurface", () => {
               "menuitemradio"
             )
           )
+          // Home lands on General, the first page; typeahead reaches Account.
           await fireEvent.keyDown(document.activeElement!, { key: "Home" })
-          if (value === "preferences")
+          if (value === "general")
             await fireEvent.keyDown(document.activeElement!, { key: "a" })
           await waitFor(() => expect(option).toHaveFocus())
           await fireEvent.keyDown(option, { key: "Enter" })
@@ -764,11 +765,25 @@ describe("AccountSurface", () => {
       <AccountSurface settingsSurface={<div>Settings detail</div>} />
     ))
     const selector = screen.getByRole("button", { name: "Settings section" })
-    expect(selector).toHaveTextContent("Profile")
+    expect(selector).toHaveTextContent("Account")
+    // The Account page keeps Profile and Privacy & account switchable.
+    const accountTabs = screen.getByRole("tablist", { name: "Account" })
+    expect(
+      within(accountTabs)
+        .getAllByRole("tab")
+        .map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])
+    ).toEqual([
+      ["Profile", "true"],
+      ["Privacy & account", "false"],
+    ])
+    await press(
+      within(accountTabs).getByRole("tab", { name: "Privacy & account" })
+    )
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenLastCalledWith("danger")
     for (const [value, label] of [
-      ["consoles", "Admin & developer"],
-      ["preferences", "Appearance"],
-      ["usage", "Plans & usage"],
+      ["secrets", "Advanced"],
+      ["preferences", "General"],
+      ["usage", "Billing"],
     ]) {
       await press(selector)
       // Friends and Archive are pages of their own.
@@ -780,14 +795,22 @@ describe("AccountSurface", () => {
       // The former Customize pages are Settings pages now (DITTO-2472).
       for (const name of [
         "Connectors",
-        "Models",
-        "Agent integrations",
-        "Workflows",
+        "Models & keys",
+        "Agents & automation",
         "Spaces & sharing",
-        "MCP servers",
-        "Use Ditto in other apps",
+        "Instructions & style",
       ]) {
         expect(screen.getByRole("menuitemradio", { name })).toBeInTheDocument()
+      }
+      // One row per page: grouped tabs are reached through the page's strip.
+      for (const name of [
+        "Agent integrations",
+        "Workflows",
+        "MCP servers",
+        "Use Ditto in other apps",
+        "Admin & developer",
+      ]) {
+        expect(screen.queryByRole("menuitemradio", { name })).toBeNull()
       }
       await press(await screen.findByRole("menuitemradio", { name: label }))
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())

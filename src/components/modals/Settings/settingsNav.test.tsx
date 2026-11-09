@@ -4,10 +4,16 @@ import {
   SETTINGS_SECTION_ORDER,
   settingsNavItems,
   settingsNavTitleForTab,
+  settingsPageIdForTab,
+  settingsPages,
+  settingsPageTitleForTab,
   type SettingsSection,
+  settingsTabLabel,
   visibleSettingsNavItems,
   visibleSettingsTabItems,
 } from "./settingsNav"
+import { SETTINGS_TABS } from "@/lib/navigationSpaces"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 
 const mocks = vi.hoisted(() => ({
   isNative: false,
@@ -88,10 +94,11 @@ describe("visibleSettingsNavItems", () => {
       )
     expect(has({})).toBe(false)
     expect(has({ referrals: true })).toBe(true)
+    // Referrals is reached through the Billing page's tab strip.
     expect(
       visibleSettingsTabItems(featureOn({ referrals: true }))
-        .map((item) => item.id)
-        .includes("referrals")
+        .find((item) => item.label === "Billing")
+        ?.tabs?.includes("referrals")
     ).toBe(true)
   })
 
@@ -139,29 +146,42 @@ describe("visibleSettingsNavItems", () => {
 })
 
 describe("settingsNavItems", () => {
-  it("uses the seven-section information architecture without dropping a tab", () => {
+  it("uses the three-section information architecture without dropping a tab", () => {
     const expected: Record<SettingsSection, string[]> = {
-      Account: ["general", "friends", "usage", "receipts", "referrals"],
-      Preferences: ["preferences", "keyboard", "notifications", "voice"],
+      Personal: [
+        "general",
+        "preferences",
+        "keyboard",
+        "notifications",
+        "friends",
+        "usage",
+        "receipts",
+        "referrals",
+        "voice",
+        "danger",
+      ],
       Ditto: [
         "instructions",
         "groups",
+        "apps",
         "agents",
         "workflows",
         "ditto-code",
         "models",
+        "mcp",
+        "ditto-mcp",
       ],
-      Connections: ["apps", "mcp", "ditto-mcp"],
-      "Data & Privacy": [
+      More: [
+        "feedback",
         "archived",
         "storage",
         "secrets",
+        "consoles",
         "import",
         "passport",
-        "danger",
+        "dev",
+        "about",
       ],
-      Advanced: ["consoles", "dev"],
-      Support: ["feedback", "about"],
     }
     const items = settingsNavItems()
     const actual = Object.fromEntries(
@@ -171,15 +191,7 @@ describe("settingsNavItems", () => {
       ])
     )
 
-    expect(SETTINGS_SECTION_ORDER).toEqual([
-      "Account",
-      "Preferences",
-      "Ditto",
-      "Connections",
-      "Data & Privacy",
-      "Advanced",
-      "Support",
-    ])
+    expect(SETTINGS_SECTION_ORDER).toEqual(["Personal", "Ditto", "More"])
     expect(actual).toEqual(expected)
     // Teleport is a section of Ditto Code, not a tab (DITTO-2124).
     expect(items.map((item) => item.id)).toHaveLength(28)
@@ -200,12 +212,12 @@ describe("settingsNavItems", () => {
     expect(items.find((item) => item.id === "mcp")).toMatchObject({
       label: "MCP servers",
       pageTitle: "MCP servers",
-      section: "Connections",
+      section: "Ditto",
     })
     expect(items.find((item) => item.id === "ditto-mcp")).toMatchObject({
       label: "Use Ditto in other apps",
       pageTitle: "Use Ditto in other apps",
-      section: "Connections",
+      section: "Ditto",
     })
     expect(items.find((item) => item.id === "consoles")).toMatchObject({
       label: "Admin & developer",
@@ -223,11 +235,12 @@ describe("settingsNavItems", () => {
     )
   })
 
-  it("registers the secrets tab under Data & Privacy", () => {
+  it("registers the secrets tab under More, on the Advanced page", () => {
     const item = settingsNavItems().find((entry) => entry.id === "secrets")
     expect(item).toBeDefined()
     expect(item?.label).toBe("Secrets")
-    expect(item?.section).toBe("Data & Privacy")
+    expect(item?.section).toBe("More")
+    expect(settingsPageTitleForTab("secrets")).toBe("Advanced")
   })
 
   it("makes the secrets tab findable by what users actually call it", () => {
@@ -262,10 +275,11 @@ describe("settingsNavItems", () => {
     expect(ids).toContain("dev")
   })
 
-  it("keeps keyboard shortcuts with Preferences", () => {
+  it("keeps keyboard shortcuts on the General page under Personal", () => {
     expect(
       settingsNavItems().find((item) => item.id === "keyboard")?.section
-    ).toBe("Preferences")
+    ).toBe("Personal")
+    expect(settingsPageTitleForTab("keyboard")).toBe("General")
   })
 
   it("uses the supplied Voice Settings glyph only for the Voice destination", () => {
@@ -445,7 +459,8 @@ describe("settingsNavItems", () => {
     const developerIcon = container.querySelector(
       '[data-v2-icon="developer-settings"]'
     )
-    expect(developerItem?.section).toBe("Advanced")
+    expect(developerItem?.section).toBe("More")
+    expect(settingsPageTitleForTab("consoles")).toBe("Advanced")
     expect(developerIcon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(developerIcon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -455,7 +470,8 @@ describe("settingsNavItems", () => {
     expect(developerIcon?.querySelectorAll("path")).toHaveLength(4)
 
     const devIcon = container.querySelector('[data-v2-icon="dev-settings"]')
-    expect(devItem?.section).toBe("Advanced")
+    expect(devItem?.section).toBe("More")
+    expect(settingsPageTitleForTab("dev")).toBe("Advanced")
     expect(devIcon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(devIcon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -472,7 +488,8 @@ describe("settingsNavItems", () => {
     const icon = container.querySelector(
       '[data-v2-icon="danger-zone-settings"]'
     )
-    expect(dangerItem?.section).toBe("Data & Privacy")
+    expect(dangerItem?.section).toBe("Personal")
+    expect(settingsPageTitleForTab("danger")).toBe("Account")
     expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(icon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -493,10 +510,11 @@ describe("settingsNavItems", () => {
 })
 
 describe("Settings navigation (DITTO-2472)", () => {
-  it("includes every former Customize page, but not Friends or Archive", () => {
-    const ids = visibleSettingsTabItems(() => true).map((item) => item.id)
-    expect(ids).toContain("consoles")
-    expect(ids).toContain("preferences")
+  it("reaches every former Customize page through a page, but not Friends or Archive", () => {
+    const items = visibleSettingsTabItems(() => true)
+    const reachable = items.flatMap((item) => item.tabs ?? [])
+    expect(reachable).toContain("consoles")
+    expect(reachable).toContain("preferences")
     for (const tab of [
       "instructions",
       "agents",
@@ -507,30 +525,142 @@ describe("Settings navigation (DITTO-2472)", () => {
       "apps",
       "mcp",
     ]) {
-      expect(ids).toContain(tab)
+      expect(reachable).toContain(tab)
     }
-    expect(ids).not.toContain("friends")
-    expect(ids).not.toContain("archived")
+    expect(reachable).not.toContain("friends")
+    expect(reachable).not.toContain("archived")
+    expect(new Set(reachable).size).toBe(reachable.length)
+    const ids = items.map((item) => item.id)
     expect(new Set(ids).size).toBe(ids.length)
+    // Each entry opens its page's first tab.
+    for (const item of items) expect(item.id).toBe(item.tabs?.[0])
   })
 
-  it("files the former Customize pages under the Ditto and Connections sections and preserves feature gates", () => {
-    const section = (id: string) =>
-      visibleSettingsTabItems(() => true).find((item) => item.id === id)
-        ?.section
-    for (const id of [
+  it("files the former Customize pages under the Ditto section and preserves feature gates", () => {
+    const items = visibleSettingsTabItems(() => true)
+    const section = (tab: SettingsSurfaceTab) =>
+      items.find((item) => item.tabs?.includes(tab))?.section
+    for (const tab of [
       "instructions",
       "groups",
       "models",
       "workflows",
       "ditto-code",
       "agents",
-    ])
-      expect(section(id), id).toBe("Ditto")
-    for (const id of ["apps", "mcp"])
-      expect(section(id), id).toBe("Connections")
-    const gated = visibleSettingsTabItems(() => false).map((item) => item.id)
+      "apps",
+      "mcp",
+      "ditto-mcp",
+    ] as const)
+      expect(section(tab), tab).toBe("Ditto")
+    const gated = visibleSettingsTabItems(() => false).flatMap(
+      (item) => item.tabs ?? []
+    )
     expect(gated).toContain("mcp")
     expect(gated).not.toContain("apps")
+  })
+})
+
+describe("settingsPages (DITTO-2597)", () => {
+  const PAGES: [string, SettingsSection, SettingsSurfaceTab[]][] = [
+    [
+      "General",
+      "Personal",
+      ["preferences", "voice", "keyboard", "notifications"],
+    ],
+    ["Account", "Personal", ["general", "danger"]],
+    ["Billing", "Personal", ["usage", "receipts", "referrals"]],
+    ["Instructions & style", "Ditto", ["instructions"]],
+    ["Models & keys", "Ditto", ["models"]],
+    ["Spaces & sharing", "Ditto", ["groups"]],
+    ["Agents & automation", "Ditto", ["workflows", "agents", "ditto-code"]],
+    ["Connectors", "Ditto", ["apps", "mcp", "ditto-mcp"]],
+    ["Data controls", "More", ["import", "passport"]],
+    ["Advanced", "More", ["secrets", "storage", "consoles", "dev"]],
+    ["Help & feedback", "More", ["feedback", "about"]],
+  ]
+
+  it("puts every Settings tab on exactly one page", () => {
+    const pages = settingsPages()
+    for (const tab of SETTINGS_TABS) {
+      const owners = pages.filter((page) => page.tabs.includes(tab))
+      expect(
+        owners.map((page) => page.label),
+        tab
+      ).toHaveLength(1)
+    }
+    // ...and no page lists a tab Settings does not serve.
+    for (const tab of pages.flatMap((page) => page.tabs))
+      expect(SETTINGS_TABS, tab).toContain(tab)
+  })
+
+  it("lists the eleven pages in order under Personal, Ditto and More", () => {
+    const items = visibleSettingsTabItems(() => true)
+    expect(items.map((item) => [item.label, item.section, item.tabs])).toEqual(
+      PAGES
+    )
+    expect(items.map((item) => item.id)).toEqual(PAGES.map(([, , t]) => t[0]))
+    expect(items.map((item) => item.pageTitle)).toEqual(
+      PAGES.map(([label]) => label)
+    )
+    // Sections appear as contiguous runs in SETTINGS_SECTION_ORDER.
+    const sections = items.map((item) => item.section)
+    expect([...new Set(sections)]).toEqual([...SETTINGS_SECTION_ORDER])
+  })
+
+  it("drops a gated tab from its page but keeps the page", () => {
+    const on = (flags: Record<string, boolean>) =>
+      visibleSettingsTabItems(featureOn(flags))
+    const billing = (flags: Record<string, boolean>) =>
+      on(flags).find((item) => item.label === "Billing")
+    expect(billing({})?.tabs).toEqual(["usage", "receipts"])
+    expect(billing({})?.id).toBe("usage")
+    expect(billing({ referrals: true })?.tabs).toEqual([
+      "usage",
+      "receipts",
+      "referrals",
+    ])
+  })
+
+  it("opens Connectors on MCP servers when Apps is gated off", () => {
+    const connectors = (flags: Record<string, boolean>) =>
+      visibleSettingsTabItems(featureOn(flags)).find(
+        (item) => item.label === "Connectors"
+      )
+    expect(connectors({ apps: false, chat_connectors: false })).toMatchObject({
+      id: "mcp",
+      tabs: ["mcp", "ditto-mcp"],
+    })
+    expect(connectors({ chat_connectors: true })).toMatchObject({
+      id: "apps",
+      tabs: ["apps", "mcp", "ditto-mcp"],
+    })
+  })
+
+  it("drops gated and web-only tabs from Advanced in native apps", () => {
+    mocks.isNative = true
+    const advanced = visibleSettingsTabItems(() => false).find(
+      (item) => item.label === "Advanced"
+    )
+    // consoles is gated and dev is web-only; secrets and storage remain.
+    expect(advanced?.tabs).toEqual(["secrets", "storage"])
+  })
+
+  it("maps any tab to the entry of the page that holds it", () => {
+    const items = visibleSettingsTabItems(() => true)
+    expect(settingsPageIdForTab("keyboard", items)).toBe("preferences")
+    expect(settingsPageIdForTab("preferences", items)).toBe("preferences")
+    expect(settingsPageIdForTab("danger", items)).toBe("general")
+    expect(settingsPageIdForTab("ditto-mcp", items)).toBe("apps")
+    expect(settingsPageIdForTab("friends", items)).toBeUndefined()
+    const noApps = visibleSettingsTabItems(featureOn({}))
+    expect(settingsPageIdForTab("ditto-mcp", noApps)).toBe("mcp")
+  })
+
+  it("titles a page by its page label and names tabs by their own label", () => {
+    expect(settingsPageTitleForTab("receipts")).toBe("Billing")
+    expect(settingsPageTitleForTab("apps")).toBe("Connectors")
+    expect(settingsPageTitleForTab("friends")).toBe("Friends")
+    expect(settingsTabLabel("keyboard")).toBe("Keyboard")
+    expect(settingsTabLabel("danger")).toBe("Privacy & account")
   })
 })

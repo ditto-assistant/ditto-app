@@ -59,7 +59,7 @@ describe("shared Settings navigation", () => {
         () => new DOMRect(10, 600 - scrollOwner.scrollTop, 200, 42)
       )
       const lastFocus = vi.spyOn(last, "focus")
-      const appearance = screen.getByRole("tab", { name: "Appearance" })
+      const appearance = screen.getByRole("tab", { name: "General" })
       appearance.focus()
       await fireEvent.keyDown(appearance, { key: "End" })
       flush()
@@ -78,7 +78,7 @@ describe("shared Settings navigation", () => {
     }
   )
 
-  it("lists the former Customize pages as Settings sections (DITTO-2472)", () => {
+  it("lists the former Customize pages as Settings pages (DITTO-2472, DITTO-2597)", () => {
     render(() => (
       <StudioSettingsNav
         activeTab="models"
@@ -90,14 +90,58 @@ describe("shared Settings navigation", () => {
       name: "Settings sections",
     })
     expect(navigation).toHaveAttribute("aria-orientation", "vertical")
-    expect(screen.getByText("Ditto")).toBeInTheDocument()
-    expect(screen.getByText("Connections")).toBeInTheDocument()
-    for (const name of ["Models", "Workflows", "Connectors", "Appearance"])
+    for (const heading of ["Personal", "Ditto", "More"])
+      expect(screen.getByText(heading)).toBeInTheDocument()
+    expect(screen.queryByText("Connections")).toBeNull()
+    for (const name of [
+      "Models & keys",
+      "Agents & automation",
+      "Connectors",
+      "General",
+    ])
       expect(screen.getByRole("tab", { name })).toBeInTheDocument()
-    expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute(
+    // One entry per page, not per tab.
+    expect(screen.getAllByRole("tab")).toHaveLength(11)
+    expect(screen.queryByRole("tab", { name: "Workflows" })).toBeNull()
+    expect(screen.queryByRole("tab", { name: "Appearance" })).toBeNull()
+    expect(screen.getByRole("tab", { name: "Models & keys" })).toHaveAttribute(
       "aria-selected",
       "true"
     )
     expect(screen.queryByText("Customize")).toBeNull()
+  })
+
+  it("selects the page entry for any tab on that page", async () => {
+    const [active, setActive] = createSignal<SettingsSurfaceTab>("keyboard")
+    const select = vi.fn((tab: SettingsSurfaceTab) => setActive(tab))
+    render(() => (
+      <StudioSettingsNav
+        activeTab={active()}
+        items={visibleSettingsTabItems(() => true)}
+        onSelect={select}
+      />
+    ))
+    const general = screen.getByRole("tab", { name: "General" })
+    expect(general).toHaveAttribute("id", "studio-settings-tab-preferences")
+    expect(general).toHaveAttribute("aria-selected", "true")
+    expect(general).toHaveAttribute("tabindex", "0")
+    expect(
+      screen
+        .getAllByRole("tab")
+        .filter((tab) => tab.getAttribute("aria-selected") === "true")
+    ).toHaveLength(1)
+
+    // Arrow keys move from the active tab's page, not from a missing entry.
+    general.focus()
+    await fireEvent.keyDown(general, { key: "ArrowDown" })
+    flush()
+    expect(select).toHaveBeenLastCalledWith("general")
+
+    setActive("ditto-mcp")
+    flush()
+    expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
   })
 })

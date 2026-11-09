@@ -89,10 +89,15 @@ describe("Studio Settings keyboard navigation", () => {
       expect(
         container.querySelector(".studio-settings-layout")
       ).toHaveAttribute("data-space", tab === "models" ? "ai" : "connections")
-      // The content still names the sidebar tab that labels it.
+      // The heading names the page that holds the tab.
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+        tab === "models" ? "Models & keys" : "Connectors"
+      )
+      // The content is labelled by the sidebar entry of the page holding the
+      // tab: MCP servers lives on Connectors, whose entry is Apps.
       expect(screen.getByRole("tabpanel")).toHaveAttribute(
         "aria-labelledby",
-        `studio-settings-tab-${tab}`
+        `studio-settings-tab-${tab === "models" ? "models" : "apps"}`
       )
       expect(
         screen.getByRole("textbox", { name: "Setting value" })
@@ -115,6 +120,10 @@ describe("Studio Settings keyboard navigation", () => {
     ))
     expect(screen.queryByRole("tablist")).toBeNull()
     expect(screen.queryByText("Customize")).toBeNull()
+    // "agents" lives on the Agents & automation page; the picker names it.
+    expect(
+      screen.getByRole("button", { name: "Settings section" })
+    ).toHaveAccessibleDescription("Agents & automation")
     const press = async (element: Element) => {
       await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
       flush()
@@ -126,7 +135,9 @@ describe("Studio Settings keyboard navigation", () => {
     const trigger = screen.getByRole("button", { name: "Settings section" })
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     flush()
-    await press(await screen.findByRole("menuitemradio", { name: "Models" }))
+    await press(
+      await screen.findByRole("menuitemradio", { name: "Models & keys" })
+    )
     expect(select).toHaveBeenCalledWith("models")
 
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
@@ -138,9 +149,7 @@ describe("Studio Settings keyboard navigation", () => {
 
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     flush()
-    await press(
-      await screen.findByRole("menuitemradio", { name: "Appearance" })
-    )
+    await press(await screen.findByRole("menuitemradio", { name: "General" }))
     expect(select).toHaveBeenLastCalledWith("preferences")
     expect(select).toHaveBeenCalledTimes(3)
   })

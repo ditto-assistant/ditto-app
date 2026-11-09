@@ -28,6 +28,7 @@ import {
 import { AccountProfileEditor } from "@/components/modals/Settings/AccountTabContent"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import { MobileSettingsSectionOwnerContext } from "@/components/modals/Settings/MobileSettingsSections"
+import SettingsPageTabs from "@/components/modals/Settings/SettingsPageTabs"
 import StudioSettingsLayout, {
   useStudioSettingsItems,
 } from "./StudioSettingsLayout"
@@ -116,6 +117,16 @@ export default function AccountSurface(props: AccountSurfaceProps) {
           class="mobile-account-settings-owner"
           data-account-detail={accountDetail() ?? "overview"}
         >
+          {/* The Account page groups Profile with Privacy & account
+              (DITTO-2597). Every other tab renders the Settings surface,
+              which carries this strip itself. */}
+          <Show when={settingsSurfaceTab() === "general" && !accountDetail()}>
+            <SettingsPageTabs
+              items={settingsItems()}
+              activeTab={settingsSurfaceTab()}
+              onSelect={(tab) => surfaces.openSettings(tab)}
+            />
+          </Show>
           <Show
             when={settingsSurfaceTab() === "general" && !accountDetail()}
             fallback={

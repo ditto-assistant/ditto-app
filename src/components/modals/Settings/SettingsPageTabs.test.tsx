@@ -1,0 +1,118 @@
+import { createSignal, flush } from "solid-js"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import SettingsPageTabs from "./SettingsPageTabs"
+import { visibleSettingsTabItems } from "./settingsNav"
+
+afterEach(cleanup)
+
+function setup(initial: SettingsSurfaceTab) {
+  const [active, setActive] = createSignal(initial)
+  const select = vi.fn((tab: SettingsSurfaceTab) => setActive(tab))
+  render(() => (
+    <SettingsPageTabs
+      items={visibleSettingsTabItems(() => true)}
+      activeTab={active()}
+      onSelect={select}
+    />
+  ))
+  return { select, setActive }
+}
+
+describe("SettingsPageTabs", () => {
+  it("renders nothing for a single-tab page", () => {
+    setup("models")
+    expect(screen.queryByRole("tablist")).toBeNull()
+    expect(screen.queryByRole("tab")).toBeNull()
+  })
+
+  it("renders the grouped page's tabs with the active one selected", () => {
+    setup("keyboard")
+    const strip = screen.getByRole("tablist", { name: "General" })
+    const tabs = screen.getAllByRole("tab")
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Appearance",
+      "Voice & audio",
+      "Keyboard",
+      "Notifications",
+    ])
+    expect(strip).toContainElement(tabs[0])
+    expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual([
+      "false",
+      "false",
+      "true",
+      "false",
+    ])
+    expect(tabs.map((tab) => tab.getAttribute("tabindex"))).toEqual([
+      "-1",
+      "-1",
+      "0",
+      "-1",
+    ])
+    expect(tabs[2]).toHaveAttribute("id", "settings-page-tab-keyboard")
+  })
+
+  it("selects a tab on click", async () => {
+    const { select } = setup("usage")
+    await fireEvent.click(screen.getByRole("tab", { name: "Receipts" }))
+    expect(select).toHaveBeenCalledExactlyOnceWith("receipts")
+    expect(screen.getByRole("tab", { name: "Receipts" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+  })
+
+  it("moves with ArrowRight, ArrowLeft, Home and End, wrapping and focusing", async () => {
+    const { select } = setup("preferences")
+    const strip = screen.getByRole("tablist", { name: "General" })
+    await fireEvent.keyDown(strip, { key: "ArrowRight" })
+    flush()
+    expect(select).toHaveBeenLastCalledWith("voice")
+    await waitFor(() =>
+      expect(document.getElementById("settings-page-tab-voice")).toHaveFocus()
+    )
+    await fireEvent.keyDown(strip, { key: "End" })
+    flush()
+    expect(select).toHaveBeenLastCalledWith("notifications")
+    await fireEvent.keyDown(strip, { key: "ArrowRight" })
+    flush()
+    expect(select).toHaveBeenLastCalledWith("preferences")
+    await fireEvent.keyDown(strip, { key: "ArrowLeft" })
+    flush()
+    expect(select).toHaveBeenLastCalledWith("notifications")
+    await fireEvent.keyDown(strip, { key: "Home" })
+    flush()
+    expect(select).toHaveBeenLastCalledWith("preferences")
+    await waitFor(() =>
+      expect(
+        document.getElementById("settings-page-tab-preferences")
+      ).toHaveFocus()
+    )
+    await fireEvent.keyDown(strip, { key: "a" })
+    expect(select).toHaveBeenCalledTimes(5)
+  })
+
+  it("follows the active tab to another page", () => {
+    const { setActive } = setup("general")
+    expect(screen.getByRole("tablist", { name: "Account" })).toBeInTheDocument()
+    setActive("mcp")
+    flush()
+    expect(
+      screen.getByRole("tablist", { name: "Connectors" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "MCP servers" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    setActive("instructions")
+    flush()
+    expect(screen.queryByRole("tablist")).toBeNull()
+  })
+})

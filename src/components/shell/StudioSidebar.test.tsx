@@ -589,7 +589,7 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       document.getElementById("desktop-context-pane")
     ).toHaveAccessibleName("Settings")
-    expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Models & keys" })).toHaveAttribute(
       "aria-selected",
       "true"
     )
@@ -625,7 +625,7 @@ describe("Studio sidebar: the agents pane", () => {
     const navigation = screen.getByRole("tablist", {
       name: "Settings sections",
     })
-    const account = within(navigation).getByRole("tab", { name: "Profile" })
+    const account = within(navigation).getByRole("tab", { name: "Account" })
     expect(account).toHaveAttribute("id", "studio-settings-tab-general")
     expect(account).toHaveAttribute("aria-selected", "true")
     expect(account).toHaveAttribute("aria-controls", "studio-settings-content")
@@ -634,11 +634,23 @@ describe("Studio sidebar: the agents pane", () => {
     expect(pane).toHaveAccessibleName("Settings")
     expect(pane).toContainElement(navigation)
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
-    // Gated pages stay hidden; the former Customize pages are listed.
-    for (const name of ["Notifications", "Dev", "Connectors"]) {
+    // The panel lists pages. Gated tabs stay hidden: with Apps off, the
+    // Connectors page opens on MCP servers and no entry leads to Apps.
+    expect(
+      within(navigation).getByRole("tab", { name: "Connectors" })
+    ).toHaveAttribute("id", "studio-settings-tab-mcp")
+    expect(document.getElementById("studio-settings-tab-apps")).toBeNull()
+    // Grouped tabs are not entries of their own.
+    for (const name of ["Notifications", "Dev", "Keyboard", "Workflows"]) {
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
     }
-    for (const name of ["Agent integrations", "Models", "Workflows"]) {
+    // The former Customize pages are listed.
+    for (const name of [
+      "Agents & automation",
+      "Models & keys",
+      "Instructions & style",
+      "Spaces & sharing",
+    ]) {
       expect(within(navigation).getByRole("tab", { name })).toBeVisible()
     }
     expect(mocks.cachedFeatures).toHaveBeenCalledWith([
@@ -646,10 +658,10 @@ describe("Studio sidebar: the agents pane", () => {
       "sidebar-user",
     ])
     await fireEvent.click(
-      within(navigation).getByRole("tab", { name: "Keyboard" })
+      within(navigation).getByRole("tab", { name: "General" })
     )
     flush()
-    expect(mocks.openSettings).toHaveBeenCalledWith("keyboard")
+    expect(mocks.openSettings).toHaveBeenCalledWith("preferences")
     expect(navigate).toHaveBeenCalledOnce()
     expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
     expect(
@@ -661,8 +673,12 @@ describe("Studio sidebar: the agents pane", () => {
     const [version, setVersion] = createSignal(0)
     mocks.featureVersion = version
     render(() => <StudioSidebar />)
-    const appearance = screen.getByRole("tab", { name: "Appearance" })
+    const appearance = screen.getByRole("tab", { name: "General" })
     appearance.focus()
+    expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
+      "id",
+      "studio-settings-tab-mcp"
+    )
     mocks.featureFlags = {
       [FLAG_APPS]: true,
       [FLAG_NOTIFICATIONS]: true,
@@ -670,9 +686,14 @@ describe("Studio sidebar: the agents pane", () => {
     mocks.devVisible = true
     setVersion(1)
     flush()
-    expect(screen.getByRole("tab", { name: "Notifications" })).toBeVisible()
-    expect(screen.getByRole("tab", { name: "Dev" })).toBeVisible()
-    expect(screen.getByRole("tab", { name: "Appearance" })).toBe(appearance)
+    // Notifications and Dev are tabs inside General and Advanced, so the
+    // panel shows the flag change through Connectors, which now opens on Apps.
+    expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
+      "id",
+      "studio-settings-tab-apps"
+    )
+    expect(document.getElementById("studio-settings-tab-mcp")).toBeNull()
+    expect(screen.getByRole("tab", { name: "General" })).toBe(appearance)
     expect(appearance).toHaveFocus()
   })
   it("keeps the agents and the account mounted when entering and leaving Settings", () => {

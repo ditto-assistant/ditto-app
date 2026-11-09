@@ -25,6 +25,7 @@ import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsNavItem,
+  settingsPageIdForTab,
   visibleSettingsTabItems,
 } from "./settingsNav"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
@@ -80,8 +81,10 @@ export function SettingsSectionSelector(props: {
   let typeahead = ""
   let typeaheadTimer: ReturnType<typeof setTimeout> | undefined
   const sectionLabel = () => props.label ?? t(msg("Settings section"))
-  const currentItem = () =>
-    props.items.find((item) => item.id === props.activeTab)
+  // Items are pages; the active tab may be any tab on one of them.
+  const activeId = () =>
+    settingsPageIdForTab(props.activeTab, props.items) ?? props.activeTab
+  const currentItem = () => props.items.find((item) => item.id === activeId())
   const groups = createMemo(() => [
     ...SETTINGS_SECTION_ORDER.filter((section) =>
       props.items.some((item) => item.section === section)
@@ -264,7 +267,7 @@ export function SettingsSectionSelector(props: {
                       type="button"
                       role="menuitemradio"
                       class="studio-settings-section-option"
-                      aria-checked={props.activeTab === id ? "true" : "false"}
+                      aria-checked={activeId() === id ? "true" : "false"}
                       tabindex={-1}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
@@ -273,7 +276,7 @@ export function SettingsSectionSelector(props: {
                         }
                       }}
                       onClick={() => {
-                        if (props.activeTab !== id) props.onSelect(id)
+                        if (activeId() !== id) props.onSelect(id)
                         close(true)
                       }}
                     >

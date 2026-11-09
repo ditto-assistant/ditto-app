@@ -10,7 +10,8 @@ import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { SettingsSectionSelector } from "@/components/modals/Settings/MobileSettingsSections"
 import {
   type SettingsNavItem,
-  settingsNavTitleForTab,
+  settingsPageIdForTab,
+  settingsPageTitleForTab,
   visibleSettingsTabItems,
 } from "@/components/modals/Settings/settingsNav"
 import { createListMotion } from "./listMotion"
@@ -57,7 +58,10 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
   // otherwise push the whole page down.
   const usesDesktopNavigation = () => isDesktop()
   const title = () => t(msg("Settings"))
-  const activeId = () => `studio-settings-tab-${props.activeTab}`
+  // The nav renders one entry per page, so label the panel by the entry of
+  // the page that holds the active tab.
+  const activeId = () =>
+    `studio-settings-tab-${settingsPageIdForTab(props.activeTab, props.items) ?? props.activeTab}`
   // The former Customize pages (Apps, Agents, Models, ...) are full-width
   // directories rather than forms. They are Settings pages (DITTO-2472) but
   // keep that layout; `data-space` only selects it.
@@ -130,7 +134,7 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
                   : "studio-configuration-heading"
               }
             >
-              <h1>{t(settingsNavTitleForTab(props.activeTab))}</h1>
+              <h1>{t(settingsPageTitleForTab(props.activeTab))}</h1>
             </header>
           </Show>
           {props.children}

@@ -90,12 +90,35 @@ describe("mobile Settings section picker", () => {
       />
     ))
     const trigger = screen.getByRole("button", { name: "Settings section" })
-    expect(trigger).toHaveAccessibleDescription("Models")
+    expect(trigger).toHaveAccessibleDescription("Models & keys")
     expect(trigger).toHaveTextContent("Settings")
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     expect(
-      await screen.findByRole("menuitemradio", { name: "Models" })
+      await screen.findByRole("menuitemradio", { name: "Models & keys" })
     ).toHaveAttribute("aria-checked", "true")
+    expect(change).not.toHaveBeenCalled()
+  })
+
+  it("describes and checks the page that holds a grouped tab", async () => {
+    const { trigger, change } = setup("keyboard")
+    expect(trigger).toHaveAccessibleDescription("General")
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    const general = await screen.findByRole("menuitemradio", {
+      name: "General",
+    })
+    expect(general).toHaveAttribute("aria-checked", "true")
+    expect(
+      screen
+        .getAllByRole("menuitemradio")
+        .filter((row) => row.getAttribute("aria-checked") === "true")
+    ).toEqual([general])
+    // One row per page, not per tab.
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(11)
+    expect(screen.queryByRole("menuitemradio", { name: "Keyboard" })).toBeNull()
+    // Choosing the page the active tab already sits on does not navigate.
+    await waitFor(() => expect(general).toHaveFocus())
+    await fireEvent.keyDown(general, { key: "Enter" })
+    await waitFor(() => expect(trigger).toHaveFocus())
     expect(change).not.toHaveBeenCalled()
   })
 
@@ -108,7 +131,7 @@ describe("mobile Settings section picker", () => {
       expect(document.activeElement?.getAttribute("role")).toBe("menuitemradio")
     )
     const preferences = screen.getByRole("menuitemradio", {
-      name: "Appearance",
+      name: "General",
     })
     preferences.focus()
     menu.scrollTop = 176
@@ -131,7 +154,7 @@ describe("mobile Settings section picker", () => {
       expect(screen.getByRole("menu", { name: "Settings section" })).toBe(menu)
       expect(
         screen.getByRole("menuitemradio", {
-          name: "Appearance",
+          name: "General",
         })
       ).toBe(preferences)
       expect(removed).toHaveLength(0)
@@ -145,43 +168,44 @@ describe("mobile Settings section picker", () => {
   })
 
   it("updates retained option labels and typeahead while removing gated options", async () => {
-    const { trigger, change, setItems, setActive } = setup("preferences")
+    const { trigger, change, setItems, setActive } = setup("general")
     trigger.focus()
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     await screen.findByRole("menu")
-    const account = screen.getByRole("menuitemradio", { name: "Profile" })
-    await waitFor(() => expect(account).toHaveFocus())
-    const preferences = screen.getByRole("menuitemradio", {
-      name: "Appearance",
+    const first = screen.getByRole("menuitemradio", { name: "General" })
+    await waitFor(() => expect(first).toHaveFocus())
+    const account = screen.getByRole("menuitemradio", { name: "Account" })
+    expect(account).toHaveAttribute("aria-checked", "true")
+    // With Apps on, Connectors opens on Apps; gated off, it opens on MCP
+    // servers instead, so the Apps-backed row is removed.
+    const appsConnectors = screen.getByRole("menuitemradio", {
+      name: "Connectors",
     })
-    expect(
-      screen.getByRole("menuitemradio", { name: "Notifications" })
-    ).toBeVisible()
+    expect(appsConnectors).toBeVisible()
     setItems(
       visibleSettingsTabItems(() => false).map((item) =>
-        item.id === "preferences"
-          ? { ...item, label: msg("Zebra appearance") }
-          : item
+        item.id === "general" ? { ...item, label: msg("Zebra account") } : item
       )
     )
     flush()
-    expect(
-      screen.queryByRole("menuitemradio", { name: "Notifications" })
-    ).toBeNull()
-    expect(
-      screen.getByRole("menuitemradio", { name: "Zebra appearance" })
-    ).toBe(preferences)
-    expect(preferences).toHaveAttribute("aria-checked", "true")
-    expect(trigger).toHaveAccessibleDescription("Zebra appearance")
-    expect(account).toHaveFocus()
+    expect(appsConnectors).not.toBeInTheDocument()
+    expect(screen.getByRole("menuitemradio", { name: "Connectors" })).not.toBe(
+      appsConnectors
+    )
+    expect(screen.getByRole("menuitemradio", { name: "Zebra account" })).toBe(
+      account
+    )
+    expect(account).toHaveAttribute("aria-checked", "true")
+    expect(trigger).toHaveAccessibleDescription("Zebra account")
+    expect(first).toHaveFocus()
     // Selecting the already-checked radio correctly emits no change; first
     // move the external selection, then exercise the refreshed typeahead item.
-    setActive("general")
+    setActive("preferences")
     flush()
-    await fireEvent.keyDown(account, { key: "z" })
-    await waitFor(() => expect(preferences).toHaveFocus())
-    await fireEvent.keyDown(preferences, { key: "Enter" })
-    expect(change).toHaveBeenCalledExactlyOnceWith("preferences")
+    await fireEvent.keyDown(first, { key: "z" })
+    await waitFor(() => expect(account).toHaveFocus())
+    await fireEvent.keyDown(account, { key: "Enter" })
+    expect(change).toHaveBeenCalledExactlyOnceWith("general")
     await waitFor(() => expect(trigger).toHaveFocus())
   })
 
@@ -323,38 +347,38 @@ describe("mobile Settings section picker", () => {
     const { trigger, change } = setup()
     trigger.focus()
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
-    const account = await screen.findByRole("menuitemradio", {
-      name: "Profile",
+    const general = await screen.findByRole("menuitemradio", {
+      name: "General",
     })
-    await waitFor(() => expect(account).toHaveFocus())
-    await fireEvent.keyDown(account, { key: "a" })
-    const appearance = screen.getByRole("menuitemradio", {
-      name: "Appearance",
+    await waitFor(() => expect(general).toHaveFocus())
+    await fireEvent.keyDown(general, { key: "b" })
+    const billing = screen.getByRole("menuitemradio", {
+      name: "Billing",
     })
-    await waitFor(() => expect(appearance).toHaveFocus())
-    await fireEvent.keyDown(appearance, { key: "Enter" })
+    await waitFor(() => expect(billing).toHaveFocus())
+    await fireEvent.keyDown(billing, { key: "Enter" })
     await waitFor(() => expect(trigger).toHaveFocus())
-    expect(change).toHaveBeenCalledExactlyOnceWith("preferences")
+    expect(change).toHaveBeenCalledExactlyOnceWith("usage")
     expect(screen.getByRole("button", { name: "Settings section" })).toBe(
       trigger
     )
-    expect(trigger).toHaveAccessibleDescription("Appearance")
+    expect(trigger).toHaveAccessibleDescription("Billing")
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     expect(
       await screen.findByRole("menuitemradio", {
-        name: "Appearance",
+        name: "Billing",
       })
     ).toHaveAttribute("aria-checked", "true")
   })
 
   it("selects by touch and reflects external deep-link changes without replacing the trigger", async () => {
     const { trigger, change, setActive } = setup("consoles")
-    expect(trigger).toHaveAccessibleDescription("Admin & developer")
+    expect(trigger).toHaveAccessibleDescription("Advanced")
     await fireEvent.pointerDown(trigger, { pointerType: "touch", button: 0 })
     await fireEvent.pointerUp(trigger, { pointerType: "touch", button: 0 })
     await fireEvent.click(trigger)
     const preferences = await screen.findByRole("menuitemradio", {
-      name: "Appearance",
+      name: "General",
     })
     await fireEvent.pointerDown(preferences, {
       pointerType: "touch",
@@ -366,7 +390,10 @@ describe("mobile Settings section picker", () => {
     expect(change).toHaveBeenCalledExactlyOnceWith("preferences")
     setActive("usage")
     flush()
-    expect(trigger).toHaveAccessibleDescription("Plans & usage")
+    expect(trigger).toHaveAccessibleDescription("Billing")
+    setActive("receipts")
+    flush()
+    expect(trigger).toHaveAccessibleDescription("Billing")
     expect(screen.getByRole("button", { name: "Settings section" })).toBe(
       trigger
     )

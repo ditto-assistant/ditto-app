@@ -78,8 +78,13 @@ import {
   MobileSettingsSectionOwnerContext,
   SettingsSectionSelector,
 } from "./MobileSettingsSections"
-import { visibleSettingsNavItems, visibleSettingsTabItems } from "./settingsNav"
-import { settingsTabLayout } from "@/lib/navigationSpaces"
+import {
+  settingsPageIdForTab,
+  visibleSettingsNavItems,
+  visibleSettingsTabItems,
+} from "./settingsNav"
+import SettingsPageTabs from "./SettingsPageTabs"
+import { DEFAULT_SETTINGS_TAB, settingsTabLayout } from "@/lib/navigationSpaces"
 import "./SettingsMobileCraft.css"
 import StudioSettingsLayout from "@/components/shell/StudioSettingsLayout"
 import type { JSX } from "@solidjs/web"
@@ -367,6 +372,9 @@ export function SettingsSurfaceContent(props: {
   const visibleNavItems = createMemo(() => visibleSettingsTabItems(featureOn))
   const activeTabIsVisible = (): boolean =>
     allVisibleItems().some((item) => item.id === activeTab())
+  // The navigation lists pages; the active tab may be any tab on one.
+  const activeNavId = (): SettingsSurfaceTab =>
+    settingsPageIdForTab(activeTab(), visibleNavItems()) ?? activeTab()
   let settingsScrollRef: HTMLDivElement | undefined
   let settingsScrollGuards:
     | ReturnType<typeof installSettingsScrollResetGuards>
@@ -419,7 +427,13 @@ export function SettingsSurfaceContent(props: {
       tab: activeTab(),
       pending: features.isPending,
       visible: activeTabIsVisible(),
-      fallback: visibleNavItems()[0]?.id,
+      // A hidden or unknown tab lands on Profile when it can, as before the
+      // pages were grouped; the first page now opens on Appearance.
+      fallback: allVisibleItems().some(
+        (item) => item.id === DEFAULT_SETTINGS_TAB
+      )
+        ? DEFAULT_SETTINGS_TAB
+        : visibleNavItems()[0]?.id,
     }),
     ({ tab, pending, visible, fallback }) => {
       if (!pending && !visible && fallback && tab !== fallback)
@@ -433,7 +447,7 @@ export function SettingsSurfaceContent(props: {
 
   const handleTabListKeyDown = (event: KeyboardEvent) => {
     const items = visibleNavItems()
-    const currentIndex = items.findIndex((item) => item.id === activeTab())
+    const currentIndex = items.findIndex((item) => item.id === activeNavId())
     if (currentIndex < 0) return
 
     let nextIndex: number | null = null
@@ -492,12 +506,12 @@ export function SettingsSurfaceContent(props: {
                   type="button"
                   role="tab"
                   onClick={() => selectTab(item.id)}
-                  aria-selected={activeTab() === item.id ? "true" : "false"}
+                  aria-selected={activeNavId() === item.id ? "true" : "false"}
                   aria-controls={SETTINGS_SURFACE_PANEL_ID}
-                  tabindex={activeTab() === item.id ? 0 : -1}
+                  tabindex={activeNavId() === item.id ? 0 : -1}
                   class={cn(
                     "flex h-10 w-full items-center gap-2 rounded-md px-3 text-left text-sm font-medium transition-colors",
-                    activeTab() === item.id
+                    activeNavId() === item.id
                       ? "bg-muted text-foreground ring-1 ring-border/70"
                       : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                     item.customClass === "danger" && "text-destructive"
@@ -529,6 +543,15 @@ export function SettingsSurfaceContent(props: {
               onSelect={selectTab}
             />
           </Show>
+          <SettingsPageTabs
+            items={visibleNavItems()}
+            activeTab={activeTab()}
+            onSelect={selectTab}
+            showTitle={
+              !!props.studioNavigation &&
+              settingsTabLayout(activeTab()) === "settings"
+            }
+          />
           <div
             id={SETTINGS_SURFACE_PANEL_ID}
             ref={(element) => {
@@ -538,7 +561,7 @@ export function SettingsSurfaceContent(props: {
             aria-labelledby={
               props.showDesktopSidebar === false
                 ? undefined
-                : settingsTabId(activeTab())
+                : settingsTabId(activeNavId())
             }
             data-settings-tab={activeTab()}
             data-navigation-space={settingsTabLayout(activeTab())}

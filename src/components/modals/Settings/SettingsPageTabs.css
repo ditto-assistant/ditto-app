@@ -1,0 +1,87 @@
+/* The tab strip of a grouped Settings page (DITTO-2597). It sits above the
+   page's scroller so the route's height chain stays untouched, and lines up
+   with the 920px content column below it. */
+.settings-page-head {
+  display: grid;
+  flex: none;
+  gap: 14px;
+  width: min(100% - 40px, 920px);
+  margin: 18px auto 0;
+}
+.settings-page-title {
+  margin: 0;
+  color: var(--app-ink, var(--foreground));
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+}
+.settings-page-tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 0 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--app-line, var(--border));
+  scrollbar-width: none;
+}
+.settings-page-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.settings-page-tab {
+  flex: none;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--app-muted, var(--muted-foreground));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.settings-page-tab:hover {
+  background: var(--app-control-hover, var(--muted));
+  color: var(--app-ink, var(--foreground));
+}
+.settings-page-tab[aria-selected="true"] {
+  background: var(
+    --app-accent-soft,
+    color-mix(in srgb, var(--app-studio-accent, currentColor) 12%, transparent)
+  );
+  color: var(--app-accent-ink, var(--app-studio-accent, var(--foreground)));
+  font-weight: 600;
+}
+.settings-page-tab:focus-visible {
+  outline: 2px solid var(--app-studio-accent, var(--ring));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .settings-page-tab {
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 700px) {
+  .settings-page-head {
+    width: calc(100% - 32px);
+    margin-top: 12px;
+  }
+}
+/* Phones name the page in the section picker above; keep the heading for
+   assistive technology only. */
+@media (max-width: 1023px) {
+  .settings-page-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}

@@ -223,6 +223,10 @@ vi.mock("@/components/modals/Settings/UsageTabContent", () => ({
   default: () => <div>Usage settings content</div>,
 }))
 
+vi.mock("@/components/modals/Settings/ReceiptsTabContent", () => ({
+  default: () => <div>Receipts settings content</div>,
+}))
+
 vi.mock("@/components/modals/Settings/StorageTabContent", () => ({
   default: () => <div>Storage settings content</div>,
 }))
@@ -338,17 +342,52 @@ describe("SettingsSurfaceContent", () => {
       />
     ))
     const selector = screen.getByRole("button", { name: "Settings section" })
-    expect(selector).toHaveTextContent("Profile")
-    for (const [value, label, content] of [
-      ["consoles", "Admin & developer", "Consoles settings content"],
-      ["preferences", "Appearance", "Preferences settings content"],
-      ["usage", "Plans & usage", "Usage settings content"],
+    expect(selector).toHaveTextContent("Account")
+    // Each page opens its first tab; the page's tab strip reaches the rest.
+    for (const [page, value, content, tab, tabValue, tabContent] of [
+      [
+        "Advanced",
+        "secrets",
+        "Secrets settings content",
+        "Admin & developer",
+        "consoles",
+        "Consoles settings content",
+      ],
+      [
+        "General",
+        "preferences",
+        "Preferences settings content",
+        "Keyboard",
+        "keyboard",
+        "Keyboard shortcuts settings content",
+      ],
+      [
+        "Billing",
+        "usage",
+        "Usage settings content",
+        "Receipts",
+        "receipts",
+        "Receipts settings content",
+      ],
     ]) {
       await press(selector)
-      await press(await screen.findByRole("menuitemradio", { name: label }))
+      await press(await screen.findByRole("menuitemradio", { name: page }))
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
       expect(activeTab()).toBe(value)
       expect(await screen.findByText(content, { exact: false })).toBeVisible()
+      expect(selector).toHaveAccessibleDescription(page)
+      const strip = screen.getByRole("tablist", { name: page })
+      await press(within(strip).getByRole("tab", { name: tab }))
+      expect(activeTab()).toBe(tabValue)
+      expect(
+        await screen.findByText(tabContent, { exact: false })
+      ).toBeVisible()
+      expect(within(strip).getByRole("tab", { name: tab })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      )
+      // The picker still names the page, not the tab.
+      expect(selector).toHaveAccessibleDescription(page)
       expect(screen.getByRole("button", { name: "Settings section" })).toBe(
         selector
       )
@@ -358,38 +397,73 @@ describe("SettingsSurfaceContent", () => {
 
   it("hides gated former Customize pages from the mobile picker when their flags are off", async () => {
     mocks.featureFlags = {}
-    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+    const [activeTab, setActiveTab] =
+      createSignal<SettingsSurfaceTab>("general")
+    render(() => (
+      <SettingsSurfaceContent
+        showDesktopSidebar={false}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+      />
+    ))
     await press(screen.getByRole("button", { name: "Settings section" }))
     const selector = within(await screen.findByRole("menu"))
+    // Ungated former Customize pages are listed beside Account.
     expect(
-      selector.queryByRole("menuitemradio", { name: "Connectors" })
-    ).toBeNull()
-    // Ungated former Customize pages are listed beside Profile.
-    expect(
-      selector.getByRole("menuitemradio", { name: "Models" })
+      selector.getByRole("menuitemradio", { name: "Models & keys" })
     ).toBeInTheDocument()
     expect(
-      selector.getByRole("menuitemradio", { name: "Profile" })
+      selector.getByRole("menuitemradio", { name: "Account" })
     ).toBeInTheDocument()
+    // Connectors stays (MCP is ungated) but no longer opens the gated Apps tab.
+    await press(selector.getByRole("menuitemradio", { name: "Connectors" }))
+    expect(activeTab()).toBe("mcp")
+    const strip = screen.getByRole("tablist", { name: "Connectors" })
+    expect(
+      within(strip)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent)
+    ).toEqual(["MCP servers", "Use Ditto in other apps"])
+    expect(screen.queryByText(/Apps settings content/)).toBeNull()
   })
 
   it("uses existing feature gates for mobile section options", async () => {
     mocks.featureFlags = { chat_connectors: true }
-    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
-    await press(screen.getByRole("button", { name: "Settings section" }))
-    const selector = within(await screen.findByRole("menu"))
+    const [activeTab, setActiveTab] =
+      createSignal<SettingsSurfaceTab>("general")
+    render(() => (
+      <SettingsSurfaceContent
+        showDesktopSidebar={false}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+      />
+    ))
+    const trigger = screen.getByRole("button", { name: "Settings section" })
+    const open = async () => {
+      await press(trigger)
+      return within(await screen.findByRole("menu"))
+    }
     // Connectors is a Settings page now (DITTO-2472) and keeps its gate:
-    // connector-only users see it.
-    expect(
-      selector.getByRole("menuitemradio", { name: "Connectors" })
-    ).toBeInTheDocument()
+    // connector-only users see it, opening on Apps.
+    await press(
+      (await open()).getByRole("menuitemradio", { name: "Connectors" })
+    )
+    expect(activeTab()).toBe("apps")
     // The consoles page keeps the gates of the pages it replaced.
+    await press((await open()).getByRole("menuitemradio", { name: "Advanced" }))
+    expect(activeTab()).toBe("secrets")
     expect(
-      selector.queryByRole("menuitemradio", { name: "Admin & developer" })
+      within(screen.getByRole("tablist", { name: "Advanced" })).queryByRole(
+        "tab",
+        { name: "Admin & developer" }
+      )
     ).toBeNull()
-    expect(
-      selector.queryByRole("menuitemradio", { name: "Notifications" })
-    ).toBeNull()
+    // Notifications keeps its own flag inside General.
+    await press((await open()).getByRole("menuitemradio", { name: "General" }))
+    expect(activeTab()).toBe("preferences")
+    const general = within(screen.getByRole("tablist", { name: "General" }))
+    expect(general.getByRole("tab", { name: "Keyboard" })).toBeInTheDocument()
+    expect(general.queryByRole("tab", { name: "Notifications" })).toBeNull()
   })
 
   it("keeps the mobile selector focused and mounted while a cold section loads", async () => {
@@ -397,7 +471,8 @@ describe("SettingsSurfaceContent", () => {
     mocks.appsPending = new Promise((done) => {
       resolve = done
     })
-    const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("mcp")
+    // Start on another page: choosing the page you are on does not navigate.
+    const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("models")
     const { container } = render(() => (
       <Loading fallback={<div>Outer loading</div>}>
         <main id="main-content">
@@ -417,6 +492,7 @@ describe("SettingsSurfaceContent", () => {
       await screen.findByRole("menuitemradio", { name: "Connectors" })
     )
     await waitFor(() => expect(selector).toHaveFocus())
+    expect(activeTab()).toBe("apps")
     expect(
       screen.getByRole("status", { name: "Loading settings" })
     ).toBeVisible()
@@ -457,14 +533,30 @@ describe("SettingsSurfaceContent", () => {
     mocks.featureFlags = { chat_connectors: true }
 
     mocks.settingsTab = "apps"
-    render(() => <SettingsSurfaceContent />)
+    const apps = render(() => <SettingsSurfaceContent />)
 
-    expect(screen.getByRole("tab", { name: "Connectors" })).toBeInTheDocument()
+    const navigation = screen.getByRole("tablist", {
+      name: "Settings sections",
+    })
     expect(
-      screen.queryByRole("tab", { name: "Notifications" })
-    ).not.toBeInTheDocument()
+      within(navigation).getByRole("tab", { name: "Connectors" })
+    ).toHaveAttribute("id", "settings-tab-apps")
+    expect(
+      within(screen.getByRole("tablist", { name: "Connectors" }))
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent)
+    ).toEqual(["Connectors", "MCP servers", "Use Ditto in other apps"])
     expect(
       screen.queryByRole("tab", { name: "App development" })
+    ).not.toBeInTheDocument()
+    apps.unmount()
+
+    mocks.settingsTab = "preferences"
+    render(() => <SettingsSurfaceContent />)
+    const general = within(screen.getByRole("tablist", { name: "General" }))
+    expect(general.getByRole("tab", { name: "Appearance" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("tab", { name: "Notifications" })
     ).not.toBeInTheDocument()
   })
 
@@ -646,12 +738,11 @@ describe("SettingsSurfaceContent", () => {
     const tablist = screen.getByRole("tablist", {
       name: "Settings sections",
     })
-    const accountTab = screen.getByRole("tab", { name: "Profile" })
-    const preferencesTab = screen.getByRole("tab", {
-      name: "Appearance",
-    })
+    const accountTab = within(tablist).getByRole("tab", { name: "Account" })
+    const billingTab = within(tablist).getByRole("tab", { name: "Billing" })
 
     expect(accountTab).toHaveAttribute("aria-selected", "true")
+    expect(accountTab).toHaveAttribute("id", "settings-tab-general")
     expect(accountTab).toHaveAttribute(
       "aria-controls",
       "settings-surface-panel"
@@ -660,12 +751,46 @@ describe("SettingsSurfaceContent", () => {
       "aria-labelledby",
       "settings-tab-general"
     )
+    // The Account page's tab strip shows Profile as its current tab.
+    expect(
+      within(screen.getByRole("tablist", { name: "Account" })).getByRole(
+        "tab",
+        { name: "Profile" }
+      )
+    ).toHaveAttribute("aria-selected", "true")
 
     fireEvent.keyDown(tablist, { key: "ArrowDown" })
     flush()
 
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
-    expect(preferencesTab).toHaveAttribute("tabindex", "-1")
+    // One entry per page: ArrowDown moves from Account to Billing.
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
+    expect(billingTab).toHaveAttribute("tabindex", "-1")
+  })
+
+  it("selects a page's entry for any of its tabs and moves on from that page", () => {
+    mocks.settingsTab = "keyboard"
+    render(() => <SettingsSurfaceContent />)
+    const tablist = screen.getByRole("tablist", {
+      name: "Settings sections",
+    })
+    const general = within(tablist).getByRole("tab", { name: "General" })
+    expect(general).toHaveAttribute("aria-selected", "true")
+    expect(general).toHaveAttribute("tabindex", "0")
+    expect(
+      within(tablist)
+        .getAllByRole("tab")
+        .filter((tab) => tab.getAttribute("aria-selected") === "true")
+    ).toEqual([general])
+    expect(
+      within(screen.getByRole("tablist", { name: "General" })).getByRole(
+        "tab",
+        { name: "Keyboard" }
+      )
+    ).toHaveAttribute("aria-selected", "true")
+
+    fireEvent.keyDown(tablist, { key: "ArrowDown" })
+    flush()
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("general")
   })
 
   // After a WKWebView memory-pressure reload the last tab is restored from
@@ -779,7 +904,7 @@ describe("Studio settings navigation", () => {
     }
   })
 
-  it("keeps every former Customize page reachable from the Settings sidebar panel, not an in-page tab strip", async () => {
+  it("keeps every former Customize page reachable from the Settings sidebar panel and its page tab strip", async () => {
     const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("agents")
     const { container } = render(() => (
       <>
@@ -800,8 +925,19 @@ describe("Studio settings navigation", () => {
       </>
     ))
     const main = container.querySelector("main")!
-    // The page itself carries no section tab strip on desktop.
-    expect(within(main).queryByRole("tablist")).toBeNull()
+    // The page carries only its own tab strip, never the retired Customize one.
+    const strip = within(main).getByRole("tablist", {
+      name: "Agents & automation",
+    })
+    expect(within(main).getAllByRole("tablist")).toEqual([strip])
+    expect(
+      within(strip)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent)
+    ).toEqual(["Workflows", "Agent integrations", "Ditto Code"])
+    expect(
+      within(strip).getByRole("tab", { name: "Agent integrations" })
+    ).toHaveAttribute("aria-selected", "true")
     expect(
       screen.queryByRole("tablist", { name: "Agents & AI sections" })
     ).toBeNull()
@@ -809,43 +945,54 @@ describe("Studio settings navigation", () => {
     const navigation = screen.getByRole("tablist", {
       name: "Settings sections",
     })
-    expect(screen.getAllByRole("tablist")).toEqual([navigation])
+    expect(screen.getAllByRole("tablist")).toEqual([navigation, strip])
     expect(navigation).toHaveAttribute("aria-orientation", "vertical")
     for (const label of [
-      "Agent integrations",
+      "Agents & automation",
       "Spaces & sharing",
-      "Workflows",
-      "Models",
+      "Instructions & style",
+      "Models & keys",
       "Connectors",
     ]) {
       expect(
         within(navigation).getByRole("tab", { name: label })
       ).toBeInTheDocument()
     }
+    expect(
+      within(navigation).getByRole("tab", { name: "Agents & automation" })
+    ).toHaveAttribute("aria-selected", "true")
     // One list: the account pages sit beside the former Customize ones.
     expect(
-      within(navigation).getByRole("tab", { name: "Profile" })
+      within(navigation).getByRole("tab", { name: "Account" })
     ).toBeInTheDocument()
-    await press(within(navigation).getByRole("tab", { name: "Models" }))
+    // A grouped tab is reached through the strip; the rail stays on its page.
+    await press(within(strip).getByRole("tab", { name: "Workflows" }))
+    expect(activeTab()).toBe("workflows")
+    expect(
+      within(navigation).getByRole("tab", { name: "Agents & automation" })
+    ).toHaveAttribute("aria-selected", "true")
+    await press(within(navigation).getByRole("tab", { name: "Models & keys" }))
     expect(activeTab()).toBe("models")
     expect(
-      within(navigation).getByRole("tab", { name: "Models" })
+      within(navigation).getByRole("tab", { name: "Models & keys" })
     ).toHaveAttribute("aria-selected", "true")
+    // A single-tab page has no strip.
+    expect(within(main).queryByRole("tablist")).toBeNull()
     // The page's content is labelled by the panel's tab.
     expect(within(main).getByRole("tabpanel")).toHaveAttribute(
       "aria-labelledby",
       "studio-settings-tab-models"
     )
     await fireEvent.keyDown(navigation, { key: "Home" })
-    expect(activeTab()).toBe("general")
+    expect(activeTab()).toBe("preferences")
     await waitFor(() =>
       expect(
-        within(navigation).getByRole("tab", { name: "Profile" })
+        within(navigation).getByRole("tab", { name: "General" })
       ).toHaveFocus()
     )
   })
 
-  it("lists Ditto and Connections configuration in the grouped Settings rail (DITTO-2472)", () => {
+  it("lists Ditto and connector configuration in the grouped Settings rail (DITTO-2472)", () => {
     render(() => (
       <>
         <StudioSettingsNav
@@ -860,32 +1007,29 @@ describe("Studio settings navigation", () => {
       name: "Settings sections",
     })
     expect(navigation).toHaveAttribute("aria-orientation", "vertical")
-    expect(
-      within(navigation).getByRole("tab", { name: "Profile" })
-    ).toBeInTheDocument()
-    expect(
-      within(navigation).getByRole("tab", { name: "Admin & developer" })
-    ).toBeInTheDocument()
-    expect(
-      within(navigation).getByRole("tab", { name: "Plans & usage" })
-    ).toBeInTheDocument()
-    expect(
-      within(navigation).queryByRole("tab", { name: "Companies" })
-    ).toBeNull()
-    expect(
-      within(navigation).queryByRole("tab", { name: "Model routing" })
-    ).toBeNull()
-    expect(
-      within(navigation).getByRole("tab", { name: "Models" })
-    ).toBeInTheDocument()
-    expect(
-      within(navigation).getByRole("tab", { name: "Connectors" })
-    ).toBeInTheDocument()
+    for (const name of [
+      "Account",
+      "Advanced",
+      "Billing",
+      "Models & keys",
+      "Connectors",
+    ])
+      expect(within(navigation).getByRole("tab", { name })).toBeInTheDocument()
+    // Pages, not tabs: these are reached through their page's tab strip.
+    for (const name of [
+      "Profile",
+      "Admin & developer",
+      "Plans & usage",
+      "Companies",
+      "Model routing",
+    ])
+      expect(within(navigation).queryByRole("tab", { name })).toBeNull()
+    expect(within(navigation).getAllByRole("tab")).toHaveLength(11)
   })
 
-  // DITTO-2126: where your data and credentials live is Settings → Data &
-  // Privacy, not the Ditto or Connections sections.
-  it("lists Secrets and Private storage under Settings › Data & Privacy", () => {
+  // DITTO-2126: where your data and credentials live is Settings → More,
+  // not the Ditto section.
+  it("lists Secrets and Private storage on Settings › More › Advanced", () => {
     const { container } = render(() => (
       <StudioSettingsNav
         activeTab="general"
@@ -897,26 +1041,24 @@ describe("Studio settings navigation", () => {
       ...container.querySelectorAll(".studio-settings-nav-group"),
     ].find(
       (node) =>
-        node.querySelector(".studio-settings-nav-label")?.textContent ===
-        "Data & Privacy"
+        node.querySelector(".studio-settings-nav-label")?.textContent === "More"
     ) as HTMLElement
     expect(group).toBeTruthy()
     expect(
       within(group)
         .getAllByRole("tab")
         .map((tab) => tab.textContent)
-    ).toEqual([
-      "Import",
-      "Export & backup",
-      "Secrets",
-      "Private storage",
-      "Privacy & account",
+    ).toEqual(["Data controls", "Advanced", "Help & feedback"])
+    const items = visibleSettingsTabItems(() => true)
+    expect(items.find((item) => item.label === "Advanced")?.tabs).toEqual([
+      "secrets",
+      "storage",
+      "consoles",
+      "dev",
     ])
-    const configuration = visibleSettingsTabItems(() => true)
-      .filter(
-        (item) => item.section === "Ditto" || item.section === "Connections"
-      )
-      .map((item) => item.id)
+    const configuration = items
+      .filter((item) => item.section === "Ditto")
+      .flatMap((item) => item.tabs ?? [])
     expect(configuration).not.toContain("secrets")
     expect(configuration).not.toContain("storage")
   })
@@ -934,35 +1076,42 @@ describe("Studio settings navigation", () => {
     const navigation = screen.getByRole("tablist", {
       name: "Settings sections",
     })
-    const profile = within(navigation).getByRole("tab", { name: "Profile" })
-    profile.focus()
-    await fireEvent.keyDown(profile, { key: "ArrowDown" })
+    const account = within(navigation).getByRole("tab", { name: "Account" })
+    account.focus()
+    await fireEvent.keyDown(account, { key: "ArrowDown" })
     expect(activeTab()).toBe("usage")
     await waitFor(() =>
       expect(
-        within(navigation).getByRole("tab", { name: "Plans & usage" })
+        within(navigation).getByRole("tab", { name: "Billing" })
       ).toHaveFocus()
     )
+    // From a later tab of Billing, ArrowDown still leaves Billing.
+    setActiveTab("receipts")
+    flush()
     await fireEvent.keyDown(navigation, { key: "ArrowDown" })
-    expect(activeTab()).toBe("receipts")
+    expect(activeTab()).toBe("instructions")
     await waitFor(() =>
       expect(
-        within(navigation).getByRole("tab", { name: "Receipts" })
+        within(navigation).getByRole("tab", { name: "Instructions & style" })
       ).toHaveFocus()
     )
     await fireEvent.keyDown(navigation, { key: "ArrowDown" })
-    expect(activeTab()).toBe("referrals")
+    expect(activeTab()).toBe("models")
     await waitFor(() =>
       expect(
-        within(navigation).getByRole("tab", { name: "Referrals" })
+        within(navigation).getByRole("tab", { name: "Models & keys" })
       ).toHaveFocus()
     )
-    await fireEvent.keyDown(navigation, { key: "ArrowDown" })
+    await fireEvent.keyDown(navigation, { key: "ArrowUp" })
+    await fireEvent.keyDown(navigation, { key: "ArrowUp" })
+    await fireEvent.keyDown(navigation, { key: "ArrowUp" })
+    expect(activeTab()).toBe("general")
+    await fireEvent.keyDown(navigation, { key: "ArrowUp" })
     expect(activeTab()).toBe("preferences")
     await waitFor(() =>
       expect(
         within(navigation).getByRole("tab", {
-          name: "Appearance",
+          name: "General",
         })
       ).toHaveFocus()
     )
@@ -994,21 +1143,29 @@ describe("Studio settings navigation", () => {
       </Loading>
     ))
     const main = container.querySelector("#main-content")!
-    expect(within(main as HTMLElement).queryByRole("tablist")).toBeNull()
+    // The only tablist in the page is the Connectors page's own tab strip.
+    const strip = within(main as HTMLElement).getByRole("tablist", {
+      name: "Connectors",
+    })
+    expect(within(main as HTMLElement).getAllByRole("tablist")).toEqual([strip])
     const navigation = screen.getByRole("tablist", {
       name: "Settings sections",
     })
     const trigger = within(navigation).getByRole("tab", {
       name: "Connectors",
     })
+    // mcp sits on the Connectors page, so its entry is already selected.
+    expect(trigger).toHaveAttribute("aria-selected", "true")
     trigger.focus()
     await press(trigger)
+    expect(activeTab()).toBe("apps")
     expect(
       await screen.findByRole("status", { name: "Loading settings" })
     ).toBeVisible()
     expect(screen.queryByText("Outer loading")).toBeNull()
     expect(main.isConnected).toBe(true)
     expect(navigation.isConnected).toBe(true)
+    expect(strip.isConnected).toBe(true)
     expect(trigger).toHaveFocus()
     resolve("ready")
     await waitFor(() =>
