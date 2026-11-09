@@ -257,27 +257,6 @@ html
   > div {
   padding: 12px 18px !important;
 }
-/* On a phone a long press on the reply opens its action sheet, so the press
-   must not also raise the iOS callout or start a native selection; "Select
-   text" in the sheet is where the reply's text is selected. Links keep their
-   native long-press menu and form fields in inline cards their editing. */
-html
-  .product-shell.studio-shell
-  .chat-message-row.has-action-sheet
-  .chat-message-card {
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-html
-  .product-shell.studio-shell
-  .chat-message-row.has-action-sheet
-  .chat-message-card
-  :is(a[href], input, textarea, [contenteditable="true"]) {
-  -webkit-touch-callout: default;
-  -webkit-user-select: text;
-  user-select: text;
-}
 /* Wide objects scroll inside the bubble, never past its edge. */
 html
   .product-shell.studio-shell

@@ -73,7 +73,13 @@ function setPhone(phone: boolean) {
 function pointer(
   target: Element,
   type: string,
-  init: { x?: number; y?: number; pointerType?: string } = {}
+  init: {
+    x?: number
+    y?: number
+    pointerType?: string
+    pointerId?: number
+    isPrimary?: boolean
+  } = {}
 ) {
   const event = new MouseEvent(type, {
     bubbles: true,
@@ -82,9 +88,9 @@ function pointer(
     clientY: init.y ?? 100,
   })
   Object.defineProperties(event, {
-    pointerId: { value: 1 },
+    pointerId: { value: init.pointerId ?? 1 },
     pointerType: { value: init.pointerType ?? "touch" },
-    isPrimary: { value: true },
+    isPrimary: { value: init.isPrimary ?? true },
   })
   target.dispatchEvent(event)
 }
@@ -233,6 +239,19 @@ describe("ChatMessage phone action sheet (DITTO-2635)", () => {
     pointer(text, "pointercancel")
     vi.advanceTimersByTime(800)
     expect(screen.queryByTestId("message-action-sheet")).toBeNull()
+  })
+
+  it("a second finger neither cancels nor restarts the hold", async () => {
+    setPhone(true)
+    renderReply()
+    const text = screen.getByTestId("message-parts-text")
+    pointer(text, "pointerdown")
+    vi.advanceTimersByTime(250)
+    pointer(text, "pointerdown", { pointerId: 2, isPrimary: false })
+    pointer(text, "pointerup", { pointerId: 2, isPrimary: false })
+    vi.advanceTimersByTime(250)
+    await settle()
+    expect(screen.getByTestId("message-action-sheet")).toBeInTheDocument()
   })
 
   it("leaves links and mouse presses alone", async () => {

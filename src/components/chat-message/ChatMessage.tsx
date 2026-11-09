@@ -396,9 +396,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   }
   onCleanup(cancelPress)
   const startPress = (event: PointerEvent) => {
+    // A second finger is not a new press; leave the holding one alone.
+    if (!event.isPrimary) return
     swallowNextClick = false
     cancelPress()
-    if (!usesActionSheet() || props.isOptimistic || !event.isPrimary) return
+    if (!usesActionSheet() || props.isOptimistic) return
     if (event.pointerType !== "touch" && event.pointerType !== "pen") return
     // Links, buttons and code-block copy keep their tap.
     if ((event.target as Element | null)?.closest(LONG_PRESS_IGNORE)) return
@@ -421,6 +423,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         setActionSheetOpen(true)
       }, LONG_PRESS_MS),
     }
+  }
+  // Only the finger that started the press ends it.
+  const endPress = (event: PointerEvent) => {
+    if (press && press.pointerId === event.pointerId) cancelPress()
   }
   const movePress = (event: PointerEvent) => {
     if (!press || press.pointerId !== event.pointerId) return
@@ -757,9 +763,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative"
           onPointerDown={startPress}
           onPointerMove={movePress}
-          onPointerUp={cancelPress}
-          onPointerCancel={cancelPress}
-          onPointerLeave={cancelPress}
+          onPointerUp={endPress}
+          onPointerCancel={endPress}
+          onPointerLeave={endPress}
           ref={(element: HTMLDivElement) => {
             // The finger that opened the sheet lifts as a click; drop it
             // before a link or button under it can act on it.

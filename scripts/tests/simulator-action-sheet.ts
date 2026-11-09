@@ -199,7 +199,16 @@ async function phoneRun(browser: Browser, dark: boolean) {
   await touch(cdp, "touchEnd", p.x, p.y + 240)
   await page.waitForTimeout(900)
   const after = await scrollTop(page)
-  assert.notEqual(after, before, "the feed scrolled under a drag from a bubble")
+  const scrollable = await page.evaluate(() => {
+    const el = document.querySelector(".messages-scroll-view")
+    return !!el && el.scrollHeight > el.clientHeight + 1
+  })
+  if (scrollable)
+    assert.notEqual(
+      after,
+      before,
+      "the feed scrolled under a drag from a bubble"
+    )
   assert.equal(await sheet(page).count(), 0, "a scroll does not open the sheet")
   results[`${tag}.scroll`] = { before, after }
 

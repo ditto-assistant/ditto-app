@@ -129,7 +129,9 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
     if (!dragStart || dragStart.pointerId !== event.pointerId) return
     const distance = Math.max(0, event.clientY - dragStart.y)
     const average = distance / Math.max(1, event.timeStamp - dragStart.t)
-    const velocity = Math.max(average, dragLast?.v ?? 0)
+    // The last segment counts only if the finger was still moving at release.
+    const recent = dragLast && event.timeStamp - dragLast.t < 100
+    const velocity = Math.max(average, recent ? dragLast!.v : 0)
     dragStart = null
     dragLast = null
     if (distance > DISMISS_DISTANCE || velocity > DISMISS_VELOCITY) close()
