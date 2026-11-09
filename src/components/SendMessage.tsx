@@ -116,6 +116,11 @@ import {
 } from "@/api/LLM"
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation } from "@/api/userContent"
+import {
+  loadPendingDeletesForAccount,
+  type PendingDeleteScope,
+  setPendingDeleteHost,
+} from "@/lib/pendingMessageDeletes"
 import { AttachmentUploadOfflineError } from "@/lib/attachmentUploads"
 import {
   composerAttachmentUploads,
@@ -4601,6 +4606,69 @@ export default function SendMessage(props: SendMessageProps) {
     rememberCodeThread(threadId, active.id, active.createdAt)
     return active.id
   }
+
+  // A message deleted while still saving (ditto-app#4064): cancel its turn
+  // without the composer's Stop UI. A turn that already finished nacks; its
+  // saved pair is then deleted when it lands (pendingMessageDeletes).
+  const cancelTurnForDelete = async (
+    turnID: string,
+    scope: PendingDeleteScope
+  ) => {
+    const uid = authUser()?.uid
+    const version = accountScopedStateVersion()
+    const agentID = scope.agentID || activeAgentId()
+    const graphID = scope.graphID ?? activeKgID()
+    const topic =
+      agentID === activeAgentId()
+        ? activeThreadTopic()
+        : activeThreadChatTopicForGraph(activeGraph(), uid ?? "", agentID)
+    markTurnStopRequested(turnID)
+    let result: Awaited<ReturnType<typeof cancelChatQueueMessage>>
+    try {
+      result = await cancelChatQueueMessage({
+        client: chatSocket.client(),
+        topic: topic ?? "",
+        agentID,
+        graphID,
+        messageID: turnID,
+        allowRestFallback: true,
+      })
+    } catch (error) {
+      clearTurnStopRequested(turnID)
+      throw error
+    }
+    if (uid !== authUser()?.uid || version !== accountScopedStateVersion())
+      return
+    applyQueueCommandEvent(result.event)
+    if (!cancellationWasConfirmed(result)) return
+    // Still queued, so it never ran: settle its stream and the composer's
+    // waiting state as Stop does. The row itself stays hidden.
+    finishRemoteStream(agentID, "", graphID, { turnID }, STOPPED_REPLY_MESSAGE)
+    flush()
+    setThreadWaiting(
+      agentID,
+      isSessionStreaming(agentID, graphID),
+      undefined,
+      graphID
+    )
+    if (submitting?.turnID === turnID) releaseSubmittingTurn(submitting.token)
+    flush()
+    if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
+    setIsWaitingForResponse(isAnyThreadWaiting())
+  }
+  createEffect(
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      loadPendingDeletesForAccount(uid)
+      return setPendingDeleteHost({
+        currentScope: () => ({
+          agentID: activeAgentId(),
+          graphID: activeKgID(),
+        }),
+        cancelTurn: cancelTurnForDelete,
+      })
+    }
+  )
 
   // `heldTurnID` names the exact turn a Stop held during its send applies
   // to. Without it, Stop acts on what this composer shows as running; with

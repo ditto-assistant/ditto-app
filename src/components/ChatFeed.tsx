@@ -182,6 +182,10 @@ import {
   withStoppedNotice,
 } from "@/lib/chatSocketBridge"
 import { buildChatTimeline, turnRowKey } from "@/lib/chatTimeline"
+import {
+  isTurnPendingDelete,
+  withoutPendingDeletes,
+} from "@/lib/pendingMessageDeletes"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -1015,7 +1019,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
 
   // With normal column flow, we need to reverse messages for display
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
-  const displayMessages = createMemo(() => messages().slice().reverse())
+  // Rows deleted while still saving stay hidden through refetches, socket
+  // projections and reloads until their saved pair is gone (ditto-app#4064).
+  const displayMessages = createMemo(() =>
+    withoutPendingDeletes(messages()).slice().reverse()
+  )
   const isLoading = createMemo(
     () =>
       !isNewChatSurface() &&
@@ -1947,7 +1955,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             <MessagesList
                               reserveLatestTurn={reserveLatestTurn()}
                               messages={chatDisplayMessages()}
-                              failedPrompts={failedPrompts()}
+                              failedPrompts={failedPrompts().filter(
+                                (prompt) =>
+                                  !isTurnPendingDelete(
+                                    prompt.messageID || prompt.id
+                                  )
+                              )}
                               streamingAssistant={streamingAssistant()}
                               userAvatarSrc={userAvatarSrc()}
                               ownerName={ownerName()}

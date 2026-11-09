@@ -8,6 +8,11 @@ import {
   resetNotificationsForTest,
   setNotificationScope,
 } from "@/components/notifications/notificationList"
+import {
+  isMessagePendingDelete,
+  resetPendingMessageDeletesForTesting,
+  setPendingDeleteHost,
+} from "@/lib/pendingMessageDeletes"
 import { createMemoryDeletion } from "./useMemoryDeletion"
 
 vi.unmock("@/lib/toast")
@@ -40,6 +45,7 @@ const deletion = () =>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  resetPendingMessageDeletesForTesting()
   mocks.user = { uid: "deletion-test" }
   localStorage.clear()
   resetNotificationsForTest()
@@ -126,21 +132,39 @@ describe("memory deletion feedback", () => {
     expect(notificationPeekQueue()).toEqual([])
   })
 
-  it("keeps unsaved placeholder messages out of the deletion request", async () => {
+  // ditto-app#4064: a message still saving used to be refused with "try
+  // again in a moment". It is now hidden, its turn cancelled, and its pair
+  // deleted once saved (pendingMessageDeletes).
+  it("deletes a message that is still saving instead of refusing it", async () => {
+    const cancelTurn = vi.fn(async () => undefined)
+    const releaseHost = setPendingDeleteHost({ cancelTurn })
     const onError = vi.fn()
-    await deletion().deleteMemory("pending-123", { onError })
+    const onSuccess = vi.fn()
+    await deletion().deleteMemory("remote-turn-1", {
+      kgID: "graph-a",
+      onError,
+      onSuccess,
+    })
     flush()
     expect(mocks.deleteConversation).not.toHaveBeenCalled()
-    flush()
-    expect(onError).toHaveBeenCalledOnce()
-    flush()
-    expect(notificationList()).toHaveLength(1)
-    flush()
-    expect(notificationPeek()).toMatchObject({
-      title:
-        "This message is still saving — try deleting it again in a moment.",
-      feedback: { status: "error" },
+    expect(onError).not.toHaveBeenCalled()
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith("remote-turn-1")
+    expect(isMessagePendingDelete("remote-turn-1")).toBe(true)
+    expect(cancelTurn).toHaveBeenCalledExactlyOnceWith("turn-1", {
+      agentID: undefined,
+      graphID: "graph-a",
     })
+    expect(notificationPeek()).toMatchObject({
+      title: "Message deleted. Its save was cancelled.",
+      feedback: { status: "success" },
+    })
+    releaseHost()
+  })
+
+  it("asks for confirmation before deleting a message that is still saving", () => {
+    deletion().confirmMemoryDeletion("remote-turn-9")
+    expect(mocks.confirm).toHaveBeenCalledOnce()
+    expect(isMessagePendingDelete("remote-turn-9")).toBe(false)
   })
 
   // A menu item's tap handler runs with no reactive owner. Building the

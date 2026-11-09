@@ -1,0 +1,184 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  rememberMessageRenderKey,
+  resetMessageRenderKeys,
+} from "@/lib/messageRenderKeys"
+import {
+  isMessagePendingDelete,
+  isTurnPendingDelete,
+  isUnsavedMessageId,
+  loadPendingDeletesForAccount,
+  requestPendingMessageDelete,
+  resetPendingMessageDeletesForTesting,
+  setPendingDeleteHost,
+  withoutPendingDeletes,
+} from "./pendingMessageDeletes"
+
+const mocks = vi.hoisted(() => ({
+  deleteConversation: vi.fn(),
+  memoryUpdated: vi.fn(),
+}))
+vi.mock("@/api/userContent", () => ({
+  deleteConversation: mocks.deleteConversation,
+}))
+vi.mock("@/lib/memoryEvents", () => ({
+  dispatchMemoryUpdated: mocks.memoryUpdated,
+}))
+
+const cancelTurn = vi.fn(async () => undefined)
+let releaseHost: () => void = () => {}
+
+// Flush the queued microtask that starts a pair delete and its awaited call.
+const settle = async () => {
+  for (let index = 0; index < 5; index++) await Promise.resolve()
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  localStorage.clear()
+  resetMessageRenderKeys()
+  resetPendingMessageDeletesForTesting()
+  mocks.deleteConversation.mockResolvedValue({ success: true })
+  loadPendingDeletesForAccount("user-a")
+  releaseHost = setPendingDeleteHost({
+    cancelTurn,
+    currentScope: () => ({ agentID: "agent-1", graphID: "graph-a" }),
+  })
+})
+afterEach(() => {
+  releaseHost()
+  vi.useRealTimers()
+})
+
+describe("pending message deletes", () => {
+  it("recognises every client-only turn id", () => {
+    expect(isUnsavedMessageId("sending-abc")).toBe(true)
+    expect(isUnsavedMessageId("remote-turn")).toBe(true)
+    expect(isUnsavedMessageId("pending-123")).toBe(true)
+    expect(isUnsavedMessageId("2f2c-saved-pair")).toBe(false)
+    expect(isUnsavedMessageId("")).toBe(false)
+  })
+
+  it("aborts a send before it persists: hides the row and cancels the turn once named", async () => {
+    requestPendingMessageDelete("sending-cm1")
+    expect(isMessagePendingDelete("sending-cm1")).toBe(true)
+    // No turn id yet: nothing to cancel, nothing to delete.
+    expect(cancelTurn).not.toHaveBeenCalled()
+
+    // The acknowledgement renames the row to its queued turn.
+    rememberMessageRenderKey("remote-turn-1", "sending-cm1")
+    expect(isMessagePendingDelete("remote-turn-1")).toBe(true)
+    expect(cancelTurn).toHaveBeenCalledExactlyOnceWith("turn-1", {
+      agentID: "agent-1",
+      graphID: "graph-a",
+    })
+    // A queued turn cancelled before it ran saves no pair: no delete request.
+    await settle()
+    expect(mocks.deleteConversation).not.toHaveBeenCalled()
+    expect(isTurnPendingDelete("turn-1")).toBe(true)
+  })
+
+  it("deletes the saved pair when a running turn persists anyway", async () => {
+    requestPendingMessageDelete("remote-turn-2", { kgID: "graph-b" })
+    expect(cancelTurn).toHaveBeenCalledExactlyOnceWith("turn-2", {
+      agentID: "agent-1",
+      graphID: "graph-b",
+    })
+
+    // The stopped turn's pair lands; the rename is reported twice, as a cache
+    // updater may run more than once.
+    rememberMessageRenderKey("pair-2", "remote-turn-2")
+    rememberMessageRenderKey("pair-2", "remote-turn-2")
+    await settle()
+    expect(mocks.deleteConversation).toHaveBeenCalledExactlyOnceWith(
+      "pair-2",
+      "graph-b"
+    )
+    expect(mocks.memoryUpdated).toHaveBeenCalledWith({
+      memoryId: "pair-2",
+      action: "deleted",
+      kgID: "graph-b",
+    })
+    expect(isMessagePendingDelete("pair-2")).toBe(true)
+  })
+
+  it("deletes after persist on the legacy stream path", async () => {
+    requestPendingMessageDelete("pending-99", { kgID: "" })
+    expect(cancelTurn).not.toHaveBeenCalled()
+    rememberMessageRenderKey("pair-99", "pending-99")
+    await settle()
+    expect(mocks.deleteConversation).toHaveBeenCalledExactlyOnceWith("pair-99")
+  })
+
+  it("keeps the row hidden from a refetch and a reload after delete", async () => {
+    requestPendingMessageDelete("remote-turn-3")
+    rememberMessageRenderKey("pair-3", "remote-turn-3")
+    await settle()
+
+    // A refetch or socket projection brings the saved pair back.
+    const refetched = [{ id: "pair-0" }, { id: "pair-3" }, { id: "pair-4" }]
+    expect(withoutPendingDeletes(refetched).map((row) => row.id)).toEqual([
+      "pair-0",
+      "pair-4",
+    ])
+    const untouched = [{ id: "pair-0" }]
+    expect(withoutPendingDeletes(untouched)).toBe(untouched)
+
+    // Reload: in-memory state and render keys are gone; storage is not.
+    resetMessageRenderKeys()
+    resetPendingMessageDeletesForTesting()
+    expect(isMessagePendingDelete("pair-3")).toBe(false)
+    loadPendingDeletesForAccount("user-a")
+    expect(isMessagePendingDelete("pair-3")).toBe(true)
+    expect(isMessagePendingDelete("remote-turn-3")).toBe(true)
+    // The delete had completed, so the reload does not send it again.
+    await settle()
+    expect(mocks.deleteConversation).toHaveBeenCalledOnce()
+  })
+
+  it("retries a failed pair delete, and again after a reload", async () => {
+    vi.useFakeTimers()
+    mocks.deleteConversation.mockResolvedValue(new Error("offline"))
+    requestPendingMessageDelete("remote-turn-5")
+    rememberMessageRenderKey("pair-5", "remote-turn-5")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(4)
+
+    resetPendingMessageDeletesForTesting()
+    mocks.deleteConversation.mockResolvedValue({ success: true })
+    loadPendingDeletesForAccount("user-a")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(5)
+    expect(mocks.deleteConversation).toHaveBeenLastCalledWith(
+      "pair-5",
+      "graph-a"
+    )
+  })
+
+  it("never shows one account's tombstones to another", () => {
+    requestPendingMessageDelete("remote-turn-6")
+    loadPendingDeletesForAccount("user-b")
+    expect(isMessagePendingDelete("remote-turn-6")).toBe(false)
+    loadPendingDeletesForAccount("user-a")
+    expect(isMessagePendingDelete("remote-turn-6")).toBe(true)
+  })
+
+  it("forgets tombstones after a day", () => {
+    const now = Date.now()
+    requestPendingMessageDelete("remote-turn-7", { now })
+    resetPendingMessageDeletesForTesting()
+    loadPendingDeletesForAccount("user-a", now + 25 * 60 * 60 * 1000)
+    expect(isMessagePendingDelete("remote-turn-7")).toBe(false)
+  })
+
+  it("leaves rows nobody deleted alone when renamed", () => {
+    rememberMessageRenderKey("remote-turn-8", "sending-cm8")
+    rememberMessageRenderKey("pair-8", "remote-turn-8")
+    expect(isMessagePendingDelete("pair-8")).toBe(false)
+    expect(cancelTurn).not.toHaveBeenCalled()
+  })
+})

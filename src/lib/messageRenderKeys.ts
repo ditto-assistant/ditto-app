@@ -6,10 +6,25 @@
 
 const LIMIT = 500
 const firstIdBySavedId = new Map<string, string>()
+type RenderKeyListener = (savedId: string, firstId: string) => void
+const listeners = new Set<RenderKeyListener>()
+
+/**
+ * Be told whenever a row is renamed: `savedId` is the row's new id and
+ * `firstId` the id it had just before. Listeners must be idempotent — a cache
+ * updater that renames may run more than once.
+ */
+export function onMessageRenderKeyLinked(
+  listener: RenderKeyListener
+): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
 
 /** Record that `savedId` is the row first drawn as `firstId`. */
 export function rememberMessageRenderKey(savedId: string, firstId: string) {
   if (!savedId || !firstId || savedId === firstId) return
+  for (const listener of listeners) listener(savedId, firstId)
   firstIdBySavedId.set(savedId, firstIdBySavedId.get(firstId) ?? firstId)
   if (firstIdBySavedId.size > LIMIT) {
     const oldest = firstIdBySavedId.keys().next().value

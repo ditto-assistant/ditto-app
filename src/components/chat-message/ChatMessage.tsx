@@ -192,7 +192,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const onDelete = () => {
     if (props.source === "onboarding") return
     triggerHaptic(HapticPattern.Light)
-    if (props.isOptimistic) return
+    // A message still saving is deleted too: the row goes now and its save is
+    // cancelled (useMemoryDeletion → pendingMessageDeletes, ditto-app#4064).
     confirmMemoryDeletion(props.menuProps.id, { kgID: props.kgID })
   }
 
