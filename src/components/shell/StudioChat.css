@@ -259,8 +259,8 @@ html
 }
 /* On a phone a long press on the reply opens its action sheet, so the press
    must not also raise the iOS callout or start a native selection; "Select
-   text" in the sheet is where the reply's text is selected. Form fields in
-   inline cards keep their own editing. */
+   text" in the sheet is where the reply's text is selected. Links keep their
+   native long-press menu and form fields in inline cards their editing. */
 html
   .product-shell.studio-shell
   .chat-message-row.has-action-sheet
@@ -273,7 +273,7 @@ html
   .product-shell.studio-shell
   .chat-message-row.has-action-sheet
   .chat-message-card
-  :is(input, textarea, [contenteditable="true"]) {
+  :is(a[href], input, textarea, [contenteditable="true"]) {
   -webkit-touch-callout: default;
   -webkit-user-select: text;
   user-select: text;

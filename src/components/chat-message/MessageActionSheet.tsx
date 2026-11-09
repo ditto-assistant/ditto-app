@@ -6,7 +6,7 @@ import {
   Root as DialogRoot,
   Title as DialogTitlePrimitive,
 } from "@kobalte/core/dialog"
-import { createEffect, createSignal, Show } from "solid-js"
+import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { TextSelect } from "lucide-solid"
 import { Check, Copy } from "@/components/shell/AppIcons"
@@ -50,6 +50,8 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
   let content: HTMLElement | undefined
   let firstAction: HTMLButtonElement | undefined
   let doneButton: HTMLButtonElement | undefined
+  let copyClose: number | undefined
+  onCleanup(() => clearTimeout(copyClose))
   const hasText = () => props.text.trim().length > 0
   // A touch user did not ask for a keyboard focus ring; focusVisible: false
   // keeps it off where the browser supports the option.
@@ -70,6 +72,8 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
     () => props.open,
     (open) => {
       if (open) {
+        // A copy's pending close belongs to the previous opening.
+        clearTimeout(copyClose)
         setMode("actions")
         setCopied(false)
         setDrag(0)
@@ -94,7 +98,8 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
     setCopied(true)
     // Long enough to read the confirmation, then get out of the way.
     // Only from the list: a switch to Select text keeps the sheet open.
-    setTimeout(() => {
+    clearTimeout(copyClose)
+    copyClose = window.setTimeout(() => {
       if (props.open && mode() === "actions") close()
     }, 450)
   }

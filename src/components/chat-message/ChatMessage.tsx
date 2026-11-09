@@ -372,22 +372,20 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // sheet opened by a long press (DITTO-2635). Desktop keeps the inline row.
   const isNarrowScreen = useMediaQuery(PHONE_MEDIA_QUERY)
   // A reply still being written has no actions yet, so it keeps the inline
-  // path until it settles.
+  // path until it settles; a reply with no bubble has nothing to hold, so its
+  // row stays inline too.
   const usesActionSheet = () =>
     isNarrowScreen() &&
     isAssistantBubble() &&
     !isOnboardingMessage() &&
-    !props.isOptimistic
+    !props.isOptimistic &&
+    !isStreaming() &&
+    !!(hasContent() || showUnknownResponse())
   const [actionSheetOpen, setActionSheetOpen] = createSignal(false)
   let press: { pointerId: number; x: number; y: number; timer: number } | null =
     null
   let swallowNextClick = false
   let swallowReset: number | undefined
-  // Leaving the phone layout unmounts the sheet without a close; forget it
-  // was open so returning does not reopen it without a gesture.
-  createEffect(usesActionSheet, (uses) => {
-    if (!uses) setActionSheetOpen(false)
-  })
   const cancelPress = () => {
     if (!press) return
     clearTimeout(press.timer)
@@ -551,6 +549,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       (part) => part.type !== "seed_memories" && part.type !== "token_usage"
     )
   )
+  // Leaving the phone layout unmounts the sheet without a close; forget it
+  // was open (and any pending lift swallow) so returning does not reopen it
+  // without a gesture or eat the next tap.
+  createEffect(usesActionSheet, (uses) => {
+    if (uses) return
+    setActionSheetOpen(false)
+    swallowNextClick = false
+    clearTimeout(swallowReset)
+  })
   const copyMessage = async (): Promise<boolean> => {
     triggerHaptic(HapticPattern.Light)
     if (isAndroidExplicitContentHidden()) return false
