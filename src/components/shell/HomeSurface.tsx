@@ -21,7 +21,7 @@ import { activeBotFor } from "./activeBot"
 import {
   botStarters,
   CHAT_ONBOARDING_APPS,
-  connectAppsStarters,
+  noAppsStarters,
 } from "./botStarters"
 import AgentAvatar from "./AgentAvatar"
 
@@ -82,10 +82,10 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
       threads.sidebarAgents?.() ?? []
     )
   )
-  // The connect greeting is Ditto's own, so it wins over the generic heading
+  // The first-use greeting is Ditto's own, so it wins over the generic heading
   // a pending Main chat passes in (the phone layout always opens one).
   const heading = () =>
-    greetToConnect()
+    greetNewUser()
       ? t(msg("Hey, I'm Ditto"))
       : (props.heading ??
         (bot()
@@ -93,22 +93,21 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
           : t(msg("What can I help with?"))))
   const surfaces = useSurfaceCoordinator()
   const hasConnectedApps = useHasConnectedApps()
-  // Ditto's own chat pushes setup until the first app is connected. Unknown
+  // Offer an app-free starter until the first app is connected. Unknown
   // (still loading) is not "none": the nudge never flashes at an account that
   // already has apps.
   const nudgeConnectApps = () => !bot() && hasConnectedApps() === false
-  // Chat-first onboarding: the greeting asks what to connect and carries the
-  // connect tiles; Ditto replies in this chat once one is connected.
+  // Connections remain optional; the first useful task needs no apps.
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
   // Only Main's own chat: a pending draft for another agent keeps that
   // agent's heading and gets no connect tiles.
-  const greetToConnect = () =>
+  const greetNewUser = () =>
     (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId)) &&
     nudgeConnectApps() &&
     chatOnboarding()
   const chatConnectors = useFeature(FLAG_CHAT_CONNECTORS)
   const loadOnboardingConnectors = createMemo(
-    () => greetToConnect() && chatConnectors()
+    () => greetNewUser() && chatConnectors()
   )
   // The same account-scoped catalog Settings uses owns provider flags and
   // operator readiness. A static tile must not promise an unavailable setup.
@@ -136,16 +135,10 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
   const botDescription = () => {
     const value = bot()?.metadata.description
     if (typeof value === "string" && value.trim()) return value.trim()
-    if (greetToConnect())
-      return t(
-        msg(
-          "I'm Ditto, your main agent. What do you want to connect first? Pick one and I'll take a look as soon as it's connected."
-        )
-      )
     return nudgeConnectApps()
       ? t(
           msg(
-            "I'm Ditto, your main agent. Connect an app and I can work with your messages, email and calendar too."
+            "I'm Ditto, your main agent. Start with a small task, no connected apps needed. Try planning tomorrow morning: you'll get a simple schedule and three priorities."
           )
         )
       : ""
@@ -169,7 +162,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
       ? WELCOME_SUGGESTION_FALLBACKS
       : (queryData(welcomeSuggestions)?.suggestions ??
         WELCOME_SUGGESTION_FALLBACKS)
-    if (nudgeConnectApps()) return connectAppsStarters(list, t)
+    if (nudgeConnectApps()) return noAppsStarters(t)
     return suggestedWorkflow() ? list.slice(0, 2) : list
   })
   const starterIcons = ["memory-dropdown", "doc", "search"] as const
@@ -194,7 +187,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
             when={
               !pendingAgentThread() ||
               pendingAgentThread()?.agentId === "main" ||
-              greetToConnect()
+              greetNewUser()
             }
           >
             <Show
@@ -211,14 +204,15 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
             <Show when={botDescription()}>
               <p class="thread-zero-bot">{botDescription()}</p>
             </Show>
-            <Show when={greetToConnect()}>
-              <div class="thread-zero-connect" data-chat-onboarding-apps>
+            <Show when={greetNewUser()}>
+              <details class="thread-zero-connect" data-chat-onboarding-apps>
+                <summary>{t(msg("Connect an app (optional)"))}</summary>
                 <ChatAppConnectionsCard
                   apps={onboardingApps()}
                   flag={FLAG_CHAT_ONBOARDING}
-                  title={t(msg("Connect an app"))}
+                  title={t(msg("Connect an app (optional)"))}
                 />
-              </div>
+              </details>
             </Show>
             {/* Starters step aside while a draft exists but keep their space,
               so the greeting does not jump on the first keystroke. */}
@@ -230,21 +224,6 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
               aria-hidden={compose.message().trim() ? "true" : undefined}
               inert={!!compose.message().trim()}
             >
-              <Show when={nudgeConnectApps()}>
-                {/* Same destination as Connect apps in the launcher. */}
-                <button
-                  type="button"
-                  data-connect-apps-starter
-                  onClick={() => surfaces.openSettings("apps")}
-                >
-                  <BrandIcon name="plug" size={16} />
-                  <span>
-                    {greetToConnect()
-                      ? t(msg("More apps"))
-                      : t(msg("Connect apps"))}
-                  </span>
-                </button>
-              </Show>
               <For each={starters()}>
                 {(starter, index) => (
                   <button
@@ -264,6 +243,21 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
                   </button>
                 )}
               </For>
+              <Show when={nudgeConnectApps()}>
+                {/* Same destination as Connect apps in the launcher. */}
+                <button
+                  type="button"
+                  data-connect-apps-starter
+                  onClick={() => surfaces.openSettings("apps")}
+                >
+                  <BrandIcon name="plug" size={16} />
+                  <span>
+                    {greetNewUser()
+                      ? t(msg("More apps"))
+                      : t(msg("Connect apps"))}
+                  </span>
+                </button>
+              </Show>
               <Show when={suggestedWorkflow()}>
                 {(recommendation) => (
                   // One chip, two buttons: the prompt, and a small × that

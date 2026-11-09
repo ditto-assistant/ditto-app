@@ -243,29 +243,28 @@ describe("ThreadEmptyState", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("pushes a fresh account's Ditto chat toward connecting apps", async () => {
+  it("offers a self-contained task before optional app setup", async () => {
     appsMocks.connected = false
     render(() => <ThreadEmptyState />)
 
-    // Ditto speaks first, and the first starter is Connect apps.
+    // Value comes first; the task has everything it needs with zero apps.
     expect(
-      screen.getByText(/I'm Ditto, your main agent\. Connect an app/)
+      screen.getByText(/Start with a small task, no connected apps needed/)
     ).toBeInTheDocument()
     const starters = screen.getByRole("group", { name: "Start with a prompt" })
     const buttons = starters.querySelectorAll("button")
-    expect(buttons).toHaveLength(3)
-    expect(buttons[0]).toHaveTextContent("Connect apps")
-    expect(buttons[1]).toHaveTextContent("Which apps should I connect?")
-    expect(buttons[2]).toHaveTextContent("Prioritize a project decision")
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0]).toHaveTextContent("Start without connecting")
+    expect(buttons[1]).toHaveTextContent("Connect apps")
 
     await fireEvent.click(screen.getByRole("button", { name: "Connect apps" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
 
     await fireEvent.click(
-      screen.getByRole("button", { name: "Which apps should I connect?" })
+      screen.getByRole("button", { name: "Start without connecting" })
     )
     expect(composeMocks.setMessage).toHaveBeenCalledWith(
-      expect.stringContaining("Which of my apps should I connect to you first")
+      expect.stringContaining("Help me plan tomorrow morning from 9 to 12.")
     )
   })
 
@@ -276,9 +275,11 @@ describe("ThreadEmptyState", () => {
 
     expect(screen.getByText("Hey, I'm Ditto")).toBeInTheDocument()
     expect(
-      screen.getByText(/What do you want to connect first\?/)
+      screen.getByText(/no connected apps needed/)
     ).toBeInTheDocument()
     const tiles = screen.getByTestId("chat-onboarding-tiles")
+    expect(tiles.closest("details")).not.toHaveAttribute("open")
+    expect(screen.getByText("Connect an app (optional)")).toBeInTheDocument()
     expect(tiles).toHaveTextContent(
       "gmail,googlecalendar,slack,googlemessages,telegram"
     )
