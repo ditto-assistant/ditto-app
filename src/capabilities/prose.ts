@@ -472,7 +472,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "connect ChatGPT to Ditto",
       "connect Cursor",
       "connect Claude Code to Ditto",
-      "where is Ditto's MCP server",
+      "where is Ditto's MCP server URL",
       "walk me through MCP connection",
       "how do I set up MCP",
       "create an MCP API key",
@@ -487,6 +487,10 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "model context protocol",
       "mcp url",
       "mcp keys",
+      // Custom tools (MCP) carries "server" as well, so a question about
+      // Ditto's own MCP server is decided by the words that tell the two
+      // pages apart, not handed to the third-party page (DITTO-2651).
+      "server",
       "chatgpt",
       "cursor",
       "codex",

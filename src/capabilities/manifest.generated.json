@@ -2820,7 +2820,7 @@
         "connect ChatGPT to Ditto",
         "connect Cursor",
         "connect Claude Code to Ditto",
-        "where is Ditto's MCP server",
+        "where is Ditto's MCP server URL",
         "walk me through MCP connection",
         "how do I set up MCP",
         "create an MCP API key"
@@ -2857,6 +2857,7 @@
         "connect ditto",
         "connections",
         "model context protocol",
+        "server",
         "client",
         "connect"
       ],
