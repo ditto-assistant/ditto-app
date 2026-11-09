@@ -1574,6 +1574,114 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(done.text).toBe(live.text)
   })
 
+  describe("answer bubble (DITTO-2635)", () => {
+    const uiActionCard = (id: string): ContentV2[] => [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id, name: "ui_action", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id,
+          output: JSON.stringify({
+            kind: "ui_action",
+            title: "Review theme",
+            description: "Open the interface preferences.",
+            action: { type: "open_setting", target: "preferences.theme" },
+          }),
+        },
+      },
+    ]
+    const searchStep: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "lookup", name: "search_web", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: "lookup", output: '{"results":[]}' },
+      },
+    ]
+    const bubbles = () =>
+      Array.from(document.querySelectorAll(".chat-answer-bubble"))
+    const follows = (a: Element, b: Element) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+    it("frames only the final prose, below Details and every card", () => {
+      const parts: ContentV2[] = [
+        { type: "text", content: "Let me look that up." },
+        ...searchStep,
+        ...uiActionCard("card"),
+        { type: "text", content: "Here is the theme setting." },
+      ]
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="answer-bubble"
+          compactAssistant
+          answerBubble
+          header={<div data-testid="reply-header">Recalled 3 memories</div>}
+        />
+      ))
+      const [bubble, ...others] = bubbles()
+      expect(others).toHaveLength(0)
+      expect(bubble).toHaveTextContent("Here is the theme setting.")
+      const card = screen.getByTestId("ui-action-card")
+      const toggle = screen.getByRole("button", { name: /Details/ })
+      const header = screen.getByTestId("reply-header")
+      for (const above of [header, toggle, card]) {
+        expect(bubble.contains(above)).toBe(false)
+        expect(follows(above, bubble)).toBe(true)
+      }
+    })
+
+    it("moves a settled answer written before its card below the card", () => {
+      const parts: ContentV2[] = [
+        { type: "text", content: "I've prepared the setting for you." },
+        ...uiActionCard("card"),
+      ]
+      const [streaming, setStreaming] = createSignal(true)
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="answer-before-card"
+          compactAssistant
+          answerBubble
+          isMessageStreaming={streaming()}
+        />
+      ))
+      const text = () => screen.getByText("I've prepared the setting for you.")
+      const card = () => screen.getByTestId("ui-action-card")
+      // Still streaming, more prose may follow the card: leave it in place.
+      expect(bubbles()).toHaveLength(0)
+      expect(follows(text(), card())).toBe(true)
+      setStreaming(false)
+      flush()
+      expect(bubbles()).toHaveLength(1)
+      expect(bubbles()[0]).toHaveTextContent(
+        "I've prepared the setting for you."
+      )
+      expect(follows(card(), bubbles()[0])).toBe(true)
+    })
+
+    it("frames nothing without answerBubble", () => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={[{ type: "text", content: "Plain reply." }]}
+          keyPrefix="no-bubble"
+          compactAssistant
+        />
+      ))
+      expect(screen.getByText("Plain reply.")).toBeInTheDocument()
+      expect(bubbles()).toHaveLength(0)
+    })
+  })
+
   it("keeps existing cards inline when the Gen UI Backroom flag is off", () => {
     const parts: ContentV2[] = [
       {
