@@ -47705,6 +47705,18 @@
     "You can now start connecting apps from the native iOS app without getting blocked by a pop-up warning. Google Workspace connections continue through the required browser flow, and Ditto confirms each connection before marking it complete.": {
       "hash": "db19eb928c0d4ece",
       "source": "You can now start connecting apps from the native iOS app without getting blocked by a pop-up warning. Google Workspace connections continue through the required browser flow, and Ditto confirms each connection before marking it complete."
+    },
+    "Feedback drafts": {
+      "hash": "db18d37dd94f655b",
+      "source": "Feedback drafts"
+    },
+    "See the latest feedback draft": {
+      "hash": "069225896cd8283b",
+      "source": "See the latest feedback draft"
+    },
+    "When a feedback draft is updated, its card now shows the new revision instead of an older cached version.": {
+      "hash": "4876b87c9124243f",
+      "source": "When a feedback draft is updated, its card now shows the new revision instead of an older cached version."
     }
   }
 }
