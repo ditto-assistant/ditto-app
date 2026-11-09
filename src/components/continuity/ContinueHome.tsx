@@ -128,10 +128,7 @@ function MissingSpaceNotice() {
         <Show
           when={lookup.failed()}
           fallback={
-            <Show
-              when={!lookup.checking()}
-              fallback={<HomeSkeleton />}
-            >
+            <Show when={!lookup.checking()} fallback={<HomeSkeleton />}>
               <p role="status" class="p-8 text-muted-foreground">
                 {t(
                   msg(

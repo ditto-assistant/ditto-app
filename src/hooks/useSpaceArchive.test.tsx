@@ -211,9 +211,7 @@ describe("missingSpaceReason", () => {
     expect(missingSpaceReason(lookup({ appID: "a" }, false, false))).toBe(
       "archived"
     )
-    expect(missingSpaceReason(lookup(undefined, true, false))).toBe(
-      "checking"
-    )
+    expect(missingSpaceReason(lookup(undefined, true, false))).toBe("checking")
     expect(missingSpaceReason(lookup(undefined, false, true))).toBe("unknown")
     expect(missingSpaceReason(lookup(undefined, false, false))).toBe(
       "unavailable"

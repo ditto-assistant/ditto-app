@@ -89,14 +89,17 @@ export function useActiveArchivedSpaceLookup(): ActiveArchivedSpaceLookup {
   }
 }
 
-
 /**
  * Why a missing active Space cannot take writes, from its archived lookup:
  * archived, still being checked, could not be checked (the lookup failed), or
  * unavailable (checked, and not an archived Space the user can see). Only a
  * settled non-match is "unavailable".
  */
-export type MissingSpaceReason = "archived" | "checking" | "unknown" | "unavailable"
+export type MissingSpaceReason =
+  | "archived"
+  | "checking"
+  | "unknown"
+  | "unavailable"
 
 export function missingSpaceReason(
   lookup: Pick<ActiveArchivedSpaceLookup, "space" | "checking" | "failed">
