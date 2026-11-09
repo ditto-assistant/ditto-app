@@ -1029,8 +1029,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       !isNewChatSurface() &&
       (switchingThread() || conversationHistory.isLoading() || isAuthLoading())
   )
+  const visibleFailedPrompts = createMemo(() =>
+    failedPrompts().filter(
+      (prompt) => !isTurnPendingDelete(prompt.messageID || prompt.id)
+    )
+  )
+  // Rows deleted while saving do not count: a thread whose only rows were
+  // deleted shows its empty state.
   const hasContentRaw = createMemo(
-    () => messages().length > 0 || failedPrompts().length > 0
+    () => displayMessages().length > 0 || visibleFailedPrompts().length > 0
   )
 
   // One-way latch: once the feed has loaded content for this thread, stays true
@@ -1955,12 +1962,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             <MessagesList
                               reserveLatestTurn={reserveLatestTurn()}
                               messages={chatDisplayMessages()}
-                              failedPrompts={failedPrompts().filter(
-                                (prompt) =>
-                                  !isTurnPendingDelete(
-                                    prompt.messageID || prompt.id
-                                  )
-                              )}
+                              failedPrompts={visibleFailedPrompts()}
                               streamingAssistant={streamingAssistant()}
                               userAvatarSrc={userAvatarSrc()}
                               ownerName={ownerName()}

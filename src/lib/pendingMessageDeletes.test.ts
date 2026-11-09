@@ -159,6 +159,38 @@ describe("pending message deletes", () => {
     )
   })
 
+  it("cancels a turn deleted before a canceller registered, once one does", () => {
+    releaseHost()
+    requestPendingMessageDelete("remote-turn-10", { kgID: "graph-a" })
+    expect(cancelTurn).not.toHaveBeenCalled()
+    releaseHost = setPendingDeleteHost({ cancelTurn })
+    expect(cancelTurn).toHaveBeenCalledExactlyOnceWith("turn-10", {
+      agentID: undefined,
+      graphID: "graph-a",
+    })
+    // Registering again does not cancel twice.
+    releaseHost = setPendingDeleteHost({ cancelTurn })
+    expect(cancelTurn).toHaveBeenCalledOnce()
+  })
+
+  it("sends the cancel again after a reload until the turn has a saved pair", async () => {
+    requestPendingMessageDelete("remote-turn-11")
+    requestPendingMessageDelete("remote-turn-12")
+    rememberMessageRenderKey("pair-12", "remote-turn-12")
+    await settle()
+    cancelTurn.mockClear()
+
+    resetMessageRenderKeys()
+    resetPendingMessageDeletesForTesting()
+    releaseHost = setPendingDeleteHost({ cancelTurn })
+    loadPendingDeletesForAccount("user-a")
+    // turn-11 never reached a saved pair; turn-12 did and needs no cancel.
+    expect(cancelTurn).toHaveBeenCalledExactlyOnceWith("turn-11", {
+      agentID: "agent-1",
+      graphID: "graph-a",
+    })
+  })
+
   it("never shows one account's tombstones to another", () => {
     requestPendingMessageDelete("remote-turn-6")
     loadPendingDeletesForAccount("user-b")

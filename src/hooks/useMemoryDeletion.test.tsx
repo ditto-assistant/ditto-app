@@ -155,7 +155,7 @@ describe("memory deletion feedback", () => {
       graphID: "graph-a",
     })
     expect(notificationPeek()).toMatchObject({
-      title: "Message deleted. Its save was cancelled.",
+      title: "Message deleted. It won't be saved.",
       feedback: { status: "success" },
     })
     releaseHost()

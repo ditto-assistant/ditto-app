@@ -51,7 +51,7 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
       track("memory_detail", { action: "delete_while_saving" })
       loadPendingDeletesForAccount(user()?.uid ?? "")
       requestPendingMessageDelete(docId, { kgID: options.kgID })
-      toast.success(t(msg("Message deleted. Its save was cancelled.")))
+      toast.success(t(msg("Message deleted. It won't be saved.")))
       options.onSuccess?.(docId)
       return
     }

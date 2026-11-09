@@ -143,14 +143,31 @@ export function loadPendingDeletesForAccount(
   tombstones = uid ? readStored(uid, now) : []
   prune(now)
   bump()
-  for (const entry of tombstones)
+  for (const entry of tombstones) {
     for (const id of entry.ids)
       if (!isUnsavedMessageId(id) && !entry.deleted.includes(id))
         startPairDelete(entry, id)
+    // The cancel may not have reached the server before the reload. Sending
+    // it again is harmless: a turn already canceled or finished nacks.
+    retryUnsavedCancels(entry)
+  }
+}
+
+/** Whether the turn has reached its saved pair id. */
+const hasSavedId = (entry: Tombstone) =>
+  entry.ids.some((id) => !isUnsavedMessageId(id))
+
+function retryUnsavedCancels(entry: Tombstone): void {
+  if (hasSavedId(entry)) return
+  for (const id of entry.ids)
+    if (id.startsWith("remote-")) startTurnCancel(entry, id)
 }
 
 export function setPendingDeleteHost(next: PendingDeleteHost): () => void {
   host = next
+  // Turns deleted while no canceller was registered are cancelled now.
+  if (next.cancelTurn)
+    for (const entry of tombstones) retryUnsavedCancels(entry)
   return () => {
     if (host === next) host = {}
   }
@@ -189,9 +206,10 @@ export function isTurnPendingDelete(turnID: string): boolean {
 function startTurnCancel(entry: Tombstone, id: string): void {
   const turnID = id.slice("remote-".length)
   if (!turnID || startedCancels.has(turnID)) return
-  startedCancels.add(turnID)
   const cancel = host.cancelTurn
+  // No canceller yet: setPendingDeleteHost retries when one registers.
   if (!cancel) return
+  startedCancels.add(turnID)
   // Best effort: a turn that already finished nacks, and then its saved pair
   // arrives as a rename and is deleted instead.
   void cancel(turnID, { agentID: entry.agentID, graphID: entry.kgID }).catch(
