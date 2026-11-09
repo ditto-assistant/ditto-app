@@ -26,6 +26,7 @@ const StatusSchema = z.object({
   canCreatePreviewCredits: z.boolean().optional(),
   fundingKind: z.string().optional(),
   plannerProvider: z.string().optional(),
+  boundedWeb: z.boolean().optional(),
 })
 
 /** An explicit per-account/workspace opt-in, independent of the main model. */
@@ -82,11 +83,17 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
   const toggle = (enabled: boolean) => {
     const uid = user()?.uid
     if (!uid || graph() === undefined) return
+    const saved = readSavedTrajectoryControl(uid, graph())
+    const restored =
+      saved?.mode === "main_only" && status() && !status()?.boundedWeb
+        ? { ...saved, mode: DEFAULT_TRAJECTORY_CONTROL.mode }
+        : saved
     update(
       enabled
         ? {
-            ...(readSavedTrajectoryControl(uid, graph()) ??
-              DEFAULT_TRAJECTORY_CONTROL),
+            ...DEFAULT_TRAJECTORY_CONTROL,
+            ...(status()?.boundedWeb ? { mode: "mercury" as const } : {}),
+            ...restored,
           }
         : undefined
     )
@@ -109,10 +116,7 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
             </div>
             <p class="mt-1 text-xs text-muted-foreground">
               <Show
-                when={
-                  status()?.plannerProvider === "inception" ||
-                  status()?.plannerProvider === "vercel"
-                }
+                when={status()?.boundedWeb}
                 fallback={
                   <T>
                     Mercury plans memory reads. Jev chooses the next action.
@@ -120,22 +124,11 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
                   </T>
                 }
               >
-                <Show
-                  when={status()?.plannerProvider === "vercel"}
-                  fallback={
-                    <T>
-                      Mercury 3 plans memory reads through Inception. Jev
-                      chooses the next action. Your selected model writes the
-                      answer.
-                    </T>
-                  }
-                >
-                  <T>
-                    Mercury 3 plans memory reads through Vercel AI Gateway. Jev
-                    chooses the next action. Your selected model writes the
-                    answer.
-                  </T>
-                </Show>
+                <T>
+                  Search your memories and the public web with your selected
+                  model, or try Mercury for planning. Your selected model writes
+                  the answer in every mode.
+                </T>
               </Show>
             </p>
           </div>
@@ -208,14 +201,62 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
           </div>
         </Show>
         <Show when={controls()}>
-          <div class="mt-3 grid grid-cols-2 gap-3">
-            <label class="space-y-1 text-xs">
+          <Show when={status()?.boundedWeb || controls()?.mode === "main_only"}>
+            <label class="mt-3 block space-y-1 text-xs">
               <span>
-                <T>Model spend limit</T>
+                <T>Tool planner</T>
               </span>
               <select
                 class="h-10 w-full rounded-md border bg-background px-2 text-sm"
-                aria-label={t(msg("Model spend limit"))}
+                aria-label={t(msg("Tool planner"))}
+                value={controls()?.mode}
+                disabled={props.disabled}
+                onChange={(event) => {
+                  const mode = event.currentTarget.value
+                  if (
+                    mode === "mercury" ||
+                    mode === "mercury_jev" ||
+                    (mode === "main_only" && status()?.boundedWeb)
+                  )
+                    set({ mode })
+                }}
+              >
+                <option value="mercury">{t(msg("Mercury"))}</option>
+                <option value="mercury_jev">{t(msg("Mercury + Jev"))}</option>
+                <option value="main_only" disabled={!status()?.boundedWeb}>
+                  {t(msg("Selected model only"))}
+                </option>
+              </select>
+            </label>
+            <Show
+              when={
+                status() &&
+                !status()?.boundedWeb &&
+                controls()?.mode === "main_only"
+              }
+            >
+              <p class="mt-1 text-xs text-muted-foreground" role="status">
+                <T>
+                  Selected model only is unavailable. Choose another planner or
+                  turn off Fast tools.
+                </T>
+              </p>
+            </Show>
+          </Show>
+          <div class="mt-3 grid grid-cols-2 gap-3">
+            <label class="space-y-1 text-xs">
+              <span>
+                {status()?.boundedWeb
+                  ? t(msg("Turn spend limit"))
+                  : t(msg("Model spend limit"))}
+              </span>
+              <select
+                class="h-10 w-full rounded-md border bg-background px-2 text-sm"
+                aria-label={
+                  status()?.boundedWeb
+                    ? t(msg("Turn spend limit"))
+                    : t(msg("Model spend limit"))
+                }
                 value={controls()?.maxCostNanoUsd}
                 disabled={props.disabled}
                 onChange={(event) =>
@@ -246,17 +287,30 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
             </label>
           </div>
           <p class="mt-2 text-xs text-muted-foreground">
-            <T>
-              Up to six planning rounds and one minute. Memory reads only.
-              Select Ditto balance and turn Fusion off. Normal credit pricing
-              applies.
-            </T>
+            <Show
+              when={status()?.boundedWeb}
+              fallback={
+                <T>
+                  Up to six planning rounds and one minute. Memory reads only.
+                  Select Ditto balance and turn Fusion off. Normal credit
+                  pricing applies.
+                </T>
+              }
+            >
+              <T>
+                The limit covers model calls and web requests before normal
+                fees. Up to six planning rounds and one minute. Turn off Fast
+                tools for connected apps and actions. Select Ditto balance and
+                turn Fusion off.
+              </T>
+            </Show>
           </p>
           <p class="mt-1 text-xs text-muted-foreground">
             <Show
               when={
-                status()?.plannerProvider === "inception" ||
-                status()?.plannerProvider === "vercel"
+                controls()?.mode !== "main_only" &&
+                (status()?.plannerProvider === "inception" ||
+                  status()?.plannerProvider === "vercel")
               }
               fallback={
                 <T>

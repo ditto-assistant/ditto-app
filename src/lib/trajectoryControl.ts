@@ -1,6 +1,6 @@
 export interface TrajectoryControl {
   version: 1
-  mode: "mercury" | "mercury_jev"
+  mode: "mercury" | "mercury_jev" | "main_only"
   maxCostNanoUsd: string
   deadlineMs: number
   maxRounds: number
@@ -39,7 +39,7 @@ export function parseTrajectoryControl(
     const control = value as TrajectoryControl
     if (
       control.version !== 1 ||
-      !["mercury", "mercury_jev"].includes(control.mode) ||
+      !["mercury", "mercury_jev", "main_only"].includes(control.mode) ||
       !["250000000", "1000000000", "5000000000"].includes(
         control.maxCostNanoUsd
       ) ||
