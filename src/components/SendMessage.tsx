@@ -4618,16 +4618,25 @@ export default function SendMessage(props: SendMessageProps) {
     const version = accountScopedStateVersion()
     const agentID = scope.agentID || activeAgentId()
     const graphID = scope.graphID ?? activeKgID()
+    // The turn's own chat: the active topic only when both its thread and
+    // graph are the ones on screen, else the tombstone's graph and thread.
     const topic =
-      agentID === activeAgentId()
+      agentID === activeAgentId() && graphID === activeKgID()
         ? activeThreadTopic()
-        : activeThreadChatTopicForGraph(activeGraph(), uid ?? "", agentID)
+        : activeThreadChatTopicForGraph(
+            { kgID: graphID, ready: true },
+            uid ?? "",
+            agentID === MAIN_SESSION_ID ? null : agentID
+          )
+    // Without a topic the legacy transport would address no turn; fail so
+    // the pending delete's caller logs it rather than claiming a cancel.
+    if (!topic) throw new Error("The deleted turn is not addressable yet.")
     markTurnStopRequested(turnID)
     let result: Awaited<ReturnType<typeof cancelChatQueueMessage>>
     try {
       result = await cancelChatQueueMessage({
         client: chatSocket.client(),
-        topic: topic ?? "",
+        topic,
         agentID,
         graphID,
         messageID: turnID,
