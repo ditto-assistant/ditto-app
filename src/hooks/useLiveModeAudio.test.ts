@@ -595,6 +595,73 @@ describe("useLiveModeAudio", () => {
     expect(MockAudioContext.instances[0].close).toHaveBeenCalledOnce()
   })
 
+  it("silences queued Ditto audio locally on a confirmed barge-in", async () => {
+    const getVadOptions = mockSuccessfulVad()
+    const onPlaybackEnd = vi.fn()
+    const audio = renderLiveModeAudio({ onPlaybackEnd })
+    const { events, handlers } = createCaptureHandlers()
+    await audio().startCapture(handlers)
+
+    // The reply has finished generating, so Gemini will never send an
+    // interrupt for it, but seconds of it are still queued to play.
+    audio().playPCM(pcmBase64([0, 1000, -1000, 0]))
+    audio().playPCM(pcmBase64([0, 2000, -2000, 0]))
+    const queued = [...MockAudioBufferSourceNode.instances]
+    flush()
+    expect(audio().isPlaying()).toBe(true)
+
+    getVadOptions().onSpeechStart()
+    getVadOptions().onSpeechRealStart()
+    for (let i = 0; i < 8; i++)
+      getVadOptions().onFrameProcessed({ isSpeech: 0.9 }, frame(0.2))
+
+    flush()
+    expect(events[0]).toBe("start")
+    flush()
+    expect(queued.every((source) => source.stop.mock.calls.length === 1)).toBe(
+      true
+    )
+    flush()
+    expect(audio().isPlaying()).toBe(false)
+    flush()
+    expect(onPlaybackEnd).toHaveBeenCalledOnce()
+  })
+
+  it("keeps Ditto talking through a short noise blip while it is audible", async () => {
+    const getVadOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const { events, handlers } = createCaptureHandlers()
+    await audio().startCapture(handlers)
+    audio().playPCM(pcmBase64([0, 1000, -1000, 0]))
+    const queued = MockAudioBufferSourceNode.instances[0]
+
+    getVadOptions().onSpeechStart()
+    getVadOptions().onSpeechRealStart()
+    getVadOptions().onFrameProcessed({ isSpeech: 0.9 }, frame(0.2))
+    getVadOptions().onFrameProcessed({ isSpeech: 0.2 }, frame(0.1))
+    getVadOptions().onSpeechEnd()
+
+    flush()
+    expect(events).toEqual([])
+    flush()
+    expect(queued.stop).not.toHaveBeenCalled()
+    flush()
+    expect(audio().isPlaying()).toBe(true)
+  })
+
+  it("starts speech without confirmation when Ditto is quiet", async () => {
+    const getVadOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const { events, handlers } = createCaptureHandlers()
+    await audio().startCapture(handlers)
+
+    getVadOptions().onSpeechStart()
+    getVadOptions().onSpeechRealStart()
+
+    flush()
+    expect(events).toEqual(["start"])
+  })
+
   it("keeps playback active until the final scheduled PCM source ends", () => {
     const onPlaybackStart = vi.fn()
     const onPlaybackEnd = vi.fn()
