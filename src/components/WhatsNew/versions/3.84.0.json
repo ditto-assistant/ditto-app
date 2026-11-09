@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "More control over Fast tools",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose how Fast tools plan",
+          "description": "When Fast tools are available, choose Mercury, Mercury + Jev, or your selected model alone where supported. In web mode, replies can also search your memories and the public web."
+        },
+        {
+          "type": "improved",
+          "title": "See Fast tools usage in each reply",
+          "description": "Expand a reply’s usage details to see which tools and models ran, how long they took, and the combined model and tool spend against the turn limit."
+        }
+      ]
+    }
+  ]
+}
