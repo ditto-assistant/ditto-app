@@ -359,7 +359,7 @@
   margin: 0;
   padding: 6px 8px 8px;
   color: var(--app-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
 }
 @media (pointer: coarse) {
@@ -380,7 +380,7 @@
   min-width: 0;
   gap: 8px;
   margin: 0 10px 7px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--app-muted);
 }
@@ -1789,7 +1789,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   font-weight: 600;
 }
 .studio-sidebar .sidebar-section-header small {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   margin-top: 4px;
 }
@@ -1814,10 +1814,10 @@ html .product-shell.studio-shell .settings-header-trigger {
   font-size: 12px;
 }
 .studio-sidebar .temporary-left {
-  font-size: 10px;
+  font-size: 12px;
 }
 .studio-sidebar .temporary-clear {
-  font-size: 11px;
+  font-size: 12px;
   min-height: 44px;
   border-radius: 7px;
   padding: 8px;

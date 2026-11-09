@@ -291,7 +291,7 @@
   border-radius: 999px;
   background: var(--app-action, #4c8dff);
   color: var(--app-action-ink, #fff);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   line-height: 18px;
@@ -308,7 +308,7 @@
   border-radius: 999px;
   background: var(--app-warning, #f5a524);
   color: var(--app-warning-ink, #1f1400);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   line-height: 18px;
@@ -643,7 +643,7 @@
   padding: 2px 8px;
   border-radius: 999px;
   color: var(--app-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.02em;
 }
