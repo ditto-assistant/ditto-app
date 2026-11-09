@@ -19,6 +19,10 @@ import {
 } from "@/components/shell/temporaryChatComposer"
 import { documentContentTypeFor } from "@/lib/attachmentRouting"
 import {
+  discardTemporaryUploads,
+  recordTemporaryChatUpload,
+} from "@/lib/temporaryChatUploads"
+import {
   activeTemporaryChatID,
   beginTemporaryChatTurn,
   createTemporaryChat,
@@ -26,7 +30,6 @@ import {
   finishTemporaryChatTurn,
   isTemporaryChatAttachmentPart,
   isTemporaryChatExpired,
-  recordTemporaryChatUploads,
   type TemporaryChatMessage,
   updateTemporaryChatOutput,
 } from "@/lib/temporaryChats"
@@ -48,14 +51,24 @@ function textOf(parts: readonly ContentV2[]): string {
     .trim()
 }
 
+/** At most this many names, each this long, so the note stays small. */
+const ATTACHMENT_NOTE_NAMES = 5
+const ATTACHMENT_NOTE_NAME_CHARS = 60
+
 /** "(attached: notes.md, image)" so the transcript says a file was there. */
 function attachmentNote(parts: readonly ContentV2[]): string {
-  const names = parts
-    .filter(isTemporaryChatAttachmentPart)
+  const attached = parts.filter(isTemporaryChatAttachmentPart)
+  const names = attached
+    .slice(0, ATTACHMENT_NOTE_NAMES)
     .map((part) =>
-      part.type === "image" ? "image" : part.originalFilename || "file"
+      (part.type === "image" ? "image" : part.originalFilename || "file").slice(
+        0,
+        ATTACHMENT_NOTE_NAME_CHARS
+      )
     )
-  return names.length > 0 ? ` (attached: ${names.join(", ")})` : ""
+  const more = attached.length - names.length
+  if (names.length === 0) return ""
+  return ` (attached: ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""})`
 }
 
 /**
@@ -251,6 +264,11 @@ export interface TemporaryChatTurn {
   send: (text: string, attachments?: TemporaryChatAttachments) => Promise<void>
   /** Abandon the running turn. What arrived so far stays on screen. */
   cancel: () => void
+  /**
+   * Abandon the running turn only if it belongs to `chatID` — for a chat
+   * whose session is ending, so its files are not sent after their deletion.
+   */
+  cancelChat: (chatID: string) => void
 }
 
 /**
@@ -278,6 +296,8 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
   // Only the newest send may write results; a cancelled or superseded turn
   // unwinding later must not touch the message the user is now reading.
   let inFlightMessageID: string | null = null
+  // The chat the running turn (uploading or streaming) belongs to.
+  let inFlightChatID: string | null = null
   let requestSeq = 0
   let promptInFlight = false
   let disposed = false
@@ -287,6 +307,7 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
 
   const markIdle = (): void => {
     inFlightMessageID = null
+    inFlightChatID = null
     setStreamingMessageID(null)
     setTemporaryChatStreaming(false)
   }
@@ -303,7 +324,7 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
   })
 
   const cancel = (): void => {
-    const chatID = activeTemporaryChatID()
+    const chatID = inFlightChatID ?? activeTemporaryChatID()
     const messageID = inFlightMessageID
     requestSeq += 1
     uploadAbort?.abort()
@@ -317,6 +338,10 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
       finishTemporaryChatTurn(chatID, messageID, { status: "done" })
     }
     markIdle()
+  }
+
+  const cancelChat = (chatID: string): void => {
+    if (inFlightChatID === chatID) cancel()
   }
 
   const send = async (
@@ -346,6 +371,7 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     const seq = ++requestSeq
     const isCurrent = (): boolean => seq === requestSeq && !disposed
     inFlightMessageID = null
+    inFlightChatID = chatID
     setTemporaryChatStreaming(true)
 
     // Upload first (DITTO-834, DITTO-2499): the model reads attachments from
@@ -365,9 +391,15 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
         kind: "image" | "file"
       ): PromptV2Content | Error => {
         if (result instanceof Error) return result
+        // An upload that finished after its turn was cancelled (its session
+        // ended, or Stop) will never be sent or swept by a session end.
+        if (!isCurrent()) {
+          void discardTemporaryUploads([result.storageKey])
+          return new Error("Turn cancelled")
+        }
         // Recorded as soon as it exists, even if a sibling fails, so the
         // session end deletes it.
-        recordTemporaryChatUploads(chatID, [result.storageKey])
+        recordTemporaryChatUpload(chatID, result.storageKey)
         return uploadPart(result, kind)
       }
       const jobs: Array<Promise<PromptV2Content | Error>> = [
@@ -511,5 +543,5 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     }
   }
 
-  return { streamingMessageID, send, cancel }
+  return { streamingMessageID, send, cancel, cancelChat }
 }

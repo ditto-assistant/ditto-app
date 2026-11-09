@@ -8,7 +8,9 @@ vi.mock("@/api/temporaryUploads", () => ({
 const {
   endAllTemporaryChatSessions,
   endTemporaryChatSession,
+  markTemporaryChatTabLiveForTests,
   pendingTemporaryUploadsForTests,
+  resetTemporaryChatTabForTests,
 } = await import("./temporaryChatUploads")
 const {
   beginTemporaryChatTurn,
@@ -43,6 +45,7 @@ function chatWithUploads(): string {
 describe("ending a temporary chat session (DITTO-2661)", () => {
   beforeEach(() => {
     localStorage.clear()
+    resetTemporaryChatTabForTests("tab-me")
     resetTemporaryChatsForTests()
     hydrateTemporaryChats("user-1")
     deleteMock.mockReset()
@@ -131,6 +134,43 @@ describe("ending a temporary chat session (DITTO-2661)", () => {
     expect(options).toEqual({ expectedUserID: "user-1", keepalive: true })
     expect(findTemporaryChat(first)!.uploads).toEqual([])
     expect(findTemporaryChat(second)!.uploads).toEqual([])
+  })
+
+  // Every tab sees every chat. A tab ends its own sessions and abandoned
+  // ones, never one another live tab is still using.
+  it("leaves a session another live tab is using alone", async () => {
+    const theirs = createTemporaryChat()
+    recordTemporaryChatUploads(theirs.id, [KEY], "tab-other")
+    markTemporaryChatTabLiveForTests("user-1", "tab-other", Date.now())
+    const gone = createTemporaryChat()
+    recordTemporaryChatUploads(
+      gone.id,
+      ["user-1/attachments/temporary/gone.png"],
+      "tab-closed"
+    )
+    markTemporaryChatTabLiveForTests(
+      "user-1",
+      "tab-closed",
+      Date.now() - 5 * 60 * 1000
+    )
+    const mine = createTemporaryChat()
+    recordTemporaryChatUploads(
+      mine.id,
+      ["user-1/attachments/temporary/mine.png"],
+      "tab-me"
+    )
+
+    await endAllTemporaryChatSessions()
+    await endTemporaryChatSession(theirs.id)
+
+    expect(findTemporaryChat(theirs.id)!.uploads).toEqual([KEY])
+    expect(deleteMock).toHaveBeenCalledTimes(1)
+    expect(new Set(deleteMock.mock.calls[0]![0] as string[])).toEqual(
+      new Set([
+        "user-1/attachments/temporary/gone.png",
+        "user-1/attachments/temporary/mine.png",
+      ])
+    )
   })
 
   it("survives a reload: stored uploads are purged when the chats load again", async () => {

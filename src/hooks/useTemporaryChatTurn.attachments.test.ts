@@ -7,6 +7,10 @@ const promptMock = vi.fn<(opts: { input: PromptV2Content[] }) => Promise<void>>(
   async () => {}
 )
 const uploadMock = vi.fn()
+const deleteMock = vi.fn(async (..._args: unknown[]) => ({
+  deleted: 1,
+  pending: 0,
+}))
 
 vi.mock("@/api/LLM", () => ({
   prompt: (opts: { input: PromptV2Content[] }) => promptMock(opts),
@@ -14,6 +18,7 @@ vi.mock("@/api/LLM", () => ({
 }))
 vi.mock("@/api/temporaryUploads", () => ({
   uploadTemporaryChatAttachment: (...args: unknown[]) => uploadMock(...args),
+  deleteTemporaryUploads: (...args: unknown[]) => deleteMock(...args),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
@@ -22,8 +27,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
 }))
 
-const { useTemporaryChatTurn, ATTACHMENTS_ONLY_TEXT } =
-  await import("./useTemporaryChatTurn")
+const {
+  useTemporaryChatTurn,
+  ATTACHMENTS_ONLY_TEXT,
+  temporaryChatTranscriptContext,
+} = await import("./useTemporaryChatTurn")
 const { temporaryChatAttachmentRestore } =
   await import("@/components/shell/temporaryChatComposer")
 const {
@@ -96,6 +104,7 @@ describe("useTemporaryChatTurn attachments", () => {
     hydrateTemporaryChats("user-1")
     promptMock.mockClear()
     uploadMock.mockReset()
+    deleteMock.mockClear()
   })
   afterEach(() => resetTemporaryChatsForTests())
 
@@ -232,6 +241,82 @@ describe("useTemporaryChatTurn attachments", () => {
     expect(signal?.aborted).toBe(true)
     dispose()
     expect(promptMock).not.toHaveBeenCalled()
+  })
+
+  // A file that finishes uploading after its turn was cancelled (its session
+  // ended) is never sent and never swept by a session end: delete it now.
+  it("deletes an upload that finished after its turn was cancelled", async () => {
+    let finish!: (value: unknown) => void
+    uploadMock.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve))
+    )
+    const { turn, dispose } = mountTurn()
+    const sent = turn.send("look", files({ images: [png()] }))
+    await Promise.resolve()
+    const chatID = activeTemporaryChatID()!
+
+    turn.cancelChat(chatID)
+    finish({
+      url: "https://content/late.png?sig",
+      storageKey: "user-1/attachments/temporary/late.png",
+      contentType: "image/png",
+      originalFilename: "late.png",
+    })
+    await sent
+    await vi.waitFor(() =>
+      expect(deleteMock).toHaveBeenCalledWith(
+        ["user-1/attachments/temporary/late.png"],
+        expect.anything()
+      )
+    )
+    dispose()
+
+    expect(promptMock).not.toHaveBeenCalled()
+    expect(findTemporaryChat(chatID)!.uploads).toEqual([])
+  })
+
+  it("cancels only the turn of the chat whose session is ending", async () => {
+    let signal: AbortSignal | undefined
+    uploadMock.mockImplementationOnce(
+      (
+        _item: unknown,
+        _kind: string,
+        _type: string,
+        options: { signal: AbortSignal }
+      ) => {
+        signal = options.signal
+        return new Promise(() => {})
+      }
+    )
+    const { turn, dispose } = mountTurn()
+    void turn.send("look", files({ images: [png()] }))
+    await Promise.resolve()
+
+    turn.cancelChat("some-other-chat")
+    expect(signal?.aborted).toBe(false)
+    turn.cancelChat(activeTemporaryChatID()!)
+    expect(signal?.aborted).toBe(true)
+    dispose()
+  })
+
+  it("caps the attachment names a transcript turn carries", () => {
+    const parts = Array.from({ length: 8 }, (_, index) => ({
+      type: "text/markdown" as const,
+      content: "https://content/x",
+      originalFilename: `${"long-name-".repeat(20)}${index}.md`,
+    }))
+    const context = temporaryChatTranscriptContext([
+      {
+        id: "m",
+        timestamp: 0,
+        input: [{ type: "text", content: "read these" }, ...parts],
+        output: [{ type: "text", content: "ok" }],
+        status: "done",
+      },
+    ])!
+    expect(context).toContain("and 3 more")
+    expect(context).not.toContain("5.md")
+    expect(context.length).toBeLessThan(600)
   })
 
   it("keeps text-only turns unchanged", async () => {

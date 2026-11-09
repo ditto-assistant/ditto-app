@@ -23,6 +23,7 @@ import { useUserAvatar } from "@/hooks/useUserAvatar"
 import {
   endAllTemporaryChatSessions,
   endTemporaryChatSession,
+  startTemporaryChatHeartbeat,
 } from "@/lib/temporaryChatUploads"
 import {
   activeTemporaryChat,
@@ -120,9 +121,18 @@ export default function TemporaryChatSurface() {
     () => chat()?.id,
     (currentChatID, previousChatID) => {
       if (previousChatID && previousChatID !== currentChatID) {
+        // Stop its turn first, or a send still uploading could hand the
+        // model links to files this deletes.
+        turn.cancelChat(previousChatID)
         void endTemporaryChatSession(previousChatID)
       }
     }
+  )
+  // This tab is using its sessions while the surface is open; other tabs
+  // leave them alone until it stops (see temporaryChatUploads).
+  createEffect(
+    () => user()?.uid ?? "",
+    (uid) => (uid ? startTemporaryChatHeartbeat(uid) : undefined)
   )
   onCleanup(() => {
     void endTemporaryChatSession(activeTemporaryChat()?.id)

@@ -61,6 +61,11 @@ export interface TemporaryChat {
    * are deleted when the session ends; see temporaryChatUploads.
    */
   uploads: string[]
+  /**
+   * The browser tab whose session made those uploads. Another tab never ends
+   * a session that a live tab is still using.
+   */
+  uploadOwner?: string
 }
 
 interface TemporaryChatStore {
@@ -183,6 +188,8 @@ function parseChat(raw: unknown): TemporaryChat | null {
     uploads: Array.isArray(value.uploads)
       ? value.uploads.filter((key): key is string => typeof key === "string")
       : [],
+    uploadOwner:
+      typeof value.uploadOwner === "string" ? value.uploadOwner : undefined,
   }
 }
 
@@ -446,12 +453,14 @@ export function finishTemporaryChatTurn(
 /** Remember files a chat uploaded, so its session end can delete them. */
 export function recordTemporaryChatUploads(
   chatID: string,
-  storageKeys: readonly string[]
+  storageKeys: readonly string[],
+  owner?: string
 ): void {
   if (storageKeys.length === 0) return
   setStore((state) => {
     const chat = state.chats.find((chat) => chat.id === chatID)
     if (!chat) return
+    if (owner) chat.uploadOwner = owner
     for (const key of storageKeys) {
       if (!chat.uploads.includes(key)) chat.uploads.push(key)
     }
@@ -481,6 +490,7 @@ export function takeTemporaryChatUploads(chatID: string): string[] {
     const chat = state.chats.find((chat) => chat.id === chatID)
     if (!chat) return
     chat.uploads = []
+    chat.uploadOwner = undefined
     for (const message of chat.messages) {
       const kept = message.input.filter(
         (part) => !isTemporaryChatAttachmentPart(part)
