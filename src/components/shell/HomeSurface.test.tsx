@@ -268,6 +268,18 @@ describe("ThreadEmptyState", () => {
     )
   })
 
+  it("keeps a person's existing draft when a starter is pressed", async () => {
+    appsMocks.connected = false
+    render(() => <ThreadEmptyState />)
+    const starter = screen.getByRole("button", {
+      name: "Start without connecting",
+    })
+    composeMocks.draft = "My own task is already here"
+    await fireEvent.click(starter)
+    expect(composeMocks.setMessage).not.toHaveBeenCalled()
+    expect(composeMocks.focusMainInput).not.toHaveBeenCalled()
+  })
+
   it("greets a fresh account in chat with connect tiles under chat-first onboarding", () => {
     setTestFlags({ chat_onboarding: true, chat_connectors: true })
     appsMocks.connected = false
