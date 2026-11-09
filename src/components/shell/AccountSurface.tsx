@@ -544,12 +544,18 @@ function AccountLanding(props: {
       if (connection.status === "disconnected") continue
       const needsAttention =
         connection.status === "error" || connection.needsReconnect === true
+      // Named as its Chats row is; brand names stay untranslated.
+      const appName =
+        chatProviderName(connection.provider) ??
+        (connection.name || connection.provider)
       services.push({
         id: `chat:${connection.id}`,
-        // Named as its Chats row is; brand names stay untranslated.
+        // The user's own Slack account, told apart from the workspace bot
+        // install listed above under plain "Slack".
         label:
-          chatProviderName(connection.provider) ??
-          (connection.name || connection.provider),
+          connection.provider === "slack"
+            ? t(msg("{{app}} (personal)"), { app: appName })
+            : appName,
         detail: needsAttention
           ? t(msg("Needs attention"))
           : connection.status === "pending"

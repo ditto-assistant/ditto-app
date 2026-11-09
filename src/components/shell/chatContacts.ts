@@ -192,9 +192,14 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   groupme: "GroupMe",
 }
 
-/** The brand name Chats shows for a connected chat app's provider id. */
-export const chatProviderName = (provider: string): string | undefined =>
-  Object.hasOwn(PROVIDER_NAMES, provider) ? PROVIDER_NAMES[provider] : undefined
+/**
+ * The brand name Chats shows for a connected chat app's provider id, with
+ * separators ignored as in `providerContactName` ("google-messages").
+ */
+export const chatProviderName = (provider: string): string | undefined => {
+  const key = provider.toLowerCase().replace(/[^a-z0-9]/g, "")
+  return Object.hasOwn(PROVIDER_NAMES, key) ? PROVIDER_NAMES[key] : undefined
+}
 
 /**
  * A chat-app row represents the provider, not the connected account. Account

@@ -1012,6 +1012,14 @@ describe("AccountSurface", () => {
         status: "disconnected",
         logoKey: "whatsapp",
       },
+      {
+        id: "rcs-1",
+        provider: "google-messages",
+        name: "+15550100",
+        displayName: "",
+        status: "active",
+        logoKey: "googlemessages",
+      },
     ]
 
     render(() => (
@@ -1034,8 +1042,9 @@ describe("AccountSurface", () => {
     ).not.toBeInTheDocument()
     expect(within(section).getByText("Telegram")).toBeInTheDocument()
     expect(within(section).getByText("Rowan Ellis")).toBeInTheDocument()
-    expect(within(section).getByText("Slack")).toBeInTheDocument()
+    expect(within(section).getByText("Slack (personal)")).toBeInTheDocument()
     expect(within(section).getByText("Needs attention")).toBeInTheDocument()
+    expect(within(section).getByText("Google Messages")).toBeInTheDocument()
     // A disconnected app is not a connected service.
     expect(within(section).queryByText("WhatsApp")).not.toBeInTheDocument()
   })
