@@ -4602,7 +4602,10 @@ export default function SendMessage(props: SendMessageProps) {
     return active.id
   }
 
-  const handleStopGeneration = async () => {
+  // `heldTurnID` names the exact turn a Stop held during its send applies
+  // to. Without it, Stop acts on what this composer shows as running; with
+  // it, Stop never picks another running turn in its place.
+  const stopGeneration = async (heldTurnID?: string) => {
     if (temporaryComposerActive()) {
       // A Stop before the temporary stream starts would otherwise hold
       // Submitting until the handoff grace timer runs out.
@@ -4692,6 +4695,7 @@ export default function SendMessage(props: SendMessageProps) {
     // No prompt has been dispatched yet. Stop the local consent/upload path;
     // calling the global stop endpoint here could cancel unrelated remote work.
     if (
+      !heldTurnID &&
       submitInFlight &&
       submission &&
       !submission.dispatched &&
@@ -4731,6 +4735,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Submitting, sent, not yet answered: the turn has no id to cancel yet.
     // Hold the stop and send it the moment the answer names the turn.
     if (
+      !heldTurnID &&
       usesBackendQueueScheduler() &&
       submitInFlight &&
       submission?.dispatched &&
@@ -4760,12 +4765,14 @@ export default function SendMessage(props: SendMessageProps) {
     try {
       if (
         usesBackendQueueScheduler() &&
-        (isSessionStreaming(activeAgentId()) ||
+        (!!heldTurnID ||
+          isSessionStreaming(activeAgentId()) ||
           isWaitingForResponse() ||
           isSubmittingVisible())
       ) {
         const runningRow = activeRunningMessages()[0]
         const turnID =
+          heldTurnID ||
           (runningRow && queueRowID(runningRow)) ||
           activeCommandTurnID() ||
           // Only a submitting turn in this chat: the cancel goes to this
@@ -4888,6 +4895,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (stopRequest() === request) setStopRequest(null)
     }
   }
+  const handleStopGeneration = () => stopGeneration()
 
   const uploadFiles = async (fileArrays: {
     images: Array<string | File>
@@ -6409,9 +6417,7 @@ export default function SendMessage(props: SendMessageProps) {
     // path that learns of the accepted turn after the send settled.
     const carryOutHeldStop = (
       turnID: string | null,
-      heldScope: string | undefined,
-      // Runs only when the Stop is really carried out, just before it.
-      beforeStop?: () => void
+      heldScope: string | undefined
     ) => {
       if (heldScope !== undefined && composerScopeKey() !== heldScope) return
       // Stop acts on the composer's current turn; a newer send now owns it,
@@ -6437,10 +6443,10 @@ export default function SendMessage(props: SendMessageProps) {
         )
         return
       }
-      beforeStop?.()
       setActiveCommandTurnID(turnID)
       flush()
-      void handleStopGeneration()
+      // The accepted turn itself, never whichever turn is running.
+      void stopGeneration(turnID)
     }
     submitCancelled = false
     let receipt: ComposeSubmitReceipt = {
@@ -7336,12 +7342,15 @@ export default function SendMessage(props: SendMessageProps) {
             // Only in the scope Stop was pressed in: by now the user may be
             // on another chat or the temporary composer.
             const heldScope = ownedSubmission.stopScope
+            const heldTurnID = result.command.turnID
             queueMicrotask(() => {
               if (!sameSubmissionAccount()) return
               if (heldScope !== undefined && composerScopeKey() !== heldScope)
                 return
               flush()
-              void handleStopGeneration()
+              // This send's turn, even when another turn is running ahead of
+              // it (the server queued this one).
+              void stopGeneration(heldTurnID)
             })
           }
           return {
@@ -7778,14 +7787,7 @@ export default function SendMessage(props: SendMessageProps) {
                 return
               }
               if (lateTurnID && adoptAcceptedTurn) adoptAcceptedTurn(lateTurnID)
-              if (holdStop)
-                carryOutHeldStop(lateTurnID, heldScope, () => {
-                  // Waiting was released when the outcome was unknown; the
-                  // turn is running after all, so Stop has something to stop,
-                  // as on the accepted path.
-                  setThreadWaiting(targetAgentID, true, undefined, target.kgID)
-                  setIsWaitingForResponse(true)
-                })
+              if (holdStop) carryOutHeldStop(lateTurnID, heldScope)
               if (
                 restoredRevision &&
                 composerRevisions.owns(
