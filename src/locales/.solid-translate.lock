@@ -46989,6 +46989,550 @@
     "You can read this chat, but your agents can't search anything in it.": {
       "hash": "6b741b58e96284e2",
       "source": "You can read this chat, but your agents can't search anything in it."
+    },
+    "Easier-to-read tables in message details": {
+      "hash": "89cb44da1fd5306c",
+      "source": "Easier-to-read tables in message details"
+    },
+    "Read agent message details": {
+      "hash": "1718b59d7766bac9",
+      "source": "Read agent message details"
+    },
+    "Tables in agent message details now expand to the available dialog width, making their contents easier to read.": {
+      "hash": "bd8efdafbec54f9d",
+      "source": "Tables in agent message details now expand to the available dialog width, making their contents easier to read."
+    },
+    "“{{workflow}}” runs a workflow you don't own. Remove that step, then try again.": {
+      "hash": "24dd8887f075bd3a",
+      "source": "“{{workflow}}” runs a workflow you don't own. Remove that step, then try again."
+    },
+    "{{n}} agents": {
+      "hash": "bf5f1e7f067ac8f3",
+      "source": "{{n}} agents"
+    },
+    "{{n}} apps to connect": {
+      "hash": "e09245566bd8d3b7",
+      "source": "{{n}} apps to connect"
+    },
+    "{{n}} ask first": {
+      "hash": "a9ccc9dd651af96e",
+      "source": "{{n}} ask first"
+    },
+    "{{n}} docs": {
+      "hash": "e1689781bbf3b5b2",
+      "source": "{{n}} docs"
+    },
+    "{{n}} notes": {
+      "hash": "236bd0019898910e",
+      "source": "{{n}} notes"
+    },
+    "{{n}} rules": {
+      "hash": "b19bb8c466efb53e",
+      "source": "{{n}} rules"
+    },
+    "{{n}} schedules": {
+      "hash": "ca957f61fe9df933",
+      "source": "{{n}} schedules"
+    },
+    "{{n}} schedules are paused. Turn them on in Workflows when you're ready.": {
+      "hash": "6ba6465c5c2e7086",
+      "source": "{{n}} schedules are paused. Turn them on in Workflows when you're ready."
+    },
+    "{{n}} steps": {
+      "hash": "d45df553ae313389",
+      "source": "{{n}} steps"
+    },
+    "{{n}} tools": {
+      "hash": "4c24b1871153bbd2",
+      "source": "{{n}} tools"
+    },
+    "{{n}} workflows": {
+      "hash": "2687cd67c85b1560",
+      "source": "{{n}} workflows"
+    },
+    "{{name}} is now a template": {
+      "hash": "9c364668106d83ed",
+      "source": "{{name}} is now a template"
+    },
+    "1 agent": {
+      "hash": "868279c53f3a7e35",
+      "source": "1 agent"
+    },
+    "1 app to connect": {
+      "hash": "a397aef597f18bc8",
+      "source": "1 app to connect"
+    },
+    "1 asks first": {
+      "hash": "483bcef4e30483ad",
+      "source": "1 asks first"
+    },
+    "1 doc": {
+      "hash": "01be8ff30a8fb6ac",
+      "source": "1 doc"
+    },
+    "1 note": {
+      "hash": "f8d82b6296800780",
+      "source": "1 note"
+    },
+    "1 rule": {
+      "hash": "343bb384004f683b",
+      "source": "1 rule"
+    },
+    "1 schedule": {
+      "hash": "3c31a9491f25f44f",
+      "source": "1 schedule"
+    },
+    "1 schedule is paused. Turn it on in Workflows when you're ready.": {
+      "hash": "e025d3fe6bd47f55",
+      "source": "1 schedule is paused. Turn it on in Workflows when you're ready."
+    },
+    "1 tool": {
+      "hash": "a9ba045d76a1f76a",
+      "source": "1 tool"
+    },
+    "1 workflow": {
+      "hash": "8f745160c3c8677c",
+      "source": "1 workflow"
+    },
+    "A template is a copy of this Space as it is now. Later changes stay out of it until you update it.": {
+      "hash": "d97c47a4c2052530",
+      "source": "A template is a copy of this Space as it is now. Later changes stay out of it until you update it."
+    },
+    "A template keeps a readable copy of the Space, and this Space's content is encrypted.": {
+      "hash": "515b6b51bf3fffca",
+      "source": "A template keeps a readable copy of the Space, and this Space's content is encrypted."
+    },
+    "A workflow can't be copied": {
+      "hash": "5f54645a1c6ea63a",
+      "source": "A workflow can't be copied"
+    },
+    "And {0} more.": {
+      "hash": "3acaef03bd2b0c19",
+      "source": "And {0} more."
+    },
+    "Apps to connect": {
+      "hash": "07d3d42564ea732b",
+      "source": "Apps to connect"
+    },
+    "Browse, preview, and publish space templates": {
+      "hash": "962c7ebd1acacf8c",
+      "source": "Browse, preview, and publish space templates"
+    },
+    "Check changes": {
+      "hash": "01a78dc34b648590",
+      "source": "Check changes"
+    },
+    "Check the details, then try again.": {
+      "hash": "cc231a1c9784999c",
+      "source": "Check the details, then try again."
+    },
+    "Check the name and version, then try again.": {
+      "hash": "f61ff693cc967ff3",
+      "source": "Check the name and version, then try again."
+    },
+    "Check the template's details": {
+      "hash": "66638c3d9f57d0bf",
+      "source": "Check the template's details"
+    },
+    "Checking what this template will copy…": {
+      "hash": "dc92b6aa2942c8a5",
+      "source": "Checking what this template will copy…"
+    },
+    "Connect your own account for {0}.": {
+      "hash": "dfc7380a30eb71e0",
+      "source": "Connect your own account for {0}."
+    },
+    "Couldn't create the Space": {
+      "hash": "2810d2439ae3e088",
+      "source": "Couldn't create the Space"
+    },
+    "Couldn't stop offering the template": {
+      "hash": "d4d64ace7b6cd3bb",
+      "source": "Couldn't stop offering the template"
+    },
+    "Create in": {
+      "hash": "bf1652052c657884",
+      "source": "Create in"
+    },
+    "Create spaces from templates": {
+      "hash": "3b3a947b6a977507",
+      "source": "Create spaces from templates"
+    },
+    "Create the Space in Personal instead.": {
+      "hash": "695d5c8a4ec8f99c",
+      "source": "Create the Space in Personal instead."
+    },
+    "Created {{name}} from a template": {
+      "hash": "143731bff03ddfa2",
+      "source": "Created {{name}} from a template"
+    },
+    "Encrypted Spaces can't become templates": {
+      "hash": "92c8bab6d96d5a75",
+      "source": "Encrypted Spaces can't become templates"
+    },
+    "Every member of {{org}}": {
+      "hash": "328cd20dc588b2e4",
+      "source": "Every member of {{org}}"
+    },
+    "for {{agent}}": {
+      "hash": "513c42fdd8fb8760",
+      "source": "for {{agent}}"
+    },
+    "From a template": {
+      "hash": "13d7469fafc1c312",
+      "source": "From a template"
+    },
+    "Instructions: {0}": {
+      "hash": "5a1c6a18f8ee747e",
+      "source": "Instructions: {0}"
+    },
+    "It may have been removed, or you no longer have access to it.": {
+      "hash": "95f31ede94e94244",
+      "source": "It may have been removed, or you no longer have access to it."
+    },
+    "Its owner stopped offering it. Spaces made from it earlier keep working.": {
+      "hash": "b36632ea84df7c67",
+      "source": "Its owner stopped offering it. Spaces made from it earlier keep working."
+    },
+    "Its template status couldn't load.": {
+      "hash": "22b6d76284552d25",
+      "source": "Its template status couldn't load."
+    },
+    "Loading templates…": {
+      "hash": "3800ee7191b1cd15",
+      "source": "Loading templates…"
+    },
+    "Loading what this template contains…": {
+      "hash": "b229cf5a9094e41f",
+      "source": "Loading what this template contains…"
+    },
+    "Next steps": {
+      "hash": "dd00d3d3e9f73d27",
+      "source": "Next steps"
+    },
+    "No longer offered. The last version was {0}.": {
+      "hash": "fe25082675750443",
+      "source": "No longer offered. The last version was {0}."
+    },
+    "No one can create a Space from it after this. Spaces already made from it stay as they are.": {
+      "hash": "aee760b2fb02bdfe",
+      "source": "No one can create a Space from it after this. Spaces already made from it stay as they are."
+    },
+    "No template matches \"{0}\".": {
+      "hash": "ec00f12f22d2c966",
+      "source": "No template matches \"{0}\"."
+    },
+    "No templates to use yet.": {
+      "hash": "490b1aaf21b5e801",
+      "source": "No templates to use yet."
+    },
+    "Not a template": {
+      "hash": "bc97293f12e2045c",
+      "source": "Not a template"
+    },
+    "Not copied": {
+      "hash": "3edaa13e11505461",
+      "source": "Not copied"
+    },
+    "Not offered. Unarchive this Space to offer it again.": {
+      "hash": "10c42a3b8381d136",
+      "source": "Not offered. Unarchive this Space to offer it again."
+    },
+    "Nothing changed since the last version.": {
+      "hash": "78a37a6adb0d4d57",
+      "source": "Nothing changed since the last version."
+    },
+    "Nothing changed since version {{version}}, so the template stays as it is.": {
+      "hash": "88ecdef8dbcfdfa1",
+      "source": "Nothing changed since version {{version}}, so the template stays as it is."
+    },
+    "Nothing else to set up. Start a chat in it.": {
+      "hash": "e0e7c8351c8a85d0",
+      "source": "Nothing else to set up. Start a chat in it."
+    },
+    "Offer again": {
+      "hash": "f60e0d007e8733e4",
+      "source": "Offer again"
+    },
+    "Once, on {{when}}": {
+      "hash": "aa66dd3f4ae0a44e",
+      "source": "Once, on {{when}}"
+    },
+    "One of its workflows runs a workflow you don't own. Remove that step, then try again.": {
+      "hash": "aa3e9ce5e7bea77c",
+      "source": "One of its workflows runs a workflow you don't own. Remove that step, then try again."
+    },
+    "Only organization owners and admins can do this": {
+      "hash": "383c93548cfdcade",
+      "source": "Only organization owners and admins can do this"
+    },
+    "Only organization Spaces can be shared with one": {
+      "hash": "661b724a4994c206",
+      "source": "Only organization Spaces can be shared with one"
+    },
+    "Only people who manage this Space": {
+      "hash": "bb88f2218d0cc74c",
+      "source": "Only people who manage this Space"
+    },
+    "Open Workflows": {
+      "hash": "45e9d24665f16eb6",
+      "source": "Open Workflows"
+    },
+    "Publish update": {
+      "hash": "a74a0a4b0bae4a85",
+      "source": "Publish update"
+    },
+    "Publishing…": {
+      "hash": "582e0f1abad43e9e",
+      "source": "Publishing…"
+    },
+    "Remove a workflow or schedule you no longer use, then try again.": {
+      "hash": "16035cad89d8b28c",
+      "source": "Remove a workflow or schedule you no longer use, then try again."
+    },
+    "Remove some agents, docs or workflows from the Space, then try again.": {
+      "hash": "338d06d292f6a126",
+      "source": "Remove some agents, docs or workflows from the Space, then try again."
+    },
+    "Remove the keys or passwords Ditto found, then publish again. Nothing was published.": {
+      "hash": "d3637418c0da7d68",
+      "source": "Remove the keys or passwords Ditto found, then publish again. Nothing was published."
+    },
+    "Remove them from the Space, then check again.": {
+      "hash": "818d06b234de3658",
+      "source": "Remove them from the Space, then check again."
+    },
+    "runs {{workflow}}": {
+      "hash": "465963edcf927964",
+      "source": "runs {{workflow}}"
+    },
+    "Schedules": {
+      "hash": "221ff19c904c30d0",
+      "source": "Schedules"
+    },
+    "Search templates": {
+      "hash": "04b9835b977e1fc3",
+      "source": "Search templates"
+    },
+    "Shared with {{org}}": {
+      "hash": "dcfb2b2fbe187cc0",
+      "source": "Shared with {{org}}"
+    },
+    "Start a new Space from a copy of another, or offer one of yours.": {
+      "hash": "0cba18796bb66d1c",
+      "source": "Start a new Space from a copy of another, or offer one of yours."
+    },
+    "Start a Space from a template": {
+      "hash": "58c7d1f4c4930b9e",
+      "source": "Start a Space from a template"
+    },
+    "Start with agents, docs and workflows already set up": {
+      "hash": "5396eb5d5c4624a5",
+      "source": "Start with agents, docs and workflows already set up"
+    },
+    "starts paused": {
+      "hash": "55c0fe3dc0d08897",
+      "source": "starts paused"
+    },
+    "Stop offering": {
+      "hash": "23de2b31695da634",
+      "source": "Stop offering"
+    },
+    "Stop offering {{name}}?": {
+      "hash": "5eb129d0f46dbb33",
+      "source": "Stop offering {{name}}?"
+    },
+    "Template": {
+      "hash": "0575f29df888a27e",
+      "source": "Template"
+    },
+    "Template name": {
+      "hash": "7b905ed0eaf2ffb0",
+      "source": "Template name"
+    },
+    "Template no longer offered": {
+      "hash": "99d548e2ddde9243",
+      "source": "Template no longer offered"
+    },
+    "Template updated to version {{version}}": {
+      "hash": "fcf5626854d6b2b7",
+      "source": "Template updated to version {{version}}"
+    },
+    "Template, private, version {0}": {
+      "hash": "a97da34fa9e5f79b",
+      "source": "Template, private, version {0}"
+    },
+    "Template, shared with {0}, version {1}": {
+      "hash": "f726b05a714d0927",
+      "source": "Template, shared with {0}, version {1}"
+    },
+    "Templates": {
+      "hash": "56b564b75c7fdb48",
+      "source": "Templates"
+    },
+    "Templates couldn't load.": {
+      "hash": "ccd0807b0c52ce4a",
+      "source": "Templates couldn't load."
+    },
+    "The Space behind this template is archived": {
+      "hash": "f547207a991a2ab4",
+      "source": "The Space behind this template is archived"
+    },
+    "These places look like they hold a secret, so nothing was published:": {
+      "hash": "1cbe84e911d84511",
+      "source": "These places look like they hold a secret, so nothing was published:"
+    },
+    "They start paused. Turn each one on when ready.": {
+      "hash": "de29966861dc134e",
+      "source": "They start paused. Turn each one on when ready."
+    },
+    "This request changed since you sent it": {
+      "hash": "e32bca7a8b6c1dc3",
+      "source": "This request changed since you sent it"
+    },
+    "This Space as a template": {
+      "hash": "6685b3bb688c178b",
+      "source": "This Space as a template"
+    },
+    "This Space contains something that looks like a secret": {
+      "hash": "1d405d1fca1bbcc5",
+      "source": "This Space contains something that looks like a secret"
+    },
+    "This Space is too large for a template": {
+      "hash": "456e323bd124bdd5",
+      "source": "This Space is too large for a template"
+    },
+    "This Space isn't owned by an organization. Choose Private instead.": {
+      "hash": "682f18eb854dca8d",
+      "source": "This Space isn't owned by an organization. Choose Private instead."
+    },
+    "This template copies only the Space's name and description.": {
+      "hash": "4bee83781b7bb7f7",
+      "source": "This template copies only the Space's name and description."
+    },
+    "This template couldn't load.": {
+      "hash": "79aed2c1319f3f42",
+      "source": "This template couldn't load."
+    },
+    "This template is no longer offered": {
+      "hash": "caef5f091abeb6de",
+      "source": "This template is no longer offered"
+    },
+    "This template isn't available": {
+      "hash": "bb0e7afc19bb65f6",
+      "source": "This template isn't available"
+    },
+    "This template isn't available to use right now.": {
+      "hash": "345d76d19fbac142",
+      "source": "This template isn't available to use right now."
+    },
+    "Unarchive that Space to publish or use its template again.": {
+      "hash": "bd04d1f5c5f9bbfd",
+      "source": "Unarchive that Space to publish or use its template again."
+    },
+    "Update template": {
+      "hash": "cdf3d76a7834d5c5",
+      "source": "Update template"
+    },
+    "Update the template": {
+      "hash": "c148f198c44a228c",
+      "source": "Update the template"
+    },
+    "Upgrade your plan, or delete a Space you no longer use.": {
+      "hash": "cd0c2549e08144ac",
+      "source": "Upgrade your plan, or delete a Space you no longer use."
+    },
+    "Upgrade your plan, or remove something you no longer use.": {
+      "hash": "6a335ed5a1faa5a8",
+      "source": "Upgrade your plan, or remove something you no longer use."
+    },
+    "Use as template": {
+      "hash": "94136d3154733a52",
+      "source": "Use as template"
+    },
+    "Use this Space as a template": {
+      "hash": "b01738debd602d2c",
+      "source": "Use this Space as a template"
+    },
+    "Used by {0}": {
+      "hash": "cde4a6d6286eae9f",
+      "source": "Used by {0}"
+    },
+    "What it copies": {
+      "hash": "91f125244f4869ec",
+      "source": "What it copies"
+    },
+    "When this feature is available for your account, explore space templates, preview their contents, and create a space from one in Settings or from the space switcher. You can also prepare a template to publish and run a dry run before submitting it.": {
+      "hash": "3b9fdb79999c3562",
+      "source": "When this feature is available for your account, explore space templates, preview their contents, and create a space from one in Settings or from the space switcher. You can also prepare a template to publish and run a dry run before submitting it."
+    },
+    "Who can use it": {
+      "hash": "82d9af69e1a18656",
+      "source": "Who can use it"
+    },
+    "Whose templates": {
+      "hash": "1a781ead769bdf5c",
+      "source": "Whose templates"
+    },
+    "You connect your own account. No connection or sign-in is copied.": {
+      "hash": "ea0e20181423e334",
+      "source": "You connect your own account. No connection or sign-in is copied."
+    },
+    "You're at your workflow or schedule limit": {
+      "hash": "e055748f3be12622",
+      "source": "You're at your workflow or schedule limit"
+    },
+    "You're in {0}": {
+      "hash": "ed6714b932498f17",
+      "source": "You're in {0}"
+    },
+    "You've reached a plan limit": {
+      "hash": "3188058759eedbdc",
+      "source": "You've reached a plan limit"
+    },
+    "You've reached your Space limit": {
+      "hash": "e5415b20c82dfe8d",
+      "source": "You've reached your Space limit"
+    },
+    "Your earlier request already created this Space, so no second copy was made.": {
+      "hash": "ee375389da84c717",
+      "source": "Your earlier request already created this Space, so no second copy was made."
+    },
+    "your organization": {
+      "hash": "bb0bdf0a41b52187",
+      "source": "your organization"
+    },
+    "Yours": {
+      "hash": "54b26f7d3d0ddc66",
+      "source": "Yours"
+    },
+    "More reliable Space settings": {
+      "hash": "a2d0660054dcc273",
+      "source": "More reliable Space settings"
+    },
+    "Settings no longer freezes when you switch to a Space that is still loading, including a newly created Space.": {
+      "hash": "e91303dcc10c8848",
+      "source": "Settings no longer freezes when you switch to a Space that is still loading, including a newly created Space."
+    },
+    "Settings stays responsive while a Space loads": {
+      "hash": "762cce2d6d4198df",
+      "source": "Settings stays responsive while a Space loads"
+    },
+    "Ditto didn't finish answering before you left. Your question is back in the box; send it again when you're ready.": {
+      "hash": "1de5c7cf6d3266ca",
+      "source": "Ditto didn't finish answering before you left. Your question is back in the box; send it again when you're ready."
+    },
+    "Pick up where you left off on Home": {
+      "hash": "7a16e45bfd05609c",
+      "source": "Pick up where you left off on Home"
+    },
+    "Return to Home or reload the app and your recent question and answer are still there. If a reload interrupts an answer, your question returns to the composer so you can choose whether to send it again.": {
+      "hash": "0bfc9d52fea70c71",
+      "source": "Return to Home or reload the app and your recent question and answer are still there. If a reload interrupts an answer, your question returns to the composer so you can choose whether to send it again."
+    },
+    "Your Home conversation survives a reload": {
+      "hash": "58ed3fa482e98372",
+      "source": "Your Home conversation survives a reload"
     }
   }
 }

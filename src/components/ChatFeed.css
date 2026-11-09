@@ -754,6 +754,26 @@ body.kb-open
   max-width: 100%;
 }
 
+/* The dialog portals to the top-drawer root on <body>, outside
+   `.product-shell`, so the feed's row and assistant-bubble width rules
+   (app.css) never reach it. Without them an assistant bubble shrink-wraps to
+   its content, and a view card (a table whose surface sets
+   `container-type: inline-size`, which contributes zero intrinsic width)
+   collapsed into a ~100px word-per-line column beside empty space. Restate
+   the two rules the feed gives the row and the reply. */
+.agent-activity-dialog-body .chat-message-row {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.agent-activity-dialog-body
+  .chat-message-row.is-assistant
+  .chat-message-bubble {
+  width: 100%;
+  min-width: 0;
+}
+
 .message-pair {
   display: flex;
   flex-direction: column;

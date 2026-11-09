@@ -628,6 +628,20 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:19:00.000Z",
   },
   {
+    // An MCP exchange whose reply is a table card, opened in the audit
+    // dialog (which portals outside `.product-shell`).
+    id: "sim-agent-view-dialog",
+    type: "chat",
+    title: "Agent View Dialog QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T01:30:00.000Z",
+    updatedAt: "2026-04-30T01:31:00.000Z",
+  },
+  {
     // DITTO-2489: a long run of agent traffic and compaction markers between
     // two human turns, which the feed collapses into one group row.
     id: "sim-agent-activity-run",
@@ -1589,6 +1603,25 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           sentFrom: { surface: "mcp", client: "Codex" },
           messageOrigin: "mcp",
         },
+      },
+    ],
+  ],
+  [
+    "sim-agent-view-dialog",
+    [
+      {
+        ...makeSimulatorPartsMemory(
+          "agent-view-dialog-memory",
+          [makeText("Put the comparison in a table.")],
+          viewTurnParts(
+            (servedViews as { type: string }[]).find(
+              (view) => view.type === "table"
+            ),
+            0
+          ),
+          "2026-04-30T01:31:00.000Z"
+        ),
+        messageOrigin: "mcp",
       },
     ],
   ],
