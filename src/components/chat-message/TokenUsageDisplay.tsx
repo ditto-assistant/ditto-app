@@ -380,13 +380,20 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
               >
                 <div class="font-medium">
                   <T>Fast tools</T> ·{" "}
-                  {trace().mode === "mercury" ? "Mercury" : "Mercury + Jev"}
+                  {trace().mode === "main_only"
+                    ? t(msg("Selected model only"))
+                    : trace().mode === "mercury"
+                      ? "Mercury"
+                      : "Mercury + Jev"}
                 </div>
                 <div class="text-muted-foreground">
                   <T>Selected final model</T>: {trace().mainModel}
                 </div>
                 <div class="tabular-nums">
-                  <T>Model spend</T>: {modelSpend(trace().costNanoUsd)} / $
+                  {trace().steps.some((step) => step.role === "tool")
+                    ? t(msg("Model and tool spend"))
+                    : t(msg("Model spend"))}
+                  : {modelSpend(trace().costNanoUsd)} / $
                   {(trace().limitNanoUsd / 1e9).toFixed(2)}
                 </div>
                 <ol class="space-y-1">

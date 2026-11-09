@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   known: true,
   graph: "" as string | undefined,
   fundingKind: "",
+  boundedWeb: false,
 }))
 const setup = vi.hoisted(() => ({
   post: vi.fn().mockResolvedValue({}),
@@ -48,12 +49,28 @@ beforeEach(() => {
   state.known = true
   state.graph = ""
   state.fundingKind = ""
+  state.boundedWeb = false
   setup.post.mockClear()
   setup.refetch.mockClear()
 })
 afterEach(cleanup)
 
 describe("Fast tools control", () => {
+  it("uses the advertised bounded web mode and persists the comparison planner", () => {
+    state.boundedWeb = true
+    render(() => <TrajectoryControl />)
+    flush()
+    fireEvent.click(screen.getByRole("switch", { name: "Fast tools" }))
+    flush()
+    expect(readTrajectoryControl("test-user")?.mode).toBe("mercury")
+    expect(screen.getByLabelText("Turn spend limit")).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("Tool planner"), {
+      target: { value: "main_only" },
+    })
+    flush()
+    expect(readTrajectoryControl("test-user")?.mode).toBe("main_only")
+  })
+
   it("explains the legacy reserve while preserving explicit opt-in", () => {
     state.fundingKind = "legacy_wallet"
     render(() => <TrajectoryControl />)
