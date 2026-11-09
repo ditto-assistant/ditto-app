@@ -229,7 +229,6 @@ async function phoneRun(browser: Browser, dark: boolean) {
     const r = el.getBoundingClientRect()
     return {
       role: el.getAttribute("role"),
-      modal: el.getAttribute("aria-modal"),
       left: r.left,
       right: r.right,
       bottom: Math.round(r.bottom),
@@ -300,12 +299,27 @@ async function phoneRun(browser: Browser, dark: boolean) {
   await page.waitForTimeout(500)
   assert.equal(await sheet(page).count(), 0, "a swipe down closes it")
 
-  // A reply with tool activity keeps its Details row in the bubble.
-  const details = await page.evaluate(
-    () =>
-      document.querySelectorAll(
-        ".chat-message-row.has-action-sheet .chat-activity-group-trigger"
-      ).length
+  // A reply with tool activity keeps its Details row in the bubble: every
+  // phone bubble that has an activity group shows its trigger. (The seeded
+  // main thread may have none; the preview QA covers a real one.)
+  const details = await page.evaluate(() => {
+    const rows = [
+      ...document.querySelectorAll(".chat-message-row.has-action-sheet"),
+    ]
+    const withActivity = rows.filter((r) =>
+      r.querySelector(".chat-activity-group")
+    )
+    return {
+      withActivity: withActivity.length,
+      withTrigger: withActivity.filter((r) =>
+        r.querySelector(".chat-activity-group-trigger")
+      ).length,
+    }
+  })
+  assert.equal(
+    details.withTrigger,
+    details.withActivity,
+    "every phone reply with tool activity keeps its Details row"
   )
   results[`${tag}.detailsRows`] = details
   await context.close()

@@ -557,6 +557,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // without a gesture or eat the next tap.
   createEffect(usesActionSheet, (uses) => {
     if (uses) return
+    cancelPress()
     setActionSheetOpen(false)
     swallowNextClick = false
     clearTimeout(swallowReset)

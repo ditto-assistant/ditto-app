@@ -47,6 +47,9 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
   const [copied, setCopied] = createSignal(false)
   const [drag, setDrag] = createSignal(0)
   let dragStart: { y: number; t: number; pointerId: number } | null = null
+  // The latest movement segment: a quick flick at the end of a slow drag
+  // should still close the sheet, so velocity is not the whole-drag average.
+  let dragLast: { y: number; t: number; v: number } | null = null
   let content: HTMLElement | undefined
   let firstAction: HTMLButtonElement | undefined
   let doneButton: HTMLButtonElement | undefined
@@ -111,22 +114,30 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
       t: event.timeStamp,
       pointerId: event.pointerId,
     }
+    dragLast = { y: event.clientY, t: event.timeStamp, v: 0 }
     ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
   }
   const moveDrag = (event: PointerEvent) => {
     if (!dragStart || dragStart.pointerId !== event.pointerId) return
     setDrag(Math.max(0, event.clientY - dragStart.y))
+    if (dragLast && event.timeStamp > dragLast.t) {
+      const v = (event.clientY - dragLast.y) / (event.timeStamp - dragLast.t)
+      dragLast = { y: event.clientY, t: event.timeStamp, v }
+    }
   }
   const endDrag = (event: PointerEvent) => {
     if (!dragStart || dragStart.pointerId !== event.pointerId) return
     const distance = Math.max(0, event.clientY - dragStart.y)
-    const velocity = distance / Math.max(1, event.timeStamp - dragStart.t)
+    const average = distance / Math.max(1, event.timeStamp - dragStart.t)
+    const velocity = Math.max(average, dragLast?.v ?? 0)
     dragStart = null
+    dragLast = null
     if (distance > DISMISS_DISTANCE || velocity > DISMISS_VELOCITY) close()
     else setDrag(0)
   }
   const cancelDrag = () => {
     dragStart = null
+    dragLast = null
     setDrag(0)
   }
 
