@@ -171,6 +171,17 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => mocks.desktop,
 }))
 
+// vi.clearAllMocks clears calls, not the shared draft or thread values.
+beforeEach(() => {
+  vi.clearAllMocks()
+  composeMocks.draft = ""
+  composeMocks.departing = null
+  threadState.activeThreadId = null
+  threadState.sessions = []
+  threadState.agents = []
+  clearPendingAgentThread()
+})
+
 describe("ThreadEmptyState", () => {
   beforeEach(() => {
     window.localStorage.clear()
@@ -375,8 +386,27 @@ describe("ThreadEmptyState", () => {
       screen.queryByRole("button", { name: "Connect apps" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Which apps should I connect?" })
-    ).not.toBeInTheDocument()
+      screen.getByRole("button", { name: "Start without connecting" })
+    ).toBeInTheDocument()
+  })
+
+  it("prefills and focuses the app-free task when connection reads failed", async () => {
+    // useHasConnectedApps returns undefined when either query has no usable
+    // result, for pending and failed reads alike. Do not interpret it as a
+    // reason to withhold a task that needs neither query.
+    appsMocks.connected = undefined
+    appsMocks.catalog = () => undefined
+    welcomeMocks.pending = true
+    setTestFlags({ chat_onboarding: true })
+    render(() => <ThreadEmptyState />)
+    expect(screen.queryByTestId("chat-onboarding-tiles")).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start without connecting" })
+    )
+    expect(composeMocks.setMessage).toHaveBeenCalledWith(
+      expect.stringContaining("Help me plan tomorrow morning from 9 to 12.")
+    )
+    expect(composeMocks.focusMainInput).toHaveBeenCalledOnce()
   })
 
   it("drops the apps nudge once an app is connected, and in another bot's chat", () => {

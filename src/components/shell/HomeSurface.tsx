@@ -93,9 +93,13 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
           : t(msg("What can I help with?"))))
   const surfaces = useSurfaceCoordinator()
   const hasConnectedApps = useHasConnectedApps()
-  // Offer an app-free starter until the first app is connected. Unknown
-  // (still loading) is not "none": the nudge never flashes at an account that
-  // already has apps.
+  // A no-app task is safe before the connection reads settle, including when
+  // either read fails. Only the optional setup nudge needs a confirmed empty
+  // catalog, so existing connections never flash a setup request.
+  const offerNoAppsStarter = () =>
+    !bot() &&
+    (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId)) &&
+    hasConnectedApps() !== true
   const nudgeConnectApps = () => !bot() && hasConnectedApps() === false
   // Connections remain optional; the first useful task needs no apps.
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
@@ -135,7 +139,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
   const botDescription = () => {
     const value = bot()?.metadata.description
     if (typeof value === "string" && value.trim()) return value.trim()
-    return nudgeConnectApps()
+    return offerNoAppsStarter()
       ? t(
           msg(
             "I'm Ditto, your main agent. Start with a small task, no connected apps needed. Try planning tomorrow morning: you'll get a simple schedule and three priorities."
@@ -158,11 +162,11 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
     // A bot's chat starts from what that bot does, not Main's suggestions.
     const current = bot()
     if (current) return botStarters(current, t)
+    if (offerNoAppsStarter()) return noAppsStarters(t)
     const list = welcomeSuggestions.isPending
       ? WELCOME_SUGGESTION_FALLBACKS
       : (queryData(welcomeSuggestions)?.suggestions ??
         WELCOME_SUGGESTION_FALLBACKS)
-    if (nudgeConnectApps()) return noAppsStarters(t)
     return suggestedWorkflow() ? list.slice(0, 2) : list
   })
   const starterIcons = ["memory-dropdown", "doc", "search"] as const
