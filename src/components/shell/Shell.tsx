@@ -1,10 +1,4 @@
-import {
-  ChevronDown,
-  Ghost,
-  House,
-  MessageCircle,
-  Search,
-} from "lucide-solid"
+import { ChevronDown, Ghost, House, MessageCircle, Search } from "lucide-solid"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import {
   DropdownMenu,

@@ -9,6 +9,7 @@ vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => [],
     available: () => false,
+    agentsAvailable: () => false,
     sectionOf: () => undefined,
     create: async () => null,
     rename: async () => {},
@@ -462,6 +463,11 @@ vi.mock("@/hooks/useAuth", () => ({
       displayName: "Alan",
       email: "alan@example.com",
     }),
+    // The account menu lists saved sessions (SidebarAccountSwitcher).
+    accountSessions: () => [],
+    activeAccountID: () => "user-1",
+    switchAccount: async () => {},
+    addAccount: async () => {},
   }),
 }))
 
@@ -2185,7 +2191,9 @@ describe("Shell desktop sidebar", () => {
 
     render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
 
-    const header = screen.getByRole("banner")
+    // The desktop pane has its own panel header, so find the shell's.
+    const header = document.querySelector<HTMLElement>("header.shell-header")!
+    expect(header).toHaveAttribute("data-device", "desktop")
     expect(
       within(header).queryByRole("button", { name: "Open app menu" })
     ).toBeNull()
