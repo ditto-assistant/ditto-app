@@ -273,7 +273,8 @@ function useSettingsContent(
       case "feedback":
         return <FeedbackTabContent />
       case "apps":
-        return <AppsTabContent showTitle={showPageTitle()} />
+        // The Settings layout names the Connectors page above its tab strip.
+        return <AppsTabContent showTitle={false} />
       case "agents":
         return <AgentsSurface />
       case "workflows":

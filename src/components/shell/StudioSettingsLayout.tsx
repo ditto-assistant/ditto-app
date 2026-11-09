@@ -121,19 +121,12 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
         >
           <Show
             when={
-              props.enabled &&
-              layout() !== "settings" &&
-              props.activeTab !== "agents" &&
-              props.activeTab !== "apps"
+              props.enabled && layout() !== "settings"
             }
           >
-            <header
-              class={
-                props.activeTab === "models"
-                  ? "sr-only"
-                  : "studio-configuration-heading"
-              }
-            >
+            {/* Every tab of a page shows the same page heading, so switching
+                tabs in its strip never makes the title jump (DITTO-2597). */}
+            <header class="studio-configuration-heading">
               <h1>{t(settingsPageTitleForTab(props.activeTab))}</h1>
             </header>
           </Show>
