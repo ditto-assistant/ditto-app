@@ -7770,7 +7770,13 @@ export default function SendMessage(props: SendMessageProps) {
                   ? await watch.named(HELD_STOP_NAME_WAIT_MS)
                   : (late?.turnID ?? null)
               watch.dispose()
-              if (!late || !sameSubmissionAccount()) return
+              if (!sameSubmissionAccount()) return
+              if (!late) {
+                // Never confirmed: a Stop held for it says it found nothing
+                // to stop, rather than vanishing.
+                if (holdStop) carryOutHeldStop(null, heldScope)
+                return
+              }
               if (lateTurnID && adoptAcceptedTurn) adoptAcceptedTurn(lateTurnID)
               if (holdStop)
                 carryOutHeldStop(lateTurnID, heldScope, () => {

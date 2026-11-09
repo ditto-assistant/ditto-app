@@ -886,6 +886,7 @@ vi.mock("@/api/LLM", () => ({
 vi.mock(import("@/lib/chatTurnAcceptance"), async (importOriginal) => ({
   ...(await importOriginal()),
   HELD_STOP_NAME_WAIT_MS: 1_500,
+  TURN_RECONCILE_MS: 3_000,
 }))
 
 vi.mock(import("@/api/chatSocket"), async (importOriginal) => {
@@ -10111,6 +10112,45 @@ describe("SendMessage", () => {
           mockSocketExecuteCommand.mockReset()
         }
       }, 10_000)
+
+      it("says a held Stop found nothing to stop when the send is never confirmed", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        let failSubmit!: (error: unknown) => void
+        mockSocketExecuteCommand.mockImplementation(
+          async (command: { name: string }) => {
+            if (command.name !== "turn.submit") throw new Error("unexpected")
+            return new Promise((_resolve, reject) => {
+              failSubmit = reject
+            })
+          }
+        )
+        try {
+          renderSendMessage()
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          )
+          fireEvent.click(await screen.findByLabelText("Stop generation"))
+          failSubmit(new Error("Chat command acknowledgement timed out"))
+          await waitFor(() => expect(unconfirmed()).toHaveLength(1), {
+            timeout: 6_000,
+          })
+          // No frame ever arrives for it; the reconcile window runs out.
+          await waitFor(
+            () =>
+              expect(toast.info).toHaveBeenCalledWith(
+                "Couldn't stop the response yet. Press Stop once it starts."
+              ),
+            { timeout: 5_000 }
+          )
+          expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          expect(toastedWith(toast.info, "sent after all")).toEqual([])
+          expect(unsent()).toEqual([])
+        } finally {
+          mockSocketExecuteCommand.mockReset()
+        }
+      }, 15_000)
 
       it("does not claim the text is back when it could not be put back", async () => {
         mockCommandProtocolEnabled[1](true)
