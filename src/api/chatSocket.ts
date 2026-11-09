@@ -283,8 +283,8 @@ export function isCommandInProgress(error: unknown): boolean {
 /**
  * A rejection the server made deliberately and will make again: the turn was
  * NOT accepted. Everything else after dispatch (timeouts, a dropped socket, a
- * network error, an answer we could not read, a retryable nack) leaves it
- * unknown whether the server has the turn.
+ * network error, an answer we could not read, a retryable nack) may leave it
+ * unknown whether the server has the turn; see `isUnknownCommandOutcome`.
  */
 export function isDefinitiveCommandRejection(error: unknown): boolean {
   return (
@@ -296,12 +296,17 @@ export function isDefinitiveCommandRejection(error: unknown): boolean {
 
 /**
  * After dispatch, a failure that says nothing about whether the server has
- * the turn: a timeout, a dropped socket, a network error, or a gateway error
- * in front of the API. Any command answer (ack or nack) or a response the
- * API itself produced is an answer, not this.
+ * the turn: a timeout, a dropped socket, a network error, a gateway error in
+ * front of the API, or a retryable nack. The backend answers
+ * `temporarily_unavailable` (retryable) when its transaction commit fails,
+ * and a failed commit may still have landed, so a retryable nack does not
+ * prove the turn was refused. `command_in_progress` is excluded: the caller
+ * treats it as accepted. A non-retryable nack, or a response the API itself
+ * produced, is a real answer.
  */
 export function isUnknownCommandOutcome(error: unknown): boolean {
-  if (error instanceof ChatCommandError) return false
+  if (error instanceof ChatCommandError)
+    return error.retryable && error.code !== "command_in_progress"
   const status = getErrorStatus(error)
   return status === undefined || status === 408 || status >= 502
 }

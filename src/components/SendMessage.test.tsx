@@ -9878,6 +9878,31 @@ describe("SendMessage", () => {
         }
       })
 
+      it("calls a retryable nack unconfirmed, not unsent: its commit may have landed", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        mockSocketExecuteCommand.mockRejectedValueOnce(
+          new ChatCommandError({
+            type: "command.nack",
+            code: "temporarily_unavailable",
+            error: "could not commit chat command",
+            retryable: true,
+          } as ChatSocketEvent)
+        )
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() => expect(unconfirmed()).toHaveLength(1), {
+          timeout: 6_000,
+        })
+        expect(unsent()).toEqual([])
+        expect(mockSetMessage).toHaveBeenLastCalledWith(
+          "Write a 600-word story"
+        )
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+      }, 10_000)
+
       it("still says unsent at once, and restores the draft, for a definitive rejection", async () => {
         mockCommandProtocolEnabled[1](true)
         mockMessage[1]("Write a 600-word story")

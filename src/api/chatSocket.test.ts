@@ -10,9 +10,12 @@ import {
   type ChatSocketStatus,
   type ChatSocketTicket,
   type ChatWebSocketLike,
+  ChatCommandError,
   createChatSocketClient,
   enqueueChatMessageREST,
   editQueuedChatMessageREST,
+  isDefinitiveCommandRejection,
+  isUnknownCommandOutcome,
   listChatQueueSummariesREST,
   mintChatSocketTicket,
   newClientMessageID,
@@ -511,6 +514,31 @@ describe("createChatSocketClient", () => {
     })
     expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
     client.close()
+  })
+
+  it("classifies a send's failure as refused, unknown or in progress", () => {
+    const nack = (code: string, retryable: boolean) =>
+      new ChatCommandError({
+        type: "command.nack",
+        code,
+        error: "server text",
+        retryable,
+      } as ChatSocketEvent)
+    // A deliberate refusal: the turn was not accepted.
+    expect(isDefinitiveCommandRejection(nack("forbidden", false))).toBe(true)
+    expect(isUnknownCommandOutcome(nack("forbidden", false))).toBe(false)
+    // A retryable nack may follow a commit that landed: unknown.
+    const retryable = nack("temporarily_unavailable", true)
+    expect(isDefinitiveCommandRejection(retryable)).toBe(false)
+    expect(isUnknownCommandOutcome(retryable)).toBe(true)
+    // Still executing: the caller treats it as accepted, not unknown.
+    expect(isUnknownCommandOutcome(nack("command_in_progress", true))).toBe(
+      false
+    )
+    // Transport failures and gateway errors are unknown; API answers are not.
+    expect(isUnknownCommandOutcome(new Error("socket closed"))).toBe(true)
+    expect(isUnknownCommandOutcome(new DittoHTTPError(504, "x"))).toBe(true)
+    expect(isUnknownCommandOutcome(new DittoHTTPError(400, "x"))).toBe(false)
   })
 
   it("uses REST commands when ticket negotiation succeeds but WS is unavailable", async () => {
