@@ -379,13 +379,14 @@ export async function loadAuthPage(
       params[name] = consent.searchParams.get(name) || ""
     const clientID = params.client_id
     const urlClient = /^https?:\/\//i.test(clientID)
-    const profilePromise =
-      clientID && !urlClient
-        ? authAPI<ConsentProfile>(
-            context,
-            `/api/v5/consent-profile/${encodeURIComponent(clientID)}`
-          )
-        : Promise.resolve({ status: 200, data: null })
+    // A client-metadata URL has a profile too: the name its own document
+    // publishes ("Claude Code"), resolved by the backend.
+    const profilePromise = clientID
+      ? authAPI<ConsentProfile>(
+          context,
+          `/api/v5/consent-profile/${encodeURIComponent(clientID)}`
+        )
+      : Promise.resolve({ status: 200, data: null })
     const contextPromise =
       clientID && !urlClient && page.session?.canAccess
         ? authAPI<ConsentContext>(
