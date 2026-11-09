@@ -47821,6 +47821,18 @@
     "Sidebar labels, counts, and notes that were smaller than 12px are now at least 12px, making them easier to read.": {
       "hash": "2543eed28210dba1",
       "source": "Sidebar labels, counts, and notes that were smaller than 12px are now at least 12px, making them easier to read."
+    },
+    "A clearer chat": {
+      "hash": "d11b7261f7ad8984",
+      "source": "A clearer chat"
+    },
+    "Assistant replies are easier to follow": {
+      "hash": "94c8fb89be99c0fe",
+      "source": "Assistant replies are easier to follow"
+    },
+    "Ditto's replies now sit in a soft, themed bubble, while code tasks and connector transcripts keep their own layouts. Reply details, menus, and focus indicators remain easy to access.": {
+      "hash": "cec0caec0ee8fa29",
+      "source": "Ditto's replies now sit in a soft, themed bubble, while code tasks and connector transcripts keep their own layouts. Reply details, menus, and focus indicators remain easy to access."
     }
   }
 }
