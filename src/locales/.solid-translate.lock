@@ -48010,6 +48010,18 @@
       "hash": "4f55a6fab88eb013",
       "source": "Zebra account"
     },
+    "Answers appear below cards": {
+      "hash": "f48e5d589d6c6432",
+      "source": "Answers appear below cards"
+    },
+    "Assistant replies now keep workflow cards and other details outside the message bubble, with the final answer displayed beneath them. The layout stays steady while a reply streams.": {
+      "hash": "cd422f6cc710d449",
+      "source": "Assistant replies now keep workflow cards and other details outside the message bubble, with the final answer displayed beneath them. The layout stays steady while a reply streams."
+    },
+    "Clearer assistant replies": {
+      "hash": "a7be1774983defb9",
+      "source": "Clearer assistant replies"
+    },
     "Use Ditto in ChatGPT or Claude": {
       "hash": "1a8efbe2ea23d99c",
       "source": "Use Ditto in ChatGPT or Claude"

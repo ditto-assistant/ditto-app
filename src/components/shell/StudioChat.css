@@ -206,69 +206,62 @@ html
   > div {
   padding: 0 !important;
 }
-/* Ditto's reply sits in a soft bubble of its own (DITTO-2635), the way a
+/* Ditto's answer sits in a soft bubble of its own (DITTO-2635), the way a
    friend's message does in a consumer chat app: the surface tone lifted off
    the canvas, a hairline in the theme's rule colour, and a tighter corner by
-   the sender's side. Short replies hug their text; anything with a wide
-   object (code, a table, a card, a tool row, media) takes the whole rail so
-   the object scrolls inside the bubble instead of squeezing it. The
-   `.is-assistant-bubble` hook is set by ChatMessage. Ditto Code stays flat:
-   ChatFeed provides AssistantFrameContext "flat" on a code thread and the
-   job transcript passes assistantFrame="flat", so the rules above apply. */
+   the sender's side. Only the answer, the reply's final prose, is bubbled:
+   recalled memories, Details and cards stay on the rail above it, so the row
+   and its card stay flat (the rules above). `.chat-answer-bubble` is set on
+   the answer's markdown root by MessagePartsRenderer (and by ChatMessage for
+   a reply saved without parts), only on `.is-assistant-bubble` rows; Ditto
+   Code stays flat. Short answers hug their text; code and tables scroll
+   inside the bubble. */
 html
   .product-shell.studio-shell
   .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
-  .chat-message-bubble {
+  .chat-answer-bubble {
+  box-sizing: border-box;
   width: fit-content;
   min-width: 0;
-  max-width: 100% !important;
+  max-width: 100%;
+  padding: 12px 18px;
+  border: 1px solid color-mix(in oklch, var(--app-line) 55%, transparent);
+  border-radius: 20px 20px 20px 6px;
+  background: var(--app-message-received);
+  color: var(--app-message-received-ink);
+  box-shadow: 0 1px 2px color-mix(in oklch, var(--app-ink) 5%, transparent);
 }
 html
   .product-shell.studio-shell
   .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
-  .chat-message-bubble:has(
-    pre,
-    table,
-    img,
-    video,
-    iframe,
-    [data-chat-card],
-    [data-chat-inline-card],
-    [data-slot="collapsible"],
-    .chat-response-utility-row
-  ) {
+  .chat-answer-bubble:has(pre, table) {
   width: 100%;
 }
 html
   .product-shell.studio-shell
-  .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
-  .chat-message-card {
-  min-width: 0;
-  border: 1px solid color-mix(in oklch, var(--app-line) 55%, transparent) !important;
-  border-radius: 20px 20px 20px 6px !important;
-  background: var(--app-message-received) !important;
-  color: var(--app-message-received-ink) !important;
-  box-shadow: 0 1px 2px color-mix(in oklch, var(--app-ink) 5%, transparent) !important;
+  .chat-message-row.is-assistant.is-assistant-bubble
+  .chat-answer-bubble
+  > :first-child {
+  margin-top: 0;
 }
-html
-  .product-shell.studio-shell
-  .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
-  .chat-message-card
-  > div {
-  padding: 12px 18px !important;
-}
-/* Wide objects scroll inside the bubble, never past its edge. */
 html
   .product-shell.studio-shell
   .chat-message-row.is-assistant.is-assistant-bubble
-  .chat-message-card
+  .chat-answer-bubble
+  > :last-child {
+  margin-bottom: 0;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble
+  .chat-answer-bubble
   :is(pre, table) {
   max-width: 100%;
 }
 html
   .product-shell.studio-shell
   .chat-message-row.is-assistant.is-assistant-bubble
-  .chat-message-card
+  .chat-answer-bubble
   pre {
   overflow-x: auto;
 }
@@ -442,9 +435,8 @@ html .product-shell.studio-shell [data-testid="v2-context-right-pane"] {
   html
     .product-shell.studio-shell
     .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
-    .chat-message-card
-    > div {
-    padding: 10px 14px !important;
+    .chat-answer-bubble {
+    padding: 10px 14px;
   }
   html .product-shell.studio-shell .thread-zero {
     min-height: 48dvh;
@@ -536,13 +528,12 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
     ) {
     opacity: 1;
   }
-  /* Inside a bubble the Details toggle opens the reply, so an invisible one
-     would leave a blank strip across the top of the bubble. Keep it shown. */
+  /* On a bubbled reply the Details toggle heads the reply above its answer
+     bubble, so an invisible one would leave a blank strip. Keep it shown. */
   html
     .product-shell.studio-shell
     .message-pair:not([data-streaming="true"])
     .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
-    .chat-message-card
     .chat-response-utility-row
     > [data-slot="collapsible-trigger"] {
     opacity: 1;
