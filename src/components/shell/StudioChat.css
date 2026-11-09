@@ -212,8 +212,9 @@ html
    the sender's side. Short replies hug their text; anything with a wide
    object (code, a table, a card, a tool row, media) takes the whole rail so
    the object scrolls inside the bubble instead of squeezing it. The
-   `.is-assistant-bubble` hook is set by ChatMessage; Ditto Code transcripts
-   pass assistantFrame="flat" and keep the flat rules above. */
+   `.is-assistant-bubble` hook is set by ChatMessage. Ditto Code stays flat:
+   ChatFeed provides AssistantFrameContext "flat" on a code thread and the
+   job transcript passes assistantFrame="flat", so the rules above apply. */
 html
   .product-shell.studio-shell
   .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)

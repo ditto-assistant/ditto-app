@@ -3,11 +3,13 @@ import { agentSaveSourceLabel } from "@/lib/memory-utils"
 import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
   type Accessor,
+  createContext,
   createMemo,
   createSignal,
   For,
   merge,
   Show,
+  useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { ContentV2 } from "@/api/getMemories"
@@ -62,6 +64,21 @@ import SenderTag, {
   senderInitials,
 } from "./SenderTag"
 import type { JSX } from "@solidjs/web"
+
+/**
+ * How an assistant reply is framed: a soft bubble in chat, or flat prose on
+ * the rail where a transcript reads as one document (a Ditto Code task).
+ */
+export type AssistantFrame = "bubble" | "flat"
+
+/**
+ * Surfaces that host a transcript provide the frame for every reply under
+ * them; ChatFeed provides "flat" while a Ditto Code task is on screen. A
+ * row's own `assistantFrame` prop wins over the context.
+ */
+export const AssistantFrameContext = createContext<Accessor<AssistantFrame>>(
+  () => "bubble"
+)
 
 interface ChatMessageProps {
   content?: string
@@ -120,7 +137,7 @@ interface ChatMessageProps {
    * (`"bubble"`, the default); Ditto Code task transcripts pass `"flat"` so a
    * run's log reads as one continuous document on the rail.
    */
-  assistantFrame?: "bubble" | "flat"
+  assistantFrame?: AssistantFrame
   menuProps: {
     id: string
   }
@@ -308,6 +325,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     return connector
   })
   const isArtifactEdit = () => props.source === "artifact_edit"
+  const contextFrame = useContext(AssistantFrameContext)
+  const assistantFrame = () => props.assistantFrame ?? contextFrame()
   const isOnboardingMessage = () =>
     props.source === "onboarding" && !props.isUser
   const isOnboardingCard = () =>
@@ -621,7 +640,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           "is-assistant": !props.isUser,
           "is-assistant-bubble":
             !props.isUser &&
-            props.assistantFrame !== "flat" &&
+            assistantFrame() !== "flat" &&
             !isOnboardingCard() &&
             !isRealtimeSummary() &&
             !isArtifactEdit(),

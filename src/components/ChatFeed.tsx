@@ -201,7 +201,10 @@ import { UI_CONSTANTS } from "./ChatFeed/constants"
 import { Card, CardContent } from "@/components/ui/card"
 import ChatScroller from "./chat/ChatScroller"
 import InterruptedReplyNotice from "@/components/chat-message/InterruptedReplyNotice"
-import ChatMessage from "./chat-message/ChatMessage"
+import ChatMessage, {
+  type AssistantFrame,
+  AssistantFrameContext,
+} from "./chat-message/ChatMessage"
 import InferenceTraceTurn from "./chat-message/InferenceTraceTurn"
 import { CardChatProvider } from "./chat-message/cardOutcome"
 import FailedChatPrompt from "./chat-message/FailedChatPrompt"
@@ -2141,9 +2144,23 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       activeKgID()
     )
   )
+  // A Ditto Code task is a chat thread that reads as one document, so its
+  // replies stay flat; every other chat frames Ditto's replies as bubbles
+  // (DITTO-2635). Same test as the surface's activeCodeTask, minus the job id:
+  // a code thread is flat even before its run is known.
+  const assistantFrame = createMemo((): AssistantFrame => {
+    if (mainSurface() !== "chat") return "bubble"
+    const id = activeThreadId()
+    if (!id) return "bubble"
+    if (codeThreadJobId(id)) return "flat"
+    const metadata = sessions().find((s) => s.id === id)?.metadata
+    return isCodeThreadMetadata(metadata) ? "flat" : "bubble"
+  })
   return (
     <ThinkingAgentNameContext value={thinkingName}>
-      <ChatFeedSurface {...props} />
+      <AssistantFrameContext value={assistantFrame}>
+        <ChatFeedSurface {...props} />
+      </AssistantFrameContext>
     </ThinkingAgentNameContext>
   )
 }

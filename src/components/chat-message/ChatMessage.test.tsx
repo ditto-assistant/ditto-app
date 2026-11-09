@@ -2,7 +2,7 @@ import { peerMessageFixture } from "@/simulator/peerMessageFixture"
 import { cleanup, render, screen } from "@solidjs/testing-library"
 
 import { afterEach, describe, expect, it, vi } from "vitest"
-import ChatMessage from "./ChatMessage"
+import ChatMessage, { AssistantFrameContext } from "./ChatMessage"
 import type { JSX } from "@solidjs/web"
 
 interface AvatarMockProps {
@@ -287,6 +287,30 @@ describe("ChatMessage", () => {
     expect(rows[1]).toHaveClass("is-assistant", "is-assistant-bubble")
     expect(rows[2]).toHaveClass("is-assistant")
     expect(rows[2]).not.toHaveClass("is-assistant-bubble")
+  })
+
+  it("takes the frame from the surface, so a Ditto Code thread stays flat", () => {
+    const { container } = render(() => (
+      <AssistantFrameContext value={() => "flat"}>
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Ran the tests." }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          menuProps={{ id: "frame-from-context" }}
+        />
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Explicit wins." }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          assistantFrame="bubble"
+          menuProps={{ id: "frame-explicit" }}
+        />
+      </AssistantFrameContext>
+    ))
+    const rows = container.querySelectorAll(".chat-message-row.is-assistant")
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).not.toHaveClass("is-assistant-bubble")
+    expect(rows[1]).toHaveClass("is-assistant-bubble")
   })
 
   it("renders the workflow suggestion under the reply, inside the reply's row", () => {
