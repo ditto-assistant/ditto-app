@@ -14,6 +14,7 @@ import {
   readComposioBundleRun,
   readComposioConnectParam,
   resumeComposioBundleRun,
+  resumeNativeComposioBundleRun,
   signalComposioConnectionComplete,
   writeComposioBundleRun,
 } from "./composioConnectFlow"
@@ -157,6 +158,140 @@ describe("resumeComposioBundleRun", () => {
     })
 
     expect(await resumeComposioBundleRun(navigatorFor(win))).toBeNull()
+    expect(win.visited).toEqual([])
+  })
+})
+
+describe("resumeNativeComposioBundleRun", () => {
+  it("advances only once the backend confirms the step connected", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+    const isConnected = vi.fn(async () => true)
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      isConnected
+    )
+
+    expect(isConnected).toHaveBeenCalledWith("gmail")
+    expect(run?.connected).toEqual(["gmail"])
+    expect(run?.status).toBe("running")
+    expect(win.visited).toEqual(["https://connect.composio.dev/googlecalendar"])
+  })
+
+  it("stops without recording a connection when consent was dismissed", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => false
+    )
+
+    expect(run?.status).toBe("cancelled")
+    expect(run?.connected).toEqual([])
+    expect(win.visited).toEqual([])
+    expect(win.closed).toBe(true)
+  })
+
+  it("advances an unchecked step as unconfirmed, never as connected", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+
+    const failed = await resumeNativeComposioBundleRun(navigatorFor(win), () =>
+      Promise.reject(new Error("offline"))
+    )
+    expect(failed?.status).toBe("running")
+    expect(failed?.index).toBe(1)
+    expect(failed?.connected).toEqual([])
+    expect(failed?.unconfirmed).toEqual(["gmail"])
+    expect(win.visited).toEqual(["https://connect.composio.dev/googlecalendar"])
+  })
+
+  it("never reports the final step connected when its check is unknown", async () => {
+    // The final bundle step: dismissed sheet, catalog confirmation unknown.
+    // The dialog reports onConnected and the success toast from `connected`,
+    // so this run must finish with nothing in it.
+    for (const check of [
+      async () => undefined,
+      () => Promise.reject(new Error("offline")),
+    ]) {
+      localStorage.clear()
+      const win = fakeWindow()
+      writeComposioBundleRun({
+        ...newComposioBundleRun(["gmail", "googlecalendar"]),
+        index: 1,
+        connected: ["gmail"],
+      })
+
+      const run = await resumeNativeComposioBundleRun(navigatorFor(win), check)
+
+      expect(run?.status).toBe("done")
+      expect(run?.connected).toEqual(["gmail"])
+      expect(run?.unconfirmed).toEqual(["googlecalendar"])
+      expect(win.closed).toBe(true)
+      expect(run && composioBundleStepStates(run)).toEqual({
+        gmail: "connected",
+        googlecalendar: "unconfirmed",
+      })
+    }
+  })
+
+  it("records a confirmed final step as connected", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun({
+      ...newComposioBundleRun(["gmail", "googlecalendar"]),
+      index: 1,
+      connected: ["gmail"],
+    })
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => true
+    )
+
+    expect(run?.status).toBe("done")
+    expect(run?.connected).toEqual(["gmail", "googlecalendar"])
+    expect(run?.unconfirmed).toEqual([])
+  })
+
+  it("does not apply a stale check to a run started while it was pending", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(
+      newComposioBundleRun(["gmail", "googlecalendar"], Date.now() - 1_000)
+    )
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => {
+        // The first run is stopped and a new one starts at the same index.
+        writeComposioBundleRun(
+          newComposioBundleRun(["gmail", "googlecalendar"], Date.now())
+        )
+        return true
+      }
+    )
+
+    expect(run?.status).toBe("running")
+    expect(run?.index).toBe(0)
+    expect(run?.connected).toEqual([])
+    expect(win.visited).toEqual([])
+  })
+
+  it("does nothing when the run was stopped while the check was in flight", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => {
+        cancelComposioBundleRun()
+        return true
+      }
+    )
+
+    expect(run?.status).toBe("cancelled")
+    expect(run?.connected).toEqual([])
     expect(win.visited).toEqual([])
   })
 })
