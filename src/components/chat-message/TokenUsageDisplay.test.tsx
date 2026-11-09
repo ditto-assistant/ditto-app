@@ -55,6 +55,9 @@ describe("TokenUsageDisplay", () => {
       "Usage pending"
     )
     expect(screen.getByLabelText("Tool orchestration")).toHaveTextContent(
+      "Model time"
+    )
+    expect(screen.getByLabelText("Tool orchestration")).toHaveTextContent(
       "Model spend: <$0.00001"
     )
     expect(

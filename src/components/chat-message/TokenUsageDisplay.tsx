@@ -397,7 +397,13 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                   {(trace().limitNanoUsd / 1e9).toFixed(2)}
                 </div>
                 <Show when={trace().steps.length > 0}>
-                  <DetailRow label={t(msg("Model and tool time"))}>
+                  <DetailRow
+                    label={
+                      trace().steps.some((step) => step.role === "tool")
+                        ? t(msg("Model and tool time"))
+                        : t(msg("Model time"))
+                    }
+                  >
                     <span class="tabular-nums">
                       {seconds(
                         trace().steps.reduce(
@@ -529,7 +535,10 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
               </DetailRow>
             </Show>
             <Show
-              when={!execution()?.orchestration && props.usage.agentTurns > 1}
+              when={
+                !execution()?.orchestration?.steps.length &&
+                props.usage.agentTurns > 1
+              }
             >
               <div class="text-muted-foreground/60">
                 <T>
