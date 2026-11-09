@@ -380,14 +380,9 @@
   min-width: 0;
   gap: 8px;
   margin: 0 10px 7px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--app-muted);
-}
-/* In the sidebar the group label sits beside 12px agent subtitles; keep it on
-   the sidebar's 12px floor (ditto-app#2961). Files keeps its own 11px. */
-.studio-sidebar .studio-group-label {
-  font-size: 12px;
 }
 .studio-group-name {
   display: inline-flex;

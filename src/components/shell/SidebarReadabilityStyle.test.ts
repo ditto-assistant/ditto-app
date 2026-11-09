@@ -47,7 +47,7 @@ describe("sidebar text size floor", () => {
 
   it.each([
     ".studio-section-empty",
-    ".studio-sidebar .studio-group-label",
+    ".studio-group-label",
     ".studio-sidebar .sidebar-section-header small",
     ".studio-sidebar .temporary-left",
     ".studio-sidebar .temporary-clear",
