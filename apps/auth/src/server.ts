@@ -380,12 +380,16 @@ export async function loadAuthPage(
     const clientID = params.client_id
     const urlClient = /^https?:\/\//i.test(clientID)
     // A client-metadata URL has a profile too: the name its own document
-    // publishes ("Claude Code"), resolved by the backend.
+    // publishes ("Claude Code"), resolved by the backend. That name is
+    // optional, so a failed lookup still renders the consent page.
     const profilePromise = clientID
       ? authAPI<ConsentProfile>(
           context,
           `/api/v5/consent-profile/${encodeURIComponent(clientID)}`
-        )
+        ).catch((error) => {
+          if (!urlClient) throw error
+          return { status: 503, data: null }
+        })
       : Promise.resolve({ status: 200, data: null })
     const contextPromise =
       clientID && !urlClient && page.session?.canAccess

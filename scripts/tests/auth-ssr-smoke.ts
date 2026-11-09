@@ -99,6 +99,7 @@ let completed = false
 let bfcacheRestores = 0
 const sentinel = "UPSTREAM_PRIVATE_SQL_SENTINEL_2294"
 const claudeCodeClient = "https://claude.ai/oauth/claude-code-client-metadata"
+const unreachableProfileClient = "https://unreachable.invalid/client.json"
 const accounts = {
   "person-a": { email: "a@fixture.invalid", displayName: "Fixture A" },
   "person-b": { email: "b@fixture.invalid", displayName: "Fixture B" },
@@ -254,6 +255,14 @@ const fixture = createServer(async (request, response) => {
         rationale: {},
         endpoints: [],
       })
+      return
+    }
+    if (
+      url.pathname ===
+      `/api/v5/consent-profile/${encodeURIComponent(unreachableProfileClient)}`
+    ) {
+      // The lookup fails in transport, as a timeout or a dropped connection.
+      request.socket.destroy()
       return
     }
     if (url.pathname.startsWith("/api/v5/consent-profile/")) {
@@ -685,6 +694,26 @@ try {
         (await page.locator('input[name="connection_name"]').inputValue()) ===
           "Claude Code",
         "the connection is named after the client"
+      )
+    }
+  )
+
+  await runCase(
+    "a client-metadata client's failed name lookup still renders consent",
+    async () => {
+      const { page } = await open(
+        oauthPath("mcp:read mcp:write offline_access", unreachableProfileClient)
+      )
+      check(
+        (await page.getByTestId("auth-oauth-consent").count()) === 1 &&
+          (await page.locator('input[name="connection_name"]').count()) === 1,
+        "the consent form renders without the optional profile"
+      )
+      check(
+        /Client hosted at\s+unreachable\.invalid/.test(
+          await page.getByTestId("oauth-client-hosts").innerText()
+        ),
+        "the client's host is still shown"
       )
     }
   )
@@ -1478,7 +1507,7 @@ try {
   const report = {
     status:
       completed &&
-      cases.length === 17 &&
+      cases.length === 18 &&
       cases.every((entry) => entry.status === "pass")
         ? "pass"
         : "fail",
