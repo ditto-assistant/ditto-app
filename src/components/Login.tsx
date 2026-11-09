@@ -45,6 +45,7 @@ import {
 import { Dynamic } from "@solidjs/web"
 import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
+import { fetchRegionStatus } from "@/api/regionStatus"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
@@ -54,6 +55,7 @@ import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { Wordmark } from "@/components/shell/Brand"
+import RegionBlocked from "@/screens/RegionBlocked"
 import "@/components/shell/auth.css"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
@@ -199,7 +201,12 @@ const getProviderErrorMessage = (
 const getProviderErrorDebugText = (code?: string) =>
   isAndroidCertHashError(code) ? ANDROID_CERT_HASH_DEBUG_TEXT : ""
 
-const Login = () => {
+type LoginFormProps = {
+  /** True when the backend says this caller's region is not served. */
+  checkRegionBlocked: (source: string) => Promise<boolean>
+}
+
+const LoginForm = (props: LoginFormProps) => {
   const t = useT()
   const navigate = useNavigate()
   const location = useLocation()
@@ -901,10 +908,14 @@ const Login = () => {
     console.error(`Error signing in with ${method}:`, error)
     const details = getAuthErrorDetails(error, method)
     track("login_failed", { method, error_code: details.code ?? "unknown" })
-    showAuthErrorToast(
-      t(msg("Error signing in with {{method}}."), { method }),
-      details
-    )
+    void props.checkRegionBlocked("sign_in_failed").then((blocked) => {
+      // The region page explains the failure; the provider's error would not.
+      if (blocked) return
+      showAuthErrorToast(
+        t(msg("Error signing in with {{method}}."), { method }),
+        details
+      )
+    })
   }
 
   // Only non-secret intent survives a redirect. The provider credential stays
@@ -2408,6 +2419,40 @@ const Login = () => {
         onAccept={handleSignUp}
       />
     </div>
+  )
+}
+
+/**
+ * Ditto is not served in Tier 1 sanctioned regions, and Google refuses sign-in
+ * there too, with an error that never says why (backend#1702). Ask the backend
+ * before anyone signs in, and again when a provider sign-in fails, and show
+ * the region page instead of the form (and instead of the opaque error).
+ */
+const Login = () => {
+  const [regionBlocked, setRegionBlocked] = createSignal(false)
+  let tracked = false
+  const checkRegionBlocked = async (source: string): Promise<boolean> => {
+    if (regionBlocked()) return true
+    const status = await Promise.race([
+      fetchRegionStatus().catch(() => null),
+      new Promise<null>((done) => setTimeout(() => done(null), 4000)),
+    ])
+    if (!status?.blocked) return false
+    setRegionBlocked(true)
+    if (!tracked) {
+      tracked = true
+      track("Region Blocked", { country: status.countryCode, source })
+    }
+    return true
+  }
+  onSettled(() => {
+    void checkRegionBlocked("login")
+  })
+
+  return (
+    <Show when={!regionBlocked()} fallback={<RegionBlocked />}>
+      <LoginForm checkRegionBlocked={checkRegionBlocked} />
+    </Show>
   )
 }
 

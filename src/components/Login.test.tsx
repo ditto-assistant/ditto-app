@@ -14,6 +14,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
+import { toast } from "@/lib/toast"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const authStyles = readFileSync(
@@ -76,6 +77,7 @@ const mocks = vi.hoisted(() => ({
   signInWithMicrosoft: vi.fn(),
   nativeGetIdToken: vi.fn(),
   nativeSignOut: vi.fn(),
+  fetchRegionStatus: vi.fn(),
 }))
 
 vi.mock("firebase/app", async (importOriginal) => ({
@@ -207,6 +209,10 @@ vi.mock("@/api/createUser", () => ({
   createUser: (...args: unknown[]) => mocks.createUser(...args),
 }))
 
+vi.mock("@/api/regionStatus", () => ({
+  fetchRegionStatus: (...args: unknown[]) => mocks.fetchRegionStatus(...args),
+}))
+
 vi.mock("@/api/getUser", () => ({
   getUser: (...args: unknown[]) => mocks.getUser(...args),
 }))
@@ -256,6 +262,11 @@ describe("Login", () => {
     mocks.signOut.mockReset()
     mocks.createUserWithEmailAndPassword.mockReset()
     mocks.getUser.mockReset().mockResolvedValue({ ok: {} })
+    mocks.fetchRegionStatus.mockReset().mockResolvedValue({
+      countryCode: "US",
+      regionNotice: null,
+      blocked: false,
+    })
     mocks.googleCustomParameters.mockReset()
     mocks.hasPendingGoogleRedirect = false
     Object.assign(mocks.platform, {
@@ -500,6 +511,71 @@ describe("Login", () => {
       "keyboard@example.com",
       "keyboard-secret"
     )
+  })
+
+  describe("region blocks (backend#1702)", () => {
+    const blocked = { countryCode: "IR", regionNotice: null, blocked: true }
+
+    it("explains a blocked region before anyone tries to sign in", async () => {
+      mocks.fetchRegionStatus.mockResolvedValue(blocked)
+      render(() => <Login />)
+
+      expect(
+        await screen.findByRole("heading", {
+          name: "Ditto is Not Available in Your Region",
+        })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Continue with Google" })
+      ).not.toBeInTheDocument()
+    })
+
+    it("shows the region page, not Google's opaque error, when sign-in fails there", async () => {
+      const toastError = vi.spyOn(toast, "error")
+      mocks.signInWithPopup.mockRejectedValue(
+        new FirebaseError("auth/network-request-failed", "network error")
+      )
+      render(() => <Login />)
+      await waitFor(() => expect(mocks.fetchRegionStatus).toHaveBeenCalled())
+      mocks.fetchRegionStatus.mockResolvedValue(blocked)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      )
+      flush()
+
+      expect(
+        await screen.findByRole("heading", {
+          name: "Ditto is Not Available in Your Region",
+        })
+      ).toBeInTheDocument()
+      expect(toastError).not.toHaveBeenCalled()
+      toastError.mockRestore()
+    })
+
+    it("still shows the sign-in error everywhere else", async () => {
+      const toastError = vi.spyOn(toast, "error")
+      mocks.signInWithPopup.mockRejectedValue(
+        new FirebaseError("auth/network-request-failed", "network error")
+      )
+      render(() => <Login />)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      )
+      flush()
+
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          "Error signing in with google.",
+          expect.anything()
+        )
+      )
+      expect(
+        screen.getByRole("button", { name: "Continue with Google" })
+      ).toBeInTheDocument()
+      toastError.mockRestore()
+    })
   })
 
   it("uses same-origin Google redirect on mobile web", async () => {
