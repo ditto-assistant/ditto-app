@@ -53,6 +53,12 @@ const LIVE_MODE_BARGE_IN = {
   maxPendingFrames: LIVE_MODE_VAD_MAX_PRE_ROLL_FRAMES + 32,
 }
 
+// Streamed replies arrive in chunks, and the playback queue can briefly run
+// dry between them while Gemini is still generating. Treat Ditto as audible
+// for this long after the last chunk ends, so such a gap does not bypass
+// barge-in confirmation and let a blip interrupt the rest of the reply.
+const LIVE_MODE_PLAYBACK_GAP_GRACE_MS = 500
+
 function speechProbability(probabilities: unknown): number | undefined {
   if (typeof probabilities !== "object" || probabilities === null)
     return undefined
@@ -114,6 +120,14 @@ export function useLiveModeAudio(
 
   let playing = false
   let muted = false
+  let playbackEndedAt = Number.NEGATIVE_INFINITY
+
+  function playbackRecentlyAudible(): boolean {
+    return (
+      playing ||
+      performance.now() - playbackEndedAt < LIVE_MODE_PLAYBACK_GAP_GRACE_MS
+    )
+  }
 
   interface CaptureAttempt {
     handlers: LiveModeAudioCaptureHandlers
@@ -223,6 +237,7 @@ export function useLiveModeAudio(
   function stopPlaybackMeter(): void {
     const wasPlaying = playing
     playing = false
+    if (wasPlaying) playbackEndedAt = performance.now()
     setIsPlaying(false)
     setPlaybackAmplitude(0)
     if (playbackAmplitudeFrameId !== null) {
@@ -326,13 +341,13 @@ export function useLiveModeAudio(
           attempt,
           gate.handleFrame(frame, {
             speechProbability: speechProbability(probabilities),
-            playbackActive: playing,
+            playbackActive: playbackRecentlyAudible(),
           })
         )
       },
       onSpeechRealStart: () => {
         if (!isCurrent(attempt) || attempt.gate !== gate || muted) return
-        emitVadGateEvents(attempt, gate.startSpeech(playing))
+        emitVadGateEvents(attempt, gate.startSpeech(playbackRecentlyAudible()))
       },
       onSpeechEnd: () => {
         if (attempt.gate === gate) emitVadGateEvents(attempt, gate.endSpeech())
@@ -519,6 +534,9 @@ export function useLiveModeAudio(
   }
 
   function flushPlayback() {
+    // A deliberate flush (barge-in, server interrupt) ends the reply: the
+    // next speech start needs no confirmation.
+    const flushing = playing
     for (const source of activeSources) {
       try {
         source.stop()
@@ -529,6 +547,7 @@ export function useLiveModeAudio(
     activeSources = []
     nextPlayTime = 0
     stopPlaybackMeter()
+    if (flushing) playbackEndedAt = Number.NEGATIVE_INFINITY
   }
 
   function toggleMute() {

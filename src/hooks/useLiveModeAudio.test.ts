@@ -649,6 +649,59 @@ describe("useLiveModeAudio", () => {
     expect(audio().isPlaying()).toBe(true)
   })
 
+  it("still requires confirmation in a gap between streamed reply chunks", async () => {
+    const getVadOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const { events, handlers } = createCaptureHandlers()
+    await audio().startCapture(handlers)
+    audio().playPCM(pcmBase64([0, 1000, -1000, 0]))
+    // The queue runs dry before the next chunk of a still-generating reply.
+    MockAudioBufferSourceNode.instances[0].finish()
+    flush()
+    expect(audio().isPlaying()).toBe(false)
+
+    getVadOptions().onSpeechStart()
+    getVadOptions().onSpeechRealStart()
+    getVadOptions().onFrameProcessed({ isSpeech: 0.9 }, frame(0.2))
+    getVadOptions().onSpeechEnd()
+
+    flush()
+    expect(events).toEqual([])
+  })
+
+  it("needs no confirmation once the gap grace has passed", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000)
+    const getVadOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const { events, handlers } = createCaptureHandlers()
+    await audio().startCapture(handlers)
+    audio().playPCM(pcmBase64([0, 1000, -1000, 0]))
+    MockAudioBufferSourceNode.instances[0].finish()
+    now.mockReturnValue(1600)
+
+    getVadOptions().onSpeechStart()
+    getVadOptions().onSpeechRealStart()
+
+    flush()
+    expect(events).toEqual(["start"])
+    now.mockRestore()
+  })
+
+  it("needs no confirmation right after a deliberate flush", async () => {
+    const getVadOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const { events, handlers } = createCaptureHandlers()
+    await audio().startCapture(handlers)
+    audio().playPCM(pcmBase64([0, 1000, -1000, 0]))
+    audio().flushPlayback()
+
+    getVadOptions().onSpeechStart()
+    getVadOptions().onSpeechRealStart()
+
+    flush()
+    expect(events).toEqual(["start"])
+  })
+
   it("starts speech without confirmation when Ditto is quiet", async () => {
     const getVadOptions = mockSuccessfulVad()
     const audio = renderLiveModeAudio()
