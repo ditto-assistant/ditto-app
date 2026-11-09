@@ -2431,10 +2431,11 @@ if (
     lastSyncedAt: simulatorTimestamp,
     lastError: "",
     logoKey: "whatsapp",
+    // What the backend reports for a revoked session (backend#4440).
     capabilities: {
       canSend: false,
-      sendHint: "Reconnect WhatsApp to send messages",
-      sendMode: "user",
+      sendHint: "Reconnect WhatsApp to enable sending",
+      sendMode: "read_only",
     },
   })
 }
