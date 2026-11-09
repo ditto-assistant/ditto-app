@@ -460,7 +460,9 @@ export function recordTemporaryChatUploads(
   setStore((state) => {
     const chat = state.chats.find((chat) => chat.id === chatID)
     if (!chat) return
-    if (owner) chat.uploadOwner = owner
+    // The first tab keeps ownership: a second tab recording into the same
+    // chat must not take over (and later delete) the first tab's files.
+    if (owner && !chat.uploadOwner) chat.uploadOwner = owner
     for (const key of storageKeys) {
       if (!chat.uploads.includes(key)) chat.uploads.push(key)
     }

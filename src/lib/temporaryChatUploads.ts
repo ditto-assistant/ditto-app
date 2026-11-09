@@ -32,11 +32,17 @@ import {
  */
 
 const PENDING_PREFIX = "ditto:temporary-uploads:pending:"
-const LIVE_TABS_PREFIX = "ditto:temporary-uploads:tabs:"
+const LIVE_TAB_PREFIX = "ditto:temporary-uploads:tab-live:"
 const TAB_ID_KEY = "ditto:temporary-uploads:tab"
 const HEARTBEAT_MS = 15 * 1000
-/** A tab silent this long is gone (closed, crashed or frozen). */
-const LIVE_TAB_MS = 45 * 1000
+/**
+ * A tab silent this long is gone (closed, crashed). Browsers throttle a
+ * hidden tab's timers to about once a minute, so this is several throttled
+ * beats, not several normal ones: a backgrounded tab must still read as live.
+ */
+const LIVE_TAB_MS = 5 * 60 * 1000
+/** Leftover heartbeats from tabs that died without stopping are pruned. */
+const STALE_TAB_RECORD_MS = 24 * 60 * 60 * 1000
 
 let tabID: string | null = null
 
@@ -62,41 +68,59 @@ export function temporaryChatTabID(): string {
   return tabID
 }
 
-function liveTabsKey(uid: string): string {
-  return `${LIVE_TABS_PREFIX}${encodeURIComponent(uid)}`
+/**
+ * One key per tab, written only by that tab: tabs never read-modify-write a
+ * shared record, so one tab's heartbeat cannot erase another's.
+ */
+function liveTabKey(uid: string, id: string): string {
+  return `${LIVE_TAB_PREFIX}${encodeURIComponent(uid)}:${id}`
 }
 
-function readLiveTabs(uid: string): Record<string, number> {
-  if (typeof localStorage === "undefined") return {}
+/** When `id` last said it was alive; undefined when unknown or unreadable. */
+function lastSeen(uid: string, id: string): number | undefined {
+  if (typeof localStorage === "undefined") return undefined
   try {
-    const parsed: unknown = JSON.parse(
-      localStorage.getItem(liveTabsKey(uid)) ?? "{}"
-    )
-    return parsed && typeof parsed === "object"
-      ? (parsed as Record<string, number>)
-      : {}
+    const seen = Number(localStorage.getItem(liveTabKey(uid, id)))
+    return Number.isFinite(seen) && seen > 0 ? seen : undefined
   } catch {
-    return {}
+    return undefined
   }
 }
 
-function writeLiveTabs(uid: string, tabs: Record<string, number>): void {
+function markTabLive(uid: string, now = Date.now()): void {
   if (typeof localStorage === "undefined") return
   try {
-    localStorage.setItem(liveTabsKey(uid), JSON.stringify(tabs))
+    localStorage.setItem(liveTabKey(uid, temporaryChatTabID()), String(now))
   } catch {
     // Without it another tab may end this session early; the turn's own
     // "attachment did not load" note still keeps that honest.
   }
 }
 
-function markTabLive(uid: string, now = Date.now()): void {
-  const tabs = readLiveTabs(uid)
-  for (const [id, seen] of Object.entries(tabs)) {
-    if (now - seen > LIVE_TAB_MS) delete tabs[id]
+function forgetTab(uid: string, id: string): void {
+  try {
+    localStorage.removeItem(liveTabKey(uid, id))
+  } catch {
+    // Best effort.
   }
-  tabs[temporaryChatTabID()] = now
-  writeLiveTabs(uid, tabs)
+}
+
+/** Drop heartbeats from tabs that died a day ago or more. */
+function pruneDeadTabs(uid: string, now = Date.now()): void {
+  if (typeof localStorage === "undefined") return
+  const prefix = `${LIVE_TAB_PREFIX}${encodeURIComponent(uid)}:`
+  try {
+    for (let index = localStorage.length - 1; index >= 0; index--) {
+      const key = localStorage.key(index)
+      if (!key?.startsWith(prefix)) continue
+      const seen = Number(localStorage.getItem(key))
+      if (!Number.isFinite(seen) || now - seen > STALE_TAB_RECORD_MS) {
+        localStorage.removeItem(key)
+      }
+    }
+  } catch {
+    // Best effort.
+  }
 }
 
 /**
@@ -105,24 +129,24 @@ function markTabLive(uid: string, now = Date.now()): void {
  */
 export function startTemporaryChatHeartbeat(uid: string): () => void {
   if (!uid) return () => {}
+  pruneDeadTabs(uid)
   markTabLive(uid)
   const timer = setInterval(() => markTabLive(uid), HEARTBEAT_MS)
   return () => {
     clearInterval(timer)
-    const tabs = readLiveTabs(uid)
-    delete tabs[temporaryChatTabID()]
-    writeLiveTabs(uid, tabs)
+    forgetTab(uid, temporaryChatTabID())
   }
 }
 
 /**
  * Whether this tab may end `chat`'s session: its own, one with no uploads to
- * guard, or one whose tab has stopped saying it is alive.
+ * guard, or one whose tab has stopped saying it is alive. An unreadable
+ * heartbeat counts as stopped, so a corrupt record never blocks cleanup.
  */
 function mayEndSession(chat: TemporaryChat, now = Date.now()): boolean {
   const owner = chat.uploadOwner
   if (!owner || owner === temporaryChatTabID()) return true
-  const seen = readLiveTabs(temporaryChatsScope())[owner]
+  const seen = lastSeen(temporaryChatsScope(), owner)
   return seen === undefined || now - seen > LIVE_TAB_MS
 }
 
@@ -255,11 +279,9 @@ export function resetTemporaryChatTabForTests(id: string | null = null): void {
 export function markTemporaryChatTabLiveForTests(
   uid: string,
   id: string,
-  at: number
+  at: number | string
 ): void {
-  const tabs = readLiveTabs(uid)
-  tabs[id] = at
-  writeLiveTabs(uid, tabs)
+  localStorage.setItem(liveTabKey(uid, id), String(at))
 }
 
 /** Test hook. */

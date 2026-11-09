@@ -11,6 +11,7 @@ const {
   markTemporaryChatTabLiveForTests,
   pendingTemporaryUploadsForTests,
   resetTemporaryChatTabForTests,
+  startTemporaryChatHeartbeat,
 } = await import("./temporaryChatUploads")
 const {
   beginTemporaryChatTurn,
@@ -170,7 +171,7 @@ describe("ending a temporary chat session (DITTO-2661)", () => {
     markTemporaryChatTabLiveForTests(
       "user-1",
       "tab-closed",
-      Date.now() - 5 * 60 * 1000
+      Date.now() - 10 * 60 * 1000
     )
     const mine = createTemporaryChat()
     recordTemporaryChatUploads(
@@ -190,6 +191,59 @@ describe("ending a temporary chat session (DITTO-2661)", () => {
         "user-1/attachments/temporary/mine.png",
       ])
     )
+  })
+
+  // A hidden tab's timers are throttled to about once a minute; a beat two
+  // minutes old is a backgrounded tab, not a closed one.
+  it("treats a throttled background tab as still live", async () => {
+    const theirs = createTemporaryChat()
+    recordTemporaryChatUploads(theirs.id, [KEY], "tab-hidden")
+    markTemporaryChatTabLiveForTests(
+      "user-1",
+      "tab-hidden",
+      Date.now() - 2 * 60 * 1000
+    )
+
+    await endAllTemporaryChatSessions()
+
+    expect(deleteMock).not.toHaveBeenCalled()
+    expect(findTemporaryChat(theirs.id)!.uploads).toEqual([KEY])
+  })
+
+  it("treats an unreadable heartbeat as a closed tab", async () => {
+    const theirs = createTemporaryChat()
+    recordTemporaryChatUploads(theirs.id, [KEY], "tab-corrupt")
+    markTemporaryChatTabLiveForTests("user-1", "tab-corrupt", "oops")
+
+    await endAllTemporaryChatSessions()
+
+    expect(deleteMock).toHaveBeenCalledWith([KEY], expect.anything())
+  })
+
+  it("keeps the first tab as owner when a second tab records uploads", () => {
+    const chat = createTemporaryChat()
+    recordTemporaryChatUploads(chat.id, [KEY], "tab-first")
+    recordTemporaryChatUploads(
+      chat.id,
+      ["user-1/attachments/temporary/b.png"],
+      "tab-second"
+    )
+
+    expect(findTemporaryChat(chat.id)!.uploadOwner).toBe("tab-first")
+  })
+
+  // Each tab writes only its own heartbeat, so one tab stopping (or beating)
+  // can never erase another's.
+  it("leaves another tab's heartbeat alone when this tab stops", async () => {
+    markTemporaryChatTabLiveForTests("user-1", "tab-other", Date.now())
+    const stop = startTemporaryChatHeartbeat("user-1")
+    stop()
+    const theirs = createTemporaryChat()
+    recordTemporaryChatUploads(theirs.id, [KEY], "tab-other")
+
+    await endAllTemporaryChatSessions()
+
+    expect(findTemporaryChat(theirs.id)!.uploads).toEqual([KEY])
   })
 
   it("survives a reload: stored uploads are purged when the chats load again", async () => {
