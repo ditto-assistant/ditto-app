@@ -360,7 +360,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       )
     )
   const isAgentMemory = () => props.isUser && !!props.isAgentSaved
-  // A connector transcript draws each message as its own bubble.
+  // A connector transcript draws each message as its own bubble. Only the
+  // reply's answer is bubbled (`.chat-answer-bubble`); its memories, Details
+  // and cards sit unframed above it.
   const isAssistantBubble = () =>
     !props.isUser &&
     !connectorSource() &&
@@ -953,6 +955,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     genUIEnabled={props.genUIEnabled}
                                     isMessageStreaming={isStreaming()}
                                     compactAssistant
+                                    answerBubble={isAssistantBubble()}
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
                                     // The start line while the reply starts
@@ -1047,7 +1050,14 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           <Show
                             when={connectorSource()}
                             fallback={
-                              <MarkdownRenderer math>
+                              <MarkdownRenderer
+                                math
+                                class={
+                                  isAssistantBubble() && !!props.content?.trim()
+                                    ? "chat-answer-bubble"
+                                    : undefined
+                                }
+                              >
                                 {props.content}
                               </MarkdownRenderer>
                             }
