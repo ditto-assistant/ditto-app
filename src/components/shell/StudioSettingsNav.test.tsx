@@ -96,7 +96,7 @@ describe("shared Settings navigation", () => {
     for (const name of ["Models", "Automation", "Connectors", "General"])
       expect(screen.getByRole("tab", { name })).toBeInTheDocument()
     // One entry per page, not per tab.
-    expect(screen.getAllByRole("tab")).toHaveLength(11)
+    expect(screen.getAllByRole("tab")).toHaveLength(12)
     expect(screen.queryByRole("tab", { name: "Workflows" })).toBeNull()
     expect(screen.queryByRole("tab", { name: "Agents" })).toBeNull()
     expect(screen.queryByRole("tab", { name: "Appearance" })).toBeNull()

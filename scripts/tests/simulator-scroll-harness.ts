@@ -2050,7 +2050,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       space: "settings",
       label: "Settings",
       sectionLabel: "Settings section",
-      tabs: [["storage", "Secrets & developer"]],
+      tabs: [["storage", "Privacy & security"]],
     },
   ] as const) {
     await openPrimary(group.label)

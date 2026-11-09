@@ -239,7 +239,11 @@ function useSettingsContent(
       case "friends":
         return <FriendsTabContent />
       case "groups":
-        return <KnowledgeGraphsTabContent />
+        return (
+          <KnowledgeGraphsTabContent
+            onOpenEncryption={() => onTabChange("security")}
+          />
+        )
       case "usage":
         return <UsageTabContent />
       case "receipts":
@@ -294,6 +298,13 @@ function useSettingsContent(
               />
             </SettingsGroup>
           </SettingsPage>
+        )
+      case "security":
+        return (
+          <KnowledgeGraphsTabContent
+            view="encryption"
+            onOpenSharing={() => onTabChange("groups")}
+          />
         )
       case "secrets":
         return <SecretsTabContent />
@@ -639,6 +650,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "ditto-mcp"}>
                       {content.tabContent("ditto-mcp")}
+                    </Match>
+                    <Match when={activeTab() === "security"}>
+                      {content.tabContent("security")}
                     </Match>
                     <Match when={activeTab() === "secrets"}>
                       {content.tabContent("secrets")}

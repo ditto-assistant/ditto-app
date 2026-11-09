@@ -212,6 +212,11 @@ const TAB_DESTINATIONS: Record<
     description: "Private storage providers for your data.",
     aliases: ["storage", "private storage", "hippius"],
   },
+  security: {
+    label: "Encryption",
+    description: "Encrypt a Space's memories and check encryption status.",
+    aliases: ["encryption", "privacy", "security", "encrypt memories"],
+  },
   secrets: {
     label: "Secrets",
     description: "Stored secrets and credentials for tools.",

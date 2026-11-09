@@ -284,7 +284,13 @@ vi.mock("@/components/modals/Settings/ConsolesTabContent", () => ({
 }))
 
 vi.mock("@/components/modals/Settings/KnowledgeGraphsTabContent", () => ({
-  default: () => <div>Groups settings content</div>,
+  default: (props: { view?: string }) => (
+    <div>
+      {props.view === "encryption"
+        ? "Encryption settings content"
+        : "Groups settings content"}
+    </div>
+  ),
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -354,12 +360,12 @@ describe("SettingsSurfaceContent", () => {
         "Import settings content",
       ],
       [
-        "Secrets & developer",
+        "Privacy & security",
+        "security",
+        "Encryption settings content",
+        "Secrets",
         "secrets",
         "Secrets settings content",
-        "Admin consoles",
-        "consoles",
-        "Consoles settings content",
       ],
       [
         "General",
@@ -458,16 +464,18 @@ describe("SettingsSurfaceContent", () => {
       (await open()).getByRole("menuitemradio", { name: "Connectors" })
     )
     expect(activeTab()).toBe("apps")
-    // The consoles page keeps the gates of the pages it replaced.
+    // The consoles page keeps the gates of the pages it replaced: with
+    // consoles gated off, Developer opens on Dev without an Admin consoles tab.
     await press(
-      (await open()).getByRole("menuitemradio", { name: "Secrets & developer" })
+      (await open()).getByRole("menuitemradio", { name: "Developer" })
     )
-    expect(activeTab()).toBe("secrets")
-    expect(
-      within(
-        screen.getByRole("tablist", { name: "Secrets & developer" })
-      ).queryByRole("tab", { name: "Admin consoles" })
-    ).toBeNull()
+    expect(activeTab()).toBe("dev")
+    expect(screen.queryByRole("tab", { name: "Admin consoles" })).toBeNull()
+    // Privacy & security is never gated: encryption is always one tap away.
+    await press(
+      (await open()).getByRole("menuitemradio", { name: "Privacy & security" })
+    )
+    expect(activeTab()).toBe("security")
     // Notifications keeps its own flag inside General.
     await press((await open()).getByRole("menuitemradio", { name: "General" }))
     expect(activeTab()).toBe("preferences")
@@ -1058,7 +1066,8 @@ describe("Studio settings navigation", () => {
     expect(navigation).toHaveAttribute("aria-orientation", "vertical")
     for (const name of [
       "Account",
-      "Secrets & developer",
+      "Privacy & security",
+      "Developer",
       "Data controls",
       "Billing",
       "Models",
@@ -1076,12 +1085,12 @@ describe("Studio settings navigation", () => {
       "Model routing",
     ])
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
-    expect(within(navigation).getAllByRole("tab")).toHaveLength(11)
+    expect(within(navigation).getAllByRole("tab")).toHaveLength(12)
   })
 
-  // DITTO-2126: where your data and credentials live is Settings → More,
-  // not the Ditto section.
-  it("lists Secrets and Private storage on Settings › More › Secrets & developer", () => {
+  // Where your data and credentials live is Privacy & security, under
+  // Personal, not the Ditto section (DITTO-2126, DITTO-2597).
+  it("lists Encryption, Secrets and Private storage on Settings › Personal › Privacy & security", () => {
     const { container } = render(() => (
       <StudioSettingsNav
         activeTab="general"
@@ -1100,11 +1109,18 @@ describe("Studio settings navigation", () => {
       within(group)
         .getAllByRole("tab")
         .map((tab) => tab.textContent)
-    ).toEqual(["Secrets & developer", "Help & feedback"])
+    ).toEqual(["Developer", "Help & feedback"])
     const items = visibleSettingsTabItems(() => true)
     expect(
-      items.find((item) => item.label === "Secrets & developer")?.tabs
-    ).toEqual(["secrets", "storage", "consoles", "dev"])
+      items.find((item) => item.label === "Privacy & security")
+    ).toMatchObject({
+      section: "Personal",
+      tabs: ["security", "secrets", "storage"],
+    })
+    expect(items.find((item) => item.label === "Developer")?.tabs).toEqual([
+      "consoles",
+      "dev",
+    ])
     const configuration = items
       .filter((item) => item.section === "Ditto")
       .flatMap((item) => item.tabs ?? [])
@@ -1144,7 +1160,14 @@ describe("Studio settings navigation", () => {
         within(navigation).getByRole("tab", { name: "Data controls" })
       ).toHaveFocus()
     )
-    // Personal ends with Data controls; the Assistant pages follow.
+    await fireEvent.keyDown(navigation, { key: "ArrowDown" })
+    expect(activeTab()).toBe("security")
+    await waitFor(() =>
+      expect(
+        within(navigation).getByRole("tab", { name: "Privacy & security" })
+      ).toHaveFocus()
+    )
+    // Personal ends with Privacy & security; the Assistant pages follow.
     await fireEvent.keyDown(navigation, { key: "ArrowDown" })
     expect(activeTab()).toBe("instructions")
     await waitFor(() =>
@@ -1159,10 +1182,10 @@ describe("Studio settings navigation", () => {
         within(navigation).getByRole("tab", { name: "Models" })
       ).toHaveFocus()
     )
-    await fireEvent.keyDown(navigation, { key: "ArrowUp" })
-    await fireEvent.keyDown(navigation, { key: "ArrowUp" })
-    await fireEvent.keyDown(navigation, { key: "ArrowUp" })
-    await fireEvent.keyDown(navigation, { key: "ArrowUp" })
+    // Models → Instructions → Privacy & security → Data controls → Billing
+    // → Account.
+    for (let i = 0; i < 5; i++)
+      await fireEvent.keyDown(navigation, { key: "ArrowUp" })
     expect(activeTab()).toBe("general")
     await fireEvent.keyDown(navigation, { key: "ArrowUp" })
     expect(activeTab()).toBe("preferences")

@@ -3027,12 +3027,12 @@ async function runMobileSidebarColdSettingsStability(page: Page) {
 // first is then chosen from the page's tab strip.
 type MobileSettingsTab = {
   id: "apps" | "consoles" | "models" | "preferences"
-  label: "Connectors" | "Secrets & developer" | "Models" | "General"
+  label: "Connectors" | "Developer" | "Models" | "General"
   section: "More" | "Assistant" | "Personal"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
-  { id: "consoles", label: "Secrets & developer", section: "More" },
+  { id: "consoles", label: "Developer", section: "More" },
   { id: "models", label: "Models", section: "Assistant" },
   { id: "apps", label: "Connectors", section: "Assistant" },
 ]

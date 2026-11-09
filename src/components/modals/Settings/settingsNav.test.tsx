@@ -159,6 +159,9 @@ describe("settingsNavItems", () => {
         "receipts",
         "referrals",
         "voice",
+        "security",
+        "storage",
+        "secrets",
         "danger",
       ],
       Ditto: [
@@ -175,8 +178,6 @@ describe("settingsNavItems", () => {
       More: [
         "feedback",
         "archived",
-        "storage",
-        "secrets",
         "consoles",
         "import",
         "passport",
@@ -195,8 +196,8 @@ describe("settingsNavItems", () => {
     expect(SETTINGS_SECTION_ORDER).toEqual(["Personal", "Ditto", "More"])
     expect(actual).toEqual(expected)
     // Teleport is a section of Ditto Code, not a tab (DITTO-2124).
-    expect(items.map((item) => item.id)).toHaveLength(28)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 28)
+    expect(items.map((item) => item.id)).toHaveLength(29)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 29)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
@@ -236,12 +237,26 @@ describe("settingsNavItems", () => {
     )
   })
 
-  it("registers the secrets tab under More, on the Secrets & developer page", () => {
+  it("registers the secrets tab on the Privacy & security page", () => {
     const item = settingsNavItems().find((entry) => entry.id === "secrets")
     expect(item).toBeDefined()
     expect(item?.label).toBe("Secrets")
-    expect(item?.section).toBe("More")
-    expect(settingsPageTitleForTab("secrets")).toBe("Secrets & developer")
+    expect(item?.section).toBe("Personal")
+    expect(settingsPageTitleForTab("secrets")).toBe("Privacy & security")
+  })
+
+  it("gives encryption its own tab, first on Privacy & security", () => {
+    const item = settingsNavItems().find((entry) => entry.id === "security")
+    expect(item?.label).toBe("Encryption")
+    expect(item?.section).toBe("Personal")
+    expect(item?.aliases).toEqual(
+      expect.arrayContaining(["encryption", "privacy", "security"])
+    )
+    expect(settingsPageTitleForTab("security")).toBe("Privacy & security")
+    const page = visibleSettingsTabItems(() => true).find(
+      (entry) => entry.label === "Privacy & security"
+    )
+    expect(page?.id).toBe("security")
   })
 
   it("makes the secrets tab findable by what users actually call it", () => {
@@ -461,7 +476,7 @@ describe("settingsNavItems", () => {
       '[data-v2-icon="developer-settings"]'
     )
     expect(developerItem?.section).toBe("More")
-    expect(settingsPageTitleForTab("consoles")).toBe("Secrets & developer")
+    expect(settingsPageTitleForTab("consoles")).toBe("Developer")
     expect(developerIcon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(developerIcon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -472,7 +487,7 @@ describe("settingsNavItems", () => {
 
     const devIcon = container.querySelector('[data-v2-icon="dev-settings"]')
     expect(devItem?.section).toBe("More")
-    expect(settingsPageTitleForTab("dev")).toBe("Secrets & developer")
+    expect(settingsPageTitleForTab("dev")).toBe("Developer")
     expect(devIcon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(devIcon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -578,12 +593,13 @@ describe("settingsPages (DITTO-2597)", () => {
     ["Account", "Personal", ["general"]],
     ["Billing", "Personal", ["usage", "receipts", "referrals"]],
     ["Data controls", "Personal", ["passport", "import"]],
+    ["Privacy & security", "Personal", ["security", "secrets", "storage"]],
     ["Instructions & style", "Ditto", ["instructions"]],
     ["Models", "Ditto", ["models"]],
     ["Spaces & sharing", "Ditto", ["groups"]],
     ["Automation", "Ditto", ["workflows", "ditto-code"]],
     ["Connectors", "Ditto", ["apps", "ditto-mcp", "mcp"]],
-    ["Secrets & developer", "More", ["secrets", "storage", "consoles", "dev"]],
+    ["Developer", "More", ["consoles", "dev"]],
     ["Help & feedback", "More", ["feedback", "about"]],
   ]
 
@@ -632,7 +648,7 @@ describe("settingsPages (DITTO-2597)", () => {
     ).toEqual(["Account", "Connectors"])
   })
 
-  it("lists the eleven pages in order under Personal, Assistant and More", () => {
+  it("lists the twelve pages in order under Personal, Assistant and More", () => {
     const items = visibleSettingsTabItems(() => true)
     expect(items.map((item) => [item.label, item.section, item.tabs])).toEqual(
       PAGES
@@ -682,13 +698,14 @@ describe("settingsPages (DITTO-2597)", () => {
     })
   })
 
-  it("drops gated and web-only tabs from Secrets & developer in native apps", () => {
+  it("keeps Privacy & security in native apps and drops an empty Developer page", () => {
     mocks.isNative = true
-    const advanced = visibleSettingsTabItems(() => false).find(
-      (item) => item.label === "Secrets & developer"
-    )
-    // consoles is gated and dev is web-only; secrets and storage remain.
-    expect(advanced?.tabs).toEqual(["secrets", "storage"])
+    const items = visibleSettingsTabItems(() => false)
+    expect(
+      items.find((item) => item.label === "Privacy & security")?.tabs
+    ).toEqual(["security", "secrets", "storage"])
+    // consoles is gated and dev is web-only, so Developer has nothing to show.
+    expect(items.find((item) => item.label === "Developer")).toBeUndefined()
   })
 
   it("maps any tab to the entry of the page that holds it", () => {

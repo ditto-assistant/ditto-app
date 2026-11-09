@@ -22,6 +22,7 @@ import {
   Models,
   Plug,
   ReceiptSettings,
+  ShieldCheck,
   UsageSettings,
   UserPlus,
   Users,
@@ -99,7 +100,7 @@ export interface SettingsPage {
  * instead. Grouping was chosen from production use and from the settings of
  * the assistants people compare us with: the pages most people touch come
  * first, every concept has one home, and the pages only a handful of people
- * have opened sit together under "Secrets & developer".
+ * have opened sit together under "Developer".
  */
 export const settingsPages = (): SettingsPage[] => [
   {
@@ -130,6 +131,14 @@ export const settingsPages = (): SettingsPage[] => [
     icon: () => <ExportBackupSettings size={16} />,
     section: "Personal",
     tabs: ["passport", "import"],
+  },
+  {
+    // Everything that keeps your data private, in one place: memory
+    // encryption first, then the encrypted secrets vault and your own storage.
+    label: msg("Privacy & security"),
+    icon: () => <ShieldCheck size={16} />,
+    section: "Personal",
+    tabs: ["security", "secrets", "storage"],
   },
   {
     label: msg("Instructions & style"),
@@ -168,10 +177,10 @@ export const settingsPages = (): SettingsPage[] => [
     quietUnder: { agents: "ditto-mcp" },
   },
   {
-    label: msg("Secrets & developer"),
-    icon: () => <Lock size={16} />,
+    label: msg("Developer"),
+    icon: () => <DeveloperSettings size={16} />,
     section: "More",
-    tabs: ["secrets", "storage", "consoles", "dev"],
+    tabs: ["consoles", "dev"],
   },
   {
     label: msg("Help & feedback"),
@@ -468,11 +477,29 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
+    id: "security",
+    label: msg("Encryption"),
+    pageTitle: msg("Encryption"),
+    icon: <ShieldCheck size={16} />,
+    section: "Personal",
+    aliases: [
+      "encryption",
+      "encrypt",
+      "end-to-end",
+      "e2e",
+      "privacy",
+      "security",
+      "passphrase",
+      "encrypt memories",
+      "private memory",
+    ],
+  },
+  {
     id: "storage",
     label: msg("Private storage"),
     pageTitle: msg("Private Storage"),
     icon: <HardDrive size={16} />,
-    section: "More",
+    section: "Personal",
     aliases: [
       "hippius",
       "bucket",
@@ -534,7 +561,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Secrets"),
     pageTitle: msg("Secrets"),
     icon: <Lock size={16} />,
-    section: "More",
+    section: "Personal",
     aliases: [
       "secrets",
       "vault",

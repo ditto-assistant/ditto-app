@@ -123,7 +123,7 @@ describe("mobile Settings section picker", () => {
         .filter((row) => row.getAttribute("aria-checked") === "true")
     ).toEqual([general])
     // One row per page, not per tab.
-    expect(screen.getAllByRole("menuitemradio")).toHaveLength(11)
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(12)
     expect(screen.queryByRole("menuitemradio", { name: "Keyboard" })).toBeNull()
     // Choosing the page the active tab already sits on does not navigate.
     await waitFor(() => expect(general).toHaveFocus())
@@ -383,7 +383,7 @@ describe("mobile Settings section picker", () => {
 
   it("selects by touch and reflects external deep-link changes without replacing the trigger", async () => {
     const { trigger, change, setActive } = setup("consoles")
-    expect(trigger).toHaveAccessibleDescription("Secrets & developer")
+    expect(trigger).toHaveAccessibleDescription("Developer")
     await fireEvent.pointerDown(trigger, { pointerType: "touch", button: 0 })
     await fireEvent.pointerUp(trigger, { pointerType: "touch", button: 0 })
     await fireEvent.click(trigger)

@@ -3261,12 +3261,13 @@ describe("Shell desktop sidebar", () => {
         "general",
         "usage",
         "passport",
+        "security",
         "instructions",
         "models",
         "groups",
         "workflows",
         "ditto-mcp",
-        "secrets",
+        "dev",
         "feedback",
       ])
       expect(ids).not.toContain("teleport")

@@ -692,7 +692,7 @@ describe("Studio sidebar: the agents pane", () => {
     mocks.devVisible = true
     setVersion(1)
     flush()
-    // Notifications and Dev are tabs inside General and Secrets & developer,
+    // Notifications and Dev are tabs inside General and Developer,
     // so the panel shows the flag change through Connectors, which now opens
     // on Apps.
     expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(

@@ -422,7 +422,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "store my files privately",
     ],
     howTo: [
-      "Open Settings → Secrets & developer → Private storage",
+      "Open Settings → Privacy & security → Private storage",
       "Create a bucket-scoped Hippius Sub Token with read, write, and delete access",
       "Enter the access key ID, secret access key, bucket, endpoint, and region",
       "Test the connection, then save and enable it for new files",
@@ -492,6 +492,24 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "security",
+    category: "memory",
+    summary:
+      "Turn on encryption for a Space's memories with a passphrase Ditto never stores, check how much is encrypted, and unlock an encrypted Space.",
+    exampleQueries: [
+      "how do I encrypt my memories",
+      "is my memory encrypted",
+      "turn on end-to-end encryption",
+      "privacy and security settings",
+      "unlock my encrypted space",
+    ],
+    howTo: [
+      "Open Settings → Privacy & security → Encryption",
+      "Pick the Space to protect",
+      "Set or enter your vault passphrase, then turn on encryption",
+    ],
+  },
+  {
     tab: "secrets",
     category: "account",
     summary:
@@ -505,7 +523,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "stop Ditto from using my key",
     ],
     howTo: [
-      "Open Settings → Secrets & developer → Secrets",
+      "Open Settings → Privacy & security → Secrets",
       "Set a passphrase the first time, and save the recovery code it shows you once",
       "Add a secret with its name and value, then choose where Ditto may use it",
       "Restrict it to certain destinations so it can never be sent anywhere else",
@@ -540,7 +558,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "where did Companies go",
     ],
     howTo: [
-      "Open Settings → Secrets & developer → Admin consoles",
+      "Open Settings → Developer → Admin consoles",
       "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps, and organization and endpoint keys",
       "Create or revoke your personal MCP keys in Settings → Connectors → Use Ditto in other apps",
       "The console opens in a new tab, signed in with the same account",
@@ -607,7 +625,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     summary:
       "Developer-only: switch the API base for testing against different environments.",
     exampleQueries: ["change the API base", "point at staging"],
-    howTo: ["Open Settings → Secrets & developer → Dev", "Select an API base"],
+    howTo: ["Open Settings → Developer → Dev", "Select an API base"],
     requires: ["dev-mode"],
   },
   {

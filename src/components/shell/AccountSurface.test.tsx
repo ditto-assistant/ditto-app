@@ -784,7 +784,7 @@ describe("AccountSurface", () => {
     expect(mocks.setSettingsSurfaceTab).toHaveBeenLastCalledWith("danger")
     for (const [value, label] of [
       ["passport", "Data controls"],
-      ["secrets", "Secrets & developer"],
+      ["security", "Privacy & security"],
       ["preferences", "General"],
       ["usage", "Billing"],
     ]) {
