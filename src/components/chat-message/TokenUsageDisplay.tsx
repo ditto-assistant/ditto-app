@@ -396,6 +396,25 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                   : {modelSpend(trace().costNanoUsd)} / $
                   {(trace().limitNanoUsd / 1e9).toFixed(2)}
                 </div>
+                <Show when={trace().steps.length > 0}>
+                  <DetailRow label={t(msg("Model and tool time"))}>
+                    <span class="tabular-nums">
+                      {seconds(
+                        trace().steps.reduce(
+                          (ms, step) => ms + step.elapsedMs,
+                          0
+                        )
+                      )}
+                    </span>
+                  </DetailRow>
+                  <UsageRow
+                    label={t(msg("Model calls"))}
+                    value={
+                      trace().steps.filter((step) => step.role !== "tool")
+                        .length
+                    }
+                  />
+                </Show>
                 <ol class="space-y-1">
                   <For each={trace().steps}>
                     {(step) => (
@@ -509,7 +528,9 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                 <T>$0 · Covered by Ditto</T>
               </DetailRow>
             </Show>
-            <Show when={props.usage.agentTurns > 1}>
+            <Show
+              when={!execution()?.orchestration && props.usage.agentTurns > 1}
+            >
               <div class="text-muted-foreground/60">
                 <T>
                   <Var>{props.usage.agentTurns}</Var> model calls, with input

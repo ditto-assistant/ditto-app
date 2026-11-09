@@ -61,6 +61,54 @@ describe("TokenUsageDisplay", () => {
       screen.getByLabelText("Tool orchestration").querySelector("li")
     ).not.toHaveTextContent("$0.00000")
   })
+  it("totals measured tool time without counting the tool as a model call", () => {
+    render(() => (
+      <TokenUsageDisplay
+        detailsOnly
+        usage={{
+          ...baseUsage,
+          execution: {
+            requestedModel: "main",
+            finalModel: "main",
+            totalAttempts: 0,
+            attempts: [],
+            orchestration: {
+              mode: "mercury",
+              mainModel: "main",
+              costNanoUsd: 1_003_000,
+              limitNanoUsd: 1e9,
+              steps: [
+                {
+                  role: "mercury",
+                  model: "mercury",
+                  elapsedMs: 100,
+                  costNanoUsd: 1000,
+                },
+                {
+                  role: "tool",
+                  model: "search_web",
+                  elapsedMs: 900,
+                  costNanoUsd: 1_000_000,
+                },
+                {
+                  role: "final",
+                  model: "main",
+                  elapsedMs: 1500,
+                  costNanoUsd: 2000,
+                },
+              ],
+            },
+          },
+        }}
+      />
+    ))
+    flush()
+    const trace = screen.getByLabelText("Tool orchestration")
+    expect(trace).toHaveTextContent(/Model and tool time.*2\.5 s/)
+    expect(trace).toHaveTextContent(/Model calls.*2/)
+    expect(screen.queryByText(/3 model calls, with input/)).toBeNull()
+  })
+
   it("shows only the cost until the user expands usage details", () => {
     render(() => <TokenUsageDisplay usage={baseUsage} />)
     const trigger = screen.getByRole("button")
