@@ -117,10 +117,9 @@ describe("SettingsPageTabs", () => {
     expect(
       screen.getByRole("tablist", { name: "Connectors" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("tab", { name: "MCP servers" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
+    expect(
+      screen.getByRole("tab", { name: "Custom tools (MCP)" })
+    ).toHaveAttribute("aria-selected", "true")
     setActive("instructions")
     flush()
     expect(screen.queryByRole("tablist")).toBeNull()
@@ -144,13 +143,25 @@ describe("SettingsPageTabs", () => {
       "settings-page-title"
     )
     expect(screen.queryByRole("tablist")).toBeNull()
-    // A quiet tab shows its page's heading and still no strip.
+    // A quiet tab is titled by its own name, and still has no strip.
     setActive("danger")
     flush()
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      "Account"
+      "Delete account"
     )
     expect(screen.queryByRole("tablist")).toBeNull()
+    // Agents is a quiet tab of Connectors: titled "Agents", and no tab of
+    // the Connectors strip claims to be current.
+    setActive("agents")
+    flush()
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Agents"
+    )
+    expect(
+      screen
+        .queryAllByRole("tab")
+        .filter((tab) => tab.getAttribute("aria-selected") === "true")
+    ).toEqual([])
     setActive("receipts")
     flush()
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(

@@ -240,12 +240,12 @@ describe("Settings feature projection", () => {
 
     // Settings lists pages, and every page keeps an ungated tab, so the flag
     // projection shows in which tab a page opens: Connectors opens on the
-    // apps-gated Apps tab only while the flags are on, else on Agents.
+    // apps-gated Apps tab only while the flags are on, else on Use Ditto in other apps.
     const expectFlaggedConnectors = (on: boolean) => {
       const connectors = screen.getByRole("tab", { name: "Connectors" })
       expect(connectors).toHaveAttribute(
         "id",
-        on ? "settings-tab-apps" : "settings-tab-agents"
+        on ? "settings-tab-apps" : "settings-tab-ditto-mcp"
       )
       expect(document.getElementById("settings-tab-apps") !== null).toBe(on)
     }

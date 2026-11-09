@@ -166,7 +166,7 @@ describe("passport workspace safety", () => {
     expect(within(contents).getAllByRole("listitem")).toHaveLength(5)
     expect(
       screen.getByRole("link", {
-        name: "Verify a passport without signing in",
+        name: "Check an export file without signing in",
       })
     ).toHaveAttribute("rel", "noopener noreferrer")
   })

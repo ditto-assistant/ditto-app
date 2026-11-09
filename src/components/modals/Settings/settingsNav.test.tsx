@@ -42,7 +42,7 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
     expect(settingsNavTitleForTab("groups")).toBe("Spaces & sharing")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
-    expect(settingsNavTitleForTab("mcp")).toBe("MCP servers")
+    expect(settingsNavTitleForTab("mcp")).toBe("Custom tools (MCP)")
     expect(settingsNavTitleForTab("ditto-mcp")).toBe("Use Ditto in other apps")
     expect(settingsNavTitleForTab("consoles")).toBe(
       "Admin & developer consoles"
@@ -211,8 +211,8 @@ describe("settingsNavItems", () => {
       pageTitle: "Private Storage",
     })
     expect(items.find((item) => item.id === "mcp")).toMatchObject({
-      label: "MCP servers",
-      pageTitle: "MCP servers",
+      label: "Custom tools (MCP)",
+      pageTitle: "Custom tools (MCP)",
       section: "Ditto",
     })
     expect(items.find((item) => item.id === "ditto-mcp")).toMatchObject({
@@ -514,7 +514,11 @@ describe("settingsNavItems", () => {
 describe("Settings navigation (DITTO-2472)", () => {
   it("reaches every former Customize page through a page, but not Friends or Archive", () => {
     const items = visibleSettingsTabItems(() => true)
-    const reachable = items.flatMap((item) => item.tabs ?? [])
+    // A page reaches its strip tabs and its quiet tabs.
+    const reachable = items.flatMap((item) => [
+      ...(item.tabs ?? []),
+      ...(item.quietTabs ?? []),
+    ])
     expect(reachable).toContain("consoles")
     expect(reachable).toContain("preferences")
     for (const tab of [
@@ -541,7 +545,9 @@ describe("Settings navigation (DITTO-2472)", () => {
   it("files the former Customize pages under the Ditto section and preserves feature gates", () => {
     const items = visibleSettingsTabItems(() => true)
     const section = (tab: SettingsSurfaceTab) =>
-      items.find((item) => item.tabs?.includes(tab))?.section
+      items.find(
+        (item) => item.tabs?.includes(tab) || item.quietTabs?.includes(tab)
+      )?.section
     for (const tab of [
       "instructions",
       "groups",
@@ -576,7 +582,7 @@ describe("settingsPages (DITTO-2597)", () => {
     ["Models", "Ditto", ["models"]],
     ["Spaces & sharing", "Ditto", ["groups"]],
     ["Automation", "Ditto", ["workflows", "ditto-code"]],
-    ["Connectors", "Ditto", ["apps", "agents", "mcp", "ditto-mcp"]],
+    ["Connectors", "Ditto", ["apps", "ditto-mcp", "mcp"]],
     ["Secrets & developer", "More", ["secrets", "storage", "consoles", "dev"]],
     ["Help & feedback", "More", ["feedback", "about"]],
   ]
@@ -610,10 +616,20 @@ describe("settingsPages (DITTO-2597)", () => {
       quietTabs: ["danger"],
     })
     expect(items.flatMap((item) => item.tabs ?? [])).not.toContain("danger")
-    // Only Account carries quiet tabs.
+  })
+
+  it("keeps Agents on the Connectors page without a strip tab", () => {
+    const items = visibleSettingsTabItems(() => true)
+    expect(items.find((item) => item.label === "Connectors")).toMatchObject({
+      id: "apps",
+      tabs: ["apps", "ditto-mcp", "mcp"],
+      quietTabs: ["agents"],
+    })
+    expect(items.flatMap((item) => item.tabs ?? [])).not.toContain("agents")
+    // Only Account and Connectors carry quiet tabs.
     expect(
       items.filter((item) => item.quietTabs).map((item) => item.label)
-    ).toEqual(["Account"])
+    ).toEqual(["Account", "Connectors"])
   })
 
   it("lists the eleven pages in order under Personal, Assistant and More", () => {
@@ -650,18 +666,19 @@ describe("settingsPages (DITTO-2597)", () => {
     ])
   })
 
-  it("opens Connectors on Agents when Apps is gated off", () => {
+  it("opens Connectors on Use Ditto in other apps when Apps is gated off", () => {
     const connectors = (flags: Record<string, boolean>) =>
       visibleSettingsTabItems(featureOn(flags)).find(
         (item) => item.label === "Connectors"
       )
     expect(connectors({ apps: false, chat_connectors: false })).toMatchObject({
-      id: "agents",
-      tabs: ["agents", "mcp", "ditto-mcp"],
+      id: "ditto-mcp",
+      tabs: ["ditto-mcp", "mcp"],
+      quietTabs: ["agents"],
     })
     expect(connectors({ chat_connectors: true })).toMatchObject({
       id: "apps",
-      tabs: ["apps", "agents", "mcp", "ditto-mcp"],
+      tabs: ["apps", "ditto-mcp", "mcp"],
     })
   })
 
@@ -684,7 +701,8 @@ describe("settingsPages (DITTO-2597)", () => {
     expect(settingsPageIdForTab("import", items)).toBe("passport")
     expect(settingsPageIdForTab("agents", items)).toBe("apps")
     const noApps = visibleSettingsTabItems(featureOn({}))
-    expect(settingsPageIdForTab("ditto-mcp", noApps)).toBe("agents")
+    expect(settingsPageIdForTab("ditto-mcp", noApps)).toBe("ditto-mcp")
+    expect(settingsPageIdForTab("agents", noApps)).toBe("ditto-mcp")
   })
 
   it("titles a page by its page label and names tabs by their own label", () => {
@@ -692,6 +710,8 @@ describe("settingsPages (DITTO-2597)", () => {
     expect(settingsPageTitleForTab("apps")).toBe("Connectors")
     expect(settingsPageTitleForTab("friends")).toBe("Friends")
     expect(settingsTabLabel("keyboard")).toBe("Keyboard")
-    expect(settingsTabLabel("danger")).toBe("Privacy & account")
+    expect(settingsTabLabel("danger")).toBe("Delete account")
+    expect(settingsTabLabel("mcp")).toBe("Custom tools (MCP)")
+    expect(settingsPageTitleForTab("agents")).toBe("Connectors")
   })
 })

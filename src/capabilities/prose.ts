@@ -66,7 +66,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "update my email",
       "change my password",
     ],
-    howTo: ["Open Settings → Profile", "Edit your profile fields and save"],
+    howTo: ["Open Settings → Account", "Edit your profile fields and save"],
   },
   {
     tab: "preferences",
@@ -81,10 +81,10 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "change Enter to start a new line",
     ],
     howTo: [
-      "Open Settings → Appearance",
+      "Open Settings → General → Appearance",
       "Choose your app language and a theme: System, Light, Dark, Sepia, High Contrast, Midnight, or Custom",
       "Adjust text size and spacing, interface density, corner shape, and Enter key behavior",
-      "Open Settings → Voice & audio or Settings → Models for those preferences",
+      "Open Settings → General → Voice & audio or Settings → Models for those preferences",
     ],
   },
   {
@@ -124,7 +124,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "show my hotkeys",
     ],
     howTo: [
-      "Open Settings → Keyboard",
+      "Open Settings → General → Keyboard",
       "Select a shortcut, then hold at least one modifier and press a key",
       "Use the reset control beside a custom shortcut to restore its default",
     ],
@@ -142,7 +142,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "what notifications do I get",
     ],
     howTo: [
-      "Open Settings → Notifications",
+      "Open Settings → General → Notifications",
       "Switch off any kind you don't want to be told about",
       "Everything else keeps landing in the bell in the top-right",
     ],
@@ -183,7 +183,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "follow up on the export bug I reported",
     ],
     howTo: [
-      "Open Settings → Feedback to list your tickets, filter by open, drafts or closed, and open one for its full thread",
+      "Open Settings → Help & feedback to list your tickets, filter by open, drafts or closed, and open one for its full thread",
       "In chat, ask Ditto to file feedback; it drafts a report you review and send from the card — nothing reaches the team until you send",
       'Ask Ditto to revise a draft ("make the title shorter", "leave out the screenshot") before sending; images in your message are proposed as attachments you can switch off',
       'Ask "has the team addressed FB-12?" — Ditto reads the ticket\'s status and engineering state; use "send a follow-up on FB-12" to add a message',
@@ -202,7 +202,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "why did Ditto charge credits with my key enabled",
     ],
     howTo: [
-      "Open Settings → Plans & usage to review your balance and subscription; manage provider keys in Settings → Models",
+      "Open Settings → Billing to review your balance and subscription; manage provider keys in Settings → Models",
       "Ditto checks the matching enabled key separately for each supported provider-backed operation",
       "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or credit charge",
       "Operations handled by Ditto, including an available fallback after a direct-provider failure, use your balance at the listed price, including the 15% service markup",
@@ -222,7 +222,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "show calls billed to my own keys",
     ],
     howTo: [
-      "Open Settings → Receipts (also linked from Plans & usage)",
+      "Open Settings → Billing → Receipts",
       "Filter by billing type (Ditto-billed, your own keys, covered), by app, and by the last 7, 30 or 90 days",
       "Totals per billing type cover the whole window; use Previous and Next to page through individual calls",
     ],
@@ -240,7 +240,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "why is my referral still pending",
     ],
     howTo: [
-      "Open Settings → Referrals",
+      "Open Settings → Billing → Referrals",
       "Copy or share your invite link",
       "Check each invite's status and the date of its next payout",
     ],
@@ -310,7 +310,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "create an API key for an agent",
     ],
     howTo: [
-      "Open Settings → Connectors → Agents",
+      "Open Settings → Connectors → Use Ditto in other apps → Manage agents",
       "Pick an integration and follow setup",
     ],
     keywords: ["claude code", "openclaw", "hermes", "mcp", "api key"],
@@ -336,7 +336,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "show my teleport capsules",
     ],
     howTo: [
-      "Open Settings → Ditto Code",
+      "Open Settings → Automation → Ditto Code",
       "Pick a harness and model",
       "Edit Ditto Code's instructions in Settings → Instructions & style, with Apply to set to Ditto Code",
     ],
@@ -355,7 +355,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "why didn't my workflow run",
     ],
     howTo: [
-      "Open Settings → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
+      "Open Settings → Automation → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
       "Press New workflow, describe the job and when it should run, then Draft it — or pick a ready-made workflow below the box",
       "Read the draft as an outline of plain sentences; tap an underlined part or describe a change to adjust it",
       "Press Try it to run it once without posting or sending anything, then Create workflow",
@@ -405,7 +405,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "change the live voice model",
     ],
     howTo: [
-      "Open Settings → Voice & audio",
+      "Open Settings → General → Voice & audio",
       "Choose Fast or Smart for the next Live mode call",
       "Preview read-aloud voices and pick one",
     ],
@@ -422,7 +422,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "store my files privately",
     ],
     howTo: [
-      "Open Settings → Data & Privacy → Private storage",
+      "Open Settings → Secrets & developer → Private storage",
       "Create a bucket-scoped Hippius Sub Token with read, write, and delete access",
       "Enter the access key ID, secret access key, bucket, endpoint, and region",
       "Test the connection, then save and enable it for new files",
@@ -448,7 +448,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "reconnect an MCP server",
     ],
     howTo: [
-      "Open Settings → Connections → MCP servers",
+      "Open Settings → Connectors → Custom tools (MCP)",
       "Choose Add Server and enter its name and URL",
       "If the server uses OAuth, choose Connect and finish signing in",
       "Expand a server to review its tools, or turn it off without removing it",
@@ -475,7 +475,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "create an MCP API key",
     ],
     howTo: [
-      "Open Settings → Connections → Use Ditto in other apps",
+      "Open Settings → Connectors → Use Ditto in other apps",
       "Pick your app (Claude, Codex, Grok, OpenCode, Cursor or Antigravity) and the surface you use",
       "Follow its steps: most sign in with OAuth using the Ditto MCP URL; others take an API key",
       "To revoke a key or create a custom-named one, open Manage API Keys",
@@ -505,7 +505,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "stop Ditto from using my key",
     ],
     howTo: [
-      "Open Settings → Data & Privacy → Secrets",
+      "Open Settings → Secrets & developer → Secrets",
       "Set a passphrase the first time, and save the recovery code it shows you once",
       "Add a secret with its name and value, then choose where Ditto may use it",
       "Restrict it to certain destinations so it can never be sent anywhere else",
@@ -531,7 +531,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "consoles",
     category: "account",
     summary:
-      "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → Connections → Use Ditto in other apps. These consoles replaced the app's Companies, App development and Model routing pages.",
+      "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → Connectors → Use Ditto in other apps. These consoles replaced the app's Companies, App development and Model routing pages.",
     exampleQueries: [
       "create a company",
       "invite someone to my team",
@@ -542,7 +542,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: [
       "Open Settings → Secrets & developer → Admin consoles",
       "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps, and organization and endpoint keys",
-      "Create or revoke your personal MCP keys in Settings → Connections → Use Ditto in other apps",
+      "Create or revoke your personal MCP keys in Settings → Connectors → Use Ditto in other apps",
       "The console opens in a new tab, signed in with the same account",
     ],
     keywords: [
@@ -572,7 +572,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "import from Notion",
     ],
     howTo: [
-      "Open Settings → Import",
+      "Open Settings → Data controls → Import",
       "Pick a source (Claude, ChatGPT, Gemini, Notion, Readwise) or drop a folder/zip",
       "Let Ditto parse it and preview what will be added",
       "Resolve any conflicts, then commit the import",
@@ -590,7 +590,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "download my memory graph",
     ],
     howTo: [
-      "Open Settings → Passport",
+      "Open Settings → Data controls → Export & backup",
       "Click Export — Ditto packages your memories, subjects, and links",
       "Download the signed ZIP when it's ready",
       "Keep it as a backup, verify it, or import it into another account",
@@ -607,7 +607,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     summary:
       "Developer-only: switch the API base for testing against different environments.",
     exampleQueries: ["change the API base", "point at staging"],
-    howTo: ["Open Settings → Dev", "Select an API base"],
+    howTo: ["Open Settings → Secrets & developer → Dev", "Select an API base"],
     requires: ["dev-mode"],
   },
   {
@@ -615,14 +615,17 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     category: "account",
     summary: "App version, build info, and credits.",
     exampleQueries: ["what version am I on", "about Ditto"],
-    howTo: ["Open Settings → About"],
+    howTo: ["Open Settings → Help & feedback → About"],
   },
   {
     tab: "danger",
     category: "account",
     summary: "Danger zone — permanently delete your account.",
     exampleQueries: ["delete my account", "close my account"],
-    howTo: ["Open Settings → Danger Zone", "Follow the deletion flow"],
+    howTo: [
+      "Open Settings → Account → Delete account",
+      "Follow the deletion flow",
+    ],
   },
 ]
 

@@ -38,10 +38,10 @@ describe("ProviderKeysSection (DITTO-2127)", () => {
     Element.prototype.scrollIntoView = vi.fn()
   })
 
-  it("holds the full key editor behind Your provider keys", () => {
+  it("holds the full key editor behind Your model provider keys", () => {
     render(() => <ProviderKeysSection />)
     const disclosure = screen
-      .getByText("Your provider keys")
+      .getByText("Your model provider keys")
       .closest("details")!
     expect(disclosure).not.toHaveAttribute("open")
     expect(disclosure).toContainElement(screen.getByText("API keys content"))
@@ -50,7 +50,7 @@ describe("ProviderKeysSection (DITTO-2127)", () => {
   it("opens Models with the keys expanded and in view when asked", async () => {
     render(() => <ProviderKeysSection />)
     const disclosure = screen
-      .getByText("Your provider keys")
+      .getByText("Your model provider keys")
       .closest("details")!
     openProviderKeys()
     flush()
@@ -75,7 +75,7 @@ describe("ProviderKeysSection (DITTO-2127)", () => {
     flush()
     render(() => <ProviderKeysSection />)
     expect(
-      screen.getByText("Your provider keys").closest("details")
+      screen.getByText("Your model provider keys").closest("details")
     ).toHaveAttribute("open")
     expect(screen.getByRole("status")).toHaveTextContent(
       /Add the execution key for/
@@ -98,7 +98,7 @@ it("ignores a coding task's setup that belongs to another account or graph", () 
   flush()
   render(() => <ProviderKeysSection />)
   expect(
-    screen.getByText("Your provider keys").closest("details")
+    screen.getByText("Your model provider keys").closest("details")
   ).not.toHaveAttribute("open")
   expect(screen.queryByRole("status")).toBeNull()
 })
@@ -115,7 +115,7 @@ it("drops a reveal request the Models page never showed", () => {
     // A later visit does not open the keys for that old request.
     render(() => <ProviderKeysSection />)
     expect(
-      screen.getByText("Your provider keys").closest("details")
+      screen.getByText("Your model provider keys").closest("details")
     ).not.toHaveAttribute("open")
   } finally {
     vi.useRealTimers()

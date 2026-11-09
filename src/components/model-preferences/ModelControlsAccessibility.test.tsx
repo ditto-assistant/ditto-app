@@ -155,7 +155,7 @@ vi.mock("@/hooks/useAutoModel", () => ({
 
 vi.mock("./ProviderKeysSection", () => ({
   ProviderKeysSection: () => (
-    <section data-testid="provider-keys">Your provider keys</section>
+    <section data-testid="provider-keys">Your model provider keys</section>
   ),
 }))
 

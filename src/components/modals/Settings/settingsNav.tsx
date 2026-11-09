@@ -151,8 +151,11 @@ export const settingsPages = (): SettingsPage[] => [
     icon: () => <LayoutGrid size={16} />,
     section: "Ditto",
     // Everything that connects Ditto to other software, in one place: apps
-    // Ditto uses, agents and MCP servers, and apps that use Ditto.
-    tabs: ["apps", "agents", "mcp", "ditto-mcp"],
+    // Ditto uses, apps and agents that use Ditto, and custom MCP tools.
+    // Agents is part of "Use Ditto in other apps" (both are software that
+    // reaches into Ditto), so it has no tab of its own.
+    tabs: ["apps", "ditto-mcp", "mcp"],
+    quietTabs: ["agents"],
   },
   {
     label: msg("Secrets & developer"),
@@ -475,8 +478,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     // Third-party MCP servers Ditto connects to and uses as tools. Connecting
     // Ditto INTO other apps is the "ditto-mcp" page below (DITTO-2524).
     id: "mcp",
-    label: msg("MCP servers"),
-    pageTitle: msg("MCP servers"),
+    label: msg("Custom tools (MCP)"),
+    pageTitle: msg("Custom tools (MCP)"),
     icon: <McpSettings size={16} />,
     section: "Ditto",
     aliases: [
@@ -613,7 +616,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "danger",
-    label: msg("Privacy & account"),
+    label: msg("Delete account"),
     icon: <DangerZoneSettings size={16} />,
     section: "Personal",
     aliases: ["delete account"],

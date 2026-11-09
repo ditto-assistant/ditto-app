@@ -2241,7 +2241,7 @@ async function runSettingsPassportResetStability(page: Page) {
   )
   const panel = page.locator("#settings-surface-panel")
   const verify = panel.getByRole("link", {
-    name: "Verify a passport without signing in",
+    name: "Check an export file without signing in",
   })
   await verify.waitFor()
   await panel.getByText("Memories", { exact: true }).waitFor()
@@ -2262,11 +2262,11 @@ async function runSettingsPassportResetStability(page: Page) {
     // the probe blew up on `undefined.isConnected`. Match the accessible name,
     // which is what the Playwright locator above already waits on.
     const link = (element.querySelector<HTMLElement>(
-      '[aria-label="Verify a passport without signing in"]'
+      '[aria-label="Check an export file without signing in"]'
     ) ??
       Array.from(element.querySelectorAll<HTMLAnchorElement>("a")).find(
         (item) =>
-          item.textContent?.includes("Verify a passport without signing in")
+          item.textContent?.includes("Check an export file without signing in")
       ))!
     const estimate = Array.from(
       element.querySelectorAll<HTMLElement>("div")

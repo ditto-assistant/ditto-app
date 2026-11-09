@@ -64,7 +64,7 @@ export const ProviderKeysSection: Component<{
       onToggle={(event) => props.onOpenChange?.(event.currentTarget.open)}
     >
       <summary class="billing-disclosure">
-        <T>Your provider keys</T>
+        <T>Your model provider keys</T>
       </summary>
       <Show when={!setup()}>
         <p class="mb-3 text-sm text-muted-foreground">

@@ -3251,7 +3251,8 @@ describe("Shell desktop sidebar", () => {
         within(pane).queryByRole("button", { name: "New chat" })
       ).toBeNull()
       // One entry per page, each id its page's first visible tab. Every flag
-      // is off here, so Connectors opens on Agents rather than Apps.
+      // is off here, so Connectors opens on Use Ditto in other apps rather
+      // than Apps.
       const ids = within(navigation)
         .getAllByRole("tab")
         .map((element) => element.id.replace("studio-settings-tab-", ""))
@@ -3264,14 +3265,14 @@ describe("Shell desktop sidebar", () => {
         "models",
         "groups",
         "workflows",
-        "agents",
+        "ditto-mcp",
         "secrets",
         "feedback",
       ])
       expect(ids).not.toContain("teleport")
       // The active tab selects the entry of the page that holds it: Agents
-      // and MCP servers both live on Connectors.
-      const entry = document.getElementById("studio-settings-tab-agents")
+      // (a quiet tab) and Custom tools (MCP) both live on Connectors.
+      const entry = document.getElementById("studio-settings-tab-ditto-mcp")
       expect(entry).toHaveAttribute("aria-selected", "true")
       expect(entry).toHaveAccessibleName("Connectors")
       expect(
@@ -3285,9 +3286,9 @@ describe("Shell desktop sidebar", () => {
       )
       expect(mocks.openSettings).toHaveBeenCalledWith("models")
       await fireEvent.click(
-        document.getElementById("studio-settings-tab-agents")!
+        document.getElementById("studio-settings-tab-ditto-mcp")!
       )
-      expect(mocks.openSettings).toHaveBeenCalledWith("agents")
+      expect(mocks.openSettings).toHaveBeenCalledWith("ditto-mcp")
       await fireEvent.click(
         document.getElementById("studio-settings-tab-workflows")!
       )
@@ -3407,8 +3408,8 @@ describe("Shell desktop sidebar", () => {
   })
 
   it.each([
-    // Every flag is off here, so Connectors opens on Agents.
-    ["models", "Models", "Connectors", "agents"],
+    // Every flag is off here, so Connectors opens on Use Ditto in other apps.
+    ["models", "Models", "Connectors", "ditto-mcp"],
     ["mcp", "Connectors", "Automation", "workflows"],
     ["mcp", "Connectors", "Models", "models"],
     ["ditto-mcp", "Connectors", "Models", "models"],

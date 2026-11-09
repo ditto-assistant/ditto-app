@@ -809,7 +809,7 @@ describe("AccountSurface", () => {
       for (const name of [
         "Agents",
         "Workflows",
-        "MCP servers",
+        "Custom tools (MCP)",
         "Use Ditto in other apps",
         "Admin consoles",
       ]) {

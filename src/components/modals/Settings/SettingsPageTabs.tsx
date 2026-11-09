@@ -55,7 +55,15 @@ export default function SettingsPageTabs(props: {
     <Show when={page() && (props.showTitle || tabs().length > 1)}>
       <div class="settings-page-head">
         <Show when={props.showTitle}>
-          <h1 class="settings-page-title">{t(page()?.label ?? "")}</h1>
+          <h1 class="settings-page-title">
+            {/* A quiet tab is its own destination inside the page (Delete
+                account), so it is titled by name. */}
+            {t(
+              page()?.quietTabs?.includes(props.activeTab)
+                ? settingsTabLabel(props.activeTab)
+                : (page()?.label ?? "")
+            )}
+          </h1>
         </Show>
         <Show when={tabs().length > 1}>
           <div

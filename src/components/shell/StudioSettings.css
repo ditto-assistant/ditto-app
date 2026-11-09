@@ -1230,6 +1230,8 @@ html[data-interface-input="keyboard"]
 }
 .studio-shell .studio-settings-content .usage-page {
   padding-inline: 0;
+  /* Billing's title lines up with every other page's (DITTO-2597). */
+  padding-block-start: 0;
 }
 
 @media (max-width: 559px) {
@@ -1430,7 +1432,8 @@ html
       .dev-details dt,
       kbd,
       .text-sm:not(h2, h3, p)
-    ) {
+    ):not(.settings-page-tab) {
+    /* A page's tab strip keeps one size on every page (DITTO-2597). */
     font-size: 1rem;
     line-height: 1.5rem;
     letter-spacing: normal;
@@ -1551,7 +1554,8 @@ html
         .profile-service-row,
         .account-plan,
         .account-links > button,
-        .studio-company-trigger
+        .studio-company-trigger,
+        .settings-page-tab
       )
     ) {
     min-height: 44px !important;

@@ -423,16 +423,16 @@ describe("SettingsSurfaceContent", () => {
     expect(
       selector.getByRole("menuitemradio", { name: "Account" })
     ).toBeInTheDocument()
-    // Connectors stays (Agents and MCP are ungated) but no longer opens the
+    // Connectors stays (its MCP tabs are ungated) but no longer opens the
     // gated Apps tab.
     await press(selector.getByRole("menuitemradio", { name: "Connectors" }))
-    expect(activeTab()).toBe("agents")
+    expect(activeTab()).toBe("ditto-mcp")
     const strip = screen.getByRole("tablist", { name: "Connectors" })
     expect(
       within(strip)
         .getAllByRole("tab")
         .map((tab) => tab.textContent)
-    ).toEqual(["Agents", "MCP servers", "Use Ditto in other apps"])
+    ).toEqual(["Use Ditto in other apps", "Custom tools (MCP)"])
     expect(screen.queryByText(/Apps settings content/)).toBeNull()
   })
 
@@ -555,12 +555,7 @@ describe("SettingsSurfaceContent", () => {
       within(screen.getByRole("tablist", { name: "Connectors" }))
         .getAllByRole("tab")
         .map((tab) => tab.textContent)
-    ).toEqual([
-      "Connectors",
-      "Agents",
-      "MCP servers",
-      "Use Ditto in other apps",
-    ])
+    ).toEqual(["Connectors", "Use Ditto in other apps", "Custom tools (MCP)"])
     expect(
       screen.queryByRole("tab", { name: "App development" })
     ).not.toBeInTheDocument()
@@ -933,7 +928,8 @@ describe("Studio settings navigation", () => {
   })
 
   it("keeps every former Customize page reachable from the Settings sidebar panel and its page tab strip", async () => {
-    const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("agents")
+    const [activeTab, setActiveTab] =
+      createSignal<SettingsSurfaceTab>("ditto-mcp")
     const { container } = render(() => (
       <>
         {/* The desktop context panel's Settings navigation (StudioSidebar). */}
@@ -962,16 +958,10 @@ describe("Studio settings navigation", () => {
       within(strip)
         .getAllByRole("tab")
         .map((tab) => tab.textContent)
-    ).toEqual([
-      "Connectors",
-      "Agents",
-      "MCP servers",
-      "Use Ditto in other apps",
-    ])
-    expect(within(strip).getByRole("tab", { name: "Agents" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
+    ).toEqual(["Connectors", "Use Ditto in other apps", "Custom tools (MCP)"])
+    expect(
+      within(strip).getByRole("tab", { name: "Use Ditto in other apps" })
+    ).toHaveAttribute("aria-selected", "true")
     // The page names itself above its strip.
     expect(within(main).getByRole("heading", { level: 1 })).toHaveTextContent(
       "Connectors"
@@ -1003,8 +993,19 @@ describe("Studio settings navigation", () => {
     expect(
       within(navigation).getByRole("tab", { name: "Account" })
     ).toBeInTheDocument()
+    // Agents is a quiet tab: it opens from Use Ditto in other apps, keeps
+    // Connectors current, and is titled by its own name.
+    await press(screen.getByRole("button", { name: "Manage agents" }))
+    expect(activeTab()).toBe("agents")
+    expect(
+      within(navigation).getByRole("tab", { name: "Connectors" })
+    ).toHaveAttribute("aria-selected", "true")
+    expect(within(main).getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Agents"
+    )
+    expect(screen.getByText("Agents settings content")).toBeInTheDocument()
     // A grouped tab is reached through the strip; the rail stays on its page.
-    await press(within(strip).getByRole("tab", { name: "MCP servers" }))
+    await press(within(strip).getByRole("tab", { name: "Custom tools (MCP)" }))
     expect(activeTab()).toBe("mcp")
     expect(
       within(navigation).getByRole("tab", { name: "Connectors" })

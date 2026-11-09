@@ -429,7 +429,7 @@ const DittoCodeTabContent: Component = () => {
             <DesktopDevicesPanel />
           </Show>
         </Loading>
-        <DittoCodeSettingsGroup title={t(msg("Ditto Code"))}>
+        <DittoCodeSettingsGroup title={t(msg("Defaults"))}>
           <Show when={multiHarness()}>
             <SettingsSection
               title={t(msg("Default coding agent"))}

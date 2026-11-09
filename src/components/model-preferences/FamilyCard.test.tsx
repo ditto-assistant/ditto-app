@@ -122,7 +122,7 @@ describe("FamilyCard", () => {
     ))
     flush()
     expect(screen.queryByText("OpenRouter")).not.toBeInTheDocument()
-    expect(screen.getByText("ZDR")).toBeInTheDocument()
+    expect(screen.getByText("No data retention")).toBeInTheDocument()
     expect(screen.getByText("$1/M in · $60/M out")).toBeInTheDocument()
     expect(screen.getByText("High cost")).toBeInTheDocument()
     expect(

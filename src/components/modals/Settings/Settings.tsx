@@ -35,10 +35,6 @@ import NotificationsTabContent from "@/components/modals/Settings/NotificationsT
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
-import {
-  MCPServersLink,
-  UseDittoElsewhereLink,
-} from "@/components/modals/Settings/MCPCrossLinks"
 import ConsolesTabContent from "@/components/modals/Settings/ConsolesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import InstructionExtensionsSection from "@/components/modals/Settings/InstructionExtensionsSection"
@@ -273,14 +269,30 @@ function useSettingsContent(
         return (
           <SettingsPage class="settings-mcp-page">
             <MCPServersTabContent />
-            <UseDittoElsewhereLink />
           </SettingsPage>
         )
       case "ditto-mcp":
         return (
           <SettingsPage class="settings-mcp-page">
             <MCPKeysTabContent />
-            <MCPServersLink />
+            {/* Agents that write into Ditto are part of using Ditto from
+                other software, so they open from here (DITTO-2597). */}
+            <SettingsGroup title={<T>Agents</T>}>
+              <SettingsRow
+                title={<T>Agents that use your memory</T>}
+                description={
+                  <T>
+                    See which agents can read and write your Ditto memory, and
+                    pause or revoke them.
+                  </T>
+                }
+                action={
+                  <ModalButton onClick={() => onTabChange("agents")}>
+                    <T>Manage agents</T>
+                  </ModalButton>
+                }
+              />
+            </SettingsGroup>
           </SettingsPage>
         )
       case "secrets":

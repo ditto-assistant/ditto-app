@@ -89,3 +89,28 @@
     white-space: nowrap;
   }
 }
+
+/* Form pages (data-space="settings") sit inside a content box that already
+   adds a 32px inset on top and at the start. Undo it for the heading so every
+   page's title lands at the same point, and keep the strip to the 760px form
+   measure. The tab type is pinned so the form pages' larger control type does
+   not reach it. */
+@media (min-width: 1024px) {
+  .studio-shell
+    .studio-settings-layout[data-space="settings"]
+    .settings-page-head {
+    max-width: 760px;
+    margin: -2px 0 20px;
+  }
+}
+.studio-shell .studio-settings-layout .settings-page-tab {
+  min-height: 32px;
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+@media (pointer: coarse) {
+  .studio-shell .studio-settings-layout .settings-page-tab {
+    min-height: 40px;
+  }
+}
