@@ -47621,6 +47621,46 @@
     "When Fast tools are available, choose Mercury, Mercury + Jev, or your selected model alone where supported. In web mode, replies can also search your memories and the public web.": {
       "hash": "c9908dd74d3db509",
       "source": "When Fast tools are available, choose Mercury, Mercury + Jev, or your selected model alone where supported. In web mode, replies can also search your memories and the public web."
+    },
+    "Clearer updates when your connection drops": {
+      "hash": "2f4c150a02d11059",
+      "source": "Clearer updates when your connection drops"
+    },
+    "Couldn't confirm your message was sent. If Ditto received it, the reply will appear here.": {
+      "hash": "77c2ea9a749ea6d7",
+      "source": "Couldn't confirm your message was sent. If Ditto received it, the reply will appear here."
+    },
+    "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here.": {
+      "hash": "8efa980ee3988049",
+      "source": "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here."
+    },
+    "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.": {
+      "hash": "3a321d2425fe2d60",
+      "source": "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message."
+    },
+    "Couldn't stop the response yet. Press Stop once it starts.": {
+      "hash": "178f1111455578cc",
+      "source": "Couldn't stop the response yet. Press Stop once it starts."
+    },
+    "If you press Stop while Ditto sends a message, Ditto now applies it to that message once the server identifies its response, rather than stopping another response or silently dropping the request.": {
+      "hash": "33674838ea533428",
+      "source": "If you press Stop while Ditto sends a message, Ditto now applies it to that message once the server identifies its response, rather than stopping another response or silently dropping the request."
+    },
+    "If your connection drops after the server receives your message, Ditto no longer incorrectly says it was not sent. When the outcome is still unknown, your text stays available while Ditto checks for a late confirmation, helping prevent duplicate sends.": {
+      "hash": "43ff965323c7139a",
+      "source": "If your connection drops after the server receives your message, Ditto no longer incorrectly says it was not sent. When the outcome is still unknown, your text stays available while Ditto checks for a late confirmation, helping prevent duplicate sends."
+    },
+    "More reliable message sending": {
+      "hash": "04722531d8bbe35e",
+      "source": "More reliable message sending"
+    },
+    "Stop the response you meant to stop": {
+      "hash": "6418f34588cead92",
+      "source": "Stop the response you meant to stop"
+    },
+    "Your message was sent after all.": {
+      "hash": "c223597f17cbb1f0",
+      "source": "Your message was sent after all."
     }
   }
 }
