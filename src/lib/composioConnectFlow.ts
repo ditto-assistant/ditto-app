@@ -51,6 +51,11 @@ export interface ComposioBundleRun {
   index: number
   connected: string[]
   failed: string[]
+  /**
+   * Steps the native app moved past without a successful catalog check that
+   * they connected. Never counted as connected; the catalog decides.
+   */
+  unconfirmed: string[]
   status: ComposioBundleStatus
   startedAt: number
   updatedAt: number
@@ -100,6 +105,7 @@ export function readComposioBundleRun(
     index: typeof run.index === "number" ? run.index : 0,
     connected: Array.isArray(run.connected) ? run.connected : [],
     failed: Array.isArray(run.failed) ? run.failed : [],
+    unconfirmed: Array.isArray(run.unconfirmed) ? run.unconfirmed : [],
     status:
       run.status === "done" || run.status === "cancelled"
         ? run.status
@@ -132,6 +138,7 @@ export function newComposioBundleRun(
     index: 0,
     connected: [],
     failed: [],
+    unconfirmed: [],
     status: "running",
     startedAt: now,
     updatedAt: now,
@@ -246,6 +253,7 @@ export type ComposioBundleStepState =
   | "connecting"
   | "connected"
   | "failed"
+  | "unconfirmed"
   | "stopped"
 
 /**
@@ -260,6 +268,7 @@ export function composioBundleStepStates(
   for (const [index, slug] of run.slugs.entries()) {
     if (run.connected.includes(slug)) states[slug] = "connected"
     else if (run.failed.includes(slug)) states[slug] = "failed"
+    else if (run.unconfirmed.includes(slug)) states[slug] = "unconfirmed"
     else if (run.status !== "running") states[slug] = "stopped"
     else if (index === run.index) states[slug] = "connecting"
     else states[slug] = "queued"
@@ -334,7 +343,8 @@ export function beginComposioBundleRun(
  */
 export async function resumeComposioBundleRun(
   navigator: ComposioLinkNavigator,
-  now = Date.now()
+  now = Date.now(),
+  outcome: "connected" | "unconfirmed" = "connected"
 ): Promise<ComposioBundleRun | null> {
   const run = readComposioBundleRun(now)
   if (!run) return null
@@ -344,12 +354,21 @@ export async function resumeComposioBundleRun(
     return run
   }
   const slug = run.slugs[run.index]
-  // The callback carries no toolkit identity, so the step that just finished is
-  // recorded optimistically. The catalog refetch behind the dialog is what
-  // actually decides what is connected.
+  // On the web the callback carries no toolkit identity, so the step that just
+  // finished is recorded optimistically. The catalog refetch behind the dialog
+  // is what actually decides what is connected. The native app passes
+  // "unconfirmed" when it could not check, so that step is never reported as
+  // a connection.
   const advanced = writeComposioBundleRun({
     ...run,
-    connected: slug ? [...run.connected, slug] : run.connected,
+    connected:
+      slug && outcome === "connected"
+        ? [...run.connected, slug]
+        : run.connected,
+    unconfirmed:
+      slug && outcome === "unconfirmed"
+        ? [...run.unconfirmed, slug]
+        : run.unconfirmed,
     index: run.index + 1,
   })
   return authorizeFromIndex(advanced, navigator)
@@ -364,7 +383,8 @@ export async function resumeComposioBundleRun(
  * the backend: `true` advances, `false` (a successful check that found no
  * connection) means the person left the consent screen and stops the run
  * instead of recording a connection that does not exist, and `undefined` (the
- * check itself failed) advances without that evidence.
+ * check itself failed) advances but records the step as unconfirmed, never as
+ * connected.
  */
 export async function resumeNativeComposioBundleRun(
   navigator: ComposioLinkNavigator,
@@ -388,14 +408,18 @@ export async function resumeNativeComposioBundleRun(
   )
     return current
   // Only a successful answer of "not connected" stops the run. A check that
-  // could not complete is no evidence of a dismissal, so the step advances as
-  // it does on the web and the catalog refresh decides what is connected.
+  // could not complete is no evidence of a dismissal either way, so the step
+  // advances as unconfirmed and the catalog refresh decides what is connected.
   if (confirmed === false) {
     const stopped = writeComposioBundleRun({ ...current, status: "cancelled" })
     navigator.close()
     return stopped
   }
-  return resumeComposioBundleRun(navigator)
+  return resumeComposioBundleRun(
+    navigator,
+    Date.now(),
+    confirmed === true ? "connected" : "unconfirmed"
+  )
 }
 
 /**

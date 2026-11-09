@@ -144,9 +144,23 @@ export const GoogleWorkspaceBundleDialog: Component<{
         })
       )
     }
+    if (current.unconfirmed.length > 0) {
+      toast.info(
+        t(
+          msg(
+            "Ditto couldn't confirm {{count}} Google connections yet. Check each app's status below."
+          ),
+          { count: current.unconfirmed.length }
+        )
+      )
+    }
     clearComposioBundleRun()
     setRun(null)
-    if (current.status === "done" && current.failed.length === 0) {
+    if (
+      current.status === "done" &&
+      current.failed.length === 0 &&
+      current.unconfirmed.length === 0
+    ) {
       props.onOpenChange(false)
     }
   })
@@ -479,6 +493,9 @@ const GoogleServiceRow: Component<{
               <Unplug class="h-3 w-3" aria-hidden="true" />
               <T>Failed</T>
             </span>
+          </Show>
+          <Show when={props.state === "unconfirmed"}>
+            <T>Not confirmed</T>
           </Show>
           <Show when={props.state === "stopped"}>
             <T>Stopped</T>
