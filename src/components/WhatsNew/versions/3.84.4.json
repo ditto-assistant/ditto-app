@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Feedback drafts",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the latest feedback draft",
+          "description": "When a feedback draft is updated, its card now shows the new revision instead of an older cached version."
+        }
+      ]
+    }
+  ]
+}

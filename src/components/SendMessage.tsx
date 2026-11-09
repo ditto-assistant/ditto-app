@@ -93,9 +93,19 @@ import {
   type ChatSocketClient,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
+  isCommandInProgress,
+  isDefinitiveCommandRejection,
+  isUnknownCommandOutcome,
   listChatMessagesREST,
   newClientMessageID,
 } from "@/api/chatSocket"
+import {
+  HELD_STOP_NAME_WAIT_MS,
+  TURN_ACCEPTANCE_GRACE_MS,
+  TURN_RECONCILE_MS,
+  type TurnAcceptanceWatch,
+  watchTurnAcceptance,
+} from "@/lib/chatTurnAcceptance"
 import {
   type ArtifactPresentedEventData,
   cancelPrompt,
@@ -107,6 +117,11 @@ import {
 } from "@/api/LLM"
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation } from "@/api/userContent"
+import {
+  loadPendingDeletesForAccount,
+  type PendingDeleteScope,
+  setPendingDeleteHost,
+} from "@/lib/pendingMessageDeletes"
 import { AttachmentUploadOfflineError } from "@/lib/attachmentUploads"
 import {
   composerAttachmentUploads,
@@ -2961,6 +2976,10 @@ export default function SendMessage(props: SendMessageProps) {
     pairID: string
     /** The server answered turn.submit (its turn id is known). */
     acked?: boolean
+    /** That turn id, once known. */
+    ackedTurnID?: string
+    /** The thread (graph + id) this send went to, once resolved. */
+    targetKey?: string
     /** Stop was pressed between turn.submit and its answer. */
     stopOnAck?: boolean
     /** The composer scope that Stop was pressed in. */
@@ -4593,8 +4612,97 @@ export default function SendMessage(props: SendMessageProps) {
     return active.id
   }
 
-  const handleStopGeneration = async () => {
-    if (temporaryComposerActive()) {
+  // A message deleted while still saving (ditto-app#4064): cancel its turn
+  // without the composer's Stop UI. A turn that already finished nacks; its
+  // saved pair is then deleted when it lands (pendingMessageDeletes).
+  const cancelTurnForDelete = async (
+    turnID: string,
+    scope: PendingDeleteScope
+  ) => {
+    const uid = authUser()?.uid
+    const version = accountScopedStateVersion()
+    const agentID = scope.agentID || activeAgentId()
+    const graphID = scope.graphID ?? activeKgID()
+    // The turn's own chat: the active topic only when both its thread and
+    // graph are the ones on screen, else the tombstone's graph and thread.
+    const topic =
+      agentID === activeAgentId() && graphID === activeKgID()
+        ? activeThreadTopic()
+        : activeThreadChatTopicForGraph(
+            { kgID: graphID, ready: true },
+            uid ?? "",
+            agentID === MAIN_SESSION_ID ? null : agentID
+          )
+    // Without a topic the legacy transport would address no turn; fail so
+    // the pending delete's caller logs it rather than claiming a cancel.
+    if (!topic) throw new Error("The deleted turn is not addressable yet.")
+    markTurnStopRequested(turnID)
+    let result: Awaited<ReturnType<typeof cancelChatQueueMessage>>
+    try {
+      result = await cancelChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID,
+        graphID,
+        messageID: turnID,
+        allowRestFallback: true,
+      })
+    } catch (error) {
+      clearTurnStopRequested(turnID)
+      throw error
+    }
+    if (uid !== authUser()?.uid || version !== accountScopedStateVersion())
+      return
+    applyQueueCommandEvent(result.event)
+    if (!cancellationWasConfirmed(result)) return
+    // Still queued, so it never ran: settle its stream and the composer's
+    // waiting state as Stop does. The row itself stays hidden.
+    finishRemoteStream(agentID, "", graphID, { turnID }, STOPPED_REPLY_MESSAGE)
+    flush()
+    setThreadWaiting(
+      agentID,
+      isSessionStreaming(agentID, graphID),
+      undefined,
+      graphID
+    )
+    if (submitting?.turnID === turnID) releaseSubmittingTurn(submitting.token)
+    flush()
+    if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
+    setIsWaitingForResponse(isAnyThreadWaiting())
+  }
+  createEffect(
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      loadPendingDeletesForAccount(uid)
+      return setPendingDeleteHost({
+        currentScope: () => ({
+          agentID: activeAgentId(),
+          graphID: activeKgID(),
+        }),
+        cancelTurn: cancelTurnForDelete,
+        onDeleteFailed: () =>
+          toast.error(
+            t(
+              msg(
+                "Couldn't finish deleting a message. Ditto will try again the next time it opens."
+              )
+            ),
+            // Several failed deletes coalesce into one notice.
+            { id: "pending-message-delete-failed" }
+          ),
+      })
+    }
+  )
+
+  // `heldTurnID` names the exact turn a Stop held during its send applies
+  // to. Without it, Stop acts on what this composer shows as running; with
+  // it, Stop never picks another running turn in its place.
+  const stopGeneration = async (heldTurnID?: string) => {
+    // A held Stop names its turn: cancel exactly that turn below. In a code
+    // task's thread the dispatcher cancels the job of a row it has started,
+    // so the exact turn.cancel covers it; looking up "the active run" here
+    // could pick a different job that began on the thread meanwhile.
+    if (!heldTurnID && temporaryComposerActive()) {
       // A Stop before the temporary stream starts would otherwise hold
       // Submitting until the handoff grace timer runs out.
       if (submitting?.agentID === TEMPORARY_SUBMIT_AGENT)
@@ -4615,7 +4723,7 @@ export default function SendMessage(props: SendMessageProps) {
     // With no active run the follow-up has not started one yet (its row is
     // queued, or claimed but not handed to a job): turn.cancel stops the row,
     // and the dispatcher cancels the job of a row it has already started.
-    if (codeThreadComposerActive()) {
+    if (!heldTurnID && codeThreadComposerActive()) {
       const threadId = activeCodeThreadId() ?? ""
       const uid = authUser()?.uid
       const queueTurn = () =>
@@ -4683,6 +4791,7 @@ export default function SendMessage(props: SendMessageProps) {
     // No prompt has been dispatched yet. Stop the local consent/upload path;
     // calling the global stop endpoint here could cancel unrelated remote work.
     if (
+      !heldTurnID &&
       submitInFlight &&
       submission &&
       !submission.dispatched &&
@@ -4722,6 +4831,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Submitting, sent, not yet answered: the turn has no id to cancel yet.
     // Hold the stop and send it the moment the answer names the turn.
     if (
+      !heldTurnID &&
       usesBackendQueueScheduler() &&
       submitInFlight &&
       submission?.dispatched &&
@@ -4751,12 +4861,14 @@ export default function SendMessage(props: SendMessageProps) {
     try {
       if (
         usesBackendQueueScheduler() &&
-        (isSessionStreaming(activeAgentId()) ||
+        (!!heldTurnID ||
+          isSessionStreaming(activeAgentId()) ||
           isWaitingForResponse() ||
           isSubmittingVisible())
       ) {
         const runningRow = activeRunningMessages()[0]
         const turnID =
+          heldTurnID ||
           (runningRow && queueRowID(runningRow)) ||
           activeCommandTurnID() ||
           // Only a submitting turn in this chat: the cancel goes to this
@@ -4879,6 +4991,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (stopRequest() === request) setStopRequest(null)
     }
   }
+  const handleStopGeneration = () => stopGeneration()
 
   const uploadFiles = async (fileArrays: {
     images: Array<string | File>
@@ -6385,6 +6498,55 @@ export default function SendMessage(props: SendMessageProps) {
       graphID: string
       clientMessageID: string
     } | null = null
+    // Frames the server sends about this turn, which prove it accepted the
+    // turn even when the command's answer is lost or a later step throws
+    // (DITTO-2541). Set at dispatch; disposed in `finally`.
+    let turnAcceptance: TurnAcceptanceWatch | null = null
+    // Kept past `finally` only while a held Stop waits for the turn's name.
+    let keepAcceptanceWatch = false
+    // Renames the row drawn at send into the server's turn: the same step the
+    // acknowledgement takes, also used when the turn is known only from its
+    // frames.
+    let adoptAcceptedTurn: ((turnID: string) => void) | null = null
+    // A Stop pressed while this send was in flight, carried out once the
+    // server's turn is known (or reported when it cannot be). Shared by every
+    // path that learns of the accepted turn after the send settled.
+    const carryOutHeldStop = (
+      turnID: string | null,
+      heldScope: string | undefined,
+      // Runs only once the Stop is really being carried out, just before it.
+      beforeStop?: () => void
+    ) => {
+      if (heldScope !== undefined && composerScopeKey() !== heldScope) return
+      // Stop acts on the composer's current turn; a newer send now owns it,
+      // so this Stop must not take it over.
+      const newerSend =
+        submitInFlight ||
+        (activeSubmission !== null && activeSubmission !== ownedSubmission)
+      if (!turnID || newerSend) {
+        // The Stop cannot be carried out on this turn: say so rather than
+        // drop it, or the turn runs on as if Stop were ignored.
+        toast.info(
+          newerSend
+            ? t(
+                msg(
+                  "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message."
+                )
+              )
+            : t(
+                msg(
+                  "Couldn't stop the response yet. Press Stop once it starts."
+                )
+              )
+        )
+        return
+      }
+      beforeStop?.()
+      setActiveCommandTurnID(turnID)
+      flush()
+      // The accepted turn itself, never whichever turn is running.
+      void stopGeneration(turnID)
+    }
     submitCancelled = false
     let receipt: ComposeSubmitReceipt = {
       status: "failed",
@@ -6740,6 +6902,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
       }
       const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
+      ownedSubmission.targetKey = JSON.stringify([target.kgID, targetAgentID])
       const finishSubmissionWaiting = () => {
         if (!sameSubmissionAccount()) return
         if (localStreamAgentID() === targetAgentID) clearLocalPromptStream()
@@ -7181,6 +7344,27 @@ export default function SendMessage(props: SendMessageProps) {
             )
           if (!targetBusy)
             expectQueueMessageToStart(targetAgentID, interactiveClientMessageID)
+          turnAcceptance = watchTurnAcceptance(
+            chatSocket.client(),
+            interactiveClientMessageID
+          )
+          adoptAcceptedTurn = (turnID: string) => {
+            placementPairIds.add(
+              addCommandMessage(
+                optimisticInput,
+                targetThreadId,
+                turnID,
+                {
+                  ...conversationStartOptions[0],
+                  codeTask: submittedCodeThreadID === targetThreadId,
+                },
+                // Renames the row drawn at send rather than adding another.
+                interactiveClientMessageID
+              )
+            )
+            sendingRow = null
+            announceHomePlacement()
+          }
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
             topic: targetTopic,
@@ -7210,21 +7394,8 @@ export default function SendMessage(props: SendMessageProps) {
             throw new Error("The server did not confirm the chat turn.")
           }
           ownedSubmission.acked = true
-          placementPairIds.add(
-            addCommandMessage(
-              optimisticInput,
-              targetThreadId,
-              result.command.turnID,
-              {
-                ...conversationStartOptions[0],
-                codeTask: submittedCodeThreadID === targetThreadId,
-              },
-              // Renames the row drawn at send rather than adding another.
-              interactiveClientMessageID
-            )
-          )
-          sendingRow = null
-          announceHomePlacement()
+          ownedSubmission.ackedTurnID = result.command.turnID
+          adoptAcceptedTurn(result.command.turnID)
           // The server queued it behind another turn after all: show it.
           if (result.command.disposition === "starting")
             linkQueueMessageStart(
@@ -7270,12 +7441,15 @@ export default function SendMessage(props: SendMessageProps) {
             // Only in the scope Stop was pressed in: by now the user may be
             // on another chat or the temporary composer.
             const heldScope = ownedSubmission.stopScope
+            const heldTurnID = result.command.turnID
             queueMicrotask(() => {
               if (!sameSubmissionAccount()) return
               if (heldScope !== undefined && composerScopeKey() !== heldScope)
                 return
               flush()
-              void handleStopGeneration()
+              // This send's turn, even when another turn is running ahead of
+              // it (the server queued this one).
+              void stopGeneration(heldTurnID)
             })
           }
           return {
@@ -7552,6 +7726,204 @@ export default function SendMessage(props: SendMessageProps) {
           console.error("❌ [SendMessage] Reply interrupted:", error)
           finishSubmissionWaiting()
           receipt = { status: "failed", reason: "The reply was interrupted." }
+        } else if (
+          ownedSubmission.dispatched &&
+          !messageEditDeleted &&
+          sameSubmissionAccount() &&
+          (ownedSubmission.acked ||
+            // The server is still executing this very command: it has it.
+            isCommandInProgress(error) ||
+            (await turnAcceptance?.wait(
+              isDefinitiveCommandRejection(error) ? 0 : TURN_ACCEPTANCE_GRACE_MS
+            )) != null) &&
+          // Waiting above can outlast the account the send came from. A frame
+          // that arrived meanwhile belongs to that account; adopting it would
+          // put its content in the active account's history.
+          sameSubmissionAccount()
+        ) {
+          // The server has this turn (it answered, said it is executing it, or
+          // its own frames for the turn arrived): whatever failed here was on
+          // our side or in the transport, after the fact. Saying "wasn't sent"
+          // now invites a duplicate send, and restoring the draft puts
+          // already-sent text back in the composer (DITTO-2541). Keep the turn
+          // and let its frames drive the feed; the server reports a genuine
+          // generation failure for the turn on its own.
+          console.error(
+            "❌ [SendMessage] Failed after the server accepted the turn:",
+            error
+          )
+          const acceptedTurnID =
+            ownedSubmission.ackedTurnID ??
+            turnAcceptance?.accepted()?.turnID ??
+            null
+          // A Stop pressed while the send was in flight is carried out on the
+          // accepted turn below, which needs the turn to read as running here.
+          // When no frame has named the turn yet, the Stop waits for one.
+          const holdStop = !!ownedSubmission.stopOnAck
+          if (!ownedSubmission.acked) {
+            // A named turn takes over the row drawn at send. Without a name the
+            // row cannot be renamed, so `finally` discards it by its
+            // clientMessageID and the refetch below shows the server's row:
+            // one row either way, never both.
+            if (acceptedTurnID && adoptAcceptedTurn)
+              adoptAcceptedTurn(acceptedTurnID)
+            if (holdStop) {
+              if (acceptedTurnID) setActiveCommandTurnID(acceptedTurnID)
+              setThreadWaiting(targetAgentID, true, undefined, target.kgID)
+              setIsWaitingForResponse(true)
+            } else if (sameSubmissionScope()) {
+              // Nothing this send set up is waiting on the turn; its frames
+              // own the feed's state from here.
+              finishSubmissionWaiting()
+            }
+          }
+          setRollbackData(null)
+          void refetchConversationHistory()
+          if (holdStop) {
+            // Stop was pressed while the send was in flight; carry it out on
+            // the turn the server accepted, as the acknowledgement path does.
+            // Without a name yet, keep listening for the frame that names it.
+            const heldScope = ownedSubmission.stopScope
+            const watch = turnAcceptance
+            if (!acceptedTurnID && watch) keepAcceptanceWatch = true
+            void (async () => {
+              // After `finally`, which clears this send's held stop request.
+              await Promise.resolve()
+              const turnID =
+                acceptedTurnID ??
+                (await watch?.named(HELD_STOP_NAME_WAIT_MS)) ??
+                null
+              if (keepAcceptanceWatch) watch?.dispose()
+              if (!sameSubmissionAccount()) return
+              if (!turnID) {
+                // This send marked its own thread waiting for the Stop. With no
+                // turn to stop, release that thread, wherever the reader went,
+                // unless a newer send now owns the same thread's waiting state.
+                const sameTargetOwner =
+                  activeSubmission !== null &&
+                  activeSubmission !== ownedSubmission &&
+                  activeSubmission.targetKey === ownedSubmission.targetKey
+                if (!sameTargetOwner) {
+                  setThreadWaiting(targetAgentID, false, undefined, target.kgID)
+                  flush()
+                  setIsWaitingForResponse(isAnyThreadWaiting())
+                }
+              }
+              // This thread's waiting state was released above; a newer
+              // send's is its own.
+              carryOutHeldStop(turnID, heldScope)
+            })()
+          }
+          receipt = {
+            status: "started",
+            ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
+          }
+        } else if (
+          ownedSubmission.dispatched &&
+          !messageEditDeleted &&
+          !sameSubmissionAccount()
+        ) {
+          // The account changed while this send's outcome was being settled.
+          // Nothing of it reaches the active account: no row, no draft, no
+          // toast. `finally` discards the row it drew at send.
+          console.error(
+            "❌ [SendMessage] Account changed before the send was confirmed:",
+            error
+          )
+          receipt = {
+            status: "failed",
+            reason: "The account changed before the send was confirmed.",
+          }
+        } else if (
+          ownedSubmission.dispatched &&
+          !messageEditDeleted &&
+          turnAcceptance !== null &&
+          isUnknownCommandOutcome(error)
+        ) {
+          // The send left this device and nothing says whether the server has
+          // it: neither an answer nor a frame for it arrived in the grace
+          // period, and no rejection came either. Saying "wasn't sent" may be
+          // false (DITTO-2541). Keep the text so nothing is lost, say only
+          // that it is unconfirmed, and keep listening under the original
+          // clientMessageID: a late frame adopts the turn and takes the text
+          // back out of the box, so it is not sent twice.
+          console.error("❌ [SendMessage] Send outcome unknown:", error)
+          const restored = restoreInputAfterError() === "full"
+          flush()
+          const restoredRevision = restored ? observeComposerRevision() : null
+          finishSubmissionWaiting()
+          // Only say where the text is when it really went back in the box.
+          const unconfirmed = restored
+            ? t(
+                msg(
+                  "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here."
+                )
+              )
+            : t(
+                msg(
+                  "Couldn't confirm your message was sent. If Ditto received it, the reply will appear here."
+                )
+              )
+          toast.warning(unconfirmed)
+          // A Stop pressed during the send applies to the turn if it turns up.
+          const holdStop = !!ownedSubmission.stopOnAck
+          const heldScope = ownedSubmission.stopScope
+          const watch = turnAcceptance
+          if (watch) {
+            keepAcceptanceWatch = true
+            void (async () => {
+              const late = await watch.wait(TURN_RECONCILE_MS)
+              const lateTurnID =
+                late && holdStop && !late.turnID
+                  ? await watch.named(HELD_STOP_NAME_WAIT_MS)
+                  : (late?.turnID ?? null)
+              watch.dispose()
+              if (!sameSubmissionAccount()) return
+              if (!late) {
+                // Never confirmed: a Stop held for it says it found nothing
+                // to stop, rather than vanishing.
+                if (holdStop) carryOutHeldStop(null, heldScope)
+                return
+              }
+              if (lateTurnID && adoptAcceptedTurn) adoptAcceptedTurn(lateTurnID)
+              if (holdStop)
+                carryOutHeldStop(lateTurnID, heldScope, () => {
+                  // Waiting was released while the outcome was unknown. A
+                  // turn still streaming shows as running while the Stop is
+                  // pending, as on the accepted path; its terminal frame
+                  // settles it. A turn that already ended has no terminal
+                  // frame left to come, so it is not marked waiting again.
+                  if (!isSessionStreaming(targetAgentID, target.kgID)) return
+                  setThreadWaiting(targetAgentID, true, undefined, target.kgID)
+                  setIsWaitingForResponse(true)
+                })
+              if (
+                restoredRevision &&
+                composerRevisions.owns(
+                  restoredRevision,
+                  observeComposerRevision()
+                )
+              ) {
+                // Untouched since it was put back: it is the sent text.
+                setMessage("")
+                setComposerMentions([])
+                setImages([])
+                setDocuments([])
+                setAudios([])
+                flush()
+              }
+              // The rollback slot is global: a newer send's snapshot is its own.
+              if (
+                !submitInFlight &&
+                (activeSubmission === null ||
+                  activeSubmission === ownedSubmission)
+              )
+                setRollbackData(null)
+              void refetchConversationHistory()
+              toast.info(t(msg("Your message was sent after all.")))
+            })()
+          }
+          receipt = { status: "failed", reason: unconfirmed }
         } else {
           console.error("❌ [SendMessage] Error in prompt:", error)
           // Provide a more specific error message to the user
@@ -7609,6 +7981,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
+      if (!keepAcceptanceWatch) turnAcceptance?.dispose()
       // A send that never reached the server (rejected, cancelled, failed or
       // moved to another account) takes the row it drew at send with it.
       if (sendingRow) {

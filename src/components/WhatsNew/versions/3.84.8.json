@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Delete messages while they’re saving",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep deleted messages out of your chat",
+          "description": "You can now delete a message before it finishes saving. It disappears from the chat right away and stays hidden through refreshes; if its response is still running, Ditto cancels it when possible."
+        }
+      ]
+    }
+  ]
+}

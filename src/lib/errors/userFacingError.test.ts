@@ -719,3 +719,42 @@ describe("expected conflicts", () => {
     expect(ue.referenceId).toBe("ref-none")
   })
 })
+
+describe("region blocks (backend#1702)", () => {
+  const blocked = {
+    type: "https://heyditto.ai/problems/region-blocked",
+    title: "Region Blocked",
+    detail:
+      "Ditto is not available in your region due to regulatory restrictions.",
+    country: "IR",
+    status: 451,
+  }
+
+  it("explains the block and carries the ref from the backend body", () => {
+    const err = parseDittoErrorResponse(
+      ...response(
+        451,
+        { ...blocked, code: "region_blocked", ref: "geo0ref0000000000000" },
+        { "Content-Type": "application/problem+json" }
+      )
+    )
+    const ue = toUserFacingError(err)
+    expect(ue.title).toBe("Ditto isn't available in your region")
+    expect(ue.message).toContain("regulatory restrictions")
+    expect(ue.reportable).toBe(false)
+    expect(ue.retryable).toBe(false)
+    expect(ue.referenceId).toBe("geo0ref0000000000000")
+  })
+
+  it("recognises an older backend's block by its problem type", () => {
+    const err = parseDittoErrorResponse(
+      ...response(451, blocked, {
+        "Content-Type": "application/problem+json",
+        "Request-Id": "hdr0geo0000000000000",
+      })
+    )
+    const ue = toUserFacingError(err)
+    expect(ue.title).toBe("Ditto isn't available in your region")
+    expect(ue.referenceId).toBe("hdr0geo0000000000000")
+  })
+})

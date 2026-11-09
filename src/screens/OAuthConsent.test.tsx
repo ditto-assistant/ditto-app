@@ -1654,6 +1654,31 @@ describe("OAuth consent connection name", () => {
     expect(name.value).not.toContain(dcrClient)
   })
 
+  it("names a client-metadata client by its document, not its URL", async () => {
+    const claudeCode = "https://claude.ai/oauth/claude-code-client-metadata"
+    mocks.params.client_id = claudeCode
+    mocks.params.redirect_uri = "http://localhost:53682/callback"
+    mocks.profile = {
+      appID: claudeCode,
+      name: "Claude Code",
+      enabled: true,
+      rationale: {},
+      endpoints: [],
+    }
+    render(withQuery(() => <OAuthConsent />))
+    const name = (await screen.findByLabelText(
+      "Connection name"
+    )) as HTMLInputElement
+    await waitFor(() => expect(name.value).toBe("Claude Code"))
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("Allow Claude Code")
+    )
+    expect(document.body.textContent).not.toContain(claudeCode)
+    expect(screen.getByTestId("oauth-client-hosts").textContent).toContain(
+      "claude.ai"
+    )
+  })
+
   it("keeps a name the person typed before the client's name loaded", async () => {
     let release = () => {}
     mocks.profileGate = new Promise<void>((resolve) => {

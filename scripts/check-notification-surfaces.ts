@@ -92,6 +92,8 @@ function callName(node: ts.Expression, aliases: Map<string, string>): string {
 const intentionalDialogs: Record<string, string> = {
   "src/components/artifacts/DocumentAssistantSheet.tsx":
     "Sustained document and workbook editing conversation beside its source, with proposal review and draft input; contextual workspace rather than event feedback.",
+  "src/components/chat-message/MessageActionSheet.tsx":
+    "Phone action sheet for one chat reply, opened by a long press on that reply; the reply's own actions, rather than event feedback.",
   "src/components/modals/CameraModal.tsx":
     "Primary camera capture workspace; live camera controls stay with the image.",
   "src/components/shell/Shell.tsx":
@@ -549,7 +551,9 @@ export function inspectSource(
       } else if (
         name === "dialog" ||
         dialogRole ||
-        classText.includes("top-drawer-dialog")
+        classText.includes("top-drawer-dialog") ||
+        // Kobalte's dialog content primitive, imported directly.
+        (name === "Content" && module === "@kobalte/core/dialog")
       ) {
         const disposition = intentionalDialogs[file]
         const isDrawer =

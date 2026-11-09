@@ -9,8 +9,11 @@ vi.mock("@/hooks/useUserAvatar", () => ({ useUserAvatar: () => () => null }))
 // The rows are the chat's own ChatMessage (tested on its own); here only
 // which turns the transcript hands it, and what stands in for the reply.
 vi.mock("@/components/chat-message/ChatMessage", () => ({
-  default: (props: { isUser: boolean }) => (
-    <div data-testid={props.isUser ? "user-turn" : "reply-turn"} />
+  default: (props: { isUser: boolean; assistantFrame?: string }) => (
+    <div
+      data-testid={props.isUser ? "user-turn" : "reply-turn"}
+      data-assistant-frame={props.assistantFrame}
+    />
   ),
 }))
 
@@ -63,6 +66,11 @@ describe("JobTranscript", () => {
       />
     ))
     expect(screen.getByTestId("reply-turn")).toBeInTheDocument()
+    // A Code run reads as a document, not a chat: no reply bubble (DITTO-2635).
+    expect(screen.getByTestId("reply-turn")).toHaveAttribute(
+      "data-assistant-frame",
+      "flat"
+    )
     expect(screen.queryByTestId("job-startup-progress")).toBeNull()
   })
 })

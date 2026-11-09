@@ -625,7 +625,7 @@ describe("Studio sidebar: the agents pane", () => {
     const navigation = screen.getByRole("tablist", {
       name: "Settings sections",
     })
-    const account = within(navigation).getByRole("tab", { name: "Profile" })
+    const account = within(navigation).getByRole("tab", { name: "Account" })
     expect(account).toHaveAttribute("id", "studio-settings-tab-general")
     expect(account).toHaveAttribute("aria-selected", "true")
     expect(account).toHaveAttribute("aria-controls", "studio-settings-content")
@@ -634,11 +634,29 @@ describe("Studio sidebar: the agents pane", () => {
     expect(pane).toHaveAccessibleName("Settings")
     expect(pane).toContainElement(navigation)
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
-    // Gated pages stay hidden; the former Customize pages are listed.
-    for (const name of ["Notifications", "Dev", "Connectors"]) {
+    // The panel lists pages. Gated tabs stay hidden: with Apps off, the
+    // Connectors page opens on Use Ditto in other apps and no entry leads to Apps.
+    expect(
+      within(navigation).getByRole("tab", { name: "Connectors" })
+    ).toHaveAttribute("id", "studio-settings-tab-ditto-mcp")
+    expect(document.getElementById("studio-settings-tab-apps")).toBeNull()
+    // Grouped tabs are not entries of their own.
+    for (const name of [
+      "Notifications",
+      "Dev",
+      "Keyboard",
+      "Workflows",
+      "Agents",
+    ]) {
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
     }
-    for (const name of ["Agent integrations", "Models", "Workflows"]) {
+    // The former Customize pages are listed.
+    for (const name of [
+      "Automation",
+      "Models",
+      "Instructions & style",
+      "Spaces & sharing",
+    ]) {
       expect(within(navigation).getByRole("tab", { name })).toBeVisible()
     }
     expect(mocks.cachedFeatures).toHaveBeenCalledWith([
@@ -646,10 +664,10 @@ describe("Studio sidebar: the agents pane", () => {
       "sidebar-user",
     ])
     await fireEvent.click(
-      within(navigation).getByRole("tab", { name: "Keyboard" })
+      within(navigation).getByRole("tab", { name: "General" })
     )
     flush()
-    expect(mocks.openSettings).toHaveBeenCalledWith("keyboard")
+    expect(mocks.openSettings).toHaveBeenCalledWith("preferences")
     expect(navigate).toHaveBeenCalledOnce()
     expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
     expect(
@@ -661,8 +679,12 @@ describe("Studio sidebar: the agents pane", () => {
     const [version, setVersion] = createSignal(0)
     mocks.featureVersion = version
     render(() => <StudioSidebar />)
-    const appearance = screen.getByRole("tab", { name: "Appearance" })
+    const appearance = screen.getByRole("tab", { name: "General" })
     appearance.focus()
+    expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
+      "id",
+      "studio-settings-tab-ditto-mcp"
+    )
     mocks.featureFlags = {
       [FLAG_APPS]: true,
       [FLAG_NOTIFICATIONS]: true,
@@ -670,9 +692,15 @@ describe("Studio sidebar: the agents pane", () => {
     mocks.devVisible = true
     setVersion(1)
     flush()
-    expect(screen.getByRole("tab", { name: "Notifications" })).toBeVisible()
-    expect(screen.getByRole("tab", { name: "Dev" })).toBeVisible()
-    expect(screen.getByRole("tab", { name: "Appearance" })).toBe(appearance)
+    // Notifications and Dev are tabs inside General and Developer,
+    // so the panel shows the flag change through Connectors, which now opens
+    // on Apps.
+    expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
+      "id",
+      "studio-settings-tab-apps"
+    )
+    expect(document.getElementById("studio-settings-tab-ditto-mcp")).toBeNull()
+    expect(screen.getByRole("tab", { name: "General" })).toBe(appearance)
     expect(appearance).toHaveFocus()
   })
   it("keeps the agents and the account mounted when entering and leaving Settings", () => {
@@ -825,5 +853,31 @@ describe("Studio sidebar: the agents pane", () => {
     )
     flush()
     expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+  })
+})
+
+describe("mobile pane Home row (DITTO-2665)", () => {
+  it("returns to Home from inside a chat and closes the pane", () => {
+    mocks.surface = "chat"
+    const onNavigate = vi.fn()
+    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
+    const home = screen.getByRole("button", { name: "Home" })
+    expect(home.getAttribute("aria-current")).toBeNull()
+    fireEvent.click(home)
+    expect(mocks.openChatDirectory).toHaveBeenCalledTimes(1)
+    expect(onNavigate).toHaveBeenCalledTimes(1)
+  })
+
+  it("marks itself current while Home is open", () => {
+    mocks.surface = "new-chat"
+    render(() => <StudioSidebar mobile />)
+    expect(
+      screen.getByRole("button", { name: "Home" }).getAttribute("aria-current")
+    ).toBe("page")
+  })
+
+  it("is not added to the desktop pane", () => {
+    render(() => <StudioSidebar />)
+    expect(screen.queryByRole("button", { name: "Home" })).toBeNull()
   })
 })

@@ -1,0 +1,113 @@
+import type { ChatSocketClient, ChatSocketEvent } from "@/api/chatSocket"
+
+/**
+ * How long a send whose outcome is unknown waits for the server to say it has
+ * the turn before the composer calls it unsent. The server echoes a submitted
+ * turn (`message`, status queued) before it even acks the command, normally
+ * within a few hundred milliseconds.
+ */
+export const TURN_ACCEPTANCE_GRACE_MS = 4_000
+
+/**
+ * How long a send whose outcome stayed unknown past the grace period keeps
+ * listening for the server's frames under its original clientMessageID.
+ */
+export const TURN_RECONCILE_MS: number = 60_000
+
+/** How long a Stop held during a send waits for a frame to name the turn. */
+export const HELD_STOP_NAME_WAIT_MS: number = 15_000
+
+/** Proof the server holds a turn. `turnID` is null when no frame named it. */
+export interface TurnAcceptance {
+  turnID: string | null
+}
+
+export interface TurnAcceptanceWatch {
+  /** Set once any frame for the turn arrived, else null. */
+  accepted: () => TurnAcceptance | null
+  /** Resolve once accepted, or with null after `ms`. */
+  wait: (ms: number) => Promise<TurnAcceptance | null>
+  /** Resolve with the turn's id once a frame names it, or null after `ms`. */
+  named: (ms: number) => Promise<string | null>
+  dispose: () => void
+}
+
+/** The turn a frame for `clientMessageID` names: its turn id, else its id. */
+function turnIDOf(
+  event: ChatSocketEvent,
+  clientMessageID: string
+): string | null {
+  const id = event.turnID || event.messageID || event.id || ""
+  // An echo keyed only by our own idempotency key does not name the turn.
+  return id && id !== clientMessageID ? id : null
+}
+
+/**
+ * Watches the chat socket for the server's own frames about one submitted
+ * turn (DITTO-2541). The server dedupes on `clientMessageID`, so a frame
+ * carrying it is proof the turn was accepted even when the command's answer
+ * was lost, late, or followed by a client-side error. Acceptance and the
+ * turn's id are kept apart: a frame may prove the first without the second.
+ */
+export function watchTurnAcceptance(
+  client: ChatSocketClient | null,
+  clientMessageID: string
+): TurnAcceptanceWatch {
+  let acceptance: TurnAcceptance | null = null
+  const waiters = new Set<(value: TurnAcceptance) => void>()
+  const namers = new Set<(turnID: string) => void>()
+  const dispose =
+    client && clientMessageID
+      ? client.onEvent((event) => {
+          if (event.clientMessageID !== clientMessageID) return
+          if (event.type === "command.nack" || event.type === "error") return
+          const turnID = turnIDOf(event, clientMessageID)
+          if (!acceptance) acceptance = { turnID }
+          else if (!acceptance.turnID && turnID) acceptance = { turnID }
+          const settled = acceptance
+          for (const resolve of waiters) resolve(settled)
+          waiters.clear()
+          if (settled.turnID) {
+            for (const resolve of namers) resolve(settled.turnID)
+            namers.clear()
+          }
+        })
+      : () => {}
+  return {
+    accepted: () => acceptance,
+    wait: (ms) => {
+      if (acceptance || ms <= 0) return Promise.resolve(acceptance)
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          waiters.delete(done)
+          resolve(acceptance)
+        }, ms)
+        const done = (value: TurnAcceptance) => {
+          clearTimeout(timer)
+          resolve(value)
+        }
+        waiters.add(done)
+      })
+    },
+    named: (ms) => {
+      if (acceptance?.turnID || ms <= 0)
+        return Promise.resolve(acceptance?.turnID ?? null)
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          namers.delete(done)
+          resolve(acceptance?.turnID ?? null)
+        }, ms)
+        const done = (turnID: string) => {
+          clearTimeout(timer)
+          resolve(turnID)
+        }
+        namers.add(done)
+      })
+    },
+    dispose: () => {
+      dispose()
+      waiters.clear()
+      namers.clear()
+    },
+  }
+}

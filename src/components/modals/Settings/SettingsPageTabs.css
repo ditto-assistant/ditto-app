@@ -1,0 +1,116 @@
+/* A Settings page's title and tab strip (DITTO-2597). They sit above the
+   page's scroller so the route's height chain stays untouched. */
+.settings-page-head {
+  display: grid;
+  flex: none;
+  gap: 14px;
+  /* The panel's 32px gutter: the same left edge as the form pages' content,
+     whatever layout the page below uses. */
+  margin: 30px 32px 0;
+}
+.settings-page-title {
+  margin: 0;
+  color: var(--app-ink, var(--foreground));
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+}
+.settings-page-tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 0 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--app-line, var(--border));
+  scrollbar-width: none;
+}
+.settings-page-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.settings-page-tab {
+  flex: none;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--app-muted, var(--muted-foreground));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.settings-page-tab:hover {
+  background: var(--app-control-hover, var(--muted));
+  color: var(--app-ink, var(--foreground));
+}
+.settings-page-tab[aria-selected="true"] {
+  background: var(
+    --app-accent-soft,
+    color-mix(in srgb, var(--app-studio-accent, currentColor) 12%, transparent)
+  );
+  color: var(--app-accent-ink, var(--app-studio-accent, var(--foreground)));
+  font-weight: 600;
+}
+.settings-page-tab:focus-visible {
+  outline: 2px solid var(--app-studio-accent, var(--ring));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .settings-page-tab {
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 700px) {
+  .settings-page-head {
+    margin: 12px 16px 0;
+  }
+  /* A strip wider than the phone fades at its edge, so the clipped tab
+     reads as "scroll for more" rather than a cut-off label. */
+  .settings-page-tabs {
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+}
+/* Phones name the page in the section picker above; keep the heading for
+   assistive technology only. */
+@media (max-width: 1023px) {
+  .settings-page-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
+
+/* Form pages (data-space="settings") sit inside a content box that already
+   adds a 32px inset on top and at the start. Undo it for the heading so every
+   page's title lands at the same point, and keep the strip to the 760px form
+   measure. The tab type is pinned so the form pages' larger control type does
+   not reach it. */
+@media (min-width: 1024px) {
+  .studio-shell
+    .studio-settings-layout[data-space="settings"]
+    .settings-page-head {
+    max-width: 760px;
+    margin: -2px 0 20px;
+  }
+}
+.studio-shell .studio-settings-layout .settings-page-tab {
+  min-height: 32px;
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+@media (pointer: coarse) {
+  .studio-shell .studio-settings-layout .settings-page-tab {
+    min-height: 40px;
+  }
+}

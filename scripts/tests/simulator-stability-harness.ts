@@ -2241,7 +2241,7 @@ async function runSettingsPassportResetStability(page: Page) {
   )
   const panel = page.locator("#settings-surface-panel")
   const verify = panel.getByRole("link", {
-    name: "Verify a passport without signing in",
+    name: "Check an export file without signing in",
   })
   await verify.waitFor()
   await panel.getByText("Memories", { exact: true }).waitFor()
@@ -2262,11 +2262,11 @@ async function runSettingsPassportResetStability(page: Page) {
     // the probe blew up on `undefined.isConnected`. Match the accessible name,
     // which is what the Playwright locator above already waits on.
     const link = (element.querySelector<HTMLElement>(
-      '[aria-label="Verify a passport without signing in"]'
+      '[aria-label="Check an export file without signing in"]'
     ) ??
       Array.from(element.querySelectorAll<HTMLAnchorElement>("a")).find(
         (item) =>
-          item.textContent?.includes("Verify a passport without signing in")
+          item.textContent?.includes("Check an export file without signing in")
       ))!
     const estimate = Array.from(
       element.querySelectorAll<HTMLElement>("div")
@@ -2975,10 +2975,10 @@ async function runMobileSidebarColdSettingsStability(page: Page) {
   for (const tab of [
     {
       id: "preferences",
-      label: "Appearance",
-      section: "Preferences",
+      label: "General",
+      section: "Personal",
     },
-    { id: "models", label: "Models", section: "Ditto" },
+    { id: "models", label: "Models", section: "Assistant" },
   ] as const) {
     await openMobileSettingsLayoutTab(page, tab)
     await page.waitForTimeout(700)
@@ -3022,16 +3022,19 @@ async function runMobileSidebarColdSettingsStability(page: Page) {
   }
 }
 
+// The picker lists pages (DITTO-2597): `label` is the page that holds the
+// tab, `section` the heading it sits under. A tab that is not its page's
+// first is then chosen from the page's tab strip.
 type MobileSettingsTab = {
   id: "apps" | "consoles" | "models" | "preferences"
-  label: "Connectors" | "Admin & developer" | "Models" | "Appearance"
-  section: "Advanced" | "Connections" | "Preferences" | "Ditto"
+  label: "Connectors" | "Developer" | "Models" | "General"
+  section: "More" | "Assistant" | "Personal"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
-  { id: "consoles", label: "Admin & developer", section: "Advanced" },
-  { id: "models", label: "Models", section: "Ditto" },
-  { id: "apps", label: "Connectors", section: "Connections" },
+  { id: "consoles", label: "Developer", section: "More" },
+  { id: "models", label: "Models", section: "Assistant" },
+  { id: "apps", label: "Connectors", section: "Assistant" },
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
@@ -3052,6 +3055,17 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
     })
   }
   await selectMobileSettingsSection(page, tab.label, "Settings section")
+  const pageTab = page.locator(`#settings-page-tab-${tab.id}`)
+  const targetPanel = page.locator(
+    `.settings-surface-scroll[data-settings-tab="${tab.id}"]`
+  )
+  // The strip may not have mounted yet: wait for the tab or the panel.
+  await Promise.race([
+    pageTab.waitFor({ state: "visible", timeout: 30_000 }),
+    targetPanel.waitFor({ state: "visible", timeout: 30_000 }),
+  ]).catch(() => {})
+  if (!(await targetPanel.isVisible()) && (await pageTab.count()))
+    await pageTab.click()
   try {
     await page
       .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)

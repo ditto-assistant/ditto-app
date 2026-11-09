@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A clearer chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Assistant replies are easier to follow",
+          "description": "Ditto's replies now sit in a soft, themed bubble, while code tasks and connector transcripts keep their own layouts. Reply details, menus, and focus indicators remain easy to access."
+        }
+      ]
+    }
+  ]
+}

@@ -8162,6 +8162,10 @@ button.search-result {
   border-bottom: 0;
 }
 
+.account-links > button.account-link-danger {
+  color: var(--app-danger);
+}
+
 .account-links .brand-icon {
   width: 18px;
   height: 18px;

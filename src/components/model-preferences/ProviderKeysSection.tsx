@@ -13,7 +13,7 @@ import {
 import { cn } from "@/lib/utils"
 
 /**
- * "Your provider keys" on Settings > Models (DITTO-2127; it used to be part
+ * "Your model provider keys" on Settings > Models (DITTO-2127; it used to be part
  * of Plans & usage). It is also where a coding-agent task that needs an
  * execution key sends the person, and it returns them to that task once the
  * key is saved.
@@ -64,7 +64,7 @@ export const ProviderKeysSection: Component<{
       onToggle={(event) => props.onOpenChange?.(event.currentTarget.open)}
     >
       <summary class="billing-disclosure">
-        <T>Your provider keys</T>
+        <T>Your model provider keys</T>
       </summary>
       <Show when={!setup()}>
         <p class="mb-3 text-sm text-muted-foreground">

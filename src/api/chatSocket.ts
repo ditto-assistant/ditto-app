@@ -28,6 +28,7 @@ import { MessageContextSchema } from "@/types/messageContext"
 import { createSignal } from "solid-js"
 import { z } from "zod"
 import { getToken } from "@/api/auth"
+import { getErrorStatus } from "@/types/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
@@ -35,6 +36,7 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { DittoHTTPError } from "@/types/errors"
+import { desktopMusicLease, withDesktopMusicMetadata } from "@/desktop/desktopMusicTools"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
 
@@ -271,6 +273,44 @@ export class ChatCommandError extends Error {
   }
 }
 
+/** The server is still executing this commandID: ask again, never resend new. */
+export function isCommandInProgress(error: unknown): boolean {
+  return (
+    error instanceof ChatCommandError && error.code === "command_in_progress"
+  )
+}
+
+/**
+ * A rejection the server made deliberately and will make again: the turn was
+ * NOT accepted. Everything else after dispatch (timeouts, a dropped socket, a
+ * network error, an answer we could not read, a retryable nack) may leave it
+ * unknown whether the server has the turn; see `isUnknownCommandOutcome`.
+ */
+export function isDefinitiveCommandRejection(error: unknown): boolean {
+  return (
+    error instanceof ChatCommandError &&
+    !error.retryable &&
+    error.code !== "command_in_progress"
+  )
+}
+
+/**
+ * After dispatch, a failure that says nothing about whether the server has
+ * the turn: a timeout, a dropped socket, a network error, a gateway error in
+ * front of the API, or a retryable nack. The backend answers
+ * `temporarily_unavailable` (retryable) when its transaction commit fails,
+ * and a failed commit may still have landed, so a retryable nack does not
+ * prove the turn was refused. `command_in_progress` is excluded: the caller
+ * treats it as accepted. A non-retryable nack, or a response the API itself
+ * produced, is a real answer.
+ */
+export function isUnknownCommandOutcome(error: unknown): boolean {
+  if (error instanceof ChatCommandError)
+    return error.retryable && error.code !== "command_in_progress"
+  const status = getErrorStatus(error)
+  return status === undefined || status === 408 || status >= 502
+}
+
 export function chatCommandResult(
   event: ChatSocketEvent | null | undefined
 ): ChatCommandResult | null {
@@ -473,8 +513,10 @@ export function chatSocketURL(
 }
 
 export async function executeChatCommandREST(
-  command: ChatCommandRequest
+  command: ChatCommandRequest,
+  userID?: string
 ): Promise<ChatSocketEvent> {
+  command = musicCommand(command, userID)
   const event = await fetchDittoAPIOrThrow(
     "/api/v5/agents/chat/commands",
     ChatSocketEventSchema,
@@ -492,6 +534,14 @@ function newChatCommandID(): string {
     globalThis.crypto?.randomUUID?.() ??
     `command-${Date.now()}-${Math.random().toString(36).slice(2)}`
   )
+}
+
+function musicCommand(command: ChatCommandRequest, userID?: string): ChatCommandRequest {
+  if (command.name !== "turn.submit" && command.name !== "turn.edit.commit") return command
+  const value = command.payload.metadata
+  const metadata = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+  const current = withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID)
+  return { ...command, payload: { ...command.payload, metadata: command.name === "turn.edit.commit" ? { ...current, desktopToolsLease: desktopMusicLease(getAPIBaseURL(), userID) } : current } }
 }
 
 // ---------------------------------------------------------------------------
@@ -582,6 +632,9 @@ export interface ChatSocketClient {
 
 const PERSIST_DEBOUNCE_MS = 250
 const CHAT_COMMAND_ACK_TIMEOUT_MS = 8_000
+/** Retries of a command the server reports as still executing (~7.5s total). */
+const CHAT_COMMAND_IN_PROGRESS_RETRIES = 5
+const CHAT_COMMAND_IN_PROGRESS_RETRY_MS = 500
 // A hung ws-session mint must not pin `dialing=true` forever (that permanently
 // blocks all reconnection). Bound it and fall through to the reconnect path.
 const MINT_TICKET_TIMEOUT_MS = 30_000
@@ -960,10 +1013,38 @@ export function createChatSocketClient(
     })
   }
 
+  /**
+   * The same commandID retried after a socket drop or ack timeout can reach
+   * the server while the first copy is still executing; it answers
+   * `command_in_progress`. That is not a rejection (DITTO-2541): the command
+   * is being carried out, and the server replays its one canonical result
+   * once it commits. Ask again with the SAME commandID until it settles.
+   */
+  async function commandOverRESTUntilSettled(
+    command: ChatCommandRequest
+  ): Promise<ChatSocketEvent> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await commandOverREST(command)
+      } catch (error) {
+        if (
+          !isCommandInProgress(error) ||
+          attempt >= CHAT_COMMAND_IN_PROGRESS_RETRIES ||
+          !started
+        )
+          throw error
+        await new Promise((resolve) =>
+          setTimeout(resolve, CHAT_COMMAND_IN_PROGRESS_RETRY_MS * (attempt + 1))
+        )
+        if (!started) throw error
+      }
+    }
+  }
+
   async function commandOverREST(
     command: ChatCommandRequest
   ): Promise<ChatSocketEvent> {
-    const event = await executeChatCommandREST(command)
+    const event = await executeChatCommandREST(command, userID)
     const result = chatCommandResult(event)
     const messages = result?.messages ?? []
     if (messages.length > 0) {
@@ -1445,16 +1526,25 @@ export function createChatSocketClient(
         ...input,
         commandID: input.commandID || newChatCommandID(),
       }
+      const localCommand = musicCommand(command, options.userID)
       if (socket && socketOpen && socket.readyState === WS_OPEN) {
         try {
-          return await commandOverSocket(command)
+          return await commandOverSocket(localCommand)
         } catch (error) {
-          if (!(error instanceof ChatSocketUnavailableError) || !started) {
+          if (
+            !(
+              error instanceof ChatSocketUnavailableError ||
+              isCommandInProgress(error)
+            ) ||
+            !started
+          ) {
             throw error
           }
         }
       }
-      return commandOverREST(command)
+      // Same commandID throughout: a retry of command_in_progress asks about
+      // this very command, never submits a new one.
+      return commandOverRESTUntilSettled(localCommand)
     },
     enqueue(topic, input) {
       return sendFrame({
@@ -1462,7 +1552,7 @@ export function createChatSocketClient(
         topic,
         clientMessageID: input.clientMessageID,
         content: input.content,
-        metadata: input.metadata,
+        metadata: withDesktopMusicMetadata(input.metadata, getAPIBaseURL(), options.userID),
       })
     },
     claim(topic) {
@@ -1474,7 +1564,7 @@ export function createChatSocketClient(
         topic,
         messageID,
         content: input.content,
-        metadata: input.metadata,
+        metadata: { ...withDesktopMusicMetadata(input.metadata, getAPIBaseURL(), options.userID), desktopToolsLease: desktopMusicLease(getAPIBaseURL(), options.userID) },
       })
     },
     sendStatus(topic, messageID, statusValue) {
@@ -1642,7 +1732,7 @@ export function enqueueChatMessageREST(
       return `${path}?kg=${encodeURIComponent(kgID)}`
     },
     ChatSocketEventSchema,
-    { method: "POST", body: input }
+    { method: "POST", body: { ...input, metadata: withDesktopMusicMetadata(input.metadata, getAPIBaseURL()) } }
   )
 }
 
@@ -1673,7 +1763,7 @@ export function editQueuedChatMessageREST(
         agentID || "main"
       )}/chat/messages/${encodeURIComponent(messageID)}?kg=${encodeURIComponent(kgID)}`,
     ChatSocketEventSchema,
-    { method: "PATCH", body: input }
+    { method: "PATCH", body: { ...input, metadata: { ...withDesktopMusicMetadata(input.metadata, getAPIBaseURL()), desktopToolsLease: desktopMusicLease(getAPIBaseURL()) } } }
   )
 }
 

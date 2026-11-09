@@ -19,7 +19,7 @@ test("off macOS the app path is started directly, with the generate URL as its a
   try {
     await openApp(app, "omnisynth://generate?prompt=x", "linux")
     const deadline = Date.now() + 15000
-    while (!fs.existsSync(marker) && Date.now() < deadline)
+    while ((!fs.existsSync(marker) || fs.readFileSync(marker, "utf8") !== "omnisynth://generate?prompt=x") && Date.now() < deadline)
       await new Promise((resolve) => setTimeout(resolve, 25))
     assert.equal(fs.readFileSync(marker, "utf8"), "omnisynth://generate?prompt=x")
   } finally {

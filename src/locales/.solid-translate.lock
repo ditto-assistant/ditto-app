@@ -47505,6 +47505,390 @@
     "Yours": {
       "hash": "54b26f7d3d0ddc66",
       "source": "Yours"
+    },
+    "More reliable Space settings": {
+      "hash": "a2d0660054dcc273",
+      "source": "More reliable Space settings"
+    },
+    "Settings no longer freezes when you switch to a Space that is still loading, including a newly created Space.": {
+      "hash": "e91303dcc10c8848",
+      "source": "Settings no longer freezes when you switch to a Space that is still loading, including a newly created Space."
+    },
+    "Settings stays responsive while a Space loads": {
+      "hash": "762cce2d6d4198df",
+      "source": "Settings stays responsive while a Space loads"
+    },
+    "Ditto didn't finish answering before you left. Your question is back in the box; send it again when you're ready.": {
+      "hash": "1de5c7cf6d3266ca",
+      "source": "Ditto didn't finish answering before you left. Your question is back in the box; send it again when you're ready."
+    },
+    "Pick up where you left off on Home": {
+      "hash": "7a16e45bfd05609c",
+      "source": "Pick up where you left off on Home"
+    },
+    "Return to Home or reload the app and your recent question and answer are still there. If a reload interrupts an answer, your question returns to the composer so you can choose whether to send it again.": {
+      "hash": "0bfc9d52fea70c71",
+      "source": "Return to Home or reload the app and your recent question and answer are still there. If a reload interrupts an answer, your question returns to the composer so you can choose whether to send it again."
+    },
+    "Your Home conversation survives a reload": {
+      "hash": "58ed3fa482e98372",
+      "source": "Your Home conversation survives a reload"
+    },
+    "Chat connection unavailable.": {
+      "hash": "3f4f5520228ed032",
+      "source": "Chat connection unavailable."
+    },
+    "Connect chat agents to OmniSynth on your computer so they can write and play Strudel patterns. Chat access is separate from Ditto Code access, and you can turn it on for your account when you want to use it.": {
+      "hash": "e52b3d4a27597124",
+      "source": "Connect chat agents to OmniSynth on your computer so they can write and play Strudel patterns. Chat access is separate from Ditto Code access, and you can turn it on for your account when you want to use it."
+    },
+    "Connect OmniSynth on this computer. Access stays off until you turn it on for this account.": {
+      "hash": "267e21827927349d",
+      "source": "Connect OmniSynth on this computer. Access stays off until you turn it on for this account."
+    },
+    "Connected to chat.": {
+      "hash": "e38e64b755e45801",
+      "source": "Connected to chat."
+    },
+    "Couldn't change chat access to OmniSynth.": {
+      "hash": "28e4a9bbf0eac172",
+      "source": "Couldn't change chat access to OmniSynth."
+    },
+    "Let chat agents write and play Strudel": {
+      "hash": "5948580fc80c4065",
+      "source": "Let chat agents write and play Strudel"
+    },
+    "Let chat create and play Strudel music": {
+      "hash": "b4eb621deda896da",
+      "source": "Let chat create and play Strudel music"
+    },
+    "Make music with chat on desktop": {
+      "hash": "e3206a93984f84a2",
+      "source": "Make music with chat on desktop"
+    },
+    "Choose how Fast tools plan": {
+      "hash": "bc9e9e6facc74137",
+      "source": "Choose how Fast tools plan"
+    },
+    "Expand a reply’s usage details to see which tools and models ran, how long they took, and the combined model and tool spend against the turn limit.": {
+      "hash": "20277e844b3d6915",
+      "source": "Expand a reply’s usage details to see which tools and models ran, how long they took, and the combined model and tool spend against the turn limit."
+    },
+    "Mercury": {
+      "hash": "6a7367ef7970d165",
+      "source": "Mercury"
+    },
+    "Mercury + Jev": {
+      "hash": "ccc642b9beecabee",
+      "source": "Mercury + Jev"
+    },
+    "Model and tool spend": {
+      "hash": "74bd69aa23c758aa",
+      "source": "Model and tool spend"
+    },
+    "More control over Fast tools": {
+      "hash": "8c1bb790ac80fd41",
+      "source": "More control over Fast tools"
+    },
+    "Search your memories and the public web with your selected model, or try Mercury for planning. Your selected model writes the answer in every mode.": {
+      "hash": "16779aedc09dde0c",
+      "source": "Search your memories and the public web with your selected model, or try Mercury for planning. Your selected model writes the answer in every mode."
+    },
+    "See Fast tools usage in each reply": {
+      "hash": "bcd3a0962b3db3e8",
+      "source": "See Fast tools usage in each reply"
+    },
+    "Selected model only": {
+      "hash": "153059c5d86afdc8",
+      "source": "Selected model only"
+    },
+    "Selected model only is unavailable. Choose another planner or turn off Fast tools.": {
+      "hash": "be5eb9ae79e6d824",
+      "source": "Selected model only is unavailable. Choose another planner or turn off Fast tools."
+    },
+    "The limit covers model calls and web requests before normal fees. Up to six planning rounds and one minute. Turn off Fast tools for connected apps and actions. Select Ditto balance and turn Fusion off.": {
+      "hash": "27337c08aae1d0ec",
+      "source": "The limit covers model calls and web requests before normal fees. Up to six planning rounds and one minute. Turn off Fast tools for connected apps and actions. Select Ditto balance and turn Fusion off."
+    },
+    "Tool planner": {
+      "hash": "dad03d3e3d6006e1",
+      "source": "Tool planner"
+    },
+    "Turn spend limit": {
+      "hash": "dac97498f6f31811",
+      "source": "Turn spend limit"
+    },
+    "When Fast tools are available, choose Mercury, Mercury + Jev, or your selected model alone where supported. In web mode, replies can also search your memories and the public web.": {
+      "hash": "c9908dd74d3db509",
+      "source": "When Fast tools are available, choose Mercury, Mercury + Jev, or your selected model alone where supported. In web mode, replies can also search your memories and the public web."
+    },
+    "Clearer updates when your connection drops": {
+      "hash": "2f4c150a02d11059",
+      "source": "Clearer updates when your connection drops"
+    },
+    "Couldn't confirm your message was sent. If Ditto received it, the reply will appear here.": {
+      "hash": "77c2ea9a749ea6d7",
+      "source": "Couldn't confirm your message was sent. If Ditto received it, the reply will appear here."
+    },
+    "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here.": {
+      "hash": "8efa980ee3988049",
+      "source": "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here."
+    },
+    "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.": {
+      "hash": "3a321d2425fe2d60",
+      "source": "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message."
+    },
+    "Couldn't stop the response yet. Press Stop once it starts.": {
+      "hash": "178f1111455578cc",
+      "source": "Couldn't stop the response yet. Press Stop once it starts."
+    },
+    "If you press Stop while Ditto sends a message, Ditto now applies it to that message once the server identifies its response, rather than stopping another response or silently dropping the request.": {
+      "hash": "33674838ea533428",
+      "source": "If you press Stop while Ditto sends a message, Ditto now applies it to that message once the server identifies its response, rather than stopping another response or silently dropping the request."
+    },
+    "If your connection drops after the server receives your message, Ditto no longer incorrectly says it was not sent. When the outcome is still unknown, your text stays available while Ditto checks for a late confirmation, helping prevent duplicate sends.": {
+      "hash": "43ff965323c7139a",
+      "source": "If your connection drops after the server receives your message, Ditto no longer incorrectly says it was not sent. When the outcome is still unknown, your text stays available while Ditto checks for a late confirmation, helping prevent duplicate sends."
+    },
+    "More reliable message sending": {
+      "hash": "04722531d8bbe35e",
+      "source": "More reliable message sending"
+    },
+    "Stop the response you meant to stop": {
+      "hash": "6418f34588cead92",
+      "source": "Stop the response you meant to stop"
+    },
+    "Your message was sent after all.": {
+      "hash": "c223597f17cbb1f0",
+      "source": "Your message was sent after all."
+    },
+    "Clearer Fast tools usage details": {
+      "hash": "9662679b4bacbe42",
+      "source": "Clearer Fast tools usage details"
+    },
+    "Ditto couldn't confirm {{count}} Google connections. Apps marked connected below are ready; select any others to try again.": {
+      "hash": "10b74e5a1237a73f",
+      "source": "Ditto couldn't confirm {{count}} Google connections. Apps marked connected below are ready; select any others to try again."
+    },
+    "Fast tools usage details now report model-call counts and step time more accurately. When complete timing data isn’t available, Ditto keeps the model-only time separate instead of presenting an incomplete total.": {
+      "hash": "87de0bf0e7c06f94",
+      "source": "Fast tools usage details now report model-call counts and step time more accurately. When complete timing data isn’t available, Ditto keeps the model-only time separate instead of presenting an incomplete total."
+    },
+    "Model and tool time": {
+      "hash": "b24b1e8ee598f849",
+      "source": "Model and tool time"
+    },
+    "Model calls": {
+      "hash": "f95237a45ae10a90",
+      "source": "Model calls"
+    },
+    "Model time": {
+      "hash": "2e6264be03e5b53e",
+      "source": "Model time"
+    },
+    "More accurate model call and timing totals": {
+      "hash": "40a3b0efb370f686",
+      "source": "More accurate model call and timing totals"
+    },
+    "Not confirmed": {
+      "hash": "bc1c29a467aef97b",
+      "source": "Not confirmed"
+    },
+    "Connect apps on iPhone": {
+      "hash": "8fe38391d578dd7b",
+      "source": "Connect apps on iPhone"
+    },
+    "More reliable app authorization": {
+      "hash": "cf855e8c1502e0ab",
+      "source": "More reliable app authorization"
+    },
+    "You can now start connecting apps from the native iOS app without getting blocked by a pop-up warning. Google Workspace connections continue through the required browser flow, and Ditto confirms each connection before marking it complete.": {
+      "hash": "db19eb928c0d4ece",
+      "source": "You can now start connecting apps from the native iOS app without getting blocked by a pop-up warning. Google Workspace connections continue through the required browser flow, and Ditto confirms each connection before marking it complete."
+    },
+    "Feedback drafts": {
+      "hash": "db18d37dd94f655b",
+      "source": "Feedback drafts"
+    },
+    "See the latest feedback draft": {
+      "hash": "069225896cd8283b",
+      "source": "See the latest feedback draft"
+    },
+    "When a feedback draft is updated, its card now shows the new revision instead of an older cached version.": {
+      "hash": "4876b87c9124243f",
+      "source": "When a feedback draft is updated, its card now shows the new revision instead of an older cached version."
+    },
+    "Interrupt Ditto without cutting off replies by mistake": {
+      "hash": "1737d6eea4d53320",
+      "source": "Interrupt Ditto without cutting off replies by mistake"
+    },
+    "More reliable voice interruptions": {
+      "hash": "af14d68497e6ad2b",
+      "source": "More reliable voice interruptions"
+    },
+    "Open Ditto from Home": {
+      "hash": "129f584a61dee3ee",
+      "source": "Open Ditto from Home"
+    },
+    "Open the Ditto pane from the Home header": {
+      "hash": "2672158464e0bcfb",
+      "source": "Open the Ditto pane from the Home header"
+    },
+    "When Ditto is speaking, a brief sound or echo is less likely to interrupt its reply. Once you begin speaking, Ditto stops its queued audio promptly, including during short pauses between streamed audio chunks.": {
+      "hash": "66a066e5442c5585",
+      "source": "When Ditto is speaking, a brief sound or echo is less likely to interrupt its reply. Once you begin speaking, Ditto stops its queued audio promptly, including during short pauses between streamed audio chunks."
+    },
+    "You can now open the Ditto pane directly from the Home header when using its compact layout.": {
+      "hash": "68cca51c87d1eb24",
+      "source": "You can now open the Ditto pane directly from the Home header when using its compact layout."
+    },
+    "{{app}} (personal)": {
+      "hash": "cb345a086f2a84a0",
+      "source": "{{app}} (personal)"
+    },
+    "Find chat connections under Connected services": {
+      "hash": "2d114d2b086e85e1",
+      "source": "Find chat connections under Connected services"
+    },
+    "See your connected chat apps": {
+      "hash": "f192f4a4c65b869f",
+      "source": "See your connected chat apps"
+    },
+    "Your personal chat app connections, including Telegram, WhatsApp, Discord, and Slack, now appear in your account's Connected services list. The list flags connections that need you to reconnect and labels your personal Slack connection separately from a Slack workspace installation.": {
+      "hash": "15629c530ef57dff",
+      "source": "Your personal chat app connections, including Telegram, WhatsApp, Discord, and Slack, now appear in your account's Connected services list. The list flags connections that need you to reconnect and labels your personal Slack connection separately from a Slack workspace installation."
+    },
+    "Couldn't finish deleting a message. Ditto will try again the next time it opens.": {
+      "source": "Couldn't finish deleting a message. Ditto will try again the next time it opens.",
+      "hash": "55890dbdb370cf62"
+    },
+    "Delete messages while they’re saving": {
+      "source": "Delete messages while they’re saving",
+      "hash": "2672b64a76e69948"
+    },
+    "Keep deleted messages out of your chat": {
+      "source": "Keep deleted messages out of your chat",
+      "hash": "521771c65ada0ab2"
+    },
+    "Message deleted. It won't be saved.": {
+      "source": "Message deleted. It won't be saved.",
+      "hash": "fe2bdfa1b0f4523f"
+    },
+    "You can now delete a message before it finishes saving. It disappears from the chat right away and stays hidden through refreshes; if its response is still running, Ditto cancels it when possible.": {
+      "source": "You can now delete a message before it finishes saving. It disappears from the chat right away and stays hidden through refreshes; if its response is still running, Ditto cancels it when possible.",
+      "hash": "226a0edf842875b5"
+    },
+    "Clearer sign-in restrictions": {
+      "hash": "7b6e65d53a50c8df",
+      "source": "Clearer sign-in restrictions"
+    },
+    "Ditto isn't available in your region": {
+      "hash": "397caf590db8724e",
+      "source": "Ditto isn't available in your region"
+    },
+    "Due to regulatory restrictions, Ditto can't be used from your current location.": {
+      "hash": "18bc2b459cf123f3",
+      "source": "Due to regulatory restrictions, Ditto can't be used from your current location."
+    },
+    "Know when your region prevents Google sign-in": {
+      "hash": "71150f1cc1187f54",
+      "source": "Know when your region prevents Google sign-in"
+    },
+    "When Google sign-in isn't available in your region, Ditto now explains the restriction on the sign-in screen instead of showing an unclear Google error.": {
+      "hash": "58e2f9a02d38ceac",
+      "source": "When Google sign-in isn't available in your region, Ditto now explains the restriction on the sign-in screen instead of showing an unclear Google error."
+    },
+    "Recognize external chats in search": {
+      "hash": "d068a76064799687",
+      "source": "Recognize external chats in search"
+    },
+    "Search results for external chats now show the person's or group's photo when available, alongside an app badge. When no photo is available, the app's logo helps distinguish chats at a glance.": {
+      "hash": "85f9e9e463705fe0",
+      "source": "Search results for external chats now show the person's or group's photo when available, alongside an app badge. When no photo is available, the app's logo helps distinguish chats at a glance."
+    },
+    "See which app your chats come from": {
+      "hash": "586513dd5b8268a4",
+      "source": "See which app your chats come from"
+    },
+    "A more readable sidebar": {
+      "hash": "0d59af2e1bfe3f9c",
+      "source": "A more readable sidebar"
+    },
+    "Read sidebar details more easily": {
+      "hash": "88300abfa7c4d6df",
+      "source": "Read sidebar details more easily"
+    },
+    "Sidebar labels, counts, and notes that were smaller than 12px are now at least 12px, making them easier to read.": {
+      "hash": "2543eed28210dba1",
+      "source": "Sidebar labels, counts, and notes that were smaller than 12px are now at least 12px, making them easier to read."
+    },
+    "A clearer chat": {
+      "hash": "d11b7261f7ad8984",
+      "source": "A clearer chat"
+    },
+    "Assistant replies are easier to follow": {
+      "hash": "94c8fb89be99c0fe",
+      "source": "Assistant replies are easier to follow"
+    },
+    "Ditto's replies now sit in a soft, themed bubble, while code tasks and connector transcripts keep their own layouts. Reply details, menus, and focus indicators remain easy to access.": {
+      "hash": "cec0caec0ee8fa29",
+      "source": "Ditto's replies now sit in a soft, themed bubble, while code tasks and connector transcripts keep their own layouts. Reply details, menus, and focus indicators remain easy to access."
+    },
+    "Actions for this reply from Ditto.": {
+      "hash": "f911e9669f96f880",
+      "source": "Actions for this reply from Ditto."
+    },
+    "Chat on your phone": {
+      "hash": "07b49629c1a3c982",
+      "source": "Chat on your phone"
+    },
+    "Clearer connection approvals": {
+      "hash": "42409e03b84b882e",
+      "source": "Clearer connection approvals"
+    },
+    "Connection approval now shows the name provided by clients that identify themselves through their metadata, instead of displaying a raw client address. If the name lookup is unavailable, you can still continue to the approval page.": {
+      "hash": "e5cbf37106b674d7",
+      "source": "Connection approval now shows the name provided by clients that identify themselves through their metadata, instead of displaying a raw client address. If the name lookup is unavailable, you can still continue to the approval page."
+    },
+    "Message actions": {
+      "hash": "f532ee1f7288365e",
+      "source": "Message actions"
+    },
+    "More ways to use reply actions": {
+      "hash": "3e56560d3568486a",
+      "source": "More ways to use reply actions"
+    },
+    "Press and hold a Ditto reply to open its actions, including copying, selecting text, and giving feedback. You can also open the same action sheet with a keyboard or screen reader; desktop keeps its inline actions.": {
+      "hash": "1be47f9e0d2a6081",
+      "source": "Press and hold a Ditto reply to open its actions, including copying, selecting text, and giving feedback. You can also open the same action sheet with a keyboard or screen reader; desktop keeps its inline actions."
+    },
+    "Recognize more sign-in clients": {
+      "hash": "75e27f057f4395d2",
+      "source": "Recognize more sign-in clients"
+    },
+    "Reply text": {
+      "hash": "80b9dca961735c4e",
+      "source": "Reply text"
+    },
+    "Select text": {
+      "hash": "3370146d6d466cb3",
+      "source": "Select text"
+    },
+    "Touch and hold to select part of the reply.": {
+      "hash": "2bf80798b3160935",
+      "source": "Touch and hold to select part of the reply."
+    },
+    "A clear way back Home": {
+      "hash": "4b4685e08386a3b5",
+      "source": "A clear way back Home"
+    },
+    "Navigate on your phone": {
+      "hash": "eb118c56e6c7a726",
+      "source": "Navigate on your phone"
+    },
+    "The mobile navigation pane now has a dedicated Home row, so you can return Home while you're in a chat.": {
+      "hash": "55a8bf0d1655e63b",
+      "source": "The mobile navigation pane now has a dedicated Home row, so you can return Home while you're in a chat."
     }
   }
 }
