@@ -139,7 +139,18 @@ export function useArchiveSpace() {
   }))
 }
 
-export type RestoreSpaceInput = { appID: string; label: string }
+export type RestoreSpaceInput = {
+  appID: string
+  label: string
+  /**
+   * The alias the user is viewing this archived Space by, when they restore it
+   * from that view. If restoring had to move the Space to a new address, that
+   * alias now names whichever Space took the old one, so the view follows the
+   * restored Space instead. Leave it out everywhere else: an active alias
+   * there names a Space the user chose, possibly the one that took the slug.
+   */
+  alias?: string
+}
 
 /**
  * Restore an archived Space. It counts against the plan's Space limit again,
@@ -153,6 +164,16 @@ export function useRestoreSpace() {
     mutationFn: (input: RestoreSpaceInput) => unarchiveSpace(input.appID),
     onSuccess: async (result: SpaceArchiveResult, input: RestoreSpaceInput) => {
       await invalidate()
+      if (
+        result.previousSlug &&
+        input.alias &&
+        graphAliasMatches(activeGraphAlias(), input.alias)
+      ) {
+        // The storage id names only the restored Space, personal or
+        // organization; the active-graph hook rewrites it to that Space's
+        // canonical alias once the refreshed list has it.
+        setActiveGraphAlias(result.kgID)
+      }
       const description = result.previousSlug
         ? t(
             msg(

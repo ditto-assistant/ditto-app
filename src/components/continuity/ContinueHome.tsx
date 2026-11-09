@@ -31,6 +31,7 @@ import {
   useRestoreSpace,
 } from "@/hooks/useSpaceArchive"
 import { archivedSpaceLabel } from "@/api/spaceArchive"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
@@ -162,6 +163,8 @@ function MissingSpaceNotice() {
                   .mutate({
                     appID: space().appID,
                     label: archivedSpaceLabel(space()),
+                    // This view is that Space; follow it if restore moves it.
+                    alias: activeGraphAlias(),
                   })
                   .catch(() => undefined)
               }
