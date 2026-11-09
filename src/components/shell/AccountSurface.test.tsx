@@ -1044,7 +1044,12 @@ describe("AccountSurface", () => {
     expect(within(section).getByText("Rowan Ellis")).toBeInTheDocument()
     expect(within(section).getByText("Slack (personal)")).toBeInTheDocument()
     expect(within(section).getByText("Needs attention")).toBeInTheDocument()
-    expect(within(section).getByText("Google Messages")).toBeInTheDocument()
+    // The brand SVG's hidden <title> repeats the name; match the row label.
+    expect(
+      within(section).getByText("Google Messages", {
+        ignore: "script, style, title",
+      })
+    ).toBeInTheDocument()
     // A disconnected app is not a connected service.
     expect(within(section).queryByText("WhatsApp")).not.toBeInTheDocument()
   })
