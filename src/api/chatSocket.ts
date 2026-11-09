@@ -28,6 +28,7 @@ import { MessageContextSchema } from "@/types/messageContext"
 import { createSignal } from "solid-js"
 import { z } from "zod"
 import { getToken } from "@/api/auth"
+import { getErrorStatus } from "@/types/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
@@ -270,6 +271,44 @@ export class ChatCommandError extends Error {
     this.code = event.code ?? ""
     this.retryable = event.retryable ?? false
   }
+}
+
+/** The server is still executing this commandID: ask again, never resend new. */
+export function isCommandInProgress(error: unknown): boolean {
+  return (
+    error instanceof ChatCommandError && error.code === "command_in_progress"
+  )
+}
+
+/**
+ * A rejection the server made deliberately and will make again: the turn was
+ * NOT accepted. Everything else after dispatch (timeouts, a dropped socket, a
+ * network error, an answer we could not read, a retryable nack) may leave it
+ * unknown whether the server has the turn; see `isUnknownCommandOutcome`.
+ */
+export function isDefinitiveCommandRejection(error: unknown): boolean {
+  return (
+    error instanceof ChatCommandError &&
+    !error.retryable &&
+    error.code !== "command_in_progress"
+  )
+}
+
+/**
+ * After dispatch, a failure that says nothing about whether the server has
+ * the turn: a timeout, a dropped socket, a network error, a gateway error in
+ * front of the API, or a retryable nack. The backend answers
+ * `temporarily_unavailable` (retryable) when its transaction commit fails,
+ * and a failed commit may still have landed, so a retryable nack does not
+ * prove the turn was refused. `command_in_progress` is excluded: the caller
+ * treats it as accepted. A non-retryable nack, or a response the API itself
+ * produced, is a real answer.
+ */
+export function isUnknownCommandOutcome(error: unknown): boolean {
+  if (error instanceof ChatCommandError)
+    return error.retryable && error.code !== "command_in_progress"
+  const status = getErrorStatus(error)
+  return status === undefined || status === 408 || status >= 502
 }
 
 export function chatCommandResult(
@@ -593,6 +632,9 @@ export interface ChatSocketClient {
 
 const PERSIST_DEBOUNCE_MS = 250
 const CHAT_COMMAND_ACK_TIMEOUT_MS = 8_000
+/** Retries of a command the server reports as still executing (~7.5s total). */
+const CHAT_COMMAND_IN_PROGRESS_RETRIES = 5
+const CHAT_COMMAND_IN_PROGRESS_RETRY_MS = 500
 // A hung ws-session mint must not pin `dialing=true` forever (that permanently
 // blocks all reconnection). Bound it and fall through to the reconnect path.
 const MINT_TICKET_TIMEOUT_MS = 30_000
@@ -969,6 +1011,34 @@ export function createChatSocketClient(
         reject(new ChatSocketUnavailableError("Chat socket is unavailable"))
       }
     })
+  }
+
+  /**
+   * The same commandID retried after a socket drop or ack timeout can reach
+   * the server while the first copy is still executing; it answers
+   * `command_in_progress`. That is not a rejection (DITTO-2541): the command
+   * is being carried out, and the server replays its one canonical result
+   * once it commits. Ask again with the SAME commandID until it settles.
+   */
+  async function commandOverRESTUntilSettled(
+    command: ChatCommandRequest
+  ): Promise<ChatSocketEvent> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await commandOverREST(command)
+      } catch (error) {
+        if (
+          !isCommandInProgress(error) ||
+          attempt >= CHAT_COMMAND_IN_PROGRESS_RETRIES ||
+          !started
+        )
+          throw error
+        await new Promise((resolve) =>
+          setTimeout(resolve, CHAT_COMMAND_IN_PROGRESS_RETRY_MS * (attempt + 1))
+        )
+        if (!started) throw error
+      }
+    }
   }
 
   async function commandOverREST(
@@ -1461,12 +1531,20 @@ export function createChatSocketClient(
         try {
           return await commandOverSocket(localCommand)
         } catch (error) {
-          if (!(error instanceof ChatSocketUnavailableError) || !started) {
+          if (
+            !(
+              error instanceof ChatSocketUnavailableError ||
+              isCommandInProgress(error)
+            ) ||
+            !started
+          ) {
             throw error
           }
         }
       }
-      return commandOverREST(localCommand)
+      // Same commandID throughout: a retry of command_in_progress asks about
+      // this very command, never submits a new one.
+      return commandOverRESTUntilSettled(localCommand)
     },
     enqueue(topic, input) {
       return sendFrame({

@@ -10,9 +10,12 @@ import {
   type ChatSocketStatus,
   type ChatSocketTicket,
   type ChatWebSocketLike,
+  ChatCommandError,
   createChatSocketClient,
   enqueueChatMessageREST,
   editQueuedChatMessageREST,
+  isDefinitiveCommandRejection,
+  isUnknownCommandOutcome,
   listChatQueueSummariesREST,
   mintChatSocketTicket,
   newClientMessageID,
@@ -399,6 +402,143 @@ describe("createChatSocketClient", () => {
       message: "Turn is missing",
     })
     client.close()
+  })
+
+  it("asks again with the same commandID while the server is still executing it (DITTO-2541)", async () => {
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "ready",
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    const ackEvent = {
+      type: "command.ack",
+      data: {
+        turnID: "turn-1",
+        messageID: "turn-1",
+        message: {
+          type: "message",
+          id: "turn-1",
+          messageID: "turn-1",
+          status: "queued",
+        },
+      },
+    }
+    mocks.fetchDittoAPIOrThrow
+      .mockResolvedValueOnce({
+        type: "command.nack",
+        code: "command_in_progress",
+        error: "chat command is still being processed",
+        retryable: true,
+      })
+      .mockResolvedValueOnce(ackEvent)
+
+    const pending = client.executeCommand({
+      name: "turn.submit",
+      target: { threadID: "main" },
+      payload: { clientMessageID: "cmid-1", content: "hello" },
+    })
+    const commandID = sockets[0].sentFrames().at(-1)!.commandID
+    // The socket drops before the answer: the command goes to REST, where the
+    // first copy is still running.
+    sockets[0].serverClose()
+    // Past the first retry delay.
+    await vi.advanceTimersByTimeAsync(600)
+
+    await expect(pending).resolves.toMatchObject({ type: "command.ack" })
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
+    for (const call of mocks.fetchDittoAPIOrThrow.mock.calls)
+      expect((call[2] as { body: { commandID: string } }).body.commandID).toBe(
+        commandID
+      )
+    client.close()
+  })
+
+  it("still reports command_in_progress once its retries run out", async () => {
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "ready",
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      type: "command.nack",
+      code: "command_in_progress",
+      error: "chat command is still being processed",
+      retryable: true,
+    })
+    const pending = client.executeCommand({
+      name: "turn.submit",
+      target: { threadID: "main" },
+      payload: { clientMessageID: "cmid-3", content: "hello" },
+    })
+    const settled = expect(pending).rejects.toMatchObject({
+      code: "command_in_progress",
+    })
+    sockets[0].serverClose()
+    await vi.advanceTimersByTimeAsync(20_000)
+    // The caller can tell "still executing" from a failure.
+    await settled
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(6)
+    mocks.fetchDittoAPIOrThrow.mockReset()
+    client.close()
+  })
+
+  it("does not retry a retryable nack other than command_in_progress", async () => {
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "ready",
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    mocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
+      type: "command.nack",
+      code: "temporarily_unavailable",
+      error: "could not start chat command",
+      retryable: true,
+    })
+    const pending = client.executeCommand({
+      name: "turn.submit",
+      target: { threadID: "main" },
+      payload: { clientMessageID: "cmid-2", content: "hello" },
+    })
+    sockets[0].serverClose()
+    await expect(pending).rejects.toMatchObject({
+      code: "temporarily_unavailable",
+    })
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    client.close()
+  })
+
+  it("classifies a send's failure as refused, unknown or in progress", () => {
+    const nack = (code: string, retryable: boolean) =>
+      new ChatCommandError({
+        type: "command.nack",
+        code,
+        error: "server text",
+        retryable,
+      } as ChatSocketEvent)
+    // A deliberate refusal: the turn was not accepted.
+    expect(isDefinitiveCommandRejection(nack("forbidden", false))).toBe(true)
+    expect(isUnknownCommandOutcome(nack("forbidden", false))).toBe(false)
+    // A retryable nack may follow a commit that landed: unknown.
+    const retryable = nack("temporarily_unavailable", true)
+    expect(isDefinitiveCommandRejection(retryable)).toBe(false)
+    expect(isUnknownCommandOutcome(retryable)).toBe(true)
+    // Still executing: the caller treats it as accepted, not unknown.
+    expect(isUnknownCommandOutcome(nack("command_in_progress", true))).toBe(
+      false
+    )
+    // Transport failures and gateway errors are unknown; API answers are not.
+    expect(isUnknownCommandOutcome(new Error("socket closed"))).toBe(true)
+    expect(isUnknownCommandOutcome(new DittoHTTPError(504, "x"))).toBe(true)
+    expect(isUnknownCommandOutcome(new DittoHTTPError(400, "x"))).toBe(false)
   })
 
   it("uses REST commands when ticket negotiation succeeds but WS is unavailable", async () => {
