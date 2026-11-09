@@ -1082,7 +1082,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       }
     }
   )
-  const hasContent = () => feedReadiness().ready || hasContentRaw()
+  // Rows exist but every one was deleted while saving: empty, latch or not.
+  // (The flicker the latch guards against has no rows at all.)
+  const onlyPendingDeletes = () =>
+    !hasContentRaw() && (messages().length > 0 || failedPrompts().length > 0)
+  const hasContent = () =>
+    hasContentRaw() || (feedReadiness().ready && !onlyPendingDeletes())
   // First-run setup lives on its own route (/onboarding) now; the feed only
   // ever renders real history.
   const chatDisplayMessages = displayMessages
