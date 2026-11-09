@@ -7796,10 +7796,12 @@ export default function SendMessage(props: SendMessageProps) {
               if (lateTurnID && adoptAcceptedTurn) adoptAcceptedTurn(lateTurnID)
               if (holdStop)
                 carryOutHeldStop(lateTurnID, heldScope, () => {
-                  // Waiting was released while the outcome was unknown. The
-                  // turn exists after all, so show it as running while the
-                  // Stop is pending, as the accepted path does; the turn's
-                  // own terminal frame settles it.
+                  // Waiting was released while the outcome was unknown. A
+                  // turn still streaming shows as running while the Stop is
+                  // pending, as on the accepted path; its terminal frame
+                  // settles it. A turn that already ended has no terminal
+                  // frame left to come, so it is not marked waiting again.
+                  if (!isSessionStreaming(targetAgentID, target.kgID)) return
                   setThreadWaiting(targetAgentID, true, undefined, target.kgID)
                   setIsWaitingForResponse(true)
                 })

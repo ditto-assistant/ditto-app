@@ -10405,6 +10405,8 @@ describe("SendMessage", () => {
           await waitFor(() => expect(unconfirmed()).toHaveLength(1), {
             timeout: 6_000,
           })
+          // The late turn is streaming when its frame finally arrives.
+          mockStreamingSessionId[1]("main")
           emitSocketEvent({
             type: "message",
             clientMessageID,
@@ -10428,6 +10430,79 @@ describe("SendMessage", () => {
             await screen.findByLabelText("Stopping response")
           ).toBeInTheDocument()
           expect(mockThreadWaiting[0]().main).toBe(true)
+        } finally {
+          mockSocketExecuteCommand.mockReset()
+          mockStreamingSessionId[1](null)
+        }
+      }, 10_000)
+
+      it("does not mark a late-confirmed turn that already ended as waiting again", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        let failSubmit!: (error: unknown) => void
+        let clientMessageID = ""
+        mockSocketExecuteCommand.mockImplementation(
+          async (command: {
+            name: string
+            payload: Record<string, unknown>
+          }) => {
+            if (command.name === "turn.submit") {
+              clientMessageID = String(command.payload.clientMessageID)
+              return new Promise((_resolve, reject) => {
+                failSubmit = reject
+              })
+            }
+            // The turn is running: the cancel is requested, not confirmed.
+            return {
+              type: "command.ack",
+              data: {
+                turnID: "turn-late",
+                messageID: "turn-late",
+                disposition: "running",
+                revision: 2,
+                message: queueRow({
+                  id: "turn-late",
+                  messageID: "turn-late",
+                  status: "running",
+                }),
+              },
+            }
+          }
+        )
+        try {
+          renderSendMessage()
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          )
+          fireEvent.click(await screen.findByLabelText("Stop generation"))
+          failSubmit(new Error("Chat command acknowledgement timed out"))
+          await waitFor(() => expect(unconfirmed()).toHaveLength(1), {
+            timeout: 6_000,
+          })
+          // The turn already ran to its end before its frame got here.
+          mockStreamingSessionId[1](null)
+          emitSocketEvent({
+            type: "message",
+            clientMessageID,
+            id: "turn-late",
+            messageID: "turn-late",
+            status: "queued",
+            role: "user",
+            content: "Write a 600-word story",
+          })
+
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+              expect.objectContaining({
+                name: "turn.cancel",
+                payload: { turnID: "turn-late" },
+              })
+            )
+          )
+          await new Promise((resolve) => setTimeout(resolve, 100))
+          // Nothing is left to settle it, so it is never marked waiting.
+          expect(mockThreadWaiting[0]().main).not.toBe(true)
         } finally {
           mockSocketExecuteCommand.mockReset()
         }
