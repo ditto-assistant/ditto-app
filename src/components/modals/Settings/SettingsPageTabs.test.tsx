@@ -100,8 +100,13 @@ describe("SettingsPageTabs", () => {
   })
 
   it("follows the active tab to another page", () => {
-    const { setActive } = setup("general")
-    expect(screen.getByRole("tablist", { name: "Account" })).toBeInTheDocument()
+    const { setActive } = setup("danger")
+    expect(
+      screen.getByRole("tablist", { name: "Data controls" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("tab", { name: "Privacy & account" })
+    ).toHaveAttribute("aria-selected", "true")
     setActive("mcp")
     flush()
     expect(
@@ -114,5 +119,31 @@ describe("SettingsPageTabs", () => {
     setActive("instructions")
     flush()
     expect(screen.queryByRole("tablist")).toBeNull()
+  })
+
+  it("names the page with showTitle, with or without a strip", () => {
+    const [active, setActive] = createSignal<SettingsSurfaceTab>("general")
+    render(() => (
+      <SettingsPageTabs
+        items={visibleSettingsTabItems(() => true)}
+        activeTab={active()}
+        onSelect={setActive}
+        showTitle
+      />
+    ))
+    // Account is a single-tab page: a heading, no strip.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Account"
+    )
+    expect(screen.getByRole("heading", { level: 1 })).toHaveClass(
+      "settings-page-title"
+    )
+    expect(screen.queryByRole("tablist")).toBeNull()
+    setActive("receipts")
+    flush()
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Billing"
+    )
+    expect(screen.getByRole("tablist", { name: "Billing" })).toBeInTheDocument()
   })
 })

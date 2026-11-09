@@ -373,7 +373,7 @@ describe("mobile Settings section picker", () => {
 
   it("selects by touch and reflects external deep-link changes without replacing the trigger", async () => {
     const { trigger, change, setActive } = setup("consoles")
-    expect(trigger).toHaveAccessibleDescription("Advanced")
+    expect(trigger).toHaveAccessibleDescription("Secrets & developer")
     await fireEvent.pointerDown(trigger, { pointerType: "touch", button: 0 })
     await fireEvent.pointerUp(trigger, { pointerType: "touch", button: 0 })
     await fireEvent.click(trigger)

@@ -3259,12 +3259,12 @@ describe("Shell desktop sidebar", () => {
         "preferences",
         "general",
         "usage",
+        "import",
         "instructions",
         "models",
         "groups",
         "workflows",
         "mcp",
-        "import",
         "secrets",
         "feedback",
       ])

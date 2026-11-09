@@ -90,7 +90,7 @@ describe("shared Settings navigation", () => {
       name: "Settings sections",
     })
     expect(navigation).toHaveAttribute("aria-orientation", "vertical")
-    for (const heading of ["Personal", "Ditto", "More"])
+    for (const heading of ["Personal", "Assistant", "More"])
       expect(screen.getByText(heading)).toBeInTheDocument()
     expect(screen.queryByText("Connections")).toBeNull()
     for (const name of [

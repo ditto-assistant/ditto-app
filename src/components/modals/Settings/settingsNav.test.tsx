@@ -8,6 +8,7 @@ import {
   settingsPages,
   settingsPageTitleForTab,
   type SettingsSection,
+  settingsSectionLabel,
   settingsTabLabel,
   visibleSettingsNavItems,
   visibleSettingsTabItems,
@@ -235,12 +236,12 @@ describe("settingsNavItems", () => {
     )
   })
 
-  it("registers the secrets tab under More, on the Advanced page", () => {
+  it("registers the secrets tab under More, on the Secrets & developer page", () => {
     const item = settingsNavItems().find((entry) => entry.id === "secrets")
     expect(item).toBeDefined()
     expect(item?.label).toBe("Secrets")
     expect(item?.section).toBe("More")
-    expect(settingsPageTitleForTab("secrets")).toBe("Advanced")
+    expect(settingsPageTitleForTab("secrets")).toBe("Secrets & developer")
   })
 
   it("makes the secrets tab findable by what users actually call it", () => {
@@ -460,7 +461,7 @@ describe("settingsNavItems", () => {
       '[data-v2-icon="developer-settings"]'
     )
     expect(developerItem?.section).toBe("More")
-    expect(settingsPageTitleForTab("consoles")).toBe("Advanced")
+    expect(settingsPageTitleForTab("consoles")).toBe("Secrets & developer")
     expect(developerIcon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(developerIcon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -471,7 +472,7 @@ describe("settingsNavItems", () => {
 
     const devIcon = container.querySelector('[data-v2-icon="dev-settings"]')
     expect(devItem?.section).toBe("More")
-    expect(settingsPageTitleForTab("dev")).toBe("Advanced")
+    expect(settingsPageTitleForTab("dev")).toBe("Secrets & developer")
     expect(devIcon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(devIcon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -489,7 +490,7 @@ describe("settingsNavItems", () => {
       '[data-v2-icon="danger-zone-settings"]'
     )
     expect(dangerItem?.section).toBe("Personal")
-    expect(settingsPageTitleForTab("danger")).toBe("Account")
+    expect(settingsPageTitleForTab("danger")).toBe("Data controls")
     expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(icon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -567,15 +568,15 @@ describe("settingsPages (DITTO-2597)", () => {
       "Personal",
       ["preferences", "voice", "keyboard", "notifications"],
     ],
-    ["Account", "Personal", ["general", "danger"]],
+    ["Account", "Personal", ["general"]],
     ["Billing", "Personal", ["usage", "receipts", "referrals"]],
+    ["Data controls", "Personal", ["import", "passport", "danger"]],
     ["Instructions & style", "Ditto", ["instructions"]],
     ["Models & keys", "Ditto", ["models"]],
     ["Spaces & sharing", "Ditto", ["groups"]],
     ["Agents & automation", "Ditto", ["workflows", "agents", "ditto-code"]],
     ["Connectors", "Ditto", ["apps", "mcp", "ditto-mcp"]],
-    ["Data controls", "More", ["import", "passport"]],
-    ["Advanced", "More", ["secrets", "storage", "consoles", "dev"]],
+    ["Secrets & developer", "More", ["secrets", "storage", "consoles", "dev"]],
     ["Help & feedback", "More", ["feedback", "about"]],
   ]
 
@@ -593,7 +594,7 @@ describe("settingsPages (DITTO-2597)", () => {
       expect(SETTINGS_TABS, tab).toContain(tab)
   })
 
-  it("lists the eleven pages in order under Personal, Ditto and More", () => {
+  it("lists the eleven pages in order under Personal, Assistant and More", () => {
     const items = visibleSettingsTabItems(() => true)
     expect(items.map((item) => [item.label, item.section, item.tabs])).toEqual(
       PAGES
@@ -605,6 +606,12 @@ describe("settingsPages (DITTO-2597)", () => {
     // Sections appear as contiguous runs in SETTINGS_SECTION_ORDER.
     const sections = items.map((item) => item.section)
     expect([...new Set(sections)]).toEqual([...SETTINGS_SECTION_ORDER])
+    // The "Ditto" section id is headed "Assistant".
+    expect(SETTINGS_SECTION_ORDER.map(settingsSectionLabel)).toEqual([
+      "Personal",
+      "Assistant",
+      "More",
+    ])
   })
 
   it("drops a gated tab from its page but keeps the page", () => {
@@ -636,10 +643,10 @@ describe("settingsPages (DITTO-2597)", () => {
     })
   })
 
-  it("drops gated and web-only tabs from Advanced in native apps", () => {
+  it("drops gated and web-only tabs from Secrets & developer in native apps", () => {
     mocks.isNative = true
     const advanced = visibleSettingsTabItems(() => false).find(
-      (item) => item.label === "Advanced"
+      (item) => item.label === "Secrets & developer"
     )
     // consoles is gated and dev is web-only; secrets and storage remain.
     expect(advanced?.tabs).toEqual(["secrets", "storage"])
@@ -649,7 +656,7 @@ describe("settingsPages (DITTO-2597)", () => {
     const items = visibleSettingsTabItems(() => true)
     expect(settingsPageIdForTab("keyboard", items)).toBe("preferences")
     expect(settingsPageIdForTab("preferences", items)).toBe("preferences")
-    expect(settingsPageIdForTab("danger", items)).toBe("general")
+    expect(settingsPageIdForTab("danger", items)).toBe("import")
     expect(settingsPageIdForTab("ditto-mcp", items)).toBe("apps")
     expect(settingsPageIdForTab("friends", items)).toBeUndefined()
     const noApps = visibleSettingsTabItems(featureOn({}))

@@ -95,13 +95,21 @@ export const settingsPages = (): SettingsPage[] => [
     label: msg("Account"),
     icon: () => <AccountSettings size={16} />,
     section: "Personal",
-    tabs: ["general", "danger"],
+    tabs: ["general"],
   },
   {
     label: msg("Billing"),
     icon: () => <UsageSettings size={16} />,
     section: "Personal",
     tabs: ["usage", "receipts", "referrals"],
+  },
+  {
+    // Moving memory in and out, and deleting the account, sit together the
+    // way ChatGPT's Data controls hold export and deletion.
+    label: msg("Data controls"),
+    icon: () => <ExportBackupSettings size={16} />,
+    section: "Personal",
+    tabs: ["import", "passport", "danger"],
   },
   {
     label: msg("Instructions & style"),
@@ -134,13 +142,7 @@ export const settingsPages = (): SettingsPage[] => [
     tabs: ["apps", "mcp", "ditto-mcp"],
   },
   {
-    label: msg("Data controls"),
-    icon: () => <ExportBackupSettings size={16} />,
-    section: "More",
-    tabs: ["import", "passport"],
-  },
-  {
-    label: msg("Advanced"),
+    label: msg("Secrets & developer"),
     icon: () => <Lock size={16} />,
     section: "More",
     tabs: ["secrets", "storage", "consoles", "dev"],
@@ -687,7 +689,7 @@ export const settingsSectionLabel = (section: SettingsSection): string => {
     case "Personal":
       return msg("Personal")
     case "Ditto":
-      return msg("Ditto")
+      return msg("Assistant")
     case "More":
       return msg("More")
   }

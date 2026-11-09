@@ -117,14 +117,15 @@ export default function AccountSurface(props: AccountSurfaceProps) {
           class="mobile-account-settings-owner"
           data-account-detail={accountDetail() ?? "overview"}
         >
-          {/* The Account page groups Profile with Privacy & account
-              (DITTO-2597). Every other tab renders the Settings surface,
-              which carries this strip itself. */}
+          {/* The Account landing names its page like every other Settings
+              page (DITTO-2597); the other tabs render the Settings surface,
+              which carries its own heading and tab strip. */}
           <Show when={settingsSurfaceTab() === "general" && !accountDetail()}>
             <SettingsPageTabs
               items={settingsItems()}
               activeTab={settingsSurfaceTab()}
               onSelect={(tab) => surfaces.openSettings(tab)}
+              showTitle
             />
           </Show>
           <Show

@@ -346,7 +346,15 @@ describe("SettingsSurfaceContent", () => {
     // Each page opens its first tab; the page's tab strip reaches the rest.
     for (const [page, value, content, tab, tabValue, tabContent] of [
       [
-        "Advanced",
+        "Data controls",
+        "import",
+        "Import settings content",
+        "Privacy & account",
+        "danger",
+        "Manage sharing",
+      ],
+      [
+        "Secrets & developer",
         "secrets",
         "Secrets settings content",
         "Admin & developer",
@@ -450,13 +458,14 @@ describe("SettingsSurfaceContent", () => {
     )
     expect(activeTab()).toBe("apps")
     // The consoles page keeps the gates of the pages it replaced.
-    await press((await open()).getByRole("menuitemradio", { name: "Advanced" }))
+    await press(
+      (await open()).getByRole("menuitemradio", { name: "Secrets & developer" })
+    )
     expect(activeTab()).toBe("secrets")
     expect(
-      within(screen.getByRole("tablist", { name: "Advanced" })).queryByRole(
-        "tab",
-        { name: "Admin & developer" }
-      )
+      within(
+        screen.getByRole("tablist", { name: "Secrets & developer" })
+      ).queryByRole("tab", { name: "Admin & developer" })
     ).toBeNull()
     // Notifications keeps its own flag inside General.
     await press((await open()).getByRole("menuitemradio", { name: "General" }))
@@ -751,13 +760,9 @@ describe("SettingsSurfaceContent", () => {
       "aria-labelledby",
       "settings-tab-general"
     )
-    // The Account page's tab strip shows Profile as its current tab.
-    expect(
-      within(screen.getByRole("tablist", { name: "Account" })).getByRole(
-        "tab",
-        { name: "Profile" }
-      )
-    ).toHaveAttribute("aria-selected", "true")
+    // Account is a single-tab page, so it carries no tab strip.
+    expect(screen.queryByRole("tablist", { name: "Account" })).toBeNull()
+    expect(screen.getAllByRole("tablist")).toEqual([tablist])
 
     fireEvent.keyDown(tablist, { key: "ArrowDown" })
     flush()
@@ -1009,7 +1014,8 @@ describe("Studio settings navigation", () => {
     expect(navigation).toHaveAttribute("aria-orientation", "vertical")
     for (const name of [
       "Account",
-      "Advanced",
+      "Secrets & developer",
+      "Data controls",
       "Billing",
       "Models & keys",
       "Connectors",
@@ -1029,7 +1035,7 @@ describe("Studio settings navigation", () => {
 
   // DITTO-2126: where your data and credentials live is Settings → More,
   // not the Ditto section.
-  it("lists Secrets and Private storage on Settings › More › Advanced", () => {
+  it("lists Secrets and Private storage on Settings › More › Secrets & developer", () => {
     const { container } = render(() => (
       <StudioSettingsNav
         activeTab="general"
@@ -1048,14 +1054,11 @@ describe("Studio settings navigation", () => {
       within(group)
         .getAllByRole("tab")
         .map((tab) => tab.textContent)
-    ).toEqual(["Data controls", "Advanced", "Help & feedback"])
+    ).toEqual(["Secrets & developer", "Help & feedback"])
     const items = visibleSettingsTabItems(() => true)
-    expect(items.find((item) => item.label === "Advanced")?.tabs).toEqual([
-      "secrets",
-      "storage",
-      "consoles",
-      "dev",
-    ])
+    expect(
+      items.find((item) => item.label === "Secrets & developer")?.tabs
+    ).toEqual(["secrets", "storage", "consoles", "dev"])
     const configuration = items
       .filter((item) => item.section === "Ditto")
       .flatMap((item) => item.tabs ?? [])
@@ -1089,6 +1092,14 @@ describe("Studio settings navigation", () => {
     setActiveTab("receipts")
     flush()
     await fireEvent.keyDown(navigation, { key: "ArrowDown" })
+    expect(activeTab()).toBe("import")
+    await waitFor(() =>
+      expect(
+        within(navigation).getByRole("tab", { name: "Data controls" })
+      ).toHaveFocus()
+    )
+    // Personal ends with Data controls; the Assistant pages follow.
+    await fireEvent.keyDown(navigation, { key: "ArrowDown" })
     expect(activeTab()).toBe("instructions")
     await waitFor(() =>
       expect(
@@ -1102,6 +1113,7 @@ describe("Studio settings navigation", () => {
         within(navigation).getByRole("tab", { name: "Models & keys" })
       ).toHaveFocus()
     )
+    await fireEvent.keyDown(navigation, { key: "ArrowUp" })
     await fireEvent.keyDown(navigation, { key: "ArrowUp" })
     await fireEvent.keyDown(navigation, { key: "ArrowUp" })
     await fireEvent.keyDown(navigation, { key: "ArrowUp" })

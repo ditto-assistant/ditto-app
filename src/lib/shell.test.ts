@@ -225,6 +225,6 @@ describe("Customize is folded into Settings (DITTO-2472)", () => {
   it("titles its groups as Settings sections, never Agents & AI", () => {
     const labels = SETTINGS_SECTION_ORDER.map(settingsSectionLabel)
     expect(labels).not.toContain("Agents & AI")
-    expect(labels).toEqual(["Personal", "Ditto", "More"])
+    expect(labels).toEqual(["Personal", "Assistant", "More"])
   })
 })

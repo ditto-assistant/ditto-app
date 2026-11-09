@@ -766,22 +766,19 @@ describe("AccountSurface", () => {
     ))
     const selector = screen.getByRole("button", { name: "Settings section" })
     expect(selector).toHaveTextContent("Account")
-    // The Account page keeps Profile and Privacy & account switchable.
-    const accountTabs = screen.getByRole("tablist", { name: "Account" })
+    // Account is a single-tab page: its landing names the page and has no
+    // tab strip. Privacy & account moved to Data controls.
     expect(
-      within(accountTabs)
-        .getAllByRole("tab")
-        .map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])
-    ).toEqual([
-      ["Profile", "true"],
-      ["Privacy & account", "false"],
-    ])
-    await press(
-      within(accountTabs).getByRole("tab", { name: "Privacy & account" })
-    )
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenLastCalledWith("danger")
+      document.querySelector(".mobile-account-settings-owner h1")
+    ).toHaveTextContent("Account")
+    expect(
+      document.querySelector(".mobile-account-settings-owner h1")
+    ).toHaveClass("settings-page-title")
+    expect(screen.queryByRole("tablist", { name: "Account" })).toBeNull()
+    expect(screen.queryByRole("tab", { name: "Privacy & account" })).toBeNull()
     for (const [value, label] of [
-      ["secrets", "Advanced"],
+      ["import", "Data controls"],
+      ["secrets", "Secrets & developer"],
       ["preferences", "General"],
       ["usage", "Billing"],
     ]) {
