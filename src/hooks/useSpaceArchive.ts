@@ -48,22 +48,47 @@ export function useArchivedSpaces(enabled: Accessor<boolean> = () => true) {
   })
 }
 
+export type ActiveArchivedSpaceLookup = {
+  /** The archived Space the active alias names, if any. */
+  space: Accessor<ArchivedSpace | undefined>
+  /**
+   * The archived list could not be loaded, so whether the active Space is
+   * archived is not known (a confirmed non-match is not a failure).
+   */
+  failed: Accessor<boolean>
+  retry: () => void
+}
+
 /**
  * The archived Space the current `?graph=` points at, when the active Space is
- * not available. Lets the composer and Home say "archived" (and offer Restore)
- * instead of "unavailable". Only asks while the active Space is missing.
+ * not available, and whether that lookup failed. Lets Home say "archived" (and
+ * offer Restore) instead of "unavailable", and offer to try again when it
+ * could not tell. Only asks while the active Space is missing.
  */
-export function useActiveArchivedSpace(): Accessor<ArchivedSpace | undefined> {
+export function useActiveArchivedSpaceLookup(): ActiveArchivedSpaceLookup {
   const graph = useActiveGraphState()
   const missing = () => graph().status === "missing"
   const archived = useArchivedSpaces(missing)
-  return createMemo(() => {
+  const space = createMemo(() => {
     if (!missing()) return undefined
     return archivedSpaceForAlias(
       queryData(archived)?.spaces ?? [],
       activeGraphAlias()
     )
   })
+  return {
+    space,
+    failed: () => missing() && archived.isError && !space(),
+    retry: () => void archived.refetch(),
+  }
+}
+
+/**
+ * The archived Space the current `?graph=` points at, when the active Space is
+ * not available. Lets the composer say "archived" instead of "unavailable".
+ */
+export function useActiveArchivedSpace(): Accessor<ArchivedSpace | undefined> {
+  return useActiveArchivedSpaceLookup().space
 }
 
 // Every list a Space's archive state changes: the pickers, the switch-into

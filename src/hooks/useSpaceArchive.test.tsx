@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   alias: "main",
+  graphStatus: "main",
+  listAllArchivedSpaces: vi.fn(),
   setActiveGraphAlias: vi.fn(),
   unarchiveSpace: vi.fn(),
   toastSuccess: vi.fn(),
@@ -17,9 +19,10 @@ vi.mock("@/hooks/activeGraphParam", async (importOriginal) => ({
 vi.mock("@/api/spaceArchive", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/spaceArchive")>()),
   unarchiveSpace: mocks.unarchiveSpace,
+  listAllArchivedSpaces: mocks.listAllArchivedSpaces,
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({ status: "main" }),
+  useActiveGraphState: () => () => ({ status: mocks.graphStatus }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "space-owner" }) }),
@@ -28,7 +31,10 @@ vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.toastSuccess, error: vi.fn() },
 }))
 
-import { useRestoreSpace } from "./useSpaceArchive"
+import {
+  useActiveArchivedSpaceLookup,
+  useRestoreSpace,
+} from "./useSpaceArchive"
 
 // A restore that had to move the Space: "client-a" was taken while it was
 // archived, so the Space is now at "client-a-2".
@@ -57,6 +63,8 @@ const restoreHook = () => {
 
 beforeEach(() => {
   mocks.alias = "main"
+  mocks.graphStatus = "main"
+  mocks.listAllArchivedSpaces.mockReset()
   mocks.setActiveGraphAlias.mockReset()
   mocks.unarchiveSpace.mockReset()
   mocks.toastSuccess.mockReset()
@@ -110,5 +118,61 @@ describe("useRestoreSpace", () => {
     })
     expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
     expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("useActiveArchivedSpaceLookup", () => {
+  const archivedClientA = {
+    appID: "client-a-9f2",
+    kgID: "app_client-a-9f2_u1",
+    name: "Client A",
+    slug: "client-a",
+    archivedAt: "2026-11-08T09:00:00Z",
+    archivedBy: "u1",
+    mode: "personal" as const,
+    canRestore: true,
+    canRead: true,
+    owned: true,
+  }
+  const lookupHook = () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    return renderHook(() => useActiveArchivedSpaceLookup(), {
+      wrapper: (props) => (
+        <QueryClientProvider client={client}>
+          {props.children}
+        </QueryClientProvider>
+      ),
+    }).result
+  }
+
+  it("tells a failed lookup apart from a Space that is not archived, and retries", async () => {
+    mocks.graphStatus = "missing"
+    mocks.alias = "client-a"
+    mocks.listAllArchivedSpaces.mockRejectedValueOnce(
+      new Error("archived list unavailable")
+    )
+    const lookup = lookupHook()
+    await vi.waitFor(() => expect(lookup.failed()).toBe(true))
+    expect(lookup.space()).toBeUndefined()
+
+    mocks.listAllArchivedSpaces.mockResolvedValueOnce([archivedClientA])
+    lookup.retry()
+    await vi.waitFor(() => expect(lookup.space()?.appID).toBe("client-a-9f2"))
+    expect(lookup.failed()).toBe(false)
+  })
+
+  it("is not a failure when the list loads and the Space is not in it", async () => {
+    mocks.graphStatus = "missing"
+    mocks.alias = "client-b"
+    mocks.listAllArchivedSpaces.mockResolvedValueOnce([archivedClientA])
+    const lookup = lookupHook()
+    await vi.waitFor(() =>
+      expect(mocks.listAllArchivedSpaces).toHaveBeenCalledTimes(1)
+    )
+    await Promise.resolve()
+    expect(lookup.space()).toBeUndefined()
+    expect(lookup.failed()).toBe(false)
   })
 })

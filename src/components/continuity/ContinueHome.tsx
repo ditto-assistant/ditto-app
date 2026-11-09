@@ -27,7 +27,7 @@ import { HomeLinks } from "@/components/continuity/HomeLinks"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
-  useActiveArchivedSpace,
+  useActiveArchivedSpaceLookup,
   useRestoreSpace,
 } from "@/hooks/useSpaceArchive"
 import { archivedSpaceLabel } from "@/api/spaceArchive"
@@ -111,24 +111,49 @@ export default function ContinueHome() {
 
 /**
  * The selected Space is not in the user's Space list. An archived Space says
- * so, and its managers get Restore right here; anything else stays the
- * generic "unavailable" (which also covers Spaces the user cannot reach).
+ * so, and its managers get Restore right here. When the archived list could not
+ * be loaded the notice says so and offers to try again, rather than calling a
+ * restorable Space unavailable. Anything else stays the generic "unavailable"
+ * (which also covers Spaces the user cannot reach).
  */
 function MissingSpaceNotice() {
   const t = useT()
-  const archived = useActiveArchivedSpace()
+  const lookup = useActiveArchivedSpaceLookup()
   const restore = useRestoreSpace()
   return (
     <Show
-      when={archived()}
+      when={lookup.space()}
       fallback={
-        <p role="status" class="p-8 text-muted-foreground">
-          {t(
-            msg(
-              "This space is unavailable. Choose another space above to see your home."
-            )
-          )}
-        </p>
+        <Show
+          when={lookup.failed()}
+          fallback={
+            <p role="status" class="p-8 text-muted-foreground">
+              {t(
+                msg(
+                  "This space is unavailable. Choose another space above to see your home."
+                )
+              )}
+            </p>
+          }
+        >
+          <div role="alert" class="space-y-3 p-8">
+            <p class="text-muted-foreground">
+              {t(
+                msg(
+                  "Couldn't check whether this Space is archived. Try again, or choose another space above."
+                )
+              )}
+            </p>
+            <button
+              type="button"
+              class={quietButton}
+              onClick={() => lookup.retry()}
+            >
+              <RefreshCw class="h-4 w-4" aria-hidden="true" />
+              {t(msg("Try again"))}
+            </button>
+          </div>
+        </Show>
       }
     >
       {(space) => (
