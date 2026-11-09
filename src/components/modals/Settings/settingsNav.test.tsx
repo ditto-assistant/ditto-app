@@ -35,7 +35,7 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
     expect(settingsNavTitleForTab("groups")).toBe("Spaces & sharing")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
-    expect(settingsNavTitleForTab("mcp")).toBe("MCP servers")
+    expect(settingsNavTitleForTab("mcp")).toBe("Third-party MCP servers")
     expect(settingsNavTitleForTab("ditto-mcp")).toBe("Use Ditto in other apps")
     expect(settingsNavTitleForTab("consoles")).toBe(
       "Admin & developer consoles"
@@ -151,7 +151,9 @@ describe("settingsNavItems", () => {
         "ditto-code",
         "models",
       ],
-      Connections: ["apps", "mcp", "ditto-mcp"],
+      // Use Ditto in other apps comes before the third-party servers page
+      // (DITTO-2651).
+      Connections: ["apps", "ditto-mcp", "mcp"],
       "Data & Privacy": [
         "archived",
         "storage",
@@ -198,8 +200,8 @@ describe("settingsNavItems", () => {
       pageTitle: "Private Storage",
     })
     expect(items.find((item) => item.id === "mcp")).toMatchObject({
-      label: "MCP servers",
-      pageTitle: "MCP servers",
+      label: "Third-party MCP servers",
+      pageTitle: "Third-party MCP servers",
       section: "Connections",
     })
     expect(items.find((item) => item.id === "ditto-mcp")).toMatchObject({

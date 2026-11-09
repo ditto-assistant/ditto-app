@@ -13,14 +13,17 @@ import { msg, T, useT } from "@/i18n"
  */
 export function UseDittoElsewhereLink() {
   const t = useT()
+  // Sits at the top of the third-party servers page: people who wanted
+  // Ditto's own MCP server landed there and saw only an empty server list
+  // (DITTO-2651), so this answers them before anything else does.
   return (
     <SettingsGroup>
       <SettingsActionRow
-        title={<T>Use Ditto in other apps</T>}
+        title={<T>Connect Ditto to ChatGPT, Claude or Cursor</T>}
         description={
           <T>
-            Connect Claude, Codex, Cursor and other MCP clients to your Ditto
-            memories, and manage your personal MCP keys.
+            Ditto's own MCP URL and the setup steps for each app are in Use
+            Ditto in other apps.
           </T>
         }
         icon={<Plug size={16} />}
@@ -36,16 +39,15 @@ export function MCPServersLink() {
   return (
     <SettingsGroup>
       <SettingsActionRow
-        title={<T>MCP servers</T>}
+        title={<T>Third-party MCP servers</T>}
         description={
           <T>
-            Add third-party MCP servers whose tools Ditto can use in your
-            chats.
+            Add third-party MCP servers whose tools Ditto can use in your chats.
           </T>
         }
         icon={<McpSettings size={16} />}
         onActivate={() => requestSettings("mcp")}
-        ariaLabel={t(msg("Open MCP servers"))}
+        ariaLabel={t(msg("Open Third-party MCP servers"))}
       />
     </SettingsGroup>
   )

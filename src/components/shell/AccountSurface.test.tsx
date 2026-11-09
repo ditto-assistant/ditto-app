@@ -810,7 +810,7 @@ describe("AccountSurface", () => {
         "Agent integrations",
         "Workflows",
         "Spaces & sharing",
-        "MCP servers",
+        "Third-party MCP servers",
         "Use Ditto in other apps",
       ]) {
         expect(screen.getByRole("menuitemradio", { name })).toBeInTheDocument()

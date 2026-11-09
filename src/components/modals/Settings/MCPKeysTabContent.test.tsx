@@ -36,6 +36,7 @@ vi.mock("@/lib/brand-icons", () => {
   )
   return {
     SiClaude: Icon,
+    SiCodex: Icon,
     SiCursor: Icon,
     SiGemini: Icon,
     SiGrok: Icon,
@@ -304,6 +305,7 @@ describe("MCPKeysTabContent", () => {
 
     const providerLabels = [
       "Claude",
+      "ChatGPT",
       "Codex",
       "Grok",
       "OpenCode",
@@ -430,6 +432,45 @@ describe("MCPKeysTabContent", () => {
     expect(advancedCommand).toContain(
       '--header "Authorization: Bearer YOUR_API_KEY"'
     )
+  })
+
+  // DITTO-2652: ChatGPT was missing from this page although it connects.
+  it("walks through adding Ditto to ChatGPT as a custom MCP server", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "ChatGPT" }))
+    flush()
+
+    // One surface, so the detail shows directly with ChatGPT's own steps.
+    expect(
+      screen.queryByRole("group", { name: /ChatGPT surface/i })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/Open ChatGPT Plugins on the web, select \+/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/paste the Ditto MCP URL as the Server URL/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Availability depends on your ChatGPT plan/)
+    ).toBeInTheDocument()
+    expect(screen.getByText("Server URL")).toBeInTheDocument()
+    const urlValues = screen
+      .getAllByText("https://api.heyditto.ai/mcp")
+      .filter((el) => el.tagName === "CODE")
+    expect(urlValues.length).toBeGreaterThan(0)
+
+    expect(
+      screen.getByRole("link", { name: /Open ChatGPT Plugins/i })
+    ).toHaveAttribute("href", "https://chatgpt.com/plugins")
+    expect(screen.getByRole("link", { name: /Docs/i })).toHaveAttribute(
+      "href",
+      "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt"
+    )
+
+    // OAuth only: no key to create, no token snippet.
+    expect(screen.queryByText("Need an API key?")).not.toBeInTheDocument()
+    expect(document.querySelector("pre code")).toBeNull()
   })
 
   it("renders no surface selector for single-surface providers", () => {

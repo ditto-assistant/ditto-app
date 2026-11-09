@@ -149,7 +149,7 @@ describe("MCPServersTabContent", () => {
       within(group).getByRole("button", { name: "Add Server" })
     ).toBeInTheDocument()
     expect(
-      within(group).getByText("No MCP servers configured")
+      within(group).getByText("No third-party servers yet")
     ).toBeInTheDocument()
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
   })

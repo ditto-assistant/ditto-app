@@ -371,25 +371,10 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
-    // Third-party MCP servers Ditto connects to and uses as tools. Connecting
-    // Ditto INTO other apps is the "ditto-mcp" page below (DITTO-2524).
-    id: "mcp",
-    label: msg("MCP servers"),
-    pageTitle: msg("MCP servers"),
-    icon: <McpSettings size={16} />,
-    section: "Connections",
-    aliases: [
-      "mcp",
-      "mcp servers",
-      "add server",
-      "custom server",
-      "agent tools",
-      "tools",
-      "tool permissions",
-      "oauth",
-    ],
-  },
-  {
+    // Connecting Ditto INTO ChatGPT, Claude, Cursor and the rest (DITTO-2524).
+    // It comes before the third-party servers page: it is the one more people
+    // come for, and someone scanning for "MCP" found that one first and took
+    // it for this (DITTO-2651).
     id: "ditto-mcp",
     label: msg("Use Ditto in other apps"),
     pageTitle: msg("Use Ditto in other apps"),
@@ -398,10 +383,13 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     aliases: [
       "mcp",
       "ditto mcp",
+      "mcp server",
+      "ditto mcp server",
       "mcp url",
       "mcp keys",
       "mcp api keys",
       "api keys",
+      "chatgpt",
       "claude",
       "claude code",
       "claude desktop",
@@ -410,9 +398,32 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "grok",
       "opencode",
       "antigravity",
+      "connect chatgpt",
       "connect claude",
       "connect cursor",
+      "connect ditto",
       "connections",
+    ],
+  },
+  {
+    // Third-party MCP servers Ditto connects to and uses as tools. The label
+    // says whose servers they are, so it does not read as Ditto's own MCP
+    // server (DITTO-2651).
+    id: "mcp",
+    label: msg("Third-party MCP servers"),
+    pageTitle: msg("Third-party MCP servers"),
+    icon: <McpSettings size={16} />,
+    section: "Connections",
+    aliases: [
+      "mcp",
+      "mcp servers",
+      "third party mcp",
+      "add server",
+      "custom server",
+      "agent tools",
+      "tools",
+      "tool permissions",
+      "oauth",
     ],
   },
   {

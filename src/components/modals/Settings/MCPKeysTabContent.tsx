@@ -48,6 +48,7 @@ import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   SiClaude,
+  SiCodex,
   SiCursor,
   SiGemini,
   SiGrok,
@@ -379,6 +380,9 @@ interface SetupProvider {
 }
 
 const GROK_CONNECTORS_URL = "https://grok.com/connectors"
+// Where OpenAI's custom MCP server guide starts: Plugins, then + and Add
+// custom MCP server (developers.openai.com/api/docs/guides/custom-mcp-server).
+const CHATGPT_PLUGINS_URL = "https://chatgpt.com/plugins"
 
 const SetupInstructions: Component<{
   apiKey?: string
@@ -612,9 +616,62 @@ opencode mcp list`
       ],
     },
     {
+      // ChatGPT reaches Ditto as a custom MCP server it signs in to with
+      // OAuth (DITTO-2652). There is no key or config file to hand over, so
+      // the steps follow ChatGPT's own screens.
+      id: "chatgpt",
+      label: "ChatGPT",
+      icon: SiOpenai,
+      surfaces: [
+        {
+          id: "chatgpt",
+          surfaceLabel: "ChatGPT",
+          label: "ChatGPT",
+          description: t(
+            msg(
+              "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and work workspaces may need an admin to add Ditto."
+            )
+          ),
+          docsUrl:
+            "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt",
+          fields: [{ label: t(msg("Server URL")), value: getCurrentMCPURL() }],
+          guidance: [
+            { label: t(msg("Name")), value: "Ditto", copyable: false },
+            { label: t(msg("Auth")), value: "OAuth", copyable: false },
+          ],
+          steps: [
+            t(
+              msg(
+                "Open ChatGPT Plugins on the web, select +, then Add custom MCP server."
+              )
+            ),
+            t(
+              msg(
+                "Name it Ditto, paste the Ditto MCP URL as the Server URL, and choose OAuth."
+              )
+            ),
+            t(
+              msg(
+                "Select I understand and want to continue, then Create as a plugin."
+              )
+            ),
+            t(
+              msg(
+                "Install the plugin and sign in to Ditto when asked. Then type @ in a chat and pick Ditto."
+              )
+            ),
+          ],
+          cta: {
+            label: t(msg("Open ChatGPT Plugins")),
+            url: CHATGPT_PLUGINS_URL,
+          },
+        },
+      ],
+    },
+    {
       id: "codex",
       label: "Codex",
-      icon: SiOpenai,
+      icon: SiCodex,
       surfaces: [
         {
           id: "codex-cli",
@@ -1067,6 +1124,12 @@ opencode mcp list`
   return (
     <SettingsGroup
       title={<T>Setup Instructions</T>}
+      description={
+        <T>
+          Give ChatGPT, Claude, Cursor or another AI app your Ditto memory. Pick
+          the app you use and follow its steps.
+        </T>
+      }
       bodyClass="min-w-0 max-w-full space-y-4 p-4"
     >
       <Show when={props.newlyCreatedKey}>

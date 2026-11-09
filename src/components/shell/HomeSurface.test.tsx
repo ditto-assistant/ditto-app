@@ -247,19 +247,28 @@ describe("ThreadEmptyState", () => {
     appsMocks.connected = false
     render(() => <ThreadEmptyState />)
 
-    // Ditto speaks first, and the first starter is Connect apps.
+    // Ditto speaks first, and the first starter is Connect apps. Using Ditto
+    // inside ChatGPT or Claude is offered beside it (DITTO-2651).
     expect(
       screen.getByText(/I'm Ditto, your main agent\. Connect an app/)
     ).toBeInTheDocument()
     const starters = screen.getByRole("group", { name: "Start with a prompt" })
     const buttons = starters.querySelectorAll("button")
-    expect(buttons).toHaveLength(3)
+    expect(buttons).toHaveLength(4)
     expect(buttons[0]).toHaveTextContent("Connect apps")
-    expect(buttons[1]).toHaveTextContent("Which apps should I connect?")
-    expect(buttons[2]).toHaveTextContent("Prioritize a project decision")
+    expect(buttons[1]).toHaveTextContent("Use Ditto in ChatGPT or Claude")
+    expect(buttons[2]).toHaveTextContent("Which apps should I connect?")
+    expect(buttons[3]).toHaveTextContent("Prioritize a project decision")
 
     await fireEvent.click(screen.getByRole("button", { name: "Connect apps" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
+    )
+    expect(mocks.openSettings).toHaveBeenLastCalledWith("ditto-mcp")
+    // It opens Settings; nothing lands in the composer.
+    expect(composeMocks.setMessage).not.toHaveBeenCalled()
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Which apps should I connect?" })
@@ -285,6 +294,9 @@ describe("ThreadEmptyState", () => {
     expect(tiles).toHaveAttribute("data-flag", "chat_onboarding")
     expect(
       screen.getByRole("button", { name: "More apps" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
     ).toBeInTheDocument()
   })
 
@@ -364,6 +376,9 @@ describe("ThreadEmptyState", () => {
     expect(
       screen.queryByRole("button", { name: "Which apps should I connect?" })
     ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
+    ).not.toBeInTheDocument()
   })
 
   it("drops the apps nudge once an app is connected, and in another bot's chat", () => {
@@ -371,6 +386,9 @@ describe("ThreadEmptyState", () => {
     render(() => <ThreadEmptyState />)
     expect(
       screen.queryByRole("button", { name: "Connect apps" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
     ).not.toBeInTheDocument()
   })
 })
@@ -597,6 +615,9 @@ it("introduces another bot in its own empty chat", () => {
   ).toBeVisible()
   expect(
     screen.queryByRole("button", { name: "Connect apps" })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
   ).not.toBeInTheDocument()
   expect(screen.getByText("Synthesize research with sources.")).toBeVisible()
   // Its starters are about this bot, not Main's memory-based suggestions.

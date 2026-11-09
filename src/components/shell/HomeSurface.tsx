@@ -244,6 +244,17 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
                       : t(msg("Connect apps"))}
                   </span>
                 </button>
+                {/* The other way round: Ditto's memory inside the AI app
+                    someone already uses. Without it the only way in was two
+                    levels down in Settings (DITTO-2651). */}
+                <button
+                  type="button"
+                  data-use-ditto-elsewhere-starter
+                  onClick={() => surfaces.openSettings("ditto-mcp")}
+                >
+                  <BrandIcon name="link" size={16} />
+                  <span>{t(msg("Use Ditto in ChatGPT or Claude"))}</span>
+                </button>
               </Show>
               <For each={starters()}>
                 {(starter, index) => (

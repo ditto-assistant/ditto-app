@@ -86,6 +86,19 @@ describe("searchCapabilities", () => {
     expect(ids).toContain("settings.mcp")
   })
 
+  // DITTO-2651/2652: asking how to use Ditto from ChatGPT must lead to the
+  // page that sets it up, not to importing ChatGPT history.
+  it("sends ChatGPT setup questions to Use Ditto in other apps", () => {
+    for (const query of [
+      "use Ditto in ChatGPT",
+      "connect ChatGPT to Ditto",
+      "how do I connect ChatGPT",
+    ]) {
+      const ids = searchCapabilities(query).map((c) => c.id)
+      expect(ids[0], query).toBe("settings.ditto-mcp")
+    }
+  })
+
   // DITTO-2191: asking where connected chats are must not lead to the
   // Connectors page, which only connects apps.
   it("finds connected chat apps' chats, not the page that connects them", () => {

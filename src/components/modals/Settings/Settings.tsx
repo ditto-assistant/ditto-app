@@ -286,8 +286,8 @@ function useSettingsContent(
       case "mcp":
         return (
           <SettingsPage class="settings-mcp-page">
-            <MCPServersTabContent />
             <UseDittoElsewhereLink />
+            <MCPServersTabContent />
           </SettingsPage>
         )
       case "ditto-mcp":
