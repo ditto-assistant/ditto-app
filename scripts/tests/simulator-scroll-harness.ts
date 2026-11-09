@@ -2017,19 +2017,23 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   }
   const visits: string[] = []
   // Every former Customize page is a Settings page (DITTO-2472); `space` is
-  // the layout it keeps (data-navigation-space), not a destination.
+  // the layout it keeps (data-navigation-space), not a destination. The
+  // navigation lists pages (DITTO-2597): each tab is reached through its
+  // page's entry, then the page's tab strip when the page groups several.
   for (const group of [
     {
       space: "ai",
       label: "Settings",
       sectionLabel: "Settings section",
       tabs: [
-        ["agents", "Agent integrations"],
-        ["workflows", "Workflows"],
+        // Agents sits on Connectors but keeps the ai directory layout. It is
+        // a quiet tab, opened from Use Ditto in other apps (below).
+        ["agents", "Connectors"],
+        ["workflows", "Automation"],
         ["groups", "Spaces & sharing"],
         ["models", "Models"],
-        // Ditto Code joined the Ditto group, Teleport inside it (DITTO-2124).
-        ["ditto-code", "Ditto Code"],
+        // Ditto Code, with Teleport inside it (DITTO-2124), is on Automation.
+        ["ditto-code", "Automation"],
       ],
     },
     {
@@ -2038,8 +2042,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       sectionLabel: "Settings section",
       tabs: [
         ["apps", "Connectors"],
-        ["mcp", "MCP servers"],
-        ["ditto-mcp", "Use Ditto in other apps"],
+        ["mcp", "Connectors"],
+        ["ditto-mcp", "Connectors"],
       ],
     },
     {
@@ -2047,18 +2051,42 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       space: "settings",
       label: "Settings",
       sectionLabel: "Settings section",
-      tabs: [["storage", "Private storage"]],
+      tabs: [["storage", "Privacy & security"]],
     },
   ] as const) {
     await openPrimary(group.label)
-    for (const [tab, label] of group.tabs) {
+    for (const [tab, pageLabel] of group.tabs) {
       if (desktop) {
         await page
           .locator(".studio-settings-nav")
-          .getByRole("tab", { name: label, exact: true })
+          .getByRole("tab", { name: pageLabel, exact: true })
           .click()
       } else {
-        await selectMobileSettingsSection(page, label, group.sectionLabel)
+        await selectMobileSettingsSection(page, pageLabel, group.sectionLabel)
+      }
+      // A page with several tabs opens on its first; the strip reaches the
+      // rest. A single-tab page renders no strip.
+      const pageTab = page.locator(`#settings-page-tab-${tab}`)
+      // The page may still be mounting: wait for its strip tab, or for the
+      // panel itself on a single-tab page, before deciding to click.
+      await page.waitForFunction(
+        ({ tab, space }) =>
+          document.querySelector(`#settings-page-tab-${tab}`) ||
+          document.querySelector(
+            `.settings-surface-scroll[data-settings-tab="${tab}"][data-navigation-space="${space}"]`
+          ) ||
+          (tab === "agents" &&
+            document.querySelector("#settings-page-tab-ditto-mcp")),
+        { tab, space: group.space },
+        { timeout: 30_000 }
+      )
+      if (await pageTab.count()) await pageTab.click()
+      else if (tab === "agents") {
+        // Agents has no strip tab: it opens from Use Ditto in other apps.
+        await page.locator("#settings-page-tab-ditto-mcp").click()
+        await page
+          .getByRole("button", { name: "Manage agents", exact: true })
+          .click()
       }
       const panel = page.locator(
         `.settings-surface-scroll[data-settings-tab="${tab}"][data-navigation-space="${group.space}"]`
@@ -2069,9 +2097,16 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       const compactTitle = page.locator(
         ".settings-mobile-section.is-page-title .settings-section-trigger > span"
       )
+      // Page headings come from the page's own title (DITTO-2597).
+      const pageTitle = page
+        .locator(".settings-page-title")
+        .filter({ visible: true })
+        .first()
       const title = (await compactTitle.isVisible())
         ? compactTitle
-        : page.locator(".navigation-space-header h1")
+        : (await pageTitle.count())
+          ? pageTitle
+          : page.locator(".navigation-space-header h1")
       if (await title.count()) {
         const titleLayout = await title.evaluate((node) => {
           const range = document.createRange()
@@ -2121,7 +2156,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   // Settings holds every configuration page, the former Customize ones too,
   // and nothing offers Customize as a place of its own (DITTO-2472).
   await openPrimary("Settings")
-  if (!desktop) await selectMobileSettingsSection(page, "Profile")
+  if (!desktop) await selectMobileSettingsSection(page, "Account")
   await page
     .locator(
       '.settings-surface-scroll[data-navigation-space="settings"], .account-surface'
@@ -2130,7 +2165,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     .waitFor({ state: "visible", timeout: 30_000 })
   if (desktop) {
     const nav = page.locator(".studio-settings-nav")
-    for (const name of ["Agent integrations", "Models", "Connectors"])
+    for (const name of ["Automation", "Models", "Connectors"])
       if (!(await nav.getByRole("tab", { name, exact: true }).count()))
         throw new Error(`Settings is missing the former Customize page ${name}`)
     // Leave Settings by its one exit and land back on the chats, not on

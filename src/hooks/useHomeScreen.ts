@@ -318,6 +318,7 @@ export type SettingsSurfaceTab =
   | "storage"
   | "mcp"
   | "ditto-mcp"
+  | "security"
   | "secrets"
   | "consoles"
   | "import"
@@ -351,6 +352,7 @@ export const normalizeSettingsSurfaceTab = (
     case "storage":
     case "mcp":
     case "ditto-mcp":
+    case "security":
     case "secrets":
     case "consoles":
     case "import":
@@ -417,6 +419,11 @@ export const normalizeSettingsSurfaceTab = (
       return "ditto-mcp"
     case "mcp-servers":
       return "mcp"
+    // Encryption has its own tab on Privacy & security (DITTO-2597).
+    case "encryption":
+    case "privacy":
+    case "privacy-security":
+      return "security"
     default:
       return null
   }
@@ -456,7 +463,10 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
   // requestSettings() does not land on Friends (review on #3934). Outside
   // Settings, the legacy "set the tab, then requestSettings()" call still
   // opens them.
-  if (mainSurface() === "settings" && (tab === "friends" || tab === "archived")) {
+  if (
+    mainSurface() === "settings" &&
+    (tab === "friends" || tab === "archived")
+  ) {
     if (tab === "friends") requestFriends()
     else requestArchive()
     return

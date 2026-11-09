@@ -14,6 +14,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, useT } from "@/i18n"
 import {
   SETTINGS_SECTION_ORDER,
+  settingsPageIdForTab,
   settingsSectionLabel,
 } from "@/components/modals/Settings/settingsNav"
 import { BrandIcon } from "./Brand"
@@ -37,9 +38,12 @@ export default function SettingsHeaderSwitcher(props: {
     )
   )
   const spaceTitle = () => t(msg("Settings"))
-  const current = () => items().find((item) => item.id === props.activeTab)
+  // Entries are pages; the active tab may be any tab on one of them.
+  const activeId = () =>
+    settingsPageIdForTab(props.activeTab, items()) ?? props.activeTab
+  const current = () => items().find((item) => item.id === activeId())
   const select = (tab: SettingsSurfaceTab) => {
-    if (tab === props.activeTab) return
+    if (tab === activeId()) return
     surfaces.openSettings(tab)
   }
   return (
@@ -66,7 +70,7 @@ export default function SettingsHeaderSwitcher(props: {
               </DropdownMenuTrigger>
               <DropdownMenuContent class="floating-menu portal-scope settings-header-menu">
                 <DropdownMenuRadioGroup
-                  value={props.activeTab}
+                  value={activeId()}
                   onChange={(tab) => select(tab as SettingsSurfaceTab)}
                 >
                   <For each={groups()}>

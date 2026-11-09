@@ -6,6 +6,7 @@ import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsNavItem,
+  settingsPageIdForTab,
   settingsSectionLabel,
 } from "@/components/modals/Settings/settingsNav"
 
@@ -29,6 +30,9 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
       props.items.some((item) => item.section === section)
     )
   )
+  // The list holds pages; any tab of a page selects that page's entry.
+  const activeId = () =>
+    settingsPageIdForTab(props.activeTab, props.items) ?? props.activeTab
   const orderedItems = createMemo(() =>
     groups().flatMap((section) =>
       props.items.filter((item) => item.section === section)
@@ -36,7 +40,7 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
   )
   const selectWithKeyboard = (event: KeyboardEvent) => {
     const ids = orderedItems().map((item) => item.id)
-    const current = ids.indexOf(props.activeTab)
+    const current = ids.indexOf(activeId())
     if (current < 0) return
     const next =
       event.key === "Home"
@@ -72,9 +76,9 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
         title={props.collapsed ? t(item()?.label ?? "") : undefined}
         aria-label={props.collapsed ? t(item()?.label ?? "") : undefined}
         role="tab"
-        aria-selected={props.activeTab === linkProps.id ? "true" : "false"}
+        aria-selected={activeId() === linkProps.id ? "true" : "false"}
         aria-controls="studio-settings-content"
-        tabindex={props.activeTab === linkProps.id ? 0 : -1}
+        tabindex={activeId() === linkProps.id ? 0 : -1}
         class={[
           "studio-settings-link",
           { "is-danger": item()?.customClass === "danger" },

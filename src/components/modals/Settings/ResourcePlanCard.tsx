@@ -885,46 +885,64 @@ const WebResourcePlanCard: Component<{
                   </T>
                 </p>
               </Show>
-              <p class="text-sm font-medium">
-                <Show
-                  when={current().legacy}
-                  fallback={
-                    <span>
-                      {resources.snapshot()?.planName ?? current().planKey}
-                    </span>
-                  }
-                >
-                  <T>Current legacy subscription</T>
-                </Show>{" "}
-                ·{" "}
-                <Show
-                  when={
-                    current().status === "none" ||
-                    resources.snapshot()?.purchaseType === "free" ||
-                    resources.snapshot()?.purchaseType === "deposit"
-                  }
-                  fallback={
-                    <Show
-                      when={current().price.available !== false}
-                      fallback={<T>Price unavailable</T>}
-                    >
-                      {money(current().price.amountCents)} /{" "}
-                      {current().price.interval === "year"
-                        ? t(msg("year"))
-                        : t(msg("month"))}
-                    </Show>
-                  }
-                >
-                  <T>No recurring subscription</T>
-                </Show>
-                <Show when={(current().includedSeats ?? 1) > 1}>
-                  {" "}
+              {/* With no plan to name, the line read "· Price unavailable"
+                  on its own; leave it out instead, but keep the seat count. */}
+              <Show
+                when={
+                  current().legacy ||
+                  !!(resources.snapshot()?.planName || current().planKey)
+                }
+                fallback={
+                  <Show when={(current().includedSeats ?? 1) > 1}>
+                    <p class="text-sm font-medium">
+                      <T>
+                        <Var>{current().paidSeats}</Var> total licensed seats
+                      </T>
+                    </p>
+                  </Show>
+                }
+              >
+                <p class="text-sm font-medium">
+                  <Show
+                    when={current().legacy}
+                    fallback={
+                      <span>
+                        {resources.snapshot()?.planName || current().planKey}
+                      </span>
+                    }
+                  >
+                    <T>Current legacy subscription</T>
+                  </Show>{" "}
                   ·{" "}
-                  <T>
-                    <Var>{current().paidSeats}</Var> total licensed seats
-                  </T>
-                </Show>
-              </p>
+                  <Show
+                    when={
+                      current().status === "none" ||
+                      resources.snapshot()?.purchaseType === "free" ||
+                      resources.snapshot()?.purchaseType === "deposit"
+                    }
+                    fallback={
+                      <Show
+                        when={current().price.available !== false}
+                        fallback={<T>Price unavailable</T>}
+                      >
+                        {money(current().price.amountCents)} /{" "}
+                        {current().price.interval === "year"
+                          ? t(msg("year"))
+                          : t(msg("month"))}
+                      </Show>
+                    }
+                  >
+                    <T>No recurring subscription</T>
+                  </Show>
+                  <Show when={(current().includedSeats ?? 1) > 1}>
+                    {" "}
+                    ·{" "}
+                    <T>
+                      <Var>{current().paidSeats}</Var> total licensed seats
+                    </T>
+                  </Show>
+                </p>
+              </Show>
               <Show when={current().legacy}>
                 <p class="text-sm">
                   <T>

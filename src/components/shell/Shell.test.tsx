@@ -3119,7 +3119,7 @@ describe("Shell desktop sidebar", () => {
     ).toBe("false")
     await waitFor(() =>
       expect(
-        within(sidebar).getByRole("tab", { name: "Profile" })
+        within(sidebar).getByRole("tab", { name: "Account" })
       ).toHaveFocus()
     )
   })
@@ -3250,34 +3250,50 @@ describe("Shell desktop sidebar", () => {
       expect(
         within(pane).queryByRole("button", { name: "New chat" })
       ).toBeNull()
+      // One entry per page, each id its page's first visible tab. Every flag
+      // is off here, so Connectors opens on Use Ditto in other apps rather
+      // than Apps.
       const ids = within(navigation)
         .getAllByRole("tab")
         .map((element) => element.id.replace("studio-settings-tab-", ""))
-      // Ungated former Customize pages sit beside the account pages.
-      for (const id of [
+      expect(ids).toEqual([
+        "preferences",
         "general",
-        "agents",
+        "usage",
+        "passport",
+        "security",
+        "instructions",
+        "models",
         "groups",
         "workflows",
-        "models",
-        "ditto-code",
-        "mcp",
-        "storage",
-        "secrets",
+        "ditto-mcp",
+        "dev",
+        "feedback",
       ])
-        expect(ids).toContain(id)
       expect(ids).not.toContain("teleport")
-      expect(new Set(ids).size).toBe(ids.length)
+      // The active tab selects the entry of the page that holds it: Agents
+      // (a quiet tab) and Custom tools (MCP) both live on Connectors.
+      const entry = document.getElementById("studio-settings-tab-ditto-mcp")
+      expect(entry).toHaveAttribute("aria-selected", "true")
+      expect(entry).toHaveAccessibleName("Connectors")
       expect(
-        document.getElementById(`studio-settings-tab-${tab}`)
-      ).toHaveAttribute("aria-selected", "true")
+        within(navigation)
+          .getAllByRole("tab")
+          .filter((element) => element.getAttribute("aria-selected") === "true")
+      ).toEqual([entry])
 
       await fireEvent.click(
         document.getElementById("studio-settings-tab-models")!
       )
       expect(mocks.openSettings).toHaveBeenCalledWith("models")
-      await fireEvent.click(document.getElementById("studio-settings-tab-mcp")!)
-      expect(mocks.openSettings).toHaveBeenCalledWith("mcp")
+      await fireEvent.click(
+        document.getElementById("studio-settings-tab-ditto-mcp")!
+      )
+      expect(mocks.openSettings).toHaveBeenCalledWith("ditto-mcp")
+      await fireEvent.click(
+        document.getElementById("studio-settings-tab-workflows")!
+      )
+      expect(mocks.openSettings).toHaveBeenCalledWith("workflows")
     }
   )
 
@@ -3356,26 +3372,31 @@ describe("Shell desktop sidebar", () => {
     render(() => <Shell chatFeed={<div>Appearance controls</div>} />)
 
     const header = document.querySelector<HTMLElement>(".shell-header")!
+    // Appearance sits on the General page; the title names the page.
     const heading = within(header).getByRole("heading", {
-      name: /Appearance/,
+      name: /General/,
     })
     expect(heading).toHaveTextContent("Settings")
     // The section name in the bar is the section switcher, in both sidebar
     // states, so folding the panel never inserts a picker into the page.
     const trigger = within(heading).getByRole("button", {
-      name: "Settings section: Appearance",
+      name: "Settings section: General",
     })
     await fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0 })
     {
       // Kobalte selects on pointer up, not on click.
+      // The switcher lists pages; Keyboard is a tab of General, not an item.
+      expect(
+        screen.queryByRole("menuitemradio", { name: "Keyboard" })
+      ).toBeNull()
       const item = await screen.findByRole("menuitemradio", {
-        name: "Keyboard",
+        name: "Billing",
       })
       await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
       await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
       await fireEvent.click(item)
     }
-    expect(mocks.openSettings).toHaveBeenCalledWith("keyboard")
+    expect(mocks.openSettings).toHaveBeenCalledWith("usage")
     // The header's back control leaves Settings for the chat it was opened
     // from rather than stepping back to Account (ditto-app#2962).
     expect(
@@ -3388,13 +3409,15 @@ describe("Shell desktop sidebar", () => {
   })
 
   it.each([
-    ["models", "MCP servers", "mcp"],
-    ["mcp", "Use Ditto in other apps", "ditto-mcp"],
-    ["mcp", "Models", "models"],
-    ["preferences", "Workflows", "workflows"],
+    // Every flag is off here, so Connectors opens on Use Ditto in other apps.
+    ["models", "Models", "Connectors", "ditto-mcp"],
+    ["mcp", "Connectors", "Automation", "workflows"],
+    ["mcp", "Connectors", "Models", "models"],
+    ["ditto-mcp", "Connectors", "Models", "models"],
+    ["preferences", "General", "Automation", "workflows"],
   ] as const)(
     "switches Settings sections from the desktop title on %s, including former Customize pages",
-    async (tab, target, targetTab) => {
+    async (tab, page, target, targetTab) => {
       setMainSurface("settings")
       flush()
       mocks.settingsTab = tab
@@ -3402,7 +3425,7 @@ describe("Shell desktop sidebar", () => {
       const header = document.querySelector<HTMLElement>(".shell-header")!
       expect(within(header).queryByText("Customize")).toBeNull()
       const trigger = within(header).getByRole("button", {
-        name: /^Settings section: /,
+        name: `Settings section: ${page}`,
       })
       await fireEvent.pointerDown(trigger, {
         pointerType: "mouse",

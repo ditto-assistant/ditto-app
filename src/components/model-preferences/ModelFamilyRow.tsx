@@ -715,7 +715,7 @@ function modelBadges(model: LLMModel) {
     model.catalogProvider === "engy" ||
     model.zeroDataRetentionSupported === true
   ) {
-    badges.push("ZDR")
+    badges.push(msg("No data retention"))
   }
   if (reasoningLevelsForModel(model).length > 0) badges.push(msg("Reasoning"))
   if (model.supportsTools) badges.push(msg("Tools"))
