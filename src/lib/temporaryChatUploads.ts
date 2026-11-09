@@ -65,15 +65,20 @@ function removePending(uid: string, keys: readonly string[]): void {
   )
 }
 
-function flushPending(uid: string, keepalive: boolean): Promise<void> {
+/** The server refuses a longer list rather than drop part of it. */
+export const DELETE_BATCH_SIZE = 100
+
+async function flushPending(uid: string, keepalive: boolean): Promise<void> {
   const keys = readPending(uid)
-  if (keys.length === 0) return Promise.resolve()
-  return deleteTemporaryUploads(keys, { expectedUserID: uid, keepalive }).then(
-    (result) => {
-      // Answered: the server deleted them or holds them for its sweeper.
-      if (!(result instanceof Error)) removePending(uid, keys)
-    }
-  )
+  for (let start = 0; start < keys.length; start += DELETE_BATCH_SIZE) {
+    const batch = keys.slice(start, start + DELETE_BATCH_SIZE)
+    const result = await deleteTemporaryUploads(batch, {
+      expectedUserID: uid,
+      keepalive,
+    })
+    // Answered: the server deleted them or holds them for its sweeper.
+    if (!(result instanceof Error)) removePending(uid, batch)
+  }
 }
 
 /**

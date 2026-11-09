@@ -86,6 +86,23 @@ describe("ending a temporary chat session (DITTO-2661)", () => {
     expect(pendingTemporaryUploadsForTests("user-1")).toEqual([])
   })
 
+  // The server refuses more than 100 keys at once rather than drop some.
+  it("sends a long list of uploads in batches the server accepts", async () => {
+    const chat = createTemporaryChat()
+    const keys = Array.from(
+      { length: 150 },
+      (_, index) => `user-1/attachments/temporary/${index}.png`
+    )
+    recordTemporaryChatUploads(chat.id, keys)
+
+    await endTemporaryChatSession(chat.id)
+
+    expect(deleteMock).toHaveBeenCalledTimes(2)
+    expect(deleteMock.mock.calls[0]![0]).toHaveLength(100)
+    expect(deleteMock.mock.calls[1]![0]).toEqual(keys.slice(100))
+    expect(pendingTemporaryUploadsForTests("user-1")).toEqual([])
+  })
+
   it("asks the server nothing for a chat that uploaded nothing", async () => {
     const chat = createTemporaryChat()
     beginTemporaryChatTurn(chat.id, [{ type: "text", content: "hi" }])
