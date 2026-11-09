@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   draftData: undefined as unknown,
   draftSuccess: false,
   draftError: false,
+  refetch: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -54,6 +55,7 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
     get isPending() {
       return !mocks.draftSuccess && !mocks.draftError
     },
+    refetch: mocks.refetch,
   }),
   // The dialog's hooks; the dialog stays closed in these tests.
   useFeedbackMessages: () => ({ data: [], isSuccess: true, isPending: false }),
@@ -132,6 +134,7 @@ describe("FeedbackApprovalCard", () => {
     mocks.draftData = undefined
     mocks.draftSuccess = false
     mocks.draftError = false
+    mocks.refetch.mockReset()
   })
 
   it("renders a compact card with Send and Review for an unsent legacy proposal", () => {
@@ -203,6 +206,32 @@ describe("FeedbackApprovalCard", () => {
     render(withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />))
     expect(screen.getByText(/updated — see the newer draft/i)).toBeTruthy()
     expect(screen.queryByRole("button", { name: /send to team/i })).toBeNull()
+  })
+
+  it("an updated card shows its own revision while the cached draft is older, and refetches", () => {
+    // backend#2908: update_feedback_draft's card mounted within staleTime of
+    // the first card's fetch, so the cache still held revision 1.
+    mocks.draftData = draftRow
+    mocks.draftSuccess = true
+    const updated = {
+      ...draftProposal,
+      draftRevision: 2,
+      spec: { ...draftProposal.spec, title: "Settings crashes on iPad only" },
+    }
+    render(withQuery(() => <FeedbackApprovalCard proposal={updated} />))
+    flush()
+    expect(screen.getByText("Settings crashes on iPad only")).toBeTruthy()
+    expect(screen.queryByText("Settings crash")).toBeNull()
+    expect(screen.getByRole("button", { name: /send to team/i })).toBeTruthy()
+    expect(mocks.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("a current cached draft does not trigger a refetch", () => {
+    mocks.draftData = draftRow
+    mocks.draftSuccess = true
+    render(withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />))
+    flush()
+    expect(mocks.refetch).not.toHaveBeenCalled()
   })
 
   it("dismissing a draft discards it and files nothing", () => {
