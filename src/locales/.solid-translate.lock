@@ -47533,6 +47533,38 @@
     "Your Home conversation survives a reload": {
       "hash": "58ed3fa482e98372",
       "source": "Your Home conversation survives a reload"
+    },
+    "Chat connection unavailable.": {
+      "hash": "3f4f5520228ed032",
+      "source": "Chat connection unavailable."
+    },
+    "Connect chat agents to OmniSynth on your computer so they can write and play Strudel patterns. Chat access is separate from Ditto Code access, and you can turn it on for your account when you want to use it.": {
+      "hash": "e52b3d4a27597124",
+      "source": "Connect chat agents to OmniSynth on your computer so they can write and play Strudel patterns. Chat access is separate from Ditto Code access, and you can turn it on for your account when you want to use it."
+    },
+    "Connect OmniSynth on this computer. Access stays off until you turn it on for this account.": {
+      "hash": "267e21827927349d",
+      "source": "Connect OmniSynth on this computer. Access stays off until you turn it on for this account."
+    },
+    "Connected to chat.": {
+      "hash": "e38e64b755e45801",
+      "source": "Connected to chat."
+    },
+    "Couldn't change chat access to OmniSynth.": {
+      "hash": "28e4a9bbf0eac172",
+      "source": "Couldn't change chat access to OmniSynth."
+    },
+    "Let chat agents write and play Strudel": {
+      "hash": "5948580fc80c4065",
+      "source": "Let chat agents write and play Strudel"
+    },
+    "Let chat create and play Strudel music": {
+      "hash": "b4eb621deda896da",
+      "source": "Let chat create and play Strudel music"
+    },
+    "Make music with chat on desktop": {
+      "hash": "e3206a93984f84a2",
+      "source": "Make music with chat on desktop"
     }
   }
 }
