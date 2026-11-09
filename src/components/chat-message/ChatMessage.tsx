@@ -638,8 +638,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           "has-other-author": !!senderIdentity(),
           "has-compact-message-meta": usesCompactMessageMeta(),
           "is-assistant": !props.isUser,
+          // A connector transcript draws each message as its own bubble.
           "is-assistant-bubble":
             !props.isUser &&
+            !connectorSource() &&
             assistantFrame() !== "flat" &&
             !isOnboardingCard() &&
             !isRealtimeSummary() &&

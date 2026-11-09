@@ -156,6 +156,10 @@ describe("ChatMessage", () => {
     expect(transcript).not.toBeNull()
     expect(transcript?.getAttribute("data-platform")).toBe("slack")
     expect(container.querySelectorAll(".connector-bubble")).toHaveLength(3)
+    // Its messages are the bubbles; the row is not wrapped in another one.
+    expect(container.querySelector(".chat-message-row")).not.toHaveClass(
+      "is-assistant-bubble"
+    )
     // Jordan speaks twice in a row: named once, second bubble is a continuation.
     expect(container.querySelectorAll(".is-continuation")).toHaveLength(1)
     expect(
