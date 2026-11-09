@@ -192,6 +192,10 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   groupme: "GroupMe",
 }
 
+/** The brand name Chats shows for a connected chat app's provider id. */
+export const chatProviderName = (provider: string): string | undefined =>
+  Object.hasOwn(PROVIDER_NAMES, provider) ? PROVIDER_NAMES[provider] : undefined
+
 /**
  * A chat-app row represents the provider, not the connected account. Account
  * display names such as "Ditto", a Telegram profile name, or a paired-device

@@ -82,6 +82,16 @@ const mocks = vi.hoisted(() => ({
   ],
   activeAccountID: "default",
   googleLegacyConnected: true,
+  slackInstalled: true,
+  chatConnections: [] as Array<{
+    id: string
+    provider: string
+    name: string
+    displayName: string
+    status: "active" | "error" | "disconnected" | "pending"
+    logoKey: string
+    needsReconnect?: boolean
+  }>,
   composioGoogleApps: [] as Array<{
     slug: string
     connectionStatus: "connected" | "not_connected" | "needs_attention"
@@ -281,14 +291,28 @@ vi.mock("@/hooks/useComposioApps", () => ({
 
 vi.mock("@/hooks/useSlack", () => ({
   useSlackStatus: () => ({
-    data: {
-      connected: true,
-      installs: [{ teamName: "Aurora Labs" }],
+    get data() {
+      return mocks.slackInstalled
+        ? { connected: true, installs: [{ teamName: "Aurora Labs" }] }
+        : { connected: false, installs: [] }
     },
     isLoading: false,
     isPending: false,
     isSuccess: true,
     isRefetchError: false,
+  }),
+}))
+
+// The user's connected chat apps (GET /connections), shared with Chats.
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorConnections: () => ({
+    get data() {
+      return mocks.chatConnections
+    },
+    isError: false,
+    isLoading: false,
+    isPending: false,
+    isSuccess: true,
   }),
 }))
 
@@ -482,6 +506,8 @@ describe("AccountSurface", () => {
       credentialState: "ready",
     }
     mocks.googleLegacyConnected = true
+    mocks.slackInstalled = true
+    mocks.chatConnections = []
     mocks.composioGoogleApps = []
     vi.unstubAllGlobals()
     mocks.activeAccountID = "default"
@@ -949,6 +975,105 @@ describe("AccountSurface", () => {
     expect(
       within(section).queryByText("Google Workspace (legacy)")
     ).not.toBeInTheDocument()
+  })
+
+  // ditto-app#2761: the account's apps were personal chat connections
+  // (Telegram, Slack) that Chats lists, but the profile read only the Slack
+  // bot install, Google and storage, and said "No connected services".
+  it("lists the chat apps the account has connected", () => {
+    mocks.settingsTab = "general"
+    mocks.googleLegacyConnected = false
+    mocks.slackInstalled = false
+    mocks.storageStatus = { configured: false }
+    mocks.chatConnections = [
+      {
+        id: "tg-1",
+        provider: "telegram",
+        name: "Telegram",
+        displayName: "Rowan Ellis",
+        status: "active",
+        logoKey: "telegram",
+      },
+      {
+        id: "slack-1",
+        provider: "slack",
+        // Older rows carry the workspace slug here; the row still reads as
+        // the app, the way Chats names it.
+        name: "aurora-labs",
+        displayName: "Aurora Labs",
+        status: "error",
+        logoKey: "slack",
+      },
+      {
+        id: "wa-1",
+        provider: "whatsapp",
+        name: "WhatsApp",
+        displayName: "Old phone",
+        status: "disconnected",
+        logoKey: "whatsapp",
+      },
+    ]
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <AccountSurface settingsSurface={<div>Account settings</div>} />
+      </ShellNavigationContext>
+    ))
+
+    const section = screen
+      .getByRole("heading", { name: "Connected services" })
+      .closest("section")!
+    expect(
+      within(section).queryByText("No connected services.")
+    ).not.toBeInTheDocument()
+    expect(within(section).getByText("Telegram")).toBeInTheDocument()
+    expect(within(section).getByText("Rowan Ellis")).toBeInTheDocument()
+    expect(within(section).getByText("Slack")).toBeInTheDocument()
+    expect(within(section).getByText("Needs attention")).toBeInTheDocument()
+    // A disconnected app is not a connected service.
+    expect(within(section).queryByText("WhatsApp")).not.toBeInTheDocument()
+  })
+
+  it("says there are no connected services only when nothing is connected", () => {
+    mocks.settingsTab = "general"
+    mocks.googleLegacyConnected = false
+    mocks.slackInstalled = false
+    mocks.storageStatus = { configured: false }
+    mocks.chatConnections = [
+      {
+        id: "wa-1",
+        provider: "whatsapp",
+        name: "WhatsApp",
+        displayName: "Old phone",
+        status: "disconnected",
+        logoKey: "whatsapp",
+      },
+    ]
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <AccountSurface settingsSurface={<div>Account settings</div>} />
+      </ShellNavigationContext>
+    ))
+
+    const section = screen
+      .getByRole("heading", { name: "Connected services" })
+      .closest("section")!
+    expect(
+      within(section).getByText("No connected services.")
+    ).toBeInTheDocument()
   })
 
   it("keeps the legacy Google connection under its Manage name", () => {
