@@ -6421,7 +6421,9 @@ export default function SendMessage(props: SendMessageProps) {
     // path that learns of the accepted turn after the send settled.
     const carryOutHeldStop = (
       turnID: string | null,
-      heldScope: string | undefined
+      heldScope: string | undefined,
+      // Runs only once the Stop is really being carried out, just before it.
+      beforeStop?: () => void
     ) => {
       if (heldScope !== undefined && composerScopeKey() !== heldScope) return
       // Stop acts on the composer's current turn; a newer send now owns it,
@@ -6447,6 +6449,7 @@ export default function SendMessage(props: SendMessageProps) {
         )
         return
       }
+      beforeStop?.()
       setActiveCommandTurnID(turnID)
       flush()
       // The accepted turn itself, never whichever turn is running.
@@ -7791,7 +7794,15 @@ export default function SendMessage(props: SendMessageProps) {
                 return
               }
               if (lateTurnID && adoptAcceptedTurn) adoptAcceptedTurn(lateTurnID)
-              if (holdStop) carryOutHeldStop(lateTurnID, heldScope)
+              if (holdStop)
+                carryOutHeldStop(lateTurnID, heldScope, () => {
+                  // Waiting was released while the outcome was unknown. The
+                  // turn exists after all, so show it as running while the
+                  // Stop is pending, as the accepted path does; the turn's
+                  // own terminal frame settles it.
+                  setThreadWaiting(targetAgentID, true, undefined, target.kgID)
+                  setIsWaitingForResponse(true)
+                })
               if (
                 restoredRevision &&
                 composerRevisions.owns(

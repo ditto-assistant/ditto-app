@@ -10361,6 +10361,78 @@ describe("SendMessage", () => {
         10_000
       )
 
+      it("shows a late-confirmed held Stop as pending while its cancel is unconfirmed", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        let failSubmit!: (error: unknown) => void
+        let clientMessageID = ""
+        mockSocketExecuteCommand.mockImplementation(
+          async (command: {
+            name: string
+            payload: Record<string, unknown>
+          }) => {
+            if (command.name === "turn.submit") {
+              clientMessageID = String(command.payload.clientMessageID)
+              return new Promise((_resolve, reject) => {
+                failSubmit = reject
+              })
+            }
+            // The turn is running: the cancel is requested, not confirmed.
+            return {
+              type: "command.ack",
+              data: {
+                turnID: "turn-late",
+                messageID: "turn-late",
+                disposition: "running",
+                revision: 2,
+                message: queueRow({
+                  id: "turn-late",
+                  messageID: "turn-late",
+                  status: "running",
+                }),
+              },
+            }
+          }
+        )
+        try {
+          renderSendMessage()
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          )
+          fireEvent.click(await screen.findByLabelText("Stop generation"))
+          failSubmit(new Error("Chat command acknowledgement timed out"))
+          await waitFor(() => expect(unconfirmed()).toHaveLength(1), {
+            timeout: 6_000,
+          })
+          emitSocketEvent({
+            type: "message",
+            clientMessageID,
+            id: "turn-late",
+            messageID: "turn-late",
+            status: "queued",
+            role: "user",
+            content: "Write a 600-word story",
+          })
+
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+              expect.objectContaining({
+                name: "turn.cancel",
+                payload: { turnID: "turn-late" },
+              })
+            )
+          )
+          // The composer shows the Stop as pending, not idle.
+          expect(
+            await screen.findByLabelText("Stopping response")
+          ).toBeInTheDocument()
+          expect(mockThreadWaiting[0]().main).toBe(true)
+        } finally {
+          mockSocketExecuteCommand.mockReset()
+        }
+      }, 10_000)
+
       it("says a held Stop found nothing to stop when the send is never confirmed", async () => {
         mockCommandProtocolEnabled[1](true)
         mockMessage[1]("Write a 600-word story")
