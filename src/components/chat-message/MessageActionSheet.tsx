@@ -49,6 +49,13 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
   let dragStart: { y: number; t: number; pointerId: number } | null = null
   let content: HTMLElement | undefined
   let firstAction: HTMLButtonElement | undefined
+  // A touch user did not ask for a keyboard focus ring; focusVisible: false
+  // keeps it off where the browser supports the option.
+  const focusFirstAction = () =>
+    firstAction?.focus({
+      preventScroll: true,
+      focusVisible: false,
+    } as FocusOptions)
 
   // Every opening starts at the action list.
   createEffect(
@@ -64,7 +71,7 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
             if (content && !content.contains(document.activeElement))
-              firstAction?.focus({ preventScroll: true })
+              focusFirstAction()
           })
         )
       }
@@ -119,6 +126,19 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
         <DialogContentPrimitive
           ref={(element: HTMLElement) => {
             content = element
+          }}
+          onFocusOut={(event: FocusEvent) => {
+            // The lift after a touch hold can blur the sheet to nothing
+            // (focus on <body>), which the dialog's trap does not catch.
+            if (!props.open || event.relatedTarget) return
+            queueMicrotask(() => {
+              if (
+                props.open &&
+                content &&
+                !content.contains(document.activeElement)
+              )
+                focusFirstAction()
+            })
           }}
           class="message-action-sheet"
           aria-modal="true"

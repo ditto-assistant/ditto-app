@@ -127,10 +127,12 @@
   padding: 0 14px;
   border-radius: 14px;
   color: var(--app-muted, var(--app-ink));
+  text-decoration: none;
 }
 
 .message-action-sheet-actions .response-actions > button[aria-label]::after {
   content: attr(aria-label);
+  text-decoration: none;
   color: var(--app-ink);
   font-size: 1rem;
   font-weight: 500;
