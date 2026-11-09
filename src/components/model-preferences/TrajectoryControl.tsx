@@ -84,12 +84,16 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
     const uid = user()?.uid
     if (!uid || graph() === undefined) return
     const saved = readSavedTrajectoryControl(uid, graph())
+    const restored =
+      saved?.mode === "main_only" && status() && !status()?.boundedWeb
+        ? { ...saved, mode: DEFAULT_TRAJECTORY_CONTROL.mode }
+        : saved
     update(
       enabled
         ? {
             ...DEFAULT_TRAJECTORY_CONTROL,
             ...(status()?.boundedWeb ? { mode: "mercury" as const } : {}),
-            ...saved,
+            ...restored,
           }
         : undefined
     )
@@ -197,7 +201,7 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
           </div>
         </Show>
         <Show when={controls()}>
-          <Show when={status()?.boundedWeb}>
+          <Show when={status()?.boundedWeb || controls()?.mode === "main_only"}>
             <label class="mt-3 block space-y-1 text-xs">
               <span>
                 <T>Tool planner</T>
@@ -212,18 +216,32 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
                   if (
                     mode === "mercury" ||
                     mode === "mercury_jev" ||
-                    mode === "main_only"
+                    (mode === "main_only" && status()?.boundedWeb)
                   )
                     set({ mode })
                 }}
               >
                 <option value="mercury">{t(msg("Mercury"))}</option>
                 <option value="mercury_jev">{t(msg("Mercury + Jev"))}</option>
-                <option value="main_only">
+                <option value="main_only" disabled={!status()?.boundedWeb}>
                   {t(msg("Selected model only"))}
                 </option>
               </select>
             </label>
+            <Show
+              when={
+                status() &&
+                !status()?.boundedWeb &&
+                controls()?.mode === "main_only"
+              }
+            >
+              <p class="mt-1 text-xs text-muted-foreground" role="status">
+                <T>
+                  Selected model only is unavailable. Choose another planner or
+                  turn off Fast tools.
+                </T>
+              </p>
+            </Show>
           </Show>
           <div class="mt-3 grid grid-cols-2 gap-3">
             <label class="space-y-1 text-xs">
@@ -290,8 +308,9 @@ export function TrajectoryControl(props: { disabled?: boolean }) {
           <p class="mt-1 text-xs text-muted-foreground">
             <Show
               when={
-                status()?.plannerProvider === "inception" ||
-                status()?.plannerProvider === "vercel"
+                controls()?.mode !== "main_only" &&
+                (status()?.plannerProvider === "inception" ||
+                  status()?.plannerProvider === "vercel")
               }
               fallback={
                 <T>

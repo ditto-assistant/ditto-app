@@ -71,6 +71,30 @@ describe("Fast tools control", () => {
     expect(readTrajectoryControl("test-user")?.mode).toBe("main_only")
   })
 
+  it("allows recovery when a saved comparison mode is no longer supported", () => {
+    const saved = {
+      ...DEFAULT_TRAJECTORY_CONTROL,
+      mode: "main_only" as const,
+      maxCostNanoUsd: "250000000",
+    }
+    writeTrajectoryControl("test-user", "", saved)
+    render(() => <TrajectoryControl />)
+    flush()
+    expect(screen.getByLabelText("Tool planner")).toBeInTheDocument()
+    expect(
+      screen.getByRole("option", { name: "Selected model only" })
+    ).toBeDisabled()
+    const toggle = screen.getByRole("switch", { name: "Fast tools" })
+    fireEvent.click(toggle)
+    flush()
+    fireEvent.click(toggle)
+    flush()
+    expect(readTrajectoryControl("test-user")).toEqual({
+      ...saved,
+      mode: DEFAULT_TRAJECTORY_CONTROL.mode,
+    })
+  })
+
   it("explains the legacy reserve while preserving explicit opt-in", () => {
     state.fundingKind = "legacy_wallet"
     render(() => <TrajectoryControl />)
