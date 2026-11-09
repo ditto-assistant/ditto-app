@@ -421,6 +421,16 @@ const ReconnectSlack: Component<{
   )
 }
 
+/**
+ * Apps whose revoked session is reauthorized by running their own connect
+ * form again over the existing connection: a new login code for Telegram, a
+ * new linked-device QR for WhatsApp. The backend keeps the row and its history
+ * and swaps in the new credentials. Slack reauthorizes through its own OAuth
+ * button instead.
+ */
+const reauthorizesInPlace = (appId: string): boolean =>
+  appId === "telegram" || appId === "whatsapp"
+
 /** The history half: connect once, then updates continue automatically. */
 const ConnectPanel: Component<{
   app: ChatApp
@@ -480,7 +490,7 @@ const ConnectPanel: Component<{
               </Show>
               <Show
                 when={
-                  props.app.id === "telegram" &&
+                  reauthorizesInPlace(props.app.id) &&
                   conn().needsReconnect &&
                   props.app.connector &&
                   props.canReconnect &&
@@ -493,7 +503,12 @@ const ConnectPanel: Component<{
                   onClick={() => setReconnecting(true)}
                 >
                   <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
-                  <T>Reconnect Telegram</T>
+                  <Show
+                    when={props.app.id === "whatsapp"}
+                    fallback={<T>Reconnect Telegram</T>}
+                  >
+                    <T>Reconnect WhatsApp</T>
+                  </Show>
                 </Button>
               </Show>
               <Button

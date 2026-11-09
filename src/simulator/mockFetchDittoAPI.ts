@@ -2309,6 +2309,7 @@ type SimulatorConnection = {
   name: string
   displayName: string
   status: string
+  needsReconnect?: boolean
   graphId: string
   agentId: string
   messageCount: number
@@ -2404,6 +2405,34 @@ if (
     capabilities: {
       canSend: true,
       sendHint: "Synthetic account; no GroupMe requests are sent.",
+      sendMode: "user",
+    },
+  })
+}
+
+// `?whatsappQA=reconnect` seeds a WhatsApp connection whose linked-device
+// session WhatsApp revoked, so Settings -> Apps -> WhatsApp shows the in-place
+// re-link (DITTO-2584). The QR is synthetic; nothing reaches WhatsApp.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("whatsappQA") === "reconnect"
+) {
+  simulatorConnections.push({
+    id: "sim-connection-whatsapp",
+    provider: "whatsapp",
+    name: "+15550100",
+    displayName: "WhatsApp",
+    status: "error",
+    needsReconnect: true,
+    graphId: "app_whatsapp_simulator",
+    agentId: "sim-agent-whatsapp",
+    messageCount: 128,
+    lastSyncedAt: simulatorTimestamp,
+    lastError: "",
+    logoKey: "whatsapp",
+    capabilities: {
+      canSend: false,
+      sendHint: "Reconnect WhatsApp to send messages",
       sendMode: "user",
     },
   })
@@ -4263,6 +4292,11 @@ const handleSimulatorRequest = (
         },
       }
     }
+    // Like the backend, a reconnect reuses the existing row and keeps the
+    // history it already imported.
+    const previous = simulatorConnections.find(
+      (entry) => entry.provider === provider
+    )
     const connection: SimulatorConnection = {
       id: `sim-connection-${provider}`,
       provider,
@@ -4271,7 +4305,7 @@ const handleSimulatorRequest = (
       status: "active",
       graphId: `app_${provider}_simulator`,
       agentId: `sim-agent-${provider}`,
-      messageCount: 0,
+      messageCount: previous?.messageCount ?? 0,
       lastSyncedAt: simulatorTimestamp,
       lastError: "",
       logoKey: catalogEntry?.logoKey ?? provider,
