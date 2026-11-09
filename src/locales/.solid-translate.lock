@@ -47877,6 +47877,18 @@
     "Touch and hold to select part of the reply.": {
       "hash": "2bf80798b3160935",
       "source": "Touch and hold to select part of the reply."
+    },
+    "A clear way back Home": {
+      "hash": "4b4685e08386a3b5",
+      "source": "A clear way back Home"
+    },
+    "Navigate on your phone": {
+      "hash": "eb118c56e6c7a726",
+      "source": "Navigate on your phone"
+    },
+    "The mobile navigation pane now has a dedicated Home row, so you can return Home while you're in a chat.": {
+      "hash": "55a8bf0d1655e63b",
+      "source": "The mobile navigation pane now has a dedicated Home row, so you can return Home while you're in a chat."
     }
   }
 }
