@@ -47757,6 +47757,26 @@
     "Your personal chat app connections, including Telegram, WhatsApp, Discord, and Slack, now appear in your account's Connected services list. The list flags connections that need you to reconnect and labels your personal Slack connection separately from a Slack workspace installation.": {
       "hash": "15629c530ef57dff",
       "source": "Your personal chat app connections, including Telegram, WhatsApp, Discord, and Slack, now appear in your account's Connected services list. The list flags connections that need you to reconnect and labels your personal Slack connection separately from a Slack workspace installation."
+    },
+    "Couldn't finish deleting a message. Ditto will try again the next time it opens.": {
+      "hash": "55890dbdb370cf62",
+      "source": "Couldn't finish deleting a message. Ditto will try again the next time it opens."
+    },
+    "Delete messages while they’re saving": {
+      "hash": "2672b64a76e69948",
+      "source": "Delete messages while they’re saving"
+    },
+    "Keep deleted messages out of your chat": {
+      "hash": "521771c65ada0ab2",
+      "source": "Keep deleted messages out of your chat"
+    },
+    "Message deleted. It won't be saved.": {
+      "hash": "fe2bdfa1b0f4523f",
+      "source": "Message deleted. It won't be saved."
+    },
+    "You can now delete a message before it finishes saving. It disappears from the chat right away and stays hidden through refreshes; if its response is still running, Ditto cancels it when possible.": {
+      "hash": "226a0edf842875b5",
+      "source": "You can now delete a message before it finishes saving. It disappears from the chat right away and stays hidden through refreshes; if its response is still running, Ditto cancels it when possible."
     }
   }
 }
