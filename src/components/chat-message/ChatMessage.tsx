@@ -115,6 +115,12 @@ interface ChatMessageProps {
   inference?: InferenceContext | null
   /** Offer "Send to another agent" in the ⋯ menu (chat feed only). */
   canForwardToAgent?: boolean
+  /**
+   * How an assistant reply is framed. Chat surfaces give it a soft bubble
+   * (`"bubble"`, the default); Ditto Code task transcripts pass `"flat"` so a
+   * run's log reads as one continuous document on the rail.
+   */
+  assistantFrame?: "bubble" | "flat"
   menuProps: {
     id: string
   }
@@ -613,6 +619,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           "has-other-author": !!senderIdentity(),
           "has-compact-message-meta": usesCompactMessageMeta(),
           "is-assistant": !props.isUser,
+          "is-assistant-bubble":
+            !props.isUser &&
+            props.assistantFrame !== "flat" &&
+            !isOnboardingCard() &&
+            !isRealtimeSummary() &&
+            !isArtifactEdit(),
           "is-agent-memory": isAgentMemory(),
           "is-agent-message": props.isUser && props.messageOrigin === "mcp",
           "is-onboarding-message": isOnboardingMessage(),

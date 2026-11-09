@@ -206,6 +206,73 @@ html
   > div {
   padding: 0 !important;
 }
+/* Ditto's reply sits in a soft bubble of its own (DITTO-2635), the way a
+   friend's message does in a consumer chat app: the surface tone lifted off
+   the canvas, a hairline in the theme's rule colour, and a tighter corner by
+   the sender's side. Short replies hug their text; anything with a wide
+   object (code, a table, a card, a tool row, media) takes the whole rail so
+   the object scrolls inside the bubble instead of squeezing it. The
+   `.is-assistant-bubble` hook is set by ChatMessage; Ditto Code transcripts
+   pass assistantFrame="flat" and keep the flat rules above. */
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
+  .chat-message-bubble {
+  width: fit-content;
+  min-width: 0;
+  max-width: 100% !important;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
+  .chat-message-bubble:has(
+    pre,
+    table,
+    img,
+    video,
+    iframe,
+    [data-chat-card],
+    [data-chat-inline-card],
+    [data-slot="collapsible"],
+    .chat-response-utility-row
+  ) {
+  width: 100%;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
+  .chat-message-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid
+    color-mix(in oklch, var(--app-line) 55%, transparent) !important;
+  border-radius: 20px 20px 20px 6px !important;
+  background: var(--app-message-received) !important;
+  color: var(--app-message-received-ink) !important;
+  box-shadow: 0 1px 2px color-mix(in oklch, var(--app-ink) 5%, transparent) !important;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
+  .chat-message-card
+  > div {
+  padding: 12px 18px !important;
+}
+/* Wide objects scroll inside the bubble, never past its edge. */
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble
+  .chat-message-card
+  :is(pre, table) {
+  max-width: 100%;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble
+  .chat-message-card
+  pre {
+  overflow-x: auto;
+}
 html
   .product-shell.studio-shell
   .chat-message-row.is-user:not(.is-agent-memory)
@@ -372,6 +439,13 @@ html .product-shell.studio-shell [data-testid="v2-context-right-pane"] {
     .chat-message-card
     > div {
     padding: 9px 14px !important;
+  }
+  html
+    .product-shell.studio-shell
+    .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
+    .chat-message-card
+    > div {
+    padding: 10px 14px !important;
   }
   html .product-shell.studio-shell .thread-zero {
     min-height: 48dvh;

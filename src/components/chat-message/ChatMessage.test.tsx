@@ -257,6 +257,38 @@ describe("ChatMessage", () => {
     expect(container.querySelector(".connector-transcript")).toBeNull()
   })
 
+  it("frames an assistant reply as a bubble unless the surface asks for flat (DITTO-2635)", () => {
+    const { container } = render(() => (
+      <>
+        <ChatMessage
+          inputParts={[{ type: "text", content: "hello" }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser
+          menuProps={{ id: "bubble-user" }}
+        />
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Hi there!" }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          menuProps={{ id: "bubble-chat" }}
+        />
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Ran the tests." }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          assistantFrame="flat"
+          menuProps={{ id: "bubble-code" }}
+        />
+      </>
+    ))
+    const rows = container.querySelectorAll(".chat-message-row")
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).not.toHaveClass("is-assistant-bubble")
+    expect(rows[1]).toHaveClass("is-assistant", "is-assistant-bubble")
+    expect(rows[2]).toHaveClass("is-assistant")
+    expect(rows[2]).not.toHaveClass("is-assistant-bubble")
+  })
+
   it("renders the workflow suggestion under the reply, inside the reply's row", () => {
     const { container } = render(() => (
       <ChatMessage

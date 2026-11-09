@@ -86,6 +86,7 @@ export function JobTranscript(props: {
                 actorUID={user()?.uid}
                 menuProps={{ id: turn().id }}
                 hideActions={{ delete: true, feedback: true }}
+                assistantFrame="flat"
               />
             </div>
           )
