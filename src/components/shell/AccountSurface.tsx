@@ -33,6 +33,9 @@ import StudioSettingsLayout, {
 } from "./StudioSettingsLayout"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { BrandIcon } from "@/components/shell/Brand"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { useConnectorConnections } from "@/hooks/useConnectorMessages"
+import { chatProviderName } from "@/components/shell/chatContacts"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { useShellNavigation } from "@/components/shell/ShellNavigationContext"
 import { identityInitials } from "@/components/shell/displayIdentity"
@@ -260,6 +263,8 @@ interface ConnectedService {
   id: string
   label: string
   detail: string
+  /** A connected chat app's brand key, drawn with its connector logo. */
+  logoKey?: string
 }
 
 type AccountIdentity = Pick<
@@ -285,17 +290,29 @@ function ConnectedServiceMark(props: { service: ConnectedService }) {
   return (
     <span class="profile-service-mark" aria-hidden="true">
       <Show
-        when={props.service.id === "slack"}
+        when={!props.service.logoKey}
         fallback={
-          <Show
-            when={props.service.id.startsWith("google")}
-            fallback={<BrandIcon name="folder" />}
-          >
-            <SiGoogleColor class="profile-service-brand-logo" />
-          </Show>
+          <ConnectorLogo
+            decorative
+            logoKey={props.service.logoKey}
+            size={22}
+            class="profile-service-brand-logo"
+          />
         }
       >
-        <SiSlackColor class="profile-service-brand-logo" />
+        <Show
+          when={props.service.id === "slack"}
+          fallback={
+            <Show
+              when={props.service.id.startsWith("google")}
+              fallback={<BrandIcon name="folder" />}
+            >
+              <SiGoogleColor class="profile-service-brand-logo" />
+            </Show>
+          }
+        >
+          <SiSlackColor class="profile-service-brand-logo" />
+        </Show>
       </Show>
     </span>
   )
@@ -374,6 +391,11 @@ function AccountLanding(props: {
   // — not only the legacy Google Workspace connection (#3200).
   const googleWorkspace = useGoogleWorkspaceBundle()
   const slack = useSlackStatus()
+  // The user's own connected chat apps (Telegram, Slack, WhatsApp, ...): the
+  // same list Chats and Manage read. The Slack status above is only the
+  // workspace bot install, so a user whose apps are all personal connections
+  // saw "No connected services" here (ditto-app#2761).
+  const chatConnections = useConnectorConnections()
   const agentAccounts = useAgentAccountsList()
   const files = useFilesDirectory()
   // "Shared with you" renders at most four filenames. This used to fan out one
@@ -515,6 +537,31 @@ function AccountLanding(props: {
           installs.length === 1
             ? installs[0].teamName || t(msg("1 workspace"))
             : t(msg("{{count}} workspaces"), { count: installs.length }),
+      })
+    }
+
+    for (const connection of queryData(chatConnections) ?? []) {
+      if (connection.status === "disconnected") continue
+      const needsAttention =
+        connection.status === "error" || connection.needsReconnect === true
+      // Named as its Chats row is; brand names stay untranslated.
+      const appName =
+        chatProviderName(connection.provider) ??
+        (connection.name || connection.provider)
+      services.push({
+        id: `chat:${connection.id}`,
+        // The user's own Slack account, told apart from the workspace bot
+        // install listed above under plain "Slack".
+        label:
+          connection.provider === "slack"
+            ? t(msg("{{app}} (personal)"), { app: appName })
+            : appName,
+        detail: needsAttention
+          ? t(msg("Needs attention"))
+          : connection.status === "pending"
+            ? t(msg("Connecting"))
+            : connection.displayName || t(msg("Connected")),
+        logoKey: connection.logoKey || connection.provider,
       })
     }
 
