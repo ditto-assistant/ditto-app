@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer assistant replies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Answers appear below cards",
+          "description": "Assistant replies now keep workflow cards and other details outside the message bubble, with the final answer displayed beneath them. The layout stays steady while a reply streams."
+        }
+      ]
+    }
+  ]
+}
