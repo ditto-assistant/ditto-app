@@ -47833,6 +47833,50 @@
     "Ditto's replies now sit in a soft, themed bubble, while code tasks and connector transcripts keep their own layouts. Reply details, menus, and focus indicators remain easy to access.": {
       "hash": "cec0caec0ee8fa29",
       "source": "Ditto's replies now sit in a soft, themed bubble, while code tasks and connector transcripts keep their own layouts. Reply details, menus, and focus indicators remain easy to access."
+    },
+    "Actions for this reply from Ditto.": {
+      "hash": "f911e9669f96f880",
+      "source": "Actions for this reply from Ditto."
+    },
+    "Chat on your phone": {
+      "hash": "07b49629c1a3c982",
+      "source": "Chat on your phone"
+    },
+    "Clearer connection approvals": {
+      "hash": "42409e03b84b882e",
+      "source": "Clearer connection approvals"
+    },
+    "Connection approval now shows the name provided by clients that identify themselves through their metadata, instead of displaying a raw client address. If the name lookup is unavailable, you can still continue to the approval page.": {
+      "hash": "e5cbf37106b674d7",
+      "source": "Connection approval now shows the name provided by clients that identify themselves through their metadata, instead of displaying a raw client address. If the name lookup is unavailable, you can still continue to the approval page."
+    },
+    "Message actions": {
+      "hash": "f532ee1f7288365e",
+      "source": "Message actions"
+    },
+    "More ways to use reply actions": {
+      "hash": "3e56560d3568486a",
+      "source": "More ways to use reply actions"
+    },
+    "Press and hold a Ditto reply to open its actions, including copying, selecting text, and giving feedback. You can also open the same action sheet with a keyboard or screen reader; desktop keeps its inline actions.": {
+      "hash": "1be47f9e0d2a6081",
+      "source": "Press and hold a Ditto reply to open its actions, including copying, selecting text, and giving feedback. You can also open the same action sheet with a keyboard or screen reader; desktop keeps its inline actions."
+    },
+    "Recognize more sign-in clients": {
+      "hash": "75e27f057f4395d2",
+      "source": "Recognize more sign-in clients"
+    },
+    "Reply text": {
+      "hash": "80b9dca961735c4e",
+      "source": "Reply text"
+    },
+    "Select text": {
+      "hash": "3370146d6d466cb3",
+      "source": "Select text"
+    },
+    "Touch and hold to select part of the reply.": {
+      "hash": "2bf80798b3160935",
+      "source": "Touch and hold to select part of the reply."
     }
   }
 }
