@@ -9,6 +9,7 @@ vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => [],
     available: () => false,
+    agentsAvailable: () => false,
     sectionOf: () => undefined,
     create: async () => null,
     rename: async () => {},
@@ -462,6 +463,11 @@ vi.mock("@/hooks/useAuth", () => ({
       displayName: "Alan",
       email: "alan@example.com",
     }),
+    // The account menu lists saved sessions (SidebarAccountSwitcher).
+    accountSessions: () => [],
+    activeAccountID: () => "user-1",
+    switchAccount: async () => {},
+    addAccount: async () => {},
   }),
 }))
 
@@ -2153,6 +2159,47 @@ describe("Shell desktop sidebar", () => {
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
     )
     expect(screen.getByText("File actions")).toBeInTheDocument()
+  })
+
+  it("opens the Ditto pane from Home's own header control on narrow screens", async () => {
+    setIsDesktop(false)
+    flush()
+    mocks.mainSurface = "new-chat"
+
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+
+    const header = screen.getByRole("banner")
+    expect(
+      within(header).getByRole("button", { name: "Home menu" })
+    ).toBeInTheDocument()
+    const trigger = within(header).getByRole("button", {
+      name: "Open app menu",
+    })
+    expect(trigger).toHaveAttribute("aria-controls", "mobile-sidebar")
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    await fireEvent.click(trigger)
+    expect(
+      await screen.findByRole("dialog", { name: "App menu" })
+    ).toBeInTheDocument()
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("keeps Home's desktop header free of the narrow pane control", () => {
+    setIsDesktop(true)
+    flush()
+    mocks.mainSurface = "new-chat"
+
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+
+    // The desktop pane has its own panel header, so find the shell's.
+    const header = document.querySelector<HTMLElement>("header.shell-header")!
+    expect(header).toHaveAttribute("data-device", "desktop")
+    expect(
+      within(header).queryByRole("button", { name: "Open app menu" })
+    ).toBeNull()
+    expect(
+      within(header).queryByRole("button", { name: "Expand sidebar" })
+    ).toBeNull()
   })
 
   it("uses the mobile profile and card controls without a Live-mode action", () => {

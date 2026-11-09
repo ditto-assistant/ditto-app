@@ -1,17 +1,9 @@
-import {
-  ChevronDown,
-  Ghost,
-  House,
-  MessageCircle,
-  PanelLeft,
-  Search,
-} from "lucide-solid"
+import { ChevronDown, Ghost, House, MessageCircle, Search } from "lucide-solid"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { FLAG_FOLD_THREADS } from "@/api/features"
@@ -985,7 +977,6 @@ function ShellHeader(props: {
   const isContinueHome = () =>
     mainSurface() === "new-chat" && !pendingAgentThread()
   let agentMenuTrigger: HTMLButtonElement | undefined
-  let homeMenuTrigger: HTMLButtonElement | undefined
   let homeMenuAction: (() => void) | undefined
   const isThread = () => mainSurface() === "chat"
   const chatComposerSurface = () =>
@@ -1321,7 +1312,9 @@ function ShellHeader(props: {
             <BrandIcon name="back" />
           </button>
         </Show>
-        <Show when={props.showSidebarTrigger && !isContinueHome()}>
+        {/* Home keeps the same pane control as every other narrow surface,
+          so the Ditto pane is one tap away there too (DITTO-2612). */}
+        <Show when={props.showSidebarTrigger}>
           <button
             type="button"
             class="studio-icon-button"
@@ -1391,9 +1384,6 @@ function ShellHeader(props: {
                   >
                     <DropdownMenu placement="bottom-start">
                       <DropdownMenuTrigger
-                        ref={(element: HTMLButtonElement) => {
-                          homeMenuTrigger = element
-                        }}
                         class="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-base font-semibold hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
                         aria-label={t(msg("Home menu"))}
                       >
@@ -1444,20 +1434,6 @@ function ShellHeader(props: {
                         >
                           <Ghost /> {t(msg("Temporary chat"))}
                         </DropdownMenuItem>
-                        <Show when={props.showSidebarTrigger}>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            class="min-h-11"
-                            onSelect={() => {
-                              homeMenuAction = () =>
-                                props.isDesktop
-                                  ? props.onToggleDesktopSidebar()
-                                  : shellNavigation.openSidebar(homeMenuTrigger)
-                            }}
-                          >
-                            <PanelLeft /> {t(msg("Browse Ditto"))}
-                          </DropdownMenuItem>
-                        </Show>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </Show>
