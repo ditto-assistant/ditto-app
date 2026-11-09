@@ -51,6 +51,8 @@
     "test-accounts:local": "bun scripts/manage-preview-test-accounts.ts seed --local",
     "test:friend-search-layout": "bun scripts/tests/simulator-friend-search-layout.ts",
     "test:simulator-code-mode": "bun scripts/tests/simulator-code-mode.ts",
+    "test:simulator-action-sheet": "bun scripts/tests/simulator-action-sheet.ts",
+    "test:simulator-action-sheet:ci": "bash scripts/tests/run-simulator-action-sheet-ci.sh",
     "test:simulator-agent-view-dialog": "bun scripts/tests/simulator-agent-view-dialog.ts",
     "test:friend-search-layout:ci": "bash scripts/tests/run-simulator-friend-search-layout-ci.sh",
     "test:simulator-custom-palette": "bun scripts/tests/simulator-custom-palette.ts",

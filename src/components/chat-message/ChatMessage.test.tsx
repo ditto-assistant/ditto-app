@@ -65,6 +65,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
   triggerHaptic: vi.fn(),
+  triggerGestureHaptic: vi.fn(),
 }))
 
 vi.mock("../MarkdownRenderer", () => ({
