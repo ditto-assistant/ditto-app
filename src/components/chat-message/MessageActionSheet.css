@@ -101,6 +101,41 @@
   margin: 0;
 }
 
+/* The row arrives as the bubble's footer; in the sheet it reads as more list
+   items. No avatar, and each icon button becomes a full-width row labelled by
+   its own (already translated) aria-label. */
+.message-action-sheet-actions .chat-message-meta > [role="img"] {
+  display: none;
+}
+
+.message-action-sheet-actions .chat-message-utility-content,
+.message-action-sheet-actions .chat-message-utility-content > div,
+.message-action-sheet-actions .response-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  gap: 2px;
+}
+
+.message-action-sheet-actions .response-actions > button {
+  display: flex;
+  justify-content: flex-start;
+  gap: 14px;
+  width: 100%;
+  height: 52px;
+  padding: 0 14px;
+  border-radius: 14px;
+  color: var(--app-muted, var(--app-ink));
+}
+
+.message-action-sheet-actions .response-actions > button[aria-label]::after {
+  content: attr(aria-label);
+  color: var(--app-ink);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
 .message-action-sheet-select-header {
   display: flex;
   align-items: center;

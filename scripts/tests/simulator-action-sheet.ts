@@ -74,6 +74,14 @@ async function openMain(page: Page) {
  * composer.
  */
 async function replyPoint(page: Page) {
+  // An earlier scroll check may have carried every reply off screen.
+  await page.evaluate(() => {
+    const cards = document.querySelectorAll(
+      ".chat-message-row.is-assistant-bubble .chat-message-card"
+    )
+    cards[cards.length - 1]?.scrollIntoView({ block: "center" })
+  })
+  await page.waitForTimeout(900)
   const found = await page.evaluate(() => {
     const view = document.querySelector(".messages-scroll-view")
     const bounds = view?.getBoundingClientRect()
@@ -203,6 +211,17 @@ async function phoneRun(browser: Browser, dark: boolean) {
   await touch(cdp, "touchEnd", p.x, p.y)
   await page.waitForTimeout(400)
   assert.equal(await sheet(page).count(), 1, "lifting the finger keeps it open")
+  // Kobalte moves focus once the sheet has presented.
+  await page
+    .waitForFunction(
+      () =>
+        !!document
+          .querySelector('[data-testid="message-action-sheet"]')
+          ?.contains(document.activeElement),
+      null,
+      { timeout: 2_000 }
+    )
+    .catch(() => {})
   const geometry = await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>(
       '[data-testid="message-action-sheet"]'
@@ -218,6 +237,7 @@ async function phoneRun(browser: Browser, dark: boolean) {
       viewportH: window.innerHeight,
       radius: getComputedStyle(el).borderTopLeftRadius,
       focusInside: el.contains(document.activeElement),
+      ariaModal: el.getAttribute("aria-modal"),
       items: [...el.querySelectorAll("button")]
         .map((b) => b.getAttribute("aria-label") || b.textContent?.trim())
         .filter(Boolean),
@@ -226,7 +246,13 @@ async function phoneRun(browser: Browser, dark: boolean) {
   assert.equal(geometry.role, "dialog")
   assert.equal(geometry.bottom, geometry.viewportH, "flush to the bottom")
   assert.ok(geometry.left <= 0 && geometry.right >= geometry.viewportW)
-  assert.ok(geometry.focusInside, "focus moved into the sheet")
+  assert.ok(geometry.focusInside, "a touch-opened sheet takes focus")
+  results[`${tag}.activeElement`] = await page.evaluate(() => {
+    const a = document.activeElement
+    return a
+      ? `${a.tagName}${a.id ? "#" + a.id : ""}.${[...a.classList].slice(0, 3).join(".")} ${(a.textContent ?? "").trim().slice(0, 20)}`
+      : null
+  })
   results[`${tag}.sheet`] = geometry
   await page.screenshot({ path: `${OUT}/phone-${tag}-sheet.png` })
 

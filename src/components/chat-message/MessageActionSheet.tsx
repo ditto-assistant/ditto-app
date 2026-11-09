@@ -47,6 +47,8 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
   const [copied, setCopied] = createSignal(false)
   const [drag, setDrag] = createSignal(0)
   let dragStart: { y: number; t: number; pointerId: number } | null = null
+  let content: HTMLElement | undefined
+  let firstAction: HTMLButtonElement | undefined
 
   // Every opening starts at the action list.
   createEffect(
@@ -56,6 +58,15 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
         setMode("actions")
         setCopied(false)
         setDrag(0)
+        // A touch hold leaves nothing focused, and the dialog does not always
+        // move focus in on its own then; put it on the first action so
+        // screen readers and keyboards start inside the sheet.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (content && !content.contains(document.activeElement))
+              firstAction?.focus({ preventScroll: true })
+          })
+        )
       }
     }
   )
@@ -106,6 +117,9 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
           data-testid="message-action-sheet-backdrop"
         />
         <DialogContentPrimitive
+          ref={(element: HTMLElement) => {
+            content = element
+          }}
           class="message-action-sheet"
           aria-modal="true"
           data-mode={mode()}
@@ -139,6 +153,9 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
                   <button
                     type="button"
                     class="message-action-sheet-item"
+                    ref={(element: HTMLButtonElement) => {
+                      firstAction = element
+                    }}
                     data-testid="message-action-sheet-copy"
                     onClick={() => void copy()}
                   >
