@@ -47565,6 +47565,62 @@
     "Make music with chat on desktop": {
       "hash": "e3206a93984f84a2",
       "source": "Make music with chat on desktop"
+    },
+    "Choose how Fast tools plan": {
+      "hash": "bc9e9e6facc74137",
+      "source": "Choose how Fast tools plan"
+    },
+    "Expand a reply’s usage details to see which tools and models ran, how long they took, and the combined model and tool spend against the turn limit.": {
+      "hash": "20277e844b3d6915",
+      "source": "Expand a reply’s usage details to see which tools and models ran, how long they took, and the combined model and tool spend against the turn limit."
+    },
+    "Mercury": {
+      "hash": "6a7367ef7970d165",
+      "source": "Mercury"
+    },
+    "Mercury + Jev": {
+      "hash": "ccc642b9beecabee",
+      "source": "Mercury + Jev"
+    },
+    "Model and tool spend": {
+      "hash": "74bd69aa23c758aa",
+      "source": "Model and tool spend"
+    },
+    "More control over Fast tools": {
+      "hash": "8c1bb790ac80fd41",
+      "source": "More control over Fast tools"
+    },
+    "Search your memories and the public web with your selected model, or try Mercury for planning. Your selected model writes the answer in every mode.": {
+      "hash": "16779aedc09dde0c",
+      "source": "Search your memories and the public web with your selected model, or try Mercury for planning. Your selected model writes the answer in every mode."
+    },
+    "See Fast tools usage in each reply": {
+      "hash": "bcd3a0962b3db3e8",
+      "source": "See Fast tools usage in each reply"
+    },
+    "Selected model only": {
+      "hash": "153059c5d86afdc8",
+      "source": "Selected model only"
+    },
+    "Selected model only is unavailable. Choose another planner or turn off Fast tools.": {
+      "hash": "be5eb9ae79e6d824",
+      "source": "Selected model only is unavailable. Choose another planner or turn off Fast tools."
+    },
+    "The limit covers model calls and web requests before normal fees. Up to six planning rounds and one minute. Turn off Fast tools for connected apps and actions. Select Ditto balance and turn Fusion off.": {
+      "hash": "27337c08aae1d0ec",
+      "source": "The limit covers model calls and web requests before normal fees. Up to six planning rounds and one minute. Turn off Fast tools for connected apps and actions. Select Ditto balance and turn Fusion off."
+    },
+    "Tool planner": {
+      "hash": "dad03d3e3d6006e1",
+      "source": "Tool planner"
+    },
+    "Turn spend limit": {
+      "hash": "dac97498f6f31811",
+      "source": "Turn spend limit"
+    },
+    "When Fast tools are available, choose Mercury, Mercury + Jev, or your selected model alone where supported. In web mode, replies can also search your memories and the public web.": {
+      "hash": "c9908dd74d3db509",
+      "source": "When Fast tools are available, choose Mercury, Mercury + Jev, or your selected model alone where supported. In web mode, replies can also search your memories and the public web."
     }
   }
 }
