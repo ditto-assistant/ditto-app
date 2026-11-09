@@ -6,7 +6,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPI: (...args: unknown[]) => fetchDittoAPI(...args),
 }))
 
-const { fetchRegionStatus, isRegionBlockedError } =
+const { fetchRegionAnswer, fetchRegionStatus, isRegionBlockedError } =
   await import("./regionStatus")
 
 const problem = {
@@ -45,6 +45,20 @@ describe("fetchRegionStatus", () => {
       countryCode: "US",
       blocked: false,
     })
+  })
+})
+
+describe("fetchRegionAnswer", () => {
+  beforeEach(() => fetchDittoAPI.mockReset())
+
+  it("gives no answer when the backend gave none, so it is never cached as served", async () => {
+    fetchDittoAPI.mockResolvedValue({ err: new AuthRequiredError() })
+    await expect(fetchRegionAnswer()).resolves.toBeNull()
+  })
+
+  it("answers blocked for the geoblock's problem", async () => {
+    fetchDittoAPI.mockResolvedValue({ err: new ProblemDetailError(problem) })
+    await expect(fetchRegionAnswer()).resolves.toMatchObject({ blocked: true })
   })
 })
 

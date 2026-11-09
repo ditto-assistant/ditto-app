@@ -33,13 +33,13 @@ export function isRegionBlockedError(error: unknown): boolean {
 }
 
 /**
- * Ask the backend whether this caller's region is served. Works signed out:
- * the sign-in screen asks before an account exists, so a person in a blocked
- * region is told why instead of seeing a provider's opaque error
- * (backend#1702). Any failure other than a region block reads as "not
- * blocked", so an outage never locks anyone out.
+ * The backend's own answer about this caller's region, or null when it gave
+ * none (outage, timeout, a 401 from a backend that predates the signed-out
+ * route). Works signed out: the sign-in screen asks before an account exists,
+ * so a person in a blocked region is told why instead of seeing a provider's
+ * opaque error (backend#1702). Callers that cache must cache only non-null.
  */
-export async function fetchRegionStatus(): Promise<RegionStatus> {
+export async function fetchRegionAnswer(): Promise<RegionStatus | null> {
   const result = await fetchDittoAPI(
     "/api/v4/region/status",
     RegionStatusSchema
@@ -54,7 +54,15 @@ export async function fetchRegionStatus(): Promise<RegionStatus> {
         blocked: true,
       }
     }
-    return NOT_BLOCKED
+    return null
   }
-  return result.ok ?? NOT_BLOCKED
+  return result.ok ?? null
+}
+
+/**
+ * Like fetchRegionAnswer, but no answer reads as "not blocked", so an outage
+ * never locks anyone out.
+ */
+export async function fetchRegionStatus(): Promise<RegionStatus> {
+  return (await fetchRegionAnswer()) ?? NOT_BLOCKED
 }

@@ -45,7 +45,7 @@ import {
 import { Dynamic } from "@solidjs/web"
 import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
-import { fetchRegionStatus } from "@/api/regionStatus"
+import { fetchRegionAnswer } from "@/api/regionStatus"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
@@ -2442,7 +2442,7 @@ const Login = () => {
     if (inFlight) return inFlight
     inFlight = (async () => {
       const status = await Promise.race([
-        fetchRegionStatus().catch(() => null),
+        fetchRegionAnswer().catch(() => null),
         new Promise<null>((done) => setTimeout(() => done(null), 4000)),
       ])
       if (!status) return false
@@ -2461,7 +2461,11 @@ const Login = () => {
     })
     return inFlight
   }
-  onSettled(() => {
+  // Ask once the component is set up. Not from onSettled: on the real
+  // signed-out page that hook never ran (no request reached the backend),
+  // although it did under jsdom. A microtask runs outside this owned scope,
+  // so the reads and the later write happen where they are allowed.
+  queueMicrotask(() => {
     void checkRegionBlocked("login")
   })
 

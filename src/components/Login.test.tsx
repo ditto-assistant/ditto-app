@@ -210,7 +210,7 @@ vi.mock("@/api/createUser", () => ({
 }))
 
 vi.mock("@/api/regionStatus", () => ({
-  fetchRegionStatus: (...args: unknown[]) => mocks.fetchRegionStatus(...args),
+  fetchRegionAnswer: (...args: unknown[]) => mocks.fetchRegionStatus(...args),
 }))
 
 vi.mock("@/api/getUser", () => ({
@@ -583,6 +583,34 @@ describe("Login", () => {
       flush()
       await waitFor(() => expect(toastError).toHaveBeenCalledTimes(2))
       expect(mocks.fetchRegionStatus).toHaveBeenCalledTimes(2)
+      toastError.mockRestore()
+    })
+
+    it("does not remember a check the backend never answered", async () => {
+      const toastError = vi.spyOn(toast, "error")
+      mocks.signInWithPopup.mockRejectedValue(
+        new FirebaseError("auth/network-request-failed", "network error")
+      )
+      // An outage or old backend: no answer, which must not read as served.
+      mocks.fetchRegionStatus.mockResolvedValueOnce(null)
+      render(() => <Login />)
+      await waitFor(() =>
+        expect(mocks.fetchRegionStatus).toHaveBeenCalledTimes(1)
+      )
+      await settle()
+      mocks.fetchRegionStatus.mockResolvedValue(blocked)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      )
+      flush()
+
+      expect(
+        await screen.findByRole("heading", {
+          name: "Ditto is Not Available in Your Region",
+        })
+      ).toBeInTheDocument()
+      expect(toastError).not.toHaveBeenCalled()
       toastError.mockRestore()
     })
 
