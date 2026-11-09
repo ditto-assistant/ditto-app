@@ -1,9 +1,7 @@
 import { deleteTemporaryUploads } from "@/api/temporaryUploads"
 import {
-  findTemporaryChat,
   recordTemporaryChatUploads,
   takeTemporaryChatUploads,
-  type TemporaryChat,
   temporaryChats,
   temporaryChatsScope,
 } from "@/lib/temporaryChats"
@@ -25,8 +23,9 @@ import {
  * the TTL.
  *
  * Temporary chats are stored per user, so every tab sees every chat. A
- * session belongs to the tab that uploaded its files (`uploadOwner`): a tab
- * ends only its own sessions, or ones whose tab is gone. A tab says it is
+ * session belongs to the tab that uploaded its files (`uploadOwners`, per
+ * file): a tab ends only its own sessions' files, or ones whose tab is gone,
+ * even when two tabs used the same chat. A tab says it is
  * alive with a heartbeat while its Temporary Chat surface is open, and its id
  * lives in sessionStorage so a reload is the same tab ending its own session.
  */
@@ -139,12 +138,12 @@ export function startTemporaryChatHeartbeat(uid: string): () => void {
 }
 
 /**
- * Whether this tab may end `chat`'s session: its own, one with no uploads to
- * guard, or one whose tab has stopped saying it is alive. An unreadable
- * heartbeat counts as stopped, so a corrupt record never blocks cleanup.
+ * Whether this tab may end the session that `owner` (a tab id) made uploads
+ * in: its own, an unowned one, or one whose tab has stopped saying it is
+ * alive. An unreadable heartbeat counts as stopped, so a corrupt record never
+ * blocks cleanup.
  */
-function mayEndSession(chat: TemporaryChat, now = Date.now()): boolean {
-  const owner = chat.uploadOwner
+function mayEndOwner(owner: string | undefined, now = Date.now()): boolean {
   if (!owner || owner === temporaryChatTabID()) return true
   const seen = lastSeen(temporaryChatsScope(), owner)
   return seen === undefined || now - seen > LIVE_TAB_MS
@@ -224,9 +223,7 @@ export function endTemporaryChatSession(
 ): Promise<void> {
   const uid = temporaryChatsScope()
   if (!uid || !chatID) return Promise.resolve()
-  const chat = findTemporaryChat(chatID)
-  if (chat && !mayEndSession(chat)) return Promise.resolve()
-  const keys = takeTemporaryChatUploads(chatID)
+  const keys = takeTemporaryChatUploads(chatID, (owner) => mayEndOwner(owner))
   if (keys.length > 0) addPending(uid, keys)
   return flushPending(uid, options.keepalive ?? false)
 }
@@ -243,8 +240,9 @@ export function endAllTemporaryChatSessions(
   const uid = temporaryChatsScope()
   if (!uid) return Promise.resolve()
   for (const chat of temporaryChats()) {
-    if (!mayEndSession(chat)) continue
-    const keys = takeTemporaryChatUploads(chat.id)
+    const keys = takeTemporaryChatUploads(chat.id, (owner) =>
+      mayEndOwner(owner)
+    )
     if (keys.length > 0) addPending(uid, keys)
   }
   return flushPending(uid, options.keepalive ?? false)

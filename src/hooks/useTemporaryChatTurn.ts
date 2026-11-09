@@ -21,6 +21,7 @@ import { documentContentTypeFor } from "@/lib/attachmentRouting"
 import {
   discardTemporaryUploads,
   recordTemporaryChatUpload,
+  temporaryChatTabID,
 } from "@/lib/temporaryChatUploads"
 import {
   activeTemporaryChatID,
@@ -450,10 +451,17 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
       attachmentParts = results as PromptV2Content[]
     }
 
-    const messageID = beginTemporaryChatTurn(chatID, [
-      ...(trimmed ? [{ type: "text" as const, content: trimmed }] : []),
-      ...attachmentParts,
-    ])
+    const messageID = beginTemporaryChatTurn(
+      chatID,
+      [
+        ...(trimmed ? [{ type: "text" as const, content: trimmed }] : []),
+        ...attachmentParts,
+      ],
+      Date.now(),
+      // Whose session these files belong to, so only that tab (or one that
+      // outlives it) strips them from the transcript.
+      attachmentParts.length > 0 ? temporaryChatTabID() : undefined
+    )
     inFlightMessageID = messageID
     setStreamingMessageID(messageID)
     const edit = (update: (output: ContentV2[]) => void): void => {

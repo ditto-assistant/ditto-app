@@ -220,16 +220,44 @@ describe("ending a temporary chat session (DITTO-2661)", () => {
     expect(deleteMock).toHaveBeenCalledWith([KEY], expect.anything())
   })
 
-  it("keeps the first tab as owner when a second tab records uploads", () => {
+  // Two tabs can use one chat: ending this tab's session takes only this
+  // tab's files and turns, never those of another tab still using it.
+  it("ends only this tab's uploads in a chat two live tabs used", async () => {
+    markTemporaryChatTabLiveForTests("user-1", "tab-other", Date.now())
     const chat = createTemporaryChat()
-    recordTemporaryChatUploads(chat.id, [KEY], "tab-first")
-    recordTemporaryChatUploads(
+    const mine = "user-1/attachments/temporary/mine.png"
+    const theirs = "user-1/attachments/temporary/theirs.png"
+    beginTemporaryChatTurn(
       chat.id,
-      ["user-1/attachments/temporary/b.png"],
-      "tab-second"
+      [
+        { type: "text", content: "mine" },
+        { type: "image", content: `https://content/${mine}?sig` },
+      ],
+      Date.now(),
+      "tab-me"
     )
+    beginTemporaryChatTurn(
+      chat.id,
+      [
+        { type: "text", content: "theirs" },
+        { type: "image", content: `https://content/${theirs}?sig` },
+      ],
+      Date.now(),
+      "tab-other"
+    )
+    recordTemporaryChatUploads(chat.id, [mine], "tab-me")
+    recordTemporaryChatUploads(chat.id, [theirs], "tab-other")
 
-    expect(findTemporaryChat(chat.id)!.uploadOwner).toBe("tab-first")
+    await endTemporaryChatSession(chat.id)
+
+    expect(deleteMock).toHaveBeenCalledWith([mine], expect.anything())
+    const after = findTemporaryChat(chat.id)!
+    expect(after.uploads).toEqual([theirs])
+    expect(after.messages[0]!.attachmentsRemoved).toBe(true)
+    expect(after.messages[1]!.input.map((part) => part.type)).toEqual([
+      "text",
+      "image",
+    ])
   })
 
   // Each tab writes only its own heartbeat, so one tab stopping (or beating)
