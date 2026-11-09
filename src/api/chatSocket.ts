@@ -28,6 +28,7 @@ import { MessageContextSchema } from "@/types/messageContext"
 import { createSignal } from "solid-js"
 import { z } from "zod"
 import { getToken } from "@/api/auth"
+import { getErrorStatus } from "@/types/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
@@ -290,6 +291,18 @@ export function isDefinitiveCommandRejection(error: unknown): boolean {
     !error.retryable &&
     error.code !== "command_in_progress"
   )
+}
+
+/**
+ * After dispatch, a failure that says nothing about whether the server has
+ * the turn: a timeout, a dropped socket, a network error, or a gateway error
+ * in front of the API. Any command answer (ack or nack) or a response the
+ * API itself produced is an answer, not this.
+ */
+export function isUnknownCommandOutcome(error: unknown): boolean {
+  if (error instanceof ChatCommandError) return false
+  const status = getErrorStatus(error)
+  return status === undefined || status === 408 || status >= 502
 }
 
 export function chatCommandResult(

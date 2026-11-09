@@ -9901,7 +9901,15 @@ describe("SendMessage", () => {
         expect(mockAddCommandMessage).not.toHaveBeenCalled()
       })
 
-      it("says unsent when an unknown outcome never reaches the server", async () => {
+      // Toasts are mocked in test-setup; read what this send asked them for.
+      const toastedWith = (fn: unknown, needle: string) =>
+        vi
+          .mocked(fn as (message: unknown) => unknown)
+          .mock.calls.filter(([message]) => String(message).includes(needle))
+      const unconfirmed = () =>
+        toastedWith(toast.warning, "confirm your message was sent")
+
+      it("calls an unknown outcome unconfirmed, not unsent, and keeps the text", async () => {
         mockCommandProtocolEnabled[1](true)
         mockMessage[1]("Write a 600-word story")
         mockSocketExecuteCommand.mockRejectedValueOnce(
@@ -9911,13 +9919,103 @@ describe("SendMessage", () => {
 
         fireEvent.click(screen.getByLabelText("Send message"))
 
-        // Waits the grace period for the server's frames, then reports it.
-        await waitFor(() => expect(unsent()).toHaveLength(1), {
+        // Waits the grace period for the server's frames, then says only
+        // what it knows: the send is unconfirmed, and the text is back.
+        await waitFor(() => expect(unconfirmed()).toHaveLength(1), {
           timeout: 6_000,
         })
-        expect(mockSetMessage).toHaveBeenCalledWith("Write a 600-word story")
+        expect(unsent()).toEqual([])
+        expect(mockSetMessage).toHaveBeenLastCalledWith(
+          "Write a 600-word story"
+        )
         expect(mockAddCommandMessage).not.toHaveBeenCalled()
         expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+      }, 10_000)
+
+      it("adopts a turn accepted just after the grace period under its original id", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        let clientMessageID = ""
+        mockSocketExecuteCommand.mockImplementationOnce(
+          async (command: { payload: Record<string, unknown> }) => {
+            clientMessageID = String(command.payload.clientMessageID)
+            throw new Error("Chat command acknowledgement timed out")
+          }
+        )
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() => expect(unconfirmed()).toHaveLength(1), {
+          timeout: 6_000,
+        })
+        expect(mockSetMessage).toHaveBeenLastCalledWith(
+          "Write a 600-word story"
+        )
+        // The server's frame for the very same send arrives late.
+        emitSocketEvent({
+          type: "message",
+          clientMessageID,
+          id: "turn-late",
+          messageID: "turn-late",
+          status: "queued",
+          role: "user",
+          content: "Write a 600-word story",
+        })
+
+        await waitFor(() =>
+          expect(mockAddCommandMessage).toHaveBeenCalledWith(
+            expect.anything(),
+            null,
+            "turn-late",
+            expect.anything(),
+            clientMessageID
+          )
+        )
+        // The sent text leaves the box so it is not sent twice, and nothing
+        // ever said it was unsent.
+        await waitFor(() => expect(mockSetMessage).toHaveBeenLastCalledWith(""))
+        expect(toastedWith(toast.info, "sent after all")).toHaveLength(1)
+        expect(unsent()).toEqual([])
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+      }, 10_000)
+
+      it("does not adopt a late frame into the account switched to during the grace period", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("Write a 600-word story")
+        let clientMessageID = ""
+        mockSocketExecuteCommand.mockImplementationOnce(
+          async (command: { payload: Record<string, unknown> }) => {
+            clientMessageID = String(command.payload.clientMessageID)
+            throw new Error("Chat command acknowledgement timed out")
+          }
+        )
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await waitFor(() => expect(clientMessageID).not.toBe(""))
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        // Another account signs in while the outcome is being settled...
+        mockAuthUser[1]({ uid: "another-user" })
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        // ...and then the previous account's frame for the send arrives.
+        emitSocketEvent({
+          type: "message",
+          clientMessageID,
+          id: "turn-other-account",
+          messageID: "turn-other-account",
+          status: "queued",
+          role: "user",
+          content: "Write a 600-word story",
+        })
+        await new Promise((resolve) => setTimeout(resolve, 300))
+
+        expect(mockAddCommandMessage).not.toHaveBeenCalled()
+        expect(mockSetMessage).not.toHaveBeenCalledWith(
+          "Write a 600-word story"
+        )
+        expect(unsent()).toEqual([])
+        expect(unconfirmed()).toEqual([])
       }, 10_000)
     })
 

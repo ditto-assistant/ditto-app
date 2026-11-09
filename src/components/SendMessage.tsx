@@ -94,12 +94,14 @@ import {
   chatSocketRoutesAvailable,
   isCommandInProgress,
   isDefinitiveCommandRejection,
+  isUnknownCommandOutcome,
   listChatMessagesREST,
   newClientMessageID,
 } from "@/api/chatSocket"
 import {
   HELD_STOP_NAME_WAIT_MS,
   TURN_ACCEPTANCE_GRACE_MS,
+  TURN_RECONCILE_MS,
   type TurnAcceptanceWatch,
   watchTurnAcceptance,
 } from "@/lib/chatTurnAcceptance"
@@ -7587,7 +7589,11 @@ export default function SendMessage(props: SendMessageProps) {
             isCommandInProgress(error) ||
             (await turnAcceptance?.wait(
               isDefinitiveCommandRejection(error) ? 0 : TURN_ACCEPTANCE_GRACE_MS
-            )) != null)
+            )) != null) &&
+          // Waiting above can outlast the account the send came from. A frame
+          // that arrived meanwhile belongs to that account; adopting it would
+          // put its content in the active account's history.
+          sameSubmissionAccount()
         ) {
           // The server has this turn (it answered, said it is executing it, or
           // its own frames for the turn arrived): whatever failed here was on
@@ -7694,6 +7700,76 @@ export default function SendMessage(props: SendMessageProps) {
             status: "started",
             ...(acceptedTurnID ? { turnID: acceptedTurnID } : {}),
           }
+        } else if (
+          ownedSubmission.dispatched &&
+          !messageEditDeleted &&
+          !sameSubmissionAccount()
+        ) {
+          // The account changed while this send's outcome was being settled.
+          // Nothing of it reaches the active account: no row, no draft, no
+          // toast. `finally` discards the row it drew at send.
+          console.error(
+            "❌ [SendMessage] Account changed before the send was confirmed:",
+            error
+          )
+          receipt = {
+            status: "failed",
+            reason: "The account changed before the send was confirmed.",
+          }
+        } else if (
+          ownedSubmission.dispatched &&
+          !messageEditDeleted &&
+          turnAcceptance !== null &&
+          isUnknownCommandOutcome(error)
+        ) {
+          // The send left this device and nothing says whether the server has
+          // it: neither an answer nor a frame for it arrived in the grace
+          // period, and no rejection came either. Saying "wasn't sent" may be
+          // false (DITTO-2541). Keep the text so nothing is lost, say only
+          // that it is unconfirmed, and keep listening under the original
+          // clientMessageID: a late frame adopts the turn and takes the text
+          // back out of the box, so it is not sent twice.
+          console.error("❌ [SendMessage] Send outcome unknown:", error)
+          const restored = restoreInputAfterError() === "full"
+          flush()
+          const restoredRevision = restored ? observeComposerRevision() : null
+          finishSubmissionWaiting()
+          const unconfirmed = t(
+            msg(
+              "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here."
+            )
+          )
+          toast.warning(unconfirmed)
+          const watch = turnAcceptance
+          if (watch) {
+            keepAcceptanceWatch = true
+            void (async () => {
+              const late = await watch.wait(TURN_RECONCILE_MS)
+              watch.dispose()
+              if (!late || !sameSubmissionAccount()) return
+              if (late.turnID && adoptAcceptedTurn)
+                adoptAcceptedTurn(late.turnID)
+              if (
+                restoredRevision &&
+                composerRevisions.owns(
+                  restoredRevision,
+                  observeComposerRevision()
+                )
+              ) {
+                // Untouched since it was put back: it is the sent text.
+                setMessage("")
+                setComposerMentions([])
+                setImages([])
+                setDocuments([])
+                setAudios([])
+                flush()
+              }
+              setRollbackData(null)
+              void refetchConversationHistory()
+              toast.info(t(msg("Your message was sent after all.")))
+            })()
+          }
+          receipt = { status: "failed", reason: unconfirmed }
         } else {
           console.error("❌ [SendMessage] Error in prompt:", error)
           // Provide a more specific error message to the user

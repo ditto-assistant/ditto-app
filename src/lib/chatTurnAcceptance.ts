@@ -8,6 +8,12 @@ import type { ChatSocketClient, ChatSocketEvent } from "@/api/chatSocket"
  */
 export const TURN_ACCEPTANCE_GRACE_MS = 4_000
 
+/**
+ * How long a send whose outcome stayed unknown past the grace period keeps
+ * listening for the server's frames under its original clientMessageID.
+ */
+export const TURN_RECONCILE_MS: number = 60_000
+
 /** How long a Stop held during a send waits for a frame to name the turn. */
 export const HELD_STOP_NAME_WAIT_MS: number = 15_000
 
