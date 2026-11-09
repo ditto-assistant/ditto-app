@@ -181,11 +181,12 @@ export default function OAuthConsent() {
   const apiBase = () =>
     trustedLinkAPIBaseURL(searchParams._api_base) ?? undefined
   // Branding for registered apps (name, icon, per-scope rationale). A client
-  // that is not a registered app (a client-metadata URL, DCR) simply has none.
+  // that is not a registered app (a client-metadata URL, DCR) has only the
+  // name it registered or publishes in its metadata document.
   const profileQuery = useQuery(() => ({
     queryKey: ["consent-profile", clientId(), apiBase() ?? ""],
     queryFn: () => getConsentProfile(clientId(), apiBase()),
-    enabled: !!clientId() && !/^https?:\/\//i.test(clientId()),
+    enabled: !!clientId(),
     staleTime: 60_000,
     retry: false,
   }))
