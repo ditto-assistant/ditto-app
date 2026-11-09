@@ -4,13 +4,13 @@
    native long-press menu and form fields in inline cards their editing.
    Unscoped on purpose: replies also render outside the shell (memory modal
    portals), and the same press opens the sheet there. */
-.chat-message-row.has-action-sheet .chat-message-card {
+.chat-message-row.action-sheet-ready .chat-message-card {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
-.chat-message-row.has-action-sheet
+.chat-message-row.action-sheet-ready
   .chat-message-card
   :is(a[href], input, textarea, [contenteditable="true"]) {
   -webkit-touch-callout: default;

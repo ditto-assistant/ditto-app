@@ -749,6 +749,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           "is-assistant": !props.isUser,
           "is-assistant-bubble": isAssistantBubble(),
           "has-action-sheet": usesPhoneLayout(),
+          // Only once the sheet can open does the press stop being a
+          // native selection.
+          "action-sheet-ready": usesActionSheet(),
           "is-agent-memory": isAgentMemory(),
           "is-agent-message": props.isUser && props.messageOrigin === "mcp",
           "is-onboarding-message": isOnboardingMessage(),
