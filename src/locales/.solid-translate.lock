@@ -47797,6 +47797,18 @@
     "When Google sign-in isn't available in your region, Ditto now explains the restriction on the sign-in screen instead of showing an unclear Google error.": {
       "hash": "58e2f9a02d38ceac",
       "source": "When Google sign-in isn't available in your region, Ditto now explains the restriction on the sign-in screen instead of showing an unclear Google error."
+    },
+    "Recognize external chats in search": {
+      "hash": "d068a76064799687",
+      "source": "Recognize external chats in search"
+    },
+    "Search results for external chats now show the person's or group's photo when available, alongside an app badge. When no photo is available, the app's logo helps distinguish chats at a glance.": {
+      "hash": "85f9e9e463705fe0",
+      "source": "Search results for external chats now show the person's or group's photo when available, alongside an app badge. When no photo is available, the app's logo helps distinguish chats at a glance."
+    },
+    "See which app your chats come from": {
+      "hash": "586513dd5b8268a4",
+      "source": "See which app your chats come from"
     }
   }
 }
