@@ -1410,9 +1410,10 @@ const WebResourcePlanCard: Component<{
                                 <Var>{planPrice(PAYG_REFILL_CENTS)}</Var> of
                                 credits. Tax never adds credits but counts
                                 toward your monthly limit: a refill runs only if
-                                its full charge fits in what is left of this
-                                calendar month's limit. You can change the limit
-                                or turn refills off in Plans & usage.
+                                its full charge fits in what is left of the
+                                limit for this calendar month (UTC). You can
+                                change the limit or turn refills off in Plans &
+                                usage.
                               </T>
                             </p>
                             <label class="flex items-start gap-2 text-sm">

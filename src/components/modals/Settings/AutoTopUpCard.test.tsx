@@ -108,7 +108,7 @@ describe("automatic credit top-up controls", () => {
     expect(
       screen.getByText(/This limit caps what auto-top-up charges your card/)
     ).toHaveTextContent(
-      "each calendar month, tax included. A top-up runs only if its full charge fits in what is left."
+      "each calendar month (UTC), tax included. A top-up runs only if its full charge fits in what is left."
     )
     fireEvent.input(budgetInput(), { target: { value: "50" } })
     flush()

@@ -80,7 +80,7 @@ describe("billing price disclosures", () => {
     expect(
       screen.getByText(/comes from your credit balance/)
     ).toHaveTextContent("Automatic refills stay off unless you turn them on.")
-    expect(region).not.toHaveTextContent(/Flex comes with automatic refills/)
+    expect(region).not.toHaveTextContent(/authorize automatic refills/)
     expect(
       screen.getByRole("link", { name: "Full pricing and billing terms" })
     ).toHaveAttribute("href", "https://heyditto.ai/pricing")
@@ -109,7 +109,7 @@ describe("billing price disclosures", () => {
       "paid chat connections unlock once the deposit is paid"
     )
     expect(region).toHaveTextContent(
-      "Flex comes with automatic refills. You set a monthly limit, which includes tax, and can turn refills off later in Plans & usage."
+      "Starting Flex asks you to authorize automatic refills. You set a monthly limit, which includes tax, and can turn refills off later in Plans & usage."
     )
     expect(region).not.toHaveTextContent(/top-up|fee reserve/i)
     expect(region).not.toHaveTextContent(/refills stay off/)

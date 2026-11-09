@@ -537,9 +537,9 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                     <p class="text-xs text-muted-foreground">
                       <T>
                         This limit caps what auto-top-up charges your card each
-                        calendar month, tax included. A top-up runs only if its
-                        full charge fits in what is left. Spending credits
-                        already in your wallet is not limited.
+                        calendar month (UTC), tax included. A top-up runs only
+                        if its full charge fits in what is left. Spending
+                        credits already in your wallet is not limited.
                       </T>
                     </p>
                     <h4 class="border-t pt-4 font-semibold">

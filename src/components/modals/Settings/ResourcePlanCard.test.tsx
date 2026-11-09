@@ -1271,11 +1271,11 @@ describe("resource plans and voluntary migrations", () => {
       screen.getByText(/deposit, Ditto refills your credits/)
     ).not.toHaveTextContent("$5")
     // Tax counts toward the limit: the backend checks each refill's full
-    // charge against what is left of the calendar month's limit.
+    // charge against what is left of the UTC calendar month's limit.
     expect(
       screen.getByText(/deposit, Ditto refills your credits/)
     ).toHaveTextContent(
-      "Tax never adds credits but counts toward your monthly limit: a refill runs only if its full charge fits in what is left of this calendar month's limit."
+      "Tax never adds credits but counts toward your monthly limit: a refill runs only if its full charge fits in what is left of the limit for this calendar month (UTC)."
     )
     fireEvent.input(
       screen.getByLabelText("Monthly limit for automatic refills (USD)"),
