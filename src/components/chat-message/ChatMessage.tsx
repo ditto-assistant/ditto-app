@@ -371,16 +371,19 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // On a phone a reply bubble holds only its content: its actions move to a
   // sheet opened by a long press (DITTO-2635). Desktop keeps the inline row.
   const isNarrowScreen = useMediaQuery(PHONE_MEDIA_QUERY)
-  // A reply still being written has no actions yet, so it keeps the inline
-  // path until it settles; a reply with no bubble has nothing to hold, so its
-  // row stays inline too.
-  const usesActionSheet = () =>
+  // Two separate questions. The phone LAYOUT (no footer row in the bubble)
+  // holds for the reply's whole life, including while it streams, so the
+  // bubble never changes height when the reply settles; dropping the footer
+  // at that moment shifted a just-lifted prompt in the column-reverse feed.
+  // The SHEET is usable only once there is a settled reply to act on. A reply
+  // without a bubble (finalized with no content) keeps its inline row.
+  const usesPhoneLayout = () =>
     isNarrowScreen() &&
     isAssistantBubble() &&
     !isOnboardingMessage() &&
-    !props.isOptimistic &&
-    !isStreaming() &&
-    !!(hasContent() || showUnknownResponse())
+    !!(hasContent() || props.isOptimistic || showUnknownResponse())
+  const usesActionSheet = () =>
+    usesPhoneLayout() && !props.isOptimistic && !isStreaming()
   const [actionSheetOpen, setActionSheetOpen] = createSignal(false)
   let press: { pointerId: number; x: number; y: number; timer: number } | null =
     null
@@ -738,7 +741,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           "has-compact-message-meta": usesCompactMessageMeta(),
           "is-assistant": !props.isUser,
           "is-assistant-bubble": isAssistantBubble(),
-          "has-action-sheet": usesActionSheet(),
+          "has-action-sheet": usesPhoneLayout(),
           "is-agent-memory": isAgentMemory(),
           "is-agent-message": props.isUser && props.messageOrigin === "mcp",
           "is-onboarding-message": isOnboardingMessage(),
@@ -961,7 +964,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     }
                                     footer={
                                       usesRendererFooter() &&
-                                      !usesActionSheet() ? (
+                                      !usesPhoneLayout() ? (
                                         <MessageUtility />
                                       ) : undefined
                                     }
@@ -1164,7 +1167,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         </div>
       </Show>
 
-      <Show when={!usesRendererFooter() && !usesActionSheet()}>
+      <Show when={!usesRendererFooter() && !usesPhoneLayout()}>
         <MessageUtility />
       </Show>
       <Show when={usesActionSheet()}>

@@ -551,7 +551,9 @@ export function inspectSource(
       } else if (
         name === "dialog" ||
         dialogRole ||
-        classText.includes("top-drawer-dialog")
+        classText.includes("top-drawer-dialog") ||
+        // Kobalte's dialog content primitive, imported directly.
+        (name === "Content" && module === "@kobalte/core/dialog")
       ) {
         const disposition = intentionalDialogs[file]
         const isDrawer =

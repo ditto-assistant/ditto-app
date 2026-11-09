@@ -38,14 +38,14 @@
   height: min(85dvh, 100%);
 }
 
-/* A 48px touch area around a 36×4 handle: dragging it down closes the sheet. */
+/* A 44px touch area around a 36×4 handle: dragging it down closes the sheet. */
 .message-action-sheet-grip {
   display: flex;
   justify-content: center;
   align-items: center;
-  height: 28px;
-  margin: 0 -12px;
-  padding-top: 4px;
+  box-sizing: border-box;
+  height: 44px;
+  margin: 0 -12px -8px;
   touch-action: none;
   cursor: grab;
 }
