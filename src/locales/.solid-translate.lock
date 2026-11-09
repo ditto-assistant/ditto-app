@@ -47661,6 +47661,38 @@
     "Your message was sent after all.": {
       "hash": "c223597f17cbb1f0",
       "source": "Your message was sent after all."
+    },
+    "Clearer Fast tools usage details": {
+      "hash": "9662679b4bacbe42",
+      "source": "Clearer Fast tools usage details"
+    },
+    "Ditto couldn't confirm {{count}} Google connections. Apps marked connected below are ready; select any others to try again.": {
+      "hash": "10b74e5a1237a73f",
+      "source": "Ditto couldn't confirm {{count}} Google connections. Apps marked connected below are ready; select any others to try again."
+    },
+    "Fast tools usage details now report model-call counts and step time more accurately. When complete timing data isn’t available, Ditto keeps the model-only time separate instead of presenting an incomplete total.": {
+      "hash": "87de0bf0e7c06f94",
+      "source": "Fast tools usage details now report model-call counts and step time more accurately. When complete timing data isn’t available, Ditto keeps the model-only time separate instead of presenting an incomplete total."
+    },
+    "Model and tool time": {
+      "hash": "b24b1e8ee598f849",
+      "source": "Model and tool time"
+    },
+    "Model calls": {
+      "hash": "f95237a45ae10a90",
+      "source": "Model calls"
+    },
+    "Model time": {
+      "hash": "2e6264be03e5b53e",
+      "source": "Model time"
+    },
+    "More accurate model call and timing totals": {
+      "hash": "40a3b0efb370f686",
+      "source": "More accurate model call and timing totals"
+    },
+    "Not confirmed": {
+      "hash": "bc1c29a467aef97b",
+      "source": "Not confirmed"
     }
   }
 }
