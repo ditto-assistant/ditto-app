@@ -374,6 +374,11 @@ describe("CreditTopUpCard", () => {
 
     render(() => <CreditTopUpCard />)
 
+    // App Store packs can cost less than the web minimum, so iOS names none.
+    expect(
+      screen.getByText(/^A one-time purchase\. It does not start/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/from \$25/)).toBeNull()
     expect(screen.queryByText("$10 credit pack")).not.toBeInTheDocument()
     expect(screen.getByText("Credit pack")).toBeInTheDocument()
     expect(screen.getByText("$9.99")).toBeInTheDocument()

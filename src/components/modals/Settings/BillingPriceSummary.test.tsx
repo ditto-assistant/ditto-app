@@ -112,6 +112,23 @@ describe("billing price disclosures", () => {
     expect(region).not.toHaveTextContent(/top-up|fee reserve/i)
     expect(region).not.toHaveTextContent(/refills stay off/)
   })
+  it("keeps the deposit disclosure for a zero-dollar deposit", () => {
+    const plan = plansFixture().plans.find(
+      (plan) => plan.purchaseType === "deposit"
+    )!
+    plan.depositAmountCents = 0
+    render(() => (
+      <BillingPriceSummary
+        compact
+        plan={plan}
+        seats={1}
+        creditUnitsPerUSD={1_000_000_000}
+      />
+    ))
+    expect(
+      screen.getByRole("region", { name: `${plan.name} pricing summary` })
+    ).toHaveTextContent("Your $0.00 deposit becomes $0.00 of usage credits.")
+  })
   it("names no deposit amount or unlock when the catalogue omits them", () => {
     const plan = plansFixture().plans.find(
       (plan) => plan.purchaseType === "deposit"

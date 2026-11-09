@@ -48,9 +48,16 @@ import { displayedCapacity, resourceBillingLabel } from "./ResourceUsageCard"
 import BillingPriceSummary from "./BillingPriceSummary"
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
-// Plan cards quote whole dollars as heyditto.ai/pricing does ($19, not $19.00).
+// Whole dollars where exact, as heyditto.ai/pricing writes them ($19, not $19.00).
 const planPrice = (cents: number) =>
   cents % 100 === 0 ? `$${cents / 100}` : money(cents)
+// 1_000_000_000 → "1B", the way heyditto.ai/pricing names credits.
+const compactCredits = (units: number) =>
+  new Intl.NumberFormat("en-US", { notation: "compact" }).format(units)
+// The refill terms a Flex deposit authorizes. Checkout sends exactly these, so
+// the consent text must read them rather than repeat the numbers.
+const PAYG_REFILL_CENTS = 2500
+const PAYG_REFILL_BELOW_CENTS = 200
 const date = (value: string) => (value ? new Date(value).toLocaleString() : "")
 // The org owner's Pro plan, with its included and extra seats, funds an org.
 const planChoices = (companyId?: string) =>
@@ -411,8 +418,8 @@ const WebResourcePlanCard: Component<{
     try {
       const session = await startPaygCheckout(authorizedQuote.quoteId, {
         consent: true,
-        amountCents: 2500,
-        thresholdCents: 200,
+        amountCents: PAYG_REFILL_CENTS,
+        thresholdCents: PAYG_REFILL_BELOW_CENTS,
         monthlyBudgetCents: paygLimitCents(),
       })
       if (owner === identity) {
@@ -1217,8 +1224,10 @@ const WebResourcePlanCard: Component<{
                   </div>
                   <p class="text-xs text-muted-foreground">
                     <T>
-                      Usage is paid with credits: 1B credits = $1 of usage, so
-                      amounts here are shown in dollars.
+                      Usage is paid with credits:{" "}
+                      <Var>{compactCredits(plans().creditUnitsPerUSD)}</Var>{" "}
+                      credits = $1 of usage, so amounts here are shown in
+                      dollars.
                     </T>
                   </p>
                 </Show>
@@ -1381,17 +1390,27 @@ const WebResourcePlanCard: Component<{
                                       3250
                                   )}
                                 </Var>
-                                , enough for one $25 refill plus tax.
+                                , enough for one{" "}
+                                <Var>{planPrice(PAYG_REFILL_CENTS)}</Var> refill
+                                plus tax.
                               </T>
                             </p>
                             <p class="text-sm">
                               <T>
-                                After the $5 deposit, Ditto refills your credits
-                                automatically: when your balance drops below $2,
-                                it charges your card $25 plus any tax and adds
-                                $25 of credits. Refills stop at your monthly
-                                limit. You can change the limit or turn refills
-                                off in Plans & usage.
+                                After the{" "}
+                                <Var>
+                                  {planPrice(payment().depositAmountCents)}
+                                </Var>{" "}
+                                deposit, Ditto refills your credits
+                                automatically: when your balance drops below{" "}
+                                <Var>{planPrice(PAYG_REFILL_BELOW_CENTS)}</Var>,
+                                it charges your card{" "}
+                                <Var>{planPrice(PAYG_REFILL_CENTS)}</Var> plus
+                                any tax and adds{" "}
+                                <Var>{planPrice(PAYG_REFILL_CENTS)}</Var> of
+                                credits. Refills stop at your monthly limit. You
+                                can change the limit or turn refills off in
+                                Plans & usage.
                               </T>
                             </p>
                             <label class="flex items-start gap-2 text-sm">
@@ -1404,10 +1423,17 @@ const WebResourcePlanCard: Component<{
                               />
                               <span>
                                 <T>
-                                  I authorize the $5 deposit and let Ditto save
-                                  my card for $25 automatic refills when my
-                                  balance drops below $2, up to my monthly
-                                  limit.
+                                  I authorize the{" "}
+                                  <Var>
+                                    {planPrice(payment().depositAmountCents)}
+                                  </Var>{" "}
+                                  deposit and let Ditto save my card for{" "}
+                                  <Var>{planPrice(PAYG_REFILL_CENTS)}</Var>{" "}
+                                  automatic refills when my balance drops below{" "}
+                                  <Var>
+                                    {planPrice(PAYG_REFILL_BELOW_CENTS)}
+                                  </Var>
+                                  , up to my monthly limit.
                                 </T>
                               </span>
                             </label>

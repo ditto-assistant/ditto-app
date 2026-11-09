@@ -160,16 +160,16 @@ const BillingPriceSummary: Component<{
             }
           >
             <Show
-              when={props.plan.depositAmountCents}
+              when={props.plan.depositAmountCents !== undefined}
               fallback={<T>No subscription or monthly fee.</T>}
             >
-              {(deposit) => (
-                <T>
-                  No subscription or monthly fee. Your{" "}
-                  <Var>{money(deposit() / 100)}</Var> deposit becomes{" "}
-                  <Var>{money(deposit() / 100)}</Var> of usage credits.
-                </T>
-              )}
+              <T>
+                No subscription or monthly fee. Your{" "}
+                <Var>{money((props.plan.depositAmountCents ?? 0) / 100)}</Var>{" "}
+                deposit becomes{" "}
+                <Var>{money((props.plan.depositAmountCents ?? 0) / 100)}</Var>{" "}
+                of usage credits.
+              </T>
             </Show>
             <Show when={props.plan.features.paidChatConnections}>
               {" "}

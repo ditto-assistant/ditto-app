@@ -647,10 +647,21 @@ const CreditTopUpCard: Component<{
         </span>
       }
       description={
-        <T>
-          A one-time purchase from $<Var>{MIN_TOKEN_TOPUP_USD}</Var>. It does
-          not start a subscription or automatic refills.
-        </T>
+        // App Store packs can cost less than the web minimum.
+        <Show
+          when={!isNativeIOS}
+          fallback={
+            <T>
+              A one-time purchase. It does not start a subscription or automatic
+              refills.
+            </T>
+          }
+        >
+          <T>
+            A one-time purchase from $<Var>{MIN_TOKEN_TOPUP_USD}</Var>. It does
+            not start a subscription or automatic refills.
+          </T>
+        </Show>
       }
     >
       <Show when={!props.companyId && props.showBalance !== false}>

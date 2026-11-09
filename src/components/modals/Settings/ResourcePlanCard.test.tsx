@@ -1236,6 +1236,74 @@ describe("resource plans and voluntary migrations", () => {
       else expect(mocks.handoff).not.toHaveBeenCalled()
     }
   )
+  it("states the quoted deposit and the sent refill terms in the consent", async () => {
+    mocks.plans.mockResolvedValue(plansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    mocks.paygPreview.mockResolvedValue({
+      quoteId: "payg-seven-dollar-quote",
+      currency: "usd",
+      depositAmountCents: 700,
+      grossCents: 700,
+      feeReserveCents: 0,
+      creditUnits: 7000000000,
+      expiresAt: new Date(Date.now() + 600000).toISOString(),
+    })
+    renderCard()
+    await choosePlan("Flex")
+    const preview = screen.getByRole("button", {
+      name: "Preview Flex deposit",
+    })
+    await waitFor(() => expect(preview).toBeEnabled())
+    fireEvent.click(preview)
+    flush()
+    await screen.findByText(/You get \$7.00 of usage credits/)
+    expect(
+      screen.getByText(/deposit, Ditto refills your credits/)
+    ).toHaveTextContent(
+      "After the $7 deposit, Ditto refills your credits automatically: when your balance drops below $2, it charges your card $25 plus any tax and adds $25 of credits."
+    )
+    const consent = screen.getByRole("checkbox", {
+      name: "I authorize the $7 deposit and let Ditto save my card for $25 automatic refills when my balance drops below $2, up to my monthly limit.",
+    })
+    expect(
+      screen.getByText(/deposit, Ditto refills your credits/)
+    ).not.toHaveTextContent("$5")
+    fireEvent.input(
+      screen.getByLabelText("Monthly limit for automatic refills (USD)"),
+      { target: { value: "100" } }
+    )
+    fireEvent.click(consent)
+    flush()
+    const checkout = screen.getByRole("button", {
+      name: "Continue to Flex Checkout",
+    })
+    await waitFor(() => expect(checkout).toBeEnabled())
+    fireEvent.click(checkout)
+    flush()
+    await waitFor(() =>
+      expect(mocks.paygCheckout).toHaveBeenCalledExactlyOnceWith(
+        "payg-seven-dollar-quote",
+        {
+          consent: true,
+          amountCents: 2500,
+          thresholdCents: 200,
+          monthlyBudgetCents: 10000,
+        }
+      )
+    )
+  })
+  it("states the catalog's credit rate under the plan cards", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      creditUnitsPerUSD: 2_000_000_000,
+    })
+    renderCard()
+    expect(
+      await screen.findByText(/Usage is paid with credits:/)
+    ).toHaveTextContent("2B credits = $1 of usage")
+  })
   it("clears a Flex quote and consent when leaving review and choosing another plan", async () => {
     mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
