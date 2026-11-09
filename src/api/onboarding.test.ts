@@ -3,8 +3,14 @@ import {
   activateJourney,
   createJourney,
   OnboardingJourneySchema,
+  OnboardingJourneysSchema,
+  OnboardingTemplateSchema,
   resolveRequirement,
+  TemplateRequirementSchema,
 } from "./onboarding"
+
+import templateV1 from "./__fixtures__/onboarding-template-v1.json"
+import templateV2 from "./__fixtures__/onboarding-template-v2.json"
 
 const fetchMock = vi.fn()
 
@@ -70,5 +76,53 @@ describe("onboarding API", () => {
     expect(() =>
       OnboardingJourneySchema.parse({ ...journey, stage: "connected" })
     ).toThrow()
+  })
+})
+
+// Public, credential-free manifests: v1 from backend docsToNotionV1 at
+// 4b3367fb2; v2 from the exact 27d5c5c preview catalog. Exercise the schemas
+// used by real API fetches, not a schema recreated inside this test.
+describe("versioned onboarding wire contracts", () => {
+  it.each([templateV1, templateV2])(
+    "accepts catalog version $version",
+    (template) => {
+      expect(OnboardingTemplateSchema.safeParse(template).success).toBe(true)
+    }
+  )
+
+  it.each([templateV1, templateV2])(
+    "accepts setup and pending journeys for version $version",
+    (template) => {
+      const installed = {
+        ...journey,
+        templateVersion: template.version,
+        requirements: template.requirements.map((requirement) => ({
+          ...requirement,
+          status: "unresolved",
+          accounts: [],
+        })),
+      }
+      expect(OnboardingJourneySchema.safeParse(installed).success).toBe(true)
+      expect(
+        OnboardingJourneysSchema.safeParse({ journeys: [installed] }).success
+      ).toBe(true)
+    }
+  )
+
+  it("accepts the required Google Drive connection without accepting unknown apps", () => {
+    const drive = templateV2.requirements.find(
+      (requirement) => requirement.id === "google-drive"
+    )
+    expect(TemplateRequirementSchema.safeParse(drive).success).toBe(true)
+    expect(
+      TemplateRequirementSchema.safeParse({ ...drive, toolkitSlug: "unknown" })
+        .success
+    ).toBe(false)
+  })
+
+  it("rejects an unsupported catalog version", () => {
+    expect(
+      OnboardingTemplateSchema.safeParse({ ...templateV2, version: 3 }).success
+    ).toBe(false)
   })
 })
