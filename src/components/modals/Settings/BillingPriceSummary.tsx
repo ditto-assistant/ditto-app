@@ -191,8 +191,8 @@ const BillingPriceSummary: Component<{
             }
           >
             <T>
-              Flex also sets up automatic refills, with a monthly limit you
-              choose. You can turn them off later.
+              Flex comes with automatic refills. You set a monthly limit, which
+              includes tax, and can turn refills off later in Plans & usage.
             </T>
           </Show>
         </p>

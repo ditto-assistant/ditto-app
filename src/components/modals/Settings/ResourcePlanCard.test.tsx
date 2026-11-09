@@ -1265,11 +1265,18 @@ describe("resource plans and voluntary migrations", () => {
       "After the $7 deposit, Ditto refills your credits automatically: when your balance drops below $2, it charges your card $25 plus any tax and adds $25 of credits."
     )
     const consent = screen.getByRole("checkbox", {
-      name: "I authorize the $7 deposit and let Ditto save my card for $25 automatic refills when my balance drops below $2, up to my monthly limit.",
+      name: "I authorize the $7 deposit and let Ditto save my card for $25 automatic refills when my balance drops below $2, up to my monthly limit including tax.",
     })
     expect(
       screen.getByText(/deposit, Ditto refills your credits/)
     ).not.toHaveTextContent("$5")
+    // Tax counts toward the limit: the backend checks each refill's full
+    // charge against what is left of the calendar month's limit.
+    expect(
+      screen.getByText(/deposit, Ditto refills your credits/)
+    ).toHaveTextContent(
+      "Tax never adds credits but counts toward your monthly limit: a refill runs only if its full charge fits in what is left of this calendar month's limit."
+    )
     fireEvent.input(
       screen.getByLabelText("Monthly limit for automatic refills (USD)"),
       { target: { value: "100" } }
