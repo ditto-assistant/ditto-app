@@ -702,6 +702,23 @@ describe("useLiveModeAudio", () => {
     expect(events).toEqual(["start"])
   })
 
+  it("needs no confirmation after a flush that lands in a chunk gap", async () => {
+    const getVadOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const { events, handlers } = createCaptureHandlers()
+    await audio().startCapture(handlers)
+    audio().playPCM(pcmBase64([0, 1000, -1000, 0]))
+    MockAudioBufferSourceNode.instances[0].finish()
+    // The server interrupt arrives while the queue is momentarily empty.
+    audio().flushPlayback()
+
+    getVadOptions().onSpeechStart()
+    getVadOptions().onSpeechRealStart()
+
+    flush()
+    expect(events).toEqual(["start"])
+  })
+
   it("starts speech without confirmation when Ditto is quiet", async () => {
     const getVadOptions = mockSuccessfulVad()
     const audio = renderLiveModeAudio()

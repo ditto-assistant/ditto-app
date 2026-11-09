@@ -534,9 +534,6 @@ export function useLiveModeAudio(
   }
 
   function flushPlayback() {
-    // A deliberate flush (barge-in, server interrupt) ends the reply: the
-    // next speech start needs no confirmation.
-    const flushing = playing
     for (const source of activeSources) {
       try {
         source.stop()
@@ -547,7 +544,10 @@ export function useLiveModeAudio(
     activeSources = []
     nextPlayTime = 0
     stopPlaybackMeter()
-    if (flushing) playbackEndedAt = Number.NEGATIVE_INFINITY
+    // Every flush is deliberate (barge-in, server interrupt, recovery,
+    // teardown) and ends the reply, including one that lands in a chunk gap:
+    // the next speech start needs no confirmation.
+    playbackEndedAt = Number.NEGATIVE_INFINITY
   }
 
   function toggleMute() {
