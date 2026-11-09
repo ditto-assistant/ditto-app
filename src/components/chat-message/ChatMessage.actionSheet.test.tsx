@@ -1,0 +1,207 @@
+import { cleanup, render, screen } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { JSX } from "@solidjs/web"
+
+const gestureHaptic = vi.fn()
+
+vi.mock("@/lib/haptics", () => ({
+  HapticPattern: { Light: "light" },
+  triggerHaptic: vi.fn(),
+  triggerGestureHaptic: (...args: unknown[]) => gestureHaptic(...args),
+}))
+vi.mock("@/hooks/useFontSize", () => ({
+  useFontSize: () => ({ fontSize: () => "medium" }),
+}))
+vi.mock("@/hooks/useMemoryDeletion", () => ({
+  createMemoryDeletion: () => ({ confirmMemoryDeletion: vi.fn() }),
+}))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useComposeContext: () => ({
+    beginMessageEdit: vi.fn(),
+    focusMainInput: vi.fn(),
+  }),
+}))
+vi.mock("../MarkdownRenderer", () => ({
+  default: (props: { children?: JSX.Element }) => (
+    <div class="markdown-content">{props.children}</div>
+  ),
+}))
+vi.mock("./MessageActions", () => ({
+  default: (props: { canCopy?: boolean }) => (
+    <div
+      data-testid="message-actions"
+      data-can-copy={String(props.canCopy !== false)}
+    />
+  ),
+}))
+vi.mock("./MessagePartsRenderer", () => ({
+  isGenUIPart: () => false,
+  default: (props: {
+    parts?: Array<{ type: string; content: string }>
+    footer?: JSX.Element
+  }) => (
+    <div data-testid="message-parts">
+      <span data-testid="message-parts-text">
+        {props.parts?.map((part) => part.content).join("\n")}
+      </span>
+      <a href="https://example.com" data-testid="reply-link">
+        link
+      </a>
+      {props.footer}
+    </div>
+  ),
+}))
+
+import ChatMessage from "./ChatMessage"
+
+/** Pretend to be a phone (or not) for useMediaQuery. */
+function setPhone(phone: boolean) {
+  window.matchMedia = ((query: string) => ({
+    matches: phone && query.includes("max-width: 767px"),
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })) as unknown as typeof window.matchMedia
+}
+
+/** jsdom has no PointerEvent; a MouseEvent with the pointer fields will do. */
+function pointer(
+  target: Element,
+  type: string,
+  init: { x?: number; y?: number; pointerType?: string } = {}
+) {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: init.x ?? 100,
+    clientY: init.y ?? 100,
+  })
+  Object.defineProperties(event, {
+    pointerId: { value: 1 },
+    pointerType: { value: init.pointerType ?? "touch" },
+    isPrimary: { value: true },
+  })
+  target.dispatchEvent(event)
+}
+
+/** Lets Solid's batched writes and Kobalte's presence settle. */
+async function settle() {
+  for (let i = 0; i < 6; i++) await Promise.resolve()
+  await vi.advanceTimersByTimeAsync(0)
+}
+
+function renderReply() {
+  return render(() => (
+    <ChatMessage
+      outputParts={[{ type: "text", content: "Hello from **Ditto**" }]}
+      timestamp={new Date("2026-11-09T12:00:00Z")}
+      isUser={false}
+      menuProps={{ id: "sheet-1" }}
+    />
+  ))
+}
+
+describe("ChatMessage phone action sheet (DITTO-2635)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    gestureHaptic.mockClear()
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+    setPhone(false)
+  })
+
+  it("keeps the inline action row on desktop", async () => {
+    setPhone(false)
+    const { container } = renderReply()
+    const row = container.querySelector(".chat-message-row")!
+    expect(row).toHaveClass("is-assistant-bubble")
+    expect(row).not.toHaveClass("has-action-sheet")
+    expect(screen.getByTestId("message-actions")).toBeInTheDocument()
+    expect(screen.queryByTestId("message-action-sheet-trigger")).toBeNull()
+  })
+
+  it("holds only content on a phone, with an accessible way to the actions", async () => {
+    setPhone(true)
+    const { container } = renderReply()
+    expect(container.querySelector(".chat-message-row")).toHaveClass(
+      "has-action-sheet"
+    )
+    expect(screen.queryByTestId("message-actions")).toBeNull()
+    screen.getByTestId("message-action-sheet-trigger").click()
+    await settle()
+    const sheet = screen.getByTestId("message-action-sheet")
+    expect(sheet).toHaveAttribute("role", "dialog")
+    expect(screen.getByTestId("message-action-sheet-copy")).toBeInTheDocument()
+    // The reply's own row moves into the sheet, minus its copy (the sheet has one).
+    const actions = screen.getByTestId("message-actions")
+    expect(sheet).toContainElement(actions)
+    expect(actions).toHaveAttribute("data-can-copy", "false")
+  })
+
+  it("opens on a held touch, with a haptic, and swallows the lift's click", async () => {
+    setPhone(true)
+    renderReply()
+    const text = screen.getByTestId("message-parts-text")
+    pointer(text, "pointerdown")
+    vi.advanceTimersByTime(499)
+    expect(screen.queryByTestId("message-action-sheet")).toBeNull()
+    vi.advanceTimersByTime(1)
+    await settle()
+    expect(screen.getByTestId("message-action-sheet")).toBeInTheDocument()
+    expect(gestureHaptic).toHaveBeenCalledWith("menu-open")
+  })
+
+  it("does not open when the finger moves (a scroll) or lifts early", async () => {
+    setPhone(true)
+    renderReply()
+    const text = screen.getByTestId("message-parts-text")
+    pointer(text, "pointerdown")
+    pointer(text, "pointermove", { y: 112 })
+    vi.advanceTimersByTime(800)
+    expect(screen.queryByTestId("message-action-sheet")).toBeNull()
+
+    pointer(text, "pointerdown")
+    vi.advanceTimersByTime(200)
+    pointer(text, "pointerup")
+    vi.advanceTimersByTime(800)
+    expect(screen.queryByTestId("message-action-sheet")).toBeNull()
+
+    pointer(text, "pointerdown")
+    pointer(text, "pointercancel")
+    vi.advanceTimersByTime(800)
+    expect(screen.queryByTestId("message-action-sheet")).toBeNull()
+  })
+
+  it("leaves links and mouse presses alone", async () => {
+    setPhone(true)
+    renderReply()
+    pointer(screen.getByTestId("reply-link"), "pointerdown")
+    vi.advanceTimersByTime(800)
+    expect(screen.queryByTestId("message-action-sheet")).toBeNull()
+
+    pointer(screen.getByTestId("message-parts-text"), "pointerdown", {
+      pointerType: "mouse",
+    })
+    vi.advanceTimersByTime(800)
+    expect(screen.queryByTestId("message-action-sheet")).toBeNull()
+  })
+
+  it("shows the reply in a selectable view from Select text", async () => {
+    setPhone(true)
+    renderReply()
+    screen.getByTestId("message-action-sheet-trigger").click()
+    await settle()
+    screen.getByTestId("message-action-sheet-select").click()
+    await settle()
+    expect(
+      screen.getByTestId("message-action-sheet-select-body")
+    ).toHaveTextContent("Hello from **Ditto**")
+    expect(screen.queryByTestId("message-action-sheet-copy")).toBeNull()
+  })
+})

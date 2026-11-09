@@ -1,0 +1,205 @@
+import {
+  Content as DialogContentPrimitive,
+  Description as DialogDescriptionPrimitive,
+  Overlay as DialogOverlayPrimitive,
+  Portal as DialogPortalPrimitive,
+  Root as DialogRoot,
+  Title as DialogTitlePrimitive,
+} from "@kobalte/core/dialog"
+import { createEffect, createSignal, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
+import { TextSelect } from "lucide-solid"
+import { Check, Copy } from "@/components/shell/AppIcons"
+import { msg, T, useT } from "@/i18n"
+import MarkdownRenderer from "../MarkdownRenderer"
+import "./MessageActionSheet.css"
+
+/** How far down (px) the sheet must be dragged before letting go closes it. */
+const DISMISS_DISTANCE = 96
+/** A downward flick this fast (px/ms) closes the sheet at any distance. */
+const DISMISS_VELOCITY = 0.5
+
+export interface MessageActionSheetProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Copies the whole message; resolves whether it worked. */
+  onCopy: () => Promise<boolean>
+  /** The message as Markdown, shown selectable in "Select text". */
+  text: string
+  /** The message's own action row (feedback, ⋯ menu), unchanged. */
+  children?: JSX.Element
+}
+
+/**
+ * The phone's action sheet for one Ditto reply (DITTO-2635). On a narrow touch
+ * screen the reply bubble holds only its content; a long press opens this
+ * sheet, flush to the bottom edge, with Copy, Select text, and the reply's own
+ * action row. "Select text" swaps the list for the reply rendered in a
+ * selectable view, because the long press no longer starts native selection.
+ *
+ * Kobalte's modal dialog supplies the focus trap, Escape, aria-modal, inert
+ * background and focus return to the bubble.
+ */
+export default function MessageActionSheet(props: MessageActionSheetProps) {
+  const t = useT()
+  const [mode, setMode] = createSignal<"actions" | "select">("actions")
+  const [copied, setCopied] = createSignal(false)
+  const [drag, setDrag] = createSignal(0)
+  let dragStart: { y: number; t: number; pointerId: number } | null = null
+
+  // Every opening starts at the action list.
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (open) {
+        setMode("actions")
+        setCopied(false)
+        setDrag(0)
+      }
+    }
+  )
+
+  const close = () => props.onOpenChange(false)
+
+  const copy = async () => {
+    const ok = await props.onCopy()
+    if (!ok) return
+    setCopied(true)
+    // Long enough to read the confirmation, then get out of the way.
+    setTimeout(close, 450)
+  }
+
+  const startDrag = (event: PointerEvent) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return
+    dragStart = {
+      y: event.clientY,
+      t: event.timeStamp,
+      pointerId: event.pointerId,
+    }
+    ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+  }
+  const moveDrag = (event: PointerEvent) => {
+    if (!dragStart || dragStart.pointerId !== event.pointerId) return
+    setDrag(Math.max(0, event.clientY - dragStart.y))
+  }
+  const endDrag = (event: PointerEvent) => {
+    if (!dragStart || dragStart.pointerId !== event.pointerId) return
+    const distance = Math.max(0, event.clientY - dragStart.y)
+    const velocity = distance / Math.max(1, event.timeStamp - dragStart.t)
+    dragStart = null
+    if (distance > DISMISS_DISTANCE || velocity > DISMISS_VELOCITY) close()
+    else setDrag(0)
+  }
+  const cancelDrag = () => {
+    dragStart = null
+    setDrag(0)
+  }
+
+  return (
+    <DialogRoot open={props.open} onOpenChange={props.onOpenChange} modal>
+      <DialogPortalPrimitive>
+        <DialogOverlayPrimitive
+          class="message-action-sheet-backdrop"
+          data-testid="message-action-sheet-backdrop"
+        />
+        <DialogContentPrimitive
+          class="message-action-sheet"
+          data-mode={mode()}
+          data-dragging={drag() > 0 ? "true" : undefined}
+          data-testid="message-action-sheet"
+          style={
+            drag() > 0 ? { transform: `translateY(${drag()}px)` } : undefined
+          }
+        >
+          <div
+            class="message-action-sheet-grip"
+            data-testid="message-action-sheet-grip"
+            onPointerDown={startDrag}
+            onPointerMove={moveDrag}
+            onPointerUp={endDrag}
+            onPointerCancel={cancelDrag}
+          >
+            <span class="message-action-sheet-handle" aria-hidden="true" />
+          </div>
+          <Show
+            when={mode() === "select"}
+            fallback={
+              <>
+                <DialogTitlePrimitive class="sr-only">
+                  <T>Message actions</T>
+                </DialogTitlePrimitive>
+                <DialogDescriptionPrimitive class="sr-only">
+                  <T>Actions for this reply from Ditto.</T>
+                </DialogDescriptionPrimitive>
+                <div class="message-action-sheet-list" role="group">
+                  <button
+                    type="button"
+                    class="message-action-sheet-item"
+                    data-testid="message-action-sheet-copy"
+                    onClick={() => void copy()}
+                  >
+                    <Show
+                      when={copied()}
+                      fallback={<Copy size={20} aria-hidden="true" />}
+                    >
+                      <Check size={20} aria-hidden="true" />
+                    </Show>
+                    <span>
+                      <Show when={copied()} fallback={<T>Copy</T>}>
+                        <T>Copied</T>
+                      </Show>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    class="message-action-sheet-item"
+                    data-testid="message-action-sheet-select"
+                    onClick={() => setMode("select")}
+                  >
+                    <TextSelect size={20} aria-hidden="true" />
+                    <span>
+                      <T>Select text</T>
+                    </span>
+                  </button>
+                </div>
+                <Show when={props.children}>
+                  <div
+                    class="message-action-sheet-actions"
+                    data-testid="message-action-sheet-actions"
+                  >
+                    {props.children}
+                  </div>
+                </Show>
+              </>
+            }
+          >
+            <div class="message-action-sheet-select-header">
+              <DialogTitlePrimitive class="message-action-sheet-select-title">
+                <T>Select text</T>
+              </DialogTitlePrimitive>
+              <button
+                type="button"
+                class="message-action-sheet-done"
+                data-testid="message-action-sheet-done"
+                onClick={close}
+              >
+                <T>Done</T>
+              </button>
+            </div>
+            <DialogDescriptionPrimitive class="sr-only">
+              <T>Touch and hold to select part of the reply.</T>
+            </DialogDescriptionPrimitive>
+            <div
+              class="message-action-sheet-select-body prose dark:prose-invert max-w-none"
+              data-testid="message-action-sheet-select-body"
+              tabindex="0"
+              aria-label={t(msg("Reply text"))}
+            >
+              <MarkdownRenderer>{props.text}</MarkdownRenderer>
+            </div>
+          </Show>
+        </DialogContentPrimitive>
+      </DialogPortalPrimitive>
+    </DialogRoot>
+  )
+}

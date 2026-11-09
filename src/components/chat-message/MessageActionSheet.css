@@ -1,0 +1,158 @@
+/* The phone's action sheet for a Ditto reply (DITTO-2635): flush to the bottom
+   edge, rounded top corners, a grab handle, over a dimmed backdrop. Theme
+   tokens only, so every palette and appearance preset carries it. */
+.message-action-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: color-mix(in oklch, var(--app-ink, #000) 38%, transparent);
+  animation: message-action-sheet-fade var(--app-motion-state, 190ms) ease-out;
+}
+
+.message-action-sheet {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  max-height: min(85dvh, 100%);
+  padding: 0 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  border: 1px solid color-mix(in oklch, var(--app-line) 55%, transparent);
+  border-bottom: 0;
+  border-radius: 20px 20px 0 0;
+  background: var(--app-surface, var(--app-message-received));
+  color: var(--app-ink);
+  box-shadow: 0 -12px 40px color-mix(in oklch, var(--app-ink) 14%, transparent);
+  outline: none;
+  animation: message-action-sheet-rise var(--app-motion-surface, 240ms)
+    var(--app-ease-out-quart, cubic-bezier(0.22, 1, 0.36, 1));
+  transition: transform 160ms ease-out;
+}
+
+.message-action-sheet[data-dragging="true"] {
+  transition: none;
+}
+
+.message-action-sheet[data-mode="select"] {
+  height: min(85dvh, 100%);
+}
+
+/* A 48px touch area around a 36×4 handle: dragging it down closes the sheet. */
+.message-action-sheet-grip {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 28px;
+  margin: 0 -12px;
+  padding-top: 4px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.message-action-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(
+    in oklch,
+    var(--app-muted, var(--app-ink)) 45%,
+    transparent
+  );
+}
+
+.message-action-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.message-action-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 1rem;
+  font-weight: 500;
+  text-align: start;
+}
+
+.message-action-sheet-item:active,
+.message-action-sheet-item:focus-visible {
+  background: var(--app-raised);
+}
+
+.message-action-sheet-item svg {
+  color: var(--app-muted, var(--app-ink));
+}
+
+/* The reply's own action row (feedback, ⋯ menu), set apart below the list. */
+.message-action-sheet-actions {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in oklch, var(--app-line) 55%, transparent);
+}
+
+.message-action-sheet-actions .chat-message-meta {
+  margin: 0;
+}
+
+.message-action-sheet-select-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px 8px;
+}
+
+.message-action-sheet-select-title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.message-action-sheet-done {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--app-raised);
+  color: var(--app-ink);
+  font-weight: 600;
+}
+
+/* Native selection, handles and the callout are back on in this view. */
+.message-action-sheet-select-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 6px 12px;
+  font-size: 1rem;
+  line-height: 1.55;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+@keyframes message-action-sheet-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes message-action-sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-action-sheet,
+  .message-action-sheet-backdrop {
+    animation: none;
+    transition: none;
+  }
+}
