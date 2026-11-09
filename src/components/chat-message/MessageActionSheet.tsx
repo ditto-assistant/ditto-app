@@ -11,6 +11,7 @@ import type { JSX } from "@solidjs/web"
 import { TextSelect } from "lucide-solid"
 import { Check, Copy } from "@/components/shell/AppIcons"
 import { msg, T, useT } from "@/i18n"
+import { getTopDrawerPortalRoot } from "@/lib/topDrawer"
 import MarkdownRenderer from "../MarkdownRenderer"
 import "./MessageActionSheet.css"
 
@@ -97,13 +98,16 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
 
   return (
     <DialogRoot open={props.open} onOpenChange={props.onOpenChange} modal>
-      <DialogPortalPrimitive>
+      {/* The shared portal root carries .portal-scope, where the theme tokens
+          live; a bare <body> portal would render the sheet unthemed. */}
+      <DialogPortalPrimitive mount={getTopDrawerPortalRoot()}>
         <DialogOverlayPrimitive
           class="message-action-sheet-backdrop"
           data-testid="message-action-sheet-backdrop"
         />
         <DialogContentPrimitive
           class="message-action-sheet"
+          aria-modal="true"
           data-mode={mode()}
           data-dragging={drag() > 0 ? "true" : undefined}
           data-testid="message-action-sheet"
