@@ -210,7 +210,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
                 <ChatAppConnectionsCard
                   apps={onboardingApps()}
                   flag={FLAG_CHAT_ONBOARDING}
-                  title={t(msg("Connect an app (optional)"))}
+                  title={t(msg("Available apps"))}
                 />
               </details>
             </Show>
