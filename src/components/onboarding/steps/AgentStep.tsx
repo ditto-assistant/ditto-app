@@ -153,7 +153,7 @@ export default function AgentStep(props: {
             <Laptop class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <T>
               Run this on the computer you code on. You can skip it now and find
-              it later in Settings, under Use Ditto in other apps.
+              it later in Settings → Connectors → Use Ditto in other apps.
             </T>
           </p>
         </Show>

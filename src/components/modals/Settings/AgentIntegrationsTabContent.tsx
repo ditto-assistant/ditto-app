@@ -132,7 +132,7 @@ const AgentIntegrationsTabContent: Component = () => (
     <AgentConnectionsCard />
     <AgentAccountsManager />
     <SettingsGroup
-      title={<T>Agent integrations</T>}
+      title={<T>Agents</T>}
       description={
         <T>
           Connect Ditto memory to agent tools. OpenClaw and Hermes use API keys

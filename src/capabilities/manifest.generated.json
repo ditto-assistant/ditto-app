@@ -347,7 +347,7 @@
       ],
       "howTo": [
         "Each model has its own price; bigger or more powerful models cost more per request",
-        "On a Ditto plan, usage draws from your balance — check it in Settings → Plans & usage",
+        "On a Ditto plan, usage draws from your balance — check it in Settings → Billing → Plans & usage",
         "Expensive actions like coding tasks show an estimate before they run",
         "Each provider-backed operation evaluates its matching enabled key separately",
         "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or credit charge to that operation",
@@ -392,7 +392,7 @@
       "howTo": [
         "Ditto stores your memories and the subjects it extracts so it can recall them later",
         "Data is encrypted in transit between you, Ditto, and the model providers",
-        "You can delete any memory, or delete your entire account from Settings → Danger Zone",
+        "You can delete any memory, or delete your entire account from Settings → Account → Delete account",
         "You control what connected apps and friends can see of your memory"
       ],
       "keywords": [
@@ -1837,7 +1837,7 @@
         "byok"
       ],
       "howTo": [
-        "Open Settings → Models → Your provider keys and add or connect your provider key",
+        "Open Settings → Models → Your model provider keys and add or connect your provider key",
         "Enable the key, then choose a model or operation that the same provider supports",
         "Ditto gives the matching key priority for that operation; other operations in the same task evaluate their own routes",
         "If a direct-provider route cannot start, Ditto may use an available billed fallback; if no route is available, reconnect the key before retrying",
@@ -2474,7 +2474,7 @@
         "about Ditto"
       ],
       "howTo": [
-        "Open Settings → About"
+        "Open Settings → Help & feedback → About"
       ],
       "keywords": [
         "about",
@@ -2494,7 +2494,7 @@
     },
     {
       "id": "settings.agents",
-      "title": "Agent integrations",
+      "title": "Agents",
       "summary": "Connect developer agents — Claude Code, OpenClaw, Hermes, and the MCP server — and manage their API keys.",
       "availability": "shipped",
       "constraints": [],
@@ -2507,11 +2507,10 @@
         "create an API key for an agent"
       ],
       "howTo": [
-        "Open Settings → Agent integrations",
+        "Open Settings → Connectors → Use Ditto in other apps → Manage agents",
         "Pick an integration and follow setup"
       ],
       "keywords": [
-        "agent integrations",
         "agents",
         "bots",
         "assistants",
@@ -2637,7 +2636,7 @@
     {
       "id": "settings.consoles",
       "title": "Admin & developer consoles",
-      "summary": "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → Connections → Use Ditto in other apps. These consoles replaced the app's Companies, App development and Model routing pages.",
+      "summary": "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Settings → Connectors → Use Ditto in other apps. These consoles replaced the app's Companies, App development and Model routing pages.",
       "availability": "conditional",
       "constraints": [],
       "category": "account",
@@ -2651,13 +2650,13 @@
         "where did Companies go"
       ],
       "howTo": [
-        "Open Settings → Admin & developer",
+        "Open Settings → Developer → Admin consoles",
         "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps, and organization and endpoint keys",
-        "Create or revoke your personal MCP keys in Settings → Connections → Use Ditto in other apps",
+        "Create or revoke your personal MCP keys in Settings → Connectors → Use Ditto in other apps",
         "The console opens in a new tab, signed in with the same account"
       ],
       "keywords": [
-        "admin & developer",
+        "admin consoles",
         "consoles",
         "console",
         "admin",
@@ -2702,7 +2701,7 @@
     },
     {
       "id": "settings.danger",
-      "title": "Privacy & account",
+      "title": "Delete account",
       "summary": "Danger zone — permanently delete your account.",
       "availability": "shipped",
       "constraints": [],
@@ -2714,13 +2713,12 @@
         "close my account"
       ],
       "howTo": [
-        "Open Settings → Danger Zone",
+        "Open Settings → Account → Delete account",
         "Follow the deletion flow"
       ],
       "keywords": [
-        "privacy & account",
-        "danger",
-        "delete account"
+        "delete account",
+        "danger"
       ],
       "requires": [],
       "requiresAny": [],
@@ -2747,7 +2745,7 @@
         "point at staging"
       ],
       "howTo": [
-        "Open Settings → Dev",
+        "Open Settings → Developer → Dev",
         "Select an API base"
       ],
       "keywords": [
@@ -2783,7 +2781,7 @@
         "show my teleport capsules"
       ],
       "howTo": [
-        "Open Settings → Ditto Code",
+        "Open Settings → Automation → Ditto Code",
         "Pick a harness and model",
         "Edit Ditto Code's instructions in Settings → Instructions & style, with Apply to set to Ditto Code"
       ],
@@ -2828,7 +2826,7 @@
         "create an MCP API key"
       ],
       "howTo": [
-        "Open Settings → Connections → Use Ditto in other apps",
+        "Open Settings → Connectors → Use Ditto in other apps",
         "Pick your app (ChatGPT, Claude, Codex, Grok, OpenCode, Cursor or Antigravity) and the surface you use",
         "Follow its steps: most sign in with OAuth using the Ditto MCP URL; others take an API key",
         "To revoke a key or create a custom-named one, open Manage API Keys"
@@ -2888,7 +2886,7 @@
         "follow up on the export bug I reported"
       ],
       "howTo": [
-        "Open Settings → Feedback to list your tickets, filter by open, drafts or closed, and open one for its full thread",
+        "Open Settings → Help & feedback to list your tickets, filter by open, drafts or closed, and open one for its full thread",
         "In chat, ask Ditto to file feedback; it drafts a report you review and send from the card — nothing reaches the team until you send",
         "Ask Ditto to revise a draft (\"make the title shorter\", \"leave out the screenshot\") before sending; images in your message are proposed as attachments you can switch off",
         "Ask \"has the team addressed FB-12?\" — Ditto reads the ticket's status and engineering state; use \"send a follow-up on FB-12\" to add a message"
@@ -2958,7 +2956,7 @@
         "change my password"
       ],
       "howTo": [
-        "Open Settings → Profile",
+        "Open Settings → Account",
         "Edit your profile fields and save"
       ],
       "keywords": [
@@ -3035,7 +3033,7 @@
         "import from Notion"
       ],
       "howTo": [
-        "Open Settings → Import",
+        "Open Settings → Data controls → Import",
         "Pick a source (Claude, ChatGPT, Gemini, Notion, Readwise) or drop a folder/zip",
         "Let Ditto parse it and preview what will be added",
         "Resolve any conflicts, then commit the import"
@@ -3062,7 +3060,7 @@
     {
       "id": "settings.instructions",
       "title": "Instructions & style",
-      "summary": "Write scoped instructions for your account or a Ditto agent, and pick a response style (tone, length, headers and lists, emoji) with a Default for each. Save response preferences, retain local drafts, and manage evidence-based Instruction keeper updates.",
+      "summary": "Write scoped instructions for your account or a Ditto agent, and pick a response style (tone, length, headers and lists, emoji) with a Default for each. Save response preferences, retain local drafts, and let Ditto keep preferences up to date from evidence in your memories.",
       "availability": "shipped",
       "constraints": [],
       "category": "chat",
@@ -3079,7 +3077,7 @@
         "Open Settings → Instructions & style",
         "Choose your account or an agent",
         "Pick a tone, length, headers and lists, and emoji, or leave each on Default",
-        "Edit instructions and save; optionally configure Instruction keeper"
+        "Edit instructions and save; optionally let Ditto learn preferences from memories"
       ],
       "keywords": [
         "instructions & style",
@@ -3121,7 +3119,7 @@
         "show my hotkeys"
       ],
       "howTo": [
-        "Open Settings → Keyboard",
+        "Open Settings → General → Keyboard",
         "Select a shortcut, then hold at least one modifier and press a key",
         "Use the reset control beside a custom shortcut to restore its default"
       ],
@@ -3149,7 +3147,7 @@
     },
     {
       "id": "settings.mcp",
-      "title": "Third-party MCP servers",
+      "title": "Custom tools (MCP)",
       "summary": "Add third-party MCP servers whose tools Ditto can use in chats. Each server can be signed in with OAuth, turned off, edited or removed, and its tools reviewed. Connecting Ditto itself to ChatGPT, Claude, Codex or Cursor is on the Use Ditto in other apps page.",
       "availability": "shipped",
       "constraints": [],
@@ -3163,16 +3161,15 @@
         "reconnect an MCP server"
       ],
       "howTo": [
-        "Open Settings → Connections → Third-party MCP servers",
+        "Open Settings → Connectors → Custom tools (MCP)",
         "Choose Add Server and enter its name and URL",
         "If the server uses OAuth, choose Connect and finish signing in",
         "Expand a server to review its tools, or turn it off without removing it"
       ],
       "keywords": [
-        "third-party mcp servers",
+        "custom tools (mcp)",
         "mcp",
         "mcp servers",
-        "third party mcp",
         "add server",
         "custom server",
         "agent tools",
@@ -3213,7 +3210,7 @@
       "howTo": [
         "Open Settings → Models",
         "Pick models per role",
-        "Open Your provider keys to add, enable or remove a key"
+        "Open Your model provider keys to add, enable or remove a key"
       ],
       "keywords": [
         "models",
@@ -3255,7 +3252,7 @@
         "what notifications do I get"
       ],
       "howTo": [
-        "Open Settings → Notifications",
+        "Open Settings → General → Notifications",
         "Switch off any kind you don't want to be told about",
         "Everything else keeps landing in the bell in the top-right"
       ],
@@ -3298,7 +3295,7 @@
         "download my memory graph"
       ],
       "howTo": [
-        "Open Settings → Passport",
+        "Open Settings → Data controls → Export & backup",
         "Click Export — Ditto packages your memories, subjects, and links",
         "Download the signed ZIP when it's ready",
         "Keep it as a backup, verify it, or import it into another account"
@@ -3337,10 +3334,10 @@
         "change Enter to start a new line"
       ],
       "howTo": [
-        "Open Settings → Appearance",
+        "Open Settings → General → Appearance",
         "Choose your app language and a theme: System, Light, Dark, Sepia, High Contrast, Midnight, or Custom",
         "Adjust text size and spacing, interface density, corner shape, and Enter key behavior",
-        "Open Settings → Voice & audio or Settings → Models for those preferences"
+        "Open Settings → General → Voice & audio or Settings → Models for those preferences"
       ],
       "keywords": [
         "appearance",
@@ -3384,7 +3381,7 @@
         "show calls billed to my own keys"
       ],
       "howTo": [
-        "Open Settings → Receipts (also linked from Plans & usage)",
+        "Open Settings → Billing → Receipts",
         "Filter by billing type (Ditto-billed, your own keys, covered), by app, and by the last 7, 30 or 90 days",
         "Totals per billing type cover the whole window; use Previous and Next to page through individual calls"
       ],
@@ -3422,7 +3419,7 @@
         "why is my referral still pending"
       ],
       "howTo": [
-        "Open Settings → Referrals",
+        "Open Settings → Billing → Referrals",
         "Copy or share your invite link",
         "Check each invite's status and the date of its next payout"
       ],
@@ -3471,7 +3468,7 @@
         "stop Ditto from using my key"
       ],
       "howTo": [
-        "Open Settings → Data & Privacy → Secrets",
+        "Open Settings → Privacy & security → Secrets",
         "Set a passphrase the first time, and save the recovery code it shows you once",
         "Add a secret with its name and value, then choose where Ditto may use it",
         "Restrict it to certain destinations so it can never be sent anywhere else",
@@ -3508,6 +3505,47 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.security",
+      "title": "Encryption",
+      "summary": "Turn on encryption for a Space's memories with a passphrase Ditto never stores, check how much is encrypted, and unlock an encrypted Space.",
+      "availability": "shipped",
+      "constraints": [],
+      "category": "memory",
+      "kind": "settings-tab",
+      "deepLink": "/settings/security",
+      "exampleQueries": [
+        "how do I encrypt my memories",
+        "is my memory encrypted",
+        "turn on end-to-end encryption",
+        "privacy and security settings",
+        "unlock my encrypted space"
+      ],
+      "howTo": [
+        "Open Settings → Privacy & security → Encryption",
+        "Pick the Space to protect",
+        "Set or enter your vault passphrase, then turn on encryption"
+      ],
+      "keywords": [
+        "encryption",
+        "security",
+        "encrypt",
+        "end-to-end",
+        "e2e",
+        "privacy",
+        "passphrase",
+        "encrypt memories",
+        "private memory"
+      ],
+      "requires": [],
+      "requiresAny": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.storage",
       "title": "Private Storage",
       "summary": "Connect your own Hippius S3 bucket so new Ditto uploads and generated files are stored in private storage you control.",
@@ -3523,7 +3561,7 @@
         "store my files privately"
       ],
       "howTo": [
-        "Open Settings → Data & Privacy → Private storage",
+        "Open Settings → Privacy & security → Private storage",
         "Create a bucket-scoped Hippius Sub Token with read, write, and delete access",
         "Enter the access key ID, secret access key, bucket, endpoint, and region",
         "Test the connection, then save and enable it for new files"
@@ -3566,7 +3604,7 @@
         "why did Ditto charge credits with my key enabled"
       ],
       "howTo": [
-        "Open Settings → Plans & usage to review your balance and subscription; manage provider keys in Settings → Models",
+        "Open Settings → Billing to review your balance and subscription; manage provider keys in Settings → Models",
         "Ditto checks the matching enabled key separately for each supported provider-backed operation",
         "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or credit charge",
         "Operations handled by Ditto, including an available fallback after a direct-provider failure, use your balance at the listed price, including the 15% service markup",
@@ -3611,7 +3649,7 @@
         "change the live voice model"
       ],
       "howTo": [
-        "Open Settings → Voice & audio",
+        "Open Settings → General → Voice & audio",
         "Choose Fast or Smart for the next Live mode call",
         "Preview read-aloud voices and pick one"
       ],
@@ -3655,7 +3693,7 @@
         "why didn't my workflow run"
       ],
       "howTo": [
-        "Open Settings → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
+        "Open Settings → Automation → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
         "Press New workflow, describe the job and when it should run, then Draft it — or pick a ready-made workflow below the box",
         "Read the draft as an outline of plain sentences; tap an underlined part or describe a change to adjust it",
         "Press Try it to run it once without posting or sending anything, then Create workflow",

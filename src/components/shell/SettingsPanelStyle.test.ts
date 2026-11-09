@@ -62,7 +62,7 @@ describe("V2 shared settings panel styles", () => {
         resolve("src/components/shell/StudioSettings.css"),
         "utf8"
       )
-      const comment = studio.indexOf("/* AI and connection forms center")
+      const comment = studio.indexOf("/* AI and connection forms use")
       const wideRules = studio.slice(
         studio.indexOf("@media (min-width: 1024px)", comment),
         studio.indexOf(".instructions-editor .instructions-save-bar", comment)

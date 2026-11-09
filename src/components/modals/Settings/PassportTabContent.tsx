@@ -276,7 +276,7 @@ export function ExportPassportCard() {
 
   return (
     <SettingsGroup
-      title={<T>Download passport.zip</T>}
+      title={<T>Download your data</T>}
       description={<T>A signed export of the selected workspace.</T>}
     >
       <SettingsRow
@@ -372,14 +372,14 @@ export function ExportPassportCard() {
         onExport={handleExport}
       />
       <SettingsActionRow
-        title={<T>Verify a passport without signing in</T>}
+        title={<T>Check an export file without signing in</T>}
         description={<T>Open the public browser verifier.</T>}
         icon={<ExternalLink class="h-4 w-4" aria-hidden="true" />}
         iconStyle="bare"
         href={getPassportVerifyURL()}
         target="_blank"
         rel="noopener noreferrer"
-        ariaLabel={t(msg("Verify a passport without signing in"))}
+        ariaLabel={t(msg("Check an export file without signing in"))}
       />
     </SettingsGroup>
   )
@@ -434,7 +434,7 @@ function PassportExportSummary(props: {
           aria-label={
             props.exporting
               ? props.status || t(msg("Preparing download…"))
-              : t(msg("Download passport.zip"))
+              : t(msg("Download your data"))
           }
           aria-busy={props.exporting ? "true" : "false"}
         >
@@ -483,7 +483,7 @@ function PassportStructureGroup() {
   const t = useT()
   return (
     <SettingsGroup
-      title={<T>Passport format and verification</T>}
+      title={<T>About your export file</T>}
       description={<T>Technical details about the files and signature.</T>}
       bodyClass="[overflow-wrap:anywhere]"
     >

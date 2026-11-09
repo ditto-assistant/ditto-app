@@ -724,8 +724,8 @@ describe("AccountSurface", () => {
       scroll.scrollTop = 120
       const trigger = screen.getByRole("button", { name: "Settings section" })
       for (const [label, value] of [
-        ["Appearance", "preferences"],
-        ["Profile", "general"],
+        ["General", "preferences"],
+        ["Account", "general"],
       ]) {
         trigger.focus()
         if (input === "pointer") await press(trigger)
@@ -742,8 +742,9 @@ describe("AccountSurface", () => {
               "menuitemradio"
             )
           )
+          // Home lands on General, the first page; typeahead reaches Account.
           await fireEvent.keyDown(document.activeElement!, { key: "Home" })
-          if (value === "preferences")
+          if (value === "general")
             await fireEvent.keyDown(document.activeElement!, { key: "a" })
           await waitFor(() => expect(option).toHaveFocus())
           await fireEvent.keyDown(option, { key: "Enter" })
@@ -790,11 +791,28 @@ describe("AccountSurface", () => {
       <AccountSurface settingsSurface={<div>Settings detail</div>} />
     ))
     const selector = screen.getByRole("button", { name: "Settings section" })
-    expect(selector).toHaveTextContent("Profile")
+    expect(selector).toHaveTextContent("Account")
+    // Account is a single-tab page: its landing names the page and has no
+    // tab strip. Delete account is a quiet tab of it, opened from the links.
+    expect(
+      document.querySelector(".mobile-account-settings-owner h1")
+    ).toHaveTextContent("Account")
+    expect(
+      document.querySelector(".mobile-account-settings-owner h1")
+    ).toHaveClass("settings-page-title")
+    expect(screen.queryByRole("tablist", { name: "Account" })).toBeNull()
+    expect(screen.queryByRole("tab", { name: "Privacy & account" })).toBeNull()
+    const deleteAccount = screen.getByRole("button", { name: "Delete account" })
+    expect(deleteAccount).toHaveClass("account-link-danger")
+    // It is the last account link.
+    expect(deleteAccount.parentElement?.lastElementChild).toBe(deleteAccount)
+    await fireEvent.click(deleteAccount)
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenLastCalledWith("danger")
     for (const [value, label] of [
-      ["consoles", "Admin & developer"],
-      ["preferences", "Appearance"],
-      ["usage", "Plans & usage"],
+      ["passport", "Data controls"],
+      ["security", "Privacy & security"],
+      ["preferences", "General"],
+      ["usage", "Billing"],
     ]) {
       await press(selector)
       // Friends and Archive are pages of their own.
@@ -807,13 +825,21 @@ describe("AccountSurface", () => {
       for (const name of [
         "Connectors",
         "Models",
-        "Agent integrations",
-        "Workflows",
+        "Automation",
         "Spaces & sharing",
-        "Third-party MCP servers",
-        "Use Ditto in other apps",
+        "Instructions & style",
       ]) {
         expect(screen.getByRole("menuitemradio", { name })).toBeInTheDocument()
+      }
+      // One row per page: grouped tabs are reached through the page's strip.
+      for (const name of [
+        "Agents",
+        "Workflows",
+        "Custom tools (MCP)",
+        "Use Ditto in other apps",
+        "Admin consoles",
+      ]) {
+        expect(screen.queryByRole("menuitemradio", { name })).toBeNull()
       }
       await press(await screen.findByRole("menuitemradio", { name: label }))
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())

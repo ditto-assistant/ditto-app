@@ -89,10 +89,17 @@ describe("Studio Settings keyboard navigation", () => {
       expect(
         container.querySelector(".studio-settings-layout")
       ).toHaveAttribute("data-space", tab === "models" ? "ai" : "connections")
-      // The content still names the sidebar tab that labels it.
+      // The layout renders no heading of its own: page titles come from
+      // SettingsPageTabs (covered in Settings.test.tsx).
+      expect(screen.queryByRole("heading")).toBeNull()
+      expect(
+        container.querySelector(".studio-configuration-heading")
+      ).toBeNull()
+      // The content is labelled by the sidebar entry of the page holding the
+      // tab: MCP servers lives on Connectors, whose entry is Apps.
       expect(screen.getByRole("tabpanel")).toHaveAttribute(
         "aria-labelledby",
-        `studio-settings-tab-${tab}`
+        `studio-settings-tab-${tab === "models" ? "models" : "apps"}`
       )
       expect(
         screen.getByRole("textbox", { name: "Setting value" })
@@ -106,7 +113,7 @@ describe("Studio Settings keyboard navigation", () => {
     render(() => (
       <StudioSettingsLayout
         enabled
-        activeTab="agents"
+        activeTab="ditto-code"
         items={visibleSettingsTabItems(() => true)}
         onSelect={select}
       >
@@ -115,6 +122,10 @@ describe("Studio Settings keyboard navigation", () => {
     ))
     expect(screen.queryByRole("tablist")).toBeNull()
     expect(screen.queryByText("Customize")).toBeNull()
+    // "ditto-code" lives on the Automation page; the picker names it.
+    expect(
+      screen.getByRole("button", { name: "Settings section" })
+    ).toHaveAccessibleDescription("Automation")
     const press = async (element: Element) => {
       await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
       flush()
@@ -138,9 +149,7 @@ describe("Studio Settings keyboard navigation", () => {
 
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     flush()
-    await press(
-      await screen.findByRole("menuitemradio", { name: "Appearance" })
-    )
+    await press(await screen.findByRole("menuitemradio", { name: "General" }))
     expect(select).toHaveBeenLastCalledWith("preferences")
     expect(select).toHaveBeenCalledTimes(3)
   })

@@ -288,7 +288,7 @@ const AgentConnectionsCard: Component = () => {
     <Card>
       <CardHeader>
         <CardTitle>
-          <T>MCP connections</T>
+          <T>Apps connected to your memory</T>
         </CardTitle>
         <p class="mt-1 text-sm text-muted-foreground">
           <T>
