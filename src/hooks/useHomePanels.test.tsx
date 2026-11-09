@@ -2,16 +2,22 @@ import type { User } from "firebase/auth"
 import { createSignal, flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { requestHomePanels } from "@/api/homePanels"
 import type { HomePlan, HomeSource } from "@/lib/homePanels"
+import { writeHomeSession } from "@/lib/homeSession"
 import { useHomePanels } from "./useHomePanels"
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
+  homeData: vi.fn(),
   backend: "https://api.test",
 }))
 vi.mock("@/firebaseConfig", () => ({ getAPIBaseURL: () => mocks.backend }))
+vi.mock(import("@/api/homeData"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  requestHomeData: (...args: unknown[]) => mocks.homeData(...args),
+}))
 vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: (input: { systemPrompt: string }) =>
     input.systemPrompt.startsWith("HOME_DATA_REQUESTS_V1")
@@ -62,6 +68,8 @@ function deferred<T>() {
 }
 let client: QueryClient
 beforeEach(() => {
+  // The hook now keeps its conversation on the device; never leak it between tests.
+  localStorage.clear()
   vi.clearAllMocks()
   mocks.backend = "https://api.test"
   client = new QueryClient()
@@ -71,9 +79,9 @@ afterEach(() => {
   client.clear()
 })
 
-function mount() {
+function mount(uid = "user-a") {
   const [scopeKey, setScope] = createSignal("graph-a")
-  const [user, setUser] = createSignal<User | null>({ uid: "user-a" } as User)
+  const [user, setUser] = createSignal<User | null>({ uid } as User)
   const [sources, setSources] = createSignal([source()])
   const [graphId, setGraph] = createSignal("graph-a")
   const [timezone, setTimezone] = createSignal("UTC")
@@ -350,4 +358,248 @@ it("clears progress when stopped and ignores completion from the abandoned reque
   flush()
   expect(h.hook().progress()).toBeNull()
   expect(h.hook().result()).toBeNull()
+})
+
+const storedKeys = () =>
+  Array.from({ length: localStorage.length }, (_, index) =>
+    localStorage.key(index)
+  ).filter((key): key is string => key !== null)
+
+describe("Home conversation survives a reload (DITTO-2146)", () => {
+  it("brings back the question and answer without asking again", async () => {
+    mocks.request.mockResolvedValue(JSON.stringify(plan()))
+    const first = mount()
+    await first.hook().submit("QA usability 1608 ping, reply PONG1608")
+    await waitFor(() => expect(first.hook().result()).toEqual(result()))
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().result()).toEqual(result())
+    expect(reloaded.hook().restored()).toBe(true)
+    expect(reloaded.hook().interrupted()).toBeNull()
+    expect(
+      reloaded
+        .hook()
+        .messages()
+        .map((m) => m.content)
+    ).toEqual([
+      "QA usability 1608 ping, reply PONG1608",
+      "Here is the launch context.",
+    ])
+    expect(reloaded.view.container.textContent).toContain(
+      "Here is the launch context."
+    )
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers a question a reload interrupted again, and never re-sends it", async () => {
+    mocks.request.mockReturnValue(deferred<string>().promise)
+    const first = mount()
+    void first.hook().submit("Make me a catch-up brief")
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().interrupted()).toBe("Make me a catch-up brief")
+    expect(reloaded.hook().result()).toBeNull()
+    expect(reloaded.hook().busy()).toBe(false)
+    expect(reloaded.hook().error()).toContain("didn't finish answering")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the question when the reload itself aborts the request", async () => {
+    // The browser cancels in-flight fetches as the page unloads; that reaches
+    // the hook as a rejection while the page is still alive.
+    const pending = deferred<string>()
+    mocks.request.mockReturnValue(pending.promise)
+    const first = mount()
+    const task = first.hook().submit("Make me a catch-up brief")
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+    window.dispatchEvent(new Event("pagehide"))
+    pending.reject(
+      new DOMException("The user aborted a request.", "AbortError")
+    )
+    await expect(task).resolves.toBeNull()
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().interrupted()).toBe("Make me a catch-up brief")
+    expect(reloaded.hook().error()).toContain("didn't finish answering")
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the question when the unload surfaces as a network error", async () => {
+    // Chrome rejects the in-flight fetch with TypeError("Failed to fetch") as
+    // the page unloads, sometimes before pagehide. Nothing then runs the
+    // deferred clear: model that by removing the page without a cleanup run.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const pending = deferred<string>()
+      mocks.request.mockReturnValue(pending.promise)
+      const first = mount()
+      const task = first.hook().submit("Make me a catch-up brief")
+      await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+      pending.reject(new TypeError("Failed to fetch"))
+      await expect(task).resolves.toBeNull()
+      // The page is gone before the settle timer: pagehide, then teardown.
+      window.dispatchEvent(new Event("pagehide"))
+      first.view.unmount()
+      window.dispatchEvent(new Event("pageshow"))
+
+      const reloaded = mount()
+      expect(reloaded.hook().interrupted()).toBe("Make me a catch-up brief")
+      expect(mocks.request).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("forgets a genuinely failed question once the page has stayed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      mocks.request.mockRejectedValue(new TypeError("Failed to fetch"))
+      const first = mount()
+      await first.hook().submit("Make me a catch-up brief")
+      expect(storedKeys()).toHaveLength(1)
+      vi.advanceTimersByTime(2_000)
+      expect(storedKeys()).toHaveLength(0)
+      first.view.unmount()
+      const reloaded = mount()
+      expect(reloaded.hook().interrupted()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("still fetches a restored answer's evidence after a follow-up fails before it returned", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const request = {
+        id: "calendar",
+        kind: "calendar" as const,
+        from: "2026-11-08T00:00:00Z",
+        to: "2026-11-15T00:00:00Z",
+        timezone: "UTC",
+      }
+      writeHomeSession(
+        JSON.stringify(["user-a", "graph-a", "graph-a", "UTC"]),
+        {
+          backend: mocks.backend,
+          messages: [
+            { id: "u", role: "user", content: "My week" },
+            { id: "a", role: "assistant", content: "Here is your week." },
+          ],
+          result: {
+            ...result(),
+            message: "Here is your week.",
+            requests: [request],
+            datasets: [
+              {
+                id: "dataset:week",
+                requestId: "calendar",
+                kind: "calendar",
+                status: "unavailable",
+                scope: "personal_account",
+                scopeKey: "synthetic",
+                fetchedAt: "2026-11-08T00:00:00Z",
+                from: request.from,
+                to: request.to,
+                timezone: "UTC",
+                request,
+                reason: "not_connected",
+                action: "connect_calendar",
+              } as never,
+            ],
+          },
+          pending: null,
+        }
+      )
+      // The evidence fetch never answers before the follow-up.
+      mocks.homeData.mockReturnValue(new Promise(() => {}))
+      const first = mount()
+      expect(first.hook().restored()).toBe(true)
+      expect(mocks.homeData).toHaveBeenCalledTimes(1)
+      mocks.request.mockRejectedValue(new Error("model unavailable"))
+      await first.hook().submit("Make it shorter")
+      vi.advanceTimersByTime(2_000)
+      first.view.unmount()
+
+      const second = mount()
+      expect(second.hook().result()?.message).toBe("Here is your week.")
+      // The recipes survived the failed follow-up's writes.
+      expect(mocks.homeData).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("clears a failed question after a back/forward-cache visit", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      mocks.request.mockRejectedValue(new TypeError("Failed to fetch"))
+      const first = mount()
+      await first.hook().submit("Make me a catch-up brief")
+      expect(storedKeys()).toHaveLength(1)
+      // Into the back/forward cache and out again before the timer ran.
+      window.dispatchEvent(new Event("pagehide"))
+      window.dispatchEvent(new Event("pageshow"))
+      vi.advanceTimersByTime(2_000)
+      expect(storedKeys()).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps the earlier answer when a follow-up is interrupted", async () => {
+    mocks.request.mockResolvedValueOnce(JSON.stringify(plan()))
+    const first = mount()
+    await first.hook().submit("Show launch")
+    mocks.request.mockReturnValueOnce(deferred<string>().promise)
+    void first.hook().submit("Make it shorter")
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2))
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().result()).toEqual(result())
+    expect(reloaded.hook().interrupted()).toBe("Make it shorter")
+  })
+
+  it("forgets the saved Home on Back to Home", async () => {
+    mocks.request.mockResolvedValue(JSON.stringify(plan()))
+    const first = mount()
+    await first.hook().submit("Show launch")
+    first.hook().reset()
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().result()).toBeNull()
+    expect(reloaded.hook().restored()).toBe(false)
+  })
+
+  it("never shows one account's saved Home to another, and prunes it", async () => {
+    mocks.request.mockResolvedValue(JSON.stringify(plan()))
+    const alice = mount("user-a")
+    await alice.hook().submit("Show launch")
+    alice.view.unmount()
+    expect(storedKeys().some((key) => key.includes("user-a"))).toBe(true)
+
+    const bob = mount("user-b")
+    expect(bob.hook().result()).toBeNull()
+    expect(bob.hook().restored()).toBe(false)
+    expect(storedKeys().some((key) => key.includes("user-a"))).toBe(false)
+  })
+
+  it("does not restore a failed answer as an interrupted one", async () => {
+    mocks.request.mockRejectedValue(new Error("model unavailable"))
+    const first = mount()
+    await first.hook().submit("Show launch")
+    await waitFor(() => expect(first.hook().error()).not.toBeNull())
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().interrupted()).toBeNull()
+    expect(reloaded.hook().result()).toBeNull()
+    expect(reloaded.hook().error()).toBeNull()
+  })
 })
