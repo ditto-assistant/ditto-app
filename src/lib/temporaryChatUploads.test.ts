@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const deleteMock = vi.fn()
+vi.mock("@/api/temporaryUploads", () => ({
+  deleteTemporaryUploads: (...args: unknown[]) => deleteMock(...args),
+}))
+
+const {
+  endAllTemporaryChatSessions,
+  endTemporaryChatSession,
+  pendingTemporaryUploadsForTests,
+} = await import("./temporaryChatUploads")
+const {
+  beginTemporaryChatTurn,
+  createTemporaryChat,
+  findTemporaryChat,
+  hydrateTemporaryChats,
+  recordTemporaryChatUploads,
+  resetTemporaryChatsForTests,
+} = await import("./temporaryChats")
+
+const KEY = "user-1/attachments/temporary/zebra.png"
+
+/** A chat whose one turn sent an image and a Markdown file. */
+function chatWithUploads(): string {
+  const chat = createTemporaryChat()
+  beginTemporaryChatTurn(chat.id, [
+    { type: "text", content: "what is this?" },
+    { type: "image", content: `https://content/${KEY}?sig` },
+    {
+      type: "text/markdown",
+      content: "https://content/user-1/attachments/temporary/n.md?sig",
+      originalFilename: "n.md",
+    },
+  ])
+  recordTemporaryChatUploads(chat.id, [
+    KEY,
+    "user-1/attachments/temporary/n.md",
+  ])
+  return chat.id
+}
+
+describe("ending a temporary chat session (DITTO-2661)", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    resetTemporaryChatsForTests()
+    hydrateTemporaryChats("user-1")
+    deleteMock.mockReset()
+    deleteMock.mockResolvedValue({ deleted: 2, pending: 0 })
+  })
+  afterEach(() => resetTemporaryChatsForTests())
+
+  it("deletes the session's uploads and drops their links from the transcript", async () => {
+    const chatID = chatWithUploads()
+
+    await endTemporaryChatSession(chatID)
+
+    expect(deleteMock).toHaveBeenCalledWith(
+      [KEY, "user-1/attachments/temporary/n.md"],
+      { expectedUserID: "user-1", keepalive: false }
+    )
+    const chat = findTemporaryChat(chatID)!
+    expect(chat.uploads).toEqual([])
+    const message = chat.messages[0]!
+    // The words stay; no link to a deleted file stays on disk or on screen.
+    expect(message.input).toEqual([{ type: "text", content: "what is this?" }])
+    expect(message.attachmentsRemoved).toBe(true)
+    expect(
+      localStorage.getItem("ditto:v2-temporary-chats:user-1")
+    ).not.toContain("attachments/temporary")
+    expect(pendingTemporaryUploadsForTests("user-1")).toEqual([])
+  })
+
+  it("keeps a delete that failed and retries it on the next end", async () => {
+    const chatID = chatWithUploads()
+    deleteMock.mockResolvedValueOnce(new Error("offline"))
+
+    await endTemporaryChatSession(chatID)
+    expect(pendingTemporaryUploadsForTests("user-1")).toHaveLength(2)
+
+    await endAllTemporaryChatSessions()
+    expect(deleteMock).toHaveBeenLastCalledWith(
+      [KEY, "user-1/attachments/temporary/n.md"],
+      { expectedUserID: "user-1", keepalive: false }
+    )
+    expect(pendingTemporaryUploadsForTests("user-1")).toEqual([])
+  })
+
+  it("asks the server nothing for a chat that uploaded nothing", async () => {
+    const chat = createTemporaryChat()
+    beginTemporaryChatTurn(chat.id, [{ type: "text", content: "hi" }])
+
+    await endTemporaryChatSession(chat.id)
+
+    expect(deleteMock).not.toHaveBeenCalled()
+    expect(findTemporaryChat(chat.id)!.messages[0]!.attachmentsRemoved).toBe(
+      undefined
+    )
+  })
+
+  // Close/reload: the page says so with a keepalive request, and whatever a
+  // chat still holds when the next page loads belongs to a session that ended.
+  it("ends every chat's session when the page goes away", async () => {
+    const first = chatWithUploads()
+    const second = chatWithUploads()
+
+    await endAllTemporaryChatSessions({ keepalive: true })
+
+    expect(deleteMock).toHaveBeenCalledTimes(1)
+    const [keys, options] = deleteMock.mock.calls[0]!
+    expect(new Set(keys as string[])).toEqual(
+      new Set([KEY, "user-1/attachments/temporary/n.md"])
+    )
+    expect(options).toEqual({ expectedUserID: "user-1", keepalive: true })
+    expect(findTemporaryChat(first)!.uploads).toEqual([])
+    expect(findTemporaryChat(second)!.uploads).toEqual([])
+  })
+
+  it("survives a reload: stored uploads are purged when the chats load again", async () => {
+    chatWithUploads()
+    resetTemporaryChatsForTests()
+    hydrateTemporaryChats("user-1")
+
+    await endAllTemporaryChatSessions()
+
+    expect(deleteMock).toHaveBeenCalledWith(
+      [KEY, "user-1/attachments/temporary/n.md"],
+      { expectedUserID: "user-1", keepalive: false }
+    )
+  })
+})

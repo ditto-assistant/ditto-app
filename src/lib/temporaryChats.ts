@@ -41,6 +41,11 @@ export interface TemporaryChatMessage {
   output: ContentV2[]
   status: TemporaryChatMessageStatus
   error?: string
+  /**
+   * The turn's attachments were deleted when its temporary session ended
+   * (DITTO-2661); the transcript keeps the words and says the files are gone.
+   */
+  attachmentsRemoved?: boolean
 }
 
 export interface TemporaryChat {
@@ -51,6 +56,11 @@ export interface TemporaryChat {
   /** ms since epoch; the chat is deleted once `Date.now()` passes this. */
   expiresAt: number
   messages: TemporaryChatMessage[]
+  /**
+   * Storage keys of the files this chat uploaded in its live session. They
+   * are deleted when the session ends; see temporaryChatUploads.
+   */
+  uploads: string[]
 }
 
 interface TemporaryChatStore {
@@ -147,6 +157,7 @@ function parseMessage(raw: unknown): TemporaryChatMessage | null {
         : status === "error" && value.status === "streaming"
           ? "This reply was cut off."
           : undefined,
+    attachmentsRemoved: value.attachmentsRemoved === true ? true : undefined,
   }
 }
 
@@ -169,6 +180,9 @@ function parseChat(raw: unknown): TemporaryChat | null {
     messages: value.messages
       .map(parseMessage)
       .filter((message): message is TemporaryChatMessage => message !== null),
+    uploads: Array.isArray(value.uploads)
+      ? value.uploads.filter((key): key is string => typeof key === "string")
+      : [],
   }
 }
 
@@ -334,6 +348,7 @@ export function createTemporaryChat(now = Date.now()): TemporaryChat {
     createdAt: now,
     expiresAt: now + TEMPORARY_CHAT_TTL_MS,
     messages: [],
+    uploads: [],
   }
   setStore((state) => {
     state.chats.unshift(chat)
@@ -426,6 +441,57 @@ export function finishTemporaryChatTurn(
     }
   })
   persistNow()
+}
+
+/** Remember files a chat uploaded, so its session end can delete them. */
+export function recordTemporaryChatUploads(
+  chatID: string,
+  storageKeys: readonly string[]
+): void {
+  if (storageKeys.length === 0) return
+  setStore((state) => {
+    const chat = state.chats.find((chat) => chat.id === chatID)
+    if (!chat) return
+    for (const key of storageKeys) {
+      if (!chat.uploads.includes(key)) chat.uploads.push(key)
+    }
+  })
+  persistNow()
+}
+
+/** A part that points at an uploaded file rather than carrying words. */
+export function isTemporaryChatAttachmentPart(part: ContentV2): boolean {
+  return part.type !== "text"
+}
+
+/**
+ * End a chat's temporary session locally: forget its uploads and drop every
+ * attachment part from its transcript, so no link to a deleted file stays in
+ * storage or on screen. Returns the storage keys the caller must delete.
+ */
+export function takeTemporaryChatUploads(chatID: string): string[] {
+  const chat = store.chats.find((chat) => chat.id === chatID)
+  if (!chat) return []
+  const keys = [...chat.uploads]
+  const hasAttachments = chat.messages.some((message) =>
+    message.input.some(isTemporaryChatAttachmentPart)
+  )
+  if (keys.length === 0 && !hasAttachments) return []
+  setStore((state) => {
+    const chat = state.chats.find((chat) => chat.id === chatID)
+    if (!chat) return
+    chat.uploads = []
+    for (const message of chat.messages) {
+      const kept = message.input.filter(
+        (part) => !isTemporaryChatAttachmentPart(part)
+      )
+      if (kept.length === message.input.length) continue
+      message.input = kept
+      message.attachmentsRemoved = true
+    }
+  })
+  persistNow()
+  return keys
 }
 
 /** Test hook: forget everything without touching storage. */

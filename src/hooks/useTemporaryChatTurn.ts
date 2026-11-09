@@ -1,19 +1,37 @@
 import { createSignal, onCleanup } from "solid-js"
-import { cancelPrompt, prompt, type ToolCallInfo } from "@/api/LLM"
+import {
+  cancelPrompt,
+  prompt,
+  type PromptV2Content,
+  type ToolCallInfo,
+} from "@/api/LLM"
 import { TEMPORARY_CHAT_SURFACE_CONTEXT } from "@/api/sessions"
+import {
+  type TemporaryUpload,
+  uploadTemporaryChatAttachment,
+} from "@/api/temporaryUploads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
-import { setTemporaryChatStreaming } from "@/components/shell/temporaryChatComposer"
+import {
+  requestTemporaryChatAttachmentRestore,
+  setTemporaryChatStreaming,
+  type TemporaryChatAttachments,
+} from "@/components/shell/temporaryChatComposer"
+import { documentContentTypeFor } from "@/lib/attachmentRouting"
 import {
   activeTemporaryChatID,
   beginTemporaryChatTurn,
   createTemporaryChat,
   findTemporaryChat,
   finishTemporaryChatTurn,
+  isTemporaryChatAttachmentPart,
   isTemporaryChatExpired,
+  recordTemporaryChatUploads,
   type TemporaryChatMessage,
   updateTemporaryChatOutput,
 } from "@/lib/temporaryChats"
+import { getEffectiveFileType } from "@/lib/utils"
+import type { PromptContentType } from "@/types/content"
 import type { ContentV2, ToolCallResponse } from "@/types/memory"
 
 /** How many prior exchanges ride along with a follow-up. */
@@ -30,6 +48,16 @@ function textOf(parts: readonly ContentV2[]): string {
     .trim()
 }
 
+/** "(attached: notes.md, image)" so the transcript says a file was there. */
+function attachmentNote(parts: readonly ContentV2[]): string {
+  const names = parts
+    .filter(isTemporaryChatAttachmentPart)
+    .map((part) =>
+      part.type === "image" ? "image" : part.originalFilename || "file"
+    )
+  return names.length > 0 ? ` (attached: ${names.join(", ")})` : ""
+}
+
 /**
  * The tail of a temporary chat as plain text, for the model. Temporary turns
  * are sessionless — the backend keeps no short-term window for them — so the
@@ -43,7 +71,9 @@ export function temporaryChatTranscriptContext(
     .filter((message) => message.status !== "streaming")
     .slice(-TRANSCRIPT_CONTEXT_TURNS)
     .map((message) => ({
-      asked: textOf(message.input).slice(0, TRANSCRIPT_TURN_CHARS),
+      asked:
+        textOf(message.input).slice(0, TRANSCRIPT_TURN_CHARS) +
+        attachmentNote(message.input),
       answered: textOf(message.output).slice(0, TRANSCRIPT_TURN_CHARS),
     }))
     .filter((turn) => turn.asked || turn.answered)
@@ -55,6 +85,92 @@ export function temporaryChatTranscriptContext(
       .join("\n---\n")
   )
 }
+
+/** Sent when the person attaches files without typing anything. */
+export const ATTACHMENTS_ONLY_TEXT =
+  "Please see the attached files in this message"
+
+/**
+ * How many earlier text documents ride along with a follow-up. A saved chat
+ * keeps Markdown and CSV in its rebuilt history (DITTO-2499) while images and
+ * PDFs drop out; a temporary chat has no server history, so it sends the
+ * same documents itself while they still exist.
+ */
+const CARRIED_DOCUMENTS = 4
+
+const CARRIED_DOCUMENT_TYPES = new Set<string>(["text/markdown", "text/csv"])
+
+/** Markdown and CSV attached in earlier, finished turns of this chat. */
+export function temporaryChatCarriedDocuments(
+  messages: readonly TemporaryChatMessage[]
+): PromptV2Content[] {
+  return messages
+    .filter((message) => message.status !== "streaming")
+    .flatMap((message) =>
+      message.input.filter((part) => CARRIED_DOCUMENT_TYPES.has(part.type))
+    )
+    .slice(-CARRIED_DOCUMENTS)
+    .map((part) => ({
+      type: part.type as PromptContentType,
+      content: part.content,
+      originalFilename: part.originalFilename,
+    }))
+}
+
+/**
+ * The turn's input. The message comes FIRST: the backend embeds the first
+ * text part for retrieval. Then this turn's attachments, then documents from
+ * earlier turns (labelled, so the model does not take them as new), then the
+ * transcript as a separate part so the model sees the chat without mistaking
+ * it for something just pasted.
+ */
+export function temporaryChatTurnInput(
+  text: string,
+  attachments: readonly PromptV2Content[],
+  carried: readonly PromptV2Content[],
+  context: string | null
+): PromptV2Content[] {
+  return [
+    { type: "text", content: text || ATTACHMENTS_ONLY_TEXT },
+    ...attachments,
+    ...(carried.length > 0
+      ? [
+          {
+            type: "text" as const,
+            content: "Files attached earlier in this temporary chat:",
+          },
+          ...carried,
+        ]
+      : []),
+    ...(context ? [{ type: "text" as const, content: context }] : []),
+  ]
+}
+
+function attachmentCount(attachments?: TemporaryChatAttachments): number {
+  if (!attachments) return 0
+  return (
+    attachments.images.length +
+    attachments.documents.length +
+    attachments.audios.length
+  )
+}
+
+/** The prompt part a finished upload becomes. */
+function uploadPart(
+  upload: TemporaryUpload,
+  kind: "image" | "file"
+): PromptV2Content {
+  if (kind === "image") return { type: "image", content: upload.url }
+  return {
+    type: upload.contentType as PromptContentType,
+    content: upload.url,
+    originalFilename: upload.originalFilename,
+  }
+}
+
+/** Shown on the turn when its files could not be uploaded. */
+const UPLOAD_FAILED =
+  "Your files couldn't be uploaded, so nothing was sent. They're back in the composer — try again."
 
 /** Append streamed text to the trailing text part, or start one. */
 function appendText(output: ContentV2[], text: string): void {
@@ -127,10 +243,12 @@ export interface TemporaryChatTurn {
   /** The message currently streaming, if any. */
   streamingMessageID: () => string | null
   /**
-   * Send a message into the active temporary chat, creating one if none is
-   * active (or the active one has expired). Resolves when the turn ends.
+   * Send a message, with any attachments, into the active temporary chat,
+   * creating one if none is active (or the active one has expired). The files
+   * are uploaded as temporary uploads that are deleted when the session ends.
+   * Resolves when the turn ends.
    */
-  send: (text: string) => Promise<void>
+  send: (text: string, attachments?: TemporaryChatAttachments) => Promise<void>
   /** Abandon the running turn. What arrived so far stays on screen. */
   cancel: () => void
 }
@@ -163,6 +281,9 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
   let requestSeq = 0
   let promptInFlight = false
   let disposed = false
+  // Uploads for the send that has not started its prompt yet. Aborted by
+  // Stop, a newer send or unmount so abandoned files stop uploading.
+  let uploadAbort: AbortController | null = null
 
   const markIdle = (): void => {
     inFlightMessageID = null
@@ -172,6 +293,8 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
 
   onCleanup(() => {
     disposed = true
+    uploadAbort?.abort()
+    uploadAbort = null
     if (promptInFlight) {
       promptInFlight = false
       void cancelPrompt()
@@ -183,6 +306,8 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     const chatID = activeTemporaryChatID()
     const messageID = inFlightMessageID
     requestSeq += 1
+    uploadAbort?.abort()
+    uploadAbort = null
     if (promptInFlight) {
       promptInFlight = false
       void cancelPrompt()
@@ -194,15 +319,20 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     markIdle()
   }
 
-  const send = async (text: string): Promise<void> => {
+  const send = async (
+    text: string,
+    attachments?: TemporaryChatAttachments
+  ): Promise<void> => {
     const trimmed = text.trim()
-    if (!trimmed) return
-    if (!user()?.uid) return
+    const fileCount = attachmentCount(attachments)
+    if (!trimmed && fileCount === 0) return
+    const currentUser = user()
+    if (!currentUser?.uid) return
 
     // A second send while one is running supersedes it: the backend holds a
     // single-prompt lock, and without stopping the old stream the new request
     // would be refused (208) while the old one kept writing.
-    if (promptInFlight) cancel()
+    if (promptInFlight || uploadAbort) cancel()
 
     let chat = (() => {
       const id = activeTemporaryChatID()
@@ -211,15 +341,89 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     if (!chat || isTemporaryChatExpired(chat)) chat = createTemporaryChat()
     const chatID = chat.id
     const context = temporaryChatTranscriptContext(chat.messages)
+    const carried = temporaryChatCarriedDocuments(chat.messages)
 
     const seq = ++requestSeq
     const isCurrent = (): boolean => seq === requestSeq && !disposed
+    inFlightMessageID = null
+    setTemporaryChatStreaming(true)
+
+    // Upload first (DITTO-834, DITTO-2499): the model reads attachments from
+    // storage, so a turn that cannot upload its files must not go out
+    // without them.
+    let attachmentParts: PromptV2Content[] = []
+    if (attachments && fileCount > 0) {
+      const abort = new AbortController()
+      uploadAbort = abort
+      const options = {
+        expiresAt: chat.expiresAt,
+        user: currentUser,
+        signal: abort.signal,
+      }
+      const track = (
+        result: TemporaryUpload | Error,
+        kind: "image" | "file"
+      ): PromptV2Content | Error => {
+        if (result instanceof Error) return result
+        // Recorded as soon as it exists, even if a sibling fails, so the
+        // session end deletes it.
+        recordTemporaryChatUploads(chatID, [result.storageKey])
+        return uploadPart(result, kind)
+      }
+      const jobs: Array<Promise<PromptV2Content | Error>> = [
+        ...attachments.images.map((image) =>
+          uploadTemporaryChatAttachment(image, "image", "", options).then(
+            (result) => track(result, "image")
+          )
+        ),
+        ...attachments.documents.map((doc) => {
+          const contentType = documentContentTypeFor(
+            doc,
+            getEffectiveFileType(doc)
+          )
+          return contentType
+            ? uploadTemporaryChatAttachment(
+                doc,
+                "file",
+                contentType,
+                options
+              ).then((result) => track(result, "file"))
+            : Promise.resolve(new Error(`Unsupported document ${doc.name}`))
+        }),
+        ...attachments.audios.map((audio) =>
+          uploadTemporaryChatAttachment(
+            audio,
+            "file",
+            getEffectiveFileType(audio) || audio.type,
+            options
+          ).then((result) => track(result, "file"))
+        ),
+      ]
+      const results = await Promise.all(jobs)
+      if (uploadAbort === abort) uploadAbort = null
+      if (!isCurrent()) return
+      if (results.some((result) => result instanceof Error)) {
+        const messageID = beginTemporaryChatTurn(
+          chatID,
+          trimmed ? [{ type: "text", content: trimmed }] : []
+        )
+        finishTemporaryChatTurn(chatID, messageID, {
+          status: "error",
+          error: UPLOAD_FAILED,
+        })
+        requestTemporaryChatAttachmentRestore(chatID, attachments)
+        markIdle()
+        return
+      }
+      attachmentParts = results as PromptV2Content[]
+    }
+
     const messageID = beginTemporaryChatTurn(chatID, [
-      { type: "text", content: trimmed },
+      ...(trimmed ? [{ type: "text" as const, content: trimmed }] : []),
+      ...attachmentParts,
     ])
     inFlightMessageID = messageID
     setStreamingMessageID(messageID)
-    setTemporaryChatStreaming(true)
     const edit = (update: (output: ContentV2[]) => void): void => {
       if (isCurrent()) updateTemporaryChatOutput(chatID, messageID, update)
     }
@@ -227,16 +431,12 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     promptInFlight = true
     try {
       await prompt({
-        // The message must be the FIRST text part: the backend takes the
-        // first text part as "the" query for retrieval embedding. Context is
-        // a separate part so the model sees the chat without it being
-        // mistaken for something the user just pasted.
-        input: context
-          ? [
-              { type: "text", content: trimmed },
-              { type: "text", content: context },
-            ]
-          : [{ type: "text", content: trimmed }],
+        input: temporaryChatTurnInput(
+          trimmed,
+          attachmentParts,
+          carried,
+          context
+        ),
         // No session: with the temporary-chat surface context the backend
         // reads memories for the turn but persists nothing.
         sessionId: null,
