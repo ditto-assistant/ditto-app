@@ -1331,9 +1331,7 @@ const WebResourcePlanCard: Component<{
                                   </T>
                                 }
                               >
-                                <T>
-                                  Any tax is added on the Stripe checkout page.
-                                </T>
+                                <T>Stripe adds any tax on the checkout page.</T>
                               </Show>{" "}
                               {/* Current quotes credit the full deposit; a
                                   quote made before that still shows its fee. */}
