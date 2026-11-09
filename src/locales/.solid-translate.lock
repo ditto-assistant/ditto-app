@@ -47809,6 +47809,18 @@
     "See which app your chats come from": {
       "hash": "586513dd5b8268a4",
       "source": "See which app your chats come from"
+    },
+    "A more readable sidebar": {
+      "hash": "0d59af2e1bfe3f9c",
+      "source": "A more readable sidebar"
+    },
+    "Read sidebar details more easily": {
+      "hash": "88300abfa7c4d6df",
+      "source": "Read sidebar details more easily"
+    },
+    "Sidebar labels, counts, and notes that were smaller than 12px are now at least 12px, making them easier to read.": {
+      "hash": "2543eed28210dba1",
+      "source": "Sidebar labels, counts, and notes that were smaller than 12px are now at least 12px, making them easier to read."
     }
   }
 }
