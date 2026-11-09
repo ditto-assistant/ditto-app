@@ -182,6 +182,11 @@ import {
   withStoppedNotice,
 } from "@/lib/chatSocketBridge"
 import { buildChatTimeline, turnRowKey } from "@/lib/chatTimeline"
+import {
+  isTurnPendingDelete,
+  linkPendingDeleteTurn,
+  withoutPendingDeletes,
+} from "@/lib/pendingMessageDeletes"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -564,6 +569,24 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   }))
   const chatQueueState = useChatQueueSnapshot(() =>
     chatQueueKey(activeGraph().kgID, activeAgentID())
+  )
+  // A turn deleted while saving and then saved while the app was closed
+  // reaches no rename here; its queue row names the saved pair instead.
+  createEffect(
+    () =>
+      (chatQueueState()?.items ?? []).flatMap((row) => {
+        const pairID = (row.metadata as { resultPairID?: unknown } | null)
+          ?.resultPairID
+        return typeof pairID === "string" && pairID
+          ? [`${row.messageID || row.id}|${row.clientMessageID}|${pairID}`]
+          : []
+      }),
+    (links) => {
+      for (const entry of links) {
+        const [turnID, clientMessageID, pairID] = entry.split("|")
+        linkPendingDeleteTurn(turnID, pairID, clientMessageID)
+      }
+    }
   )
   const failedPrompts = createChatFeedFailedPrompts(
     chatQueueState,
@@ -1015,14 +1038,27 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
 
   // With normal column flow, we need to reverse messages for display
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
-  const displayMessages = createMemo(() => messages().slice().reverse())
+  // Rows deleted while still saving stay hidden through refetches, socket
+  // projections and reloads until their saved pair is gone (ditto-app#4064).
+  const displayMessages = createMemo(() =>
+    withoutPendingDeletes(messages()).slice().reverse()
+  )
   const isLoading = createMemo(
     () =>
       !isNewChatSurface() &&
       (switchingThread() || conversationHistory.isLoading() || isAuthLoading())
   )
+  const visibleFailedPrompts = createMemo(() =>
+    failedPrompts().filter(
+      (prompt) =>
+        !isTurnPendingDelete(prompt.messageID || prompt.id) &&
+        !isTurnPendingDelete(prompt.clientMessageID)
+    )
+  )
+  // Rows deleted while saving do not count: a thread whose only rows were
+  // deleted shows its empty state.
   const hasContentRaw = createMemo(
-    () => messages().length > 0 || failedPrompts().length > 0
+    () => displayMessages().length > 0 || visibleFailedPrompts().length > 0
   )
 
   // One-way latch: once the feed has loaded content for this thread, stays true
@@ -1046,7 +1082,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       }
     }
   )
-  const hasContent = () => feedReadiness().ready || hasContentRaw()
+  // Rows exist but every one was deleted while saving: empty, latch or not.
+  // (The flicker the latch guards against has no rows at all.)
+  const onlyPendingDeletes = () =>
+    !hasContentRaw() && (messages().length > 0 || failedPrompts().length > 0)
+  const hasContent = () =>
+    hasContentRaw() || (feedReadiness().ready && !onlyPendingDeletes())
   // First-run setup lives on its own route (/onboarding) now; the feed only
   // ever renders real history.
   const chatDisplayMessages = displayMessages
@@ -1379,7 +1420,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // A cold reload starts on "new-chat", but durable failed prompts must win over
   // that empty surface so a refresh can never hide the user's retry controls.
   const showHome = createMemo(
-    () => isNewChatSurface() && !isLoading() && failedPrompts().length === 0
+    () =>
+      isNewChatSurface() && !isLoading() && visibleFailedPrompts().length === 0
   )
   // Identity of the transcript on screen. Doubles as the reset key for the
   // fresh-load scroll and as the key the leave-and-return position is filed
@@ -1947,7 +1989,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             <MessagesList
                               reserveLatestTurn={reserveLatestTurn()}
                               messages={chatDisplayMessages()}
-                              failedPrompts={failedPrompts()}
+                              failedPrompts={visibleFailedPrompts()}
                               streamingAssistant={streamingAssistant()}
                               userAvatarSrc={userAvatarSrc()}
                               ownerName={ownerName()}
