@@ -6404,6 +6404,44 @@ export default function SendMessage(props: SendMessageProps) {
     // acknowledgement takes, also used when the turn is known only from its
     // frames.
     let adoptAcceptedTurn: ((turnID: string) => void) | null = null
+    // A Stop pressed while this send was in flight, carried out once the
+    // server's turn is known (or reported when it cannot be). Shared by every
+    // path that learns of the accepted turn after the send settled.
+    const carryOutHeldStop = (
+      turnID: string | null,
+      heldScope: string | undefined,
+      // Runs only when the Stop is really carried out, just before it.
+      beforeStop?: () => void
+    ) => {
+      if (heldScope !== undefined && composerScopeKey() !== heldScope) return
+      // Stop acts on the composer's current turn; a newer send now owns it,
+      // so this Stop must not take it over.
+      const newerSend =
+        submitInFlight ||
+        (activeSubmission !== null && activeSubmission !== ownedSubmission)
+      if (!turnID || newerSend) {
+        // The Stop cannot be carried out on this turn: say so rather than
+        // drop it, or the turn runs on as if Stop were ignored.
+        toast.info(
+          newerSend
+            ? t(
+                msg(
+                  "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message."
+                )
+              )
+            : t(
+                msg(
+                  "Couldn't stop the response yet. Press Stop once it starts."
+                )
+              )
+        )
+        return
+      }
+      beforeStop?.()
+      setActiveCommandTurnID(turnID)
+      flush()
+      void handleStopGeneration()
+    }
     submitCancelled = false
     let receipt: ComposeSubmitReceipt = {
       status: "failed",
@@ -7663,37 +7701,9 @@ export default function SendMessage(props: SendMessageProps) {
                   setIsWaitingForResponse(isAnyThreadWaiting())
                 }
               }
-              if (heldScope !== undefined && composerScopeKey() !== heldScope)
-                return
-              // Stop acts on the composer's current turn; a newer send now
-              // owns it, so this Stop must not take it over.
-              const newerSend =
-                submitInFlight ||
-                (activeSubmission !== null &&
-                  activeSubmission !== ownedSubmission)
-              if (!turnID || newerSend) {
-                // The Stop cannot be carried out on this turn: say so rather
-                // than drop it, or the turn runs on as if Stop were ignored.
-                // This thread's waiting state was released above; a newer
-                // send's is its own.
-                toast.info(
-                  newerSend
-                    ? t(
-                        msg(
-                          "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message."
-                        )
-                      )
-                    : t(
-                        msg(
-                          "Couldn't stop the response yet. Press Stop once it starts."
-                        )
-                      )
-                )
-                return
-              }
-              setActiveCommandTurnID(turnID)
-              flush()
-              void handleStopGeneration()
+              // This thread's waiting state was released above; a newer
+              // send's is its own.
+              carryOutHeldStop(turnID, heldScope)
             })()
           }
           receipt = {
@@ -7734,21 +7744,42 @@ export default function SendMessage(props: SendMessageProps) {
           flush()
           const restoredRevision = restored ? observeComposerRevision() : null
           finishSubmissionWaiting()
-          const unconfirmed = t(
-            msg(
-              "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here."
-            )
-          )
+          // Only say where the text is when it really went back in the box.
+          const unconfirmed = restored
+            ? t(
+                msg(
+                  "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here."
+                )
+              )
+            : t(
+                msg(
+                  "Couldn't confirm your message was sent. If Ditto received it, the reply will appear here."
+                )
+              )
           toast.warning(unconfirmed)
+          // A Stop pressed during the send applies to the turn if it turns up.
+          const holdStop = !!ownedSubmission.stopOnAck
+          const heldScope = ownedSubmission.stopScope
           const watch = turnAcceptance
           if (watch) {
             keepAcceptanceWatch = true
             void (async () => {
               const late = await watch.wait(TURN_RECONCILE_MS)
+              const lateTurnID =
+                late && holdStop && !late.turnID
+                  ? await watch.named(HELD_STOP_NAME_WAIT_MS)
+                  : (late?.turnID ?? null)
               watch.dispose()
               if (!late || !sameSubmissionAccount()) return
-              if (late.turnID && adoptAcceptedTurn)
-                adoptAcceptedTurn(late.turnID)
+              if (lateTurnID && adoptAcceptedTurn) adoptAcceptedTurn(lateTurnID)
+              if (holdStop)
+                carryOutHeldStop(lateTurnID, heldScope, () => {
+                  // Waiting was released when the outcome was unknown; the
+                  // turn is running after all, so Stop has something to stop,
+                  // as on the accepted path.
+                  setThreadWaiting(targetAgentID, true, undefined, target.kgID)
+                  setIsWaitingForResponse(true)
+                })
               if (
                 restoredRevision &&
                 composerRevisions.owns(
@@ -7764,7 +7795,13 @@ export default function SendMessage(props: SendMessageProps) {
                 setAudios([])
                 flush()
               }
-              setRollbackData(null)
+              // The rollback slot is global: a newer send's snapshot is its own.
+              if (
+                !submitInFlight &&
+                (activeSubmission === null ||
+                  activeSubmission === ownedSubmission)
+              )
+                setRollbackData(null)
               void refetchConversationHistory()
               toast.info(t(msg("Your message was sent after all.")))
             })()
