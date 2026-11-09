@@ -35,6 +35,7 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { DittoHTTPError } from "@/types/errors"
+import { desktopMusicLease, withDesktopMusicMetadata } from "@/desktop/desktopMusicTools"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
 
@@ -473,8 +474,10 @@ export function chatSocketURL(
 }
 
 export async function executeChatCommandREST(
-  command: ChatCommandRequest
+  command: ChatCommandRequest,
+  userID?: string
 ): Promise<ChatSocketEvent> {
+  command = musicCommand(command, userID)
   const event = await fetchDittoAPIOrThrow(
     "/api/v5/agents/chat/commands",
     ChatSocketEventSchema,
@@ -492,6 +495,14 @@ function newChatCommandID(): string {
     globalThis.crypto?.randomUUID?.() ??
     `command-${Date.now()}-${Math.random().toString(36).slice(2)}`
   )
+}
+
+function musicCommand(command: ChatCommandRequest, userID?: string): ChatCommandRequest {
+  if (command.name !== "turn.submit" && command.name !== "turn.edit.commit") return command
+  const value = command.payload.metadata
+  const metadata = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+  const current = withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID)
+  return { ...command, payload: { ...command.payload, metadata: command.name === "turn.edit.commit" ? { ...current, desktopToolsLease: desktopMusicLease(getAPIBaseURL(), userID) } : current } }
 }
 
 // ---------------------------------------------------------------------------
@@ -963,7 +974,7 @@ export function createChatSocketClient(
   async function commandOverREST(
     command: ChatCommandRequest
   ): Promise<ChatSocketEvent> {
-    const event = await executeChatCommandREST(command)
+    const event = await executeChatCommandREST(command, userID)
     const result = chatCommandResult(event)
     const messages = result?.messages ?? []
     if (messages.length > 0) {
@@ -1445,16 +1456,17 @@ export function createChatSocketClient(
         ...input,
         commandID: input.commandID || newChatCommandID(),
       }
+      const localCommand = musicCommand(command, options.userID)
       if (socket && socketOpen && socket.readyState === WS_OPEN) {
         try {
-          return await commandOverSocket(command)
+          return await commandOverSocket(localCommand)
         } catch (error) {
           if (!(error instanceof ChatSocketUnavailableError) || !started) {
             throw error
           }
         }
       }
-      return commandOverREST(command)
+      return commandOverREST(localCommand)
     },
     enqueue(topic, input) {
       return sendFrame({
@@ -1462,7 +1474,7 @@ export function createChatSocketClient(
         topic,
         clientMessageID: input.clientMessageID,
         content: input.content,
-        metadata: input.metadata,
+        metadata: withDesktopMusicMetadata(input.metadata, getAPIBaseURL(), options.userID),
       })
     },
     claim(topic) {
@@ -1474,7 +1486,7 @@ export function createChatSocketClient(
         topic,
         messageID,
         content: input.content,
-        metadata: input.metadata,
+        metadata: { ...withDesktopMusicMetadata(input.metadata, getAPIBaseURL(), options.userID), desktopToolsLease: desktopMusicLease(getAPIBaseURL(), options.userID) },
       })
     },
     sendStatus(topic, messageID, statusValue) {
@@ -1642,7 +1654,7 @@ export function enqueueChatMessageREST(
       return `${path}?kg=${encodeURIComponent(kgID)}`
     },
     ChatSocketEventSchema,
-    { method: "POST", body: input }
+    { method: "POST", body: { ...input, metadata: withDesktopMusicMetadata(input.metadata, getAPIBaseURL()) } }
   )
 }
 
@@ -1673,7 +1685,7 @@ export function editQueuedChatMessageREST(
         agentID || "main"
       )}/chat/messages/${encodeURIComponent(messageID)}?kg=${encodeURIComponent(kgID)}`,
     ChatSocketEventSchema,
-    { method: "PATCH", body: input }
+    { method: "PATCH", body: { ...input, metadata: { ...withDesktopMusicMetadata(input.metadata, getAPIBaseURL()), desktopToolsLease: desktopMusicLease(getAPIBaseURL()) } } }
   )
 }
 

@@ -12,6 +12,7 @@ import {
   type ChatWebSocketLike,
   createChatSocketClient,
   enqueueChatMessageREST,
+  editQueuedChatMessageREST,
   listChatQueueSummariesREST,
   mintChatSocketTicket,
   newClientMessageID,
@@ -21,6 +22,7 @@ import {
   userTopic,
   writeChatSocketLastEventIDs,
 } from "./chatSocket"
+import { clearDesktopMusicLease, setDesktopMusicLease } from "@/desktop/desktopMusicTools"
 
 const mocks = vi.hoisted(() => ({
   fetchDittoAPI: vi.fn(),
@@ -132,6 +134,7 @@ function setDocumentVisibility(value: DocumentVisibilityState) {
 }
 
 beforeEach(() => {
+  clearDesktopMusicLease("u1")
   vi.useFakeTimers()
   localStorage.clear()
   mocks.fetchDittoAPI.mockReset()
@@ -281,7 +284,7 @@ describe("createChatSocketClient", () => {
 
     expect(sockets[0].sentFrames()).toEqual([
       { type: "claim", topic: "user:u1" },
-      { type: "update", topic: "user:u1", messageID: "m1", content: "edited" },
+      { type: "update", topic: "user:u1", messageID: "m1", content: "edited", metadata: { desktopToolsLease: "" } },
       {
         type: "status",
         topic: "user:u1",
@@ -291,6 +294,31 @@ describe("createChatSocketClient", () => {
       { type: "steer", topic: "user:u1", messageID: "m1" },
     ])
     client.close()
+  })
+
+  it.each(["socket", "REST"])("keeps music commands bound to the client account over %s", async (transport) => {
+    const { client, sockets } = makeClient({ mintTicket: async () => ({ ticket: "ticket", expiresAt: "", capabilities: [CHAT_COMMAND_CAPABILITY] }) })
+    client.connect()
+    await flush()
+    if (transport === "socket") {
+      sockets[0].open()
+      sockets[0].serverEvent({ type: "ready", capabilities: [CHAT_COMMAND_CAPABILITY] })
+    }
+    setDesktopMusicLease("u2", "other-account-lease", "https://staging-api.heyditto.ai", () => "u2")
+    try {
+      for (const name of ["turn.submit", "turn.edit.commit"] as const) {
+        mocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({ type: "command.ack", commandID: name, data: {} })
+        const pending = client.executeCommand({ commandID: name, name, target: { threadID: "main" }, payload: { content: "hello", metadata: { custom: "keep", desktopToolsLease: "stale" } } })
+        const command = transport === "socket" ? sockets[0].sentFrames().at(-1)! : mocks.fetchDittoAPIOrThrow.mock.calls.at(-1)![2].body
+        const ack = { type: "command.ack", commandID: name, data: {} }
+        if (transport === "socket") sockets[0].serverEvent(ack)
+        await pending
+        expect(command.payload.metadata).toEqual(name === "turn.submit" ? { custom: "keep" } : { custom: "keep", desktopToolsLease: "" })
+      }
+    } finally {
+      clearDesktopMusicLease("u2")
+      client.close()
+    }
   })
 
   it("negotiates capabilities and resolves commands by commandID", async () => {
@@ -1170,6 +1198,16 @@ describe("createChatSocketClient", () => {
 })
 
 describe("REST fallbacks", () => {
+  it("rebinds an edited queued message to the live music lease and explicitly clears a revoked lease", () => {
+    const input = { content: "edited", metadata: { custom: "keep", desktopToolsLease: "old" } }
+    setDesktopMusicLease("u1", "current", "https://staging-api.heyditto.ai", () => "u1")
+    editQueuedChatMessageREST("thread", "message", input, "")
+    expect(mocks.fetchDittoAPIOrThrow.mock.calls.at(-1)?.[2].body.metadata).toEqual({ custom: "keep", desktopToolsLease: "current" })
+    clearDesktopMusicLease("u1")
+    editQueuedChatMessageREST("thread", "message", input, "")
+    expect(mocks.fetchDittoAPIOrThrow.mock.calls.at(-1)?.[2].body.metadata).toEqual({ custom: "keep", desktopToolsLease: "" })
+    expect(input.metadata.desktopToolsLease).toBe("old")
+  })
   it("sends the canonical kg on non-main queue writes", () => {
     enqueueChatMessageREST(
       "thread-1",
