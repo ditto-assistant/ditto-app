@@ -14,6 +14,7 @@ import {
   Loading,
   Match,
   onCleanup,
+  onSettled,
   Show,
   Switch,
   untrack,
@@ -182,6 +183,7 @@ import {
   withStoppedNotice,
 } from "@/lib/chatSocketBridge"
 import { buildChatTimeline, turnRowKey } from "@/lib/chatTimeline"
+import { createVirtualRows } from "@/lib/chat/virtualRows"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -2244,6 +2246,22 @@ interface MessagesListProps {
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
+  // Deliberately simulator-only while find, selection, stateful cards and
+  // cross-engine anchoring are being validated. Production stays unchanged.
+  const virtualRows =
+    import.meta.env.VITE_SIMULATOR &&
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("virtualTurns") === "1"
+      ? createVirtualRows(true)
+      : undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid assigns this ref in JSX
+  let listElement: HTMLDivElement | undefined
+  if (virtualRows) {
+    onSettled(() => {
+      const root = listElement?.closest<HTMLElement>(".messages-scroll-view")
+      if (root) return virtualRows.attach(root)
+    })
+  }
   // Which compaction summary is open (key from compactionEntryKey), if any.
   const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
     null
@@ -2271,6 +2289,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   return (
     <div
       class="messages-list"
+      ref={listElement}
       data-reserve-latest={props.reserveLatestTurn ? "true" : undefined}
     >
       <Show when={props.foldedThreadOrigin && props.onBackToMainChat}>
@@ -2293,6 +2312,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         )}
       </Show>
       <ServerMessages
+        virtualRows={virtualRows}
         messages={props.messages}
         foldedThreads={props.foldedThreads}
         onOpenFoldedThread={props.onOpenFoldedThread}
@@ -2383,6 +2403,7 @@ const SummarizingIndicator: Component = () => {
 // ----------------------------------------------------------------------------
 
 interface ServerMessagesProps {
+  virtualRows?: ReturnType<typeof createVirtualRows>
   messages: Memory[]
   foldedThreads?: readonly FoldedThreadMarker[]
   onOpenFoldedThread?: (threadId: string) => void
@@ -2848,11 +2869,32 @@ export type TurnPhase = "pending" | "streaming" | "final" | "failed"
 interface TurnRowProps {
   /** The timeline key: the id the turn was first drawn with. */
   rowKey: string
+  virtualRows?: ReturnType<typeof createVirtualRows>
   memory?: Memory
   failed?: ChatSocketEvent
   streamingAssistant: StreamingAssistant | null
   latestMessageId?: string
   children: JSX.Element
+}
+
+/** Keep rich or incomplete turns live until their local state is durable. */
+const isPlainCompletedTurn = (memory: Memory | undefined) => {
+  if (
+    !memory ||
+    memory.interrupted ||
+    memory.metadata ||
+    memory.messageOrigin ||
+    memory.sourceContext ||
+    memory.source ||
+    memory.seedMemories?.length ||
+    !memory.input?.length ||
+    !memory.output?.length
+  )
+    return false
+  return [...memory.input, ...memory.output].every(
+    (part) =>
+      part.type === "text" && !part.a2ui && !part.safety && !part.artifactId
+  )
 }
 
 /**
@@ -2862,6 +2904,44 @@ interface TurnRowProps {
  * is the identity that does not change.
  */
 const TurnRow: Component<TurnRowProps> = (props) => {
+  let rowElement: HTMLDivElement | undefined
+  const virtual = props.virtualRows?.register(
+    props.rowKey,
+    () =>
+      !props.failed &&
+      isPlainCompletedTurn(props.memory) &&
+      props.memory?.id !== props.streamingAssistant?.pendingMessageId
+  )
+  onCleanup(() => virtual?.dispose())
+  if (virtual) {
+    createEffect(
+      () => {
+        if (virtual.mounted()) return null
+        const memory = props.memory
+        return JSON.stringify([
+          memory?.input,
+          memory?.output,
+          memory?.metadata,
+          memory?.seedMemories,
+          memory?.messageOrigin,
+          memory?.interrupted,
+          memory?.timestamp,
+          memory?.authorUID,
+          memory?.source,
+          memory?.sourceContext,
+          memory?.agentSaved,
+          memory?.retrievalMetadata,
+          memory?.tokenUsage,
+          memory?.feedbackType,
+          memory?.feedbackComment,
+        ])
+      },
+      (current, previous) => {
+        if (current !== null && previous != null && current !== previous)
+          virtual.invalidate()
+      }
+    )
+  }
   const messageId = () =>
     props.memory?.id ?? props.failed?.messageID ?? props.failed?.id ?? ""
   const isPending = () =>
@@ -2887,6 +2967,25 @@ const TurnRow: Component<TurnRowProps> = (props) => {
   return (
     <div
       class="message-pair"
+      ref={(element) => {
+        rowElement = element
+        virtual?.ref(element)
+      }}
+      style={
+        virtual && (!virtual.mounted() || virtual.retainedProxy())
+          ? {
+              height: `${virtual.height()}px`,
+              "box-sizing": "border-box",
+              position: "relative",
+            }
+          : undefined
+      }
+      data-virtual-turn={
+        virtual && !virtual.mounted() ? "placeholder" : undefined
+      }
+      data-virtual-eligible={
+        virtual ? String(isPlainCompletedTurn(props.memory)) : undefined
+      }
       data-message-id={messageId()}
       data-turn-key={props.rowKey}
       data-turn-phase={phase()}
@@ -2900,8 +2999,124 @@ const TurnRow: Component<TurnRowProps> = (props) => {
           : undefined
       }
     >
-      {props.children}
+      {virtual ? (
+        <>
+          <Show when={!virtual.mounted() || virtual.retainedProxy()}>
+            <span
+              data-virtual-find-proxy
+              tabindex={0}
+              onFocus={() => virtual.revealForKeyboard()}
+              style={{
+                position: "absolute",
+                inset: "0",
+                "clip-path": "inset(100%)",
+                "pointer-events": "none",
+                "white-space": "pre-wrap",
+              }}
+            >
+              {virtual.searchableText()}
+            </span>
+          </Show>
+          <Show when={virtual.mounted()}>
+            <Show
+              when={virtual.retainedProxy() && rowElement}
+              fallback={
+                <div style={{ display: "contents" }}>{props.children}</div>
+              }
+            >
+              {(row) => (
+                <RetainedTurnOverlay
+                  row={row()}
+                  setHeight={virtual.setMeasuredHeight}
+                  overlayRef={virtual.overlayRef}
+                >
+                  {props.children}
+                </RetainedTurnOverlay>
+              )}
+            </Show>
+          </Show>
+        </>
+      ) : (
+        props.children
+      )}
     </div>
+  )
+}
+
+/**
+ * A selected placeholder must stay in the native selection, but mounting its
+ * real subtree beside it makes Chromium insert block separators into copied
+ * text. Keep the live row outside the selected range, positioned over the
+ * unchanged placeholder in the same scrolling content.
+ */
+const RetainedTurnOverlay: Component<{
+  row: HTMLElement
+  setHeight: (height: number) => void
+  overlayRef: (element: HTMLElement | undefined) => void
+  children: JSX.Element
+}> = (props) => {
+  const host = props.row.closest<HTMLElement>(".messages-scroll-view")!
+  const list = props.row.closest<HTMLElement>(".messages-list")!
+  const initialRow = props.row.getBoundingClientRect()
+  const initialHost = host.getBoundingClientRect()
+  let overlay: HTMLDivElement | undefined
+  onCleanup(() => props.overlayRef(undefined))
+  onSettled(() => {
+    if (!overlay) return
+    const element = overlay
+    let frame = 0
+    const measure = () => {
+      frame = 0
+      if (!props.row.isConnected || !host.isConnected) return
+      const row = props.row.getBoundingClientRect()
+      const bounds = host.getBoundingClientRect()
+      element.style.top = `${row.top - bounds.top + host.scrollTop - host.clientTop}px`
+      element.style.left = `${row.left - bounds.left + host.scrollLeft - host.clientLeft}px`
+      element.style.width = `${row.width}px`
+      const height = element.getBoundingClientRect().height
+      if (Math.abs(height - row.height) > 0.5) props.setHeight(height)
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure)
+    }
+    const resize = new ResizeObserver(schedule)
+    resize.observe(host)
+    resize.observe(list)
+    resize.observe(props.row)
+    resize.observe(element)
+    const mutations = new MutationObserver(schedule)
+    mutations.observe(list, { childList: true, subtree: true })
+    window.addEventListener("resize", schedule)
+    measure()
+    return () => {
+      resize.disconnect()
+      mutations.disconnect()
+      window.removeEventListener("resize", schedule)
+      if (frame) cancelAnimationFrame(frame)
+    }
+  })
+  return (
+    <Portal mount={host}>
+      <div
+        ref={(element) => {
+          overlay = element
+          props.overlayRef(element)
+        }}
+        class="message-pair"
+        data-virtual-selection-overlay={props.row.dataset.turnKey}
+        style={{
+          position: "absolute",
+          top: `${initialRow.top - initialHost.top + host.scrollTop - host.clientTop}px`,
+          left: `${initialRow.left - initialHost.left + host.scrollLeft - host.clientLeft}px`,
+          width: `${initialRow.width}px`,
+          "box-sizing": "border-box",
+          "overflow-anchor": "none",
+          "user-select": "none",
+        }}
+      >
+        {props.children}
+      </div>
+    </Portal>
   )
 }
 
@@ -2926,6 +3141,12 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
     )
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
+  if (props.virtualRows) {
+    createEffect(
+      () => props.latestMessageId,
+      (tail) => props.virtualRows?.setTail(tail ? turnRowKey(tail) : undefined)
+    )
+  }
   const inferencePresentation = createMemo(() =>
     projectInferenceTurns(
       timeline().flatMap((entry) =>
@@ -3071,6 +3292,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
             <Show when={memory() || failedMessage()}>
               <TurnRow
                 rowKey={entryKey}
+                virtualRows={props.virtualRows}
                 memory={memory()}
                 failed={failedMessage()}
                 streamingAssistant={props.streamingAssistant}
