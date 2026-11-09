@@ -39,7 +39,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance, formatTokenBalance } from "@/lib/billingFormat"
@@ -549,11 +549,16 @@ const CreditTopUpCard: Component<{
     if (amount === null || amount < MIN_TOKEN_TOPUP_USD) return null
     return estimateTokenTopUpTokens(amount)
   })
+  // Dollars first, as on heyditto.ai/pricing (1B credits = $1 of usage).
   const estimatedWebTopUpLabel = createMemo(() => {
+    const amount = webTopUpUsd()
     const tokens = estimatedWebTopUpTokens()
-    return tokens === null
+    return amount === null || tokens === null
       ? t(msg("Select amount"))
-      : formatTokenBalance(tokens, t)
+      : t(msg("${{amount}} of usage · {{credits}}B credits"), {
+          amount: amount.toLocaleString("en-US"),
+          credits: (tokens / 1_000_000_000).toLocaleString("en-US"),
+        })
   })
   const isBusy = () => isStartingWebCheckout()
 
@@ -638,11 +643,14 @@ const CreditTopUpCard: Component<{
       title={
         <span class="flex items-center gap-2">
           <Coins class="h-4 w-4 text-muted-foreground" />
-          <T>Top up credits</T>
+          <T>Buy credits</T>
         </span>
       }
       description={
-        <T>Add one-time credits when your Ditto balance runs low.</T>
+        <T>
+          A one-time purchase from $<Var>{MIN_TOKEN_TOPUP_USD}</Var>. It does
+          not start a subscription or automatic refills.
+        </T>
       }
     >
       <Show when={!props.companyId && props.showBalance !== false}>
@@ -722,7 +730,7 @@ const CreditTopUpCard: Component<{
                   </div>
                   <div class="shrink-0 sm:min-w-32 sm:text-right">
                     <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      <T>Credits</T>
+                      <T>You get</T>
                     </div>
                     <div class="mt-1 text-sm font-medium">
                       {estimatedWebTopUpLabel()}

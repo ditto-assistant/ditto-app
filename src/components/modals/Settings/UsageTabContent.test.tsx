@@ -75,6 +75,9 @@ describe("UsageTabContent", () => {
     expect(screen.getByText("Billing checkout content")).toBeInTheDocument()
     expect(screen.getByText("$2.50")).toBeInTheDocument()
     expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(
+      screen.getByText("Credits you can spend on usage, shown in dollars.")
+    ).toBeInTheDocument()
     expect(screen.getByText("Billing checkout content")).toHaveAttribute(
       "data-show-balance",
       "false"

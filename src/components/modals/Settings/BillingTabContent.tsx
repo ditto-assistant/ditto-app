@@ -412,12 +412,12 @@ const WebBillingTabContent: Component<{
       />
       <details class="border-t">
         <summary class="billing-disclosure">
-          {/* "Instead" only reads right before someone has a plan. */}
+          {/* The alternative to a plan only reads right before someone has one. */}
           <Show
             when={hasStripeResourceSubscription()}
-            fallback={<T>Buy credits instead</T>}
+            fallback={<T>Or buy credits without a subscription</T>}
           >
-            <T>Buy credits</T>
+            <T>Buy more credits</T>
           </Show>
         </summary>
         <CreditTopUpCard showBalance={props.showBalance} />

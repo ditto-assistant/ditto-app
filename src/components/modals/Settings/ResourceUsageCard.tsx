@@ -36,6 +36,18 @@ export function resourceBillingLabel(
 /** Storage is not billed or metered per plan, so its catalog capacity is not shown. */
 export const displayedCapacity = (resource: string) =>
   resource !== "managed_object_bytes"
+/**
+ * Free and Flex include no monthly credits, so the backend reports an all-zero
+ * allowance. Shown beside a funded balance, "$0.00 used of $0.00" read as a
+ * second, empty balance (DITTO-2647).
+ */
+const includedAllowance = (current: BillingResources) => {
+  const allowance = current.flexibleAllowance
+  return allowance &&
+    (allowance.granted || allowance.used || allowance.reserved)
+    ? allowance
+    : undefined
+}
 
 const ResourceUsageCard: Component<{
   companyId?: string
@@ -61,7 +73,10 @@ const ResourceUsageCard: Component<{
               <T>One shared credit allowance funds usage across resources.</T>
             }
           >
-            <T>Your wallet funds usage. There is no monthly credit reset.</T>
+            <T>
+              Your credit balance pays for usage. Free and Flex do not include
+              monthly credits.
+            </T>
           </Show>
         }
       >
@@ -133,7 +148,7 @@ const ResourceUsageCard: Component<{
                     </T>
                   </p>
                 </Show>
-                <Show when={current().flexibleAllowance}>
+                <Show when={includedAllowance(current())}>
                   {(allowance) => (
                     <div class="space-y-2 text-sm">
                       <h4 class="font-medium">
@@ -220,7 +235,7 @@ const ResourceUsageCard: Component<{
                 <Show when={!props.companyId || !current().ownerFunded}>
                   <dl class="grid grid-cols-2 gap-2 text-sm">
                     <dt>
-                      <T>Purchased-credit balance</T>
+                      <T>Credit balance</T>
                     </dt>
                     <dd>{money(current(), current().wallet.balance)}</dd>
                     <dt>
@@ -240,10 +255,10 @@ const ResourceUsageCard: Component<{
                   </dl>
                   <p class="text-xs text-muted-foreground">
                     <T>
-                      Plan credits are used first, then purchased credits. Use
-                      your existing credits without setting a spend limit or
-                      enabling auto-top-up. Purchase limits apply only to buying
-                      more credits.
+                      Monthly plan credits are used first, then your credit
+                      balance. Use your existing credits without setting a spend
+                      limit or enabling auto-top-up. Purchase limits apply only
+                      to buying more credits.
                     </T>
                   </p>
                 </Show>

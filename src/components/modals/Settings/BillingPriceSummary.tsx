@@ -58,7 +58,7 @@ const BillingPriceSummary: Component<{
               {props.plan.depositAmountCents === undefined
                 ? "—"
                 : money(props.plan.depositAmountCents / 100)}{" "}
-              <T>one time</T>
+              <T>one-time deposit</T>
             </Show>
           </Show>
         </h4>
@@ -159,14 +159,42 @@ const BillingPriceSummary: Component<{
               </Show>
             }
           >
-            <T>No monthly fee. Add credits before you use them.</T>
+            <Show
+              when={props.plan.depositAmountCents}
+              fallback={<T>No subscription or monthly fee.</T>}
+            >
+              {(deposit) => (
+                <T>
+                  No subscription or monthly fee. Your{" "}
+                  <Var>{money(deposit() / 100)}</Var> deposit becomes{" "}
+                  <Var>{money(deposit() / 100)}</Var> of usage credits.
+                </T>
+              )}
+            </Show>
+            <Show when={props.plan.features.paidChatConnections}>
+              {" "}
+              <T>
+                Slack, Telegram and other paid chat connections unlock once the
+                deposit is paid.
+              </T>
+            </Show>
           </Show>
         </p>
         <p class="text-xs text-muted-foreground">
-          <T>
-            Additional usage uses existing purchased credits without a separate
-            opt-in. Auto-top-up is optional.
-          </T>
+          <Show
+            when={props.plan.purchaseType === "deposit"}
+            fallback={
+              <T>
+                Usage beyond what is included comes from your credit balance.
+                Automatic refills stay off unless you turn them on.
+              </T>
+            }
+          >
+            <T>
+              Flex also sets up automatic refills, with a monthly limit you
+              choose. You can turn them off later.
+            </T>
+          </Show>
         </p>
       </Show>
       <Show

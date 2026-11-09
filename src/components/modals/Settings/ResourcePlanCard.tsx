@@ -48,6 +48,9 @@ import { displayedCapacity, resourceBillingLabel } from "./ResourceUsageCard"
 import BillingPriceSummary from "./BillingPriceSummary"
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
+// Plan cards quote whole dollars as heyditto.ai/pricing does ($19, not $19.00).
+const planPrice = (cents: number) =>
+  cents % 100 === 0 ? `$${cents / 100}` : money(cents)
 const date = (value: string) => (value ? new Date(value).toLocaleString() : "")
 // The org owner's Pro plan, with its included and extra seats, funds an org.
 const planChoices = (companyId?: string) =>
@@ -259,10 +262,12 @@ const WebResourcePlanCard: Component<{
   )
   const paygPlan = () =>
     catalog()?.plans.find((plan) => plan.purchaseType === "deposit")
-  // Free and Flex are one tier: Free becomes pay-as-you-go after the first
-  // top-up (the server moves the payer from free to payg). Plan keys stay
-  // separate in the API; this is the label people choose.
-  const freeTierName = () => t(msg("Pay as you go"))
+  // Free and Flex are one choice, as on heyditto.ai/pricing: Free becomes Flex
+  // pay as you go after the first deposit (the server moves the payer from
+  // free to payg). Plan keys stay separate in the API; the card says Free and
+  // its review says Flex, the website's names for the two.
+  const freeTierName = () => t(msg("Free"))
+  const flexName = () => t(msg("Flex pay as you go"))
   const paygQuery = useQuery(() => ({
     queryKey: ["paygBilling", user()?.uid],
     queryFn: getPayg,
@@ -826,7 +831,8 @@ const WebResourcePlanCard: Component<{
       title={<T>Plans and licenses</T>}
       description={
         <T>
-          Choose how to pay for usage, then review the price before continuing.
+          Start free, then pay as you go with Flex or choose a monthly plan. You
+          review the price before paying.
         </T>
       }
     >
@@ -1141,7 +1147,9 @@ const WebResourcePlanCard: Component<{
                               {deposit() ? freeTierName() : plan.name}
                             </strong>
                             <span class="text-base font-semibold tracking-tight sm:text-xl">
-                              {money(deposit() ? 0 : plan.monthlyAmountCents)}
+                              {planPrice(
+                                deposit() ? 0 : plan.monthlyAmountCents
+                              )}
                               <span class="block whitespace-nowrap text-xs font-normal text-muted-foreground">
                                 {deposit()
                                   ? t(msg("to start"))
@@ -1151,24 +1159,33 @@ const WebResourcePlanCard: Component<{
                             <span class="hidden text-xs text-muted-foreground sm:block">
                               {deposit()
                                 ? plan.depositAmountCents === undefined
-                                  ? t(msg("Pay as you go"))
+                                  ? t(msg("Optional Flex: pay as you go"))
                                   : t(
                                       msg(
-                                        "Pay as you go after a {{amount}} top-up"
+                                        "Optional Flex: pay as you go after a {{amount}} deposit"
                                       ),
-                                      { amount: money(plan.depositAmountCents) }
+                                      {
+                                        amount: planPrice(
+                                          plan.depositAmountCents
+                                        ),
+                                      }
                                     )
-                                : t(msg("{{amount}} credits / month"), {
-                                    amount: money(
-                                      (plan.resources.find(
-                                        (resource) =>
-                                          resource.resource === "inference" &&
-                                          resource.quantityUnit ===
-                                            "credit_unit"
-                                      )?.included ?? 0) /
-                                        (plans().creditUnitsPerUSD / 100)
+                                : t(
+                                    msg(
+                                      "Includes {{amount}} of usage each month"
                                     ),
-                                  })}
+                                    {
+                                      amount: planPrice(
+                                        (plan.resources.find(
+                                          (resource) =>
+                                            resource.resource === "inference" &&
+                                            resource.quantityUnit ===
+                                              "credit_unit"
+                                        )?.included ?? 0) /
+                                          (plans().creditUnitsPerUSD / 100)
+                                      ),
+                                    }
+                                  )}
                             </span>
                             <Show when={(plan.includedSeats ?? 1) > 1}>
                               <span class="hidden text-xs text-muted-foreground sm:block">
@@ -1178,7 +1195,7 @@ const WebResourcePlanCard: Component<{
                                   ),
                                   {
                                     seats: plan.includedSeats ?? 1,
-                                    price: money(
+                                    price: planPrice(
                                       plan.additionalSeatAmountCents ?? 0
                                     ),
                                   }
@@ -1198,13 +1215,18 @@ const WebResourcePlanCard: Component<{
                       }}
                     </For>
                   </div>
+                  <p class="text-xs text-muted-foreground">
+                    <T>
+                      Usage is paid with credits: 1B credits = $1 of usage, so
+                      amounts here are shown in dollars.
+                    </T>
+                  </p>
                 </Show>
                 <span class="sr-only" role="status">
                   <Show when={guidedSelection() && reviewingPlan()}>
                     {t(msg("Review {{plan}}"), {
                       plan:
-                        (flexSelected() ? freeTierName() : target()?.name) ??
-                        "",
+                        (flexSelected() ? flexName() : target()?.name) ?? "",
                     })}
                   </Show>
                 </span>
@@ -1212,9 +1234,7 @@ const WebResourcePlanCard: Component<{
                   <h4 class="border-t pt-4 text-sm font-medium">
                     <T>
                       Review{" "}
-                      <Var>
-                        {flexSelected() ? freeTierName() : target()?.name}
-                      </Var>
+                      <Var>{flexSelected() ? flexName() : target()?.name}</Var>
                     </T>
                   </h4>
                 </Show>
@@ -1247,8 +1267,8 @@ const WebResourcePlanCard: Component<{
                     >
                       <p role="status">
                         <T>
-                          Your Flex deposit is settled. Existing credits remain
-                          in your wallet when you choose a subscription.
+                          Flex is active on your account. Your credits stay in
+                          your balance if you later choose Plus or Pro.
                         </T>
                       </p>
                     </Show>
@@ -1273,7 +1293,8 @@ const WebResourcePlanCard: Component<{
                       <Show when={paygQuoteExpired()}>
                         <p role="status">
                           <T>
-                            The Flex quote expired. Preview the deposit again.
+                            The deposit preview expired. Preview the deposit
+                            again.
                           </T>
                         </p>
                       </Show>
@@ -1297,43 +1318,45 @@ const WebResourcePlanCard: Component<{
                           <>
                             <p role="status" class="text-sm">
                               <T>
-                                Payment:{" "}
+                                Deposit:{" "}
                                 <Var>{money(payment().depositAmountCents)}</Var>
-                                .{" "}
-                                <Show
-                                  when={payment().taxCalculatedAtCheckout}
-                                  fallback={
-                                    <>
-                                      <T>Payment total including tax:</T>{" "}
-                                      <Var>{money(payment().grossCents)}</Var>.
-                                    </>
-                                  }
-                                >
+                                .
+                              </T>{" "}
+                              <Show
+                                when={payment().taxCalculatedAtCheckout}
+                                fallback={
                                   <T>
-                                    Tax is calculated on the Stripe checkout
-                                    page.
+                                    Total with tax:{" "}
+                                    <Var>{money(payment().grossCents)}</Var>.
                                   </T>
-                                </Show>{" "}
-                                <Show
-                                  when={payment().feeReserveCents > 0}
-                                  fallback={<T>Usage credits:</T>}
-                                >
-                                  Payment fee reserve:{" "}
+                                }
+                              >
+                                <T>
+                                  Any tax is added on the Stripe checkout page.
+                                </T>
+                              </Show>{" "}
+                              {/* Current quotes credit the full deposit; a
+                                  quote made before that still shows its fee. */}
+                              <Show when={payment().feeReserveCents > 0}>
+                                <T>
+                                  Payment fee held back:{" "}
                                   <Var>{money(payment().feeReserveCents)}</Var>.
-                                  Net usage credits:
-                                </Show>{" "}
+                                </T>{" "}
+                              </Show>
+                              <T>
+                                You get{" "}
                                 <Var>
                                   {money(
                                     payment().creditUnits /
                                       (plans().creditUnitsPerUSD / 100)
                                   )}
-                                </Var>
-                                . Quote expires{" "}
+                                </Var>{" "}
+                                of usage credits. This preview is valid until{" "}
                                 <Var>{date(payment().expiresAt)}</Var>.
                               </T>
                             </p>
                             <label class="flex flex-col gap-1 text-sm">
-                              <T>Monthly automatic-charge limit (USD)</T>
+                              <T>Monthly limit for automatic refills (USD)</T>
                               <input
                                 type="number"
                                 min={
@@ -1353,23 +1376,24 @@ const WebResourcePlanCard: Component<{
                             </label>
                             <p class="text-sm text-muted-foreground">
                               <T>
-                                Minimum monthly limit:{" "}
+                                The limit must be at least{" "}
                                 <Var>
                                   {money(
                                     payment().minimumAutoTopupBudgetCents ??
                                       3250
                                   )}
                                 </Var>
-                                , so one refill has room for applicable tax.
+                                , enough for one $25 refill plus tax.
                               </T>
                             </p>
                             <p class="text-sm">
                               <T>
-                                After the initial $5 payment, automatically add
-                                $25 of credits when your balance falls below $2.
-                                Applicable tax counts toward your monthly
-                                automatic-charge limit. You can change the limit
-                                or turn refills off in Plans & usage.
+                                After the $5 deposit, Ditto refills your credits
+                                automatically: when your balance drops below $2,
+                                it charges your card $25 plus any tax and adds
+                                $25 of credits. Refills stop at your monthly
+                                limit. You can change the limit or turn refills
+                                off in Plans & usage.
                               </T>
                             </p>
                             <label class="flex items-start gap-2 text-sm">
@@ -1382,9 +1406,10 @@ const WebResourcePlanCard: Component<{
                               />
                               <span>
                                 <T>
-                                  I authorize the initial payment and saving my
-                                  card for $25 automatic refills below a $2
-                                  balance, within my monthly limit.
+                                  I authorize the $5 deposit and let Ditto save
+                                  my card for $25 automatic refills when my
+                                  balance drops below $2, up to my monthly
+                                  limit.
                                 </T>
                               </span>
                             </label>

@@ -38,6 +38,7 @@ describe("resource credit usage", () => {
         },
       }
       render(() => <ResourceUsageCard />)
+      expect(screen.getByText("Credit balance")).toBeTruthy()
       expect(screen.getByText("$25.00")).toBeTruthy()
       expect(screen.getByText("$5.00")).toBeTruthy()
       expect(screen.getByText("$20.00")).toBeTruthy()
@@ -103,7 +104,7 @@ describe("resource credit usage", () => {
       fundingOwnerUID: "owner",
     })
     render(() => <ResourceUsageCard companyId="org" canManage />)
-    expect(screen.queryByText("Purchased-credit balance")).toBeNull()
+    expect(screen.queryByText("Credit balance")).toBeNull()
     expect(screen.queryByText(/Use your existing credits/)).toBeNull()
   })
 
@@ -118,7 +119,7 @@ describe("resource credit usage", () => {
       })
       render(() => <ResourceUsageCard />)
       expect(
-        screen.getByText(/There is no monthly credit reset\./)
+        screen.getByText(/Free and Flex do not include monthly credits\./)
       ).toBeTruthy()
       expect(screen.queryByText(/Monthly allowances reset/)).toBeNull()
       expect(
@@ -126,6 +127,48 @@ describe("resource credit usage", () => {
       ).toBeNull()
     }
   )
+
+  it.each(["free", "deposit"] as const)(
+    "shows only the credit balance, not an empty allowance, for %s (DITTO-2647)",
+    (purchaseType) => {
+      const current = resourcesFixture({
+        billingModel: "flexible_credits",
+        purchaseType,
+        planKey: purchaseType === "deposit" ? "payg" : "free",
+        // What the backend reports for Free and Flex: no monthly grant.
+        flexibleAllowance: { granted: 0, used: 0, reserved: 0, remaining: 0 },
+      })
+      mocks.snapshot = {
+        ...current,
+        wallet: {
+          ...current.wallet,
+          balance: 1_000_000_000,
+          reserved: 0,
+          available: 1_000_000_000,
+        },
+      }
+      render(() => <ResourceUsageCard />)
+      expect(screen.queryByText("Flexible usage allowance")).toBeNull()
+      expect(screen.queryByText(/used of/)).toBeNull()
+      expect(
+        screen.getByText("Credit balance").nextElementSibling
+      ).toHaveTextContent("$1.00")
+    }
+  )
+
+  it("keeps an included allowance visible once it has been used up", () => {
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      flexibleAllowance: {
+        granted: 10000000000,
+        used: 10000000000,
+        reserved: 0,
+        remaining: 0,
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText(/\$10.00 used of \$10.00/)).toBeTruthy()
+  })
 
   it("shows a payment reconciliation hold while keeping stored data accessible", () => {
     const current = resourcesFixture()

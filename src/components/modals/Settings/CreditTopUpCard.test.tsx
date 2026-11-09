@@ -190,21 +190,34 @@ describe("CreditTopUpCard", () => {
     const { container } = render(() => <CreditTopUpCard />)
 
     expect(
-      screen.getByRole("region", { name: "Top up credits" })
+      screen.getByRole("region", { name: "Buy credits" })
     ).toBeInTheDocument()
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
     expect(
       screen.getByText("Current balance").closest(".settings-row")
     ).not.toBeNull()
-    expect(screen.getByText("Top up credits")).toBeInTheDocument()
+    expect(
+      screen.getByText(/A one-time purchase from \$25\./)
+    ).toHaveTextContent(
+      "It does not start a subscription or automatic refills."
+    )
+    expect(screen.queryByText(/Top up/)).toBeNull()
     expect(screen.getByText("$2.50")).toBeInTheDocument()
     expect(screen.getByLabelText("Amount")).toHaveValue(25)
-    expect(screen.getByText("25.000B credits")).toBeInTheDocument()
+    expect(screen.getByText("You get")).toBeInTheDocument()
+    expect(screen.getByText("$25 of usage · 25B credits")).toBeInTheDocument()
 
+    fireEvent.click(screen.getByRole("button", { name: "$100" }))
+    flush()
+    await waitFor(() => {
+      expect(
+        screen.getByText("$100 of usage · 100B credits")
+      ).toBeInTheDocument()
+    })
     fireEvent.click(screen.getByRole("button", { name: "$25" }))
     flush()
     await waitFor(() => {
-      expect(screen.getByText("25.000B credits")).toBeInTheDocument()
+      expect(screen.getByText("$25 of usage · 25B credits")).toBeInTheDocument()
     })
 
     fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
