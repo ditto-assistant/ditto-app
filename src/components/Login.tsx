@@ -2441,10 +2441,14 @@ const Login = () => {
     if (knownServed) return Promise.resolve(false)
     if (inFlight) return inFlight
     inFlight = (async () => {
+      let timeoutId: ReturnType<typeof setTimeout> | undefined
       const status = await Promise.race([
         fetchRegionAnswer().catch(() => null),
-        new Promise<null>((done) => setTimeout(() => done(null), 4000)),
+        new Promise<null>((done) => {
+          timeoutId = setTimeout(() => done(null), 4000)
+        }),
       ])
+      clearTimeout(timeoutId)
       if (!status) return false
       if (!status.blocked) {
         knownServed = true
