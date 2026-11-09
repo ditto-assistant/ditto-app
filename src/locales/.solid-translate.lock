@@ -47693,6 +47693,18 @@
     "Not confirmed": {
       "hash": "bc1c29a467aef97b",
       "source": "Not confirmed"
+    },
+    "Connect apps on iPhone": {
+      "hash": "8fe38391d578dd7b",
+      "source": "Connect apps on iPhone"
+    },
+    "More reliable app authorization": {
+      "hash": "cf855e8c1502e0ab",
+      "source": "More reliable app authorization"
+    },
+    "You can now start connecting apps from the native iOS app without getting blocked by a pop-up warning. Google Workspace connections continue through the required browser flow, and Ditto confirms each connection before marking it complete.": {
+      "hash": "db19eb928c0d4ece",
+      "source": "You can now start connecting apps from the native iOS app without getting blocked by a pop-up warning. Google Workspace connections continue through the required browser flow, and Ditto confirms each connection before marking it complete."
     }
   }
 }
