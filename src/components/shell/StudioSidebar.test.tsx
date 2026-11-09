@@ -827,3 +827,29 @@ describe("Studio sidebar: the agents pane", () => {
     expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
   })
 })
+
+describe("mobile pane Home row (DITTO-2665)", () => {
+  it("returns to Home from inside a chat and closes the pane", () => {
+    mocks.surface = "chat"
+    const onNavigate = vi.fn()
+    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
+    const home = screen.getByRole("button", { name: "Home" })
+    expect(home.getAttribute("aria-current")).toBeNull()
+    fireEvent.click(home)
+    expect(mocks.openChatDirectory).toHaveBeenCalledTimes(1)
+    expect(onNavigate).toHaveBeenCalledTimes(1)
+  })
+
+  it("marks itself current while Home is open", () => {
+    mocks.surface = "new-chat"
+    render(() => <StudioSidebar mobile />)
+    expect(
+      screen.getByRole("button", { name: "Home" }).getAttribute("aria-current")
+    ).toBe("page")
+  })
+
+  it("is not added to the desktop pane", () => {
+    render(() => <StudioSidebar />)
+    expect(screen.queryByRole("button", { name: "Home" })).toBeNull()
+  })
+})
