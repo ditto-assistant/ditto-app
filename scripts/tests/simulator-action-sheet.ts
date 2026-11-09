@@ -278,6 +278,15 @@ async function phoneRun(browser: Browser, dark: boolean) {
   await page.waitForTimeout(650)
   await touch(cdp, "touchEnd", p.x, p.y)
   await sheet(page).waitFor()
+  // Measure the grip only once the entrance animation has finished.
+  await page.waitForFunction(
+    () =>
+      (document
+        .querySelector('[data-testid="message-action-sheet"]')
+        ?.getAnimations().length ?? 1) === 0,
+    null,
+    { timeout: 5_000 }
+  )
   const grip = await page.getByTestId("message-action-sheet-grip").boundingBox()
   assert.ok(grip)
   const gx = grip!.x + grip!.width / 2

@@ -49,13 +49,21 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
   let dragStart: { y: number; t: number; pointerId: number } | null = null
   let content: HTMLElement | undefined
   let firstAction: HTMLButtonElement | undefined
+  let doneButton: HTMLButtonElement | undefined
+  const hasText = () => props.text.trim().length > 0
   // A touch user did not ask for a keyboard focus ring; focusVisible: false
   // keeps it off where the browser supports the option.
-  const focusFirstAction = () =>
-    firstAction?.focus({
-      preventScroll: true,
-      focusVisible: false,
-    } as FocusOptions)
+  const focusFirstAction = () => {
+    // Select text has its own first control; an empty reply has no Copy, so
+    // fall back to the first control the reply's own row offers.
+    const target =
+      [mode() === "select" ? doneButton : firstAction].find(
+        (element) => element?.isConnected
+      ) ??
+      content?.querySelector<HTMLElement>("button:not([disabled])") ??
+      content
+    target?.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
+  }
 
   // Every opening starts at the action list.
   createEffect(
@@ -169,40 +177,48 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
                 <DialogDescriptionPrimitive class="sr-only">
                   <T>Actions for this reply from Ditto.</T>
                 </DialogDescriptionPrimitive>
-                <div class="message-action-sheet-list" role="group">
-                  <button
-                    type="button"
-                    class="message-action-sheet-item"
-                    ref={(element: HTMLButtonElement) => {
-                      firstAction = element
-                    }}
-                    data-testid="message-action-sheet-copy"
-                    onClick={() => void copy()}
-                  >
-                    <Show
-                      when={copied()}
-                      fallback={<Copy size={20} aria-hidden="true" />}
+                {/* An empty reply (or one hidden by content safety) has
+                    nothing to copy or select. */}
+                <Show when={hasText()}>
+                  <div class="message-action-sheet-list" role="group">
+                    <button
+                      type="button"
+                      class="message-action-sheet-item"
+                      ref={(element: HTMLButtonElement) => {
+                        firstAction = element
+                      }}
+                      data-testid="message-action-sheet-copy"
+                      onClick={() => void copy()}
                     >
-                      <Check size={20} aria-hidden="true" />
-                    </Show>
-                    <span>
-                      <Show when={copied()} fallback={<T>Copy</T>}>
-                        <T>Copied</T>
+                      <Show
+                        when={copied()}
+                        fallback={<Copy size={20} aria-hidden="true" />}
+                      >
+                        <Check size={20} aria-hidden="true" />
                       </Show>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    class="message-action-sheet-item"
-                    data-testid="message-action-sheet-select"
-                    onClick={() => setMode("select")}
-                  >
-                    <TextSelect size={20} aria-hidden="true" />
-                    <span>
-                      <T>Select text</T>
-                    </span>
-                  </button>
-                </div>
+                      <span>
+                        <Show when={copied()} fallback={<T>Copy</T>}>
+                          <T>Copied</T>
+                        </Show>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class="message-action-sheet-item"
+                      data-testid="message-action-sheet-select"
+                      onClick={() => {
+                        setMode("select")
+                        // The button that held focus is gone with the list.
+                        queueMicrotask(() => doneButton?.focus())
+                      }}
+                    >
+                      <TextSelect size={20} aria-hidden="true" />
+                      <span>
+                        <T>Select text</T>
+                      </span>
+                    </button>
+                  </div>
+                </Show>
                 <Show when={props.children}>
                   <div
                     class="message-action-sheet-actions"
@@ -220,6 +236,9 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
               </DialogTitlePrimitive>
               <button
                 type="button"
+                ref={(element: HTMLButtonElement) => {
+                  doneButton = element
+                }}
                 class="message-action-sheet-done"
                 data-testid="message-action-sheet-done"
                 onClick={close}

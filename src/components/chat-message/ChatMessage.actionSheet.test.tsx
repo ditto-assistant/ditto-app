@@ -53,6 +53,7 @@ vi.mock("./MessagePartsRenderer", () => ({
 }))
 
 import ChatMessage from "./ChatMessage"
+import MessageActionSheet from "./MessageActionSheet"
 
 /** Pretend to be a phone (or not) for useMediaQuery. */
 function setPhone(phone: boolean) {
@@ -155,6 +156,62 @@ describe("ChatMessage phone action sheet (DITTO-2635)", () => {
     await settle()
     expect(screen.getByTestId("message-action-sheet")).toBeInTheDocument()
     expect(gestureHaptic).toHaveBeenCalledWith("menu-open")
+  })
+
+  it("swallows only the lift's click, and never a later one", async () => {
+    setPhone(true)
+    renderReply()
+    const text = screen.getByTestId("message-parts-text")
+    const link = screen.getByTestId("reply-link")
+    const click = () => {
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true })
+      link.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    pointer(text, "pointerdown")
+    vi.advanceTimersByTime(500)
+    await settle()
+    expect(click()).toBe(true)
+    expect(click()).toBe(false)
+
+    // A lift that clicks elsewhere must not leave the flag set.
+    pointer(text, "pointerdown")
+    vi.advanceTimersByTime(500)
+    await settle()
+    vi.advanceTimersByTime(1_000)
+    expect(click()).toBe(false)
+  })
+
+  it("keeps the native context menu on links", () => {
+    setPhone(true)
+    renderReply()
+    const menu = (target: Element) => {
+      const event = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      })
+      target.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(menu(screen.getByTestId("reply-link"))).toBe(false)
+    expect(menu(screen.getByTestId("message-parts-text"))).toBe(true)
+  })
+
+  it("offers no text actions for a reply without text", async () => {
+    render(() => (
+      <MessageActionSheet
+        open
+        onOpenChange={() => {}}
+        onCopy={async () => false}
+        text="   "
+      >
+        <button type="button">More actions</button>
+      </MessageActionSheet>
+    ))
+    await settle()
+    expect(screen.queryByTestId("message-action-sheet-copy")).toBeNull()
+    expect(screen.queryByTestId("message-action-sheet-select")).toBeNull()
+    expect(screen.getByText("More actions")).toBeInTheDocument()
   })
 
   it("does not open when the finger moves (a scroll) or lifts early", async () => {

@@ -72,8 +72,11 @@ import SenderTag, {
 } from "./SenderTag"
 import type { JSX } from "@solidjs/web"
 
-/** Phone widths, where a reply's actions live in a long-press sheet. */
-const PHONE_MEDIA_QUERY = "(max-width: 767px)"
+/**
+ * Phones, where a reply's actions live in a long-press sheet: narrow AND a
+ * coarse (touch) pointer, so a narrow desktop window keeps its inline row.
+ */
+const PHONE_MEDIA_QUERY = "(max-width: 767px) and (pointer: coarse)"
 /** Hold time before a press opens the sheet (Android's default is 400–500). */
 const LONG_PRESS_MS = 500
 /** Movement (px) that turns a press into a scroll or a selection. */
@@ -393,7 +396,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       y: event.clientY,
       timer: window.setTimeout(() => {
         press = null
+        // Only the lift of this finger; a click that lands elsewhere must not
+        // leave the flag set for a later keyboard or assistive activation.
         swallowNextClick = true
+        window.setTimeout(() => (swallowNextClick = false), 1_000)
         triggerGestureHaptic("menu-open")
         setActionSheetOpen(true)
       }, LONG_PRESS_MS),
@@ -743,7 +749,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           }}
           onContextMenu={(event: MouseEvent) => {
             // Android fires contextmenu for the same hold; the sheet owns it.
-            if (usesActionSheet()) event.preventDefault()
+            // Links and controls keep their native menu.
+            if (!usesActionSheet()) return
+            if ((event.target as Element | null)?.closest(LONG_PRESS_IGNORE))
+              return
+            event.preventDefault()
           }}
         >
           <Show when={usesActionSheet() && !props.isOptimistic}>
@@ -1137,7 +1147,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       <Show when={usesActionSheet()}>
         <MessageActionSheet
           open={actionSheetOpen()}
-          onOpenChange={setActionSheetOpen}
+          onOpenChange={(open) => {
+            if (!open) swallowNextClick = false
+            setActionSheetOpen(open)
+          }}
           onCopy={copyMessage}
           text={isAndroidExplicitContentHidden() ? "" : getMessageText()}
         >
