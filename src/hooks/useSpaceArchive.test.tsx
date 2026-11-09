@@ -32,6 +32,7 @@ vi.mock("@/lib/toast", () => ({
 }))
 
 import {
+  missingSpaceReason,
   useActiveArchivedSpaceLookup,
   useRestoreSpace,
 } from "./useSpaceArchive"
@@ -192,5 +193,30 @@ describe("useActiveArchivedSpaceLookup", () => {
     await vi.waitFor(() => expect(lookup.checking()).toBe(false))
     expect(lookup.space()).toBeUndefined()
     expect(lookup.failed()).toBe(false)
+  })
+})
+
+describe("missingSpaceReason", () => {
+  const lookup = (
+    space: unknown,
+    checking: boolean,
+    failed: boolean
+  ): Parameters<typeof missingSpaceReason>[0] => ({
+    space: () => space as never,
+    checking: () => checking,
+    failed: () => failed,
+  })
+
+  it("calls a Space unavailable only after a settled non-match", () => {
+    expect(missingSpaceReason(lookup({ appID: "a" }, false, false))).toBe(
+      "archived"
+    )
+    expect(missingSpaceReason(lookup(undefined, true, false))).toBe(
+      "checking"
+    )
+    expect(missingSpaceReason(lookup(undefined, false, true))).toBe("unknown")
+    expect(missingSpaceReason(lookup(undefined, false, false))).toBe(
+      "unavailable"
+    )
   })
 })

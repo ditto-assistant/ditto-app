@@ -21,7 +21,10 @@ import {
   useActiveGraphState,
   writableActiveGraphTarget,
 } from "@/hooks/useActiveGraph"
-import { useActiveArchivedSpaceLookup } from "@/hooks/useSpaceArchive"
+import {
+  missingSpaceReason,
+  useActiveArchivedSpaceLookup,
+} from "@/hooks/useSpaceArchive"
 import {
   AlertTriangle,
   AtSign,
@@ -804,11 +807,18 @@ export default function SendMessage(props: SendMessageProps) {
     const graph = activeGraph()
     if (graph.status === "loading") return t(msg("Workspace is still loading"))
     if (graph.status === "missing") {
-      if (archivedLookup.space())
-        return t(msg("This Space is archived and read-only"))
-      // Still checking whether it is archived: not "unavailable" yet.
-      if (archivedLookup.checking()) return t(msg("Workspace is still loading"))
-      return t(msg("Workspace is unavailable"))
+      // Only a settled non-match is "unavailable": an archived Space says so,
+      // and a lookup still running or failed is not reported as gone.
+      switch (missingSpaceReason(archivedLookup)) {
+        case "archived":
+          return t(msg("This Space is archived and read-only"))
+        case "checking":
+          return t(msg("Workspace is still loading"))
+        case "unknown":
+          return t(msg("Couldn't check this workspace"))
+        default:
+          return t(msg("Workspace is unavailable"))
+      }
     }
     if (!graph.canWrite) return t(msg("Read-only workspace"))
     return null
