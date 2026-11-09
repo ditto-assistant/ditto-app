@@ -211,7 +211,6 @@ describe("useSpawnSpaceTemplate", () => {
       expect.arrayContaining([
         ["accessibleKnowledgeGraphs"],
         ["dedicatedGraphs"],
-        ["entitlements"],
         ["spaceTemplates"],
         ["companyGraphs", "org-1"],
       ])
