@@ -7,6 +7,7 @@ import {
   isMessagePendingDelete,
   isTurnPendingDelete,
   isUnsavedMessageId,
+  linkPendingDeleteTurn,
   loadPendingDeletesForAccount,
   requestPendingMessageDelete,
   resetPendingMessageDeletesForTesting,
@@ -250,6 +251,80 @@ describe("pending message deletes", () => {
     rememberMessageRenderKey("pair-17", "remote-turn-17")
     await vi.advanceTimersByTimeAsync(60_000)
     expect(onDeleteFailed).toHaveBeenCalledExactlyOnceWith("pair-17")
+  })
+
+  it("hides and deletes a pair saved while the app was closed, via its queue row", async () => {
+    requestPendingMessageDelete("remote-turn-20", { kgID: "graph-a" })
+    // Reload before the stopped pair landed: no rename will ever link it.
+    resetMessageRenderKeys()
+    resetPendingMessageDeletesForTesting()
+    releaseHost = setPendingDeleteHost({ cancelTurn })
+    loadPendingDeletesForAccount("user-a")
+    expect(withoutPendingDeletes([{ id: "pair-20" }])).toHaveLength(1)
+
+    // The queue snapshot names the pair the canceled turn saved.
+    linkPendingDeleteTurn("turn-20", "pair-20", "cm20")
+    expect(withoutPendingDeletes([{ id: "pair-20" }])).toHaveLength(0)
+    await settle()
+    expect(mocks.deleteConversation).toHaveBeenCalledExactlyOnceWith(
+      "pair-20",
+      "graph-a"
+    )
+    // A queue row for a turn nobody deleted links nothing.
+    linkPendingDeleteTurn("turn-21", "pair-21")
+    expect(isMessagePendingDelete("pair-21")).toBe(false)
+  })
+
+  it("links a turn deleted before its acknowledgement by clientMessageID", () => {
+    requestPendingMessageDelete("sending-cm22")
+    linkPendingDeleteTurn("turn-22", "pair-22", "cm22")
+    expect(isMessagePendingDelete("pair-22")).toBe(true)
+  })
+
+  it("follows a rename chain recorded out of order", async () => {
+    rememberMessageRenderKey("pair-23", "remote-turn-23")
+    rememberMessageRenderKey("remote-turn-23", "sending-cm23")
+    requestPendingMessageDelete("sending-cm23")
+    expect(isMessagePendingDelete("pair-23")).toBe(true)
+    await settle()
+    expect(mocks.deleteConversation).toHaveBeenCalledOnce()
+  })
+
+  it("ignores malformed stored tombstones", () => {
+    localStorage.setItem(
+      "ditto:pending-message-deletes:user-c",
+      JSON.stringify([
+        { ids: [1], deleted: [], createdAt: Date.now() },
+        { ids: ["remote-turn-24"], deleted: [], createdAt: Date.now() },
+      ])
+    )
+    expect(() => loadPendingDeletesForAccount("user-c")).not.toThrow()
+    expect(isMessagePendingDelete("remote-turn-24")).toBe(true)
+  })
+
+  it("never runs two deletes of one pair across an account round trip", async () => {
+    let resolveFirst!: (value: unknown) => void
+    mocks.deleteConversation.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFirst = resolve
+      })
+    )
+    requestPendingMessageDelete("remote-turn-25")
+    rememberMessageRenderKey("pair-25", "remote-turn-25")
+    await settle()
+    expect(mocks.deleteConversation).toHaveBeenCalledOnce()
+    loadPendingDeletesForAccount("user-b")
+    loadPendingDeletesForAccount("user-a")
+    await settle()
+    // The first request is still in flight: no second one.
+    expect(mocks.deleteConversation).toHaveBeenCalledOnce()
+    resolveFirst({ success: true })
+    await settle()
+    resetPendingMessageDeletesForTesting()
+    loadPendingDeletesForAccount("user-a")
+    await settle()
+    // Recorded as done on the reloaded entry: nothing to retry.
+    expect(mocks.deleteConversation).toHaveBeenCalledOnce()
   })
 
   it("never shows one account's tombstones to another", () => {

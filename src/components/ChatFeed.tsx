@@ -184,6 +184,7 @@ import {
 import { buildChatTimeline, turnRowKey } from "@/lib/chatTimeline"
 import {
   isTurnPendingDelete,
+  linkPendingDeleteTurn,
   withoutPendingDeletes,
 } from "@/lib/pendingMessageDeletes"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
@@ -568,6 +569,24 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   }))
   const chatQueueState = useChatQueueSnapshot(() =>
     chatQueueKey(activeGraph().kgID, activeAgentID())
+  )
+  // A turn deleted while saving and then saved while the app was closed
+  // reaches no rename here; its queue row names the saved pair instead.
+  createEffect(
+    () =>
+      (chatQueueState()?.items ?? []).flatMap((row) => {
+        const pairID = (row.metadata as { resultPairID?: unknown } | null)
+          ?.resultPairID
+        return typeof pairID === "string" && pairID
+          ? [`${row.messageID || row.id}|${row.clientMessageID}|${pairID}`]
+          : []
+      }),
+    (links) => {
+      for (const entry of links) {
+        const [turnID, clientMessageID, pairID] = entry.split("|")
+        linkPendingDeleteTurn(turnID, pairID, clientMessageID)
+      }
+    }
   )
   const failedPrompts = createChatFeedFailedPrompts(
     chatQueueState,

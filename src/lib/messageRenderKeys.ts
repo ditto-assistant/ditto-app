@@ -42,10 +42,20 @@ export function messageRenderKey(id: string): string {
  * first drawn with and every id it was renamed to since.
  */
 export function messageRenderAliases(id: string): string[] {
-  const root = messageRenderKey(id)
-  const aliases = new Set<string>([root])
-  for (const [savedId, firstId] of firstIdBySavedId)
-    if (firstId === root) aliases.add(savedId)
+  // Transitive closure over the stored links, so a chain recorded out of
+  // order (pair → remote before remote → pending) still connects.
+  const aliases = new Set<string>([id])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const [savedId, firstId] of firstIdBySavedId) {
+      const hasSaved = aliases.has(savedId)
+      const hasFirst = aliases.has(firstId)
+      if (hasSaved === hasFirst) continue
+      aliases.add(hasSaved ? firstId : savedId)
+      grew = true
+    }
+  }
   aliases.delete(id)
   return [...aliases]
 }

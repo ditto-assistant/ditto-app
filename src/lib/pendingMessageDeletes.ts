@@ -87,8 +87,9 @@ async function deleteSavedPair(
 let host: PendingDeleteHost = {}
 let activeUid = ""
 let tombstones: Tombstone[] = []
-// Work already started in this page, so a rename seen twice (cache updaters
-// may run more than once) never sends a second cancel or delete.
+// Work already started in this page, keyed `<uid>:<id>`, so a rename seen
+// twice (cache updaters may run more than once) or an account round trip
+// never sends a second cancel or delete while one is in flight.
 const startedCancels = new Set<string>()
 const startedDeletes = new Set<string>()
 
@@ -117,7 +118,11 @@ function readStored(uid: string, now: number): Tombstone[] {
       (entry): entry is Tombstone =>
         !!entry &&
         Array.isArray(entry.ids) &&
+        entry.ids.every((id: unknown) => typeof id === "string") &&
         Array.isArray(entry.deleted) &&
+        entry.deleted.every((id: unknown) => typeof id === "string") &&
+        (entry.kgID === undefined || typeof entry.kgID === "string") &&
+        (entry.agentID === undefined || typeof entry.agentID === "string") &&
         typeof entry.createdAt === "number" &&
         now - entry.createdAt < TOMBSTONE_TTL_MS
     )
@@ -157,8 +162,6 @@ export function loadPendingDeletesForAccount(
 ): void {
   if (uid === activeUid) return
   activeUid = uid
-  startedCancels.clear()
-  startedDeletes.clear()
   tombstones = uid ? readStored(uid, now) : []
   prune(now)
   bump()
@@ -232,11 +235,12 @@ export function isTurnPendingDelete(turnID: string): boolean {
 
 function startTurnCancel(entry: Tombstone, id: string): void {
   const turnID = id.slice("remote-".length)
-  if (!turnID || startedCancels.has(turnID)) return
+  const key = `${activeUid}:${turnID}`
+  if (!turnID || startedCancels.has(key)) return
   const cancel = host.cancelTurn
   // No canceller yet: setPendingDeleteHost retries when one registers.
   if (!cancel) return
-  startedCancels.add(turnID)
+  startedCancels.add(key)
   // Best effort: a turn that already finished nacks, and then its saved pair
   // arrives as a rename and is deleted instead.
   void cancel(turnID, { agentID: entry.agentID, graphID: entry.kgID }).catch(
@@ -247,12 +251,17 @@ function startTurnCancel(entry: Tombstone, id: string): void {
 }
 
 function startPairDelete(entry: Tombstone, pairID: string): void {
-  if (startedDeletes.has(pairID)) return
-  startedDeletes.add(pairID)
   const uid = activeUid
+  const key = `${uid}:${pairID}`
+  if (startedDeletes.has(key)) return
+  startedDeletes.add(key)
   const attempt = async (index: number): Promise<void> => {
     // A retry timer can outlive an account switch: never act for another.
-    if (uid !== activeUid) return
+    // Releasing the claim lets this account's next load start it again.
+    if (uid !== activeUid) {
+      startedDeletes.delete(key)
+      return
+    }
     const remove = host.deletePair ?? deleteSavedPair
     let confirmed = false
     try {
@@ -260,9 +269,14 @@ function startPairDelete(entry: Tombstone, pairID: string): void {
     } catch (error) {
       console.warn("[pendingMessageDeletes] delete failed", pairID, error)
     }
-    if (uid !== activeUid) return
+    if (uid !== activeUid) {
+      startedDeletes.delete(key)
+      return
+    }
     if (confirmed) {
-      if (!entry.deleted.includes(pairID)) entry.deleted.push(pairID)
+      // The account may have been reloaded meanwhile: mark the live entry.
+      const live = findTombstone(pairID) ?? entry
+      if (!live.deleted.includes(pairID)) live.deleted.push(pairID)
       persist()
       return
     }
@@ -270,7 +284,7 @@ function startPairDelete(entry: Tombstone, pairID: string): void {
     // Out of retries: the tombstone keeps the row hidden here, and the next
     // load of this account tries the delete again.
     if (delay === undefined) {
-      startedDeletes.delete(pairID)
+      startedDeletes.delete(key)
       host.onDeleteFailed?.(pairID)
       return
     }
@@ -319,16 +333,34 @@ export function requestPendingMessageDelete(
   } else for (const alias of entry.ids) follow(entry, alias)
 }
 
-// A tombstoned row renamed (sending → remote → saved pair) keeps its
-// tombstone under the new id, and the new id is acted on.
-onMessageRenderKeyLinked((savedId, firstId) => {
-  const entry = findTombstone(firstId)
-  if (!entry || entry.ids.includes(savedId)) return
-  entry.ids.push(savedId)
+/** Record that `newId` is the same turn as the tombstoned `knownId`. */
+function link(newId: string, knownId: string): void {
+  const entry = findTombstone(knownId)
+  if (!entry || entry.ids.includes(newId)) return
+  entry.ids.push(newId)
   persist()
   queueMicrotask(bump)
-  follow(entry, savedId)
-})
+  follow(entry, newId)
+}
+
+// A tombstoned row renamed (sending → remote → saved pair) keeps its
+// tombstone under the new id, and the new id is acted on.
+onMessageRenderKeyLinked((savedId, firstId) => link(savedId, firstId))
+
+/**
+ * A queue row names the pair its turn saved (`metadata.resultPairID`). After
+ * a reload no rename links a deleted turn to that pair, so the feed reports
+ * the queue's link here: the pair is hidden and deleted.
+ */
+export function linkPendingDeleteTurn(
+  turnID: string,
+  pairID: string,
+  clientMessageID = ""
+): void {
+  if (!pairID || isUnsavedMessageId(pairID)) return
+  if (turnID) link(pairID, `remote-${turnID}`)
+  if (clientMessageID) link(pairID, `sending-${clientMessageID}`)
+}
 
 export function resetPendingMessageDeletesForTesting(): void {
   host = {}
