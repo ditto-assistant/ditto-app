@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable voice interruptions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Interrupt Ditto without cutting off replies by mistake",
+          "description": "When Ditto is speaking, a brief sound or echo is less likely to interrupt its reply. Once you begin speaking, Ditto stops its queued audio promptly, including during short pauses between streamed audio chunks."
+        }
+      ]
+    }
+  ]
+}

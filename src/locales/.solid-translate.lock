@@ -47717,6 +47717,30 @@
     "When a feedback draft is updated, its card now shows the new revision instead of an older cached version.": {
       "hash": "4876b87c9124243f",
       "source": "When a feedback draft is updated, its card now shows the new revision instead of an older cached version."
+    },
+    "Interrupt Ditto without cutting off replies by mistake": {
+      "hash": "1737d6eea4d53320",
+      "source": "Interrupt Ditto without cutting off replies by mistake"
+    },
+    "More reliable voice interruptions": {
+      "hash": "af14d68497e6ad2b",
+      "source": "More reliable voice interruptions"
+    },
+    "Open Ditto from Home": {
+      "hash": "129f584a61dee3ee",
+      "source": "Open Ditto from Home"
+    },
+    "Open the Ditto pane from the Home header": {
+      "hash": "2672158464e0bcfb",
+      "source": "Open the Ditto pane from the Home header"
+    },
+    "When Ditto is speaking, a brief sound or echo is less likely to interrupt its reply. Once you begin speaking, Ditto stops its queued audio promptly, including during short pauses between streamed audio chunks.": {
+      "hash": "66a066e5442c5585",
+      "source": "When Ditto is speaking, a brief sound or echo is less likely to interrupt its reply. Once you begin speaking, Ditto stops its queued audio promptly, including during short pauses between streamed audio chunks."
+    },
+    "You can now open the Ditto pane directly from the Home header when using its compact layout.": {
+      "hash": "68cca51c87d1eb24",
+      "source": "You can now open the Ditto pane directly from the Home header when using its compact layout."
     }
   }
 }
