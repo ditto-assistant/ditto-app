@@ -4606,7 +4606,11 @@ export default function SendMessage(props: SendMessageProps) {
   // to. Without it, Stop acts on what this composer shows as running; with
   // it, Stop never picks another running turn in its place.
   const stopGeneration = async (heldTurnID?: string) => {
-    if (temporaryComposerActive()) {
+    // A held Stop names its turn: cancel exactly that turn below. In a code
+    // task's thread the dispatcher cancels the job of a row it has started,
+    // so the exact turn.cancel covers it; looking up "the active run" here
+    // could pick a different job that began on the thread meanwhile.
+    if (!heldTurnID && temporaryComposerActive()) {
       // A Stop before the temporary stream starts would otherwise hold
       // Submitting until the handoff grace timer runs out.
       if (submitting?.agentID === TEMPORARY_SUBMIT_AGENT)
@@ -4627,7 +4631,7 @@ export default function SendMessage(props: SendMessageProps) {
     // With no active run the follow-up has not started one yet (its row is
     // queued, or claimed but not handed to a job): turn.cancel stops the row,
     // and the dispatcher cancels the job of a row it has already started.
-    if (codeThreadComposerActive()) {
+    if (!heldTurnID && codeThreadComposerActive()) {
       const threadId = activeCodeThreadId() ?? ""
       const uid = authUser()?.uid
       const queueTurn = () =>
