@@ -2067,6 +2067,19 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       // A page with several tabs opens on its first; the strip reaches the
       // rest. A single-tab page renders no strip.
       const pageTab = page.locator(`#settings-page-tab-${tab}`)
+      // The page may still be mounting: wait for its strip tab, or for the
+      // panel itself on a single-tab page, before deciding to click.
+      await page.waitForFunction(
+        ({ tab, space }) =>
+          document.querySelector(`#settings-page-tab-${tab}`) ||
+          document.querySelector(
+            `.settings-surface-scroll[data-settings-tab="${tab}"][data-navigation-space="${space}"]`
+          ) ||
+          (tab === "agents" &&
+            document.querySelector("#settings-page-tab-ditto-mcp")),
+        { tab, space: group.space },
+        { timeout: 30_000 }
+      )
       if (await pageTab.count()) await pageTab.click()
       else if (tab === "agents") {
         // Agents has no strip tab: it opens from Use Ditto in other apps.

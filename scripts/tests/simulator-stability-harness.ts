@@ -3056,7 +3056,16 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
   }
   await selectMobileSettingsSection(page, tab.label, "Settings section")
   const pageTab = page.locator(`#settings-page-tab-${tab.id}`)
-  if (await pageTab.count()) await pageTab.click()
+  const targetPanel = page.locator(
+    `.settings-surface-scroll[data-settings-tab="${tab.id}"]`
+  )
+  // The strip may not have mounted yet: wait for the tab or the panel.
+  await Promise.race([
+    pageTab.waitFor({ state: "visible", timeout: 30_000 }),
+    targetPanel.waitFor({ state: "visible", timeout: 30_000 }),
+  ]).catch(() => {})
+  if (!(await targetPanel.isVisible()) && (await pageTab.count()))
+    await pageTab.click()
   try {
     await page
       .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)

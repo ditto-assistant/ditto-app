@@ -380,7 +380,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: [
       "Open Settings → Models",
       "Pick models per role",
-      "Open Your provider keys to add, enable or remove a key",
+      "Open Your model provider keys to add, enable or remove a key",
     ],
     keywords: [
       "llm",
@@ -1805,7 +1805,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "byok",
     ],
     howTo: [
-      "Open Settings → Models → Your provider keys and add or connect your provider key",
+      "Open Settings → Models → Your model provider keys and add or connect your provider key",
       "Enable the key, then choose a model or operation that the same provider supports",
       "Ditto gives the matching key priority for that operation; other operations in the same task evaluate their own routes",
       "If a direct-provider route cannot start, Ditto may use an available billed fallback; if no route is available, reconnect the key before retrying",
@@ -1999,7 +1999,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     howTo: [
       "Each model has its own price; bigger or more powerful models cost more per request",
-      "On a Ditto plan, usage draws from your balance — check it in Settings → Plans & usage",
+      "On a Ditto plan, usage draws from your balance — check it in Settings → Billing → Plans & usage",
       "Expensive actions like coding tasks show an estimate before they run",
       "Each provider-backed operation evaluates its matching enabled key separately",
       "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or credit charge to that operation",

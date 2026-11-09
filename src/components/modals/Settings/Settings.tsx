@@ -79,7 +79,7 @@ import {
   visibleSettingsNavItems,
   visibleSettingsTabItems,
 } from "./settingsNav"
-import SettingsPageTabs from "./SettingsPageTabs"
+import SettingsPageTabs, { settingsStripTab } from "./SettingsPageTabs"
 import { DEFAULT_SETTINGS_TAB, settingsTabLayout } from "@/lib/navigationSpaces"
 import "./SettingsMobileCraft.css"
 import StudioSettingsLayout from "@/components/shell/StudioSettingsLayout"
@@ -377,6 +377,7 @@ export function SettingsSurfaceContent(props: {
   const activeTabIsVisible = (): boolean =>
     allVisibleItems().some((item) => item.id === activeTab())
   // The navigation lists pages; the active tab may be any tab on one.
+  const stripTab = () => settingsStripTab(visibleNavItems(), activeTab())
   const activeNavId = (): SettingsSurfaceTab =>
     settingsPageIdForTab(activeTab(), visibleNavItems()) ?? activeTab()
   let settingsScrollRef: HTMLDivElement | undefined
@@ -552,17 +553,26 @@ export function SettingsSurfaceContent(props: {
             activeTab={activeTab()}
             onSelect={selectTab}
             showTitle={!!props.studioNavigation}
+            panelId={SETTINGS_SURFACE_PANEL_ID}
           />
           <div
             id={SETTINGS_SURFACE_PANEL_ID}
             ref={(element) => {
               settingsScrollRef = element
             }}
-            role={props.showDesktopSidebar === false ? undefined : "tabpanel"}
+            // A tabpanel for whichever tab list controls it: the page's strip
+            // when it has one (named by its current tab), else the rail.
+            role={
+              stripTab() || props.showDesktopSidebar !== false
+                ? "tabpanel"
+                : undefined
+            }
             aria-labelledby={
-              props.showDesktopSidebar === false
-                ? undefined
-                : settingsTabId(activeNavId())
+              stripTab()
+                ? `settings-page-tab-${stripTab()}`
+                : props.showDesktopSidebar === false
+                  ? undefined
+                  : settingsTabId(activeNavId())
             }
             data-settings-tab={activeTab()}
             data-navigation-space={settingsTabLayout(activeTab())}

@@ -587,7 +587,13 @@ describe("SettingsSurfaceContent", () => {
     ))
 
     expect(screen.getByText("Storage settings content")).toBeInTheDocument()
-    expect(screen.queryByRole("tabpanel")).toBeNull()
+    // Without the rail, the panel belongs to its page's strip.
+    expect(screen.getByRole("tabpanel", { name: "Private storage" })).toBe(
+      document.getElementById("settings-surface-panel")
+    )
+    expect(
+      screen.getByRole("tab", { name: "Private storage" })
+    ).toHaveAttribute("aria-controls", "settings-surface-panel")
     expect(document.getElementById("settings-surface-panel")).toHaveAttribute(
       "data-settings-tab",
       "storage"

@@ -435,7 +435,7 @@ const DittoCodeTabContent: Component = () => {
               title={t(msg("Default coding agent"))}
               description={t(
                 msg(
-                  "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your provider keys). You can still change the harness on each task's approval card."
+                  "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your model provider keys). You can still change the harness on each task's approval card."
                 )
               )}
               icon={Terminal}

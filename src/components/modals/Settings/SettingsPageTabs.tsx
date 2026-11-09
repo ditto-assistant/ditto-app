@@ -5,6 +5,26 @@ import { type SettingsNavItem, settingsTabLabel } from "./settingsNav"
 import "./SettingsPageTabs.css"
 
 /**
+ * The strip tab that represents `activeTab`, or undefined when its page shows
+ * no strip (a single visible tab). A quiet tab is represented by the strip tab
+ * it opens from, and otherwise by the first.
+ */
+export function settingsStripTab(
+  items: readonly SettingsNavItem[],
+  activeTab: SettingsSurfaceTab
+): SettingsSurfaceTab | undefined {
+  const page = items.find(
+    (item) =>
+      item.tabs?.includes(activeTab) || item.quietTabs?.includes(activeTab)
+  )
+  const ids = page?.tabs ?? []
+  if (ids.length < 2) return undefined
+  if (ids.includes(activeTab)) return activeTab
+  const under = page?.quietUnder?.[activeTab]
+  return under && ids.includes(under) ? under : ids[0]
+}
+
+/**
  * The tab strip of a Settings page that groups several tabs (DITTO-2597).
  * Each tab keeps its own `/settings/<tab>` URL; the strip only switches
  * between the tabs of the page that holds the active one, and renders nothing
@@ -20,6 +40,8 @@ export default function SettingsPageTabs(props: {
    * Settings layout and leave this off.
    */
   showTitle?: boolean
+  /** The element every strip tab controls (the Settings content panel). */
+  panelId?: string
 }) {
   const t = useT()
   const page = createMemo(() =>
@@ -89,6 +111,7 @@ export default function SettingsPageTabs(props: {
                   role="tab"
                   class="settings-page-tab"
                   aria-selected={currentTab() === tab ? "true" : "false"}
+                  aria-controls={props.panelId}
                   tabindex={currentTab() === tab ? 0 : -1}
                   onClick={() => props.onSelect(tab)}
                 >
