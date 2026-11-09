@@ -102,8 +102,27 @@ describe("ending a temporary chat session (DITTO-2661)", () => {
 
     expect(deleteMock).toHaveBeenCalledTimes(2)
     expect(deleteMock.mock.calls[0]![0]).toHaveLength(100)
+    expect(deleteMock.mock.calls[1]![0]).toHaveLength(50)
     expect(deleteMock.mock.calls[1]![0]).toEqual(keys.slice(100))
     expect(pendingTemporaryUploadsForTests("user-1")).toEqual([])
+  })
+
+  // pagehide does not wait: a later batch must not depend on an earlier
+  // answer that a closing page may never receive.
+  it("sends every batch before any answer arrives", () => {
+    const chat = createTemporaryChat()
+    recordTemporaryChatUploads(
+      chat.id,
+      Array.from(
+        { length: 150 },
+        (_, index) => `user-1/attachments/temporary/${index}.png`
+      )
+    )
+    deleteMock.mockImplementation(() => new Promise(() => {}))
+
+    void endAllTemporaryChatSessions({ keepalive: true })
+
+    expect(deleteMock).toHaveBeenCalledTimes(2)
   })
 
   it("asks the server nothing for a chat that uploaded nothing", async () => {

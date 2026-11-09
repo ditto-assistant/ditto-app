@@ -172,15 +172,22 @@ export const DELETE_BATCH_SIZE = 100
 
 async function flushPending(uid: string, keepalive: boolean): Promise<void> {
   const keys = readPending(uid)
+  // Every batch is dispatched before any is awaited: a closing page (the
+  // keepalive pagehide flush) may never run a continuation that would have
+  // sent the next one.
+  const batches: Array<Promise<void>> = []
   for (let start = 0; start < keys.length; start += DELETE_BATCH_SIZE) {
     const batch = keys.slice(start, start + DELETE_BATCH_SIZE)
-    const result = await deleteTemporaryUploads(batch, {
-      expectedUserID: uid,
-      keepalive,
-    })
-    // Answered: the server deleted them or holds them for its sweeper.
-    if (!(result instanceof Error)) removePending(uid, batch)
+    batches.push(
+      deleteTemporaryUploads(batch, { expectedUserID: uid, keepalive }).then(
+        (result) => {
+          // Answered: the server deleted them or holds them for its sweeper.
+          if (!(result instanceof Error)) removePending(uid, batch)
+        }
+      )
+    )
   }
+  await Promise.all(batches)
 }
 
 /**
