@@ -163,6 +163,24 @@ describe("useActiveArchivedSpaceLookup", () => {
     expect(lookup.failed()).toBe(false)
   })
 
+  it("reports a lookup still in flight as checking, not as a non-match", async () => {
+    mocks.graphStatus = "missing"
+    mocks.alias = "client-a"
+    let settle: (spaces: (typeof archivedClientA)[]) => void = () => {}
+    mocks.listAllArchivedSpaces.mockReturnValueOnce(
+      new Promise((resolve) => {
+        settle = resolve
+      })
+    )
+    const lookup = lookupHook()
+    await vi.waitFor(() => expect(lookup.checking()).toBe(true))
+    expect(lookup.space()).toBeUndefined()
+    expect(lookup.failed()).toBe(false)
+    settle([archivedClientA])
+    await vi.waitFor(() => expect(lookup.space()?.appID).toBe("client-a-9f2"))
+    expect(lookup.checking()).toBe(false)
+  })
+
   it("is not a failure when the list loads and the Space is not in it", async () => {
     mocks.graphStatus = "missing"
     mocks.alias = "client-b"
@@ -171,7 +189,7 @@ describe("useActiveArchivedSpaceLookup", () => {
     await vi.waitFor(() =>
       expect(mocks.listAllArchivedSpaces).toHaveBeenCalledTimes(1)
     )
-    await Promise.resolve()
+    await vi.waitFor(() => expect(lookup.checking()).toBe(false))
     expect(lookup.space()).toBeUndefined()
     expect(lookup.failed()).toBe(false)
   })

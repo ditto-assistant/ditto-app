@@ -56,6 +56,11 @@ export type ActiveArchivedSpaceLookup = {
    * archived is not known (a confirmed non-match is not a failure).
    */
   failed: Accessor<boolean>
+  /**
+   * The first lookup is still in flight: neither a match nor a confirmed
+   * non-match yet, so callers should not call the Space unavailable.
+   */
+  checking: Accessor<boolean>
   retry: () => void
 }
 
@@ -79,17 +84,11 @@ export function useActiveArchivedSpaceLookup(): ActiveArchivedSpaceLookup {
   return {
     space,
     failed: () => missing() && archived.isError && !space(),
+    checking: () => missing() && archived.isLoading && !space(),
     retry: () => void archived.refetch(),
   }
 }
 
-/**
- * The archived Space the current `?graph=` points at, when the active Space is
- * not available. Lets the composer say "archived" instead of "unavailable".
- */
-export function useActiveArchivedSpace(): Accessor<ArchivedSpace | undefined> {
-  return useActiveArchivedSpaceLookup().space
-}
 
 // Every list a Space's archive state changes: the pickers, the switch-into
 // list, the archived list, and the plan's Space count.

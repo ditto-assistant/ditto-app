@@ -21,7 +21,7 @@ import {
   useActiveGraphState,
   writableActiveGraphTarget,
 } from "@/hooks/useActiveGraph"
-import { useActiveArchivedSpace } from "@/hooks/useSpaceArchive"
+import { useActiveArchivedSpaceLookup } from "@/hooks/useSpaceArchive"
 import {
   AlertTriangle,
   AtSign,
@@ -798,15 +798,18 @@ export default function SendMessage(props: SendMessageProps) {
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
-  const activeArchivedSpace = useActiveArchivedSpace()
+  const archivedLookup = useActiveArchivedSpaceLookup()
   const activeKgID = () => activeGraph().kgID
   const composerWriteBlockedReason = () => {
     const graph = activeGraph()
     if (graph.status === "loading") return t(msg("Workspace is still loading"))
-    if (graph.status === "missing")
-      return activeArchivedSpace()
-        ? t(msg("This Space is archived and read-only"))
-        : t(msg("Workspace is unavailable"))
+    if (graph.status === "missing") {
+      if (archivedLookup.space())
+        return t(msg("This Space is archived and read-only"))
+      // Still checking whether it is archived: not "unavailable" yet.
+      if (archivedLookup.checking()) return t(msg("Workspace is still loading"))
+      return t(msg("Workspace is unavailable"))
+    }
     if (!graph.canWrite) return t(msg("Read-only workspace"))
     return null
   }

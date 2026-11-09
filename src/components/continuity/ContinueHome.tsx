@@ -113,8 +113,9 @@ export default function ContinueHome() {
  * The selected Space is not in the user's Space list. An archived Space says
  * so, and its managers get Restore right here. When the archived list could not
  * be loaded the notice says so and offers to try again, rather than calling a
- * restorable Space unavailable. Anything else stays the generic "unavailable"
- * (which also covers Spaces the user cannot reach).
+ * restorable Space unavailable, and while it is still loading Home shows its
+ * loading skeleton. Anything else stays the generic "unavailable" (which also
+ * covers Spaces the user cannot reach).
  */
 function MissingSpaceNotice() {
   const t = useT()
@@ -127,13 +128,18 @@ function MissingSpaceNotice() {
         <Show
           when={lookup.failed()}
           fallback={
-            <p role="status" class="p-8 text-muted-foreground">
-              {t(
-                msg(
-                  "This space is unavailable. Choose another space above to see your home."
-                )
-              )}
-            </p>
+            <Show
+              when={!lookup.checking()}
+              fallback={<HomeSkeleton />}
+            >
+              <p role="status" class="p-8 text-muted-foreground">
+                {t(
+                  msg(
+                    "This space is unavailable. Choose another space above to see your home."
+                  )
+                )}
+              </p>
+            </Show>
           }
         >
           <div role="alert" class="space-y-3 p-8">
