@@ -47741,6 +47741,22 @@
     "You can now open the Ditto pane directly from the Home header when using its compact layout.": {
       "hash": "68cca51c87d1eb24",
       "source": "You can now open the Ditto pane directly from the Home header when using its compact layout."
+    },
+    "{{app}} (personal)": {
+      "hash": "cb345a086f2a84a0",
+      "source": "{{app}} (personal)"
+    },
+    "Find chat connections under Connected services": {
+      "hash": "2d114d2b086e85e1",
+      "source": "Find chat connections under Connected services"
+    },
+    "See your connected chat apps": {
+      "hash": "f192f4a4c65b869f",
+      "source": "See your connected chat apps"
+    },
+    "Your personal chat app connections, including Telegram, WhatsApp, Discord, and Slack, now appear in your account's Connected services list. The list flags connections that need you to reconnect and labels your personal Slack connection separately from a Slack workspace installation.": {
+      "hash": "15629c530ef57dff",
+      "source": "Your personal chat app connections, including Telegram, WhatsApp, Discord, and Slack, now appear in your account's Connected services list. The list flags connections that need you to reconnect and labels your personal Slack connection separately from a Slack workspace installation."
     }
   }
 }

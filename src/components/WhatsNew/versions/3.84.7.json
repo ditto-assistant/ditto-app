@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See your connected chat apps",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Find chat connections under Connected services",
+          "description": "Your personal chat app connections, including Telegram, WhatsApp, Discord, and Slack, now appear in your account's Connected services list. The list flags connections that need you to reconnect and labels your personal Slack connection separately from a Slack workspace installation."
+        }
+      ]
+    }
+  ]
+}
