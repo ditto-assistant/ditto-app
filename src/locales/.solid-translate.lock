@@ -47877,6 +47877,74 @@
     "Touch and hold to select part of the reply.": {
       "hash": "2bf80798b3160935",
       "source": "Touch and hold to select part of the reply."
+    },
+    "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and work workspaces may need an admin to add Ditto.": {
+      "hash": "b0dacd4992bf75a9",
+      "source": "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and work workspaces may need an admin to add Ditto."
+    },
+    "Add one and Ditto can use its tools in chats": {
+      "hash": "f89554b8397487bc",
+      "source": "Add one and Ditto can use its tools in chats"
+    },
+    "Add third-party MCP servers so Ditto can use their tools and resources in your conversations.": {
+      "hash": "0f86d09583cf04f8",
+      "source": "Add third-party MCP servers so Ditto can use their tools and resources in your conversations."
+    },
+    "Connect ChatGPT, Claude, Codex, Cursor and other MCP clients.": {
+      "hash": "34169d198b74316e",
+      "source": "Connect ChatGPT, Claude, Codex, Cursor and other MCP clients."
+    },
+    "Connect Ditto to ChatGPT, Claude or Cursor": {
+      "hash": "7cd9c7d533d6b2b2",
+      "source": "Connect Ditto to ChatGPT, Claude or Cursor"
+    },
+    "Ditto's own MCP URL and the setup steps for each app are in Use Ditto in other apps.": {
+      "hash": "85dbe8eb58487a75",
+      "source": "Ditto's own MCP URL and the setup steps for each app are in Use Ditto in other apps."
+    },
+    "Give ChatGPT, Claude, Cursor or another AI app your Ditto memory. Pick the app you use and follow its steps.": {
+      "hash": "837b942c631d6c65",
+      "source": "Give ChatGPT, Claude, Cursor or another AI app your Ditto memory. Pick the app you use and follow its steps."
+    },
+    "Install the plugin and sign in to Ditto when asked. Then type @ in a chat and pick Ditto.": {
+      "hash": "d066083ce314225c",
+      "source": "Install the plugin and sign in to Ditto when asked. Then type @ in a chat and pick Ditto."
+    },
+    "Name it Ditto, paste the Ditto MCP URL as the Server URL, and choose OAuth.": {
+      "hash": "ea9b871a3d9bf835",
+      "source": "Name it Ditto, paste the Ditto MCP URL as the Server URL, and choose OAuth."
+    },
+    "No third-party servers yet": {
+      "hash": "efd7571cccf1af40",
+      "source": "No third-party servers yet"
+    },
+    "Open ChatGPT Plugins": {
+      "hash": "e13bba28e75dfe8c",
+      "source": "Open ChatGPT Plugins"
+    },
+    "Open ChatGPT Plugins on the web, select +, then Add custom MCP server.": {
+      "hash": "9d034abaec0a3ac7",
+      "source": "Open ChatGPT Plugins on the web, select +, then Add custom MCP server."
+    },
+    "Open Third-party MCP servers": {
+      "hash": "6e7cd2c77e4b29e8",
+      "source": "Open Third-party MCP servers"
+    },
+    "Run this on the computer you code on. You can skip it now and find it later in Settings, under Use Ditto in other apps.": {
+      "hash": "00f147537de63fc9",
+      "source": "Run this on the computer you code on. You can skip it now and find it later in Settings, under Use Ditto in other apps."
+    },
+    "Select I understand and want to continue, then Create as a plugin.": {
+      "hash": "373f5af8f4aa3f3b",
+      "source": "Select I understand and want to continue, then Create as a plugin."
+    },
+    "Third-party MCP servers": {
+      "hash": "aafba2ee4a1e3dbd",
+      "source": "Third-party MCP servers"
+    },
+    "Use Ditto in ChatGPT or Claude": {
+      "hash": "1a8efbe2ea23d99c",
+      "source": "Use Ditto in ChatGPT or Claude"
     }
   }
 }

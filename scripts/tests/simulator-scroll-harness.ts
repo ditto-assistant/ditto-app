@@ -2036,10 +2036,12 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       space: "connections",
       label: "Settings",
       sectionLabel: "Settings section",
+      // Use Ditto in other apps comes before the third-party servers page
+      // (DITTO-2651).
       tabs: [
         ["apps", "Connectors"],
-        ["mcp", "MCP servers"],
         ["ditto-mcp", "Use Ditto in other apps"],
+        ["mcp", "Third-party MCP servers"],
       ],
     },
     {
