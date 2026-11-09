@@ -246,6 +246,8 @@ function startTurnCancel(entry: Tombstone, id: string): void {
   void cancel(turnID, { agentID: entry.agentID, graphID: entry.kgID }).catch(
     (error: unknown) => {
       console.warn("[pendingMessageDeletes] cancel failed", turnID, error)
+      // No cancel is in flight any more: let a later load or host retry it.
+      startedCancels.delete(key)
     }
   )
 }

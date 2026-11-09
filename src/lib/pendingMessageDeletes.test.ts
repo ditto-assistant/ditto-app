@@ -327,6 +327,16 @@ describe("pending message deletes", () => {
     expect(mocks.deleteConversation).toHaveBeenCalledOnce()
   })
 
+  it("retries a cancel that was rejected, on the next load", async () => {
+    cancelTurn.mockRejectedValueOnce(new Error("offline"))
+    requestPendingMessageDelete("remote-turn-26")
+    await settle()
+    expect(cancelTurn).toHaveBeenCalledOnce()
+    loadPendingDeletesForAccount("user-b")
+    loadPendingDeletesForAccount("user-a")
+    expect(cancelTurn).toHaveBeenCalledTimes(2)
+  })
+
   it("never shows one account's tombstones to another", () => {
     requestPendingMessageDelete("remote-turn-6")
     loadPendingDeletesForAccount("user-b")
