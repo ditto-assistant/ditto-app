@@ -386,7 +386,10 @@ describe("ChatAppDialog connection diagnostics", () => {
       ...overrides,
     })
 
-  it("re-links WhatsApp in place with a new QR while keeping imported history", async () => {
+  // Covers the dialog's half: the revoked row offers a re-link that starts
+  // pairing over the existing connection and never disconnects it. Pairing and
+  // history retention themselves are the backend's reconnect path.
+  it("offers a WhatsApp re-link that starts pairing without disconnecting", async () => {
     const [app, setApp] = createSignal<ChatApp | null>({
       ...makeApp(
         whatsAppConnection({

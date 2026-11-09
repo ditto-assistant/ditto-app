@@ -2410,12 +2410,13 @@ if (
   })
 }
 
-// `?whatsappQA=reconnect` seeds a WhatsApp connection whose linked-device
+// `?whatsappReconnectQA` seeds a WhatsApp connection whose linked-device
 // session WhatsApp revoked, so Settings -> Apps -> WhatsApp shows the in-place
-// re-link (DITTO-2584). The QR is synthetic; nothing reaches WhatsApp.
+// re-link (DITTO-2584). The QR is synthetic; nothing reaches WhatsApp. Its own
+// parameter, because `?whatsappQA` turns on the chat-list fixtures too.
 if (
   typeof window !== "undefined" &&
-  new URLSearchParams(window.location.search).get("whatsappQA") === "reconnect"
+  new URLSearchParams(window.location.search).has("whatsappReconnectQA")
 ) {
   simulatorConnections.push({
     id: "sim-connection-whatsapp",
