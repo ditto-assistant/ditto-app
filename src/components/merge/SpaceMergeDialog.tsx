@@ -80,7 +80,8 @@ function SpaceMergeDialog(props: {
   // goes away, never a default.
 
   const sourceSpace = () => spaces().find((g) => g.appID === source())
-  const sourceName = () => sourceSpace()?.name || ""
+  // What the picker shows, which is what the person types to confirm.
+  const sourceName = () => sourceSpace()?.name || sourceSpace()?.alias || ""
   const sourceOptions = () =>
     spaces().map((g) => ({ value: g.appID, label: g.name || g.alias }))
   const intoOptions = () => [
@@ -126,6 +127,7 @@ function SpaceMergeDialog(props: {
     try {
       await merge.mutate({
         sourceAppID: source(),
+        sourceKgID: sourceSpace()?.kgID ?? "",
         into: into(),
         // What the person typed: the server checks the confirmation too.
         confirmName: typed().trim(),

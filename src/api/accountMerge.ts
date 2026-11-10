@@ -146,7 +146,14 @@ const AccountMergeRequestSchema = z.object({
   completedAt: optionalString,
   // Stored JSON; empty ({} or null) until the target approves.
   result: z
-    .preprocess((v) => v ?? undefined, AccountMergeResultSchema.optional())
+    .preprocess(
+      (v) =>
+        v == null ||
+        (typeof v === "object" && Object.keys(v as object).length === 0)
+          ? undefined
+          : v,
+      AccountMergeResultSchema.optional()
+    )
     .catch(undefined),
   errorCode: optionalString,
   summary: AccountMergeRequestSummarySchema,

@@ -1,5 +1,5 @@
 import { ArrowRight, TriangleAlert } from "lucide-solid"
-import { For, onCleanup, Show } from "solid-js"
+import { createSignal, For, onCleanup, Show } from "solid-js"
 import type {
   MergeNotice,
   MergeSourceSpace,
@@ -50,15 +50,18 @@ function relativeFromNow(iso: string, now = Date.now()): string {
   if (Math.abs(ms) >= HOUR) return rtf.format(Math.round(ms / HOUR), "hour")
   // Under a minute either way still reads as a minute, in its direction.
   const minutes = Math.round(ms / 60_000)
-  return rtf.format(minutes === 0 ? Math.sign(ms) || 1 : minutes, "minute")
+  return rtf.format(minutes === 0 ? Math.sign(ms) : minutes, "minute")
 }
 
-/** "Expires in 23 hours", with the exact time on hover. */
+/** "Expires in 23 hours", with the exact time on hover; it keeps counting. */
 export function ExpiresIn(props: { at: string }) {
+  const [now, setNow] = createSignal(Date.now())
+  const timer = setInterval(() => setNow(Date.now()), 30_000)
+  onCleanup(() => clearInterval(timer))
   return (
     <span title={formatMergeTime(props.at)}>
       <T>
-        Expires <Var name="when">{relativeFromNow(props.at)}</Var>.
+        Expires <Var name="when">{relativeFromNow(props.at, now())}</Var>.
       </T>
     </span>
   )

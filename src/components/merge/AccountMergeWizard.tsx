@@ -166,10 +166,11 @@ export function AccountMergeWizard(props: {
   )
 
   // A request whose approval failed is retried as is, so only while the
-  // merge is still between the same two accounts in the same direction.
+  // merge is still between the same two accounts in the same direction,
+  // with the same plan for the Spaces.
   createEffect(
     () =>
-      `${direction()}|${otherChoice()}|${typedEmail().trim().toLowerCase()}`,
+      `${direction()}|${otherChoice()}|${typedEmail().trim().toLowerCase()}|${JSON.stringify(choices())}`,
     () => setPendingRequestId(undefined)
   )
 

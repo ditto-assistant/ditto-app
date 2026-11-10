@@ -146,14 +146,11 @@ export function useApproveAccountMerge() {
     onSuccess: async () => {
       await invalidateAfterAccountMerge(queryClient)
     },
-    onError: (error, vars) => {
+    onError: (error) => {
       notifyError(error, t, {
         operation: t(msg("Couldn't merge the accounts")),
         where: WHERE,
-        // A refusal the same input cannot get past offers no retry.
-        onRetry: toUserFacingError(error, t).retryable
-          ? () => void mutation.mutate(vars).catch(() => {})
-          : undefined,
+        // The approval dialog stays open with its own button to try again.
       })
     },
   }))

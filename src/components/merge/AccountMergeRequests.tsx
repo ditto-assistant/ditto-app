@@ -231,14 +231,24 @@ function MergeRequestRow(props: {
                 tone="warning"
                 role="status"
                 icon={<TriangleAlert class="size-4" aria-hidden="true" />}
-                title={<T>Finishing the merge stopped</T>}
+                title={
+                  r().errorCode === FINISH_FAILED ? (
+                    <T>Finishing the merge stopped</T>
+                  ) : (
+                    <T>The merge didn't finish</T>
+                  )
+                }
                 description={
-                  <T>
-                    Spaces and credits are already in{" "}
-                    <Var name="target">{accountName(r().target)}</Var>. Try
-                    again to finish copying files and deleting{" "}
-                    <Var name="source">{accountName(r().source)}</Var>.
-                  </T>
+                  r().errorCode === FINISH_FAILED ? (
+                    <T>
+                      Spaces and credits are already in{" "}
+                      <Var name="target">{accountName(r().target)}</Var>. Try
+                      again to finish copying files and deleting{" "}
+                      <Var name="source">{accountName(r().source)}</Var>.
+                    </T>
+                  ) : (
+                    <T>Send feedback so the team can look at what happened.</T>
+                  )
                 }
                 action={
                   <span class="flex flex-wrap gap-2">

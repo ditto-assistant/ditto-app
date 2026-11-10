@@ -14,7 +14,7 @@ import {
   setActiveGraphAlias,
 } from "@/hooks/activeGraphParam"
 import { msg, useT } from "@/i18n"
-import { notifyError, toUserFacingError } from "@/lib/errors"
+import { notifyError } from "@/lib/errors"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -53,12 +53,16 @@ export function useMergeSpace() {
   const mutation = useMutation<
     SpaceMergeResult,
     Error,
-    MergeSpaceInput & { sourceName: string }
+    MergeSpaceInput & { sourceName: string; sourceKgID?: string }
   >(() => ({
     mutationFn: async ({ sourceAppID, into, confirmName }) =>
       unwrap(await mergeSpace({ sourceAppID, into, confirmName })),
     onSuccess: async (result, input) => {
-      const wasActive = graphAliasMatches(activeGraphAlias(), input.sourceAppID)
+      // ?graph= may name the Space by app id, alias or storage kg id.
+      const active = activeGraphAlias()
+      const wasActive =
+        graphAliasMatches(active, input.sourceAppID) ||
+        (!!input.sourceKgID && graphAliasMatches(active, input.sourceKgID))
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["accessibleKnowledgeGraphs"],
@@ -86,14 +90,11 @@ export function useMergeSpace() {
         })
       )
     },
-    onError: (error, input) => {
+    onError: (error) => {
       notifyError(error, t, {
         operation: t(msg("Couldn't merge the Spaces")),
         where: "Settings › Merge Spaces",
-        // A refusal the same input cannot get past offers no retry.
-        onRetry: toUserFacingError(error, t).retryable
-          ? () => void mutation.mutate(input).catch(() => {})
-          : undefined,
+        // The dialog stays open with its own button to try again.
       })
     },
   }))
