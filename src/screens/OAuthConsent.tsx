@@ -261,6 +261,12 @@ export default function OAuthConsent() {
     !bareClient() &&
     consentContext()?.isApp === true &&
     consentContext()?.allowed === true
+  const connectionContextUnknown = () =>
+    !isLoading() &&
+    !!user()?.uid &&
+    !bareClient() &&
+    !contextLoading() &&
+    !consentContext()
   const requirementsQuery = useQuery(() => ({
     queryKey: [
       "oauth-connection-requirements",
@@ -278,6 +284,7 @@ export default function OAuthConsent() {
   const connectionsReady = () =>
     !needsConnections() ||
     (canCheckConnections() &&
+      !requirementsQuery.isFetching &&
       requirementsQuery.isSuccess &&
       requirementsQuery.data.sub === user()?.uid &&
       requirementsQuery.data.ready)
@@ -1551,22 +1558,36 @@ export default function OAuthConsent() {
                         <Show
                           when={
                             requirementsQuery.isPending &&
-                            (canCheckConnections() || contextLoading())
+                            (isLoading() ||
+                              canCheckConnections() ||
+                              contextLoading())
                           }
                         >
                           <p role="status">
                             <T>Checking required app connections…</T>
                           </p>
                         </Show>
-                        <Show
-                          when={!contextLoading() && !canCheckConnections()}
-                        >
+                        <Show when={!isLoading() && bareClient()}>
                           <p role="alert">
                             <T>
                               This app cannot request connection details.
                               Contact its developer.
                             </T>
                           </p>
+                        </Show>
+                        <Show when={connectionContextUnknown()}>
+                          <p role="alert">
+                            <T>
+                              Ditto couldn't check this app. Try again before
+                              continuing.
+                            </T>
+                          </p>
+                          <Button
+                            variant="outline"
+                            onClick={() => void contextQuery.refetch()}
+                          >
+                            <T>Retry app check</T>
+                          </Button>
                         </Show>
                         <Show when={requirementsQuery.isError}>
                           <p role="alert">

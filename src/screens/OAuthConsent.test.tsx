@@ -258,6 +258,69 @@ describe("OAuth connector prerequisites", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(mocks.authorize).not.toHaveBeenCalled()
   })
+  it("blocks Continue while a successful readiness result is being rechecked", async () => {
+    const ready = {
+      sub: "user",
+      checkedAt: new Date().toISOString(),
+      ready: true,
+      requirements: [{ app: "github", name: "GitHub", status: "connected" }],
+    }
+    mocks.requirements.mockResolvedValue(ready)
+    render(withQuery(() => <OAuthConsent />))
+    const proceed = await screen.findByRole("button", { name: "Continue" })
+    await waitFor(() => expect(proceed).toBeEnabled())
+    let finish!: (value: typeof ready) => void
+    mocks.requirements.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Check connections" }))
+    await waitFor(() => expect(proceed).toBeDisabled())
+    finish({ ...ready, ready: false })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Check connections" })
+      ).toBeEnabled()
+    )
+    expect(proceed).toBeDisabled()
+    expect(mocks.authorize).not.toHaveBeenCalled()
+  })
+  it.each(["missing", "failed"])(
+    "lets an unknown app context retry after a %s response",
+    async (failure) => {
+      mocks.context = null
+      if (failure === "failed")
+        mocks.contextGate = Promise.reject(new Error("unavailable"))
+      mocks.requirements.mockResolvedValue({
+        sub: "user",
+        checkedAt: new Date().toISOString(),
+        ready: true,
+        requirements: [],
+      })
+      render(withQuery(() => <OAuthConsent />))
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Ditto couldn't check this app"
+      )
+      expect(
+        screen.queryByText(/This app cannot request/)
+      ).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      mocks.contextGate = null
+      mocks.context = {
+        isApp: true,
+        allowed: true,
+        member: false,
+        external: false,
+        trusted: false,
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Retry app check" }))
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+      )
+    }
+  )
   it.each(["https://example.com/client.json", "unregistered-client"])(
     "explains unsupported connection consent for %s without waiting forever",
     async (clientId) => {
