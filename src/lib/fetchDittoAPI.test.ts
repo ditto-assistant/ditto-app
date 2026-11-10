@@ -16,9 +16,14 @@ import {
 
 // Mock fetchWithDittoHeaders from ./fetch module
 const mockFetchWithDittoHeaders = vi.fn()
+const mockFetchForUser = vi.fn()
+const mockWaitForAuthReady = vi.fn()
 vi.mock("./fetch", () => ({
   fetchWithDittoHeaders: (...args: unknown[]) =>
     mockFetchWithDittoHeaders(...args),
+  fetchWithDittoHeadersForUser: (...args: unknown[]) =>
+    mockFetchForUser(...args),
+  waitForAuthReady: () => mockWaitForAuthReady(),
 }))
 
 // BASE_URL is mocked globally in test-setup.ts as "http://localhost:3400"
@@ -105,6 +110,66 @@ describe("fetchDittoAPI", () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it("does not dispatch a stale account-scoped request with a different principal", async () => {
+    mockWaitForAuthReady.mockResolvedValue({ uid: "new-account" })
+    const result = await fetchDittoAPI(
+      "/api/v3/users/old-account/chat-sidebar",
+      SimpleSchema,
+      {
+        expectedUserID: "old-account",
+      }
+    )
+    expect(result.err?.name).toBe("AbortError")
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+  })
+
+  it("pins an account-scoped request to the matching principal", async () => {
+    const principal = { uid: "old-account" }
+    mockWaitForAuthReady.mockResolvedValue(principal)
+    mockFetchForUser.mockResolvedValue(mockResponse({ message: "ok" }))
+    const result = await fetchDittoAPI(
+      "/api/v3/users/old-account/chat-sidebar",
+      SimpleSchema,
+      {
+        expectedUserID: "old-account",
+      }
+    )
+    expect(result.ok).toEqual({ message: "ok" })
+    expect(mockFetchForUser).toHaveBeenCalledWith(
+      principal,
+      expect.any(String),
+      expect.any(Object)
+    )
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
+
+  it("does not dispatch if cancelled while waiting for the scoped principal", async () => {
+    let finishAuth!: (value: { uid: string }) => void
+    mockWaitForAuthReady.mockReturnValue(
+      new Promise((resolve) => {
+        finishAuth = resolve
+      })
+    )
+    const controller = new AbortController()
+    const request = fetchDittoAPI(
+      "/api/v3/users/old-account/chat-sidebar",
+      SimpleSchema,
+      {
+        expectedUserID: "old-account",
+        signal: controller.signal,
+      }
+    )
+    const reason = new Error("Cancelled")
+    reason.name = "AbortError"
+    controller.abort(reason)
+    expect((await request).err).toBe(reason)
+    finishAuth({ uid: "old-account" })
+    await Promise.resolve()
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
   })
 
   // --------------------------------------------------------------------------
@@ -406,6 +471,22 @@ describe("fetchDittoAPI", () => {
       } as unknown as Response
 
       mockFetchWithDittoHeaders.mockResolvedValue(emptyResponse)
+
+      const result = await fetchDittoAPI("/api/v2/users", z.void(), {
+        method: "POST",
+        body: { userID: "u1", email: "a@b.com" },
+      })
+
+      expect(result).toEqual({ ok: undefined })
+    })
+
+    it("should handle whitespace-only body as empty response", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("   \n\t  ", {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        })
+      )
 
       const result = await fetchDittoAPI("/api/v2/users", z.void(), {
         method: "POST",

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -24,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   reports: {
     isSuccess: true,
     isPending: false,
+
+    isRefetchError: false,
     isError: false,
     data: [] as unknown[],
     error: undefined as Error | undefined,
@@ -68,7 +71,11 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
 }))
 
 vi.mock("@/components/chat-message/FeedbackReportDialog", () => ({
-  FeedbackEngineeringBadge: () => null,
+  // Renders its state so the list's badge rule is observable.
+  FeedbackEngineeringBadge: (props: { state?: string }) =>
+    props.state ? (
+      <span data-testid="engineering-badge">{props.state}</span>
+    ) : null,
   FeedbackReportDialog: () => null,
   FeedbackStatusBadge: () => null,
 }))
@@ -87,6 +94,8 @@ describe("FeedbackTabContent empty state", () => {
     mocks.reports = {
       isSuccess: true,
       isPending: false,
+
+      isRefetchError: false,
       isError: false,
       data: [],
       error: undefined,
@@ -114,6 +123,7 @@ describe("FeedbackTabContent empty state", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
 
     expect(mocks.requestNewChat).toHaveBeenCalledOnce()
     expect(mocks.setMessage).toHaveBeenCalledWith(
@@ -130,6 +140,7 @@ describe("FeedbackTabContent empty state", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
 
     expect(mocks.requestNewChat).toHaveBeenCalledOnce()
     expect(mocks.setMessage).not.toHaveBeenCalled()
@@ -144,6 +155,7 @@ describe("FeedbackTabContent empty state", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
     expect(mocks.queuePrefill).not.toHaveBeenCalled()
     expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
     expect(mocks.requestNewChat).not.toHaveBeenCalled()
@@ -157,6 +169,7 @@ describe("FeedbackTabContent empty state", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
 
     expect(mocks.queuePrefill).toHaveBeenCalledWith(
       "feedback-user",
@@ -203,6 +216,7 @@ describe("FeedbackTabContent empty state", () => {
         await fireEvent.click(
           screen.getByRole("button", { name: "Start a report in chat" })
         )
+        flush()
         expect(beforeLeave).toHaveBeenCalledOnce()
         expectUnchanged()
         decide!(allowed)
@@ -258,13 +272,16 @@ describe("FeedbackTabContent empty state", () => {
     })
     render(() => <FeedbackTabContent />)
     fireEvent.click(screen.getByRole("button", { name: "Open" }))
+    flush()
     setReports([])
+    flush()
     await waitFor(() =>
       expect(
         screen.getByText("Nothing here for this filter.")
       ).toBeInTheDocument()
     )
     fireEvent.click(screen.getByRole("button", { name: "All" }))
+    flush()
     expect(
       screen.getByRole("button", { name: "Start a report in chat" })
     ).toBeInTheDocument()
@@ -275,5 +292,75 @@ describe("FeedbackTabContent empty state", () => {
 
     expect(screen.getByText(/2 open · 1 drafts · 3 closed/)).toBeInTheDocument()
     expect(screen.queryByText(/resolved/i)).toBeNull()
+  })
+
+  it("keeps settled reports on screen when a background refresh fails", () => {
+    // The list polls every minute; a failed refetch must not swap the rows
+    // the user is reading for the first-load error state.
+    mocks.reports = {
+      isSuccess: false,
+      isPending: false,
+      isRefetchError: true,
+      isError: true,
+      data: [
+        {
+          id: "r1",
+          status: "in_progress",
+          title: "Still visible after a failed refresh",
+          summary: "s",
+          category: "bug",
+          createdAt: "2026-10-01T00:00:00Z",
+          attachments: [],
+        },
+      ],
+      error: new Error("network"),
+      refetch: vi.fn(),
+    }
+    render(() => <FeedbackTabContent />)
+
+    expect(
+      screen.getByText("Still visible after a failed refresh")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("group", { name: "Filter feedback" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load your feedback")).toBeNull()
+  })
+
+  it("hides the engineering badge only on a resolved report whose fix shipped", () => {
+    const report = (id: string, status: string, state?: string) => ({
+      id,
+      status,
+      title: `Report ${id}`,
+      summary: "s",
+      category: "bug",
+      createdAt: "2026-10-01T00:00:00Z",
+      attachments: [],
+      ...(state ? { engineering: { state } } : {}),
+    })
+    mocks.reports = {
+      isSuccess: true,
+      isPending: false,
+      isRefetchError: false,
+      isError: false,
+      data: [
+        // Would read "Resolved Resolved".
+        report("shipped-resolved", "resolved", "shipped"),
+        report("shipped-open", "in_progress", "shipped"),
+        report("working-resolved", "resolved", "in_progress"),
+      ],
+      error: undefined,
+      refetch: vi.fn(),
+    }
+    render(() => <FeedbackTabContent />)
+
+    const badgeFor = (id: string) =>
+      screen
+        .getByText(`Report ${id}`)
+        .closest("button")!
+        .querySelector('[data-testid="engineering-badge"]')
+    expect(badgeFor("shipped-resolved")).toBeNull()
+    expect(badgeFor("shipped-open")).toHaveTextContent("shipped")
+    expect(badgeFor("working-resolved")).toHaveTextContent("in_progress")
   })
 })

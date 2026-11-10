@@ -19,6 +19,16 @@
  * permitted, and a window may always close itself.
  */
 
+import { closeConnectionWindow } from "@/lib/connectionWindow"
+import {
+  type ComposioConnectWindow,
+  type NativeComposioConnectOptions,
+  openNativeComposioConnectWindow,
+} from "@/lib/nativeComposioConnect"
+import { isNativePlatform } from "@/lib/platform"
+
+export type { ComposioConnectWindow } from "@/lib/nativeComposioConnect"
+
 export const COMPOSIO_CONNECTION_COMPLETE_KEY =
   "apps:composio-connection-complete"
 export const COMPOSIO_CALLBACK_PARAM = "composio_connection"
@@ -41,6 +51,11 @@ export interface ComposioBundleRun {
   index: number
   connected: string[]
   failed: string[]
+  /**
+   * Steps the native app moved past without a successful catalog check that
+   * they connected. Never counted as connected; the catalog decides.
+   */
+  unconfirmed: string[]
   status: ComposioBundleStatus
   startedAt: number
   updatedAt: number
@@ -90,6 +105,7 @@ export function readComposioBundleRun(
     index: typeof run.index === "number" ? run.index : 0,
     connected: Array.isArray(run.connected) ? run.connected : [],
     failed: Array.isArray(run.failed) ? run.failed : [],
+    unconfirmed: Array.isArray(run.unconfirmed) ? run.unconfirmed : [],
     status:
       run.status === "done" || run.status === "cancelled"
         ? run.status
@@ -122,6 +138,7 @@ export function newComposioBundleRun(
     index: 0,
     connected: [],
     failed: [],
+    unconfirmed: [],
     status: "running",
     startedAt: now,
     updatedAt: now,
@@ -148,15 +165,31 @@ export const composioBundleCurrentSlug = (
  * value it already had, and two steps of one run can finish in the same
  * millisecond.
  */
-export function signalComposioConnectionComplete(): void {
-  writeStorage(
-    COMPOSIO_CONNECTION_COMPLETE_KEY,
-    `${new Date().toISOString()}:${Math.random().toString(36).slice(2)}`
+export function signalComposioConnectionComplete(
+  target: Window = window
+): void {
+  const connectionId = new URL(target.location.href).searchParams.get(
+    "composio_reconnect_id"
   )
+  const completed = {
+    completedAt: Date.now(),
+    nonce: `${new Date().toISOString()}:${Math.random().toString(36).slice(2)}`,
+    ...(connectionId ? { connectionId } : {}),
+  }
+  writeStorage(COMPOSIO_CONNECTION_COMPLETE_KEY, JSON.stringify(completed))
+  try {
+    const channel = new BroadcastChannel(COMPOSIO_CONNECTION_COMPLETE_KEY)
+    channel.postMessage(completed)
+    channel.close()
+  } catch {
+    /* Storage remains the fallback on older browsers. */
+  }
 }
 
 /** Subscribes to connection completions and bundle-run progress. */
-export function onComposioConnectionComplete(listener: () => void): () => void {
+export function onComposioConnectionComplete(
+  listener: (connectionId?: string) => void
+): () => void {
   const handle = (event: StorageEvent) => {
     if (
       event.key !== COMPOSIO_CONNECTION_COMPLETE_KEY &&
@@ -164,7 +197,22 @@ export function onComposioConnectionComplete(listener: () => void): () => void {
     ) {
       return
     }
-    listener()
+    let connectionId: string | undefined
+    if (event.key === COMPOSIO_CONNECTION_COMPLETE_KEY && event.newValue) {
+      try {
+        const value: unknown = JSON.parse(event.newValue)
+        if (
+          value &&
+          typeof value === "object" &&
+          "connectionId" in value &&
+          typeof value.connectionId === "string"
+        )
+          connectionId = value.connectionId
+      } catch {
+        /* Legacy callbacks carry only a timestamp. */
+      }
+    }
+    listener(connectionId)
   }
   window.addEventListener("storage", handle)
   return () => window.removeEventListener("storage", handle)
@@ -174,8 +222,18 @@ export function onComposioConnectionComplete(listener: () => void): () => void {
  * Opens the hosted-flow window inside the click's own call stack so popup
  * blockers recognize it as user-initiated. The URL is assigned later, once the
  * backend has minted a link.
+ *
+ * The native app has no popups — WKWebView returns null from `window.open` —
+ * so there the handle presents the minted link in the in-app or system
+ * browser instead (see nativeComposioConnect). Returns null only when a web
+ * browser blocked the popup.
  */
-export function openComposioConnectPopup(scope: string): Window | null {
+export function openComposioConnectPopup(
+  scope: string,
+  nativeOptions?: NativeComposioConnectOptions
+): ComposioConnectWindow | null {
+  if (isNativePlatform())
+    return openNativeComposioConnectWindow(scope, nativeOptions)
   const popup = window.open(
     "",
     `ditto-composio-connect-${window.location.host}-${scope}`,
@@ -195,6 +253,7 @@ export type ComposioBundleStepState =
   | "connecting"
   | "connected"
   | "failed"
+  | "unconfirmed"
   | "stopped"
 
 /**
@@ -209,6 +268,7 @@ export function composioBundleStepStates(
   for (const [index, slug] of run.slugs.entries()) {
     if (run.connected.includes(slug)) states[slug] = "connected"
     else if (run.failed.includes(slug)) states[slug] = "failed"
+    else if (run.unconfirmed.includes(slug)) states[slug] = "unconfirmed"
     else if (run.status !== "running") states[slug] = "stopped"
     else if (index === run.index) states[slug] = "connecting"
     else states[slug] = "queued"
@@ -283,7 +343,8 @@ export function beginComposioBundleRun(
  */
 export async function resumeComposioBundleRun(
   navigator: ComposioLinkNavigator,
-  now = Date.now()
+  now = Date.now(),
+  outcome: "connected" | "unconfirmed" = "connected"
 ): Promise<ComposioBundleRun | null> {
   const run = readComposioBundleRun(now)
   if (!run) return null
@@ -293,15 +354,72 @@ export async function resumeComposioBundleRun(
     return run
   }
   const slug = run.slugs[run.index]
-  // The callback carries no toolkit identity, so the step that just finished is
-  // recorded optimistically. The catalog refetch behind the dialog is what
-  // actually decides what is connected.
+  // On the web the callback carries no toolkit identity, so the step that just
+  // finished is recorded optimistically. The catalog refetch behind the dialog
+  // is what actually decides what is connected. The native app passes
+  // "unconfirmed" when it could not check, so that step is never reported as
+  // a connection.
   const advanced = writeComposioBundleRun({
     ...run,
-    connected: slug ? [...run.connected, slug] : run.connected,
+    connected:
+      slug && outcome === "connected"
+        ? [...run.connected, slug]
+        : run.connected,
+    unconfirmed:
+      slug && outcome === "unconfirmed"
+        ? [...run.unconfirmed, slug]
+        : run.unconfirmed,
     index: run.index + 1,
   })
   return authorizeFromIndex(advanced, navigator)
+}
+
+/**
+ * Advances a run from the native app after one of its browser sheets returns.
+ *
+ * On the web the callback page proves a step finished. In the native app the
+ * sheet's return proves nothing: the system browser Google needs reports a
+ * cancelled consent and a finished one the same way. So `isConnected` asks
+ * the backend: `true` advances, `false` (a successful check that found no
+ * connection) means the person left the consent screen and stops the run
+ * instead of recording a connection that does not exist, and `undefined` (the
+ * check itself failed) advances but records the step as unconfirmed, never as
+ * connected.
+ */
+export async function resumeNativeComposioBundleRun(
+  navigator: ComposioLinkNavigator,
+  isConnected: (slug: string) => Promise<boolean | undefined>,
+  now = Date.now()
+): Promise<ComposioBundleRun | null> {
+  const run = readComposioBundleRun(now)
+  if (!run || run.status !== "running") return run
+  const slug = run.slugs[run.index]
+  const confirmed = slug
+    ? await isConnected(slug).catch(() => undefined)
+    : undefined
+  const current = readComposioBundleRun()
+  // The person may have stopped the run, or started another, while the check
+  // was in flight; this answer belongs to the run that asked.
+  if (
+    !current ||
+    current.status !== "running" ||
+    current.startedAt !== run.startedAt ||
+    current.index !== run.index
+  )
+    return current
+  // Only a successful answer of "not connected" stops the run. A check that
+  // could not complete is no evidence of a dismissal either way, so the step
+  // advances as unconfirmed and the catalog refresh decides what is connected.
+  if (confirmed === false) {
+    const stopped = writeComposioBundleRun({ ...current, status: "cancelled" })
+    navigator.close()
+    return stopped
+  }
+  return resumeComposioBundleRun(
+    navigator,
+    Date.now(),
+    confirmed === true ? "connected" : "unconfirmed"
+  )
 }
 
 /**
@@ -316,12 +434,42 @@ export function isComposioCallbackPage(target: Window = window): boolean {
 }
 
 /**
+ * Finishes a single-app hosted flow the moment its callback page loads, before
+ * sign-in, routing or Settings have rendered.
+ *
+ * Nothing about one app's completion needs the signed-in app: the opener only
+ * needs the completion signal, and the window only needs to close. Waiting for
+ * Settings › Apps to mount inside the popup made both depend on everything in
+ * between — a narrow cold load once routed the popup to a new chat instead, so
+ * it never signalled and never closed (DITTO-1937, DITTO-1818).
+ *
+ * A multi-app run still in progress is left to the Apps surface: minting its
+ * next link needs the signed-in client. Returns true when it handled the page.
+ */
+export function finishComposioCallbackEarly(
+  target: Window = window,
+  now = Date.now()
+): boolean {
+  if (!isComposioCallbackPage(target)) return false
+  const run = readComposioBundleRun(now)
+  if (run?.status === "running") return false
+  // A run the person stopped from the dialog ends with this window, as
+  // resumeComposioBundleRun would have ended it.
+  if (run) clearComposioBundleRun()
+  signalComposioConnectionComplete(target)
+  clearComposioCallbackParam(target)
+  closeConnectionWindow(target)
+  return true
+}
+
+/**
  * Clears the callback marker so a refresh does not replay completion logic. A
  * popup closes instead; a normal tab cannot close itself and stays on Apps.
  */
 export function clearComposioCallbackParam(target: Window = window): void {
   const cleanURL = new URL(target.location.href)
   cleanURL.searchParams.delete(COMPOSIO_CALLBACK_PARAM)
+  cleanURL.searchParams.delete("composio_reconnect_id")
   target.history.replaceState(
     target.history.state,
     "",
@@ -346,6 +494,10 @@ export function readComposioConnectParam(target: Window = window): string {
   const raw = new URL(target.location.href).searchParams.get(
     COMPOSIO_CONNECT_PARAM
   )
+  return normalizeConnectSlug(raw)
+}
+
+export function normalizeConnectSlug(raw: string | null | undefined): string {
   const slug = (raw ?? "").trim().toLowerCase()
   return slug.length <= 64 && CONNECT_SLUG.test(slug) ? slug : ""
 }

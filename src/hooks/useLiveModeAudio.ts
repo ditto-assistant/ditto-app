@@ -41,6 +41,30 @@ const LIVE_MODE_VAD_PRE_SPEECH_PAD_MS = 300
 const LIVE_MODE_VAD_MAX_PRE_ROLL_FRAMES = Math.ceil(
   LIVE_MODE_VAD_PRE_SPEECH_PAD_MS / LIVE_MODE_VAD_FRAME_MS
 )
+const LIVE_MODE_VAD_POSITIVE_SPEECH_THRESHOLD = 0.6
+// While Ditto is audible, an interruption needs about 256 ms more of
+// speech-positive frames (8 of the next 12) on top of the detector's own
+// 250 ms minimum: roughly the half second voice agents commonly require
+// before yielding the floor. See LiveModeVadGate.
+const LIVE_MODE_BARGE_IN = {
+  confirmSpeechFrames: 8,
+  confirmWindowFrames: 12,
+  speechThreshold: LIVE_MODE_VAD_POSITIVE_SPEECH_THRESHOLD,
+  maxPendingFrames: LIVE_MODE_VAD_MAX_PRE_ROLL_FRAMES + 32,
+}
+
+// Streamed replies arrive in chunks, and the playback queue can briefly run
+// dry between them while Gemini is still generating. Treat Ditto as audible
+// for this long after the last chunk ends, so such a gap does not bypass
+// barge-in confirmation and let a blip interrupt the rest of the reply.
+const LIVE_MODE_PLAYBACK_GAP_GRACE_MS = 500
+
+function speechProbability(probabilities: unknown): number | undefined {
+  if (typeof probabilities !== "object" || probabilities === null)
+    return undefined
+  const value = (probabilities as { isSpeech?: unknown }).isSpeech
+  return typeof value === "number" ? value : undefined
+}
 
 function float32ToInt16(buffer: Float32Array): Int16Array {
   const int16 = new Int16Array(buffer.length)
@@ -94,6 +118,17 @@ export function useLiveModeAudio(
   const [isPlaying, setIsPlaying] = createSignal(false)
   const [isMuted, setIsMuted] = createSignal(false)
 
+  let playing = false
+  let muted = false
+  let playbackEndedAt = Number.NEGATIVE_INFINITY
+
+  function playbackRecentlyAudible(): boolean {
+    return (
+      playing ||
+      performance.now() - playbackEndedAt < LIVE_MODE_PLAYBACK_GAP_GRACE_MS
+    )
+  }
+
   interface CaptureAttempt {
     handlers: LiveModeAudioCaptureHandlers
     stream: MediaStream | null
@@ -129,7 +164,7 @@ export function useLiveModeAudio(
   let activeSources: AudioBufferSourceNode[] = []
 
   function updateAmplitudeFromFrame(frame: Float32Array) {
-    if (isMuted()) {
+    if (muted) {
       setAmplitude(0)
       return
     }
@@ -152,14 +187,14 @@ export function useLiveModeAudio(
       sum += value * value
     }
     const rms = Math.sqrt(sum / attempt.analyserData.length)
-    setAmplitude(isMuted() ? 0 : Math.min(1, rms * 3))
+    setAmplitude(muted ? 0 : Math.min(1, rms * 3))
     attempt.frameId = requestAnimationFrame(() =>
       updateAmplitudeFromAnalyser(attempt)
     )
   }
 
   function updatePlaybackAmplitudeFromAnalyser() {
-    if (!isPlaying()) {
+    if (!playing) {
       playbackAmplitudeFrameId = null
       setPlaybackAmplitude(0)
       return
@@ -187,7 +222,8 @@ export function useLiveModeAudio(
   }
 
   function startPlaybackMeter(): void {
-    if (!isPlaying()) {
+    if (!playing) {
+      playing = true
       setIsPlaying(true)
       playbackHandlers.onPlaybackStart?.()
     }
@@ -199,7 +235,9 @@ export function useLiveModeAudio(
   }
 
   function stopPlaybackMeter(): void {
-    const wasPlaying = isPlaying()
+    const wasPlaying = playing
+    playing = false
+    if (wasPlaying) playbackEndedAt = performance.now()
     setIsPlaying(false)
     setPlaybackAmplitude(0)
     if (playbackAmplitudeFrameId !== null) {
@@ -220,6 +258,10 @@ export function useLiveModeAudio(
       if (!isCurrent(attempt)) return
       switch (event.type) {
         case "activity_start":
+          // Barge-in: silence Ditto here rather than waiting for the server's
+          // interrupt. Gemini sends none once it has finished generating, yet
+          // seconds of that reply can still be queued for playback.
+          if (playing) flushPlayback()
           handlers.onActivityStart?.()
           break
         case "activity_end":
@@ -250,14 +292,17 @@ export function useLiveModeAudio(
       assertCurrent(attempt)
     }
     attempt.stream = stream
-    for (const track of stream.getAudioTracks()) track.enabled = !isMuted()
+    for (const track of stream.getAudioTracks()) track.enabled = !muted
     return stream
   }
 
   async function startVadCapture(attempt: CaptureAttempt): Promise<void> {
     const { MicVAD } = await import("@ricky0123/vad-web")
     assertCurrent(attempt)
-    const gate = new LiveModeVadGate(LIVE_MODE_VAD_MAX_PRE_ROLL_FRAMES)
+    const gate = new LiveModeVadGate(
+      LIVE_MODE_VAD_MAX_PRE_ROLL_FRAMES,
+      LIVE_MODE_BARGE_IN
+    )
     attempt.gate = gate
 
     const vad = await MicVAD.new({
@@ -271,7 +316,7 @@ export function useLiveModeAudio(
           wasm: ortWasmBinaryUrl,
         }
       },
-      positiveSpeechThreshold: 0.6,
+      positiveSpeechThreshold: LIVE_MODE_VAD_POSITIVE_SPEECH_THRESHOLD,
       negativeSpeechThreshold: 0.45,
       redemptionMs: 600,
       // Bound uncertain background sound without timing out continuous speech.
@@ -285,18 +330,24 @@ export function useLiveModeAudio(
         stream.getTracks().forEach((track: MediaStreamTrack) => track.stop())
       },
       resumeStream: () => requestCaptureStream(attempt),
-      onFrameProcessed: (_probabilities: unknown, frame: Float32Array) => {
+      onFrameProcessed: (probabilities: unknown, frame: Float32Array) => {
         if (!isCurrent(attempt) || attempt.gate !== gate) return
-        if (isMuted()) {
+        if (muted) {
           setAmplitude(0)
           return
         }
         updateAmplitudeFromFrame(frame)
-        emitVadGateEvents(attempt, gate.handleFrame(frame))
+        emitVadGateEvents(
+          attempt,
+          gate.handleFrame(frame, {
+            speechProbability: speechProbability(probabilities),
+            playbackActive: playbackRecentlyAudible(),
+          })
+        )
       },
       onSpeechRealStart: () => {
-        if (!isCurrent(attempt) || attempt.gate !== gate || isMuted()) return
-        emitVadGateEvents(attempt, gate.startSpeech())
+        if (!isCurrent(attempt) || attempt.gate !== gate || muted) return
+        emitVadGateEvents(attempt, gate.startSpeech(playbackRecentlyAudible()))
       },
       onSpeechEnd: () => {
         if (attempt.gate === gate) emitVadGateEvents(attempt, gate.endSpeech())
@@ -306,7 +357,7 @@ export function useLiveModeAudio(
           gate.discardBufferedFrames()
       },
       onSpeechStart: () => {
-        if (!isCurrent(attempt) || attempt.gate !== gate || isMuted()) return
+        if (!isCurrent(attempt) || attempt.gate !== gate || muted) return
         gate.markSpeechStarted()
       },
     })
@@ -336,7 +387,7 @@ export function useLiveModeAudio(
     attempt.source.connect(attempt.processor)
     attempt.processor.connect(context.destination)
     attempt.processor.onaudioprocess = (event) => {
-      if (!isCurrent(attempt) || isMuted()) return
+      if (!isCurrent(attempt) || muted) return
       attempt.handlers.onAudioChunk(
         float32FrameToBase64(event.inputBuffer.getChannelData(0))
       )
@@ -493,10 +544,15 @@ export function useLiveModeAudio(
     activeSources = []
     nextPlayTime = 0
     stopPlaybackMeter()
+    // Every flush is deliberate (barge-in, server interrupt, recovery,
+    // teardown) and ends the reply, including one that lands in a chunk gap:
+    // the next speech start needs no confirmation.
+    playbackEndedAt = Number.NEGATIVE_INFINITY
   }
 
   function toggleMute() {
-    const newMuted = !isMuted()
+    const newMuted = !muted
+    muted = newMuted
     setIsMuted(newMuted)
 
     if (newMuted) {

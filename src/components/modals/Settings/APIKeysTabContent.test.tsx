@@ -57,8 +57,16 @@ vi.mock("@/hooks/useOrgInference", () => ({
     isSuccess: true,
     isError: false,
   }),
-  useShareUserKey: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUnshareUserKey: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useShareUserKey: () => ({
+    isPending: false,
+    isSuccess: true,
+    mutate: vi.fn(),
+  }),
+  useUnshareUserKey: () => ({
+    isPending: false,
+    isSuccess: true,
+    mutate: vi.fn(),
+  }),
 }))
 
 vi.mock("@/hooks/useKeyStorage", () => ({
@@ -68,25 +76,30 @@ vi.mock("@/hooks/useKeyStorage", () => ({
     },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
     isError: false,
   }),
   useUserKeyStorage: () => ({
     data: { keys: mocks.keys },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
     isError: false,
   }),
   useUpsertUserKeys: () => ({
     isPending: false,
-    mutateAsync: mocks.upsertMutateAsync,
+    isSuccess: true,
+    mutate: mocks.upsertMutateAsync,
   }),
   useUpdateUserKeys: () => ({
     isPending: false,
-    mutateAsync: mocks.updateMutateAsync,
+    isSuccess: true,
+    mutate: mocks.updateMutateAsync,
   }),
   useDeleteUserKeys: () => ({
     isPending: false,
-    mutateAsync: mocks.deleteMutateAsync,
+    isSuccess: true,
+    mutate: mocks.deleteMutateAsync,
   }),
 }))
 
@@ -129,8 +142,8 @@ describe("APIKeysTabContent", () => {
     // this labeled primary action remains visible.
     expect(save.querySelector(":scope > svg")).toBeNull()
 
-    fireEvent.input(input, { target: { value: "sk-test-key" } })
-    fireEvent.click(save)
+    await fireEvent.input(input, { target: { value: "sk-test-key" } })
+    await fireEvent.click(save)
 
     await waitFor(() =>
       expect(mocks.upsertMutateAsync).toHaveBeenCalledWith([
@@ -161,10 +174,15 @@ describe("APIKeysTabContent", () => {
     ).toBeInTheDocument()
     expect(screen.getByRole("region", { name: "Gemini" })).toBeInTheDocument()
     const keyGroup = screen.getByRole("group", { name: "API Key" })
-    fireEvent.input(within(keyGroup).getByPlaceholderText("Paste API key"), {
-      target: { value: "example-key" },
-    })
-    fireEvent.click(within(keyGroup).getByRole("button", { name: "Save" }))
+    await fireEvent.input(
+      within(keyGroup).getByPlaceholderText("Paste API key"),
+      {
+        target: { value: "example-key" },
+      }
+    )
+    await fireEvent.click(
+      within(keyGroup).getByRole("button", { name: "Save" })
+    )
     await waitFor(() => expect(onProviderReady).toHaveBeenCalledWith("google"))
   })
 
@@ -175,10 +193,15 @@ describe("APIKeysTabContent", () => {
     })
     render(() => <APIKeysTabContent onProviderReady={onProviderReady} />)
     const keyGroup = await screen.findByRole("group", { name: "API Key" })
-    fireEvent.input(within(keyGroup).getByPlaceholderText("Paste API key"), {
-      target: { value: "sk-test-key" },
-    })
-    fireEvent.click(within(keyGroup).getByRole("button", { name: "Save" }))
+    await fireEvent.input(
+      within(keyGroup).getByPlaceholderText("Paste API key"),
+      {
+        target: { value: "sk-test-key" },
+      }
+    )
+    await fireEvent.click(
+      within(keyGroup).getByRole("button", { name: "Save" })
+    )
     await waitFor(() => expect(mocks.upsertMutateAsync).toHaveBeenCalled())
     expect(onProviderReady).not.toHaveBeenCalled()
   })
@@ -200,8 +223,10 @@ describe("APIKeysTabContent", () => {
       keys: [{ provider: "openai", configured: true, enabled: true }],
     })
     render(() => <APIKeysTabContent onProviderReady={onProviderReady} />)
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Enabled" }))
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Enabled" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(onProviderReady).toHaveBeenCalledWith("openai"))
   })
 
@@ -210,11 +235,9 @@ describe("APIKeysTabContent", () => {
 
     const group = await screen.findByRole("region", { name: "API Keys" })
 
-    expect(group).toHaveClass("v2-settings-group")
+    expect(group).toHaveClass("settings-group")
     expect(group).not.toHaveClass("rounded-lg", "shadow-sm")
-    expect(group.querySelector(".v2-settings-group-body")).toHaveClass(
-      "min-h-0"
-    )
+    expect(group.querySelector(".settings-group-body")).toHaveClass("min-h-0")
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
     expect(screen.getByPlaceholderText("Paste API key")).toBeInTheDocument()
   })
@@ -268,18 +291,23 @@ describe("APIKeysTabContent", () => {
     const account = await screen.findByLabelText("Account ID")
     const baseURL = screen.getByLabelText("Base URL")
     const save = screen.getByRole("button", { name: "Save" })
-    fireEvent.input(account, { target: { value: "new-account" } })
-    fireEvent.input(baseURL, { target: { value: "https://new.example/v1/" } })
+    await fireEvent.input(account, { target: { value: "new-account" } })
+    await fireEvent.input(baseURL, {
+      target: { value: "https://new.example/v1/" },
+    })
     expect(save).toBeDisabled()
     expect(
       screen.getByText("Paste a replacement key to save connection changes.")
     ).toBeInTheDocument()
     expect(mocks.updateMutateAsync).not.toHaveBeenCalled()
 
-    fireEvent.input(screen.getByPlaceholderText("Paste a replacement key"), {
-      target: { value: "sk-replacement" },
-    })
-    fireEvent.click(save)
+    await fireEvent.input(
+      screen.getByPlaceholderText("Paste a replacement key"),
+      {
+        target: { value: "sk-replacement" },
+      }
+    )
+    await fireEvent.click(save)
     await waitFor(() =>
       expect(mocks.upsertMutateAsync).toHaveBeenCalledWith([
         {
@@ -321,7 +349,7 @@ describe("APIKeysTabContent", () => {
           : []
       render(() => <APIKeysTabContent />)
       const url = await screen.findByLabelText("Base URL")
-      fireEvent.input(screen.getByPlaceholderText("Paste API key"), {
+      await fireEvent.input(screen.getByPlaceholderText("Paste API key"), {
         target: { value: "synthetic-key" },
       })
       const save = screen.getByRole("button", { name: "Save" })
@@ -333,19 +361,21 @@ describe("APIKeysTabContent", () => {
         "http://169.254.169.254",
         "http://[::1]/v1",
       ]) {
-        fireEvent.input(url, { target: { value } })
+        await fireEvent.input(url, { target: { value } })
         expect(url).toHaveAttribute("aria-invalid", "true")
         expect(save).toBeDisabled()
         expect(screen.getByRole("alert")).toBeInTheDocument()
-        fireEvent.click(save)
+        await fireEvent.click(save)
         expect(mocks.upsertMutateAsync).not.toHaveBeenCalled()
         expect(mocks.updateMutateAsync).not.toHaveBeenCalled()
       }
-      fireEvent.input(url, { target: { value: "https://api.example.com/v1" } })
+      await fireEvent.input(url, {
+        target: { value: "https://api.example.com/v1" },
+      })
       expect(url).not.toHaveAttribute("aria-invalid", "true")
       expect(save).toBeEnabled()
       expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-      fireEvent.click(save)
+      await fireEvent.click(save)
       await waitFor(() =>
         expect(mocks.upsertMutateAsync).toHaveBeenCalledWith([
           expect.objectContaining(
@@ -373,12 +403,15 @@ describe("APIKeysTabContent", () => {
       },
     ]
     render(() => <APIKeysTabContent />)
-    fireEvent.input(await screen.findByLabelText("Base URL"), {
+    await fireEvent.input(await screen.findByLabelText("Base URL"), {
       target: { value: "" },
     })
-    fireEvent.input(screen.getByPlaceholderText("Paste a replacement key"), {
-      target: { value: "sk-replacement" },
-    })
+    await fireEvent.input(
+      screen.getByPlaceholderText("Paste a replacement key"),
+      {
+        target: { value: "sk-replacement" },
+      }
+    )
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
     expect(
       screen.getByText(

@@ -1,12 +1,12 @@
 import {
-  enqueueV2NotificationPeek,
-  getV2Notification,
-  onV2NotificationScopeReset,
-  setV2NotificationRuntime,
-  suppressV2NotificationPeek,
-  upsertV2Notification,
-  v2KindFromServerKind,
-} from "@/components/v2/v2Notifications"
+  enqueueNotificationPeek,
+  getNotification,
+  kindFromServerKind,
+  onNotificationScopeReset,
+  setNotificationRuntime,
+  suppressNotificationPeek,
+  upsertNotification,
+} from "@/components/notifications/notificationList"
 import { plainText } from "@/lib/plainText"
 import {
   isViewedTurnCompletion,
@@ -35,12 +35,22 @@ export interface ForegroundNotificationPresentation {
 /**
  * Whether a realtime `notification` frame should also pop up as a foreground
  * alert. File shares and friend requests have their own presentation, and an
+ * Billing lifecycle events are presented by the app-wide notification handler,
+ * which also respects their read state when no chat feed is mounted. An
  * `error` entry never pops up: the device where the error happened already
  * showed its toast, and the person's other devices should gain a drawer entry,
  * not an alert about something they were not doing.
  */
 export function socketNotificationPresentsInForeground(type: string): boolean {
-  return type !== "file_shared" && type !== "friend_request" && type !== "error"
+  return ![
+    "file_shared",
+    "friend_request",
+    "error",
+    "billing_low_balance",
+    "auto_topup_started",
+    "auto_topup_succeeded",
+    "auto_topup_needs_attention",
+  ].includes(type)
 }
 
 const presentedIDs = new Set<string>()
@@ -70,7 +80,7 @@ export function setNativeNotificationAppActive(isActive: boolean): void {
 
 export function suppressForegroundNotification(id: string): void {
   remember(id)
-  suppressV2NotificationPeek(`srv:${id}`)
+  suppressNotificationPeek(`srv:${id}`)
 }
 
 export function presentForegroundNotification(
@@ -90,21 +100,21 @@ export function presentForegroundNotification(
     return false
 
   const id = `srv:${notification.id}`
-  const existing = getV2Notification(id)
+  const existing = getNotification(id)
   const body = notification.body
     ? plainText(notification.body, TOAST_BODY_MAX) ||
       notification.body.trim().slice(0, TOAST_BODY_MAX)
     : ""
   const hasAction = !!notification.actionLabel && !!notification.onAction
   if (hasAction) {
-    setV2NotificationRuntime(id, {
+    setNotificationRuntime(id, {
       actions: { open: () => notification.onAction?.() },
     })
   }
-  upsertV2Notification({
+  upsertNotification({
     ...existing,
     id,
-    kind: existing?.kind ?? v2KindFromServerKind(notification.kind),
+    kind: existing?.kind ?? kindFromServerKind(notification.kind),
     serverKind: notification.kind,
     title: existing?.title ?? notification.title,
     body: existing?.body ?? body,
@@ -125,7 +135,7 @@ export function presentForegroundNotification(
         : existing?.feedback?.actions,
     },
   })
-  enqueueV2NotificationPeek(id)
+  enqueueNotificationPeek(id)
   return true
 }
 
@@ -136,4 +146,4 @@ export function resetForegroundNotificationsForTest(): void {
   setNotificationAppActive(true)
 }
 
-onV2NotificationScopeReset(resetForegroundNotificationsForTest)
+onNotificationScopeReset(resetForegroundNotificationsForTest)

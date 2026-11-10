@@ -59,14 +59,29 @@ export const DeviceVerifyResponseSchema = z.object({
   message: z.string(),
 })
 
-/** CLI actions a device code can carry (FUNNEL-CONTRACT §1). */
-export const DEVICE_CODE_INTENTS = ["login", "claude", "codex"] as const
+/**
+ * Actions a device code can carry (FUNNEL-CONTRACT §1). `mcp_link` is not the
+ * CLI: an MCP connection's `link_account` tool asks the approving account to
+ * join that connection.
+ */
+export const DEVICE_CODE_INTENTS = [
+  "login",
+  "claude",
+  "codex",
+  "mcp_link",
+  "mcp_inbox_recovery",
+] as const
 export const DeviceCodeIntentSchema = z.enum(DEVICE_CODE_INTENTS)
 export type DeviceCodeIntent = z.infer<typeof DeviceCodeIntentSchema>
 
 export function parseDeviceCodeIntent(raw: unknown): DeviceCodeIntent {
   const parsed = DeviceCodeIntentSchema.safeParse(raw)
   return parsed.success ? parsed.data : "login"
+}
+
+/** The coding harnesses pick an inference endpoint; login and links do not. */
+export function deviceIntentWantsEndpoint(intent: DeviceCodeIntent): boolean {
+  return intent === "claude" || intent === "codex"
 }
 
 /** Context the backend stored when the CLI requested the device code. */
@@ -79,6 +94,10 @@ export const DeviceCodeContextSchema = z.object({
   hostname: z.string().default(""),
   expires_in: z.number().int().default(0),
   wants_endpoint: z.boolean().default(false),
+  previous_inbox: z
+    .object({ address: z.string(), name: z.string() })
+    .optional(),
+  current_inbox: z.object({ address: z.string(), name: z.string() }).optional(),
 })
 
 export type DeviceCodeContext = z.infer<typeof DeviceCodeContextSchema>
@@ -88,6 +107,7 @@ export interface VerifyDeviceCodeOptions {
   endpointId?: string
   /** Ask the CLI to remember that endpoint as its default. */
   setDefault?: boolean
+  inboxRecovery?: { previousAddress: string; currentAddress: string }
 }
 
 // --- Types ---
@@ -138,6 +158,12 @@ export function verifyDeviceCode(
   if (options.endpointId) {
     body.endpoint_id = options.endpointId
     body.set_default = options.setDefault === true
+  }
+  if (options.inboxRecovery) {
+    body.inbox_recovery = {
+      previous_address: options.inboxRecovery.previousAddress,
+      current_address: options.inboxRecovery.currentAddress,
+    }
   }
   return fetchDittoAPI(
     "/api/v2/mcp/device-verify",

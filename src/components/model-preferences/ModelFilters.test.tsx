@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -60,6 +61,7 @@ function renderFilters(orientation: "vertical" | "horizontal") {
       orientation={orientation}
     />
   ))
+  flush()
   return filters
 }
 
@@ -68,11 +70,15 @@ describe("model filter controls", () => {
     const filters = renderFilters("vertical")
 
     fireEvent.click(screen.getByRole("button", { name: "Free" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Image, 4 models" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Zero data retention" }))
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Tool calling, 4 models" })
     )
+    flush()
 
     expect(filters()).toMatchObject({
       pricing: "free",
@@ -98,17 +104,21 @@ describe("model filter controls", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Show more model filters" })
     )
+    flush()
 
     const llama = screen.getByRole("button", { name: "Meta Llama, 8 models" })
     fireEvent.click(llama)
+    flush()
     expect(filters().vendor).toBe("meta-llama")
     expect(llama).toHaveAttribute("aria-pressed", "true")
 
     fireEvent.click(screen.getByRole("button", { name: "Meta, 2 models" }))
+    flush()
     expect(filters().vendor).toBe("meta")
     expect(llama).toHaveAttribute("aria-pressed", "false")
 
     fireEvent.click(screen.getByRole("button", { name: "Meta, 2 models" }))
+    flush()
     expect(filters().vendor).toBeNull()
     expect(
       screen.queryByRole("button", { name: /Sort by newest|Sort by oldest/ })

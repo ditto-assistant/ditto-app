@@ -43,6 +43,7 @@ const BaseModelCapabilitiesSchema = z.object({
       "anthropic",
       "chutes",
       "engy",
+      "instant",
       "google-ai",
     ])
     .optional(),

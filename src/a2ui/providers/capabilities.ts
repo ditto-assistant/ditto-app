@@ -20,21 +20,24 @@
 import manifest from "@/capabilities/manifest.generated.json"
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import {
-  NAVIGATION_SPACE_TABS,
-  navigationPathForTab,
-} from "@/lib/navigationSpaces"
+import { navigationPathForTab, SETTINGS_TABS } from "@/lib/navigationSpaces"
 
 // Pure navigation data keeps this provider usable from the prompt pipeline:
 // importing settings components here would pull auth/platform UI into LLM.ts.
+// Every page is a Settings tab now (DITTO-2472), so a deep link written with a
+// retired Customize prefix (an older manifest, the backend's copy of it) still
+// resolves to that page.
 const tabsByCapabilityPath = new Map<string, SettingsSurfaceTab>(
-  Object.values(NAVIGATION_SPACE_TABS).flatMap((tabs) =>
-    tabs.flatMap((tab) => [
-      [navigationPathForTab(tab), tab] as const,
-      [`/settings/${tab}`, tab] as const,
-    ])
-  )
+  SETTINGS_TABS.flatMap((tab) => [
+    [navigationPathForTab(tab), tab] as const,
+    [`/ai/${tab}`, tab] as const,
+    [`/connections/${tab}`, tab] as const,
+    [`/customize/${tab}`, tab] as const,
+  ])
 )
+// Teleport became a section of Ditto Code (DITTO-2124).
+for (const prefix of ["/connections", "/ai", "/customize", "/settings"])
+  tabsByCapabilityPath.set(`${prefix}/teleport`, "ditto-code")
 
 export function tabForCapabilityLink(
   path: string | undefined

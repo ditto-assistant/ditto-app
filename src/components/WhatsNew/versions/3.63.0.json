@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Clearer approval cards",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review what an action will do",
+          "description": "Approval cards can show the operation and its details, with an option to always allow it. Clearer status messages tell you when Ditto is waiting for your decision or when a card is ready for review."
+        },
+        {
+          "type": "improved",
+          "title": "Continue after you decide",
+          "description": "When you decide on a card, the conversation receives your choice so Ditto can pick up where it left off. Decisions remain visible after you reload, and dismissing a card no longer leaves the conversation waiting."
+        }
+      ]
+    }
+  ]
+}

@@ -108,6 +108,9 @@ const UserPreferencesSchema = z.object({
   appearanceUpdatedAt: z.coerce.date().optional(),
   tools: ToolPreferencesSchema,
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
+  // Absence means enabled after this account's profile has loaded. Keep the
+  // wire shape intact so an unresolved profile never becomes an opt-in.
+  promptAutocomplete: z.boolean().optional(),
   voice: VoicePreferencesSchema.optional(),
   dittoCode: DittoCodePreferencesSchema.optional(),
   sidebar: SidebarPreferencesSchema.optional(),
@@ -156,6 +159,7 @@ export const UserSchema = z.object({
   claudeKey: BYOKKeyStatusSchema.optional(),
   chutesKey: BYOKKeyStatusSchema.optional(),
   engyKey: BYOKKeyStatusSchema.optional(),
+  instantKey: BYOKKeyStatusSchema.optional(),
   googleAIKey: BYOKKeyStatusSchema.optional(),
   braveSearchKey: BYOKKeyStatusSchema.optional(),
   desearchKey: BYOKKeyStatusSchema.optional(),

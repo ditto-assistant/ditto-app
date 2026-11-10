@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest"
 import type { OnboardingCredits } from "@/api/onboardingProfile"
 import {
   buildOnboardingSteps,
-  formatTokens,
   ONBOARDING_APPS,
   orderAppsForRole,
   rewardFor,
   safeReturnPath,
+  stepProgress,
   suggestHandle,
   wantsCodingAgentStep,
 } from "./onboardingModel"
@@ -62,6 +62,53 @@ describe("buildOnboardingSteps", () => {
     expect(steps.filter((step) => step.required).map((s) => s.id)).toEqual([
       "terms",
     ])
+  })
+})
+
+describe("stepProgress", () => {
+  const flow = (codingAgent: boolean, native = false) =>
+    buildOnboardingSteps({ mode: "full", template: false, codingAgent, native })
+
+  // DITTO-1767: picking Developer added the coding-agent step, and the counter
+  // read 2 of 4, then 3 of 5, then 3 of 4 after switching to Something else.
+  it("keeps the total when the role adds or removes the coding-agent step", () => {
+    for (const id of ["terms", "role", "handle", "apps"] as const) {
+      const without = stepProgress(flow(false), id)
+      const withAgent = stepProgress(flow(true), id)
+      expect(withAgent).toEqual(without)
+      expect(without.total).toBe(4)
+      expect(without.extra).toBe(false)
+    }
+    expect(stepProgress(flow(false), "role")).toEqual({
+      index: 1,
+      total: 4,
+      extra: false,
+    })
+  })
+
+  it("shows the coding-agent step as an extra at the position before it", () => {
+    expect(stepProgress(flow(true), "agent")).toEqual({
+      index: 3,
+      total: 4,
+      extra: true,
+    })
+  })
+
+  it("numbers notifications after the extra step without counting it", () => {
+    expect(stepProgress(flow(true, true), "notifications")).toEqual({
+      index: 4,
+      total: 5,
+      extra: false,
+    })
+    expect(stepProgress(flow(false, true), "notifications")).toEqual({
+      index: 4,
+      total: 5,
+      extra: false,
+    })
+  })
+
+  it("does not number the closing step", () => {
+    expect(stepProgress(flow(false), "done").total).toBe(4)
   })
 })
 
@@ -170,14 +217,6 @@ describe("rewardFor", () => {
     ).toBe(0)
     expect(rewardFor(credits({ eligible: false }), "slack")).toBe(0)
     expect(rewardFor(null, "slack")).toBe(0)
-  })
-})
-
-describe("formatTokens", () => {
-  it("prints the token amounts the way the copy says them", () => {
-    expect(formatTokens(1_000_000_000)).toBe("1B")
-    expect(formatTokens(2_500_000_000)).toBe("2.5B")
-    expect(formatTokens(750_000_000)).toBe("750M")
   })
 })
 

@@ -18,7 +18,7 @@ export function SmartNameArtifactButton(props: {
       class="min-h-11 shrink-0 self-start gap-1.5 px-2 text-xs"
       title={t(msg("Name this file with GPT-5.6 Luna"))}
       disabled={props.disabled || rename.isPending}
-      aria-busy={rename.isPending}
+      aria-busy={rename.isPending ? "true" : "false"}
       onClick={() =>
         rename.mutate({
           agentId: props.artifact.agentId,

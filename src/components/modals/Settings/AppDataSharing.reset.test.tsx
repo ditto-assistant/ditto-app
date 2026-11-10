@@ -5,7 +5,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
 function deferred<T>(): Deferred<T> {
@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   uid: "sharing-user",
   revision: (() => 0) as () => number,
   error: undefined as Error | undefined,
+  data: undefined as unknown,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -36,6 +37,7 @@ vi.mock("@/hooks/useAppGrants", () => ({
           (state.error
             ? Promise.reject(state.error)
             : state.pending?.promise) ??
+          (state.data && Promise.resolve(state.data)) ??
           Promise.resolve({
             pending: [
               {
@@ -62,8 +64,9 @@ vi.mock("@/hooks/useAppGrants", () => ({
   useRevokeAppGrants: () => ({ isPending: false, mutate: vi.fn() }),
   scopeLabel: (s: string) => s,
 }))
+const confirm = vi.hoisted(() => vi.fn())
 vi.mock("@/hooks/useConfirmationDialog", () => ({
-  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+  useConfirmationDialog: () => ({ showConfirmationDialog: confirm }),
 }))
 import AppDataSharing from "./AppDataSharing"
 describe("AppDataSharing query reset", () => {
@@ -75,15 +78,15 @@ describe("AppDataSharing query reset", () => {
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="suspended">Loading</p>}>
+        <Loading fallback={<p data-testid="suspended">Loading</p>}>
           <AppDataSharing />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     const scope = await screen.findByRole("button", {
       name: /memories:read:main/i,
     })
-    fireEvent.click(scope)
+    await fireEvent.click(scope)
     expect(scope).toHaveAttribute("aria-pressed", "true")
     scope.focus()
     const pending = deferred<unknown>()
@@ -148,9 +151,14 @@ describe("AppDataSharing query reset", () => {
     expect(
       screen.getByText("No apps have access to your memories.")
     ).toBeInTheDocument()
-    client.setQueryData(["app-grants", "other-user"], refreshed, {
-      updatedAt: Date.now() + 2,
-    })
+    // A new response must not reuse an object retained by the keyed query projection.
+    client.setQueryData(
+      ["app-grants", "other-user"],
+      structuredClone(refreshed),
+      {
+        updatedAt: Date.now() + 2,
+      }
+    )
     await screen.findByText("Planner updated")
     state.error = new Error("HTTP 401")
     await client.refetchQueries({
@@ -162,6 +170,55 @@ describe("AppDataSharing query reset", () => {
         screen.queryByRole("button", { name: /memories:read:main/i })
       ).toBeNull()
     )
+    client.clear()
+  })
+
+  // A click handler has no reactive owner. Building the confirmation's <T>
+  // content there throws NoOwnerError in production Solid; dev Solid only
+  // warns, so the warning is the signal (DITTO-1936).
+  it("asks to disconnect an app from an ownerless click", async () => {
+    state.uid = "disconnect-user"
+    state.revision = () => 0
+    state.error = undefined
+    state.pending = undefined
+    state.data = {
+      pending: [],
+      grants: [
+        {
+          id: 2,
+          appID: "app-1",
+          scope: "memories:read:main",
+          kgID: "main",
+          isMain: true,
+          status: "active",
+          grantedAt: new Date(),
+          appName: "Planner",
+        },
+      ],
+      apps: [{ appID: "app-1", name: "Planner" }],
+    }
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Loading fallback={null}>
+          <AppDataSharing />
+        </Loading>
+      </QueryClientProvider>
+    ))
+    const disconnect = await screen.findByRole("button", {
+      name: "Disconnect",
+    })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await fireEvent.click(disconnect)
+    const ownerless = warn.mock.calls.filter((args) =>
+      args.some((arg) => String(arg).includes("NO_OWNER"))
+    )
+    warn.mockRestore()
+    expect(ownerless).toEqual([])
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(confirm.mock.calls[0]![0].content).toBeTypeOf("function")
     client.clear()
   })
 })

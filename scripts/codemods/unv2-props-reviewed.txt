@@ -1,0 +1,6 @@
+# Swapped same-property utility pairs that share a source file, checked by
+# hand: in each, the two classes are on different elements, so their order
+# in the stylesheet cannot pick a different winner. See unv2-props-diff.ts.
+text-[var(--app-warning,var(--foreground))] <-> text-[var(--status-positive,var(--foreground))]  # RehearsalStatus: AlertTriangle vs Check icon, alternate branches of one <Show>
+text-[var(--app-ink)] <-> text-[var(--status-warning)]  # RunQuestionForm: form root vs the CirclePause icon inside its heading
+text-[var(--app-muted)] <-> text-[var(--status-warning)]  # RunQuestionForm: prompt/option text vs the CirclePause icon

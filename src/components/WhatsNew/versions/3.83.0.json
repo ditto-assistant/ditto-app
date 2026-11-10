@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make music with chat on desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Let chat create and play Strudel music",
+          "description": "Connect chat agents to OmniSynth on your computer so they can write and play Strudel patterns. Chat access is separate from Ditto Code access, and you can turn it on for your account when you want to use it."
+        }
+      ]
+    }
+  ]
+}

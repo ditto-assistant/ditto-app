@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Welcome",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when Ditto saves your choices",
+          "description": "The welcome screen shows when Ditto saves your consent choices and prevents duplicate submissions while the save is in progress."
+        }
+      ]
+    },
+    {
+      "title": "Profile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your email private when no name is set",
+          "description": "Your account email is no longer used as a fallback name in the sidebar or profile header when you haven’t chosen a handle."
+        }
+      ]
+    }
+  ]
+}

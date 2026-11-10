@@ -1,9 +1,10 @@
-import { type JSX, mergeProps, splitProps } from "solid-js"
+import { merge, omit } from "solid-js"
 import { cn } from "@/lib/utils"
 import "./brand.css"
+import type { ComponentProps } from "@solidjs/web"
 
 export interface DittoSwitchProps extends Omit<
-  JSX.ButtonHTMLAttributes<HTMLButtonElement>,
+  ComponentProps<"button">,
   "onChange"
 > {
   checked: boolean
@@ -20,20 +21,15 @@ export interface DittoSwitchProps extends Omit<
  * fill uses --foreground so it works in both themes without a new color.
  */
 const DittoSwitch = (props: DittoSwitchProps) => {
-  const merged = mergeProps({ danger: false }, props)
-  const [local, rest] = splitProps(merged, [
-    "checked",
-    "onChange",
-    "danger",
-    "label",
-    "class",
-  ])
+  const merged = merge({ danger: false }, props)
+  const local = merged
+  const rest = omit(merged, "checked", "onChange", "danger", "label", "class")
 
   return (
     <button
       type="button"
       role="switch"
-      aria-checked={local.checked}
+      aria-checked={local.checked ? "true" : "false"}
       aria-label={local.label}
       class={cn("ditto-switch-hit", local.class)}
       onClick={() => local.onChange(!local.checked)}
@@ -41,8 +37,8 @@ const DittoSwitch = (props: DittoSwitchProps) => {
     >
       <span
         class="ditto-switch-track"
-        data-on={local.checked}
-        data-danger={local.danger}
+        data-on={local.checked ? "true" : "false"}
+        data-danger={local.danger ? "true" : "false"}
       >
         <span class="ditto-switch-thumb" />
       </span>

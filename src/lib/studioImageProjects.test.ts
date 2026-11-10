@@ -5,7 +5,7 @@ import {
   imageProjectForArtifact,
   recentStudioImageDrafts,
 } from "./studioImageProjects"
-import { recordV2RecentFile } from "./v2RecentFiles"
+import { recordRecentFile } from "./recentFiles"
 
 const scope = { uid: "person-a", graphKgID: "" }
 const source = {
@@ -69,7 +69,7 @@ describe("Studio image projects", () => {
   it("discovers saved image projects only in the matching account and graph", () => {
     const storage = memoryStorage()
     const project = imageProjectForArtifact("", source, "A blue bird", 100)!
-    recordV2RecentFile(scope.uid, scope.graphKgID, source, 101, storage)
+    recordRecentFile(scope.uid, scope.graphKgID, source, 101, storage)
     expect(
       writeCreativeProjectDraft(
         { ...scope, projectId: project.projectId },

@@ -1,16 +1,33 @@
-import { Component, createSignal, Match, Show, Switch } from "solid-js"
+import { queryData } from "@/lib/queryData"
+import {
+  Component,
+  createEffect,
+  createSignal,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  secretFormRequest,
+  setSecretFormRequest,
+} from "@/lib/secretFormRequest"
+import {
+  requestSettingsApp,
+  type SettingsAppRequest,
+} from "@/lib/settingsAppRequest"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import type { SecretMetadata } from "@/api/secrets"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
-import { RefreshCw, Trash2 } from "@/components/v2/V2AppIcons"
+import { RefreshCw, Trash2 } from "@/components/shell/AppIcons"
 import {
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import {
   useDeleteSecret,
   useDestroyVault,
@@ -19,14 +36,19 @@ import {
 } from "@/hooks/useSecrets"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { getErrorCode } from "@/types/errors"
 import AccessLogSection from "./secrets/AccessLogSection"
 import BrowserLoginsSection from "./secrets/BrowserLoginsSection"
 import GrantsSection from "./secrets/GrantsSection"
 import PassphraseDialog from "./secrets/PassphraseDialog"
 import RotatePassphraseDialog from "./secrets/RotatePassphraseDialog"
 import SecretFormDialog from "./secrets/SecretFormDialog"
+import RenameSecretDialog from "./secrets/RenameSecretDialog"
 import SecretsList from "./secrets/SecretsList"
 import VaultSetupCard from "./secrets/VaultSetupCard"
+import DestroyVaultDialog, {
+  type VaultDestructionBlock,
+} from "./secrets/DestroyVaultDialog"
 
 /**
  * Settings → Secrets.
@@ -37,59 +59,94 @@ import VaultSetupCard from "./secrets/VaultSetupCard"
  * than an empty state with a call to action.
  */
 const SecretsTabContent: Component = () => {
+  const { user } = useAuth()
   const t = useT()
   const keyringQuery = useSecretsKeyring()
   const secretsQuery = useSecretsList()
   const deleteSecret = useDeleteSecret()
   const destroyVault = useDestroyVault()
-  const { showConfirmationDialog } = useConfirmationDialog()
 
   const [formOpen, setFormOpen] = createSignal(false)
+  const [initialProvider, setInitialProvider] = createSignal<"discord">()
+  const [rotateValue, setRotateValue] = createSignal(false)
+  const [renaming, setRenaming] = createSignal<SecretMetadata>()
+  // Vault creation invalidates the keyring query before its one-time code is
+  // handed off. Keep the same setup card mounted until the user saves the kit.
+  const [setupActive, setSetupActive] = createSignal(false)
   const [editing, setEditing] = createSignal<SecretMetadata | undefined>()
   const [rotateOpen, setRotateOpen] = createSignal(false)
   const [pendingDelete, setPendingDelete] = createSignal<SecretMetadata | null>(
     null
   )
   const [destroyOpen, setDestroyOpen] = createSignal(false)
+  const [destroyConfirmationOpen, setDestroyConfirmationOpen] =
+    createSignal(false)
+  const [destructionBlock, setDestructionBlock] =
+    createSignal<VaultDestructionBlock>()
 
   const configured = () => {
     if (keyringQuery.isPending || !keyringQuery.isSuccess) return undefined
-    return keyringQuery.data?.configured ?? false
+    return queryData(keyringQuery)?.configured ?? false
   }
 
   const secrets = () => {
     if (secretsQuery.isPending || !secretsQuery.isSuccess) return []
-    return secretsQuery.data?.secrets ?? []
+    return queryData(secretsQuery)?.secrets ?? []
   }
 
   const sealed = () => {
     if (keyringQuery.isPending || !keyringQuery.isSuccess) return false
-    return keyringQuery.data?.unattendedAvailable === false
+    return queryData(keyringQuery)?.unattendedAvailable === false
   }
 
   const openCreate = () => {
+    setRotateValue(false)
+    setInitialProvider(undefined)
     setEditing(undefined)
     setFormOpen(true)
   }
 
+  // Query-backed rows can become pending during invalidation. Dialogs edit a
+  // stable metadata snapshot so a successful save cannot make their props suspend.
+  const snapshot = (secret: SecretMetadata): SecretMetadata => ({
+    ...secret,
+    allowedHosts: [...secret.allowedHosts],
+    allowedSurfaces: [...secret.allowedSurfaces],
+  })
+
+  const [returnTo, setReturnTo] = createSignal<SettingsAppRequest>()
+  createEffect(
+    () => ({
+      request: secretFormRequest(),
+      uid: user()?.uid,
+      ready: configured() && !setupActive(),
+    }),
+    ({ request, uid, ready }) => {
+      if (!request || !uid) return
+      if (request.userId !== uid) {
+        setSecretFormRequest(undefined)
+        return
+      }
+      // First-time users finish their vault/recovery-code setup before entering
+      // a token. The request stays pending until that existing flow completes.
+      if (!ready) return
+      setSecretFormRequest(undefined)
+      setEditing(undefined)
+      setRotateValue(false)
+      setInitialProvider(request.provider)
+      setReturnTo(request.returnTo)
+      setFormOpen(true)
+    }
+  )
+
   const confirmDestroy = () => {
-    showConfirmationDialog({
-      title: t(msg("Destroy the vault?")),
-      content: t(
-        msg(
-          "Every secret is deleted and cannot be recovered, not even with your recovery code."
-        )
-      ),
-      confirmLabel: t(msg("Destroy")),
-      cancelLabel: t(msg("Cancel")),
-      variant: "destructive",
-      onConfirm: () => setDestroyOpen(true),
-    })
+    setDestructionBlock(undefined)
+    setDestroyConfirmationOpen(true)
   }
 
   return (
-    <V2SettingsPage>
-      <V2SettingsIntro
+    <SettingsPage>
+      <SettingsIntro
         title={<T>Secrets</T>}
         description={
           <T>
@@ -100,6 +157,16 @@ const SecretsTabContent: Component = () => {
       />
 
       <Switch>
+        <Match when={setupActive() || configured() === false}>
+          <VaultSetupCard
+            onSetupStarted={() => setSetupActive(true)}
+            onSetupFailed={() => setSetupActive(false)}
+            onCreated={() => {
+              setSetupActive(false)
+              void keyringQuery.refetch()
+            }}
+          />
+        </Match>
         <Match when={keyringQuery.isError}>
           <ErrorState
             title={t(msg("Couldn't load your vault"))}
@@ -115,12 +182,8 @@ const SecretsTabContent: Component = () => {
           </div>
         </Match>
 
-        <Match when={configured() === false}>
-          <VaultSetupCard onCreated={() => keyringQuery.refetch()} />
-        </Match>
-
         <Match when={configured() === true}>
-          <V2SettingsGroup
+          <SettingsGroup
             title={<T>Your secrets</T>}
             description={
               <Show
@@ -164,20 +227,27 @@ const SecretsTabContent: Component = () => {
                   secrets={secrets()}
                   onAdd={openCreate}
                   onEdit={(secret) => {
-                    setEditing(secret)
+                    setRotateValue(false)
+                    setEditing(snapshot(secret))
                     setFormOpen(true)
                   }}
-                  onDelete={(secret) => setPendingDelete(secret)}
+                  onRename={(secret) => setRenaming(snapshot(secret))}
+                  onRotate={(secret) => {
+                    setRotateValue(true)
+                    setEditing(snapshot(secret))
+                    setFormOpen(true)
+                  }}
+                  onDelete={(secret) => setPendingDelete(snapshot(secret))}
                 />
               </Match>
             </Switch>
-          </V2SettingsGroup>
+          </SettingsGroup>
 
           <BrowserLoginsSection />
           <GrantsSection />
           <AccessLogSection />
 
-          <V2SettingsGroup
+          <SettingsGroup
             title={<T>Vault</T>}
             description={
               <T>
@@ -186,22 +256,22 @@ const SecretsTabContent: Component = () => {
               </T>
             }
           >
-            <div class="v2-settings-row">
-              <span class="v2-settings-row-icon">
+            <div class="settings-row">
+              <span class="settings-row-icon">
                 <RefreshCw class="h-4 w-4" />
               </span>
-              <span class="v2-settings-row-copy">
-                <span class="v2-settings-row-title">
+              <span class="settings-row-copy">
+                <span class="settings-row-title">
                   <T>Change passphrase</T>
                 </span>
-                <span class="v2-settings-row-description">
+                <span class="settings-row-description">
                   <T>
                     Your secrets stay as they are. Every active unlock is
                     revoked.
                   </T>
                 </span>
               </span>
-              <span class="v2-settings-row-action">
+              <span class="settings-row-action">
                 <Button
                   variant="outline"
                   size="sm"
@@ -211,21 +281,22 @@ const SecretsTabContent: Component = () => {
                 </Button>
               </span>
             </div>
-            <div class="v2-settings-row">
-              <span class="v2-settings-row-icon">
+            <div class="settings-row">
+              <span class="settings-row-icon">
                 <Trash2 class="h-4 w-4" />
               </span>
-              <span class="v2-settings-row-copy">
-                <span class="v2-settings-row-title">
+              <span class="settings-row-copy">
+                <span class="settings-row-title">
                   <T>Destroy vault</T>
                 </span>
-                <span class="v2-settings-row-description">
+                <span class="settings-row-description">
                   <T>
-                    Deletes every secret. Your recovery code cannot undo this.
+                    Deletes every secret. Unavailable while encrypted memories
+                    depend on this vault.
                   </T>
                 </span>
               </span>
-              <span class="v2-settings-row-action">
+              <span class="settings-row-action">
                 <Button
                   variant="destructive"
                   size="sm"
@@ -235,19 +306,54 @@ const SecretsTabContent: Component = () => {
                 </Button>
               </span>
             </div>
-          </V2SettingsGroup>
+          </SettingsGroup>
         </Match>
       </Switch>
 
       <SecretFormDialog
         open={formOpen()}
+        initialProvider={initialProvider()}
+        rotateValue={rotateValue()}
         secret={editing()}
-        onClose={() => setFormOpen(false)}
+        onClose={() => {
+          setFormOpen(false)
+          // Opened from another setup (Discord's "Use my own bot"): go back.
+          const back = returnTo()
+          setReturnTo(undefined)
+          if (back) {
+            requestSettingsApp(back)
+            setSettingsSurfaceTab("apps")
+            requestSettings("apps")
+          }
+        }}
       />
+
+      <Show when={renaming()} keyed>
+        {(secret) => (
+          <RenameSecretDialog
+            secret={secret}
+            onClose={() => setRenaming(undefined)}
+          />
+        )}
+      </Show>
 
       <RotatePassphraseDialog
         open={rotateOpen()}
         onClose={() => setRotateOpen(false)}
+      />
+
+      <DestroyVaultDialog
+        open={destroyConfirmationOpen()}
+        blockedBy={destructionBlock()}
+        onClose={() => setDestroyConfirmationOpen(false)}
+        onContinue={() => {
+          setDestroyConfirmationOpen(false)
+          setDestroyOpen(true)
+        }}
+        onChangePassphrase={() => {
+          setDestroyConfirmationOpen(false)
+          setRotateOpen(true)
+        }}
       />
 
       <PassphraseDialog
@@ -266,10 +372,14 @@ const SecretsTabContent: Component = () => {
           const secret = pendingDelete()
           if (!secret) return
           track("secrets", { action: "delete_secret" })
-          deleteSecret.mutate(
-            { name: secret.name, scope: secret.scope, passphrase },
-            { onSuccess: () => setPendingDelete(null) }
-          )
+          void deleteSecret
+            .mutate({ name: secret.name, scope: secret.scope, passphrase })
+            .then(() => {
+              setPendingDelete(null)
+            })
+            .catch(() => {
+              /* The mutation reports errors. */
+            })
         }}
       />
 
@@ -287,15 +397,30 @@ const SecretsTabContent: Component = () => {
         onCancel={() => setDestroyOpen(false)}
         onConfirm={(passphrase) => {
           track("secrets", { action: "destroy_vault" })
-          destroyVault.mutate(passphrase, {
-            onSuccess: () => {
+          void destroyVault
+            .mutate(passphrase)
+            .then(() => {
               setDestroyOpen(false)
               keyringQuery.refetch()
-            },
-          })
+            })
+            .catch((error: unknown) => {
+              const code = getErrorCode(error)
+              if (
+                code !== "vault_has_encrypted_graphs" &&
+                code !== "vault_has_retained_traffic"
+              )
+                return
+              setDestroyOpen(false)
+              setDestructionBlock(
+                code === "vault_has_encrypted_graphs"
+                  ? "memories"
+                  : "retained_traffic"
+              )
+              setDestroyConfirmationOpen(true)
+            })
         }}
       />
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

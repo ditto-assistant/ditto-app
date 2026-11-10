@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Getting started in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Set up from a conversation",
+          "description": "When Ditto turns on setup in chat for your account, it can welcome you there and help you connect apps. Choose a suggested connection or browse more apps; Ditto shows any required terms before you continue."
+        }
+      ]
+    }
+  ]
+}

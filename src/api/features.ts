@@ -12,8 +12,8 @@ export const FLAG_DISCORD = "discord"
 export const FLAG_WHATSAPP = "whatsapp"
 export const FLAG_GOOGLE_MESSAGES = "google_messages"
 export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
-// Gates the chat apps in Settings → Apps and every connector route. Ships off;
-// verified @omniaura.ai staff get it via the backend's staff bypass.
+// Gates the chat apps in Settings → Apps and every connector route. Ships off
+// and is granted per user, company or domain from Backroom.
 export const FLAG_CHAT_CONNECTORS = "chat_connectors"
 // Gates SENDING from the native connector chat view (composer). Read + the
 // native view itself ride on chat_connectors; this one fails closed so the
@@ -29,6 +29,10 @@ export const FLAG_MULTI_HARNESS = "multi_harness"
 // these events raise stay toasts, and the existing file-share path is
 // untouched — it predates this flag and is deliberately not gated by it).
 export const FLAG_NOTIFICATIONS = "notifications"
+// Chat-first onboarding (DITTO-1924): no role question, the welcome modal only
+// carries consent, Ditto's own empty chat asks what to connect with connect
+// tiles, and the backend has Ditto reply in Main as soon as an app connects.
+export const FLAG_CHAT_ONBOARDING = "chat_onboarding"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"
@@ -49,6 +53,15 @@ export const FLAG_CODE_TASK_FOLLOWUPS = "code_task_followups"
 // the frontend fails closed while flags are unresolved.
 export const FLAG_CHAT_PLACEMENT = "chat_placement"
 
+// One main chat per agent (DITTO-2110): an agent's other chats appear as pills
+// in its main chat at the time they happened, and new chats inside an agent
+// cannot be started. Fails closed to the thread UI while flags are unresolved.
+export const FLAG_FOLD_THREADS = "fold_threads"
+
+// Streamed prompt continuations and suggested follow-ups. Ships off; the
+// account preference is a second gate, not a substitute for rollout access.
+export const FLAG_PROMPT_AUTOCOMPLETE = "prompt_autocomplete"
+
 // Conversation → workflow (DITTO-121). Each ships off; the app shows nothing
 // of a part whose flag is off, and fails closed while flags are unresolved.
 // - workflow_from_chat: "Save as workflow" on a turn and "Make a workflow from
@@ -64,9 +77,17 @@ export const FLAG_WORKFLOW_RECOMMENDATIONS = "workflow_recommendations"
 // Gates "About you" in Memories: the facts Ditto keeps about the person and
 // carries into every chat (backend memory_facts). Ships off.
 export const FLAG_MEMORY_FACTS = "memory_facts"
+// Space templates (DITTO-1589): publish a Space you manage as a template, and
+// browse, preview and create a new Space from templates you can see. Ships
+// off; with it off Settings → Spaces & sharing and the Space switcher show
+// nothing of it, and the frontend fails closed while flags are unresolved.
+export const FLAG_SPACE_TEMPLATES = "space_templates"
 
-// Gates MCP client branding alongside backend automatic memory routing.
-export const FLAG_MCP_AUTO_ROUTING = "mcp_auto_routing"
+// Backend capability (DITTO-2489): a consent that asks for no expiry gets
+// none. While false (the rollout is off, or an older backend) the connection
+// lasts up to 30 days, and the consent screen says so.
+export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
+  "oauth_connections_until_revoked"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({

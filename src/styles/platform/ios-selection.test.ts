@@ -9,7 +9,7 @@ const iosCSS = read("./ios.css")
 describe("native iOS selection policy", () => {
   it("opts preview content back into selection inside shell chrome", () => {
     expect(iosCSS).toMatch(
-      /body\.platform-native\.platform-ios \.v2-preview-canvas\s*\{[^}]*-webkit-user-select:\s*text;[^}]*user-select:\s*text;[^}]*-webkit-touch-callout:\s*default;/
+      /body\.platform-native\.platform-ios \.preview-canvas\s*\{[^}]*-webkit-user-select:\s*text;[^}]*user-select:\s*text;[^}]*-webkit-touch-callout:\s*default;/
     )
   })
 
@@ -36,9 +36,9 @@ describe("native iOS selection policy", () => {
       "nav",
       "button",
       '[role="button"]',
-      ".v2-desktop-sidebar",
-      ".v2-mobile-sidebar",
-      ".v2-shell-header",
+      ".desktop-sidebar",
+      ".mobile-sidebar",
+      ".shell-header",
       ".messages-scroll-view",
     ])
       expect(chromeRule).toContain(selector)
@@ -46,24 +46,24 @@ describe("native iOS selection policy", () => {
     const selectors = chromeRule?.split(",").map((selector) => selector.trim())
     expect(selectors).not.toContain("aside")
     expect(selectors).not.toContain("header")
-    expect(selectors).not.toContain(".v2-card-conversation")
+    expect(selectors).not.toContain(".card-conversation")
     expect(iosCSS).not.toMatch(/\.select-all\s*\{[^}]*user-select:\s*none/s)
   })
 
   it("tracks the real markup used by chrome and non-chat prose", () => {
     const contracts = [
       [
-        "../../components/v2/V2Shell.tsx",
+        "../../components/shell/Shell.tsx",
         [
-          'class="v2-desktop-sidebar"',
-          'class="v2-mobile-sidebar is-app-menu"',
-          'class="v2-shell-header"',
-          'class="v2-header-context-drawer"',
-          "<V2ContextRightPane headerDrawer />",
+          'class="desktop-sidebar"',
+          'class="mobile-sidebar is-app-menu"',
+          'class={["shell-header",',
+          'class="header-context-drawer"',
+          "<ContextRightPane headerDrawer />",
         ],
       ],
       [
-        "../../components/v2/V2ConnectorChatSurface.tsx",
+        "../../components/shell/ConnectorChatSurface.tsx",
         ['class="connector-bubble"'],
       ],
       [
@@ -72,21 +72,21 @@ describe("native iOS selection policy", () => {
       ],
       ["../../components/SubjectSurface.tsx", ["<MarkdownRenderer"]],
       [
-        "../../components/v2/V2FilesSurface.tsx",
-        ['<aside class="v2-files-document-pane"', "<V2FilePreview"],
+        "../../components/files/FilesSurface.tsx",
+        ['<aside class="files-document-pane"', "<FilePreview"],
       ],
       [
-        "../../components/v2/V2FilesRightPane.tsx",
-        ["<aside", 'data-testid="v2-files-right-pane"', "<V2FilePreview"],
+        "../../components/files/FilesRightPane.tsx",
+        ["<aside", 'data-testid="v2-files-right-pane"', "<FilePreview"],
       ],
       [
-        "../../components/v2/V2FilePreview.tsx",
-        ['class="v2-preview-canvas"', 'class="v2-plain-text-preview"'],
+        "../../components/files/FilePreview.tsx",
+        ['class="preview-canvas"', 'class="plain-text-preview"'],
       ],
       ["../../components/MCPKeys/NewKeyDisplay.tsx", ["select-all"]],
       [
-        "../../components/v2/V2ContextRightPane.tsx",
-        ['id="v2-context-panel-files"', "<V2FilesRightPaneContent"],
+        "../../components/shell/ContextRightPane.tsx",
+        ['id="v2-context-panel-files"', "<FilesRightPaneContent"],
       ],
     ] as const
 

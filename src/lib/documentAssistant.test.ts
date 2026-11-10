@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
 import {
-  canAutoApplyDocumentProposal,
-  documentInstructionAllowsFormatting,
   buildDocumentAssistantPrompt,
-  parseDocumentAssistantResponse,
+  canAutoApplyDocumentProposal,
   type DocumentAssistantContext,
   type DocumentAssistantSubmission,
+  documentInstructionAllowsFormatting,
+  parseDocumentAssistantResponse,
 } from "./documentAssistant"
 
 const proposal = {

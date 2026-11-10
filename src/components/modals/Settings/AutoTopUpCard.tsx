@@ -1,9 +1,11 @@
+import { queryData } from "@/lib/queryData"
 import { ChevronDown, ChevronUp, CreditCard, ExternalLink } from "lucide-solid"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   type Component,
   createEffect,
   createSignal,
+  deep,
   Match,
   Show,
   Switch,
@@ -18,17 +20,28 @@ import {
 } from "@/api/autoTopUp"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { isNativePlatform } from "@/lib/platform"
 import { notifyError } from "@/lib/errors"
+import {
+  markAutoTopUpSetupHandoff,
+  peekAutoTopUpSetupHandoff,
+  takeAutoTopUpSetupHandoff,
+} from "@/lib/billingHandoff"
 import { hasErrorStatus } from "@/types/errors"
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
 /** Web only. Saving a Stripe payment method never enables automatic charges. */
-const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
+type AutoTopUpCardProps = {
+  companyId?: string
+  /** Increment to open the setup form, e.g. from the post-subscribe offer. */
+  openRequest?: number
+}
+
+const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -52,25 +65,28 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   // Turned off here while sales were paused: keep the card to confirm it.
   const [turnedOff, setTurnedOff] = createSignal(false)
   let identity = ""
-  createEffect(() => {
-    const next = `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`
-    if (identity !== next) {
-      identity = next
-      setConfig(undefined)
-      setAmount("25")
-      setThreshold("5")
-      setBudget("")
-      setConsent(false)
-      setEditing(false)
-      setDirty(false)
-      setFailure("")
-      setBusy(false)
-      setTurnedOff(false)
+  let root = undefined as HTMLDivElement | undefined
+  createEffect(
+    () => `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+    (next) => {
+      if (identity !== next) {
+        identity = next
+        setConfig(undefined)
+        setAmount("25")
+        setThreshold("5")
+        setBudget("")
+        setConsent(false)
+        setEditing(false)
+        setDirty(false)
+        setFailure("")
+        setBusy(false)
+        setTurnedOff(false)
+      }
     }
-  })
-  const adopt = (next: AutoTopUp) => {
+  )
+  const adopt = (next: AutoTopUp, preserveDraft: boolean) => {
     setConfig(next)
-    if (!dirty()) {
+    if (!preserveDraft) {
       setAmount(String(next.amountCents / 100))
       setThreshold(String(next.thresholdCents / 100))
       setBudget(
@@ -80,27 +96,58 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   }
   // Effect reads don't subscribe any outer Suspense boundary. Preserve drafts
   // on refresh; drop financial state immediately when identity/access changes.
-  createEffect(() => {
-    if (hasErrorStatus(query.error, 401) || hasErrorStatus(query.error, 403)) {
-      setConfig(undefined)
-      setConsent(false)
-      setEditing(false)
-      setAmount("25")
-      setThreshold("5")
-      setBudget("")
-      setDirty(false)
-    } else if (query.isSuccess && query.data) {
-      adopt(query.data)
+  createEffect(
+    () => ({
+      error: query.error,
+      data: deep(queryData(query) ?? null) ?? undefined,
+      scope: `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+      dirty: dirty(),
+    }),
+    ({ error, data, dirty }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setConfig(undefined)
+        setConsent(false)
+        setEditing(false)
+        setAmount("25")
+        setThreshold("5")
+        setBudget("")
+        setDirty(false)
+      } else if (data) {
+        adopt(data, dirty)
+      }
     }
-  })
+  )
+  // Back from saving a card on Stripe: reopen the form at step 2 instead of a
+  // collapsed card ("Return here to finish setup"). Decide on a read made
+  // after the return, never on cached data from before the trip, and keep the
+  // marker if that read fails.
+  createEffect(
+    () => `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+    (scope) => {
+      if (scope.startsWith(":") || !peekAutoTopUpSetupHandoff(scope)) return
+      void query.refetch().then((result) => {
+        if (scope !== identity || !result.isSuccess || !result.data) return
+        if (!takeAutoTopUpSetupHandoff(scope)) return
+        if (result.data.enabled || result.data.status === "unavailable") return
+        setConsent(false)
+        setEditing(true)
+        queueMicrotask(() =>
+          root?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+        )
+      })
+    }
+  )
   const limits = () => ({
     amountCents: autoTopUpDollarsToCents(amount()),
     thresholdCents: autoTopUpDollarsToCents(threshold()),
     monthlyBudgetCents: autoTopUpDollarsToCents(budget()),
   })
-  const updateDirty = () => {
+  const updateDirty = (
+    field: "amountCents" | "thresholdCents" | "monthlyBudgetCents",
+    value: string
+  ) => {
     const current = config()
-    const next = limits()
+    const next = { ...limits(), [field]: autoTopUpDollarsToCents(value) }
     setDirty(
       !current ||
         next.amountCents !== current.amountCents ||
@@ -124,6 +171,22 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   const disableReady = () =>
     !!config() && !query.isError && !query.isPending && !busy()
   const actionReady = () => disableReady() && !paused()
+  // An explicit request (the "Avoid future disruptions" offer) only opens the
+  // form. Consent stays unchecked; enabling still needs the checkbox below.
+  // Handle each request once, so polling refreshes never reset the form.
+  let handledOpenRequest = 0
+  createEffect(
+    () => ({
+      request: props.openRequest ?? 0,
+      ready: !!config() && !paused(),
+    }),
+    ({ request, ready }) => {
+      if (!request || request === handledOpenRequest || !ready) return
+      handledOpenRequest = request
+      setConsent(false)
+      setEditing(true)
+    }
+  )
   const report = (error: unknown) => {
     const displayed = notifyError(error, t, {
       operation: t(msg("Unable to update auto-top-up")),
@@ -169,7 +232,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
       setConsent(false)
       if (wasPaused && !updated.enabled) setTurnedOff(true)
       // The mutation response is authoritative; polling can refresh it later.
-      adopt(updated)
+      adopt(updated, false)
     } catch (error) {
       if (snapshot === identity) report(error)
     } finally {
@@ -183,7 +246,10 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
     setFailure("")
     try {
       const session = await setupAutoTopUp(props.companyId)
-      if (snapshot === identity) window.location.assign(session.url)
+      if (snapshot === identity) {
+        markAutoTopUpSetupHandoff(snapshot)
+        window.location.assign(session.url)
+      }
     } catch (error) {
       if (snapshot === identity) report(error)
     } finally {
@@ -193,7 +259,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   const prefix = () => `auto-top-up-${props.companyId ?? "personal"}`
   return (
     <Show when={query.isError || !paused() || config()?.enabled || turnedOff()}>
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Automatic credit top-ups</T>}
         description={
           <T>
@@ -202,7 +268,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
           </T>
         }
       >
-        <div class="space-y-3 p-4">
+        <div ref={root} class="space-y-3 p-4">
           <Show when={query.isPending && !config()}>
             <p role="status">
               <T>Loading auto-top-up settings…</T>
@@ -323,7 +389,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                     type="button"
                     variant="outline"
                     class="min-h-11"
-                    aria-expanded={editing()}
+                    aria-expanded={editing() ? "true" : "false"}
                     aria-controls={
                       editing() ? `${prefix()}-configuration` : undefined
                     }
@@ -427,7 +493,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                           value={threshold()}
                           onInput={(e) => {
                             setThreshold(e.currentTarget.value)
-                            updateDirty()
+                            updateDirty("thresholdCents", e.currentTarget.value)
                           }}
                         />
                       </label>
@@ -440,7 +506,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                           value={amount()}
                           onInput={(e) => {
                             setAmount(e.currentTarget.value)
-                            updateDirty()
+                            updateDirty("amountCents", e.currentTarget.value)
                           }}
                         />
                       </label>
@@ -454,7 +520,10 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                           placeholder=""
                           onInput={(e) => {
                             setBudget(e.currentTarget.value)
-                            updateDirty()
+                            updateDirty(
+                              "monthlyBudgetCents",
+                              e.currentTarget.value
+                            )
                           }}
                         />
                       </label>
@@ -532,14 +601,17 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
             <p role="alert">{failure()}</p>
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }
 
-const AutoTopUpCard: Component<{ companyId?: string }> = (props) => (
+const AutoTopUpCard: Component<AutoTopUpCardProps> = (props) => (
   <Show when={!isNativePlatform() && !import.meta.env.VITE_SIMULATOR}>
-    <WebAutoTopUpCard companyId={props.companyId} />
+    <WebAutoTopUpCard
+      companyId={props.companyId}
+      openRequest={props.openRequest}
+    />
   </Show>
 )
 

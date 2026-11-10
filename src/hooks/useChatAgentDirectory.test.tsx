@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, flush, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useChatAgentDirectory } from "./useChatAgentDirectory"
 import { useAppScopedThreads } from "./useAppScopedThreads"
@@ -17,7 +17,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.kg(),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: (url: () => string) => mocks.fetch(url()),
+  fetchDittoAPIOrThrow: (
+    url: () => string,
+    _schema: unknown,
+    options: unknown
+  ) => mocks.fetch(url(), options),
 }))
 
 const page = (id: string, cursor = "") =>
@@ -79,6 +83,7 @@ describe("agent directory and owned chats", () => {
       </QueryClientProvider>
     ))
     await screen.findByText("pinned-one,recent")
+    expect(mocks.fetch.mock.calls[0][1]).toEqual({ expectedUserID: "user" })
     const second = page("recent")
     second.pinned = {
       ...second.pinned,
@@ -121,9 +126,14 @@ describe("agent directory and owned chats", () => {
     setEnabled(true)
     await screen.findByText("first")
     expect(mocks.fetch.mock.calls[0][0]).toContain("view=agents")
+    expect(mocks.fetch.mock.calls[0][0]).toContain("agentLimit=50")
+    expect(mocks.fetch.mock.calls[0][1]).toEqual({ expectedUserID: "user" })
     mocks.fetch.mockResolvedValueOnce(page("older"))
     await lane.fetchNextPage()
     expect(mocks.fetch.mock.calls[1][0]).toContain("agentCursor=next")
+    // Continuation pages ask for the backend's cap: one round trip per 100
+    // agents, not 50.
+    expect(mocks.fetch.mock.calls[1][0]).toContain("agentLimit=500")
     expect(screen.getByText("first,older")).toBeInTheDocument()
     mocks.fetch.mockResolvedValueOnce(page("Claude Code"))
     setSearch("Claude Code")
@@ -151,9 +161,9 @@ describe("agent directory and owned chats", () => {
     }
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback="Suspended">
+        <Loading fallback="Suspended">
           <Harness />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     await screen.findByText("first")
@@ -178,7 +188,57 @@ describe("agent directory and owned chats", () => {
     await screen.findByText("private")
     mocks.fetch.mockImplementationOnce(() => new Promise(() => {}))
     setKg("different-space")
+    flush()
     expect(screen.queryByText("private")).not.toBeInTheDocument()
+  })
+
+  it("re-derives its agents on new data only, not on every fetch-status change or other query (DITTO-2539)", async () => {
+    let derived = 0
+    const Harness = () => {
+      const lane = useChatAgentDirectory(
+        () => true,
+        () => ""
+      )
+      return (
+        <span>
+          {(() => {
+            derived += 1
+            return lane
+              .agents()
+              .map((agent) => agent.name)
+              .join(",")
+          })()}
+        </span>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Loading fallback="Suspended">
+          <Harness />
+        </Loading>
+      </QueryClientProvider>
+    ))
+    await screen.findByText("first")
+    flush()
+    const settled = derived
+
+    // Another query's whole lifecycle changes nothing here.
+    await client.fetchQuery({
+      queryKey: ["sessions", "", "user", "recent", ""],
+      queryFn: () => Promise.resolve({ rows: [] }),
+    })
+    flush()
+    expect(derived).toBe(settled)
+
+    // A refetch moves through invalidate and fetch before success; only the
+    // success can change what the list shows.
+    mocks.fetch.mockResolvedValueOnce(page("second", "next"))
+    await client.invalidateQueries({
+      queryKey: ["sessions", "", "user", "agent-directory"],
+    })
+    await screen.findByText("second")
+    flush()
+    expect(derived - settled).toBe(1)
   })
 
   it("uses exact owning agent and Space before pagination and retains chats through a scoped reset", async () => {
@@ -201,9 +261,9 @@ describe("agent directory and owned chats", () => {
     }
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback="Suspended">
+        <Loading fallback="Suspended">
           <Harness />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     await screen.findByText("first")

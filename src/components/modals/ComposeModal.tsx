@@ -1,6 +1,6 @@
 import { PlaneTakeoff, X } from "lucide-solid"
 import { createEffect, onCleanup, Show } from "solid-js"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import { createHotkey } from "@/lib/hotkeys"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -105,15 +105,12 @@ export default function ComposeModal() {
   )
 
   // Focus the textarea when the modal opens and return focus after any close path.
-  createEffect(() => {
-    const open = isOpen()
-
+  createEffect(isOpen, (open) => {
     if (open) {
       wasOpen = true
       cancelReturnFocusFrame()
       scheduleModalFocus()
-      onCleanup(clearModalFocusTimer)
-      return
+      return clearModalFocusTimer
     }
 
     clearModalFocusTimer()

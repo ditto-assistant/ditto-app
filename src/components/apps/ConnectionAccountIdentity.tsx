@@ -1,8 +1,9 @@
 import { Eye, EyeOff, Users } from "lucide-solid"
-import { createEffect, createSignal, type JSX, Show } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 import type { ComposioConnection } from "@/api/composio"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 export const maskEmail = (email: string): string => {
   const at = email.lastIndexOf("@")
@@ -51,8 +52,10 @@ export default function ConnectionAccountIdentity(props: {
   const identityName = () => props.connection.identity?.name.trim() ?? ""
   const accountName = () =>
     connectionAccountName(props.connection, props.fallbackLabel)
-  const active = () => props.connection.status === "ACTIVE"
+  const active = () =>
+    props.connection.status === "ACTIVE" && !props.connection.needsReconnect
   const statusLabel = () => {
+    if (props.connection.needsReconnect) return t(msg("Reconnect required"))
     switch (props.connection.status) {
       case "ACTIVE":
         return t(msg("Ready to use"))
@@ -70,11 +73,12 @@ export default function ConnectionAccountIdentity(props: {
   }
   const privateEmail = () => (emailRevealed() ? email() : maskEmail(email()))
   // A replacement account or identity must not inherit a previous reveal.
-  createEffect(() => {
-    void props.connection.id
-    void email()
-    setEmailRevealed(false)
-  })
+  createEffect(
+    () => [props.connection.id, email()],
+    () => {
+      setEmailRevealed(false)
+    }
+  )
   return (
     <div class="flex min-w-0 flex-1 items-center gap-3">
       <span

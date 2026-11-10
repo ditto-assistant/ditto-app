@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useInsightRateLimit } from "./useInsightRateLimit"
@@ -77,11 +78,13 @@ describe("useInsightRateLimit", () => {
 
     const rateLimit = renderRateLimit()
 
+    flush()
     expect(rateLimit().status()).toEqual({
       used: 0,
       remaining: 3,
       limited: false,
     })
+    flush()
     expect(rateLimit().isLoading()).toBe(true)
   })
 })

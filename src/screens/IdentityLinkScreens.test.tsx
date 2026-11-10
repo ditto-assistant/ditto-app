@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -59,7 +60,7 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe.each([
   {
@@ -94,10 +95,11 @@ describe.each([
 
     expect(screen.getByText("Linking to")).toBeInTheDocument()
     expect(screen.getByText("Personal User")).toBeInTheDocument()
-    await flush()
+    await settle()
     expect(mocks.consume).not.toHaveBeenCalled()
 
     fireEvent.click(linkButton())
+    flush()
     await waitFor(() =>
       expect(screen.getByText(/account is linked/)).toBeInTheDocument()
     )
@@ -111,12 +113,15 @@ describe.each([
     render(() => <Screen />)
 
     fireEvent.click(linkButton())
+    flush()
     expect(
       await screen.findByText("already linked elsewhere")
     ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    flush()
     await waitFor(() =>
       expect(mocks.switchAccount).toHaveBeenCalledWith("work")
     )
@@ -125,6 +130,7 @@ describe.each([
     expect(mocks.consume).toHaveBeenCalledOnce()
 
     fireEvent.click(linkButton())
+    flush()
     await waitFor(() => expect(mocks.consume).toHaveBeenCalledTimes(2))
   })
 
@@ -132,7 +138,9 @@ describe.each([
     render(() => <Screen />)
 
     fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Add account" }))
+    flush()
 
     await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
     expect(mocks.navigate).toHaveBeenCalledWith(
@@ -151,7 +159,7 @@ describe.each([
     expect(
       screen.queryByRole("button", { name: `Link ${provider} to this account` })
     ).toBeNull()
-    await flush()
+    await settle()
     expect(mocks.consume).not.toHaveBeenCalled()
   })
 })

@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { Inbox, MessageSquareReply, Paperclip } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import {
@@ -6,8 +7,6 @@ import {
   isFeedbackOpen,
   ticketLabel,
 } from "@/api/feedbackReports"
-import { useComposeContext } from "@/contexts/ComposeContext"
-import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
 import {
   FeedbackEngineeringBadge,
   FeedbackReportDialog,
@@ -17,19 +16,15 @@ import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import {
   useFeedbackReport,
   useFeedbackReports,
   useFeedbackSummary,
 } from "@/hooks/useFeedbackReports"
-import { requestNewChat } from "@/hooks/useHomeScreen"
-import { useThreads } from "@/hooks/useThreads"
-import { useAuth } from "@/hooks/useAuth"
-import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
-import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -73,53 +68,32 @@ function hasUnreadTeamReply(r: FeedbackReport): boolean {
  */
 const FeedbackTabContent: Component = () => {
   const t = useT()
-  const compose = useComposeContext()
-  const threads = useThreads()
-  const { user } = useAuth()
   const [filter, setFilter] = createSignal<Filter>("all")
   const [selectedId, setSelectedId] = createSignal<string | undefined>()
   const reports = useFeedbackReports()
   const summary = useFeedbackSummary()
   const selected = useFeedbackReport(selectedId)
 
+  // The list, summary and detail poll while visible. A failed background
+  // refetch keeps the last settled data on screen (queryData returns it on
+  // isRefetchError) instead of swapping the list for an error state.
+  const hasData = (q: { isSuccess: boolean; isRefetchError: boolean }) =>
+    q.isSuccess || q.isRefetchError
   const visible = createMemo(() =>
-    reports.isSuccess ? filterReports(reports.data ?? [], filter()) : []
+    filterReports(queryData(reports) ?? [], filter())
   )
-  const counts = () => (summary.isSuccess ? summary.data.counts : {})
+  const counts = () => queryData(summary)?.counts ?? {}
   const openCount = () =>
     Object.entries(counts())
       .filter(([status]) => isFeedbackOpen(status))
       .reduce((sum, [, n]) => sum + n, 0)
   const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
-  const selectedReport = () => (selected.isSuccess ? selected.data : undefined)
-  const startReportInChat = () => {
-    if (!user()?.uid) return
-    runAfterSurfaceLeave(() => {
-      const uid = user()?.uid
-      if (!uid) return
-      const prompt = t(
-        msg(
-          "Help me draft a report about a problem or idea. Don't send it yet."
-        )
-      )
-      const switchingFromThread = !!threads.activeThreadId()
-      if (switchingFromThread) {
-        queueComposerPrefill(uid, MAIN_SESSION_ID, prompt, {
-          onBlocked: "discard",
-        })
-        threads.setActiveThreadId(null)
-        requestNewChat()
-      } else {
-        requestNewChat()
-        if (!compose.message().trim()) compose.setMessage(prompt)
-      }
-      requestAnimationFrame(() => compose.focusMainInput())
-    })
-  }
+  const selectedReport = () => queryData(selected)
+  const startReportInChat = useStartFeedbackReport()
 
   return (
-    <V2SettingsPage>
-      <V2SettingsIntro
+    <SettingsPage>
+      <SettingsIntro
         title={<T>Feedback</T>}
         description={
           <T>
@@ -128,7 +102,7 @@ const FeedbackTabContent: Component = () => {
           </T>
         }
       />
-      <Show when={summary.isSuccess}>
+      <Show when={hasData(summary)}>
         <p class="mt-2 text-xs text-muted-foreground">
           <T>
             <Var>{openCount()}</Var> open · <Var>{counts().draft ?? 0}</Var>{" "}
@@ -136,7 +110,7 @@ const FeedbackTabContent: Component = () => {
           </T>
         </p>
       </Show>
-      <Show when={reports.isSuccess}>
+      <Show when={hasData(reports)}>
         <div
           class="grid min-w-0 grid-cols-4 gap-2 sm:flex sm:flex-wrap"
           role="group"
@@ -147,7 +121,7 @@ const FeedbackTabContent: Component = () => {
               <Button
                 size="sm"
                 class="min-h-11 min-w-0 px-2"
-                aria-pressed={filter() === f.id}
+                aria-pressed={filter() === f.id ? "true" : "false"}
                 variant={filter() === f.id ? "default" : "outline"}
                 onClick={() => setFilter(f.id)}
               >
@@ -164,14 +138,14 @@ const FeedbackTabContent: Component = () => {
           <Skeleton class="h-16 w-full" />
         </div>
       </Show>
-      <Show when={reports.isError}>
+      <Show when={reports.isLoadingError}>
         <ErrorState
           title={t(msg("Couldn't load your feedback"))}
           message={reports.error?.message ?? ""}
           onRetry={() => void reports.refetch()}
         />
       </Show>
-      <Show when={reports.isSuccess && visible().length === 0}>
+      <Show when={hasData(reports) && visible().length === 0}>
         <div class="flex flex-col items-center gap-3 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           <Inbox class="h-6 w-6" />
           <Show
@@ -200,7 +174,7 @@ const FeedbackTabContent: Component = () => {
           </Show>
         </div>
       </Show>
-      <Show when={reports.isSuccess && visible().length > 0}>
+      <Show when={hasData(reports) && visible().length > 0}>
         <ul class="divide-y rounded-lg border bg-card">
           <For each={visible()}>
             {(r) => (
@@ -226,7 +200,18 @@ const FeedbackTabContent: Component = () => {
                       )}
                     </span>
                     <FeedbackStatusBadge status={r.status} />
-                    <FeedbackEngineeringBadge state={r.engineering?.state} />
+                    {/* A resolved report whose fix shipped would otherwise
+                        read "Resolved Resolved". */}
+                    <Show
+                      when={
+                        !(
+                          r.status === "resolved" &&
+                          r.engineering?.state === "shipped"
+                        )
+                      }
+                    >
+                      <FeedbackEngineeringBadge state={r.engineering?.state} />
+                    </Show>
                     <Show when={hasUnreadTeamReply(r)}>
                       <span class="inline-flex items-center gap-1 text-xs text-primary">
                         <MessageSquareReply size={12} />
@@ -267,7 +252,7 @@ const FeedbackTabContent: Component = () => {
           if (!open) setSelectedId(undefined)
         }}
       />
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

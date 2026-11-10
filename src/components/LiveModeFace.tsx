@@ -1,4 +1,4 @@
-import { createEffect, onMount } from "solid-js"
+import { createEffect } from "solid-js"
 import paperDittoSvg from "@/assets/paperditto-live.svg?raw"
 
 // Parsed once from the build-time-inlined asset. Cloning a parsed node keeps
@@ -80,32 +80,34 @@ export default function LiveModeFace(props: LiveModeFaceProps) {
   const root = (): SVGSVGElement | null =>
     host?.querySelector<SVGSVGElement>(":scope > svg.paperditto") ?? null
 
-  onMount(() => {
-    if (!host || !paperDittoTemplate) return
-    host.replaceChildren(paperDittoTemplate.cloneNode(true))
-  })
+  createEffect(
+    () => [props.state, props.amplitude] as const,
+    ([state, amplitude]) => {
+      const svg = root()
+      if (!svg) return
 
-  createEffect(() => {
-    const svg = root()
-    if (!svg) return
+      svg.classList.remove(...STATE_CLASSES)
+      const stateClass = liveModeFaceClass(state)
+      if (stateClass) svg.classList.add(stateClass)
 
-    svg.classList.remove(...STATE_CLASSES)
-    const stateClass = liveModeFaceClass(props.state)
-    if (stateClass) svg.classList.add(stateClass)
-
-    if (props.state === "speaking") {
-      const mouth = liveModeMouthShape(props.amplitude)
-      svg.style.setProperty("--pd-mouth-open", String(mouth.open))
-      svg.style.setProperty("--pd-mouth-wide", String(mouth.wide))
-    } else {
-      svg.style.removeProperty("--pd-mouth-open")
-      svg.style.removeProperty("--pd-mouth-wide")
+      if (state === "speaking") {
+        const mouth = liveModeMouthShape(amplitude)
+        svg.style.setProperty("--pd-mouth-open", String(mouth.open))
+        svg.style.setProperty("--pd-mouth-wide", String(mouth.wide))
+      } else {
+        svg.style.removeProperty("--pd-mouth-open")
+        svg.style.removeProperty("--pd-mouth-wide")
+      }
     }
-  })
+  )
 
   return (
     <div
-      ref={host}
+      ref={(element) => {
+        host = element
+        if (paperDittoTemplate)
+          host.replaceChildren(paperDittoTemplate.cloneNode(true))
+      }}
       data-testid="live-mode-face"
       class="aspect-square h-[min(64vw,20rem)] w-auto max-h-full max-w-full shrink-0 [&>svg]:block [&>svg]:size-full"
       aria-hidden="true"

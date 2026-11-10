@@ -38,6 +38,7 @@ function fixture(fail = false) {
               "pr123-other",
               "manual",
               "pr12suffix",
+              "pr17-release-notes-v2.16.",
             ].map((id) => ({
               name: `projects/ditto-app-dev/sites/ditto-app-dev/channels/${id}`,
             })),
@@ -48,7 +49,17 @@ function fixture(fail = false) {
   return { client: new FirebasePreviews("test", request), deletes }
 }
 test("all pages, every preview site, and orphaned Auth domains contribute daily candidates", async () => {
-  assert.deepEqual(await fixture().client.candidates(), [12, 13, 14, 16, 123])
+  assert.deepEqual(
+    await fixture().client.candidates(),
+    [12, 13, 14, 16, 17, 123]
+  )
+})
+test("a channel ID that keeps the branch's dots still maps to its PR", async () => {
+  const f = fixture()
+  await f.client.removeChannels(17)
+  assert.deepEqual(f.deletes, [
+    "https://firebasehosting.googleapis.com/v1beta1/sites/ditto-app-dev/channels/pr17-release-notes-v2.16.",
+  ])
 })
 test("postmerge deletion matches exact PR boundaries on every site and preserves live/unrelated channels", async () => {
   const f = fixture()

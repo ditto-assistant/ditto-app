@@ -1,4 +1,5 @@
 import { renderHook } from "@solidjs/testing-library"
+import { createMemo, createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   activeGraphTargetMatches,
@@ -9,8 +10,12 @@ import {
 
 const mocks = vi.hoisted(() => ({
   alias: "main",
+  // Replaces `query` for tests that need a getter-backed query result.
+  queryOverride: undefined as unknown,
   setAlias: vi.fn(),
   query: {
+    isSuccess: true,
+    isRefetchError: false,
     isLoading: false,
     isPending: false,
     data: { knowledgeGraphs: [] as Record<string, unknown>[] },
@@ -31,18 +36,29 @@ vi.mock("@/hooks/activeGraphParam", () => ({
 }))
 
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useAccessibleKnowledgeGraphs: () => mocks.query,
+  useAccessibleKnowledgeGraphs: () => mocks.queryOverride ?? mocks.query,
   findKnowledgeGraphByAlias: (list: Record<string, unknown>[], alias: string) =>
     list.find(
       (graph) =>
         String(graph.alias).replace(/^@/, "") === alias.replace(/^@/, "")
     ),
+  findKnowledgeGraphByStorageKgID: (
+    list: Record<string, unknown>[],
+    value: string
+  ) =>
+    value && value !== "main"
+      ? list.find(
+          (graph) =>
+            graph.kgID === value && graph.alias && graph.alias !== value
+        )
+      : undefined,
   useResolvedAccessibleKnowledgeGraphAlias: () => mocks.resolvedQuery,
 }))
 
 describe("useActiveGraphState", () => {
   beforeEach(() => {
     mocks.alias = "main"
+    mocks.queryOverride = undefined
     mocks.query.isLoading = false
     mocks.query.isPending = false
     mocks.query.data = { knowledgeGraphs: [] }
@@ -61,10 +77,74 @@ describe("useActiveGraphState", () => {
       alias: "main",
       kgID: "",
       status: "main",
-      label: "Main Memory",
+      label: "Personal Space",
       canWrite: true,
+      canAdminister: true,
       ready: true,
     })
+  })
+
+  it("lets only a graph owner or admin moderate teammates' queued turns", () => {
+    mocks.alias = "team-space"
+    for (const [role, canAdminister] of [
+      ["owner", true],
+      ["admin", true],
+      ["editor", false],
+      ["viewer", false],
+    ] as const) {
+      mocks.query.data = {
+        knowledgeGraphs: [
+          { alias: "team-space", kgID: "app_team_owner", canWrite: true, role },
+        ],
+      }
+      const { result } = renderHook(useActiveGraphState)
+      expect(result().canAdminister).toBe(canAdminister)
+    }
+  })
+
+  // DITTO-2346: CLI 3.6.1 printed `?graph=<storage kgID>` session links.
+  it("canonicalizes a listed graph's storage KG ID to its alias without resolving under it", () => {
+    mocks.alias = "app_ditto-30c005_owner"
+    mocks.query.data = {
+      knowledgeGraphs: [
+        { alias: "main", kgID: "user_memories_viewer", isMain: true },
+        {
+          alias: "omniaura/ditto",
+          kgID: "app_ditto-30c005_owner",
+          canWrite: true,
+          role: "owner",
+        },
+      ],
+    }
+    const { result } = renderHook(useActiveGraphState)
+    flush()
+
+    expect(mocks.setAlias).toHaveBeenCalledWith(
+      "omniaura/ditto",
+      "app_ditto-30c005_owner"
+    )
+    expect(result()).toMatchObject({
+      alias: "app_ditto-30c005_owner",
+      kgID: "",
+      status: "loading",
+      canWrite: false,
+      ready: false,
+    })
+  })
+
+  it("leaves an unlisted storage KG ID unavailable instead of opening another graph", () => {
+    mocks.alias = "app_foreign_other"
+    mocks.query.data = {
+      knowledgeGraphs: [
+        { alias: "main", kgID: "user_memories_viewer", isMain: true },
+        { alias: "omniaura/ditto", kgID: "app_ditto-30c005_owner" },
+      ],
+    }
+    const { result } = renderHook(useActiveGraphState)
+    flush()
+
+    expect(mocks.setAlias).not.toHaveBeenCalled()
+    expect(result()).toMatchObject({ status: "missing", ready: false })
   })
 
   it("does not reinterpret a pending non-main alias as personal main", () => {
@@ -166,6 +246,7 @@ describe("useActiveGraphState", () => {
       status: "resolved",
       label: "Team Space",
       canWrite: true,
+      canAdminister: false,
       ready: true,
       companyID: "company-id",
       companySlug: "omniaura",
@@ -210,6 +291,7 @@ describe("useActiveGraphState", () => {
       status: "resolved",
       label: "Engineering",
       canWrite: true,
+      canAdminister: false,
       ready: true,
     })
     expect(mocks.setAlias).toHaveBeenCalledWith(
@@ -265,5 +347,108 @@ describe("useActiveGraphState", () => {
         ready: true,
       })
     ).toBe(false)
+  })
+
+  // DITTO-2142. In solid-query v6 a tracked `.data` read joins Solid's async
+  // graph, and a space switch mounts readers that refetch a stale access list.
+  // Read tracked, this memo went pending under the switch's navigation and the
+  // app stayed on the old space until a reload. The oracle: reading `data`
+  // touches a signal, and the state must not subscribe to it, while a new
+  // answer (a `dataUpdatedAt` change) still recomputes it.
+  // The Settings freeze: every reader of the state mounts more access-list
+  // observers, and the list query re-notifies when they change. If an
+  // unchanged state (a Space not in the list yet, or a resolved one) re-ran
+  // its readers, that loop never settled within one flush.
+  it("does not re-run its readers when a recompute yields the same state", () => {
+    const [dataUpdatedAt, setDataUpdatedAt] = createSignal(1, {
+      ownedWrite: true,
+    })
+    const list = [
+      { alias: "team-space", kgID: "app_team_owner", canWrite: true },
+    ]
+    mocks.queryOverride = {
+      isPending: false,
+      isSuccess: true,
+      isRefetchError: false,
+      status: "success",
+      fetchStatus: "idle",
+      get dataUpdatedAt() {
+        return dataUpdatedAt()
+      },
+      get data() {
+        return { knowledgeGraphs: list }
+      },
+    }
+    for (const [alias, status] of [
+      ["just-created-space", "missing"],
+      ["team-space", "resolved"],
+    ] as const) {
+      mocks.alias = alias
+      let runs = 0
+      const { result, cleanup } = renderHook(() => {
+        const state = useActiveGraphState()
+        return createMemo(() => {
+          runs += 1
+          return state()
+        })
+      })
+      expect(result()).toMatchObject({ status })
+      expect(runs).toBe(1)
+      setDataUpdatedAt((n) => n + 1)
+      flush()
+      setDataUpdatedAt((n) => n + 1)
+      flush()
+      expect(result()).toMatchObject({ status })
+      expect(runs).toBe(1)
+      cleanup()
+    }
+  })
+
+  it("follows a refetched access list without subscribing to its data", () => {
+    mocks.alias = "team-space"
+    const [dataReads, setDataReads] = createSignal(0, { ownedWrite: true })
+    const [dataUpdatedAt, setDataUpdatedAt] = createSignal(1, {
+      ownedWrite: true,
+    })
+    let canWrite = true
+    mocks.queryOverride = {
+      isPending: false,
+      isSuccess: true,
+      isRefetchError: false,
+      status: "success",
+      fetchStatus: "fetching",
+      get dataUpdatedAt() {
+        return dataUpdatedAt()
+      },
+      get data() {
+        dataReads()
+        return {
+          knowledgeGraphs: [
+            { alias: "team-space", kgID: "app_team_owner", canWrite },
+          ],
+        }
+      },
+    }
+    let runs = 0
+    const { result } = renderHook(() => {
+      const state = useActiveGraphState()
+      // Re-runs exactly when the state changes.
+      return createMemo(() => {
+        runs += 1
+        return state()
+      })
+    })
+    expect(result()).toMatchObject({ status: "resolved", canWrite: true })
+    expect(runs).toBe(1)
+
+    setDataReads(1)
+    flush()
+    expect(result()).toMatchObject({ status: "resolved", canWrite: true })
+    expect(runs).toBe(1)
+
+    canWrite = false
+    setDataUpdatedAt(2)
+    flush()
+    expect(result()).toMatchObject({ status: "resolved", canWrite: false })
   })
 })

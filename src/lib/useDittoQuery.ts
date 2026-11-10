@@ -1,4 +1,5 @@
 import {
+  type Query,
   type QueryOptions,
   useQuery,
   UseQueryResult,
@@ -23,8 +24,16 @@ interface QueryOptionsPassthrough<TData> {
     TData,
     readonly unknown[]
   >["placeholderData"]
-  refetchOnWindowFocus?: boolean
-  refetchOnMount?: boolean | "always"
+  /** As TanStack: a function decides per focus from the cached query. */
+  refetchOnWindowFocus?:
+    | boolean
+    | "always"
+    | ((query: Query<any, any, any, any>) => boolean | "always")
+  /** As TanStack: a function decides per mount from the cached query. */
+  refetchOnMount?:
+    | boolean
+    | "always"
+    | ((query: Query<any, any, any, any>) => boolean | "always")
   // Supports the TanStack function form so a query can gate its own polling on
   // its latest data (e.g. stop polling once a workflow reaches a terminal state).
   refetchInterval?: QueryOptions<

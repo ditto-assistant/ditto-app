@@ -59,7 +59,7 @@ export const PasswordInput = (props: PasswordInputProps) => {
               : t(msg("Show password"))
           }
           aria-controls={props.id}
-          aria-pressed={props.showPassword}
+          aria-pressed={props.showPassword ? "true" : "false"}
         >
           <Show when={props.showPassword} fallback={<Eye class="h-4 w-4" />}>
             <EyeOff class="h-4 w-4" />

@@ -1,0 +1,400 @@
+name: Android Release
+
+# Builds a signed Android App Bundle for each new semantic-release version and
+# promotes it to the Play internal testing track. Merges that cut no new tag
+# skip the build entirely (DITTO-843 CI cost pause); workflow_dispatch builds
+# any ref on demand, with publishing opt-in.
+#
+# Why workflow_run and not `on: push: tags` — the release job pushes tags with
+# the default GITHUB_TOKEN, and GitHub suppresses workflow triggers for
+# GITHUB_TOKEN-created events. A tag trigger would simply never fire. Chaining
+# off the merge workflow is the same pattern release-notes uses, and it runs
+# after the release job has pushed the tag. The version comes from that tag,
+# not package.json, which only catches up when the release-notes PR merges.
+#
+# Required secrets (human setup — see docs/android-release.md, tracked in #2229):
+#   - ANDROID_KEYSTORE_BASE64 — the Play upload keystore, base64-encoded:
+#       base64 -i upload-keystore.jks | pbcopy
+#   - DITTO_ANDROID_STORE_PASSWORD / DITTO_ANDROID_KEY_ALIAS /
+#     DITTO_ANDROID_KEY_PASSWORD — the matching values from the local
+#     android/keystore.properties. The names map 1:1 onto the env vars
+#     android/app/build.gradle already reads, so no gradle changes are needed.
+#   - GOOGLE_PLAY_SERVICE_ACCOUNT_JSON — a Google Play service account with the
+#     "Release to testing tracks" permission. Only needed for the publish step;
+#     without it, builds still run and the AAB is still uploaded as an artifact.
+#
+# Until those secrets exist this workflow fails fast with an explicit message
+# rather than silently producing an unsigned bundle that Play would reject.
+
+on:
+  workflow_run:
+    workflows: ["Deploy to Firebase Hosting on merge"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload the build to the Play internal testing track"
+        type: boolean
+        default: false
+      ref:
+        description: "Git ref to build (defaults to main)"
+        default: main
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Decides build/publish before anything is queued. Deliberately outside the
+  # concurrency group: GitHub keeps only one *pending* run per group, so if
+  # every deploy's run entered it, a no-op merge could replace (cancel) a
+  # waiting release build and that release would never reach Play.
+  # Runs whatever the deploy's conclusion: the release job can push a tag and
+  # the web build or Firebase deploy fail afterwards, and that release still
+  # belongs on Play. The tag check below is what decides whether there is
+  # anything to ship.
+  gate:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' ||
+          github.event.workflow_run.head_branch == 'main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.gate.outputs.build }}
+      publish: ${{ steps.gate.outputs.publish }}
+      version: ${{ steps.gate.outputs.version }}
+      sha: ${{ steps.gate.outputs.sha }}
+      artifact_suffix: ${{ steps.gate.outputs.artifact_suffix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          clean: true
+          # workflow_run checks out the workflow file's default-branch SHA, not
+          # necessarily the release commit semantic-release just pushed. Read
+          # current main and its full tag history so the gate below is accurate.
+          ref: ${{ github.event.inputs.ref || 'main' }}
+          fetch-depth: 0
+          fetch-tags: true
+          # Dependencies install and run in this job; keep the write-scoped
+          # token out of .git/config. Only the claim step uses it, from env.
+          persist-credentials: false
+
+      # Decides build/publish before spending time on the build, so a
+      # misconfigured release fails in seconds rather than after a full compile.
+      - name: Resolve version and publish gate
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          # The merge commit the deploy (and its release job) ran for.
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          # Passed through env, never interpolated into the script: a dispatch
+          # input is caller-controlled text.
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          strict='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            # Manual builds take the newest release tag reachable from the ref.
+            tag="$(git tag --merged HEAD --list 'v*' | grep -E "$strict" | sort -V | tail -n 1 || true)"
+          else
+            # The release job tags the merge commit it ran on, so this run
+            # ships exactly that release even if later ones exist already
+            # (each later release's own run ships it).
+            tag="$(git tag --points-at "$RELEASE_SHA" --list 'v*' | grep -E "$strict" | sort -V | tail -n 1 || true)"
+          fi
+          version="${tag#v}"
+          if [ -z "$version" ]; then
+            version="$(jq -r '.version' package.json)"
+            echo "No release tag found; using package.json version $version"
+          fi
+          # Every later step reads this value, so refuse anything but x.y.z.
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$version' is not a plain x.y.z semver"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The exact commit the build job checks out: the release tag's
+          # commit for automatic runs, the dispatched ref's commit otherwise.
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ -n "$tag" ]; then
+            echo "sha=$(git rev-parse "$tag^{commit}")" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+          shipped=false
+          if git rev-parse -q --verify "refs/tags/android/v$version" >/dev/null; then
+            shipped=true
+          fi
+          # Play only moves forward: never publish below the newest version
+          # already shipped (e.g. a manual run of an old tag, or a delayed
+          # run for a release that a later one has overtaken).
+          newest_shipped="$(git tag --list 'android/v*' | sed 's#^android/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          if [ "$shipped" = false ] && [ -n "$newest_shipped" ] && \
+             [ "$(printf '%s\n%s\n' "$version" "$newest_shipped" | sort -V | tail -n 1)" = "$newest_shipped" ]; then
+            shipped=true
+            echo "v$version is older than v$newest_shipped, which already shipped."
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            # Manual artifacts carry the commit so they can never be mistaken
+            # for a release build of the same version.
+            echo "artifact_suffix=-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+            publish="$INPUT_PUBLISH"
+            if [ "$publish" = true ] && [ "$shipped" = true ]; then
+              # Play rejects a second upload of the same versionCode.
+              publish=false
+              echo "::warning::v$version is already shipped or older than the newest shipped version (v${newest_shipped:-none}); building artifact only."
+            elif [ "$publish" = true ] && { [ -z "$tag" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse "$tag^{commit}")" ]; }; then
+              # Publishing ships under the release's version, so the build
+              # must be exactly that release's commit.
+              publish=false
+              echo "::warning::${INPUT_REF:-main} is not exactly a release tag; building artifact only."
+            fi
+            echo "publish=$publish" >> "$GITHUB_OUTPUT"
+            echo "Manual run of ${INPUT_REF:-main} as $version; publish=$publish"
+            exit 0
+          fi
+
+          # Publish only when this merge produced a release, and only once per
+          # version: the android/v<version> marker tag makes that idempotent.
+          if [ -z "$tag" ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "This merge cut no release; nothing to ship."
+          elif [ "$shipped" = true ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "v$version already shipped to Play; nothing to do."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "v$version is a new release; will publish to the internal track."
+          fi
+
+  build:
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
+    # One Android build at a time. Never cancel in progress: a cancelled run
+    # that already uploaded to Play would leave the marker tag unpushed and
+    # cause a duplicate-versionCode failure on the next run. Only real builds
+    # enter this group; if two queue up, the newer replaces the older, which
+    # the forward-only publish check makes harmless (the newer one ships).
+    concurrency:
+      group: android-release
+      cancel-in-progress: false
+    # GitHub-hosted and ephemeral on purpose: the job decodes the Play upload
+    # keystore, and a persistent self-hosted machine could keep it if the
+    # runner died before cleanup. Builds run only for new releases, so the
+    # hosted minutes stay small.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write # only to push the android/v<version> marker tag
+
+    steps:
+      # Exactly the commit the gate approved, even if main or the dispatched
+      # branch has moved on since.
+      - name: Checkout the release commit
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          clean: true
+          ref: ${{ needs.gate.outputs.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          # Dependencies install and run in this job; keep the write-scoped
+          # token out of .git/config. Only the claim step uses it, from env.
+          persist-credentials: false
+
+      - name: Verify signing secrets are configured
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.DITTO_ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DITTO_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DITTO_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "$KEYSTORE_BASE64" ] || missing+=("ANDROID_KEYSTORE_BASE64")
+          [ -n "$STORE_PASSWORD" ] || missing+=("DITTO_ANDROID_STORE_PASSWORD")
+          [ -n "$KEY_ALIAS" ] || missing+=("DITTO_ANDROID_KEY_ALIAS")
+          [ -n "$KEY_PASSWORD" ] || missing+=("DITTO_ANDROID_KEY_PASSWORD")
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing Android signing secrets: ${missing[*]}. See docs/android-release.md."
+            exit 1
+          fi
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      # JDK 21: Capacitor 8's Android library compiles with source/target 21
+      # (JavaVersion.VERSION_21), and JDK 17 fails it with "invalid source
+      # release: 21". Android Studio's bundled runtime is 21 too, which is why
+      # local builds passed. The Android SDK setup below installs the
+      # command-line tools and accepts licenses on runners that lack them.
+      - name: Setup JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The action's default packages are "tools platform-tools", but the
+      # legacy "tools" package no longer exists in current cmdline-tools
+      # (sdkmanager fails "Failed to find package 'tools'"), which broke the
+      # first real release build (v2.1.2). Gradle installs the platforms and
+      # build-tools the project needs itself once licenses are accepted.
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+        with:
+          packages: platform-tools
+          # Licenses are still accepted; printing every license text just
+          # buries the step's real output in the log.
+          log-accepted-android-sdk-licenses: false
+
+      # The hosted runner starts empty, so without this every release build
+      # downloads every package again. Keyed on the lockfile: a dependency
+      # change misses and saves a fresh cache, falling back to the newest one
+      # for the partial restore. GitHub scopes caches by ref, so automatic
+      # (main) builds only ever read caches that main runs saved.
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .bun-cache
+          key: android-bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: android-bun-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: |
+          mkdir -p .tmp .bun-cache
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+
+      # Builds the web bundle in capacitor mode (.env.capacitor supplies the
+      # native Firebase key, restricted by bundle ID rather than HTTP referrer)
+      # and copies it into the android project. No Firebase secrets needed.
+      - name: Build web assets and sync Android
+        env:
+          # package.json at the release commit can lag the tag; bake the
+          # released version into the bundled web app as the deploy does.
+          VITE_APP_VERSION: ${{ needs.gate.outputs.version }}
+        run: bun run cap:build:android
+
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          # Written outside the workspace so `git status` and artifact globs
+          # can never pick it up; the hosted VM is discarded after the job.
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/upload-keystore.jks"
+          test -s "${RUNNER_TEMP}/upload-keystore.jks"
+
+      # android/app/build.gradle derives both values from DITTO_APP_VERSION;
+      # reading them back here keeps the formula in exactly one place.
+      - name: Resolve Android version
+        id: android-version
+        working-directory: android
+        env:
+          DITTO_APP_VERSION: ${{ needs.gate.outputs.version }}
+          DITTO_ANDROID_STORE_FILE: ${{ runner.temp }}/upload-keystore.jks
+          DITTO_ANDROID_STORE_PASSWORD: ${{ secrets.DITTO_ANDROID_STORE_PASSWORD }}
+          DITTO_ANDROID_KEY_ALIAS: ${{ secrets.DITTO_ANDROID_KEY_ALIAS }}
+          DITTO_ANDROID_KEY_PASSWORD: ${{ secrets.DITTO_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew -q --console=plain :app:printVersion | grep -E '^version(Name|Code)=' >> "$GITHUB_OUTPUT"
+          echo "Building versionName=$DITTO_APP_VERSION"
+
+      - name: Build signed release bundle
+        working-directory: android
+        env:
+          DITTO_APP_VERSION: ${{ needs.gate.outputs.version }}
+          DITTO_ANDROID_STORE_FILE: ${{ runner.temp }}/upload-keystore.jks
+          DITTO_ANDROID_STORE_PASSWORD: ${{ secrets.DITTO_ANDROID_STORE_PASSWORD }}
+          DITTO_ANDROID_KEY_ALIAS: ${{ secrets.DITTO_ANDROID_KEY_ALIAS }}
+          DITTO_ANDROID_KEY_PASSWORD: ${{ secrets.DITTO_ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --console=plain :app:bundleRelease
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ditto-${{ needs.gate.outputs.version }}-${{ steps.android-version.outputs.versionCode }}${{ needs.gate.outputs.artifact_suffix }}.aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Check Play publishing credentials
+        id: play-check
+        if: needs.gate.outputs.publish == 'true'
+        env:
+          PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_JSON" ]; then
+            echo "has_creds=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_creds=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not set; skipping the Play upload. Download the AAB artifact and upload it manually."
+          fi
+
+      # Claim the version before uploading, and keep the claim whatever the
+      # upload does: if Play accepted the bundle but the action then failed,
+      # a retry would hit a duplicate-versionCode rejection, so an ambiguous
+      # failure must stop for a person to check the internal track. The push
+      # fails if another run claimed this version first. Recovery is in
+      # docs/android-release.md.
+      - name: Claim the version
+        id: claim
+        if: needs.gate.outputs.publish == 'true' && steps.play-check.outputs.has_creds == 'true'
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # One-shot credential helper reading the token from env: it is never
+          # written to .git/config or passed on a command line.
+          # shellcheck disable=SC2016 # expanded by the helper, not here
+          auth=(-c credential.helper= -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f')
+          # The gate checked forward-only before this run waited for the
+          # concurrency group and built; a newer release may have shipped
+          # since, so check the remote markers again right before claiming.
+          # Fetch first so a failed ls-remote stops the claim under set -e;
+          # only the filtering below may legitimately find nothing.
+          remote_markers="$(git "${auth[@]}" ls-remote --tags "https://github.com/${REPO}.git" 'refs/tags/android/v*')"
+          newest_remote="$(printf '%s\n' "$remote_markers" \
+            | sed 's#.*refs/tags/android/v##' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -n 1 || true)"
+          if [ -n "$newest_remote" ] && \
+             [ "$(printf '%s\n%s\n' "$VERSION" "$newest_remote" | sort -V | tail -n 1)" = "$newest_remote" ]; then
+            echo "::error::Refusing to publish v$VERSION: android/v$newest_remote is already claimed."
+            exit 1
+          fi
+          git tag "android/v$VERSION"
+          git "${auth[@]}" push "https://github.com/${REPO}.git" "refs/tags/android/v$VERSION"
+
+      - name: Upload to Play internal testing track
+        id: play-upload
+        if: steps.claim.outcome == 'success'
+        # Pinned to a SHA: this third-party action receives the Play service
+        # account key, so a moved tag must not be able to change what runs.
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ai.omniaura.ditto
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          track: internal
+          status: completed
+          releaseName: ${{ needs.gate.outputs.version }} (${{ steps.android-version.outputs.versionCode }})
+
+      - name: Explain a failed upload
+        if: failure() && steps.claim.outcome == 'success' && steps.play-upload.outcome == 'failure'
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          echo "::error title=Play upload failed for v$VERSION::The android/v$VERSION claim is kept. Check the Play internal track: if v$VERSION is there, nothing else is needed; if it is not, delete the tag (git push origin --delete refs/tags/android/v$VERSION) and re-run this workflow."
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/upload-keystore.jks"

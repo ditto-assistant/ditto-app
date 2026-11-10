@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A smoother start and more reliable chats",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get started without connecting apps",
+          "description": "New users can start with a useful task even before connecting any apps, making it easier to see what Ditto can do. Your existing starter draft stays available as you continue setup."
+        },
+        {
+          "type": "fixed",
+          "title": "More reliable chat updates",
+          "description": "Chats recover more reliably from temporary connection issues, without repeatedly showing the same error while updates resume."
+        }
+      ]
+    }
+  ]
+}

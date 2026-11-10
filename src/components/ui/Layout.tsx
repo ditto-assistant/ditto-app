@@ -1,5 +1,6 @@
-import { Component, JSX } from "solid-js"
+import { Component } from "solid-js"
 import "../../styles/layouts/layout.css"
+import type { JSX } from "@solidjs/web"
 
 interface LayoutProps {
   children?: JSX.Element

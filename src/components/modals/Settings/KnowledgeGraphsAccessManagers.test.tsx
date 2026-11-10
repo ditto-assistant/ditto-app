@@ -1,11 +1,11 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { render, screen, waitFor } from "@solidjs/testing-library"
-import { createStore } from "solid-js/store"
-import type { JSX } from "solid-js"
+import { createStore } from "solid-js"
+
 import { describe, expect, it, vi } from "vitest"
 
 let sharesOverride: (() => Record<string, unknown>) | undefined
-let companiesOverride: (() => Record<string, unknown>) | undefined
 let graphsOverride: (() => Record<string, unknown>) | undefined
 
 const { pendingQuery, mutation } = vi.hoisted(() => ({
@@ -63,14 +63,10 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
   useUnsubscribeKnowledgeGraph: mutation,
 }))
 vi.mock("@/hooks/useAppStore", () => ({
-  useGraphs: pendingQuery,
   useGraphShares: () => sharesOverride?.() ?? pendingQuery(),
   useRenameGraphSlug: mutation,
   useRevokeGraphShare: mutation,
   useShareGraph: mutation,
-}))
-vi.mock("@/hooks/useCompanies", () => ({
-  useCompanies: () => companiesOverride?.() ?? pendingQuery(),
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => graphsOverride?.() ?? pendingQuery(),
@@ -88,12 +84,10 @@ vi.mock("@/components/GraphSwitcher", () => ({ default: () => null }))
 vi.mock("@/components/UsernameAutocomplete", () => ({
   UsernameAutocomplete: () => <input />,
 }))
-vi.mock("@/components/modals/Settings/DedicatedGraphsSection", () => ({
-  default: () => null,
-}))
 
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { GraphSharingPanel } from "./KnowledgeGraphsTabContent"
+import type { JSX } from "@solidjs/web"
 
 describe("selected graph access managers", () => {
   it("retains keyed rows through pending and reordered successful refetches", async () => {
@@ -113,29 +107,11 @@ describe("selected graph access managers", () => {
             role: "viewer",
           },
           {
-            id: "company-a",
-            subjectType: "company",
-            subjectId: "company-a",
-            role: "viewer",
-          },
-          {
             id: "graph-a",
             subjectType: "graph",
             subjectId: "kg-a",
             role: "viewer",
           },
-        ],
-      },
-    })
-    const [companies, setCompanies] = createStore({
-      isPending: false,
-      isLoading: false,
-      isSuccess: true,
-      isError: false,
-      error: undefined as unknown,
-      data: {
-        companies: [
-          { id: "company-a", kind: "company", name: "Alpha", slug: "alpha" },
         ],
       },
     })
@@ -159,97 +135,110 @@ describe("selected graph access managers", () => {
       },
     })
     sharesOverride = () => shares
-    companiesOverride = () => companies
     graphsOverride = () => graphs
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <GraphSharingPanel kg={() => "target-app"} ownerCompanyId={() => ""} />
+        <GraphSharingPanel kg={() => "target-app"} />
       </QueryClientProvider>
     ))
 
     const guestRow = screen.getAllByText("@guest-a")[0].closest("li")!
-    const companyRow = screen.getByText("Alpha").closest("li")!
     const groupRow = screen.getByText("Source").closest("li")!
     const groupSelect = screen.getByRole("combobox", {
       name: "Access for Source",
     })
     groupSelect.focus({ preventScroll: true })
 
-    setShares("isPending", true)
-    setCompanies("isPending", true)
-    setGraphs("isPending", true)
+    setShares((state) => {
+      state.isPending = true
+    })
+    flush()
+    setGraphs((state) => {
+      state.isPending = true
+    })
+    flush()
     await waitFor(() => {
       expect(screen.getAllByText("@guest-a")[0].closest("li")).toBe(guestRow)
-      expect(screen.getByText("Alpha").closest("li")).toBe(companyRow)
       expect(screen.getByText("Source").closest("li")).toBe(groupRow)
       expect(document.activeElement).toBe(groupSelect)
     })
 
-    setShares("isPending", false)
-    setCompanies("isPending", false)
-    setGraphs("isPending", false)
-    setShares("data", {
-      shares: [
-        {
-          id: "guest-new",
-          subjectType: "user",
-          subjectId: "user-c",
-          subjectUsername: "guest-new",
-          role: "viewer",
-        },
-        {
-          id: "guest-a",
-          subjectType: "user",
-          subjectId: "user-b",
-          subjectUsername: "guest-a",
-          role: "editor",
-        },
-        {
-          id: "company-a",
-          subjectType: "company",
-          subjectId: "company-a",
-          role: "editor",
-        },
-        {
-          id: "graph-a",
-          subjectType: "graph",
-          subjectId: "kg-a",
-          role: "editor",
-        },
-      ],
+    setShares((state) => {
+      state.isPending = false
     })
-    setCompanies("data", {
-      companies: [
-        { id: "company-new", kind: "company", name: "Beta", slug: "beta" },
-        { id: "company-a", kind: "company", name: "Alpha", slug: "alpha" },
-      ],
+    flush()
+    setGraphs((state) => {
+      state.isPending = false
     })
-    setGraphs("data", {
-      knowledgeGraphs: [
-        {
-          alias: "new-source",
-          kgID: "kg-new",
-          appID: "new-source-app",
-          name: "New source",
-          isMain: false,
-          canWrite: true,
-        },
-        {
-          alias: "source",
-          kgID: "kg-a",
-          appID: "source-app",
-          name: "Source",
-          isMain: false,
-          canWrite: true,
-        },
-      ],
+    flush()
+    setShares((state) => {
+      state.data = {
+        shares: [
+          {
+            id: "guest-new",
+            subjectType: "user",
+            subjectId: "user-c",
+            subjectUsername: "guest-new",
+            role: "viewer",
+          },
+          {
+            id: "guest-a",
+            subjectType: "user",
+            subjectId: "user-b",
+            subjectUsername: "guest-a",
+            role: "editor",
+          },
+          {
+            id: "graph-a",
+            subjectType: "graph",
+            subjectId: "kg-a",
+            role: "editor",
+          },
+        ],
+      }
     })
+    flush()
+    setGraphs((state) => {
+      state.data = {
+        knowledgeGraphs: [
+          {
+            alias: "new-source",
+            kgID: "kg-new",
+            appID: "new-source-app",
+            name: "New source",
+            isMain: false,
+            canWrite: true,
+          },
+          {
+            alias: "source",
+            kgID: "kg-a",
+            appID: "source-app",
+            name: "Source",
+            isMain: false,
+            canWrite: true,
+          },
+        ],
+      }
+    })
+    flush()
     await waitFor(() => {
       expect(screen.getAllByText("@guest-a")[0].closest("li")).toBe(guestRow)
-      expect(screen.getByText("Alpha").closest("li")).toBe(companyRow)
+      expect(screen.getByText("Source").closest("li")).toBe(groupRow)
+      expect(document.activeElement).toBe(groupSelect)
+      expect(screen.getAllByText("@guest-new").length).toBeGreaterThan(0)
+      expect(groupSelect).toHaveValue("editor")
+    })
+
+    // Solid Query reconciles existing records in place without replacing .data.
+    setShares((state) => {
+      state.data.shares[2].role = "admin"
+    })
+    flush()
+    await waitFor(() => {
+      expect(groupSelect).toHaveValue("admin")
       expect(screen.getByText("Source").closest("li")).toBe(groupRow)
       expect(document.activeElement).toBe(groupSelect)
     })

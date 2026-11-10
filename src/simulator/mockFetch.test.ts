@@ -4,10 +4,41 @@ import {
   fetchWithDittoHeadersForUser,
   MOCK_FETCH_LEGACY_PATHS,
 } from "./mockFetch"
+import {
+  clearSimulatorOverrides,
+  setSimulatorOverride,
+} from "./simulatorOverrides"
 
 describe("simulator account-pinned fetch", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it("keeps pilot capability discovery and denied credit grants off the network", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error("Network escaped"))
+    vi.stubGlobal("fetch", fetchMock)
+    const user = {
+      uid: "sim-user-001",
+      email: "simulator@example.com",
+      getIdToken: async () => "simulator-token",
+    }
+    const status = await fetchWithDittoHeadersForUser(
+      user,
+      `/api/v2/users/${user.uid}/orchestration?kgID=workspace`
+    )
+    expect(status.status).toBe(200)
+    expect(await status.json()).toMatchObject({
+      enabled: false,
+      ready: false,
+      canCreatePreviewCredits: false,
+    })
+    const grant = await fetchWithDittoHeadersForUser(
+      user,
+      `/api/v2/users/${user.uid}/orchestration/preview-credits`,
+      { method: "POST" }
+    )
+    expect(grant.status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it("uses the captured principal for URL and auth headers", async () => {
@@ -127,5 +158,45 @@ describe("legacy mockFetch paths", () => {
         )
       ).toBe(true)
     }
+  })
+})
+
+describe("prompt-suggestion simulator overrides", () => {
+  afterEach(() => {
+    clearSimulatorOverrides()
+    vi.useRealTimers()
+  })
+
+  it("honors a successful custom response and its delay instead of consuming it into the canned stream", async () => {
+    vi.useFakeTimers()
+    const body = { testResponse: "custom successful override" }
+    setSimulatorOverride("/api/v5/prompt-suggestions", {
+      status: 200,
+      body,
+      method: "POST",
+      delayMs: 120,
+    })
+    let settled = false
+    const response = fetchWithDittoHeadersForUser(
+      { uid: "u", email: "u@example.com", getIdToken: async () => "token" },
+      "/api/v5/prompt-suggestions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "autocomplete",
+          agentId: "main",
+          prefix: "Draft",
+        }),
+      }
+    ).then((value) => {
+      settled = true
+      return value
+    })
+    await vi.advanceTimersByTimeAsync(119)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    const result = await response
+    expect(result.status).toBe(200)
+    expect(await result.json()).toEqual(body)
   })
 })

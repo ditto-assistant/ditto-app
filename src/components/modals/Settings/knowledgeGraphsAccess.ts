@@ -62,31 +62,3 @@ export type ManageableCompany = {
   id: string
   role: string
 }
-
-// applyOptimisticCompanyShare returns the next shares array for a pending
-// "Company access" role change, so the select reflects the choice immediately
-// (before the POST resolves). "none" removes the company's grant; any other role
-// upserts it (preserving the real id when one exists, else a temp id).
-export function applyOptimisticCompanyShare(
-  shares: readonly GraphShare[],
-  companyId: string,
-  role: string,
-  tempId: string
-): GraphShare[] {
-  const others = shares.filter(
-    (s) => !(s.subjectType === "company" && s.subjectId === companyId)
-  )
-  if (role === "none") return others
-  const existing = shares.find(
-    (s) => s.subjectType === "company" && s.subjectId === companyId
-  )
-  return [
-    ...others,
-    {
-      id: existing?.id || tempId,
-      subjectType: "company",
-      subjectId: companyId,
-      role,
-    },
-  ]
-}

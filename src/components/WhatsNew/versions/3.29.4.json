@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep recalled memories steady while a reply streams",
+          "description": "The recalled-memory pills no longer disappear and replay their entrance animation as a reply streams in."
+        }
+      ]
+    }
+  ]
+}

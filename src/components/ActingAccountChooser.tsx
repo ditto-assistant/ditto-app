@@ -1,12 +1,13 @@
 import { useLocation, useNavigate } from "@solidjs/router"
 import { ChevronDown, Loader2, UserPlus } from "lucide-solid"
-import type { JSX } from "solid-js"
+
 import { createMemo, createSignal, For, Show } from "solid-js"
 import {
   AccountAvatar,
   accountDetail,
   type AccountIdentity,
   accountLabel,
+  endedSessionMessage,
 } from "@/components/AccountIdentity"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -14,16 +15,7 @@ import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import type { DittoAccountSession } from "@/lib/firebase"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-
-/** Copy for a saved account whose session ended before it could be used. */
-function endedSessionMessage(
-  t: ReturnType<typeof useT>,
-  account: DittoAccountSession
-): string {
-  return t(msg("{{account}} was signed out on this device. Sign in again."), {
-    account: account.email ?? t(accountLabel(account)),
-  })
-}
+import type { JSX } from "@solidjs/web"
 
 /** Returns to the current page after an added account signs in. */
 function loginRedirectFor(returnPath: string): string {
@@ -126,13 +118,13 @@ export function ActingAccountChooser(props: {
   const pending = () => switchingAccountID() !== null || addingAccount()
   const controlsDisabled = () => pending() || !!props.disabled
 
-  const notifyPending = () => props.onPendingChange?.(pending())
+  const notifyPending = (value: boolean) => props.onPendingChange?.(value)
 
   const changeAccount = async (accountID: string) => {
     if (controlsDisabled()) return
     setError("")
     setSwitchingAccountID(accountID)
-    notifyPending()
+    notifyPending(true)
     props.onBeforeSwitch?.()
     try {
       await switchAccount(accountID)
@@ -147,7 +139,7 @@ export function ActingAccountChooser(props: {
       )
     } finally {
       setSwitchingAccountID(null)
-      notifyPending()
+      notifyPending(false)
     }
   }
 
@@ -156,7 +148,7 @@ export function ActingAccountChooser(props: {
     const returnPath = `${location.pathname}${location.search}${location.hash}`
     setError("")
     setAddingAccount(true)
-    notifyPending()
+    notifyPending(true)
     try {
       await addAccount()
       navigate(loginRedirectFor(returnPath))
@@ -164,7 +156,7 @@ export function ActingAccountChooser(props: {
       console.error(`Unable to add an account (${props.id}):`, err)
       setError(t(msg("Couldn't start sign-in. Please try again.")))
       setAddingAccount(false)
-      notifyPending()
+      notifyPending(false)
     }
   }
 
@@ -201,15 +193,17 @@ export function ActingAccountChooser(props: {
               variant="ghost"
               size="sm"
               class="min-h-11 shrink-0"
-              aria-expanded={open()}
+              aria-expanded={open() ? "true" : "false"}
               aria-controls={`${props.id}-account-chooser`}
               disabled={controlsDisabled()}
               onClick={() => setOpen((isOpen) => !isOpen)}
             >
               <T>Switch account</T>
               <ChevronDown
-                class="h-4 w-4 transition-transform duration-200"
-                classList={{ "rotate-180": open() }}
+                class={cn(
+                  "h-4 w-4 transition-transform duration-200",
+                  open() && "rotate-180"
+                )}
               />
             </Button>
           </div>
@@ -279,7 +273,9 @@ export function SignedInAccountsList(props: {
   onSessionEnded?: (account: DittoAccountSession) => void
 }): JSX.Element {
   const t = useT()
-  const { user, accountSessions, activeAccountID, switchAccount } = useAuth()
+  const location = useLocation()
+  const { user, accountSessions, activeAccountID, switchAccount, signOutAll } =
+    useAuth()
   const [switchingAccountID, setSwitchingAccountID] = createSignal<
     string | null
   >(null)
@@ -334,6 +330,20 @@ export function SignedInAccountsList(props: {
               />
             )}
           </For>
+        </div>
+        <div class="flex gap-4 px-2 text-sm">
+          {/* Keep the login method and return destination. */}
+          <a href={`/login${location.search}`} class="text-primary">
+            <T>Add account</T>
+          </a>
+          <button
+            type="button"
+            class="text-destructive"
+            disabled={switchingAccountID() !== null || props.disabled}
+            onClick={() => void signOutAll().catch(() => {})}
+          >
+            <T>Sign out of all accounts</T>
+          </button>
         </div>
         <Show when={error()}>
           <p role="alert" class="px-2 text-sm text-destructive">

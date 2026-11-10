@@ -1,5 +1,5 @@
 import { Bolt, Microchip } from "lucide-solid"
-import { JSXElement } from "solid-js"
+
 import {
   SiAnthropic,
   SiBytedance,
@@ -11,6 +11,7 @@ import {
   SiGoogle,
   SiGrok,
   SiInception,
+  SiInstant,
   SiKimi,
   SiMistral,
   SiMoonshot,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/brand-icons"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
+import type { JSX } from "@solidjs/web"
 
 export const VENDOR_COLORS: Record<string, string> = {
   google: "#4285F4",
@@ -44,18 +46,21 @@ export const VENDOR_COLORS: Record<string, string> = {
   gm: "#0F8A7A",
   chutes: "#63D297",
   engy: "#F5511E",
+  // Instant brand blue (instantnetwork.ai brand tokens, --instant-blue).
+  instant: "#1C2E83",
   openrouter: "#7C6F64",
 }
 
 // Icons for specific model families (checked before vendor fallback)
-const MODEL_ICONS: Record<string, (props: { class?: string }) => JSXElement> = {
-  gemini: (p) => <SiGemini {...p} />,
-  grok: (p) => <SiGrok {...p} />,
-  kimi: (p) => <SiKimi {...p} />,
-}
+const MODEL_ICONS: Record<string, (props: { class?: string }) => JSX.Element> =
+  {
+    gemini: (p) => <SiGemini {...p} />,
+    grok: (p) => <SiGrok {...p} />,
+    kimi: (p) => <SiKimi {...p} />,
+  }
 
 // Vendor icons by vendor ID
-const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
+const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSX.Element> =
   {
     google: (p) => <SiGoogle {...p} />,
     "google-ai": (p) => <SiGoogle {...p} />,
@@ -76,6 +81,7 @@ const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
     gm: (p) => <SiGM {...p} />,
     chutes: (p) => <SiChutes {...p} />,
     engy: (p) => <SiEngy {...p} />,
+    instant: (p) => <SiInstant {...p} />,
     openrouter: (p) => <SiOpenrouter {...p} />,
   }
 
@@ -110,6 +116,7 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["gm/", "gm"],
   ["chutes/", "chutes"],
   ["engy/", "engy"],
+  ["instant/", "instant"],
   ["openrouter/", "openrouter"],
 ]
 
@@ -128,7 +135,7 @@ export const getModelIcon = (
   modelName: string,
   vendor?: Vendor | string,
   className?: string
-): JSXElement | null => {
+): JSX.Element | null => {
   const props = { class: cn("w-full h-full", className) }
 
   // Strip "provider/" prefix (e.g. "google/gemini-3-flash" → "gemini-3-flash")

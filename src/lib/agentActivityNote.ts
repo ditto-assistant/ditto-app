@@ -1,0 +1,117 @@
+import type { ContentV2, Memory } from "@/api/getMemories"
+import { isUnresolvedInteractiveResult } from "@/lib/interactiveToolResults"
+import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
+
+/**
+ * Machine-to-machine traffic in a human transcript (DITTO-2089). An exchange
+ * an agent sent through Ditto MCP, or a memory an agent saved, rests as a
+ * one-line note; the full content opens in a modal for audit.
+ */
+
+/** The only server-owned origin whose exchanges rest as a note. */
+export const AGENT_EXCHANGE_ORIGIN = "mcp"
+
+/** `exchange`: an agent asked over MCP and Ditto replied. `saved`: an
+ * agent/import save with no reply. */
+export type AgentActivityNoteKind = "exchange" | "saved"
+
+const PREVIEW_LENGTH = 120
+
+/** A tool result that finishes its call. An image result counts only once its
+ * final URL has replaced the streaming `data:` preview, as in
+ * MessagePartsRenderer. */
+const answersToolCall = (part: ContentV2) =>
+  part.type === "tool_result" ||
+  (part.type === "tool_result_image" &&
+    !!part.content &&
+    !part.content.startsWith("data:"))
+
+/**
+ * A reply that still holds a tool call without its result is waiting on
+ * something (an approval, a question). Folding it into a note would hide the
+ * one thing the person has to act on, so such an exchange stays inline.
+ */
+export const hasUnansweredToolCall = (
+  output: readonly ContentV2[] | undefined
+) => {
+  if (!output) return false
+  const answered = new Set<string>()
+  for (const part of output) {
+    const id = part.toolCallResponse?.id
+    if (id && answersToolCall(part)) answered.add(id)
+  }
+  return output.some(
+    (part) =>
+      part.type === "tool_call" &&
+      !!part.toolCall &&
+      !answered.has(part.toolCall.id)
+  )
+}
+
+/**
+ * Whether the reply asks the person for something: an unanswered tool call,
+ * or a result the renderer draws as an interactive card (a job or tool
+ * approval, a proposal) that has not settled.
+ */
+export const replyWaitsOnPerson = (output: readonly ContentV2[] | undefined) =>
+  hasUnansweredToolCall(output) ||
+  !!output?.some(
+    (part) =>
+      part.type === "tool_result" &&
+      isUnresolvedInteractiveResult(part.toolCallResponse?.output)
+  )
+
+/** One line of text for the note: whitespace folded, clipped. */
+export const agentActivityPreview = (text: string) => {
+  const line = text.replace(/\s+/g, " ").trim()
+  // Clip by code point so an emoji is never split into a lone surrogate.
+  const chars = Array.from(line)
+  return chars.length > PREVIEW_LENGTH
+    ? `${chars.slice(0, PREVIEW_LENGTH).join("").trimEnd()}…`
+    : line
+}
+
+/**
+ * Which note, if any, a pair rests as. Selection reads only server-owned
+ * fields (`messageOrigin`, `agentSaved` with its one-sided fallback), never
+ * the text or a caller-supplied metadata copy.
+ *
+ * An MCP exchange is a note from its first streamed frame (the live socket
+ * row already carries the origin), so the prompt never flashes into the
+ * feed. It stays inline only when the person may have to act on it: an
+ * interrupted turn, or a reply waiting on an unanswered tool call or an
+ * unsettled approval card.
+ */
+export const agentActivityNoteKind = (
+  message: Memory,
+  live: { pending: boolean; output?: readonly ContentV2[] }
+): AgentActivityNoteKind | null => {
+  if (message.messageOrigin === AGENT_EXCHANGE_ORIGIN) {
+    if (!message.input?.length) return null
+    if (message.interrupted && !live.pending) return null
+    const output = live.pending ? live.output : message.output
+    return replyWaitsOnPerson(output) ? null : "exchange"
+  }
+  if (!live.pending && isAgentSavedMemoryPair(message)) return "saved"
+  return null
+}
+
+/**
+ * Keep a row's presentation stable while it is live (each switch remounts the
+ * pair). Given the previous presentation and the fresh classification:
+ * - an open audit dialog is never torn down: the note stays while it is open,
+ *   and an approval that arrives is usable inside the dialog;
+ * - a turn that went inline stays inline until it finishes, so a tool result
+ *   arriving mid-stream does not fold it back into a note;
+ * - otherwise (first frame, or a finished turn) the classification applies.
+ */
+export const settleAgentActivityNoteKind = (
+  prev: AgentActivityNoteKind | null | undefined,
+  next: AgentActivityNoteKind | null,
+  state: { pending: boolean; dialogOpen: boolean }
+): AgentActivityNoteKind | null => {
+  if (prev === undefined) return next
+  if (state.dialogOpen && prev !== null) return next ?? prev
+  if (state.pending && prev === null) return null
+  return next
+}

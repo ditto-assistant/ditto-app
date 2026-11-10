@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep track of your to-dos",
+      "features": [
+        {
+          "type": "new",
+          "title": "Organize tasks on your to-dos board",
+          "description": "Add to-dos and move them between To Do, In Progress, and Done, or delete them when you no longer need them. Set due dates and priorities, link related issues, and, when Ditto finds a to-do in something you saved, see the words it came from and open that memory."
+        }
+      ]
+    }
+  ]
+}

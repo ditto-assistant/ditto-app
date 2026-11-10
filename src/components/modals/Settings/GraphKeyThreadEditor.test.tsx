@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -41,6 +42,8 @@ vi.mock("@/hooks/useAppStore", () => ({
   useSetGraphKeyThreads: () => ({
     mutate: mockMutate,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   }),
 }))
 
@@ -58,7 +61,7 @@ describe("GraphKeyThreadEditor", () => {
   beforeEach(() => {
     queryState.status = "pending"
     queryState.threads = []
-    mockMutate.mockClear()
+    mockMutate.mockReset().mockResolvedValue(undefined)
     mockRefetch.mockClear()
   })
 
@@ -78,6 +81,7 @@ describe("GraphKeyThreadEditor", () => {
     // own seeded() guard must also refuse to build the replace-all payload,
     // because an unseeded submit sends read: []/write: [] (= unrestricted).
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    flush()
 
     expect(mockMutate).not.toHaveBeenCalled()
   })
@@ -94,6 +98,7 @@ describe("GraphKeyThreadEditor", () => {
     expect(screen.queryByPlaceholderText(READ_PLACEHOLDER)).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    flush()
     expect(mockRefetch).toHaveBeenCalledTimes(1)
     expect(mockMutate).not.toHaveBeenCalled()
   })
@@ -129,9 +134,11 @@ describe("GraphKeyThreadEditor", () => {
     fireEvent.input(readInput, {
       target: { value: "feedback-triage, notes" },
     })
+    flush()
     const saveButton = screen.getByRole("button", { name: "Save" })
     expect(saveButton).toBeEnabled()
     fireEvent.click(saveButton)
+    flush()
 
     expect(mockMutate).toHaveBeenCalledTimes(1)
     expect(mockMutate.mock.calls[0][0]).toEqual({

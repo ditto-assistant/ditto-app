@@ -1,8 +1,9 @@
+import { queryData } from "@/lib/queryData"
 import {
   openWhatsNewVersion,
   selectedWhatsNewVersion,
 } from "@/components/WhatsNew/whatsNewState"
-import { markV2NotificationSeen } from "@/components/v2/v2Notifications"
+import { markNotificationSeen } from "@/components/notifications/notificationList"
 import { getUpdateState } from "@/lib/updateService"
 import {
   useSaveWhatsNewDismissedVersions,
@@ -37,14 +38,14 @@ export default function useWhatsNew() {
   const dismissedVersions = (): string[] => [
     ...new Set([
       ...readLocalVersions(),
-      ...(dismissedVersionsQuery.isLoading || dismissedVersionsQuery.isPending
+      ...(dismissedVersionsQuery.isPending || dismissedVersionsQuery.isLoading
         ? []
-        : (dismissedVersionsQuery.data ?? [])),
+        : (queryData(dismissedVersionsQuery) ?? [])),
     ]),
   ]
 
   const acknowledgeVersion = async (version: string): Promise<void> => {
-    markV2NotificationSeen(`app-updated:${version}`)
+    markNotificationSeen(`app-updated:${version}`)
     const versions = dismissedVersions()
     if (versions.includes(version)) return
 
@@ -60,11 +61,11 @@ export default function useWhatsNew() {
       const saved =
         dismissedVersionsQuery.isPending || dismissedVersionsQuery.isError
           ? (await dismissedVersionsQuery.refetch({ throwOnError: true })).data
-          : dismissedVersionsQuery.data
+          : queryData(dismissedVersionsQuery)
       const merged = [
         ...new Set([...(saved ?? []), ...next, ...readLocalVersions()]),
       ]
-      await saveDismissedVersions.mutateAsync(merged)
+      await saveDismissedVersions.mutate(merged)
     } catch (error) {
       // Acknowledgement must not prevent the user from reading release notes.
       console.warn("Could not sync release note acknowledgement", error)

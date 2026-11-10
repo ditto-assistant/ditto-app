@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js"
+import type { JSX } from "@solidjs/web"
 
 export const NATIVE_TOASTER_TOP = "calc(env(safe-area-inset-top, 0px) + 20px)"
 

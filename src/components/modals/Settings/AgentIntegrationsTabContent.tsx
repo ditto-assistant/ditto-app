@@ -1,4 +1,4 @@
-import { ArrowRight } from "@/components/v2/V2AppIcons"
+import { ArrowRight } from "@/components/shell/AppIcons"
 import { Component, For } from "solid-js"
 import hermesAgentIcon from "@/assets/integrations/hermesagent.jpg"
 import openClawIcon from "@/assets/integrations/openclaw.svg"
@@ -15,9 +15,9 @@ import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import {
-  V2SettingsGroup,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 
 type AgentIntegrationLink = {
   href?: string
@@ -55,7 +55,7 @@ const integrationLinks: AgentIntegrationLink[] = [
     context: "connect_hermes",
   },
   {
-    settingsTab: "mcp",
+    settingsTab: "ditto-mcp",
     label: "MCP Server",
     description: msg("Connect Codex, Claude, Cursor, and other MCP clients."),
     mark: "MCP",
@@ -108,7 +108,7 @@ const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
   return (
     <a
       href={props.link.href ?? "#"}
-      class="v2-settings-row group transition-colors hover:bg-muted/60"
+      class="settings-row group transition-colors hover:bg-muted/60"
       onClick={handleClick}
     >
       <IntegrationIcon link={props.link} />
@@ -126,11 +126,11 @@ const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
 }
 
 const AgentIntegrationsTabContent: Component = () => (
-  <V2SettingsPage>
+  <SettingsPage>
     <AgentConnectionsCard />
     <AgentAccountsManager />
-    <V2SettingsGroup
-      title={<T>Agent integrations</T>}
+    <SettingsGroup
+      title={<T>Agents</T>}
       description={
         <T>
           Connect Ditto memory to agent tools. OpenClaw and Hermes use API keys
@@ -142,8 +142,8 @@ const AgentIntegrationsTabContent: Component = () => (
       <For each={integrationLinks}>
         {(link) => <AgentIntegrationCard link={link} />}
       </For>
-    </V2SettingsGroup>
-  </V2SettingsPage>
+    </SettingsGroup>
+  </SettingsPage>
 )
 
 export default AgentIntegrationsTabContent

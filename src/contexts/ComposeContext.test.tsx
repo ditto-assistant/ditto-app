@@ -1,6 +1,8 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 
@@ -23,6 +25,20 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: authMock.user,
     accountScopedStateVersion: authMock.accountScopedStateVersion,
+  }),
+}))
+
+const activeGraphMock = vi.hoisted(() => ({
+  kgID: (() => "") as () => string,
+  ready: (() => true) as () => boolean,
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({
+    alias: activeGraphMock.kgID() || "main",
+    kgID: activeGraphMock.kgID(),
+    status: activeGraphMock.kgID() ? "resolved" : "main",
+    ready: activeGraphMock.ready(),
   }),
 }))
 
@@ -68,10 +84,13 @@ beforeEach(() => {
   promptStorageMock.discardPrompt.mockClear()
   authMock.user = () => ({ uid: "user-a" })
   authMock.accountScopedStateVersion = () => 0
+  activeGraphMock.kgID = () => ""
+  activeGraphMock.ready = () => true
 })
 
 afterEach(() => {
   cleanup()
+  flush()
 })
 
 describe("ComposeProvider callback registration", () => {
@@ -86,13 +105,19 @@ describe("ComposeProvider callback registration", () => {
     disposeFirst()
     const receipt = await compose().handleSubmit()
 
+    flush()
     expect(firstSubmit).not.toHaveBeenCalled()
+
+    flush()
     expect(secondSubmit).toHaveBeenCalledTimes(1)
+
+    flush()
     expect(receipt).toEqual({ status: "queued" })
 
     disposeSecond()
     await compose().handleSubmit()
 
+    flush()
     expect(secondSubmit).toHaveBeenCalledTimes(1)
   })
 
@@ -113,14 +138,20 @@ describe("ComposeProvider callback registration", () => {
     const disposeSecond = compose().registerReturnFocusCallback(secondFocus)
 
     disposeFirst()
+
     compose().focusMainInput()
 
+    flush()
     expect(firstFocus).not.toHaveBeenCalled()
+
+    flush()
     expect(secondFocus).toHaveBeenCalledTimes(1)
 
     disposeSecond()
+
     compose().focusMainInput()
 
+    flush()
     expect(secondFocus).toHaveBeenCalledTimes(1)
   })
 
@@ -131,10 +162,12 @@ describe("ComposeProvider callback registration", () => {
 
     disposeFirst()
 
+    flush()
     expect(compose().beforeSubmit()).toBe("new")
 
     disposeSecond()
 
+    flush()
     expect(compose().beforeSubmit()).toBeUndefined()
   })
 })
@@ -148,30 +181,57 @@ describe("ComposeProvider message editing", () => {
     })
 
     compose().setMessage("unfinished draft")
+    flush()
+
     compose().setImages([image])
+    flush()
+
     compose().setDocuments([document])
+    flush()
 
     compose().beginMessageEdit("pair-1", "original message")
+    flush()
 
+    flush()
     expect(compose().editingMessage()).toEqual({
       pairID: "pair-1",
       originalText: "original message",
       agentID: "main",
     })
+
+    flush()
     expect(compose().message()).toBe("original message")
+
+    flush()
     expect(compose().images()).toEqual([])
+
+    flush()
     expect(compose().documents()).toEqual([])
 
     compose().setMessage("revised message")
-    compose().cancelMessageEdit()
+    flush()
 
+    compose().cancelMessageEdit()
+    flush()
+
+    flush()
     expect(compose().editingMessage()).toBeNull()
+
+    flush()
     expect(compose().message()).toBe("unfinished draft")
+
+    flush()
     expect(compose().images()).toEqual([image])
+
+    flush()
     expect(compose().documents()).toEqual([document])
+
+    flush()
     expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
       "revised message"
     )
+
+    flush()
     expect(promptStorageMock.savePrompt).toHaveBeenLastCalledWith(
       "unfinished draft"
     )
@@ -181,11 +241,21 @@ describe("ComposeProvider message editing", () => {
     const compose = renderComposeProvider()
 
     compose().setMessage("draft")
-    compose().beginMessageEdit("pair-2", "old text")
-    compose().setMessage("new text")
-    compose().finishMessageEdit()
+    flush()
 
+    compose().beginMessageEdit("pair-2", "old text")
+    flush()
+
+    compose().setMessage("new text")
+    flush()
+
+    compose().finishMessageEdit()
+    flush()
+
+    flush()
     expect(compose().editingMessage()).toBeNull()
+
+    flush()
     expect(compose().message()).toBe("new text")
   })
 
@@ -193,7 +263,9 @@ describe("ComposeProvider message editing", () => {
     const compose = renderComposeProvider()
 
     compose().beginMessageEdit("pair-shared", "old text", "app_company_owner")
+    flush()
 
+    flush()
     expect(compose().editingMessage()).toEqual({
       pairID: "pair-shared",
       originalText: "old text",
@@ -206,7 +278,9 @@ describe("ComposeProvider message editing", () => {
     const compose = renderComposeProvider()
 
     compose().beginMessageEdit("pair-main", "old text", "")
+    flush()
 
+    flush()
     expect(compose().editingMessage()).toEqual({
       pairID: "pair-main",
       originalText: "old text",
@@ -219,8 +293,12 @@ describe("ComposeProvider message editing", () => {
     const compose = renderComposeProvider()
 
     compose().beginMessageEdit("pair-3", "   ")
+    flush()
 
+    flush()
     expect(compose().editingMessage()).toBeNull()
+
+    flush()
     expect(compose().message()).toBe("")
   })
 })
@@ -234,6 +312,8 @@ describe("ComposeProvider graph-scoped drafts", () => {
     await waitFor(() =>
       expect(compose().message()).toBe("Choose a source document")
     )
+
+    flush()
     expect(promptStorageMock.savePrompt).toHaveBeenCalledWith(
       "Choose a source document"
     )
@@ -251,41 +331,135 @@ describe("ComposeProvider graph-scoped drafts", () => {
     await waitFor(() =>
       expect(compose().message()).toBe("My unfinished request")
     )
+
+    flush()
     expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
       "Template starter"
     )
 
+    flush()
     expect(
       sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
     ).toBe("Template starter")
 
     cleanup()
+    flush()
     promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
     const emptyDestination = renderComposeProvider()
     await waitFor(() =>
       expect(emptyDestination().message()).toBe("Template starter")
     )
+
+    flush()
     expect(
       promptStorageMock.savePrompt.mock.calls.filter(
         ([prompt]) => prompt === "Template starter"
       )
     ).toHaveLength(1)
+
+    flush()
     expect(
       sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
     ).toBeNull()
 
     cleanup()
+    flush()
     promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
     const consumedDestination = renderComposeProvider()
     await waitFor(() => expect(consumedDestination().message()).toBe(""))
+
+    flush()
     expect(
       promptStorageMock.savePrompt.mock.calls.filter(
         ([prompt]) => prompt === "Template starter"
       )
     ).toHaveLength(1)
+
+    flush()
     expect(
       sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
     ).toBeNull()
+  })
+
+  it("appends a forwarded message to an existing draft instead of holding it back", async () => {
+    promptStorageMock.hydration = {
+      prompt: "My unfinished request  ",
+      updatedAt: 1,
+      source: "local",
+    }
+    queueComposerPrefill("user-a", "main", "Forwarded message:\n\nHandoff", {
+      onBlocked: "append",
+    })
+    const compose = renderComposeProvider()
+
+    await waitFor(() =>
+      expect(compose().message()).toBe(
+        "My unfinished request\n\nForwarded message:\n\nHandoff"
+      )
+    )
+
+    flush()
+    expect(promptStorageMock.savePrompt).toHaveBeenCalledWith(
+      "My unfinished request\n\nForwarded message:\n\nHandoff"
+    )
+    expect(
+      sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+    ).toBeNull()
+  })
+
+  it("seeds a forwarded message as the whole draft when the destination is empty", async () => {
+    promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
+    queueComposerPrefill("user-a", "main", "Forwarded message:\n\nHandoff", {
+      onBlocked: "append",
+    })
+    const compose = renderComposeProvider()
+
+    await waitFor(() =>
+      expect(compose().message()).toBe("Forwarded message:\n\nHandoff")
+    )
+    expect(
+      sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+    ).toBeNull()
+  })
+
+  it("drops a forward that arrives while the person is typing, so it never resurfaces as a starter", async () => {
+    const [hydration, setHydration] = createSignal<
+      { prompt: string; updatedAt: number; source: string } | undefined
+    >(undefined)
+    Object.defineProperty(promptStorageMock, "hydration", {
+      configurable: true,
+      get: hydration,
+    })
+    try {
+      const compose = renderComposeProvider()
+      compose().setMessage("typing right now")
+      flush()
+      queueComposerPrefill("user-a", "main", "Forwarded message:\n\nOld", {
+        onBlocked: "append",
+      })
+      setHydration({ prompt: "", updatedAt: 1, source: "local" })
+      flush()
+
+      expect(compose().message()).toBe("typing right now")
+      expect(
+        sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+      ).toBeNull()
+    } finally {
+      Object.defineProperty(promptStorageMock, "hydration", {
+        configurable: true,
+        writable: true,
+        value: undefined,
+      })
+    }
+
+    cleanup()
+    flush()
+    promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
+    const later = renderComposeProvider()
+    await waitFor(() => expect(later().message()).toBe(""))
+    expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
+      "Forwarded message:\n\nOld"
+    )
   })
 
   it("keeps an existing draft and discards a blocked report starter", async () => {
@@ -302,17 +476,24 @@ describe("ComposeProvider graph-scoped drafts", () => {
     await waitFor(() =>
       expect(compose().message()).toBe("My unfinished request")
     )
+
+    flush()
     expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
       "Report starter"
     )
+
+    flush()
     expect(
       sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
     ).toBeNull()
 
     cleanup()
+    flush()
     promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
     const emptyDestination = renderComposeProvider()
     await waitFor(() => expect(emptyDestination().message()).toBe(""))
+
+    flush()
     expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
       "Report starter"
     )
@@ -326,7 +507,11 @@ describe("ComposeProvider graph-scoped drafts", () => {
     const compose = renderComposeProvider()
 
     await waitFor(() => expect(compose().message()).toBe("Report starter"))
+
+    flush()
     expect(promptStorageMock.savePrompt).toHaveBeenCalledWith("Report starter")
+
+    flush()
     expect(
       sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
     ).toBeNull()
@@ -343,7 +528,9 @@ describe("ComposeProvider graph-scoped drafts", () => {
     const compose = renderComposeProvider()
 
     await waitFor(() => expect(compose().message()).toBe("personal draft"))
+
     compose().setMessage("personal unsent text")
+    flush()
 
     promptStorageMock.hydration = {
       prompt: "company draft",
@@ -353,6 +540,8 @@ describe("ComposeProvider graph-scoped drafts", () => {
     setScopeKey('["main","app_company_owner"]')
 
     await waitFor(() => expect(compose().message()).toBe("company draft"))
+
+    flush()
     expect(compose().message()).not.toContain("personal")
   })
 
@@ -368,12 +557,26 @@ describe("ComposeProvider graph-scoped drafts", () => {
     const compose = renderComposeProvider()
 
     compose().setMessage("A private draft")
+    flush()
+
     compose().setImages([new File(["a"], "a-private.png")])
+    flush()
+
     compose().setDocuments([new File(["a"], "a-private.pdf")])
+    flush()
+
     compose().setAudios([new File(["a"], "a-private.wav")])
-    compose().setThreadWaiting("main", true)
+    flush()
+
+    compose().setThreadWaiting("main", true, "agent-of-a")
+    flush()
+    expect(compose().threadAgentId("main")).toBe("agent-of-a")
+
     compose().setIsWaitingForResponse(true)
+    flush()
+
     compose().beginMessageEdit("pair-a", "A private edit")
+    flush()
 
     promptStorageMock.hydration = {
       prompt: "B draft",
@@ -385,14 +588,29 @@ describe("ComposeProvider graph-scoped drafts", () => {
     setScopeKey('[1,"user-b","main",""]')
 
     await waitFor(() => expect(compose().message()).toBe("B draft"))
+
+    flush()
     expect(compose().images()).toEqual([])
+
+    flush()
     expect(compose().documents()).toEqual([])
+
+    flush()
     expect(compose().audios()).toEqual([])
+
+    flush()
     expect(compose().editingMessage()).toBeNull()
+
+    flush()
     expect(compose().isWaitingForResponse()).toBe(false)
+
+    flush()
     expect(compose().isThreadWaiting("main")).toBe(false)
+    expect(compose().threadAgentId("main")).toBeUndefined()
 
     compose().setMessage("B private draft")
+    flush()
+
     promptStorageMock.hydration = {
       prompt: "A restored server draft",
       updatedAt: 5,
@@ -405,6 +623,84 @@ describe("ComposeProvider graph-scoped drafts", () => {
     await waitFor(() =>
       expect(compose().message()).toBe("A restored server draft")
     )
+
+    flush()
     expect(compose().message()).not.toContain("B private")
+  })
+})
+
+// ditto-app#2243: every Ditto (graph) has a "main" thread, so a waiting flag
+// keyed by the thread id alone lit up another Ditto's Streaming pill and Stop.
+describe("ComposeProvider graph-scoped thread waiting", () => {
+  const COMPANY = "app_42_owner-uid"
+
+  it("keeps one graph's waiting thread out of another graph", () => {
+    const [kgID, setKgID] = createSignal(COMPANY)
+    activeGraphMock.kgID = kgID
+    const compose = renderComposeProvider()
+
+    // A stream starts on the company Ditto's Main Agent.
+    compose().setThreadWaiting("main", true, "main")
+    flush()
+    expect(compose().isThreadWaiting("main")).toBe(true)
+    expect(compose().waitingThreadIds()).toEqual(["main"])
+    expect(compose().isAnyThreadWaiting()).toBe(true)
+
+    // Switching to the personal main graph must not show it as streaming.
+    setKgID("")
+    flush()
+    expect(compose().isThreadWaiting("main")).toBe(false)
+    expect(compose().waitingThreadIds()).toEqual([])
+    expect(compose().isAnyThreadWaiting()).toBe(false)
+    expect(compose().threadAgentId("main")).toBeUndefined()
+    // The graph-blind fallback still knows something is in flight.
+    expect(compose().isAnyThreadWaitingInAnyGraph()).toBe(true)
+    // Its own graph still reads it, from anywhere.
+    expect(compose().isThreadWaiting("main", COMPANY)).toBe(true)
+
+    // A frame naming its graph lands there, not in the viewed graph.
+    compose().setThreadWaiting("main", false, undefined, COMPANY)
+    flush()
+    expect(compose().isThreadWaiting("main", COMPANY)).toBe(false)
+    expect(compose().isAnyThreadWaitingInAnyGraph()).toBe(false)
+
+    setKgID(COMPANY)
+    flush()
+    expect(compose().isThreadWaiting("main")).toBe(false)
+  })
+
+  it("never marks a thread busy under a graph that has not resolved", () => {
+    const [ready, setReady] = createSignal(false)
+    activeGraphMock.ready = ready
+    activeGraphMock.kgID = () => COMPANY
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("main", true)
+    flush()
+    expect(compose().isAnyThreadWaitingInAnyGraph()).toBe(false)
+    // An explicit graph still lands while the open one resolves.
+    compose().setThreadWaiting("main", true, undefined, COMPANY)
+    flush()
+    setReady(true)
+    flush()
+    expect(compose().isThreadWaiting("main")).toBe(true)
+    compose().setThreadWaiting("main", false)
+    flush()
+    expect(compose().isAnyThreadWaitingInAnyGraph()).toBe(false)
+  })
+
+  it("does not let the viewed graph clear another graph's flag", () => {
+    const [kgID, setKgID] = createSignal("")
+    activeGraphMock.kgID = kgID
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("main", true, undefined, COMPANY)
+    flush()
+    // Ditto B (personal main) settles its own idle "main" thread.
+    compose().setThreadWaiting("main", false)
+    flush()
+    setKgID(COMPANY)
+    flush()
+    expect(compose().isThreadWaiting("main")).toBe(true)
   })
 })

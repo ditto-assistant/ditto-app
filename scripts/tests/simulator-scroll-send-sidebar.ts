@@ -462,17 +462,8 @@ async function main() {
     if (!isGoodReading(beforePagination)) {
       throw new Error("pagination setup: missing scroll view")
     }
-    await page.evaluate(() => {
-      const button = document.querySelector<HTMLButtonElement>(
-        'button[aria-label="Load older messages"]'
-      )
-      if (!button) throw new Error("Load older messages button missing")
-      if (button.disabled) {
-        throw new Error("Load older messages button is disabled")
-      }
-      window.__dittoSetChatScrollTop?.(0)
-      button.click()
-    })
+    await page.locator(".messages-scroll-view").hover()
+    await page.mouse.wheel(0, -100)
     await page.locator('[data-message-id="sim-long-35"]').waitFor({
       state: "attached",
       timeout: 45_000,

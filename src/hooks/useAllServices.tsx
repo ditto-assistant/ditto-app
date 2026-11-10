@@ -2,10 +2,10 @@ import {
   Accessor,
   createEffect,
   createMemo,
+  createProjection,
   createSignal,
-  untrack,
+  deep,
 } from "solid-js"
-import { createMutable, modifyMutable, reconcile } from "solid-js/store"
 import { useAuth } from "./useAuth"
 import { hasErrorStatus } from "@/types/errors"
 import type { OpenRouterModelFilterOption } from "@/api/openRouterModels"
@@ -124,27 +124,32 @@ function retainQueryData<TData>(
   let currentUID = uid()
   let dataUID = currentUID
   let lastData: TData | undefined
-  createEffect(() => {
-    const nextUID = uid()
-    const error = query.error
-    const data =
-      nextUID && !query.isPending && !query.isError && !query.isPlaceholderData
-        ? query.data
-        : undefined
-    if (!nextUID || nextUID !== currentUID) {
-      currentUID = nextUID
-      setValue(undefined)
+  createEffect(
+    () => ({
+      nextUID: uid(),
+      error: query.error,
+      data:
+        uid() && !query.isPending && !query.isError && !query.isPlaceholderData
+          ? deep(query.data)
+          : undefined,
+    }),
+    ({ nextUID, error, data }) => {
+      if (!nextUID || nextUID !== currentUID) {
+        currentUID = nextUID
+        setValue(undefined)
+      }
+      if (!nextUID) return
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setValue(undefined)
+        return
+      }
+      if (data === undefined || (data === lastData && nextUID !== dataUID))
+        return
+      lastData = data
+      dataUID = nextUID
+      setValue(() => data)
     }
-    if (!nextUID) return
-    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
-      setValue(undefined)
-      return
-    }
-    if (data === undefined || (data === lastData && nextUID !== dataUID)) return
-    lastData = data
-    dataUID = nextUID
-    setValue(() => data)
-  })
+  )
   return () => (uid() === dataUID ? value() : undefined)
 }
 
@@ -260,6 +265,13 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     promptFilters,
     () => shouldLoadCatalog("engy")
   )
+  const instantModelsQuery = useProviderModelsInfinite(
+    "instant",
+    50,
+    INCLUDE_LEGACY,
+    promptFilters,
+    () => shouldLoadCatalog("instant")
+  )
   const googleAIModelsQuery = useProviderModelsInfinite(
     "google-ai",
     50,
@@ -275,6 +287,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     anthropicModelsQuery,
     chutesModelsQuery,
     engyModelsQuery,
+    instantModelsQuery,
     googleAIModelsQuery,
   ]) {
     retained.set(query, retainQueryData<unknown>(query, uid))
@@ -291,6 +304,8 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
         return chutesModelsQuery
       case "engy":
         return engyModelsQuery
+      case "instant":
+        return instantModelsQuery
       case "google-ai":
         return googleAIModelsQuery
       case "openrouter":
@@ -348,6 +363,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       hasPageModels(settledQueryData(anthropicModelsQuery)) ||
       hasPageModels(settledQueryData(chutesModelsQuery)) ||
       hasPageModels(settledQueryData(engyModelsQuery)) ||
+      hasPageModels(settledQueryData(instantModelsQuery)) ||
       hasPageModels(settledQueryData(googleAIModelsQuery))
     )
   })
@@ -399,6 +415,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     if (isCatalogEnabled("anthropic")) anthropicModelsQuery.refetch()
     if (isCatalogEnabled("chutes")) chutesModelsQuery.refetch()
     if (isCatalogEnabled("engy")) engyModelsQuery.refetch()
+    if (isCatalogEnabled("instant")) instantModelsQuery.refetch()
     if (isCatalogEnabled("google-ai")) googleAIModelsQuery.refetch()
   }
 
@@ -412,6 +429,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       (isCatalogEnabled("anthropic") && !!anthropicModelsQuery.hasNextPage) ||
       (isCatalogEnabled("chutes") && !!chutesModelsQuery.hasNextPage) ||
       (isCatalogEnabled("engy") && !!engyModelsQuery.hasNextPage) ||
+      (isCatalogEnabled("instant") && !!instantModelsQuery.hasNextPage) ||
       (isCatalogEnabled("google-ai") && !!googleAIModelsQuery.hasNextPage)
     )
   })
@@ -427,6 +445,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
         anthropicModelsQuery.isFetchingNextPage) ||
       (isCatalogEnabled("chutes") && chutesModelsQuery.isFetchingNextPage) ||
       (isCatalogEnabled("engy") && engyModelsQuery.isFetchingNextPage) ||
+      (isCatalogEnabled("instant") && instantModelsQuery.isFetchingNextPage) ||
       (isCatalogEnabled("google-ai") && googleAIModelsQuery.isFetchingNextPage)
     )
   })
@@ -456,6 +475,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     if (isCatalogEnabled("engy") && engyModelsQuery.hasNextPage) {
       tasks.push(engyModelsQuery.fetchNextPage())
     }
+    if (isCatalogEnabled("instant") && instantModelsQuery.hasNextPage) {
+      tasks.push(instantModelsQuery.fetchNextPage())
+    }
     if (isCatalogEnabled("google-ai") && googleAIModelsQuery.hasNextPage) {
       tasks.push(googleAIModelsQuery.fetchNextPage())
     }
@@ -480,6 +502,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     const engyData = isCatalogEnabled("engy")
       ? settledQueryData(engyModelsQuery)
       : undefined
+    const instantData = isCatalogEnabled("instant")
+      ? settledQueryData(instantModelsQuery)
+      : undefined
     const googleAIData = isCatalogEnabled("google-ai")
       ? settledQueryData(googleAIModelsQuery)
       : undefined
@@ -496,6 +521,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       ...providerQueryModels(anthropicData, "anthropic"),
       ...providerQueryModels(chutesData, "chutes"),
       ...providerQueryModels(engyData, "engy"),
+      ...providerQueryModels(instantData, "instant"),
       ...providerQueryModels(googleAIData, "google-ai"),
     ]
     const providerCatalogModels = [
@@ -526,30 +552,23 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     ).map(normalizeLLMModelDisplay)
   })
 
-  const stableModels = new Map<string, LLMModel>()
-  let modelsUID = uid()
-  const allPromptModels = createMemo(() => {
-    if (uid() !== modelsUID) {
-      stableModels.clear()
-      modelsUID = uid()
-    }
-    const live = new Set<string>()
-    const models = rawPromptModels().map((model) => {
-      const key = JSON.stringify([model.catalogProvider, model.name])
-      live.add(key)
-      const cached = stableModels.get(key)
-      if (cached) {
-        untrack(() => modifyMutable(cached, reconcile(model)))
-        return cached
-      }
-      const row = createMutable({ ...model })
-      stableModels.set(key, row)
-      return row
-    })
-    for (const key of stableModels.keys())
-      if (!live.has(key)) stableModels.delete(key)
-    return models
-  })
+  const projectedModels = createProjection<LLMModel[]>(
+    () => {
+      const nextUID = uid()
+      const models = rawPromptModels().map((model) => ({
+        ...model,
+        catalogKey: JSON.stringify([
+          nextUID,
+          model.catalogProvider,
+          model.name,
+        ]),
+      }))
+      return models
+    },
+    [],
+    { key: "catalogKey" }
+  )
+  const allPromptModels = () => projectedModels
 
   // Group prompt models by family — derived from API's pre-grouped response
   const groupedPromptModels = createMemo(() => {
@@ -598,6 +617,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     const engyData = isCatalogEnabled("engy")
       ? catalogFilterData("engy", engyModelsQuery)
       : undefined
+    const instantData = isCatalogEnabled("instant")
+      ? catalogFilterData("instant", instantModelsQuery)
+      : undefined
     const googleAIData = isCatalogEnabled("google-ai")
       ? catalogFilterData("google-ai", googleAIModelsQuery)
       : undefined
@@ -616,6 +638,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       anthropicData,
       chutesData,
       engyData,
+      instantData,
       googleAIData,
     ].flatMap(
       (data) =>
@@ -754,7 +777,7 @@ function providerQueryModels(
         }[]
       }
     | undefined,
-  provider: "openai" | "anthropic" | "chutes" | "engy" | "google-ai"
+  provider: "openai" | "anthropic" | "chutes" | "engy" | "instant" | "google-ai"
 ) {
   if (!data) return []
   return data.pages
@@ -932,6 +955,8 @@ function providerLabel(provider: string) {
       return "Chutes"
     case "engy":
       return "Engy"
+    case "instant":
+      return "Instant"
     case "google-ai":
       return "Google AI Studio"
     case "meta":

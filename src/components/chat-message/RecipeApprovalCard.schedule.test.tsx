@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -28,16 +29,17 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useRecipes", () => ({
   useRecipesList: () => ({
+    isSuccess: true,
     get data() {
       return mocks.recipes && { recipes: mocks.recipes }
     },
   }),
   useCreateRecipe: () => ({
     isPending: false,
-    mutateAsync: mocks.createRecipe,
+    mutate: mocks.createRecipe,
   }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useDeleteRecipe: () => ({ mutateAsync: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useDeleteRecipe: () => ({ mutate: vi.fn() }),
   useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
   useRecordChatCardDecision: () => mocks.recordDecision ?? vi.fn(),
@@ -45,6 +47,7 @@ vi.mock("@/hooks/useRecipes", () => ({
 
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationsList: () => ({
+    isSuccess: true,
     get data() {
       return mocks.automations && { automations: mocks.automations }
     },
@@ -53,10 +56,10 @@ vi.mock("@/hooks/useAutomations", () => ({
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({
     isPending: false,
-    mutateAsync: mocks.createAutomation,
+    mutate: mocks.createAutomation,
   }),
-  useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useUpdateAutomation: () => ({ isPending: false, mutate: vi.fn() }),
+  useDeleteAutomation: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 
 vi.mock("@/components/recipes/RecipeForm", () => ({
@@ -67,6 +70,7 @@ import {
   __resetSupersededProposals,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -230,6 +234,7 @@ describe("RecipeApprovalCard scheduling", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+    flush()
 
     await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
     expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
@@ -251,6 +256,7 @@ describe("RecipeApprovalCard scheduling", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+    flush()
 
     await waitFor(() => expect(mocks.createRecipe).toHaveBeenCalledTimes(1))
     expect(mocks.createAutomation).not.toHaveBeenCalled()
@@ -268,6 +274,7 @@ describe("RecipeApprovalCard scheduling", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+    flush()
 
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
@@ -314,6 +321,7 @@ describe("RecipeApprovalCard scheduling", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+    flush()
 
     await waitFor(() => expect(mocks.recordDecision).toHaveBeenCalledTimes(1))
     expect(mocks.recordDecision).toHaveBeenCalledWith("call-7", {
@@ -346,6 +354,7 @@ describe("RecipeApprovalCard scheduling", () => {
     })
     expect(buttons).toHaveLength(2)
     fireEvent.click(buttons[0])
+    flush()
 
     await waitFor(() =>
       expect(screen.getAllByText("Workflow saved")).toHaveLength(2)
@@ -437,6 +446,7 @@ describe("RecipeApprovalCard scheduling", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: "Don't save" }))
+    flush()
 
     expect(mocks.recordDecision).toHaveBeenCalledWith("call-11", {
       status: "dismissed",

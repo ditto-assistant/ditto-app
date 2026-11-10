@@ -1,66 +1,93 @@
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 
-/** Configuration pages share a renderer, but each belongs to one destination. */
-export type NavigationSpace = "settings" | "ai" | "connections"
+/**
+ * Every configuration page lives in Settings (DITTO-2472).
+ *
+ * Customize used to be a second destination beside Settings, with its own
+ * `/ai/*` and `/connections/*` URLs and its own "previous page" memory. Two
+ * places that each remembered the other is how Back looped between them and
+ * never reached the chat. Its pages are now ordinary Settings tabs under the
+ * Ditto and Connections headings, at `/settings/<tab>`, and the old prefixes
+ * (plus `/customize`) are redirects.
+ *
+ * The three groups below are presentation only: the former Customize pages are
+ * full-width directories (Apps, Agents, Models) rather than forms, and keep
+ * that layout. They do not change where a page lives or how you leave it.
+ */
+export type SettingsTabLayout = "settings" | "ai" | "connections"
 
-export const NAVIGATION_SPACE_TABS = {
+export const SETTINGS_TAB_LAYOUTS = {
   settings: [
     "general",
-    "companies",
     "preferences",
     "keyboard",
     "voice",
     "notifications",
     "usage",
+    "receipts",
     "referrals",
     "import",
     "passport",
+    // Where your data and credentials live (DITTO-2126); /connections/secrets
+    // and /connections/storage open them here.
+    "security",
+    "secrets",
+    "storage",
     "danger",
-    "developer",
+    "consoles",
     "dev",
     "feedback",
     "about",
   ],
-  ai: ["agents", "groups", "workflows", "models", "instructions", "endpoints"],
-  connections: ["apps", "mcp", "ditto-code", "teleport", "storage", "secrets"],
-} as const satisfies Record<NavigationSpace, readonly SettingsSurfaceTab[]>
+  // What Ditto says and does. Ditto Code is how Ditto behaves when it codes,
+  // with Teleport as a section of its page (DITTO-2124).
+  ai: ["instructions", "groups", "models", "workflows", "ditto-code", "agents"],
+  // What Ditto can reach, then where Ditto can be reached from (DITTO-2524).
+  connections: ["apps", "mcp", "ditto-mcp"],
+} as const satisfies Record<SettingsTabLayout, readonly SettingsSurfaceTab[]>
 
-export function isNavigationSpace(value: string): value is NavigationSpace {
-  return value === "settings" || value === "ai" || value === "connections"
+/** Every Settings page, in registry order. Friends and Archive live elsewhere. */
+export const SETTINGS_TABS: readonly SettingsSurfaceTab[] = [
+  ...SETTINGS_TAB_LAYOUTS.settings,
+  ...SETTINGS_TAB_LAYOUTS.ai,
+  ...SETTINGS_TAB_LAYOUTS.connections,
+]
+
+export const DEFAULT_SETTINGS_TAB: SettingsSurfaceTab = "general"
+
+export function isSettingsTab(tab: SettingsSurfaceTab): boolean {
+  return SETTINGS_TABS.includes(tab)
 }
 
-export function getSettingsTabSpace(tab: SettingsSurfaceTab): NavigationSpace {
-  if ((NAVIGATION_SPACE_TABS.ai as readonly string[]).includes(tab)) return "ai"
-  if ((NAVIGATION_SPACE_TABS.connections as readonly string[]).includes(tab)) {
+export function settingsTabLayout(tab: SettingsSurfaceTab): SettingsTabLayout {
+  if ((SETTINGS_TAB_LAYOUTS.ai as readonly string[]).includes(tab)) return "ai"
+  if ((SETTINGS_TAB_LAYOUTS.connections as readonly string[]).includes(tab)) {
     return "connections"
   }
   return "settings"
 }
 
-export function isNavigationSpaceTab(
-  tab: SettingsSurfaceTab,
-  space: NavigationSpace
-): boolean {
-  return (NAVIGATION_SPACE_TABS[space] as readonly string[]).includes(tab)
-}
+/**
+ * The URL prefixes of the retired Customize destination. A bare prefix opens
+ * the page that prefix used to open first.
+ */
+export const LEGACY_CUSTOMIZE_PREFIXES = {
+  ai: "instructions",
+  customize: "instructions",
+  connections: "apps",
+} as const satisfies Record<string, SettingsSurfaceTab>
 
-export function getNavigationSpaceDefaultTab(
-  space: NavigationSpace
-): SettingsSurfaceTab {
-  return NAVIGATION_SPACE_TABS[space][0]
-}
+export type LegacyCustomizePrefix = keyof typeof LEGACY_CUSTOMIZE_PREFIXES
 
-export function navigationSpaceTitle(space: NavigationSpace): string {
-  return space === "ai"
-    ? "Agents & AI"
-    : space === "connections"
-      ? "Connections"
-      : "Settings"
+export function isLegacyCustomizePrefix(
+  value: string
+): value is LegacyCustomizePrefix {
+  return Object.hasOwn(LEGACY_CUSTOMIZE_PREFIXES, value)
 }
 
 /** Canonical links shared by navigation and the generated capability catalog. */
 export function navigationPathForTab(tab: SettingsSurfaceTab): string {
   if (tab === "friends") return "/friends"
   if (tab === "archived") return "/chat/archive"
-  return `/${getSettingsTabSpace(tab)}/${tab === "endpoints" ? "router" : tab}`
+  return `/settings/${isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB}`
 }

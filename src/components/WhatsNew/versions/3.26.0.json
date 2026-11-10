@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connections",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect multiple Ditto accounts to one MCP client",
+          "description": "You can now choose several Ditto accounts already signed in on this browser when connecting an MCP client."
+        }
+      ]
+    }
+  ]
+}

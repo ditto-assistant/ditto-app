@@ -1,6 +1,10 @@
 /* Simulator CSS — now runs in an iframe so full variables.css is safe */
 @import "tailwindcss/theme" layer(theme);
 @import "tailwindcss/utilities";
+/* Desktop migration provenance and the Electron main process are not web UI;
+   keep Tailwind from generating utilities out of their text. */
+@source not "../../docs/desktop-migration";
+@source not "../../desktop";
 @import "../styles/variables.css";
 @import "../styles/buttons.css";
 @import "tw-animate-css";

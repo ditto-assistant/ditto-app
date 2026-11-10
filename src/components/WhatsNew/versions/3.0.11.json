@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer partner tools",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Unavailable tools are easier to identify",
+          "description": "Partner tools that are no longer available are clearly distinguished in agent settings and the tool picker, so you can tell which tools remain available."
+        }
+      ]
+    }
+  ]
+}

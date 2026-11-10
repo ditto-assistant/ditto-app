@@ -24,14 +24,20 @@ import openrouterSvg from "@lobehub/icons-static-svg/icons/openrouter.svg?raw"
 import qwenSvg from "@lobehub/icons-static-svg/icons/qwen.svg?raw"
 import xaiSvg from "@lobehub/icons-static-svg/icons/xai.svg?raw"
 import zhipuSvg from "@lobehub/icons-static-svg/icons/zhipu.svg?raw"
-import { type JSX, splitProps } from "solid-js"
+import { omit } from "solid-js"
 import { msg, useT } from "@/i18n"
+import type { JSX } from "@solidjs/web"
 
 // X (formerly Twitter) logo. Inlined as a raw SVG string so it matches the
 // `createLobeIcon` pattern used for the other auth providers — lobehub's
 // static-svg package does not ship a standalone X/Twitter icon. Uses
 // `currentColor` so it inherits light/dark mode from the parent text color.
 const twitterSvg = `<svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`
+
+// Microsoft's four-square logo. Kept in its brand colours like the other
+// third-party identity marks; lobehub's static-svg package has no Microsoft
+// sign-in mark.
+const microsoftColorSvg = `<svg viewBox="0 0 21 21" xmlns="http://www.w3.org/2000/svg"><path fill="#F25022" d="M1 1h9v9H1z"/><path fill="#7FBA00" d="M11 1h9v9h-9z"/><path fill="#00A4EF" d="M1 11h9v9H1z"/><path fill="#FFB900" d="M11 11h9v9h-9z"/></svg>`
 
 // Slack's full-color symbol. Third-party identity marks retain their brand
 // colors even when the surrounding Ditto controls are monochrome.
@@ -50,6 +56,10 @@ const chutesSvg = `<svg viewBox="0 0 62 41" fill="none" xmlns="http://www.w3.org
 // Engy logo from the official engy.ai mark (three staggered bars).
 const engySvg = `<svg viewBox="205 246 614 533" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="205" y="246" width="472" height="132" rx="66" fill="currentColor"/><rect x="347" y="444" width="472" height="134" rx="67" fill="currentColor"/><rect x="205" y="647" width="472" height="132" rx="66" fill="currentColor"/></svg>`
 
+// Instant (Bittensor SN46) symbol from the official instantnetwork.ai favicon
+// (instant-symbol-circle-20261004), without its white circle backdrop.
+const instantSvg = `<svg viewBox="0 0 262 213" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M159.104 0C184.713 7.42186e-05 205.473 20.7599 205.473 46.3682C205.473 48.7351 205.293 51.0605 204.951 53.332C208.332 52.5473 211.856 52.1328 215.476 52.1328C241.084 52.1329 261.844 72.8927 261.844 98.501C261.844 124.109 241.084 144.869 215.476 144.869C214.765 144.869 214.058 144.852 213.355 144.82V144.86H167.935L155.83 166.359H184.52L145.945 212.004H114.037L132.293 169.625H85.4609L90.1885 144.86H47.2168C46.9345 144.865 46.6516 144.869 46.3682 144.869C46.0847 144.869 45.8018 144.865 45.5195 144.86H43.6426V144.786C19.303 143.375 7.1576e-05 123.194 0 98.501C0 72.8926 20.7598 52.1328 46.3682 52.1328C49.9861 52.1328 53.5072 52.5472 56.8867 53.3311C56.5447 51.0599 56.3672 48.7347 56.3672 46.3682C56.3672 20.7598 77.127 0 102.735 0C113.338 3.07295e-05 123.108 3.56151 130.919 9.5498C138.73 3.561 148.501 0 159.104 0ZM95.0078 76.0078V101.343H120.343V76.0078H95.0078ZM140.135 101.343H165.471V76.0078H140.135V101.343Z" fill="currentColor"/></svg>`
+
 interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
   size?: number | string
 }
@@ -60,7 +70,8 @@ interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
 function createLobeIcon(svgContent: string, name: string) {
   return (props: IconProps) => {
     const t = useT()
-    const [local, rest] = splitProps(props, ["size", "class"])
+    const local = props
+    const rest = omit(props, "size", "class")
 
     return (
       <span
@@ -101,6 +112,7 @@ export const SiGithub = createLobeIcon(githubSvg, "GitHub")
 // user-facing brand is X. Keep the export name aligned with the Firebase
 // provider id so future maintainers can trace it back.
 export const SiTwitter = createLobeIcon(twitterSvg, "X")
+export const SiMicrosoft = createLobeIcon(microsoftColorSvg, "Microsoft")
 
 // AI provider icons (companies)
 export const SiOpenai = createLobeIcon(openaiSvg, "OpenAI")
@@ -110,6 +122,7 @@ export const SiClaude = createLobeIcon(claudeSvg, "Claude")
 export const SiGM = createLobeIcon(gmSvg, "GM")
 export const SiChutes = createLobeIcon(chutesSvg, "Chutes")
 export const SiEngy = createLobeIcon(engySvg, "Engy")
+export const SiInstant = createLobeIcon(instantSvg, "Instant")
 export const SiCursor = createLobeIcon(cursorSvg, "Cursor")
 export const SiGoogle = createLobeIcon(googleSvg, "Google")
 export const SiGoogleColor = createLobeIcon(googleColorSvg, "Google")

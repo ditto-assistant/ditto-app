@@ -20,6 +20,12 @@ export interface PendingAgentThread {
    * `useMainDraftWritesMain`.
    */
   main?: boolean
+  /**
+   * Opened from the Ditto row in the agents pane: the person picked Ditto
+   * itself, so the send continues Ditto's one Main conversation. Never placed
+   * into another chat and never a new thread (DITTO-1753).
+   */
+  continueMain?: boolean
 }
 
 const [pendingAgentThread, setPendingAgentThreadSignal] =

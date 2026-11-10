@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat reactions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the reaction picker usable on mobile",
+          "description": "Opening the reaction picker on a touch device no longer brings up the keyboard automatically, while keyboard users can still go straight to search. The picker stays in view as the keyboard opens or closes."
+        }
+      ]
+    }
+  ]
+}

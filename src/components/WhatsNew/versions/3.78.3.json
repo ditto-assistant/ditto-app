@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep large spaces responsive",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Avoid freezes as a space updates",
+          "description": "Large spaces are less likely to freeze while Ditto updates content, so you can keep working as information loads."
+        }
+      ]
+    }
+  ]
+}

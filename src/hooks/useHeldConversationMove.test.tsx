@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
@@ -129,9 +130,11 @@ describe("useHeldConversationMove", () => {
     const { api } = mount()
 
     api.moveConversationFrom("weather-1")
+    flush()
     expect(api.moveConversation.movingPairId()).toBe("weather-1")
     // A second conversation in the same chat, while the first is moving.
     api.moveConversationFrom("hotel-1")
+    flush()
     expect(queuedConversationMove()).toMatchObject({
       scope: "user-1::thread-trip",
       threadId: "thread-trip",
@@ -144,6 +147,7 @@ describe("useHeldConversationMove", () => {
     // is held in: that would drop it, and the second would then be made from
     // the wrong chat.
     await waitFor(() => expect(mocks.move).toHaveBeenCalledTimes(2))
+    flush()
     expect(mocks.move).toHaveBeenLastCalledWith(
       "main",
       "thread-trip",
@@ -153,7 +157,9 @@ describe("useHeldConversationMove", () => {
     await waitFor(() =>
       expect(mocks.openThread).toHaveBeenCalledWith("thread-hotel")
     )
+    flush()
     expect(mocks.openThread).not.toHaveBeenCalledWith("thread-weather")
+    flush()
     expect(queuedConversationMove()).toBeNull()
   })
 
@@ -165,7 +171,9 @@ describe("useHeldConversationMove", () => {
     api.moveConversationFrom("weather-1")
     api.moveConversationFrom("weather-1")
 
+    flush()
     expect(queuedConversationMove()).toBeNull()
+    flush()
     expect(mocks.move).toHaveBeenCalledOnce()
   })
 
@@ -173,14 +181,18 @@ describe("useHeldConversationMove", () => {
     const { api, setThreadId } = mount(() => true)
 
     api.moveConversationFrom("hotel-1")
+    flush()
     expect(queuedConversationMove()?.pairId).toBe("hotel-1")
 
     setThreadId("thread-elsewhere")
 
+    flush()
     expect(queuedConversationMove()).toBeNull()
+    flush()
     expect(toast.info).toHaveBeenCalledWith(
       "That conversation wasn't moved because the chat changed. You can still move it from its divider."
     )
+    flush()
     expect(mocks.move).not.toHaveBeenCalled()
   })
 
@@ -192,15 +204,20 @@ describe("useHeldConversationMove", () => {
     // Asked for while a reply was being written; by the time it finished the
     // pair it names is no longer in the feed.
     api.moveConversationFrom("gone-1")
+    flush()
     expect(queuedConversationMove()?.pairId).toBe("gone-1")
     setStreaming(false)
+    flush()
 
     vi.advanceTimersByTime(12_000)
 
+    flush()
     expect(queuedConversationMove()).toBeNull()
+    flush()
     expect(toast.info).toHaveBeenCalledWith(
       "Couldn't move that conversation yet. Try again from its divider."
     )
+    flush()
     expect(mocks.move).not.toHaveBeenCalled()
   })
 
@@ -212,13 +229,16 @@ describe("useHeldConversationMove", () => {
 
     api.moveConversationFrom("gone-1")
     setStreaming(false)
+    flush()
     // The feed changes every few seconds, each time without the conversation.
     for (let tick = 1; tick <= 5; tick++) {
       vi.advanceTimersByTime(3_000)
       setMessages([pair("trip-1", 0), pair(`other-${tick}`, tick)])
     }
 
+    flush()
     expect(queuedConversationMove()).toBeNull()
+    flush()
     expect(toast.info).toHaveBeenCalledWith(
       "Couldn't move that conversation yet. Try again from its divider."
     )
@@ -229,9 +249,11 @@ describe("useHeldConversationMove", () => {
     const { api } = mount(streaming)
 
     api.moveConversationFrom("weather-1")
+    flush()
     expect(queuedConversationMove()?.pairId).toBe("weather-1")
     api.moveConversationFrom("weather-1")
 
+    flush()
     expect(queuedConversationMove()).toBeNull()
   })
 })

@@ -1,6 +1,9 @@
+import { queryData } from "@/lib/queryData"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { type Accessor, createEffect, createMemo } from "solid-js"
 import {
   findKnowledgeGraphByAlias,
+  findKnowledgeGraphByStorageKgID,
   useAccessibleKnowledgeGraphs,
   useResolvedAccessibleKnowledgeGraphAlias,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
@@ -40,6 +43,12 @@ export interface ActiveGraphState {
   label: string
   /** False for unresolved aliases and resolved read-only workspaces. */
   canWrite: boolean
+  /**
+   * The viewer may moderate the graph (owner or admin): the backend lets them
+   * cancel, promote, steer and reorder a teammate's queued turn, but never
+   * edit it. Personal Main is the viewer's own graph.
+   */
+  canAdminister?: boolean
   // Convenience: true only when the kgID is authoritative (main or resolved).
   ready: boolean
   companyID?: string
@@ -92,13 +101,12 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
     if (
       !requested.includes("/") ||
       requested.startsWith("@") ||
-      accessible.isLoading ||
       accessible.isPending
     ) {
       return false
     }
     return !findKnowledgeGraphByAlias(
-      accessible.data?.knowledgeGraphs ?? [],
+      untrackedQueryData(accessible)?.knowledgeGraphs ?? [],
       requested
     )
   }
@@ -111,43 +119,55 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
   // canonical accessible-graph list directly; converging the URL lets every
   // existing consumer use that one cache and prevents a stale alias from
   // lingering across the next reload.
-  createEffect(() => {
-    const canonicalAlias = redirected.isSuccess
-      ? redirected.data?.alias
-      : undefined
-    if (canonicalAlias && !graphAliasMatches(canonicalAlias, alias())) {
-      canonicalizeActiveGraphAlias(canonicalAlias, alias())
-    }
-  })
-  return createMemo<ActiveGraphState>(() => {
-    const requestedAlias = alias()
-    if (!requestedAlias || requestedAlias === "main") {
-      return {
-        alias: "main",
-        kgID: "",
-        status: "main",
-        label: "Main Memory",
-        canWrite: true,
-        ready: true,
+  createEffect(
+    () => ({
+      canonicalAlias: queryData(redirected)?.alias,
+      requestedAlias: alias(),
+    }),
+    ({ canonicalAlias, requestedAlias }) => {
+      if (
+        canonicalAlias &&
+        !graphAliasMatches(canonicalAlias, requestedAlias)
+      ) {
+        canonicalizeActiveGraphAlias(canonicalAlias, requestedAlias)
       }
     }
-    // Guard with isPending, not just isLoading: a persist-rehydrated or re-keyed
-    // query is status:"pending"/fetchStatus:"idle" (isLoading false, data
-    // undefined), and reading .data there still suspends. (#1845)
-    if (accessible.isLoading || accessible.isPending) {
-      return {
-        alias: requestedAlias,
-        kgID: "",
-        status: "loading",
-        label: "Loading Space…",
-        canWrite: false,
-        ready: false,
-      }
+  )
+  // A legacy `?graph=<storage kgID>` link (CLI 3.6.1 session links) names a
+  // graph the caller can already open under its real alias. Rewrite the URL to
+  // that alias; until it lands the state below stays "loading", so nothing
+  // reads or writes under a spelling the rest of the app cannot resolve.
+  const storageKgMatch = () => {
+    const requested = alias()
+    if (accessible.isPending) return undefined
+    const list = untrackedQueryData(accessible)?.knowledgeGraphs ?? []
+    if (findKnowledgeGraphByAlias(list, requested)) return undefined
+    return findKnowledgeGraphByStorageKgID(list, requested)
+  }
+  createEffect(
+    () => ({ match: storageKgMatch()?.alias, requestedAlias: alias() }),
+    ({ match, requestedAlias }) => {
+      if (match) canonicalizeActiveGraphAlias(match, requestedAlias)
     }
-    const list = accessible.data?.knowledgeGraphs ?? []
-    let match = findKnowledgeGraphByAlias(list, requestedAlias)
-    if (!match && shouldResolveRedirect()) {
-      if (redirected.isLoading || redirected.isPending) {
+  )
+  return createMemo<ActiveGraphState>(
+    () => {
+      const requestedAlias = alias()
+      if (!requestedAlias || requestedAlias === "main") {
+        return {
+          alias: "main",
+          kgID: "",
+          status: "main",
+          label: "Personal Space",
+          canWrite: true,
+          canAdminister: true,
+          ready: true,
+        }
+      }
+      // Guard with isPending, not just isLoading: a persist-rehydrated or re-keyed
+      // query is status:"pending"/fetchStatus:"idle" (isLoading false, data
+      // undefined), and reading .data there still suspends. (#1845)
+      if (accessible.isPending) {
         return {
           alias: requestedAlias,
           kgID: "",
@@ -157,32 +177,91 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
           ready: false,
         }
       }
-      match = redirected.isSuccess ? redirected.data : undefined
-    }
-    if (!match) {
+      // Read the access list untracked (DITTO-2142). This memo runs inside every
+      // space switch, and the switch mounts readers that refetch an access list
+      // older than ACCESS_REMOUNT_FRESH_MS. A tracked `.data` read of that
+      // refetching query went pending under the switch's navigation and never
+      // settled: the URL changed, the app stayed on the old space and every
+      // later switch was ignored until a reload. `dataUpdatedAt`/`status`/
+      // `fetchStatus` still recompute this when the refetched answer lands.
+      const list = untrackedQueryData(accessible)?.knowledgeGraphs ?? []
+      let match = findKnowledgeGraphByAlias(list, requestedAlias)
+      if (!match && shouldResolveRedirect()) {
+        if (redirected.isPending) {
+          return {
+            alias: requestedAlias,
+            kgID: "",
+            status: "loading",
+            label: "Loading Space…",
+            canWrite: false,
+            ready: false,
+          }
+        }
+        match = redirected.isSuccess ? queryData(redirected) : undefined
+      }
+      if (!match && storageKgMatch()) {
+        return {
+          alias: requestedAlias,
+          kgID: "",
+          status: "loading",
+          label: "Loading Space…",
+          canWrite: false,
+          ready: false,
+        }
+      }
+      if (!match) {
+        return {
+          alias: requestedAlias,
+          kgID: "",
+          status: "missing",
+          label: "Unavailable Space",
+          canWrite: false,
+          ready: false,
+        }
+      }
       return {
         alias: requestedAlias,
-        kgID: "",
-        status: "missing",
-        label: "Unavailable Space",
-        canWrite: false,
-        ready: false,
+        kgID: match.kgID,
+        threadOwnerUID: match.threadOwnerUID,
+        status: "resolved",
+        label: match.name?.trim() || match.alias,
+        canWrite: match.canWrite,
+        canAdminister: match.role === "owner" || match.role === "admin",
+        ready: true,
+        companyID: match.companyID,
+        companySlug: match.companySlug,
+        companyName: match.companyName,
       }
-    }
-    return {
-      alias: requestedAlias,
-      kgID: match.kgID,
-      threadOwnerUID: match.threadOwnerUID,
-      status: "resolved",
-      label: match.name?.trim() || match.alias,
-      canWrite: match.canWrite,
-      ready: true,
-      companyID: match.companyID,
-      companySlug: match.companySlug,
-      companyName: match.companyName,
-    }
-  })
+    },
+    { equals: sameActiveGraphState }
+  )
 }
+
+/**
+ * The state is rebuilt as a new object on every recompute, and the access-list
+ * query it reads re-notifies whenever its observers change. Every reader of the
+ * state (the Settings shell, Files, the composer, …) mounts more of those
+ * observers, so with the active Space not yet in the list — a Space just
+ * created or archived, or a cold load of Settings with `?graph=` — an
+ * unchanged "missing" state re-ran every reader, which disturbed the query
+ * again, all within one flush: the tab froze. Readers now hear only a real
+ * change.
+ */
+const sameActiveGraphState = (
+  a: ActiveGraphState,
+  b: ActiveGraphState
+): boolean =>
+  a.alias === b.alias &&
+  a.kgID === b.kgID &&
+  a.threadOwnerUID === b.threadOwnerUID &&
+  a.status === b.status &&
+  a.label === b.label &&
+  a.canWrite === b.canWrite &&
+  a.canAdminister === b.canAdminister &&
+  a.ready === b.ready &&
+  a.companyID === b.companyID &&
+  a.companySlug === b.companySlug &&
+  a.companyName === b.companyName
 
 // useActiveGraphKgID maps the active alias to its authoritative namespace.
 // Explicit Personal Main is ""; an unresolved/loading/missing non-main alias is

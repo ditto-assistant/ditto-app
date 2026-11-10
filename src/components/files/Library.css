@@ -1,0 +1,1094 @@
+/* The Library (V2 Files surface). Chrome stays monochrome like the rest of V2;
+   only file-type glyphs and provider marks carry color, the way a file
+   browser's document icons do. */
+
+.studio-shell .library,
+.library {
+  --app-library-doc: oklch(62% 0.17 256);
+  --app-library-sheet: oklch(63% 0.15 150);
+  --app-library-slides: oklch(74% 0.15 75);
+  --app-library-pdf: oklch(62% 0.2 27);
+  --app-library-image: oklch(66% 0.14 300);
+  --app-library-media: oklch(66% 0.12 200);
+  --app-library-activity-width: 150px;
+  --app-library-actions-width: 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 1180px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 28px 32px 48px;
+  color: var(--app-ink);
+}
+
+/* ── Header ─────────────────────────────────────────────────────────── */
+.library-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+.library-header h1 {
+  margin: 0;
+  font-size: var(--app-font-title, 28px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+.library-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.library .library-icon-button,
+.library .file-filter-trigger.library-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--app-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.library .library-icon-button:hover,
+.library .library-icon-button[aria-expanded="true"],
+.library .library-icon-button[aria-pressed="true"] {
+  color: var(--app-ink);
+  background: var(--app-control-hover);
+}
+.library .library-icon-button .brand-icon {
+  width: 18px;
+  height: 18px;
+}
+.library .file-layout-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: color-mix(in oklch, var(--app-raised) 55%, transparent);
+}
+.library .file-layout-toggle > button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--app-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.library .file-layout-toggle > button[aria-pressed="true"] {
+  color: var(--app-ink);
+  background: var(--app-surface);
+  box-shadow: 0 0 0 1px var(--app-line);
+}
+.library .file-layout-toggle svg,
+.library .file-layout-toggle .brand-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.library-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 240px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 9px;
+  color: var(--app-muted);
+  background: var(--app-surface);
+}
+.library-search:focus-within {
+  border-color: color-mix(in oklch, var(--app-ink) 40%, var(--app-line));
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--app-ink) 10%, transparent);
+}
+.library-search .brand-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+.library-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  color: var(--app-ink);
+  font-size: 14px;
+  background: transparent;
+}
+.library-search input::placeholder {
+  color: var(--app-muted);
+}
+.library-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.library-search > button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--app-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.library-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  flex: 0 0 auto;
+  padding: 0 10px 0 12px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--app-action-ink);
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--app-action);
+  cursor: pointer;
+}
+.library-new:hover {
+  background: color-mix(in oklch, var(--app-action) 88%, var(--app-ink));
+}
+.library-new:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.library-new .brand-icon {
+  width: 16px;
+  height: 16px;
+}
+.library-new .brand-icon:last-child {
+  width: 14px;
+  height: 14px;
+  opacity: 0.8;
+}
+
+/* ── Tabs ───────────────────────────────────────────────────────────── */
+.library-tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--app-line);
+  overscroll-behavior-x: contain;
+}
+.library-tabs::-webkit-scrollbar {
+  display: none;
+}
+.library-tabs > button {
+  position: relative;
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  color: var(--app-muted);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: transparent;
+  cursor: pointer;
+}
+.library-tabs > button:hover {
+  color: var(--app-ink);
+}
+.library-tabs > button.is-selected {
+  color: var(--app-ink);
+}
+.library-tabs > button.is-selected::after {
+  position: absolute;
+  right: 10px;
+  bottom: -1px;
+  left: 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--app-ink);
+  content: "";
+}
+.library-tabs > button:focus-visible {
+  outline: 2px solid var(--app-focus-ring, var(--app-ink));
+  outline-offset: -2px;
+}
+
+/* ── Active filter chips ────────────────────────────────────────────── */
+.library-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.library-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 8px 4px 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  color: var(--app-ink);
+  font-size: 12px;
+  background: var(--app-surface);
+  cursor: pointer;
+}
+.library-chip .brand-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--app-muted);
+}
+.library-chip-clear {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+  background: transparent;
+  cursor: pointer;
+}
+.library-chip-clear:hover {
+  color: var(--app-ink);
+}
+
+.library-body {
+  min-width: 0;
+}
+
+/* ── File-type glyph + source badge ─────────────────────────────────── */
+.library-glyph {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  color: var(--app-muted);
+  background: color-mix(in oklch, var(--app-raised) 70%, transparent);
+}
+.library-glyph > .brand-icon {
+  width: 18px;
+  height: 18px;
+}
+.library-glyph[data-file-type="document"] {
+  color: var(--app-library-doc);
+  background: color-mix(in oklch, var(--app-library-doc) 14%, transparent);
+}
+.library-glyph[data-file-type="spreadsheet"] {
+  color: var(--app-library-sheet);
+  background: color-mix(in oklch, var(--app-library-sheet) 14%, transparent);
+}
+.library-glyph[data-file-type="presentation"] {
+  color: var(--app-library-slides);
+  background: color-mix(in oklch, var(--app-library-slides) 16%, transparent);
+}
+.library-glyph[data-file-type="pdf"] {
+  color: var(--app-library-pdf);
+  background: color-mix(in oklch, var(--app-library-pdf) 14%, transparent);
+}
+.library-glyph[data-file-type="image"] {
+  color: var(--app-library-image);
+  background: color-mix(in oklch, var(--app-library-image) 14%, transparent);
+}
+.library-glyph[data-file-type="video"],
+.library-glyph[data-file-type="audio"] {
+  color: var(--app-library-media);
+  background: color-mix(in oklch, var(--app-library-media) 14%, transparent);
+}
+.library-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--app-canvas);
+  box-shadow: 0 0 0 1px var(--app-line);
+}
+.library-glyph.is-large {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+}
+.library-glyph.is-large > .brand-icon {
+  width: 34px;
+  height: 34px;
+}
+.library-glyph.is-large .library-badge {
+  right: -6px;
+  bottom: -6px;
+  width: 24px;
+  height: 24px;
+}
+
+/* ── List view ──────────────────────────────────────────────────────── */
+.library-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--app-library-actions-width);
+  align-items: center;
+  column-gap: 8px;
+}
+/* Headings line up with the row: the name starts after the 32px glyph and
+   its 12px gap (plus the row's 10px inset); "Last activity" sits over the
+   row's 150px activity column, and the last track covers the row's inset,
+   gap and 72px of actions. */
+.library-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--app-library-activity-width) calc(
+      var(--app-library-actions-width) + 6px
+    );
+  column-gap: 12px;
+  padding: 0 0 8px 54px;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.library-rows,
+.library-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.library-row {
+  position: relative;
+  min-height: 52px;
+  border-radius: 10px;
+}
+.library-row:hover,
+.library-row:focus-within {
+  background: var(--app-control-hover);
+}
+.library-row + .library-row::before {
+  position: absolute;
+  top: 0;
+  right: 10px;
+  left: 52px;
+  height: 1px;
+  background: var(--app-line);
+  content: "";
+  opacity: 0.6;
+}
+.library-row:hover::before,
+.library-row:hover + .library-row::before,
+.library-row:focus-within::before,
+.library-row:focus-within + .library-row::before {
+  opacity: 0;
+}
+.library-row-main {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) var(--app-library-activity-width);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+.library-row-main:focus-visible {
+  outline: 2px solid var(--app-focus-ring, var(--app-ink));
+  outline-offset: -2px;
+}
+.library-row-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.library-row-name strong {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.library-row-name small {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--app-muted);
+  font-size: 11px;
+  background: var(--app-raised);
+}
+.library-row-activity {
+  overflow: hidden;
+  color: var(--app-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.library-row.is-hidden-item .library-row-main {
+  opacity: 0.62;
+}
+.library-thumb {
+  display: block;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--app-raised);
+}
+.library-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.library-row-actions,
+.library-card-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.library-favorite,
+.library .file-row-menu {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--app-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.library-favorite:hover,
+.library .file-row-menu:hover,
+.library .file-row-menu[aria-expanded="true"] {
+  color: var(--app-ink);
+  background: var(--app-control-hover);
+}
+.library-favorite svg,
+.library .file-row-menu .brand-icon {
+  width: 17px;
+  height: 17px;
+}
+/* Quiet until the row is in play; a favorite always shows its star. */
+@media (min-width: 761px) and (hover: hover) {
+  .library-row .library-favorite:not([aria-pressed="true"]),
+  .library-row .file-row-menu,
+  .library-card .library-favorite:not([aria-pressed="true"]),
+  .library-card .file-row-menu {
+    opacity: 0;
+  }
+  .library-row:hover .library-favorite,
+  .library-row:focus-within .library-favorite,
+  .library-row:hover .file-row-menu,
+  .library-row:focus-within .file-row-menu,
+  .library-row .file-row-menu[aria-expanded="true"],
+  .library-card:hover .library-favorite,
+  .library-card:focus-within .library-favorite,
+  .library-card:hover .file-row-menu,
+  .library-card:focus-within .file-row-menu,
+  .library-card .file-row-menu[aria-expanded="true"] {
+    opacity: 1;
+  }
+}
+.library-favorite[aria-pressed="true"] {
+  color: oklch(80% 0.14 85);
+}
+
+/* ── Grid view ──────────────────────────────────────────────────────── */
+.library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 14px;
+}
+.library-card {
+  position: relative;
+  min-width: 0;
+}
+.library-card-main {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 212px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 14px;
+  color: inherit;
+  text-align: left;
+  background: var(--app-surface);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+.library-card-main:hover {
+  border-color: color-mix(in oklch, var(--app-ink) 22%, var(--app-line));
+  background: color-mix(in oklch, var(--app-raised) 40%, var(--app-surface));
+}
+.library-card-main:focus-visible {
+  outline: 2px solid var(--app-focus-ring, var(--app-ink));
+  outline-offset: 2px;
+}
+.library-card-title {
+  display: -webkit-box;
+  min-height: 2.6em;
+  /* Leaves room for the star/menu pinned at the card's top right. */
+  padding-right: 58px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.library-card-art {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 112px;
+  margin: 10px 0;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.library-card[data-file-type="image"] .library-card-art {
+  background: var(--app-raised);
+}
+.library-card-art > img {
+  width: 100%;
+  height: 100%;
+  max-height: 150px;
+  object-fit: cover;
+}
+.library-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.library-card-footer > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.library-card-compact-activity {
+  display: none;
+}
+.library-card-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+/* ── Folders tab ────────────────────────────────────────────────────── */
+.library-folders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 14px;
+}
+.library-folder {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  min-height: 148px;
+  padding: 16px;
+  border: 1px solid var(--app-line);
+  border-radius: 14px;
+  color: inherit;
+  text-align: left;
+  background: var(--app-surface);
+  cursor: pointer;
+}
+.library-folder:hover {
+  border-color: color-mix(in oklch, var(--app-ink) 22%, var(--app-line));
+  background: color-mix(in oklch, var(--app-raised) 40%, var(--app-surface));
+}
+.library-folder:focus-visible {
+  outline: 2px solid var(--app-focus-ring, var(--app-ink));
+  outline-offset: 2px;
+}
+.library-folder-art {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  color: var(--app-ink);
+  background: var(--app-raised);
+}
+.library-folder-art .brand-icon {
+  width: 28px;
+  height: 28px;
+}
+.library-folder-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.library-folder-copy strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.library-folder-copy small {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.library-folder-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+/* The folder's own tools (folder path filter, sort) sit in one row. The
+   shared toolbar dissolves (display: contents) into whatever holds it. */
+.library-folder-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.studio-shell .library-folder-tools .file-toolbar-button {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 260px;
+  height: 36px;
+  min-height: 36px;
+}
+/* Favorites is a Library tab; the folder toolbar's own star toggle would
+   be a second way to say the same thing. */
+.studio-shell .library-folder-tools .file-toolbar-starred {
+  display: none;
+}
+.library-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+.library-breadcrumb > button {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--app-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.library-breadcrumb > button:hover {
+  color: var(--app-ink);
+  background: var(--app-control-hover);
+}
+.library-breadcrumb .brand-icon {
+  width: 14px;
+  height: 14px;
+}
+.library-breadcrumb > span[aria-current] {
+  padding: 4px 6px;
+  color: var(--app-ink);
+  font-weight: 500;
+}
+
+/* ── States ─────────────────────────────────────────────────────────── */
+.library-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  margin: 48px auto;
+  text-align: center;
+}
+.library-empty > span {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  color: var(--app-muted);
+  background: var(--app-raised);
+}
+.library-empty h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.library-empty p {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.library-empty button {
+  margin-top: 8px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid var(--app-line);
+  border-radius: 9px;
+  color: var(--app-ink);
+  background: var(--app-surface);
+  cursor: pointer;
+}
+.library-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.library-skeleton-row {
+  display: block;
+  height: 44px;
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    var(--app-surface),
+    var(--app-raised),
+    var(--app-surface)
+  );
+  background-size: 200% 100%;
+  animation: library-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes library-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .library-skeleton-row {
+    animation: none;
+  }
+}
+
+/* ── Menus and settings (portaled; scoped by .portal-scope) ─────── */
+.library-menu {
+  min-width: 232px;
+  padding: 6px;
+  color: var(--app-ink);
+  background: var(--app-surface);
+}
+.library-menu .library-menu-label {
+  padding: 8px 10px 4px;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.library-menu-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--app-muted);
+}
+.library-menu-glyph.is-document {
+  color: var(--app-library-doc, oklch(62% 0.17 256));
+}
+.library-menu-glyph .brand-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.library-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(320px, calc(100vw - 32px));
+  padding: 12px;
+  color: var(--app-ink);
+}
+.library-settings h3 {
+  margin: 0 0 6px;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.library-setting {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.library-setting-logo {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--app-muted);
+  background: var(--app-raised);
+}
+.library-setting-logo .brand-icon {
+  width: 16px;
+  height: 16px;
+}
+.library-setting-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.library-setting-copy strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.library-setting-copy small {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.library-settings-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.library-settings-note .brand-icon {
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+  flex: 0 0 auto;
+}
+
+.library-refresh-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+.library-refresh-error button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  color: var(--app-ink);
+  background: var(--app-surface);
+  cursor: pointer;
+}
+
+/* ── Narrow: toolbar folds under the title, grid goes two-up ───────── */
+@media (max-width: 760px) {
+  .studio-shell .library,
+  .library {
+    --app-library-actions-width: 46px;
+    gap: 10px;
+    padding: 16px 16px 40px;
+  }
+  /* Search leads the full-width first row. The second row follows DOM
+     order: New, filter, view and settings. The toolbar's own box dissolves
+     so its controls can join the header grid. */
+  .library-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas:
+      "search search search search"
+      "new filter view settings";
+    align-items: center;
+    gap: 10px 6px;
+  }
+  .library-header h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .library-toolbar {
+    display: contents;
+  }
+  .library-search {
+    grid-area: search;
+    width: auto;
+    height: 44px;
+  }
+  .library-search input {
+    font-size: 16px;
+  }
+  .library .file-filter-trigger.library-icon-button {
+    grid-area: filter;
+  }
+  .library .file-layout-toggle {
+    grid-area: view;
+  }
+  .library-new {
+    grid-area: new;
+    justify-self: start;
+  }
+  .library .library-settings-trigger {
+    grid-area: settings;
+  }
+  .library .library-settings-trigger,
+  .library .file-filter-trigger.library-icon-button,
+  .library .file-layout-toggle {
+    justify-self: end;
+  }
+  .library-tabs {
+    margin: 0 -16px;
+    padding: 0 12px;
+  }
+  .library-tabs > button {
+    min-height: 44px;
+  }
+  .library-columns {
+    display: none;
+  }
+  .library-row-main {
+    grid-template-columns: 32px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    row-gap: 2px;
+    column-gap: 12px;
+  }
+  .library-row-main > :first-child {
+    grid-row: 1 / span 2;
+  }
+  .library-row-activity {
+    grid-column: 2;
+    font-size: 12px;
+  }
+  .library-grid,
+  .library-folders {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .library-card {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--app-line);
+    border-radius: 14px;
+    background: var(--app-surface);
+  }
+  .library-card-main {
+    flex: 1;
+    height: auto;
+    min-height: 150px;
+    padding: 12px 12px 8px;
+    border: 0;
+    border-radius: 13px 13px 0 0;
+    background: transparent;
+  }
+  /* Phone cards give actions their own row so filenames keep their width. */
+  .library-card .library-favorite {
+    display: none;
+  }
+  .library-card-footer {
+    display: none;
+  }
+  .library-card-title {
+    padding-right: 0;
+  }
+  .library-card:has(.library-favorite[aria-pressed="true"])
+    .library-card-title {
+    padding-right: 0;
+  }
+  .library-card-art {
+    min-height: 88px;
+  }
+  .library-folder {
+    min-height: 128px;
+    padding: 14px;
+  }
+  .library-favorite,
+  .library .file-row-menu {
+    width: 44px;
+    height: 44px;
+  }
+  .library .library-icon-button,
+  .library .file-filter-trigger.library-icon-button,
+  .library .file-layout-toggle > button,
+  .library-search > button {
+    width: 44px;
+    height: 44px;
+  }
+  .library-new {
+    min-height: 44px;
+  }
+  .library .file-layout-toggle {
+    padding: 0;
+  }
+  .library-row:has(.library-favorite[aria-pressed="true"]) {
+    --app-library-actions-width: 90px;
+  }
+  .library-card-actions {
+    position: static;
+    align-self: stretch;
+    min-height: 44px;
+    padding: 0 4px 0 10px;
+    border-top: 1px solid var(--app-line);
+  }
+  .library-card-compact-activity {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin-right: auto;
+    color: var(--app-muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .library-card-compact-activity > svg,
+  .library-card-favorite-mark {
+    flex: 0 0 auto;
+  }
+  .library-card-compact-activity > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .library-card-favorite-mark {
+    display: inline-flex;
+    color: oklch(80% 0.14 85);
+  }
+  .library-card-favorite-mark svg {
+    width: 12px;
+    height: 12px;
+  }
+  .library-row .file-row-menu,
+  .library-card .file-row-menu,
+  .library-row .library-favorite,
+  .library-card .library-favorite {
+    opacity: 1;
+  }
+  /* On a phone the row's menu carries Favorites; a star stays only where it
+     says something (the file is a favorite). */
+  .library-row .library-favorite:not([aria-pressed="true"]) {
+    display: none;
+  }
+}

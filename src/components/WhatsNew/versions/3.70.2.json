@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A simpler mobile chat header",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open chat actions from one menu",
+          "description": "The mobile chat header is less crowded, with chat history, search, chat details, memory switching, notifications, temporary chat, and Home gathered in one menu. Drawers opened from the menu now transition consistently."
+        }
+      ]
+    }
+  ]
+}

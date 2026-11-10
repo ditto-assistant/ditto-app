@@ -5,7 +5,7 @@ import {
   Play,
   Workflow,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
@@ -15,6 +15,7 @@ import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { humanizeStepSummary } from "@/components/recipes/recipeLabels"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { msg, T, useT } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 /**
  * RecipeRunProposalSchema mirrors the backend recipeRunProposal emitted by the
@@ -71,6 +72,8 @@ export const RecipeRunProposalCard: Component<{
     STARTED_PROPOSAL_STATUSES.has(props.proposal.status) ? "started" : "pending"
   )
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
   // The run this card started, so "Open run" can land on its live view. A card
   // restored from history started a run in an earlier session and has no id;
   // it opens the workflow's page, where that run is listed.
@@ -93,13 +96,14 @@ export const RecipeRunProposalCard: Component<{
     }
     setState("running")
     try {
-      const run = await runNow.mutateAsync({
+      const run = await runNow.mutate({
         id: props.proposal.recipeId,
         kgId: props.proposal.kgId,
         inputs: props.proposal.context,
       })
       setRunId(run.id)
       setState("started")
+      reportOutcome("approved", props.proposal.recipeName)
     } catch {
       // The hook already showed the error (with its reference and fix) through
       // notifyError; the card only needs to say it did not start.
@@ -139,8 +143,7 @@ export const RecipeRunProposalCard: Component<{
           </Show>
 
           <div
-            class="mt-3 flex gap-2"
-            classList={{ hidden: startedWithCard() }}
+            class={["mt-3 flex gap-2", { hidden: startedWithCard() }]}
             aria-live="polite"
           >
             <Show
@@ -185,7 +188,10 @@ export const RecipeRunProposalCard: Component<{
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => setState("cancelled")}
+                onClick={() => {
+                  setState("cancelled")
+                  reportOutcome("dismissed", props.proposal.recipeName)
+                }}
                 disabled={state() === "running"}
               >
                 <X size={14} /> <T>Dismiss</T>

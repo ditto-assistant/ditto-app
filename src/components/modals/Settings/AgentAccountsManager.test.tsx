@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentAccount } from "@/api/agentAccounts"
 
@@ -138,6 +138,7 @@ vi.mock("@/hooks/useAgentAccounts", () => ({
 }))
 
 import { ReadableThreadsPicker } from "@/components/modals/Settings/AgentAccountsManager"
+import type { JSX } from "@solidjs/web"
 
 const agent = {
   id: "agent-1",
@@ -170,37 +171,41 @@ describe("ReadableThreadsPicker", () => {
     searchOptions.error = false
   })
 
-  it("searches older threads on demand without a globally loaded session list", () => {
+  it("searches older threads on demand without a globally loaded session list", async () => {
     threadsState.status = "success"
     threadsState.threadIds = ["already-granted"]
     searchOptions.rows = [{ id: "founder-ops", title: "FounderOps" }]
     searchOptions.hasNext = true
     render(() => <ReadableThreadsPicker agent={agent} disabled={false} />)
     expect(optionEnabled()).toBe(false)
-    fireEvent.click(screen.getByRole("button", { name: "Open picker" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Open picker" }))
     expect(optionEnabled()).toBe(true)
     const input = screen.getByLabelText("Search threads")
-    fireEvent.input(input, { target: { value: "Founder" } })
+    await fireEvent.input(input, { target: { value: "Founder" } })
     expect(optionQuery()).toBe("Founder")
-    fireEvent.click(screen.getByRole("option", { name: "FounderOps" }))
+    await fireEvent.click(screen.getByRole("option", { name: "FounderOps" }))
     expect(mockSetThreadsMutate).toHaveBeenCalledWith({
       id: "agent-1",
       threadIds: ["already-granted", "founder-ops"],
     })
-    fireEvent.click(screen.getByRole("button", { name: "Load more threads" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load more threads" })
+    )
     expect(mockLoadMore).toHaveBeenCalledOnce()
   })
 
-  it("keeps known options visible with scoped retry after search failure", () => {
+  it("keeps known options visible with scoped retry after search failure", async () => {
     threadsState.status = "success"
     searchOptions.error = true
     renderPicker()
     expect(screen.getByRole("option", { name: "Alpha" })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Retry thread search" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Retry thread search" })
+    )
     expect(mockSearchRetry).toHaveBeenCalledOnce()
   })
 
-  it("shows a loading state with no clickable options while the allow-list is pending", () => {
+  it("shows a loading state with no clickable options while the allow-list is pending", async () => {
     renderPicker()
 
     expect(screen.getByText("Loading...")).toBeInTheDocument()
@@ -210,7 +215,7 @@ describe("ReadableThreadsPicker", () => {
     expect(mockSetThreadsMutate).not.toHaveBeenCalled()
   })
 
-  it("shows a retryable error state with no clickable options on load failure", () => {
+  it("shows a retryable error state with no clickable options on load failure", async () => {
     threadsState.status = "error"
 
     renderPicker()
@@ -222,12 +227,12 @@ describe("ReadableThreadsPicker", () => {
     expect(screen.queryAllByRole("option")).toHaveLength(0)
     expect(screen.queryByText("Clear all")).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     expect(mockRefetch).toHaveBeenCalledTimes(1)
     expect(mockSetThreadsMutate).not.toHaveBeenCalled()
   })
 
-  it("toggles a thread against the loaded allow-list once the query succeeds", () => {
+  it("toggles a thread against the loaded allow-list once the query succeeds", async () => {
     threadsState.status = "success"
     threadsState.threadIds = ["t-1"]
 
@@ -235,7 +240,7 @@ describe("ReadableThreadsPicker", () => {
 
     expect(screen.getByText("1 thread")).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("option", { name: "Beta" }))
+    await fireEvent.click(screen.getByRole("option", { name: "Beta" }))
     expect(mockSetThreadsMutate).toHaveBeenCalledTimes(1)
     expect(mockSetThreadsMutate).toHaveBeenCalledWith({
       id: "agent-1",
@@ -243,14 +248,14 @@ describe("ReadableThreadsPicker", () => {
     })
 
     mockSetThreadsMutate.mockClear()
-    fireEvent.click(screen.getByText("Clear all"))
+    await fireEvent.click(screen.getByText("Clear all"))
     expect(mockSetThreadsMutate).toHaveBeenCalledWith({
       id: "agent-1",
       threadIds: [],
     })
   })
 
-  it("never mutates from clicks after the query falls back to pending or error (defense in depth)", () => {
+  it("never mutates from clicks after the query falls back to pending or error (defense in depth)", async () => {
     threadsState.status = "success"
     threadsState.threadIds = ["t-1"]
 
@@ -260,13 +265,13 @@ describe("ReadableThreadsPicker", () => {
     // non-reactive) query state so the handlers see a not-yet-successful
     // query even though the stale UI is still clickable.
     threadsState.status = "pending"
-    fireEvent.click(screen.getByRole("option", { name: "Beta" }))
-    fireEvent.click(screen.getByText("Clear all"))
+    await fireEvent.click(screen.getByRole("option", { name: "Beta" }))
+    await fireEvent.click(screen.getByText("Clear all"))
     expect(mockSetThreadsMutate).not.toHaveBeenCalled()
 
     threadsState.status = "error"
-    fireEvent.click(screen.getByRole("option", { name: "Beta" }))
-    fireEvent.click(screen.getByText("Clear all"))
+    await fireEvent.click(screen.getByRole("option", { name: "Beta" }))
+    await fireEvent.click(screen.getByText("Clear all"))
     expect(mockSetThreadsMutate).not.toHaveBeenCalled()
   })
 })

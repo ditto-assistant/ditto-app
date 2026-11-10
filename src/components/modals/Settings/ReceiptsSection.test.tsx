@@ -1,29 +1,76 @@
 /// <reference lib="dom" />
-import { render, screen, within } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { type ReceiptsResponse, ReceiptsResponseSchema } from "@/api/receipts"
-import ReceiptsSection from "./ReceiptsSection"
+import type { ReceiptsPageArgs } from "@/hooks/useReceiptsPage"
+import ReceiptsSection, {
+  matchingCalls,
+  RECEIPTS_PAGE_SIZE,
+} from "./ReceiptsSection"
 
 const mocks = vi.hoisted(() => ({
-  data: { receipts: [], summary: [] } as ReceiptsResponse,
+  data: { receipts: [], summary: [] } as ReceiptsResponse | undefined,
+  isSuccess: true,
+  args: undefined as (() => ReceiptsPageArgs) | undefined,
+  isPlaceholderData: false,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "receipt-user" }) }),
 }))
 
-vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => ({
-    data: mocks.data,
-    isSuccess: true,
-    isPending: false,
-    isError: false,
-  }),
+// The page on screen is always the first page's response: Next only changes
+// the requested anchor, which is what these tests read back.
+vi.mock("@/hooks/useReceiptsPage", () => ({
+  useReceiptsPage: (args: () => ReceiptsPageArgs) => {
+    mocks.args = args
+    const source = mocks.data
+    return {
+      data: source && {
+        page: 0,
+        shownBefore: 0,
+        receipts: source.receipts.slice(0, 25),
+        summary: source.summary,
+        hasNext: source.receipts.length > 25,
+        nextOffset: 25,
+        nextAnchor: {
+          offset: 25,
+          shownBefore: 25,
+          after: source.receipts[24] && {
+            timestamp: source.receipts[24].timestamp,
+            id: source.receipts[24].id,
+          },
+        },
+      },
+      isSuccess: mocks.isSuccess,
+      isPending: !mocks.isSuccess,
+      isError: false,
+      isPlaceholderData: mocks.isPlaceholderData,
+    }
+  },
 }))
 
 describe("ReceiptsSection charge precision", () => {
   beforeEach(() => {
     mocks.data = { receipts: [], summary: [] }
+    mocks.isSuccess = true
+  })
+
+  // Solid 2's deep() throws on undefined: the summary effect must not deep()
+  // a response that has not arrived, or the whole Usage page fails to render.
+  it("renders before the receipts response arrives", () => {
+    mocks.data = undefined
+    mocks.isSuccess = false
+    // An effect's compute error is reported, not thrown into the render.
+    const reported = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const { container } = render(() => <ReceiptsSection />)
+      expect(container.querySelector(".receipts-settings")).not.toBeNull()
+      expect(reported).not.toHaveBeenCalled()
+    } finally {
+      reported.mockRestore()
+    }
   })
 
   it.each([
@@ -80,4 +127,131 @@ describe("ReceiptsSection charge precision", () => {
       expect(within(row).getAllByRole("cell").at(-1)).toHaveTextContent("—")
     }
   )
+})
+
+describe("ReceiptsSection pagination", () => {
+  const page = (count: number, calls = 58) =>
+    ReceiptsResponseSchema.parse({
+      receipts: Array.from({ length: count }, (_, index) => ({
+        id: index + 1,
+        timestamp: "2026-11-07T14:10:00Z",
+        leg: "byok",
+        model: `Model ${index + 1}`,
+      })),
+      summary: [{ leg: "byok", calls }],
+    })
+
+  beforeEach(() => {
+    mocks.isSuccess = true
+    mocks.isPlaceholderData = false
+  })
+
+  it("shows one page, a total, and anchors Next on the last row shown", () => {
+    // The page fetcher reports a next page; the section shows 25 rows.
+    mocks.data = page(RECEIPTS_PAGE_SIZE + 1)
+    render(() => <ReceiptsSection />)
+
+    expect(screen.getAllByRole("row")).toHaveLength(RECEIPTS_PAGE_SIZE + 1)
+    expect(screen.queryByText(`Model ${RECEIPTS_PAGE_SIZE + 1}`)).toBeNull()
+    expect(screen.getByText("1–25 of 58")).toBeInTheDocument()
+    expect(mocks.args?.()).toMatchObject({ page: 0, anchor: { offset: 0 } })
+    expect(mocks.args?.().anchor.after).toBeUndefined()
+    expect(screen.getByRole("button", { name: /Previous/ })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }))
+    flush()
+    expect(mocks.args?.()).toMatchObject({
+      page: 1,
+      anchor: {
+        offset: RECEIPTS_PAGE_SIZE,
+        after: { id: RECEIPTS_PAGE_SIZE, timestamp: "2026-11-07T14:10:00Z" },
+      },
+    })
+  })
+
+  it("resets to the first page when a filter changes", () => {
+    mocks.data = page(RECEIPTS_PAGE_SIZE + 1)
+    render(() => <ReceiptsSection />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }))
+    flush()
+    expect(mocks.args?.().page).toBe(1)
+    fireEvent.click(screen.getByRole("button", { name: "Your own keys" }))
+    flush()
+    expect(mocks.args?.()).toMatchObject({
+      leg: "byok",
+      page: 0,
+      anchor: { offset: 0 },
+    })
+  })
+
+  it("hides a summary total that contradicts a next page", () => {
+    // The probe row proves more receipts exist than the summary admits.
+    mocks.data = page(RECEIPTS_PAGE_SIZE + 1, RECEIPTS_PAGE_SIZE)
+    render(() => <ReceiptsSection />)
+
+    expect(screen.getByText("1–25")).toBeInTheDocument()
+    expect(screen.queryByText(/ of /)).toBeNull()
+    expect(screen.getByRole("button", { name: /Next/ })).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    )
+  })
+
+  it("labels the rows on screen, not the page being fetched", () => {
+    // After Next, the page on screen is still page one until page two
+    // arrives, so the range must not jump ahead of the rows.
+    mocks.data = page(RECEIPTS_PAGE_SIZE + 1)
+    render(() => <ReceiptsSection />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }))
+    flush()
+    expect(mocks.args?.().page).toBe(1)
+    expect(screen.getByText("1–25 of 58")).toBeInTheDocument()
+  })
+
+  it("keeps the pager focusable but inert while a page loads", () => {
+    mocks.data = page(RECEIPTS_PAGE_SIZE + 1)
+    mocks.isPlaceholderData = true
+    render(() => <ReceiptsSection />)
+
+    const next = screen.getByRole("button", { name: /Next/ })
+    expect(next).not.toBeDisabled()
+    expect(next).toHaveAttribute("aria-disabled", "true")
+    expect(document.querySelector(".receipts-results")).toHaveAttribute(
+      "aria-busy",
+      "true"
+    )
+    fireEvent.click(next)
+    flush()
+    expect(mocks.args?.().page).toBe(0)
+  })
+
+  it("hides the pager when everything fits on one page", () => {
+    mocks.data = page(3)
+    render(() => <ReceiptsSection />)
+    expect(screen.queryByRole("navigation")).toBeNull()
+  })
+
+  it("counts calls for the active billing and app filters", () => {
+    const summary = [
+      { leg: "ditto", calls: 2, dittoTokens: 0, estimatedTokens: 0 },
+      {
+        leg: "ditto",
+        appID: "a",
+        appName: "A",
+        calls: 3,
+        dittoTokens: 0,
+        estimatedTokens: 0,
+      },
+      { leg: "byok", calls: 5, dittoTokens: 0, estimatedTokens: 0 },
+    ]
+    expect(matchingCalls(summary, "", "")).toBe(10)
+    expect(matchingCalls(summary, "ditto", "")).toBe(5)
+    expect(matchingCalls(summary, "", "-")).toBe(7)
+    expect(matchingCalls(summary, "ditto", "a")).toBe(3)
+  })
 })

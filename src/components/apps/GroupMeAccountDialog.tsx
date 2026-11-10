@@ -125,8 +125,7 @@ export default function GroupMeAccountDialog(props: {
         <NativeAppConnectionDialog
           app={{
             ...nativeApp(),
-            description:
-              "Read conversations and send approved group messages in Ditto.",
+            description: t(msg("Read and send GroupMe messages in Ditto.")),
           }}
           open
           onOpenChange={close}

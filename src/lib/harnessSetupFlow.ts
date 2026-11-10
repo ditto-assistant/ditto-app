@@ -17,6 +17,17 @@ const selectionKey = (userId: string, kgID: string, jobId: string) =>
 
 export const harnessSetupRequest = setupRequest
 
+/** The pending setup for this account and graph, if any. */
+export function harnessSetupFor(
+  userId: string | undefined,
+  kgID: string | undefined
+): HarnessSetupRequest | null {
+  const request = setupRequest()
+  return request && request.userId === userId && request.kgID === kgID
+    ? request
+    : null
+}
+
 export function selectedHarnessForJob(
   userId: string,
   kgID: string,

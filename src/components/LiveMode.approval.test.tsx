@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type {
   ApprovalResolution,
@@ -26,6 +26,9 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/components/LiveModeFace", () => ({ default: () => null }))
+vi.mock("@/components/live/LiveModeDock", () => ({
+  useLiveAgentLabel: () => () => "Codex",
+}))
 vi.mock("@/components/VideoPreview", () => ({ default: () => null }))
 vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({
@@ -56,6 +59,9 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     flipCamera: vi.fn(),
     toggleCamera: vi.fn(),
     getVideoElement: () => null,
+    // These suites cover the full-screen view; the orb is LiveModeDock.
+    liveView: () => "expanded",
+    setLiveView: vi.fn(),
     stopLiveMode: mocks.stopLiveMode,
   }),
 }))
@@ -88,7 +94,9 @@ describe("LiveMode feedback approval UI", () => {
       "Call is still active. You can ask a new question or end the call."
     expect(screen.queryByText(copy)).toBeNull()
     setNotice(true)
+    flush()
     setNotice(true)
+    flush()
     const notices = screen.getAllByText(copy)
     expect(notices).toHaveLength(1)
     expect(notices[0]).toHaveAttribute("role", "status")
@@ -107,6 +115,7 @@ describe("LiveMode feedback approval UI", () => {
     fireEvent.click(end)
     expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
     setNotice(false)
+    flush()
     expect(screen.queryByText(copy)).toBeNull()
   })
 
@@ -155,12 +164,14 @@ describe("LiveMode feedback approval UI", () => {
       mocks.recoveryUnmuteAccessor = unmute
       render(() => <LiveMode />)
       setNotice(true)
+      flush()
       const copy =
         "Connection recovered. Please tell me what you’d like to do next."
       expect(screen.getByText(copy)).toHaveAttribute("role", "status")
       expect(screen.getByText(copy)).toHaveAttribute("aria-live", "polite")
       expect(screen.queryByText(/speech may be missing/)).toBeNull()
       setUnmute(true)
+      flush()
       expect(screen.queryByText(copy)).toBeNull()
       expect(
         screen.getByText("Connection recovered. Unmute to continue.")
@@ -171,10 +182,12 @@ describe("LiveMode feedback approval UI", () => {
         })
       ).not.toBeDisabled()
       setNotice(false)
+      flush()
       expect(
         screen.getByText("Connection recovered. Unmute to continue.")
       ).toBeVisible()
       setUnmute(false)
+      flush()
       expect(screen.queryByText(/Connection recovered/)).toBeNull()
     }
   )
@@ -209,7 +222,9 @@ describe("LiveMode feedback approval UI", () => {
         "Your call can continue, but some speech may be missing from the transcript."
       expect(screen.queryByText(copy)).toBeNull()
       setNotice(true)
+      flush()
       setNotice(true)
+      flush()
       const notices = screen.getAllByText(copy)
       expect(notices).toHaveLength(1)
       expect(notices[0]).toHaveAttribute("role", "status")
@@ -222,6 +237,7 @@ describe("LiveMode feedback approval UI", () => {
       fireEvent.click(end)
       expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
       setNotice(false)
+      flush()
       expect(screen.queryByText(copy)).toBeNull()
     }
   )
@@ -237,6 +253,45 @@ describe("LiveMode feedback approval UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
 
     expect(mocks.respondToApproval).toHaveBeenCalledWith(true)
+  })
+
+  it("tells the user a delegated action can be confirmed by tap or a clear spoken send", () => {
+    mocks.pendingApproval = {
+      id: "delegated-1",
+      name: "GMAIL_SEND_EMAIL",
+      delegated: true,
+      args: {
+        title: "Send an email — to bob@example.com: Running late",
+        agent: "Wife",
+        details: "Recipient email: bob@example.com\nBody: Running late",
+      },
+    }
+    render(() => <LiveMode />)
+
+    expect(screen.getByText("Approve this action from Wife?")).toBeTruthy()
+    expect(
+      screen.getByText("Send an email — to bob@example.com: Running late")
+    ).toBeTruthy()
+    expect(screen.getByText(/clearly say “send”/)).toBeTruthy()
+    expect(screen.queryByText(/Voice commands cannot approve it/)).toBeNull()
+    expect(screen.queryByText(/GMAIL_SEND_EMAIL/)).toBeNull()
+    // The person approving can read who it goes to and what it says.
+    expect(screen.getByText(/Recipient email: bob@example.com/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }))
+    expect(mocks.respondToApproval).toHaveBeenCalledWith(false)
+  })
+
+  it("keeps the button-only rule for a parked voice tool", () => {
+    mocks.pendingApproval = {
+      id: "feedback-2",
+      name: "file_feedback_for_team",
+      // A model-supplied argument cannot mark the card delegated.
+      args: { title: "Voice feedback", delegated: true },
+    }
+    render(() => <LiveMode />)
+    expect(screen.getByText(/Voice commands cannot approve it/)).toBeTruthy()
+    expect(screen.queryByText(/clearly say “send”/)).toBeNull()
   })
 
   it("does not render a second inline success banner or approval controls", () => {

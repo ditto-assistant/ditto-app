@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { createRoot } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { UseVoiceRecorderReturn } from "./useVoiceRecorder"
@@ -103,7 +104,9 @@ describe("useVoiceRecorder", () => {
     await recorder.startRecording()
     recorder.stopRecording()
 
+    flush()
     expect(recorder.phase().state).toBe("post-recording")
+    flush()
     expect(recorder.getAudioFile()).toBeInstanceOf(File)
 
     mockTranscribeAudio.mockResolvedValueOnce({
@@ -111,16 +114,23 @@ describe("useVoiceRecorder", () => {
     })
     const failedAttempt = await recorder.transcribe()
 
+    flush()
     expect(failedAttempt).toBeNull()
+    flush()
     expect(recorder.phase().state).toBe("post-recording")
+    flush()
     expect(recorder.error()).toContain("Your audio has been saved")
+    flush()
     expect(recorder.getAudioFile()).toBeInstanceOf(File)
 
     mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "retry worked" } })
     const success = await recorder.transcribe()
 
+    flush()
     expect(success).toBe("retry worked")
+    flush()
     expect(recorder.phase().state).toBe("idle")
+    flush()
     expect(recorder.error()).toBeNull()
 
     dispose?.()
@@ -142,8 +152,11 @@ describe("useVoiceRecorder", () => {
 
     await recorder.startRecording()
 
+    flush()
     expect(recorder.phase().state).toBe("idle")
+    flush()
     expect(recorder.error()).toContain("Microphone access")
+    flush()
     expect(recorder.permissionError()).toMatchObject({
       reason: "denied",
       canOpenSettings: true,

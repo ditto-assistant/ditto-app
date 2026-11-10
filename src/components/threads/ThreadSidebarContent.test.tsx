@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockCreateOpenHandler = vi.fn(() => mockOpenNewThread)
@@ -295,9 +296,10 @@ vi.mock("@/lib/analytics", () => ({
 }))
 
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import type { JSX as SolidJSX } from "solid-js"
+
 import { toast } from "@/lib/toast"
 import { ThreadSidebarContent } from "@/components/threads/ThreadSidebarContent"
+import type { JSX, JSX as SolidJSX } from "@solidjs/web"
 
 // Each named row + the Main Agent item mount a (disabled) chatQueue useQuery, so
 // renders need a QueryClient in scope.
@@ -375,6 +377,7 @@ describe("ThreadSidebarContent", () => {
     expect(screen.queryByText("No agents yet")).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Try Again" }))
+    flush()
     expect(mockRefetchThreads).toHaveBeenCalledTimes(1)
   })
 
@@ -455,6 +458,7 @@ describe("ThreadSidebarContent", () => {
 
     const createButton = screen.getByRole("button", { name: "New agent" })
     fireEvent.click(createButton)
+    flush()
 
     expect(mockSetEditingSession).toHaveBeenCalledWith(null)
     expect(mockCreateOpenHandler).toHaveBeenCalledWith("newThread")
@@ -537,6 +541,7 @@ describe("ThreadSidebarContent", () => {
     expect(screen.queryByLabelText("Delete agent")).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByLabelText("Pin agent"))
+    flush()
     await waitFor(() =>
       expect(mockUpdateThread).toHaveBeenCalledWith("agent-1", {
         pinned: true,
@@ -544,6 +549,7 @@ describe("ThreadSidebarContent", () => {
     )
 
     fireEvent.click(screen.getByLabelText("Archive agent"))
+    flush()
     await waitFor(() =>
       expect(mockUpdateThread).toHaveBeenCalledWith("agent-1", {
         status: "archived",
@@ -566,6 +572,7 @@ describe("ThreadSidebarContent", () => {
     renderSidebar(() => <ThreadSidebarContent />)
 
     fireEvent.click(screen.getByLabelText("Archive agent"))
+    flush()
     await waitFor(() =>
       expect(mockUpdateThread).toHaveBeenCalledWith("agent-1", {
         status: "archived",
@@ -703,6 +710,7 @@ describe("ThreadSidebarContent", () => {
     renderSidebar(() => <ThreadSidebarContent />)
 
     fireEvent.click(screen.getByRole("button", { name: "Edit agent" }))
+    flush()
 
     expect(mockSetEditingSession).toHaveBeenCalledWith(mainSession)
     expect(mockCreateOpenHandler).toHaveBeenCalledWith("newThread")
@@ -743,6 +751,7 @@ describe("ThreadSidebarContent", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false")
 
     fireEvent.click(toggle)
+    flush()
 
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(
@@ -880,6 +889,7 @@ describe("ThreadSidebarContent", () => {
 
     // Collapsing the folder hides the session threads but keeps the agent row.
     fireEvent.click(folder)
+    flush()
     expect(folder).toHaveAttribute("aria-expanded", "false")
     expect(
       screen.queryByRole("button", { name: "work · codex 01a06d43" })
@@ -1049,6 +1059,7 @@ describe("ThreadSidebarContent", () => {
     renderSidebar(() => <ThreadSidebarContent />)
 
     fireEvent.click(screen.getByRole("button", { name: "New thread in Work" }))
+    flush()
     expect(mockStartNewAgentThread).toHaveBeenCalledWith({
       agentId: "agent-work",
       agentName: "Work",
@@ -1061,6 +1072,7 @@ describe("ThreadSidebarContent", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "New thread in Main Agent" })
     )
+    flush()
     expect(mockStartNewAgentThread).toHaveBeenLastCalledWith({
       agentId: "main",
       agentName: "Main Agent",
@@ -1140,6 +1152,7 @@ describe("ThreadSidebarContent", () => {
 
     // Clicking is explicit user intent, so B may promote without remounting.
     fireEvent.click(refreshedB)
+    flush()
     await waitFor(() =>
       expect(
         refreshedB.compareDocumentPosition(endpointA) &
@@ -1237,6 +1250,7 @@ describe("ThreadSidebarContent", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Load older search results" })
     )
+    flush()
     expect(searchState.fetchNextPage).toHaveBeenCalledOnce()
   })
 

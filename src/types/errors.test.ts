@@ -3,10 +3,58 @@ import {
   AuthRequiredError,
   DittoBackendError,
   getErrorCode,
+  isConnectorSendRejected,
   isProviderKeyUndecryptableError,
   isUsageAccessError,
   ProblemDetailError,
 } from "./errors"
+
+describe("isConnectorSendRejected", () => {
+  const payload = {
+    status: 422,
+    message: "Nothing was sent. Try again.",
+    code: "connector_send_rejected",
+    action: "fix_input",
+    params: { actionId: "exact-action", sessionId: "exact-session" },
+  }
+  it("requires the exact typed rejection proof", () => {
+    expect(
+      isConnectorSendRejected(
+        new DittoBackendError(payload),
+        "exact-action",
+        "exact-session"
+      )
+    ).toBe(true)
+  })
+  it.each([
+    { status: 500 },
+    { code: "connector_operation_failed" },
+    { action: "retry" },
+    { params: undefined },
+    { params: [] },
+    { params: { actionId: "other", sessionId: "exact-session" } },
+    { params: { actionId: "exact-action", sessionId: "other" } },
+    { params: { actionId: 1, sessionId: "exact-session" } },
+  ])("rejects mismatched proof %j", (change) => {
+    expect(
+      isConnectorSendRejected(
+        new DittoBackendError({ ...payload, ...change } as never),
+        "exact-action",
+        "exact-session"
+      )
+    ).toBe(false)
+  })
+  it("does not accept message text, loose objects or a nested cause as proof", () => {
+    for (const error of [
+      new Error(payload.message),
+      payload,
+      new Error("outer", { cause: new DittoBackendError(payload) }),
+    ])
+      expect(
+        isConnectorSendRejected(error, "exact-action", "exact-session")
+      ).toBe(false)
+  })
+})
 
 describe("getErrorCode", () => {
   it("reads a typed backend error code", () => {

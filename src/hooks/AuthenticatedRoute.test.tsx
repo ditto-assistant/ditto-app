@@ -72,6 +72,51 @@ describe("AuthenticatedRoute", () => {
     )
   })
 
+  it.each([
+    "/connections/apps",
+    "/settings/apps",
+    "/connections",
+    // Retired Customize alias (DITTO-2472).
+    "/customize/apps",
+  ])(
+    "preserves connector selection through sign-in at %s",
+    async (pathname) => {
+      const search = "?connect=groupme&tab=x"
+      const destination = pathname + search
+      mocks.location = { pathname, search }
+      render(() => (
+        <AuthenticatedRoute preserveRedirect={false}>
+          <div>Connection</div>
+        </AuthenticatedRoute>
+      ))
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith(
+          `/login?authReason=signed-out&redirect=${encodeURIComponent(destination)}`
+        )
+      )
+    }
+  )
+
+  // The backend writes /connections/mcp; MCP is a Settings page now
+  // (DITTO-2472), so its own URL and the /customize alias are kept too.
+  it.each(["/connections/mcp", "/settings/mcp", "/customize/mcp"])(
+    "preserves an MCP reconnect notice's server through sign-in at %s",
+    async (pathname) => {
+      const search = "?reconnect=srv-1"
+      mocks.location = { pathname, search }
+      render(() => (
+        <AuthenticatedRoute preserveRedirect={false}>
+          <div>MCP servers</div>
+        </AuthenticatedRoute>
+      ))
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith(
+          `/login?authReason=signed-out&redirect=${encodeURIComponent(pathname + search)}`
+        )
+      )
+    }
+  )
+
   it.each(["/settings/friends", "/settings/companies"])(
     "returns signed-out invite recipients to %s after login",
     async (pathname) => {

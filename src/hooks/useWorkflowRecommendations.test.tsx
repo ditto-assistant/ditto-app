@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -79,6 +80,7 @@ beforeEach(() => {
   state.openTarget.mockReset()
   state.fetches = 0
   setTestFlags(WORKFLOW_FLAGS_ON)
+  flush()
 })
 afterEach(() => {
   cleanup()
@@ -92,11 +94,14 @@ describe("useWorkflowStarter", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Suggestion strong" })
     )
+    flush()
     expect(state.openTarget).toHaveBeenCalledWith({
       recommendationId: "strong",
       fromStarter: true,
     })
+    flush()
     expect(await screen.findByText("No starter")).toBeVisible()
+    flush()
     expect(readStarterRecord("starter-user")).toMatchObject({
       id: "strong",
       used: true,
@@ -106,6 +111,7 @@ describe("useWorkflowStarter", () => {
     // The same week, even with another strong suggestion open: nothing.
     renderStarter()
     await new Promise((done) => setTimeout(done, 20))
+    flush()
     expect(screen.getByText("No starter")).toBeVisible()
   })
 
@@ -117,6 +123,7 @@ describe("useWorkflowStarter", () => {
     // A stronger one arrives mid-week; the week's offer stays the same.
     state.list = [rec("stronger", 0.99), rec("strong", 0.93)]
     renderStarter()
+    flush()
     expect(
       await screen.findByRole("button", { name: "Suggestion strong" })
     ).toBeVisible()
@@ -133,6 +140,7 @@ describe("useWorkflowStarter", () => {
     )
     state.list = [rec("fresh", 0.9)]
     renderStarter()
+    flush()
     expect(
       await screen.findByRole("button", { name: "Suggestion fresh" })
     ).toBeVisible()
@@ -145,7 +153,9 @@ describe("useWorkflowStarter", () => {
     state.list = [rec("unsure", 0.84)]
     renderStarter()
     await new Promise((done) => setTimeout(done, 20))
+    flush()
     expect(screen.getByText("No starter")).toBeVisible()
+    flush()
     expect(readStarterRecord("starter-user")).toBeUndefined()
   })
 
@@ -155,8 +165,11 @@ describe("useWorkflowStarter", () => {
     await screen.findByRole("button", { name: "Suggestion strong" })
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
     // Closing isn't using it, and nothing else takes its place this week.
+    flush()
     expect(await screen.findByText("No starter")).toBeVisible()
+    flush()
     expect(state.openTarget).not.toHaveBeenCalled()
+    flush()
     expect(readStarterRecord("starter-user")?.used).toBeUndefined()
     cleanup()
 
@@ -164,9 +177,11 @@ describe("useWorkflowStarter", () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(Date.now() + 8 * 24 * 60 * 60 * 1000)
     renderStarter()
+    flush()
     expect(
       await screen.findByRole("button", { name: "Suggestion next" })
     ).toBeVisible()
+    flush()
     expect(
       screen.queryByRole("button", { name: "Suggestion strong" })
     ).toBeNull()
@@ -174,14 +189,20 @@ describe("useWorkflowStarter", () => {
 
   it("offers nothing, and asks for nothing, with workflow_recommendations off", async () => {
     setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_recommendations: false })
+    flush()
     state.list = [rec("strong", 0.93)]
     renderStarter()
     await new Promise((done) => setTimeout(done, 20))
+    flush()
     expect(screen.getByText("No starter")).toBeVisible()
+    flush()
     expect(state.fetches).toBe(0)
+    flush()
     expect(readStarterRecord("starter-user")).toBeUndefined()
     // Turned on (a rollout): it loads and offers, with no remount.
     setTestFlags(WORKFLOW_FLAGS_ON)
+    flush()
+    flush()
     expect(
       await screen.findByRole("button", { name: "Suggestion strong" })
     ).toBeVisible()

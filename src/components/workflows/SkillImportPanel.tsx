@@ -1,5 +1,5 @@
 import { type Component, createSignal, For, onCleanup, Show } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import { importSkill, MAX_SKILL_BYTES, type SkillImport } from "@/api/recipes"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
@@ -194,7 +194,7 @@ export const SkillImportPanel: Component<{
             )}
             value={text()}
             disabled={busy()}
-            aria-invalid={tooBig() || undefined}
+            aria-invalid={tooBig() || undefined ? "true" : "false"}
             onInput={(e) => onText(e.currentTarget.value)}
           />
         </label>

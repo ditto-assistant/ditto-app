@@ -1,5 +1,5 @@
-import { createSignal } from "solid-js"
-import { requestAI } from "@/hooks/useHomeScreen"
+import { createSignal, flush } from "solid-js"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import type { PendingWorkflowDraft } from "./workflowDraft"
 
@@ -38,13 +38,13 @@ const [pendingTarget, setPendingTarget] = createSignal<WorkflowTarget | null>(
   null
 )
 
-/** Open Customize → Workflows at `target`. */
+/** Open Settings → Workflows at `target`. */
 export function openWorkflowTarget(target: WorkflowTarget): void {
   // Park the target only once leaving is approved: if an unsaved-changes
   // guard declines, a parked target would fire the next time Workflows opens.
   runAfterSurfaceLeave(() => {
     setPendingTarget({ ...target })
-    requestAI("workflows")
+    requestSettings("workflows")
   })
 }
 
@@ -53,6 +53,7 @@ export const pendingWorkflowTarget = pendingTarget
 
 /** Take the pending target (once). */
 export function consumeWorkflowTarget(): WorkflowTarget | null {
+  flush()
   const target = pendingTarget()
   if (target) setPendingTarget(null)
   return target
@@ -68,18 +69,26 @@ const linksHere = (target: URL): boolean =>
   target.host === window.location.host
 
 /**
+ * Every path that opens Workflows. The backend writes /ai/workflows (and once
+ * wrote /settings/recipes); Workflows is a Settings page now (DITTO-2472), so
+ * its own URL and the /customize alias count too.
+ */
+const WORKFLOWS_PATHS = new Set([
+  "/settings/workflows",
+  "/settings/recipes",
+  "/ai/workflows",
+  "/customize/workflows",
+])
+
+/**
  * The run a workflow link points at (the backend's workflowRunHref:
- * /settings/recipes?r=<workflow>&run=<run>, or the same under /ai/workflows),
- * when the link is to this app; undefined for any other link.
+ * /settings/recipes?r=<workflow>&run=<run>, or the same under any Workflows
+ * path), when the link is to this app; undefined for any other link.
  */
 export function workflowRunFromHref(
   target: URL
 ): { recipeId: string; runId: string } | undefined {
-  if (
-    !linksHere(target) ||
-    (target.pathname !== "/settings/recipes" &&
-      target.pathname !== "/ai/workflows")
-  )
+  if (!linksHere(target) || !WORKFLOWS_PATHS.has(target.pathname))
     return undefined
   const recipeId = target.searchParams.get("r")
   const runId = target.searchParams.get("run")
@@ -92,7 +101,7 @@ export function workflowRunFromHref(
  * link is to this app; undefined for any other link.
  */
 export function workflowDraftFromHref(target: URL): string | undefined {
-  if (!linksHere(target) || target.pathname !== "/ai/workflows")
+  if (!linksHere(target) || !WORKFLOWS_PATHS.has(target.pathname))
     return undefined
   return target.searchParams.get("draft") || undefined
 }

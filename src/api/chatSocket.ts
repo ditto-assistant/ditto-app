@@ -1,3 +1,4 @@
+import { MessageContextSchema } from "@/types/messageContext"
 /**
  * Realtime chat socket client for the v5 agent-chat WebSocket protocol.
  *
@@ -27,6 +28,7 @@
 import { createSignal } from "solid-js"
 import { z } from "zod"
 import { getToken } from "@/api/auth"
+import { getErrorStatus } from "@/types/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
@@ -34,6 +36,10 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { DittoHTTPError } from "@/types/errors"
+import {
+  desktopMusicLease,
+  withDesktopMusicMetadata,
+} from "@/desktop/desktopMusicTools"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
 
@@ -146,6 +152,14 @@ export const ChatSocketEventSchema = z.object({
   agentTitle: z.string().optional().default(""),
   role: z.string().optional().default(""),
   content: z.string().optional().default(""),
+  messageContext: MessageContextSchema.optional().catch(undefined),
+  // Server-owned delivery origins the live feed draws differently. Anything
+  // else is dropped, never trusted as a label. approval_outcome is the turn
+  // the backend starts once a card's decision lands (DITTO-2468).
+  messageOrigin: z
+    .enum(["mcp", "approval_outcome"])
+    .optional()
+    .catch(undefined),
   metadata: MetadataSchema,
   data: z.unknown().optional(),
   error: z.string().optional().default(""),
@@ -260,6 +274,44 @@ export class ChatCommandError extends Error {
     this.code = event.code ?? ""
     this.retryable = event.retryable ?? false
   }
+}
+
+/** The server is still executing this commandID: ask again, never resend new. */
+export function isCommandInProgress(error: unknown): boolean {
+  return (
+    error instanceof ChatCommandError && error.code === "command_in_progress"
+  )
+}
+
+/**
+ * A rejection the server made deliberately and will make again: the turn was
+ * NOT accepted. Everything else after dispatch (timeouts, a dropped socket, a
+ * network error, an answer we could not read, a retryable nack) may leave it
+ * unknown whether the server has the turn; see `isUnknownCommandOutcome`.
+ */
+export function isDefinitiveCommandRejection(error: unknown): boolean {
+  return (
+    error instanceof ChatCommandError &&
+    !error.retryable &&
+    error.code !== "command_in_progress"
+  )
+}
+
+/**
+ * After dispatch, a failure that says nothing about whether the server has
+ * the turn: a timeout, a dropped socket, a network error, a gateway error in
+ * front of the API, or a retryable nack. The backend answers
+ * `temporarily_unavailable` (retryable) when its transaction commit fails,
+ * and a failed commit may still have landed, so a retryable nack does not
+ * prove the turn was refused. `command_in_progress` is excluded: the caller
+ * treats it as accepted. A non-retryable nack, or a response the API itself
+ * produced, is a real answer.
+ */
+export function isUnknownCommandOutcome(error: unknown): boolean {
+  if (error instanceof ChatCommandError)
+    return error.retryable && error.code !== "command_in_progress"
+  const status = getErrorStatus(error)
+  return status === undefined || status === 408 || status >= 502
 }
 
 export function chatCommandResult(
@@ -464,8 +516,10 @@ export function chatSocketURL(
 }
 
 export async function executeChatCommandREST(
-  command: ChatCommandRequest
+  command: ChatCommandRequest,
+  userID?: string
 ): Promise<ChatSocketEvent> {
+  command = musicCommand(command, userID)
   const event = await fetchDittoAPIOrThrow(
     "/api/v5/agents/chat/commands",
     ChatSocketEventSchema,
@@ -483,6 +537,33 @@ function newChatCommandID(): string {
     globalThis.crypto?.randomUUID?.() ??
     `command-${Date.now()}-${Math.random().toString(36).slice(2)}`
   )
+}
+
+function musicCommand(
+  command: ChatCommandRequest,
+  userID?: string
+): ChatCommandRequest {
+  if (command.name !== "turn.submit" && command.name !== "turn.edit.commit")
+    return command
+  const value = command.payload.metadata
+  const metadata =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined
+  const current = withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID)
+  return {
+    ...command,
+    payload: {
+      ...command.payload,
+      metadata:
+        command.name === "turn.edit.commit"
+          ? {
+              ...current,
+              desktopToolsLease: desktopMusicLease(getAPIBaseURL(), userID),
+            }
+          : current,
+    },
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -573,6 +654,9 @@ export interface ChatSocketClient {
 
 const PERSIST_DEBOUNCE_MS = 250
 const CHAT_COMMAND_ACK_TIMEOUT_MS = 8_000
+/** Retries of a command the server reports as still executing (~7.5s total). */
+const CHAT_COMMAND_IN_PROGRESS_RETRIES = 5
+const CHAT_COMMAND_IN_PROGRESS_RETRY_MS = 500
 // A hung ws-session mint must not pin `dialing=true` forever (that permanently
 // blocks all reconnection). Bound it and fall through to the reconnect path.
 const MINT_TICKET_TIMEOUT_MS = 30_000
@@ -603,6 +687,30 @@ interface ChatStreamSequenceState {
   terminal: boolean
   graphID: string
   threadID: string
+  /** The queue turn this stream answers, to match its `message` frames. */
+  turnID: string
+}
+
+/**
+ * How long a queue row's `message completed` frame waits for its stream's
+ * terminal frame before it is delivered anyway. After a reconnect the server
+ * replays the user topic (which carries the completion) before the thread
+ * topic and the resume reply (which carry the missed answer text and
+ * `stream.done`); those follow within a few hundred milliseconds.
+ */
+export const CHAT_COMPLETION_REPLAY_GRACE_MS = 2_500
+
+function isStreamTerminalType(type: string): boolean {
+  return (
+    type === "stream.done" ||
+    type === "stream.chat.done" ||
+    type === "stream.error"
+  )
+}
+
+interface DeferredQueueCompletion {
+  events: ChatSocketEvent[]
+  timer: ReturnType<typeof setTimeout>
 }
 
 export function createChatSocketClient(
@@ -640,12 +748,20 @@ export function createChatSocketClient(
   let backgrounded = false
 
   const topics = new Set<string>()
+  const requestedTopics = new Set<string>()
+  const topicRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  // A rejection is terminal for this subscription attempt. Keeping it in the
+  // full desired set retries it whenever ANY other topic changes or we reconnect.
+  // Only still-requested topics get bounded automatic retries. Retained,
+  // off-screen topics must not be revived by reconnect/visibility wakeups.
+  const deniedTopics = new Map<string, { attempts: number; retryAt: number }>()
   const activeStreams = new Set<string>()
   const lastEventIDs = readChatSocketLastEventIDs(userID)
   const pendingSends: string[] = []
   const pendingCommands = new Map<string, PendingChatCommand>()
   const turnEventFallbacks = new Map<string, AbortController>()
   const streamSequences = new Map<string, ChatStreamSequenceState>()
+  const deferredCompletions = new Map<string, DeferredQueueCompletion>()
   const statusListeners = new Set<(status: ChatSocketStatus) => void>()
   const capabilityListeners = new Set<
     (capabilities: readonly string[]) => void
@@ -708,6 +824,7 @@ export function createChatSocketClient(
         graphID: event.graphID,
         threadID:
           event.threadID || parseThreadTopic(event.topic)?.threadID || "",
+        turnID: event.turnID || event.messageID || "",
       }
       streamSequences.set(event.streamID, state)
       // Bound completed-stream dedupe state for long-running app sessions.
@@ -718,8 +835,59 @@ export function createChatSocketClient(
     } else {
       if (!state.graphID && event.graphID) state.graphID = event.graphID
       if (!state.threadID && event.threadID) state.threadID = event.threadID
+      if (!state.turnID) state.turnID = event.turnID || event.messageID || ""
     }
     return state
+  }
+
+  // DITTO-2041: a queue row's `message completed` that arrives while its
+  // stream is still open means the stream frames between the client's last
+  // seq and `stream.done` are still to come (on a reconnect the server
+  // replays the user topic first). Delivered now, listeners take it for a
+  // lost `stream.done`: they finalize from the partial answer and refetch.
+  // Hold it until the stream's terminal frame is delivered, a resume.miss
+  // says the frames are gone, or the grace period ends — and ask for the
+  // missing frames in case no resume is already on its way.
+  function deferQueueCompletion(event: ChatSocketEvent): boolean {
+    if (event.type !== "message" || event.status !== "completed") return false
+    const turnID = event.turnID || event.messageID || event.id
+    if (!turnID) return false
+    let streamID = ""
+    for (const [id, state] of streamSequences) {
+      // Keep the newest: a retried turn can leave an older open stream.
+      if (!state.terminal && state.turnID === turnID) streamID = id
+    }
+    if (!streamID) return false
+    const deferred = deferredCompletions.get(streamID)
+    if (deferred) {
+      deferred.events.push(event)
+      return true
+    }
+    deferredCompletions.set(streamID, {
+      events: [event],
+      timer: setTimeout(
+        () => releaseQueueCompletions(streamID),
+        CHAT_COMPLETION_REPLAY_GRACE_MS
+      ),
+    })
+    const state = streamSequences.get(streamID)
+    if (state) requestStreamResume(streamID, state)
+    return true
+  }
+
+  function releaseQueueCompletions(streamID: string) {
+    const deferred = deferredCompletions.get(streamID)
+    if (!deferred) return
+    deferredCompletions.delete(streamID)
+    clearTimeout(deferred.timer)
+    for (const event of deferred.events) deliverServerEvent(event)
+  }
+
+  function clearDeferredCompletions() {
+    for (const deferred of deferredCompletions.values()) {
+      clearTimeout(deferred.timer)
+    }
+    deferredCompletions.clear()
   }
 
   function requestStreamResume(
@@ -748,7 +916,7 @@ export function createChatSocketClient(
       state.pending.delete(state.lastSeq + 1)
       state.lastSeq += 1
       ready.push(next)
-      if (next.type === "stream.done" || next.type === "stream.error") {
+      if (isStreamTerminalType(next.type)) {
         state.terminal = true
       }
       next = state.pending.get(state.lastSeq + 1)
@@ -874,10 +1042,38 @@ export function createChatSocketClient(
     })
   }
 
+  /**
+   * The same commandID retried after a socket drop or ack timeout can reach
+   * the server while the first copy is still executing; it answers
+   * `command_in_progress`. That is not a rejection (DITTO-2541): the command
+   * is being carried out, and the server replays its one canonical result
+   * once it commits. Ask again with the SAME commandID until it settles.
+   */
+  async function commandOverRESTUntilSettled(
+    command: ChatCommandRequest
+  ): Promise<ChatSocketEvent> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await commandOverREST(command)
+      } catch (error) {
+        if (
+          !isCommandInProgress(error) ||
+          attempt >= CHAT_COMMAND_IN_PROGRESS_RETRIES ||
+          !started
+        )
+          throw error
+        await new Promise((resolve) =>
+          setTimeout(resolve, CHAT_COMMAND_IN_PROGRESS_RETRY_MS * (attempt + 1))
+        )
+        if (!started) throw error
+      }
+    }
+  }
+
   async function commandOverREST(
     command: ChatCommandRequest
   ): Promise<ChatSocketEvent> {
-    const event = await executeChatCommandREST(command)
+    const event = await executeChatCommandREST(command, userID)
     const result = chatCommandResult(event)
     const messages = result?.messages ?? []
     if (messages.length > 0) {
@@ -1119,7 +1315,72 @@ export function createChatSocketClient(
     }
   }
 
+  function clearTopicRetry(topic: string) {
+    const timer = topicRetryTimers.get(topic)
+    if (timer !== undefined) clearTimeout(timer)
+    topicRetryTimers.delete(topic)
+  }
+
+  function scheduleTopicRetry(topic: string) {
+    const denied = deniedTopics.get(topic)
+    if (
+      !started ||
+      !requestedTopics.has(topic) ||
+      !denied ||
+      denied.attempts > 3 ||
+      topicRetryTimers.has(topic)
+    )
+      return
+    topicRetryTimers.set(
+      topic,
+      setTimeout(
+        () => {
+          topicRetryTimers.delete(topic)
+          if (!started || !requestedTopics.has(topic)) return
+          topics.add(topic)
+          if (socket && socketOpen && socket.readyState === WS_OPEN) {
+            sendFullSubscribe(socket)
+          }
+        },
+        Math.max(0, denied.retryAt - Date.now())
+      )
+    )
+  }
+
   function handleServerEvent(event: ChatSocketEvent) {
+    if (
+      event.type === "error" &&
+      event.code === "topic_forbidden" &&
+      event.topic
+    ) {
+      const previous = deniedTopics.get(event.topic)
+      // Unsolicited duplicates neither restart backoff nor touch storage.
+      const hadTopic = topics.delete(event.topic)
+      const hadCursor = Object.hasOwn(lastEventIDs, event.topic)
+      if (previous && !hadTopic && !hadCursor) return
+      const attempts = (previous?.attempts ?? 0) + 1
+      deniedTopics.set(event.topic, {
+        attempts,
+        retryAt:
+          Date.now() +
+          Math.min(300_000, 30_000 * 2 ** Math.min(attempts - 1, 4)),
+      })
+      delete lastEventIDs[event.topic]
+      if (hadCursor) flushPersist()
+      clearTopicRetry(event.topic)
+      scheduleTopicRetry(event.topic)
+      // One error reaches the toast/inbox per rejected topic, even if the
+      // backend supplied a fresh reference for each frame. Healthy topics and
+      // the socket stay connected; no reconnect can fix an authorization denial.
+      if (!previous) emitEvent(event)
+      // Denials are not replayable data: even an eventID must not restore
+      // the cursor that was just removed.
+      return
+    }
+    if (event.type === "subscribed" && event.topic) {
+      deniedTopics.delete(event.topic)
+      clearTopicRetry(event.topic)
+    }
     // Transport cursors are per TOPIC, while stream rendering is deduped by
     // (streamID, seq) across the thread + userstream fan-out. Record the raw
     // frame before stream dedupe so both topic cursors advance even when the
@@ -1133,9 +1394,28 @@ export function createChatSocketClient(
         graphID: event.graphID || state?.graphID || "",
         threadID: event.threadID || state?.threadID || "",
       })
+      // The missed frames are gone; the completion is now the only signal.
+      releaseQueueCompletions(event.streamID)
       return
     }
-    for (const ready of orderedStreamEvents(event)) deliverServerEvent(ready)
+    if (deferQueueCompletion(event)) return
+    for (const ready of orderedStreamEvents(event)) {
+      deliverServerEvent(ready)
+      if (
+        ready.streamID &&
+        isStreamTerminalType(ready.type) &&
+        deferredCompletions.has(ready.streamID)
+      ) {
+        // Release in a later task, as a live completion arrives. A listener
+        // refetches the conversation on completion, and a refetch started in
+        // the same task as the terminal frame holds the whole render (the
+        // finished reply included) until that read returns.
+        const streamID = ready.streamID
+        const deferred = deferredCompletions.get(streamID)!
+        clearTimeout(deferred.timer)
+        deferred.timer = setTimeout(() => releaseQueueCompletions(streamID), 0)
+      }
+    }
   }
 
   function recordTransportCursor(event: ChatSocketEvent) {
@@ -1274,12 +1554,14 @@ export function createChatSocketClient(
       dialing = false
       removeLifecycleListeners()
       clearReconnectTimer()
+      for (const topic of topicRetryTimers.keys()) clearTopicRetry(topic)
       teardownSocket()
       rejectPendingCommands(
         new ChatSocketUnavailableError("Chat socket closed")
       )
       for (const controller of turnEventFallbacks.values()) controller.abort()
       turnEventFallbacks.clear()
+      clearDeferredCompletions()
       pendingSends.length = 0
       activeStreams.clear()
       backgrounded = false
@@ -1310,14 +1592,27 @@ export function createChatSocketClient(
       return () => eventListeners.delete(listener)
     },
     subscribe(topic) {
-      if (!topic || topics.has(topic)) return
+      if (!topic) return
+      requestedTopics.add(topic)
+      if (topics.has(topic)) return
+      const denied = deniedTopics.get(topic)
+      if (denied && Date.now() < denied.retryAt) {
+        scheduleTopicRetry(topic)
+        return
+      }
+      clearTopicRetry(topic)
       topics.add(topic)
       // Send the FULL set (server reconciles to it). Not open: resent in onopen.
       if (socket && socketOpen && socket.readyState === WS_OPEN) {
         sendFullSubscribe(socket)
       }
     },
-    unsubscribe() {
+    unsubscribe(topic) {
+      requestedTopics.delete(topic)
+      clearTopicRetry(topic)
+      // A retry queued while offline has not been accepted; do not carry it
+      // into a later reconnect after the caller has left this thread.
+      if (deniedTopics.has(topic)) topics.delete(topic)
       // Intentionally ADDITIVE: keep thread subscriptions for the session and
       // never drop them here. The server's subscribe reconciler drops whatever
       // is absent from a received set, so shrinking the set (then re-sending it
@@ -1325,9 +1620,9 @@ export function createChatSocketClient(
       // each turn's `["sessions"]` invalidation, activeThreadId()/activeKgID()
       // can transiently flip, re-running the effect and — if we dropped — killing
       // the live thread subscription mid-stream (the "streams stop after 1-2
-      // messages" bug). Extra subscriptions are harmless (the FE renders only the
-      // active thread; off-thread frames are ignored/rehydrated) and are exactly
-      // the multi-stream direction. The set is re-sent verbatim on reconnect.
+      // messages" bug). Retained topics are pruned on topic_forbidden so a
+      // removed thread cannot poison subsequent subscribe sets. Off-thread
+      // streams still receive their terminal frames.
     },
     subscribedTopics: () => [...topics],
     lastEventID: (topic) => lastEventIDs[topic] ?? "",
@@ -1339,16 +1634,25 @@ export function createChatSocketClient(
         ...input,
         commandID: input.commandID || newChatCommandID(),
       }
+      const localCommand = musicCommand(command, options.userID)
       if (socket && socketOpen && socket.readyState === WS_OPEN) {
         try {
-          return await commandOverSocket(command)
+          return await commandOverSocket(localCommand)
         } catch (error) {
-          if (!(error instanceof ChatSocketUnavailableError) || !started) {
+          if (
+            !(
+              error instanceof ChatSocketUnavailableError ||
+              isCommandInProgress(error)
+            ) ||
+            !started
+          ) {
             throw error
           }
         }
       }
-      return commandOverREST(command)
+      // Same commandID throughout: a retry of command_in_progress asks about
+      // this very command, never submits a new one.
+      return commandOverRESTUntilSettled(localCommand)
     },
     enqueue(topic, input) {
       return sendFrame({
@@ -1356,7 +1660,11 @@ export function createChatSocketClient(
         topic,
         clientMessageID: input.clientMessageID,
         content: input.content,
-        metadata: input.metadata,
+        metadata: withDesktopMusicMetadata(
+          input.metadata,
+          getAPIBaseURL(),
+          options.userID
+        ),
       })
     },
     claim(topic) {
@@ -1368,7 +1676,14 @@ export function createChatSocketClient(
         topic,
         messageID,
         content: input.content,
-        metadata: input.metadata,
+        metadata: {
+          ...withDesktopMusicMetadata(
+            input.metadata,
+            getAPIBaseURL(),
+            options.userID
+          ),
+          desktopToolsLease: desktopMusicLease(getAPIBaseURL(), options.userID),
+        },
       })
     },
     sendStatus(topic, messageID, statusValue) {
@@ -1536,7 +1851,13 @@ export function enqueueChatMessageREST(
       return `${path}?kg=${encodeURIComponent(kgID)}`
     },
     ChatSocketEventSchema,
-    { method: "POST", body: input }
+    {
+      method: "POST",
+      body: {
+        ...input,
+        metadata: withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+      },
+    }
   )
 }
 
@@ -1567,7 +1888,16 @@ export function editQueuedChatMessageREST(
         agentID || "main"
       )}/chat/messages/${encodeURIComponent(messageID)}?kg=${encodeURIComponent(kgID)}`,
     ChatSocketEventSchema,
-    { method: "PATCH", body: input }
+    {
+      method: "PATCH",
+      body: {
+        ...input,
+        metadata: {
+          ...withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+          desktopToolsLease: desktopMusicLease(getAPIBaseURL()),
+        },
+      },
+    }
   )
 }
 

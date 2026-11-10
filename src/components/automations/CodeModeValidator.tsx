@@ -5,8 +5,6 @@ import {
   createMemo,
   createSignal,
   For,
-  on,
-  onCleanup,
   Show,
 } from "solid-js"
 import {
@@ -112,13 +110,14 @@ export const CodeModeValidator: Component<{
 
   // Debounced auto-validation as the user edits.
   createEffect(
-    on(
-      () => props.script,
-      () => {
-        const t = setTimeout(runValidation, 800)
-        onCleanup(() => clearTimeout(t))
+    () => props.script,
+    () => {
+      const timer = setTimeout(runValidation, 800)
+      return () => {
+        clearTimeout(timer)
+        ++gen
       }
-    )
+    }
   )
 
   return (

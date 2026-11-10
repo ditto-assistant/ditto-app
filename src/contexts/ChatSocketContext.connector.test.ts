@@ -1,5 +1,7 @@
+import { flush } from "solid-js"
 import { type InfiniteData, QueryClient } from "@tanstack/solid-query"
 import { describe, expect, it, vi } from "vitest"
+
 import {
   type ChatSocketEvent,
   ChatSocketEventSchema,
@@ -65,14 +67,22 @@ describe("applyConnectorRealtimeEvent", () => {
       topic: userTopic(uid),
       data: { provider: "telegram", connectionID: "connection-1" },
     })
+
+    flush()
     expect(
       applyConnectorRealtimeEvent(frame, uid, queryClient, { enqueue })
     ).toBe(true)
+
+    flush()
     expect(enqueue).toHaveBeenLastCalledWith([
       ["connector-attention", uid],
       ["notifications", "inbox", uid],
     ])
+
+    flush()
     expect(connectorProjectionRevision()).toBe(revision + 1)
+
+    flush()
     expect(
       applyConnectorRealtimeEvent(
         { ...frame, topic: userTopic("other") },
@@ -81,7 +91,11 @@ describe("applyConnectorRealtimeEvent", () => {
         { enqueue }
       )
     ).toBe(false)
+
+    flush()
     expect(enqueue).toHaveBeenLastCalledWith([])
+
+    flush()
     expect(connectorProjectionRevision()).toBe(revision + 1)
   })
 
@@ -89,6 +103,7 @@ describe("applyConnectorRealtimeEvent", () => {
     const queryClient = new QueryClient()
     const enqueue = vi.fn()
 
+    flush()
     expect(
       applyConnectorRealtimeEvent(
         event({ sessionIDs: [sessionID], requiresRefresh: true }),
@@ -97,6 +112,8 @@ describe("applyConnectorRealtimeEvent", () => {
         { enqueue }
       )
     ).toBe(true)
+
+    flush()
     expect(enqueue).toHaveBeenCalledWith([
       key,
       ["connector-thread-read-states", uid],
@@ -107,6 +124,7 @@ describe("applyConnectorRealtimeEvent", () => {
     const queryClient = new QueryClient()
     const enqueue = vi.fn()
     queryClient.setQueryData(key, page(message([])))
+    flush()
 
     const apply = (reactions: ConnectorMessage["reactions"]) =>
       applyConnectorRealtimeEvent(
@@ -124,10 +142,13 @@ describe("applyConnectorRealtimeEvent", () => {
     apply([{ emoji: "❤️", customEmojiId: "", count: 2, byMe: false }])
     apply([])
 
+    flush()
     expect(
       queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
         ?.pages[0].messages[0].reactions
     ).toEqual([])
+
+    flush()
     expect(enqueue).toHaveBeenCalledTimes(4)
   })
 })

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find and manage connected apps more easily",
+          "description": "The app directory has a more compact layout with clearer connection statuses, searchable categories and sorting options. Keep track of connected apps and find the ones that are available or need attention."
+        },
+        {
+          "type": "new",
+          "title": "Discover apps related to your memories",
+          "description": "When app suggestions are available for your account, a Suggested filter can surface services related to your memories. Suggestions are optional and depend on feature access."
+        }
+      ]
+    }
+  ]
+}

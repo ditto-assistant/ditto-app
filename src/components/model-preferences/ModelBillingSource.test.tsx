@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -34,7 +35,7 @@ vi.mock("@/hooks/useKeyStorage", () => ({
     },
     refetch: mocks.refetchKeys,
   }),
-  useUpdateUserKeys: () => ({ mutateAsync: mocks.mutate }),
+  useUpdateUserKeys: () => ({ mutate: mocks.mutate }),
 }))
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
@@ -105,13 +106,14 @@ describe("ModelBillingSource", () => {
     expect(dittoButton()).toHaveTextContent("$60.00")
     expect(dittoButton()).toHaveAttribute("aria-pressed", "true")
     expect(keyButton()).toBeEnabled()
-    expect(keyButton()).toHaveTextContent("Add key in Usage")
+    expect(keyButton()).toHaveTextContent("Add your key")
     expect(keyButton()).not.toHaveAttribute("aria-pressed")
     fireEvent.click(dittoButton())
+    flush()
     expect(mocks.mutate).not.toHaveBeenCalled()
   })
 
-  it("opens provider key setup in Usage and closes a containing picker without changing billing", () => {
+  it("opens provider key setup in Models and closes a containing picker without changing billing", () => {
     setup()
     const onConfigureKey = vi.fn()
     render(() => (
@@ -121,9 +123,12 @@ describe("ModelBillingSource", () => {
         onConfigureKey={onConfigureKey}
       />
     ))
+    flush()
     fireEvent.click(keyButton())
+    flush()
     expect(onConfigureKey).toHaveBeenCalledOnce()
-    expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("usage")
+    // Provider keys live on Models now (DITTO-2127).
+    expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("models")
     expect(mocks.mutate).not.toHaveBeenCalled()
     expect(mocks.refetchKeys).not.toHaveBeenCalled()
   })
@@ -133,6 +138,7 @@ describe("ModelBillingSource", () => {
     state.mount()
     expect(keyButton()).toHaveAttribute("aria-pressed", "true")
     state.setProvider("openai")
+    flush()
     expect(dittoButton()).toHaveAttribute("aria-pressed", "true")
     expect(keyButton()).toBeEnabled()
     expect(mocks.mutate).not.toHaveBeenCalled()
@@ -153,10 +159,12 @@ describe("ModelBillingSource", () => {
         pending: false,
         error: false,
       })
+      flush()
       return { isError: false }
     })
     state.mount()
     fireEvent.click(dittoButton())
+    flush()
     await waitFor(() => expect(mocks.refetchUser).toHaveBeenCalled())
     expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith([
       { provider: "openrouter", enabled: false },
@@ -169,6 +177,7 @@ describe("ModelBillingSource", () => {
     )
     expect(dittoButton()).toBeEnabled()
     state.setProvider("openai")
+    flush()
     expect(keyButton()).toHaveAttribute("aria-pressed", "true")
   })
 
@@ -183,10 +192,12 @@ describe("ModelBillingSource", () => {
         pending: false,
         error: false,
       })
+      flush()
       return { isError: false }
     })
     state.mount()
     fireEvent.click(keyButton())
+    flush()
     await waitFor(() =>
       expect(keyButton()).toHaveAttribute("aria-pressed", "true")
     )
@@ -198,6 +209,7 @@ describe("ModelBillingSource", () => {
   it("uses the stored Claude key ID for the Anthropic catalog", async () => {
     setup([key("claude", true)], "anthropic").mount()
     fireEvent.click(dittoButton())
+    flush()
     await waitFor(() =>
       expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith([
         { provider: "claude", enabled: false },
@@ -215,6 +227,7 @@ describe("ModelBillingSource", () => {
     ).mount()
     expect(dittoButton()).toHaveAttribute("aria-pressed", "true")
     fireEvent.click(keyButton())
+    flush()
     await waitFor(() =>
       expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith([
         { provider: "openai", enabled: true },
@@ -226,14 +239,17 @@ describe("ModelBillingSource", () => {
     "does not claim a route while %s is pending",
     (query) => {
       const state = setup()
-      if (query === "keys")
+      if (query === "keys") {
         state.setKeyState({ keys: [], pending: true, error: false })
-      else
+        flush()
+      } else {
         state.setUserState({
           balance: 60_000_000_000,
           pending: true,
           error: false,
         })
+        flush()
+      }
       state.mount()
       expect(dittoButton()).toHaveAttribute("aria-pressed", "false")
       expect(keyButton()).not.toHaveAttribute("aria-pressed", "true")
@@ -245,8 +261,10 @@ describe("ModelBillingSource", () => {
   it("offers retry after load failure without assuming Ditto routing", async () => {
     const state = setup()
     state.setKeyState({ keys: [], pending: false, error: true })
+    flush()
     mocks.refetchKeys.mockImplementation(async () => {
       state.setKeyState({ keys: [], pending: false, error: false })
+      flush()
       return { isError: false }
     })
     state.mount()
@@ -255,6 +273,7 @@ describe("ModelBillingSource", () => {
       "Could not load billing settings"
     )
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    flush()
     await waitFor(() =>
       expect(dittoButton()).toHaveAttribute("aria-pressed", "true")
     )
@@ -265,6 +284,7 @@ describe("ModelBillingSource", () => {
     setup([key("openrouter", true)]).mount()
     mocks.mutate.mockRejectedValue(new Error("Request failed"))
     fireEvent.click(dittoButton())
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Could not confirm billing change"
@@ -279,6 +299,7 @@ describe("ModelBillingSource", () => {
     setup([key("openrouter", true)]).mount()
     mocks.refetchKeys.mockResolvedValue({ isError: true })
     fireEvent.click(dittoButton())
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent("Retry to confirm")
     )
@@ -298,7 +319,9 @@ describe("ModelBillingSource", () => {
     )
     state.mount()
     fireEvent.click(dittoButton())
+    flush()
     state.setProvider("openai")
+    flush()
     fail(new Error("Failed"))
     await waitFor(() => expect(dittoButton()).toBeEnabled())
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()

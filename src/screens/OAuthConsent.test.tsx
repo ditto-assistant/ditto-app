@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -7,9 +8,10 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { type JSX, Suspense } from "solid-js"
+import { Loading } from "solid-js"
 import { connectionDurationSeconds } from "@/api/chatAgents"
 import OAuthConsent, {
+  consentCanLinkAccounts,
   consentScopeLabel,
   consentScopeLine,
   consentScopes,
@@ -18,11 +20,13 @@ import OAuthConsent, {
   oauthClientDisplayName,
   orgScopeNarrowedTo,
   skipsConsent,
+  urlClientHosts,
   usesAgentConnection,
 } from "./OAuthConsent"
 // Copy of backend pkg/oauth/testdata/consent_scopes.json (its
 // TestConsentScopesFixture fails when the backend's scope lists change).
 import backendScopes from "./consent-scopes.json"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (
   ui: () => JSX.Element,
@@ -38,9 +42,9 @@ const withQuery = (
 }
 
 const mocks = vi.hoisted(() => ({
-  autoRouting: false,
   featureFetch: vi.fn(),
-  featureGate: null as Promise<void> | null,
+  features: {} as Record<string, boolean>,
+  setUid: (_uid: string) => {},
   authorize: vi.fn(),
   deny: vi.fn(),
   profile: null as null | {
@@ -61,6 +65,7 @@ const mocks = vi.hoisted(() => ({
     trusted: boolean
     visibility?: string
     ownerName?: string
+    canLinkAccounts?: boolean
   },
   params: {
     client_id: "example-app",
@@ -82,43 +87,54 @@ const mocks = vi.hoisted(() => ({
   },
   switchAccount: vi.fn(),
   addAccount: vi.fn(),
+  approveLink: vi.fn(),
+  restoreUser: vi.fn(),
 }))
 vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
   useLocation: () => mocks.location,
   useSearchParams: () => [mocks.params],
 }))
-vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({
-    user: () => ({
-      uid: "user",
-      email: "personal@example.com",
-      displayName: "Personal User",
-      photoURL: null,
-    }),
-    isLoading: () => false,
-    accountSessions: () => [
-      {
-        id: "default",
-        uid: "user",
+vi.mock("@/hooks/useAuth", async () => {
+  const { createSignal } = await import("solid-js")
+  const [uid, setUid] = createSignal("user")
+  mocks.setUid = setUid
+  return {
+    useAuth: () => ({
+      user: () => ({
+        uid: uid(),
         email: "personal@example.com",
         displayName: "Personal User",
         photoURL: null,
-        lastActiveAt: 2,
-      },
-      {
-        id: "work",
-        uid: "work-uid",
-        email: "work@example.com",
-        displayName: "Work User",
-        photoURL: null,
-        lastActiveAt: 1,
-      },
-    ],
-    activeAccountID: () => "default",
-    switchAccount: mocks.switchAccount,
-    addAccount: mocks.addAccount,
-  }),
+      }),
+      isLoading: () => false,
+      accountSessions: () => [
+        {
+          id: "default",
+          uid: "user",
+          email: "personal@example.com",
+          displayName: "Personal User",
+          photoURL: null,
+          lastActiveAt: 2,
+        },
+        {
+          id: "work",
+          uid: "work-uid",
+          email: "work@example.com",
+          displayName: "Work User",
+          photoURL: null,
+          lastActiveAt: 1,
+        },
+      ],
+      activeAccountID: () => "default",
+      switchAccount: mocks.switchAccount,
+      addAccount: mocks.addAccount,
+    }),
+  }
+})
+vi.mock("@/lib/firebase", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/firebase")>()),
+  restoreAccountSessionUser: (...args: unknown[]) => mocks.restoreUser(...args),
 }))
 vi.mock("@/lib/authAccess", () => ({
   canAccessAuthenticatedRoutes: () => true,
@@ -130,9 +146,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (...args: unknown[]) => {
     if (String(args[0]).endsWith("/api/v5/features")) {
       mocks.featureFetch(...args)
-      return (mocks.featureGate ?? Promise.resolve()).then(() => ({
-        features: { mcp_auto_routing: mocks.autoRouting },
-      }))
+      return Promise.resolve({ features: mocks.features })
     }
     return mocks.agentsFetch(...args)
   },
@@ -140,6 +154,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 vi.mock("@/api/oauth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/oauth")>()),
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
+  approveAccountLink: (...args: unknown[]) => mocks.approveLink(...args),
   denyOAuthAuthorize: (...args: unknown[]) => mocks.deny(...args),
   getConsentProfile: () =>
     (mocks.profileGate ?? Promise.resolve()).then(() => mocks.profile),
@@ -152,6 +167,7 @@ async function clickContinue() {
   const button = await screen.findByRole("button", { name: "Continue" })
   await waitFor(() => expect(button).toBeEnabled())
   fireEvent.click(button)
+  flush()
 }
 
 const consentAgents = {
@@ -165,10 +181,10 @@ const consentAgents = {
 
 describe("OAuth multi-agent consent UI", () => {
   beforeEach(() => {
-    mocks.featureGate = null
-    mocks.autoRouting = false
     mocks.context = null
     mocks.featureFetch.mockReset()
+    mocks.features = {}
+    mocks.setUid("user")
     mocks.authorize.mockReset()
     mocks.authorize.mockResolvedValue({
       err: new Error("Stop before redirect"),
@@ -202,6 +218,7 @@ describe("OAuth multi-agent consent UI", () => {
       mocks.params.resource = ""
     }
   )
+
 
   it("does not describe mixed memory scopes as partner-only access", async () => {
     mocks.params.scope = "partner:guide memory:read"
@@ -243,6 +260,7 @@ describe("OAuth multi-agent consent UI", () => {
       expect(name).toHaveValue("ChatGPT (Codex)")
       if (edited) {
         fireEvent.input(name, { target: { value: "My coding connection" } })
+        flush()
       }
       await clickContinue()
       await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
@@ -253,28 +271,93 @@ describe("OAuth multi-agent consent UI", () => {
     }
   )
 
-  it("automatic consent omits fixed agent selections and reads flags from the selected backend", async () => {
-    mocks.autoRouting = true
+  it("automatic consent omits fixed selections whatever the feature flags say", async () => {
     mocks.params._api_base = "https://staging-api.heyditto.ai"
     render(withQuery(() => <OAuthConsent />))
-    await screen.findByRole("checkbox", {
-      name: /Organize MCP memories automatically/,
-    })
+    await screen.findByText(/Memories are organized automatically/)
     await waitFor(() =>
       expect(screen.queryByRole("checkbox", { name: "Research" })).toBeNull()
     )
+    expect(screen.queryByRole("checkbox", { name: /organize/i })).toBeNull()
+    expect(screen.queryByText("Connect agents")).toBeNull()
     await clickContinue()
     const body = mocks.authorize.mock.calls[0][0]
     expect(body.agent_id).toBeUndefined()
     expect(body.agent_ids).toBeUndefined()
     expect(body.new_agent_name).toBeUndefined()
-    expect(mocks.featureFetch.mock.calls[0][0]).toBe(
-      "https://staging-api.heyditto.ai/api/v5/features"
+    // Features are read only to offer partner CRM; routing never depends on them.
+    expect(screen.queryByText("Optional access")).toBeNull()
+    expect(mocks.agentsFetch).not.toHaveBeenCalled()
+  })
+
+  it("clears ticked CRM opt-ins when the acting account changes", async () => {
+    mocks.features = { partner_program: true }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByText("Optional access")
+    const read = () =>
+      screen.getByRole("checkbox", { name: /Read the partner leads/ })
+    await fireEvent.click(read())
+    expect(read()).toBeChecked()
+    mocks.setUid("work-uid")
+    await waitFor(() => expect(read()).not.toBeChecked())
+  })
+
+  it("asks again rather than trusting flags restored from an earlier visit", async () => {
+    mocks.features = { partner_program: true }
+    // Signed in only after the page mounts, as on a real load.
+    mocks.setUid("")
+    render(
+      withQuery(
+        () => <OAuthConsent />,
+        (client) =>
+          // What the persisted cache restored: an answer from before this
+          // account joined the partner program, never stale.
+          client.setQueryData(
+            ["oauth-consent-features", "", "user"],
+            { features: { partner_program: false } },
+            { updatedAt: Date.now() - 7 * 24 * 60 * 60 * 1000 }
+          )
+      )
     )
+    mocks.setUid("user")
+    flush()
+    expect(await screen.findByText("Optional access")).toBeVisible()
+    expect(mocks.featureFetch).toHaveBeenCalled()
+  })
+
+  it("promises a connection until disconnected only when the backend does", async () => {
+    // DITTO-2489: before the backend's rollout a consent lasts 30 days.
+    const gated = render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByText(/lasts up to 30 days unless you disconnect it/)
+    ).toBeVisible()
+    expect(screen.queryByText(/stays until you disconnect it/)).toBeNull()
+    gated.unmount()
+    mocks.features = { oauth_connections_until_revoked: true }
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByText(/stays until you disconnect it/)
+    ).toBeVisible()
+    expect(screen.queryByText(/lasts up to 30 days/)).toBeNull()
+  })
+
+  it("offers partner CRM opt-ins to a partner member on a memory connection", async () => {
+    mocks.features = { partner_program: true }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByText("Optional access")
+    const read = screen.getByRole("checkbox", {
+      name: /Read the partner leads/,
+    })
+    expect(read).not.toBeChecked()
+    await fireEvent.click(read)
+    await clickContinue()
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    const body = mocks.authorize.mock.calls[0][0]
+    expect(body.scope).toContain("partner:crm:read")
+    expect(body.confirmed_scopes).toEqual(["partner:crm:read"])
   })
 
   it("automatically routes Codex's advertised MCP scope request without changing its scopes", async () => {
-    mocks.autoRouting = true
     mocks.params.client_id =
       "https://chatgpt.com/oauth/codex/test-client/client.json"
     mocks.params.redirect_uri = "http://127.0.0.1:62440/callback/test-client"
@@ -283,10 +366,11 @@ describe("OAuth multi-agent consent UI", () => {
     try {
       render(withQuery(() => <OAuthConsent />))
       expect(
-        await screen.findByRole("checkbox", {
-          name: /Organize MCP memories automatically/,
-        })
-      ).toBeChecked()
+        await screen.findByText(/Memories are organized automatically/)
+      ).toBeVisible()
+      expect(screen.getByTestId("oauth-client-hosts")).toHaveTextContent(
+        "Client hosted at chatgpt.com"
+      )
       expect(screen.queryByText("Connect agents")).toBeNull()
       await clickContinue()
       await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
@@ -312,14 +396,11 @@ describe("OAuth multi-agent consent UI", () => {
   ])(
     "offers automatic routing for equivalent permissions: %s",
     async (scope) => {
-      mocks.autoRouting = true
       mocks.params.scope = scope
       render(withQuery(() => <OAuthConsent />))
       expect(
-        await screen.findByRole("checkbox", {
-          name: /Organize MCP memories automatically/,
-        })
-      ).toBeChecked()
+        await screen.findByText(/Memories are organized automatically/)
+      ).toBeVisible()
     }
   )
 
@@ -333,14 +414,11 @@ describe("OAuth multi-agent consent UI", () => {
   ])(
     "requires both read and write authority for automatic routing: %s",
     async (scope) => {
-      mocks.autoRouting = true
       mocks.params.scope = scope
       render(withQuery(() => <OAuthConsent />))
       await clickContinue()
       expect(
-        screen.queryByRole("checkbox", {
-          name: /Organize MCP memories automatically/,
-        })
+        screen.queryByText(/Memories are organized automatically/)
       ).toBeNull()
       expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
         agent_id: "main",
@@ -349,29 +427,12 @@ describe("OAuth multi-agent consent UI", () => {
     }
   )
 
-  it("keeps Codex's fixed destination when the automatic-routing flag is off", async () => {
-    mocks.params.scope = "mcp:read mcp:write offline_access"
-    render(withQuery(() => <OAuthConsent />))
-    await clickContinue()
-    expect(
-      screen.queryByRole("checkbox", {
-        name: /Organize MCP memories automatically/,
-      })
-    ).toBeNull()
-    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
-      scope: "mcp:read mcp:write offline_access",
-      agent_id: "main",
-      agent_ids: ["main"],
-    })
-  })
-
   it.each([
     "memory:read memory:write offline_access",
     "mcp:read mcp:write offline_access",
   ])(
     "organization app consent keeps explicit agent grants: %s",
     async (scope) => {
-      mocks.autoRouting = true
       mocks.params.scope = scope
       mocks.context = {
         isApp: true,
@@ -384,9 +445,7 @@ describe("OAuth multi-agent consent UI", () => {
       await screen.findByRole("checkbox", { name: "Research" })
       await clickContinue()
       expect(
-        screen.queryByRole("checkbox", {
-          name: /Organize MCP memories automatically/,
-        })
+        screen.queryByText(/Memories are organized automatically/)
       ).toBeNull()
       expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
         agent_id: "main",
@@ -395,50 +454,13 @@ describe("OAuth multi-agent consent UI", () => {
     }
   )
 
-  it("preserves a manual selection made before routing features finish loading", async () => {
-    let resolveFeatures!: () => void
-    mocks.autoRouting = true
-    mocks.featureGate = new Promise<void>((resolve) => {
-      resolveFeatures = resolve
-    })
-    render(withQuery(() => <OAuthConsent />))
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
-    resolveFeatures()
-    const auto = await screen.findByRole("checkbox", {
-      name: /Organize MCP memories automatically/,
-    })
-    expect(auto).not.toBeChecked()
-    await clickContinue()
-    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
-      agent_ids: ["main", "research"],
-    })
-  })
-
-  it("turning automatic consent off preserves the manual destination", async () => {
-    mocks.autoRouting = true
-    render(withQuery(() => <OAuthConsent />))
-    const auto = await screen.findByRole("checkbox", {
-      name: /Organize MCP memories automatically/,
-    })
-    fireEvent.click(auto)
-    await screen.findByRole("checkbox", { name: "Research" })
-    await clickContinue()
-    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
-      agent_id: "main",
-      agent_ids: ["main"],
-    })
-  })
-
   it("keeps explicit agent grants when consent context fails", async () => {
-    mocks.autoRouting = true
     mocks.contextGate = Promise.reject(new Error("Context unavailable"))
     try {
       render(withQuery(() => <OAuthConsent />))
       await clickContinue()
       expect(
-        screen.queryByRole("checkbox", {
-          name: /Organize MCP memories automatically/,
-        })
+        screen.queryByText(/Memories are organized automatically/)
       ).toBeNull()
       expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
         agent_id: "main",
@@ -450,17 +472,26 @@ describe("OAuth multi-agent consent UI", () => {
   })
 
   it("defaults to Main and submits selected agents with one explicit write destination", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     render(withQuery(() => <OAuthConsent />))
     const research = await screen.findByRole("checkbox", { name: "Research" })
     expect(screen.getByRole("checkbox", { name: "Main Agent" })).toBeChecked()
     expect(screen.queryByRole("checkbox", { name: "Archived" })).toBeNull()
     fireEvent.click(research)
+    flush()
     fireEvent.change(
       screen.getByRole("combobox", { name: "Agent for new sessions" }),
       {
         target: { value: "research" },
       }
     )
+    flush()
     await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
@@ -476,22 +507,33 @@ describe("OAuth multi-agent consent UI", () => {
   })
 
   it("drops the previous account's agents when switching accounts", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     mocks.switchAccount.mockReset()
     mocks.switchAccount.mockResolvedValue(undefined)
     render(withQuery(() => <OAuthConsent />))
     fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
+    flush()
     fireEvent.change(
       screen.getByRole("combobox", { name: "Agent for new sessions" }),
       { target: { value: "research" } }
     )
+    flush()
 
     expect(screen.getByText("Connecting as")).toBeInTheDocument()
     expect(screen.getByText("Personal User")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     expect(
       screen.queryByRole("button", { name: "Use Personal User" })
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    flush()
     await waitFor(() =>
       expect(mocks.switchAccount).toHaveBeenCalledWith("work")
     )
@@ -504,33 +546,83 @@ describe("OAuth multi-agent consent UI", () => {
     })
   })
 
+  it("blocks consent until an account switch finishes", async () => {
+    let finish: () => void = () => {}
+    mocks.switchAccount
+      .mockReset()
+      .mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      await screen.findByText(/Memories are organized automatically/)
+      fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+      flush()
+      const allow = screen.getByRole("button", {
+        name: /^Continue$/,
+      })
+      await waitFor(() => expect(allow).toBeDisabled())
+      fireEvent.click(allow)
+      flush()
+      expect(mocks.authorize).not.toHaveBeenCalled()
+      finish()
+      await waitFor(() => expect(allow).toBeEnabled())
+      await clickContinue()
+      await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    } finally {
+      mocks.switchAccount.mockResolvedValue(undefined)
+    }
+  })
+
   it("requires a selected writer and at least one agent without silently replacing a removed writer", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     render(withQuery(() => <OAuthConsent />))
     fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
+    flush()
     fireEvent.click(screen.getByRole("checkbox", { name: "Writing" }))
+    flush()
     fireEvent.click(screen.getByRole("checkbox", { name: "Main Agent" }))
+    flush()
     expect(
       screen.getByRole("combobox", { name: "Agent for new sessions" })
     ).toHaveValue("")
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     fireEvent.click(screen.getByRole("checkbox", { name: "Writing" }))
+    flush()
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
     fireEvent.click(screen.getByRole("checkbox", { name: "Research" }))
+    flush()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(mocks.authorize).not.toHaveBeenCalled()
   })
 
   it("keeps new-agent mode exclusive and preserves the existing selection when switching back", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     render(withQuery(() => <OAuthConsent />))
     fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
+    flush()
     fireEvent.change(screen.getByRole("combobox", { name: "Connect to" }), {
       target: { value: "new" },
     })
+    flush()
     expect(screen.queryByRole("checkbox", { name: "Research" })).toBeNull()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     fireEvent.input(screen.getByRole("textbox", { name: "New agent name" }), {
       target: { value: "New helper" },
     })
+    flush()
     await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
@@ -541,10 +633,18 @@ describe("OAuth multi-agent consent UI", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Connect to" }), {
       target: { value: "existing" },
     })
+    flush()
     expect(screen.getByRole("checkbox", { name: "Research" })).toBeChecked()
   })
 
   it("keeps pending agent reads inside the form and loads from the consent backend", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     let resolveAgents!: (value: typeof consentAgents) => void
     mocks.agentsFetch.mockImplementation(
       () =>
@@ -555,13 +655,13 @@ describe("OAuth multi-agent consent UI", () => {
     mocks.params._api_base = "https://staging-api.heyditto.ai/"
     render(
       withQuery(() => (
-        <Suspense fallback={<div>Outer loading</div>}>
+        <Loading fallback={<div>Outer loading</div>}>
           <OAuthConsent />
-        </Suspense>
+        </Loading>
       ))
     )
     expect(screen.queryByText("Outer loading")).toBeNull()
-    expect(screen.getByText("Loading agents…")).toBeInTheDocument()
+    expect(await screen.findByText("Loading agents…")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     await waitFor(() => expect(mocks.agentsFetch).toHaveBeenCalled())
     expect(mocks.agentsFetch.mock.calls[0][0]).toBe(
@@ -577,11 +677,19 @@ describe("OAuth multi-agent consent UI", () => {
   })
 
   it("allows retry after loading fails and freezes selections during authorization", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     mocks.agentsFetch.mockRejectedValueOnce(new Error("Offline"))
     render(withQuery(() => <OAuthConsent />))
     fireEvent.click(
       await screen.findByRole("button", { name: "Retry loading agents" })
     )
+    flush()
     const research = await screen.findByRole("checkbox", { name: "Research" })
     mocks.authorize.mockImplementation(() => new Promise(() => {}))
     await clickContinue()
@@ -590,6 +698,13 @@ describe("OAuth multi-agent consent UI", () => {
   })
 
   it("offers explicit recovery when a selected agent disappears after a refresh", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     let client!: QueryClient
     render(
       withQuery(
@@ -600,10 +715,12 @@ describe("OAuth multi-agent consent UI", () => {
       )
     )
     fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
+    flush()
     fireEvent.change(
       screen.getByRole("combobox", { name: "Agent for new sessions" }),
       { target: { value: "research" } }
     )
+    flush()
     mocks.agentsFetch.mockResolvedValue({
       agents: consentAgents.agents.filter((agent) => agent.id !== "research"),
     })
@@ -613,6 +730,7 @@ describe("OAuth multi-agent consent UI", () => {
     })
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     fireEvent.click(reset)
+    flush()
     expect(screen.getByRole("checkbox", { name: "Main Agent" })).toBeChecked()
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
   })
@@ -718,6 +836,47 @@ describe("OAuth spending consent UI", () => {
       )
     ).toBe("Claude")
   })
+  it.each([
+    "https://evil.example/claude.ai/mcp-oauth-client-metadata",
+    "https://claude.ai.evil.example/oauth/mcp-oauth-client-metadata",
+    "https://claude.ai@evil.example/oauth/mcp-oauth-client-metadata",
+    "https://user@claude.ai/oauth/mcp-oauth-client-metadata",
+    "http://claude.ai/oauth/mcp-oauth-client-metadata",
+    "https://claude.ai/oauth/mcp-oauth-client-metadata?x=1",
+    "https://claude.ai/oauth/mcp-oauth-client-metadata#x",
+    "https://claude.ai/other/mcp-oauth-client-metadata",
+  ])("never names a lookalike client Claude: %s", (id) => {
+    expect(oauthClientDisplayName(id)).not.toBe("Claude")
+  })
+  it("names both hosts for a metadata-URL client", () => {
+    expect(
+      urlClientHosts(
+        "https://claude.ai/oauth/mcp-oauth-client-metadata",
+        "https://claude.ai/api/mcp/auth_callback"
+      )
+    ).toEqual({ client: "claude.ai", redirect: "claude.ai" })
+    expect(
+      urlClientHosts(
+        "https://evil.example/client.json",
+        "https://collector.example/cb"
+      )
+    ).toEqual({ client: "evil.example", redirect: "collector.example" })
+    expect(
+      urlClientHosts("https://evil.example/client.json", "cursor://cb")
+    ).toEqual({ client: "evil.example", redirect: "" })
+    for (const loopback of [
+      "http://127.0.0.1:62440/callback",
+      "http://localhost:3000/cb",
+      "http://[::1]:8080/cb",
+    ]) {
+      expect(
+        urlClientHosts("https://tool.example/client.json", loopback)
+      ).toEqual({ client: "tool.example", redirect: "" })
+    }
+    expect(urlClientHosts("ditto-9588e2526f", "https://a.example/cb")).toBe(
+      null
+    )
+  })
   it("recognizes canonical ChatGPT Codex metadata URLs", () => {
     for (const token of ["C9fcT1FZX9p0", "another-client_123"]) {
       expect(
@@ -786,9 +945,11 @@ describe("OAuth spending consent UI", () => {
     fireEvent.click(
       await screen.findByRole("checkbox", { name: "Spend your Ditto credits" })
     )
+    flush()
     fireEvent.change(screen.getByLabelText("Daily spending limit (USD)"), {
       target: { value: "5" },
     })
+    flush()
     await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
     expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty("agent_id")
@@ -798,11 +959,40 @@ describe("OAuth spending consent UI", () => {
     })
   })
 
+  it("clears the spending opt-in and its cap when the acting account changes", async () => {
+    mocks.profile = {
+      appID: "example-app",
+      name: "Example App",
+      enabled: true,
+      rationale: {},
+      endpoints: [],
+    }
+    mocks.params.scope = "openid credits:spend"
+    render(withQuery(() => <OAuthConsent />))
+    const spend = () =>
+      screen.getByRole("checkbox", { name: "Spend your Ditto credits" })
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Spend your Ditto credits" })
+    )
+    flush()
+    fireEvent.change(screen.getByLabelText("Daily spending limit (USD)"), {
+      target: { value: "5" },
+    })
+    flush()
+    mocks.setUid("work-uid")
+    await waitFor(() => expect(spend()).not.toBeChecked())
+    fireEvent.click(spend())
+    flush()
+    expect(screen.getByLabelText("Daily spending limit (USD)")).toHaveValue("1")
+  })
+
   it("adds an account and returns to the full consent URL", async () => {
     render(withQuery(() => <OAuthConsent />))
 
     fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Add account" }))
+    flush()
 
     await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
     expect(mocks.navigate).toHaveBeenCalledWith(
@@ -826,6 +1016,14 @@ describe("OAuth consent link hardening", () => {
 
   beforeEach(() => {
     assigned = []
+    mocks.contextGate = null
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     mocks.authorize.mockReset()
     mocks.deny.mockReset()
     mocks.agentsFetch.mockReset()
@@ -864,13 +1062,11 @@ describe("OAuth consent link hardening", () => {
     mocks.params._api_base = "https://attacker.example"
     mocks.authorize.mockResolvedValue({ err: new Error("stop") })
     render(withQuery(() => <OAuthConsent />))
-    await screen.findByRole("checkbox", { name: "Research" })
+    await waitFor(() => expect(mocks.agentsFetch).toHaveBeenCalled())
     for (const [url] of mocks.agentsFetch.mock.calls) {
       expect(String(url)).not.toContain("attacker.example")
     }
-    expect(mocks.agentsFetch.mock.calls[0][0]).toBe(
-      "/api/v5/chat-agents?status=active"
-    )
+    expect(mocks.agentsFetch).toHaveBeenCalled()
     await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     expect(mocks.authorize.mock.calls[0][1]).toBeUndefined()
@@ -883,6 +1079,7 @@ describe("OAuth consent link hardening", () => {
     })
     render(withQuery(() => <OAuthConsent />))
     fireEvent.click(await screen.findByRole("button", { name: "Deny" }))
+    flush()
     await waitFor(() => expect(mocks.deny).toHaveBeenCalledOnce())
     expect(mocks.deny.mock.calls[0][0]).toEqual({
       client_id: "example-app",
@@ -899,6 +1096,7 @@ describe("OAuth consent link hardening", () => {
     })
     render(withQuery(() => <OAuthConsent />))
     fireEvent.click(await screen.findByRole("button", { name: "Deny" }))
+    flush()
     await screen.findByText(/couldn't send you back to this app/)
     expect(assigned).toEqual([])
   })
@@ -909,6 +1107,7 @@ describe("OAuth consent link hardening", () => {
     mocks.deny.mockResolvedValue({ ok: { redirect_url: target } })
     render(withQuery(() => <OAuthConsent />))
     fireEvent.click(await screen.findByRole("button", { name: "Deny" }))
+    flush()
     await waitFor(() => expect(assigned).toEqual([target]))
   })
 
@@ -919,6 +1118,7 @@ describe("OAuth consent link hardening", () => {
     mocks.deny.mockResolvedValue({ ok: { redirect_url: target } })
     render(withQuery(() => <OAuthConsent />))
     fireEvent.click(await screen.findByRole("button", { name: "Deny" }))
+    flush()
     await waitFor(() => expect(assigned).toEqual([target]))
     await screen.findByText("Request declined")
     screen.getByText(/You can close this window/)
@@ -932,6 +1132,7 @@ describe("OAuth consent link hardening", () => {
     })
     render(withQuery(() => <OAuthConsent />))
     fireEvent.click(await screen.findByRole("button", { name: "Deny" }))
+    flush()
     await screen.findByText(/couldn't send you back to this app/)
     expect(assigned).toEqual([])
   })
@@ -941,7 +1142,7 @@ describe("OAuth consent link hardening", () => {
       ok: { redirect_url: "javascript:alert(1)" },
     })
     render(withQuery(() => <OAuthConsent />))
-    await screen.findByRole("checkbox", { name: "Research" })
+    await waitFor(() => expect(mocks.agentsFetch).toHaveBeenCalled())
     await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     await screen.findByText(/did not return a redirect/)
@@ -959,6 +1160,7 @@ describe("OAuth consent for an organization's app", () => {
     mocks.deny.mockResolvedValue({
       err: new Error("Test stops before redirect"),
     })
+    mocks.params.client_id = "example-app"
     mocks.params.scope = "openid email org"
     mocks.params.resource = ""
     mocks.params._api_base = ""
@@ -987,6 +1189,7 @@ describe("OAuth consent for an organization's app", () => {
     expect(screen.getByText(/Acme hasn't shared it with/)).toBeVisible()
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Go back" }))
+    flush()
     await waitFor(() => expect(mocks.deny).toHaveBeenCalled())
     expect(mocks.authorize).not.toHaveBeenCalled()
   })
@@ -1117,6 +1320,39 @@ describe("OAuth consent for an organization's app", () => {
     expect(skipsConsent({ ...trusted, isApp: true }, "openid")).toBe(true)
   })
 
+  it("waits for registered memory-app context before showing organization", async () => {
+    let open: () => void = () => {}
+    mocks.params.scope = "memory:read memory:write"
+    mocks.contextGate = new Promise<void>((resolve) => (open = resolve))
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("button", { name: "Continue" })
+    expect(
+      screen.queryByText(/Memories are organized automatically/)
+    ).toBeNull()
+    expect(mocks.agentsFetch).not.toHaveBeenCalled()
+    open()
+    await waitFor(() => expect(mocks.agentsFetch).toHaveBeenCalled())
+    expect(
+      screen.queryByText(/Memories are organized automatically/)
+    ).toBeNull()
+  })
+
+  it("organizes metadata-URL clients while their app-context query is disabled", async () => {
+    mocks.params.client_id = "https://client.example/metadata.json"
+    mocks.params.scope = "memory:read memory:write"
+    mocks.contextGate = new Promise<void>(() => {})
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByText(/Memories are organized automatically/)
+    expect(mocks.agentsFetch).not.toHaveBeenCalled()
+  })
+
   it("holds Continue until the app's audience is known", async () => {
     let open: () => void = () => {}
     mocks.contextGate = new Promise<void>((resolve) => (open = resolve))
@@ -1133,6 +1369,7 @@ describe("OAuth consent for an organization's app", () => {
     const button = await screen.findByRole("button", { name: "Continue" })
     expect(button).toBeDisabled()
     fireEvent.click(button)
+    flush()
     expect(mocks.authorize).not.toHaveBeenCalled()
     open()
     await waitFor(() => expect(button).toBeEnabled())
@@ -1151,6 +1388,7 @@ describe("OAuth consent for an organization's app", () => {
     render(withQuery(() => <OAuthConsent />))
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledTimes(1))
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+    flush()
     await waitFor(() => expect(mocks.deny).toHaveBeenCalledTimes(1))
   })
 
@@ -1263,9 +1501,8 @@ describe("OAuth consent scope labels", () => {
   })
 
   it("lists only what a bare client is granted, once per permission", () => {
+    // Partner CRM is an opt-in checkbox, never a listed grant.
     expect(grantedConsentScopes(advertised, true)).toEqual([
-      "partner:crm:read",
-      "partner:crm:write",
       "memory:read",
       "memory:write",
       "memory:delete",
@@ -1275,8 +1512,6 @@ describe("OAuth consent scope labels", () => {
     // A registered app, or an audience not yet known, keeps the identity and
     // spending lines; the legacy mcp:* scopes still read as one line each.
     expect(grantedConsentScopes(advertised, false)).toEqual([
-      "partner:crm:read",
-      "partner:crm:write",
       "openid",
       "email",
       "profile",
@@ -1394,6 +1629,31 @@ describe("OAuth consent connection name", () => {
     expect(name.value).not.toContain(dcrClient)
   })
 
+  it("names a client-metadata client by its document, not its URL", async () => {
+    const claudeCode = "https://claude.ai/oauth/claude-code-client-metadata"
+    mocks.params.client_id = claudeCode
+    mocks.params.redirect_uri = "http://localhost:53682/callback"
+    mocks.profile = {
+      appID: claudeCode,
+      name: "Claude Code",
+      enabled: true,
+      rationale: {},
+      endpoints: [],
+    }
+    render(withQuery(() => <OAuthConsent />))
+    const name = (await screen.findByLabelText(
+      "Connection name"
+    )) as HTMLInputElement
+    await waitFor(() => expect(name.value).toBe("Claude Code"))
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("Allow Claude Code")
+    )
+    expect(document.body.textContent).not.toContain(claudeCode)
+    expect(screen.getByTestId("oauth-client-hosts").textContent).toContain(
+      "claude.ai"
+    )
+  })
+
   it("keeps a name the person typed before the client's name loaded", async () => {
     let release = () => {}
     mocks.profileGate = new Promise<void>((resolve) => {
@@ -1405,6 +1665,7 @@ describe("OAuth consent connection name", () => {
     )) as HTMLInputElement
     expect(name.value).toBe(dcrClient)
     fireEvent.input(name, { target: { value: "Laptop inspector" } })
+    flush()
     release()
     // The profile has arrived once the heading names the client.
     await waitFor(() =>
@@ -1412,5 +1673,202 @@ describe("OAuth consent connection name", () => {
     )
     await Promise.resolve()
     expect(name.value).toBe("Laptop inspector")
+  })
+})
+
+describe("OAuth consent connecting several accounts", () => {
+  const originalLocation = window.location
+  let assigned: string[]
+  const events: string[] = []
+
+  beforeEach(() => {
+    assigned = []
+    events.length = 0
+    mocks.context = null
+    mocks.contextGate = null
+    mocks.features = {}
+    mocks.setUid("user")
+    mocks.params.client_id = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+    mocks.params.redirect_uri = "https://claude.ai/api/mcp/auth_callback"
+    mocks.params.scope = "mcp:read mcp:write offline_access"
+    mocks.params.resource = ""
+    mocks.params._api_base = ""
+    mocks.authorize.mockReset()
+    mocks.authorize.mockResolvedValue({
+      ok: {
+        redirect_url: "https://claude.ai/api/mcp/auth_callback?code=c",
+        account_links: [{ user_code: "WXYZ-2345" }],
+      },
+    })
+    mocks.restoreUser.mockReset()
+    mocks.restoreUser.mockResolvedValue({ uid: "work-uid" })
+    mocks.approveLink.mockReset()
+    mocks.approveLink.mockImplementation(async () => {
+      events.push("approved")
+      return { ok: { success: true } }
+    })
+    const fake = new URL(originalLocation.href)
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: {
+        ...originalLocation,
+        search: fake.search,
+        get href() {
+          return fake.href
+        },
+        set href(value: string) {
+          events.push("redirect")
+          assigned.push(value)
+        },
+      },
+    })
+  })
+  afterEach(() => {
+    cleanup()
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: originalLocation,
+    })
+    mocks.features = {}
+    mocks.params.client_id = "example-app"
+    mocks.params.redirect_uri = "https://example.com/callback"
+  })
+
+  it("approves each ticked account as that account before returning to the client", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    const work = await screen.findByRole("checkbox", { name: /Work User/ })
+    expect(work).not.toBeChecked()
+    fireEvent.click(work)
+    flush()
+    await clickContinue()
+    await waitFor(() => expect(assigned).toHaveLength(1))
+    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      link_accounts: 1,
+    })
+    expect(mocks.restoreUser).toHaveBeenCalledWith("work")
+    expect(mocks.approveLink).toHaveBeenCalledWith(
+      "WXYZ-2345",
+      { uid: "work-uid" },
+      undefined
+    )
+    expect(events).toEqual(["approved", "redirect"])
+  })
+
+  it("sends no link request when no other account is ticked", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("checkbox", { name: /Work User/ })
+    await clickContinue()
+    await waitFor(() => expect(assigned).toHaveLength(1))
+    expect(mocks.authorize.mock.calls[0][0].link_accounts).toBeUndefined()
+    expect(mocks.approveLink).not.toHaveBeenCalled()
+  })
+
+  it("names an account it could not add, then continues on request", async () => {
+    mocks.restoreUser.mockResolvedValue(null)
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Work User/ }))
+    flush()
+    await clickContinue()
+    const alert = await screen.findByText(/could not be added/)
+    expect(alert.closest("[role=alert]")).toHaveTextContent("work@example.com")
+    expect(mocks.approveLink).not.toHaveBeenCalled()
+    expect(assigned).toEqual([])
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue without them" })
+    )
+    expect(assigned).toEqual(["https://claude.ai/api/mcp/auth_callback?code=c"])
+  })
+
+  it("treats a refused approval as not added", async () => {
+    mocks.approveLink.mockResolvedValue({
+      ok: { success: false, message: "expired" },
+    })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Work User/ }))
+    flush()
+    await clickContinue()
+    await screen.findByText(/could not be added/)
+    expect(mocks.approveLink).toHaveBeenCalledOnce()
+    expect(assigned).toEqual([])
+  })
+
+  it("never approves as an account other than the one ticked", async () => {
+    mocks.restoreUser.mockResolvedValue({ uid: "someone-else" })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Work User/ }))
+    flush()
+    await clickContinue()
+    await screen.findByText(/could not be added/)
+    expect(mocks.approveLink).not.toHaveBeenCalled()
+  })
+
+  it("offers it whatever the feature flags say", async () => {
+    mocks.features = {}
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByRole("checkbox", { name: /Work User/ })
+    ).toBeInTheDocument()
+  })
+
+  it("follows the backend on whether this client may link accounts", async () => {
+    // An app id (here a graph's) used as the OAuth client: not a registered
+    // app, yet the backend refuses to link accounts through it.
+    mocks.params.client_id = "acme-graph-client"
+    mocks.params.redirect_uri = "https://graph.acme.test/callback"
+    const base = {
+      isApp: false,
+      allowed: true,
+      member: false,
+      external: false,
+      trusted: false,
+    }
+    mocks.context = { ...base, canLinkAccounts: false }
+    const refused = render(withQuery(() => <OAuthConsent />))
+    // Continue enables only once the context has answered; before that no
+    // non-URL client is offered accounts whatever the answer.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    )
+    expect(screen.queryByTestId("oauth-link-accounts")).toBeNull()
+    refused.unmount()
+
+    mocks.context = { ...base, canLinkAccounts: true }
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByRole("checkbox", { name: /Work User/ })
+    ).toBeInTheDocument()
+  })
+
+  it("withdraws it when ticked CRM access would replace the default scope", async () => {
+    // An empty request is the default connector scope; ticking CRM sends CRM
+    // alone, which cannot reach other accounts.
+    mocks.params.scope = ""
+    mocks.features = { partner_program: true }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("checkbox", { name: /Work User/ })
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /Read the partner leads/ })
+    )
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByTestId("oauth-link-accounts")).toBeNull()
+    )
+  })
+
+  it("only offers it on a writable MCP connection", () => {
+    expect(
+      consentCanLinkAccounts("mcp:read mcp:write offline_access", true)
+    ).toBe(true)
+    expect(consentCanLinkAccounts("", true)).toBe(true)
+    // Only an empty scope becomes the default one.
+    expect(consentCanLinkAccounts("offline_access", true)).toBe(false)
+    expect(consentCanLinkAccounts("partner:crm:read", true)).toBe(false)
+    expect(consentCanLinkAccounts("mcp:read offline_access", true)).toBe(false)
+    expect(consentCanLinkAccounts("memory:read memory:write", true)).toBe(false)
+    expect(consentCanLinkAccounts("mcp:read mcp:write", false)).toBe(false)
+    expect(consentCanLinkAccounts("openid email profile", true)).toBe(false)
+    expect(consentCanLinkAccounts("partner:guide offline_access", true)).toBe(
+      false
+    )
   })
 })

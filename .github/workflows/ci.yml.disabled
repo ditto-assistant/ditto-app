@@ -172,6 +172,11 @@ jobs:
 
       - name: Check notification surfaces
         run: bun run check:notification-surfaces
+      # Only src/lib/chat/scrollController.ts may move the chat feed.
+      - name: Check feed scroll writers
+        run: |
+          bun test ./scripts/check-feed-scroll-writers.test.ts
+          bun run check:feed-scroll-writers
 
       - name: Run typecheck (tsgo)
         run: bun typecheck
@@ -199,7 +204,7 @@ jobs:
       - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -241,7 +246,7 @@ jobs:
       - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
 
       - name: Install dependencies
         run: |
@@ -282,7 +287,7 @@ jobs:
       - name: Setup Node 22 for the Vite server
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -325,7 +330,7 @@ jobs:
       - name: Setup Node 22 for the Vite server
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -383,7 +388,7 @@ jobs:
       - name: Setup Node 22 for the Vite server
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -434,7 +439,7 @@ jobs:
       - name: Setup Node 22 for the Vite server
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -472,7 +477,7 @@ jobs:
       - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache

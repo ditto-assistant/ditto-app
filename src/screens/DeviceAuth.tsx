@@ -1,6 +1,7 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import {
   CheckCircle,
+  Link2,
   Loader2,
   Lock,
   Plus,
@@ -22,7 +23,11 @@ import {
   type InferenceEndpoint,
   isInferenceEndpointActive,
 } from "@/api/inferenceEndpoints"
-import { type DeviceCodeIntent, parseDeviceCodeIntent } from "@/api/mcpKeys"
+import {
+  type DeviceCodeIntent,
+  deviceIntentWantsEndpoint,
+  parseDeviceCodeIntent,
+} from "@/api/mcpKeys"
 import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -36,6 +41,7 @@ import {
 import { useDeviceCodeContext, useVerifyDeviceCode } from "@/hooks/useMCPKeys"
 import { usePlanTierName } from "@/hooks/usePlanTierName"
 import { msg, T, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 
 type VerifyState = "idle" | "verifying" | "success" | "error"
@@ -47,6 +53,8 @@ const HARNESS_LABEL: Record<DeviceCodeIntent, string> = {
   login: "Ditto CLI",
   claude: "Claude Code",
   codex: "Codex",
+  mcp_link: "Ditto MCP",
+  mcp_inbox_recovery: "Ditto MCP",
 }
 
 export function formatUserCode(input: string): string {
@@ -78,6 +86,11 @@ function firstString(value: string | string[] | undefined): string {
  * adds `&endpoint=<slug>`, and the page shows only that endpoint, locked in:
  * the terminal launches against it whatever is picked here, so offering the
  * list would only invite a choice that gets ignored.
+ *
+ * `intent=mcp_link` is not the CLI: an MCP connection's `link_account` tool
+ * sends the user here to approve the account it should add. The stored
+ * hostname names that connection ("the Ditto MCP connection of @alice"), and
+ * the new link is picked up on the connection's next tool call.
  */
 export default function DeviceAuth() {
   const t = useT()
@@ -98,40 +111,45 @@ export default function DeviceAuth() {
   const [setAsDefault, setSetAsDefault] = createSignal(true)
 
   // Auto-fill from URL params if provided (e.g., /device?code=ABCD-1234)
-  createEffect(() => {
-    const code = firstString(searchParams.code)
-    if (code) setUserCode(formatUserCode(code))
-  })
+  createEffect(
+    () => firstString(searchParams.code),
+    (code) => {
+      if (code) setUserCode(formatUserCode(code))
+    }
+  )
 
   const context = useDeviceCodeContext(userCode)
 
   // Query params paint the first frame; the stored context wins once loaded.
   const intent = createMemo<DeviceCodeIntent>(() =>
     parseDeviceCodeIntent(
-      context.data?.intent ?? firstString(searchParams.intent)
+      queryData(context)?.intent ?? firstString(searchParams.intent)
     )
   )
   const hostname = createMemo(
-    () => context.data?.hostname || firstString(searchParams.host)
+    () => queryData(context)?.hostname || firstString(searchParams.host)
   )
   const wantsEndpoint = createMemo(
-    () => context.data?.wants_endpoint ?? intent() !== "login"
+    () =>
+      queryData(context)?.wants_endpoint ?? deviceIntentWantsEndpoint(intent())
   )
+  const accountLink = createMemo(() => intent() === "mcp_link")
+  const inboxRecovery = createMemo(() => intent() === "mcp_inbox_recovery")
   const harnessLabel = createMemo(() => HARNESS_LABEL[intent()])
   const expiresInMinutes = createMemo(() =>
-    Math.max(1, Math.ceil((context.data?.expires_in ?? 0) / 60))
+    Math.max(1, Math.ceil((queryData(context)?.expires_in ?? 0) / 60))
   )
   const codeUnusable = createMemo(() => {
-    const status = context.data?.status
+    const status = queryData(context)?.status
     return status !== undefined && status !== "pending"
   })
 
   const endpoints = useInferenceEndpoints()
   const createEndpoint = useCreateInferenceEndpoint()
   const unlimitedTierName = usePlanTierName(UNLIMITED_ENDPOINTS_TIER)
-  const endpointList = createMemo(() => endpoints.data?.endpoints ?? [])
+  const endpointList = createMemo(() => queryData(endpoints)?.endpoints ?? [])
   const endpointLimit = createMemo(
-    () => endpoints.data?.limit ?? INFERENCE_UNLIMITED
+    () => queryData(endpoints)?.limit ?? INFERENCE_UNLIMITED
   )
   const atLimit = createMemo(
     () =>
@@ -153,25 +171,32 @@ export default function DeviceAuth() {
 
   // Preselect the first usable endpoint; keep a newly created one selected.
   // A requested endpoint is the only candidate, and nothing when unusable.
-  createEffect(() => {
-    if (!wantsEndpoint()) return
-    if (requestedEndpoint()) {
-      const locked = lockedEndpoint()
-      setSelectedEndpointId(locked && selectable(locked) ? locked.id : "")
-      return
+  createEffect(
+    () => {
+      if (!wantsEndpoint()) return undefined
+      if (requestedEndpoint()) {
+        const locked = lockedEndpoint()
+        return locked && selectable(locked) ? locked.id : ""
+      }
+      const list = endpointList()
+      const current = selectedEndpointId()
+      if (current && list.some((e) => e.id === current && selectable(e)))
+        return current
+      return list.find(selectable)?.id ?? ""
+    },
+    (selected) => {
+      if (selected !== undefined) setSelectedEndpointId(selected)
     }
-    const list = endpointList()
-    const current = selectedEndpointId()
-    if (current && list.some((e) => e.id === current && selectable(e))) return
-    const first = list.find(selectable)
-    setSelectedEndpointId(first?.id ?? "")
-  })
+  )
 
-  const createNow = () =>
-    createEndpoint.mutate(
-      {},
-      { onSuccess: (created) => setSelectedEndpointId(created.id) }
-    )
+  const createNow = () => {
+    void createEndpoint
+      .mutate({})
+      .then((created) => {
+        setSelectedEndpointId(created.id)
+      })
+      .catch(() => {})
+  }
 
   const handleInputChange = (
     e: Event & { currentTarget: HTMLInputElement }
@@ -182,6 +207,14 @@ export default function DeviceAuth() {
   const canSubmit = createMemo(() => {
     if (userCode().length < 9 || verifyState() === "verifying") return false
     if (codeUnusable()) return false
+    if (
+      inboxRecovery() &&
+      (context.isError ||
+        !context.isSuccess ||
+        !queryData(context)?.previous_inbox ||
+        !queryData(context)?.current_inbox)
+    )
+      return false
     if (wantsEndpoint() && !selectedEndpointId()) return false
     return true
   })
@@ -194,8 +227,19 @@ export default function DeviceAuth() {
     setErrorMessage("")
 
     try {
-      await verifyMutation.mutateAsync({
+      const recovery = queryData(context)
+      await verifyMutation.mutate({
         userCode: userCode().trim(),
+        ...(inboxRecovery() &&
+        recovery?.previous_inbox &&
+        recovery.current_inbox
+          ? {
+              inboxRecovery: {
+                previousAddress: recovery.previous_inbox.address,
+                currentAddress: recovery.current_inbox.address,
+              },
+            }
+          : {}),
         ...(wantsEndpoint() && selectedEndpointId()
           ? { endpointId: selectedEndpointId(), setDefault: setAsDefault() }
           : {}),
@@ -221,7 +265,12 @@ export default function DeviceAuth() {
         <CardHeader class="text-center">
           <div class="flex justify-center mb-4">
             <div class="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center">
-              <TerminalSquare class="h-8 w-8 text-primary" />
+              <Show
+                when={accountLink()}
+                fallback={<TerminalSquare class="h-8 w-8 text-primary" />}
+              >
+                <Link2 class="h-8 w-8 text-primary" />
+              </Show>
             </div>
           </div>
           <CardTitle class="text-2xl" role="heading" aria-level={1}>
@@ -231,6 +280,12 @@ export default function DeviceAuth() {
               </Match>
               <Match when={intent() === "codex"}>
                 <T>Connect Codex</T>
+              </Match>
+              <Match when={accountLink()}>
+                <T>Link a Ditto account</T>
+              </Match>
+              <Match when={inboxRecovery()}>
+                <T>Reconnect an inbox</T>
               </Match>
             </Switch>
           </CardTitle>
@@ -275,6 +330,26 @@ export default function DeviceAuth() {
                 </>
               }
             >
+              <Match when={accountLink()}>
+                <Show
+                  when={hostname()}
+                  fallback={
+                    <T>
+                      Approve to add the account below to your Ditto MCP
+                      connection.
+                    </T>
+                  }
+                >
+                  <T>
+                    Approve to add the account below to <Var>{hostname()}</Var>.
+                  </T>
+                </Show>
+              </Match>
+              <Match when={inboxRecovery()}>
+                <T>
+                  Review the two connections before reconnecting this inbox.
+                </T>
+              </Match>
               <Match when={wantsEndpoint() && requestedEndpoint()}>
                 <T>
                   Confirm the code from your terminal to run{" "}
@@ -295,10 +370,98 @@ export default function DeviceAuth() {
             <ActingAccountChooser
               id="device"
               class="mb-6"
-              heading={<T>Connecting as</T>}
+              heading={
+                <Show when={accountLink()} fallback={<T>Connecting as</T>}>
+                  <T>Account to link</T>
+                </Show>
+              }
               disabled={verifyState() === "verifying"}
               onSwitched={() => setSelectedEndpointId("")}
             />
+            <Show when={accountLink()}>
+              <p class="-mt-3 mb-6 text-xs text-muted-foreground">
+                <T>
+                  Agents using that connection can then read and act in this
+                  account, within the connection's permissions. Pick an account
+                  other than the one the connection already uses.
+                </T>
+              </p>
+            </Show>
+            <Show when={inboxRecovery() && context.isLoading}>
+              <p class="mb-6 text-sm text-muted-foreground" role="status">
+                <T>Loading inbox details…</T>
+              </p>
+            </Show>
+            <Show when={inboxRecovery() && context.isError}>
+              <div class="mb-6 space-y-2 text-sm" role="alert">
+                <p class="text-destructive">
+                  <T>
+                    Could not load the inbox details. Check that you are signed
+                    in to the right Ditto account, then try again.
+                  </T>
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void context.refetch()}
+                >
+                  <T>Try again</T>
+                </Button>
+              </div>
+            </Show>
+            <Show
+              when={
+                inboxRecovery() &&
+                context.isSuccess &&
+                (!queryData(context)?.previous_inbox ||
+                  !queryData(context)?.current_inbox)
+              }
+            >
+              <p class="mb-6 text-sm text-destructive" role="alert">
+                <T>
+                  The connection details are incomplete. Ask your agent to
+                  restart inbox recovery.
+                </T>
+              </p>
+            </Show>
+            <Show
+              when={
+                inboxRecovery() &&
+                queryData(context)?.previous_inbox &&
+                queryData(context)?.current_inbox
+              }
+            >
+              <div
+                class="mb-6 space-y-3 rounded-lg border p-4 text-sm"
+                data-testid="inbox-recovery-details"
+              >
+                <div>
+                  <p class="font-medium">
+                    <T>Previous inbox</T>
+                  </p>
+                  <p>{queryData(context)?.previous_inbox?.name}</p>
+                  <code class="break-all text-xs">
+                    {queryData(context)?.previous_inbox?.address}
+                  </code>
+                </div>
+                <div>
+                  <p class="font-medium">
+                    <T>Current connection</T>
+                  </p>
+                  <p>{queryData(context)?.current_inbox?.name}</p>
+                  <code class="break-all text-xs">
+                    {queryData(context)?.current_inbox?.address}
+                  </code>
+                </div>
+                <p class="text-muted-foreground">
+                  <T>
+                    The current connection can read retained messages and
+                    receive future messages sent to the previous inbox. The
+                    previous connection will lose access.
+                  </T>
+                </p>
+              </div>
+            </Show>
           </Show>
           <Switch>
             {/* Success State */}
@@ -309,11 +472,17 @@ export default function DeviceAuth() {
                 </div>
                 <div>
                   <h3 class="text-lg font-semibold">
-                    <T>Connected</T>
+                    <Switch fallback={<T>Connected</T>}>
+                      <Match when={accountLink()}>
+                        <T>Account linked</T>
+                      </Match>
+                      <Match when={inboxRecovery()}>
+                        <T>Inbox reconnected</T>
+                      </Match>
+                    </Switch>
                   </h3>
                   <p class="text-sm text-muted-foreground mt-1">
-                    <Show
-                      when={wantsEndpoint()}
+                    <Switch
                       fallback={
                         <T>
                           The Ditto CLI is signed in. Head back to your
@@ -321,11 +490,25 @@ export default function DeviceAuth() {
                         </T>
                       }
                     >
-                      <T>
-                        <Var>{harnessLabel()}</Var> is launching in your
-                        terminal. You can close this page.
-                      </T>
-                    </Show>
+                      <Match when={accountLink()}>
+                        <T>
+                          The connection picks this account up on its next Ditto
+                          tool call. You can close this page.
+                        </T>
+                      </Match>
+                      <Match when={inboxRecovery()}>
+                        <T>
+                          Return to your agent and ask it to check its inbox
+                          again.
+                        </T>
+                      </Match>
+                      <Match when={wantsEndpoint()}>
+                        <T>
+                          <Var>{harnessLabel()}</Var> is launching in your
+                          terminal. You can close this page.
+                        </T>
+                      </Match>
+                    </Switch>
                   </p>
                 </div>
                 <Button onClick={handleGoHome} class="w-full">
@@ -377,7 +560,7 @@ export default function DeviceAuth() {
                     placeholder="ABCD-1234"
                     value={userCode()}
                     onInput={handleInputChange}
-                    maxLength={9}
+                    maxlength={9}
                     class="text-center text-2xl tracking-[0.3em] font-mono h-14 uppercase"
                     autocomplete="off"
                     autofocus={!userCode()}
@@ -387,10 +570,21 @@ export default function DeviceAuth() {
                     <Switch fallback={<T>This code expires in 10 minutes</T>}>
                       <Match when={codeUnusable()}>
                         <span class="text-destructive">
-                          <T>
-                            This code was already used or has expired. Run the
-                            command again for a fresh one.
-                          </T>
+                          <Show
+                            when={accountLink()}
+                            fallback={
+                              <T>
+                                This code was already used or has expired. Run
+                                the command again for a fresh one.
+                              </T>
+                            }
+                          >
+                            <T>
+                              This code was already used or has expired. Ask
+                              your agent to call link_account again for a fresh
+                              one.
+                            </T>
+                          </Show>
                         </span>
                       </Match>
                       <Match
@@ -443,7 +637,7 @@ export default function DeviceAuth() {
                             </p>
                           }
                         >
-                          <Match when={endpoints.isLoading}>
+                          <Match when={endpoints.isPending}>
                             <p class="text-sm text-muted-foreground">
                               <T>Loading endpoints…</T>
                             </p>
@@ -491,7 +685,7 @@ export default function DeviceAuth() {
                         </p>
                       </Show>
                       <Switch>
-                        <Match when={endpoints.isLoading}>
+                        <Match when={endpoints.isPending}>
                           <p class="text-sm text-muted-foreground">
                             <T>Loading endpoints…</T>
                           </p>
@@ -525,12 +719,14 @@ export default function DeviceAuth() {
                                   <button
                                     type="button"
                                     role="radio"
-                                    aria-checked={selected()}
-                                    aria-disabled={disabled()}
-                                    disabled={disabled()}
-                                    onClick={() =>
-                                      setSelectedEndpointId(endpoint.id)
+                                    aria-checked={selected() ? "true" : "false"}
+                                    aria-disabled={
+                                      disabled() ? "true" : "false"
                                     }
+                                    disabled={disabled()}
+                                    onClick={() => {
+                                      setSelectedEndpointId(endpoint.id)
+                                    }}
                                     class={cn(
                                       "w-full rounded-lg border px-3 py-2.5 text-left transition-colors",
                                       selected()
@@ -576,9 +772,17 @@ export default function DeviceAuth() {
                   <Show
                     when={verifyState() === "verifying"}
                     fallback={
-                      <Show when={wantsEndpoint()} fallback={<T>Authorize</T>}>
-                        <T>Connect</T>
-                      </Show>
+                      <Switch fallback={<T>Authorize</T>}>
+                        <Match when={accountLink()}>
+                          <T>Link account</T>
+                        </Match>
+                        <Match when={inboxRecovery()}>
+                          <T>Reconnect inbox</T>
+                        </Match>
+                        <Match when={wantsEndpoint()}>
+                          <T>Connect</T>
+                        </Match>
+                      </Switch>
                     }
                   >
                     <Loader2 class="h-4 w-4 mr-2 animate-spin" />

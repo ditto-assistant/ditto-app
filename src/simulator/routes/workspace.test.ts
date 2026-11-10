@@ -48,6 +48,8 @@ import {
   atLimit,
   EntitlementsResponseSchema,
   RESOURCE_COMPANY,
+  RESOURCE_DEDICATED_GRAPH,
+  UNLIMITED,
 } from "@/api/entitlements"
 import {
   InferenceAPIKeySchema,
@@ -215,6 +217,14 @@ describe("simulator companies", () => {
       body: { name: "Northwind Studio" },
     })
     expect((await companyQuota())?.used).toBe(2)
+  })
+
+  it("reports Spaces as unlimited, like every plan since DITTO-2668", async () => {
+    const spaces = (
+      await ok("/api/v5/entitlements", EntitlementsResponseSchema)
+    ).entitlements.find((e) => e.resource === RESOURCE_DEDICATED_GRAPH)
+    expect(spaces?.limit).toBe(UNLIMITED)
+    expect(atLimit(spaces)).toBe(false)
   })
 
   it("manages members, invites, domains, links and MCP requests", async () => {

@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import type { PendingApproval } from "@/contexts/LiveModeContext"
+import { isDelegatedApproval } from "@/lib/liveDelegatedApproval"
 import { msg, T, useT } from "@/i18n"
 
 /** Shared by the live call and simulator review. Only the caller owns the
@@ -23,24 +24,26 @@ export function LiveModeApprovalDialog(props: {
     const value = props.approval.args[key]
     return typeof value === "string" && value.trim() ? value : undefined
   }
+  const delegated = () => isDelegatedApproval(props.approval)
   return (
     <Dialog open onOpenChange={(open) => !open && props.onDecision(false)}>
-      <DialogContent role="alertdialog" class="v2-feedback-dialog sm:max-w-md">
-        <DialogHeader class="v2-feedback-dialog-header">
-          <div class="v2-top-drawer-feedback-heading">
-            <span class="v2-top-drawer-feedback-icon">
+      <DialogContent role="alertdialog" class="feedback-dialog sm:max-w-md">
+        <DialogHeader class="feedback-dialog-header">
+          <div class="top-drawer-feedback-heading">
+            <span class="top-drawer-feedback-icon">
               <Megaphone size={20} aria-hidden="true" />
             </span>
-            <DialogTitle class="v2-top-drawer-feedback-title">
-              {props.approval.name === "file_feedback_for_team"
-                ? t(msg("Send feedback to the Ditto team?"))
-                : t(msg("Allow {{name}}?"), { name: props.approval.name })}
+            <DialogTitle class="top-drawer-feedback-title">
+              {delegated()
+                ? t(msg("Approve this action from {{agent}}?"), {
+                    agent: argument("agent") ?? t(msg("your agent")),
+                  })
+                : props.approval.name === "file_feedback_for_team"
+                  ? t(msg("Send feedback to the Ditto team?"))
+                  : t(msg("Allow {{name}}?"), { name: props.approval.name })}
             </DialogTitle>
           </div>
-          <DialogDescription
-            as="div"
-            class="v2-top-drawer-feedback-description"
-          >
+          <DialogDescription as="div" class="top-drawer-feedback-description">
             <Show when={argument("title")}>
               {(title) => <p class="mt-1 text-sm font-medium">{title()}</p>}
             </Show>
@@ -49,25 +52,42 @@ export function LiveModeApprovalDialog(props: {
                 <p class="mt-0.5 text-sm text-muted-foreground">{summary()}</p>
               )}
             </Show>
+            <Show when={delegated() && argument("details")}>
+              {(details) => (
+                <p class="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+                  {details()}
+                </p>
+              )}
+            </Show>
             <p class="mt-2 text-sm text-muted-foreground">
-              <T>
-                Only tapping Approve sends this. Voice commands cannot approve
-                it.
-              </T>
+              <Show
+                when={delegated()}
+                fallback={
+                  <T>
+                    Only tapping Approve sends this. Voice commands cannot
+                    approve it.
+                  </T>
+                }
+              >
+                <T>
+                  Nothing happens until you tap Approve or clearly say “send”.
+                  Decline, or say “cancel”, to stop it.
+                </T>
+              </Show>
             </p>
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter class="v2-confirmation-actions">
+        <DialogFooter class="confirmation-actions">
           <Button
             variant="ghost"
-            class="v2-notification-action is-primary"
+            class="notification-action is-primary"
             onClick={() => props.onDecision(true)}
           >
             <T>Approve</T>
           </Button>
           <Button
             variant="ghost"
-            class="v2-notification-action"
+            class="notification-action"
             onClick={() => props.onDecision(false)}
           >
             <T>Decline</T>

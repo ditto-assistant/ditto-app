@@ -5,7 +5,6 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
   untrack,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -27,45 +26,46 @@ export function createCodeModePreparation(
   }>()
 
   const active = createMemo(enabled)
-  createEffect(() => {
-    if (!active()) return
-    const original = source()
-    if (original === null || untrack(formatted)?.source === original) return
-    let cancelled = false
-    queueMicrotask(() => {
-      if (!cancelled) void prepare(original)
-    })
-    onCleanup(() => {
-      cancelled = true
-    })
-    async function prepare(original: string) {
-      const text =
-        formatAs === "json"
-          ? (() => {
-              try {
-                return JSON.stringify(JSON.parse(original), null, 2)
-              } catch {
-                return original
-              }
-            })()
-          : await formatCodeModeScript(original)
-      if (cancelled) return
-      try {
-        const { highlightCodeModeScript, highlightJsonOutput } =
-          await import("@/lib/highlightCodeModeScript")
-        if (!cancelled)
-          setFormatted({
-            source: original,
-            tokens:
-              formatAs === "json"
-                ? highlightJsonOutput(text)
-                : highlightCodeModeScript(text),
-          })
-      } catch {
-        if (!cancelled) setFormatted({ source: original, tokens: [{ text }] })
+  createEffect(
+    () => (active() ? source() : null),
+    (original) => {
+      if (original === null || untrack(formatted)?.source === original) return
+      let cancelled = false
+      queueMicrotask(() => {
+        if (!cancelled) void prepare(original)
+      })
+      async function prepare(original: string) {
+        const text =
+          formatAs === "json"
+            ? (() => {
+                try {
+                  return JSON.stringify(JSON.parse(original), null, 2)
+                } catch {
+                  return original
+                }
+              })()
+            : await formatCodeModeScript(original)
+        if (cancelled) return
+        try {
+          const { highlightCodeModeScript, highlightJsonOutput } =
+            await import("@/lib/highlightCodeModeScript")
+          if (!cancelled)
+            setFormatted({
+              source: original,
+              tokens:
+                formatAs === "json"
+                  ? highlightJsonOutput(text)
+                  : highlightCodeModeScript(text),
+            })
+        } catch {
+          if (!cancelled) setFormatted({ source: original, tokens: [{ text }] })
+        }
+      }
+      return () => {
+        cancelled = true
       }
     }
-  })
+  )
 
   return () => {
     const result = formatted()

@@ -1,32 +1,33 @@
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ArtifactFloatingAssistant } from "./ArtifactsModal"
 import {
-  getV2NotificationIds,
-  resetV2NotificationsForTest,
-  runV2NotificationAction,
-  setV2NotificationScope,
-  v2NotificationPeek,
-  v2Notifications,
-  v2UnreadNotificationCount,
-} from "@/components/v2/v2Notifications"
+  getNotificationIds,
+  notificationList,
+  notificationPeek,
+  resetNotificationsForTest,
+  runNotificationAction,
+  setNotificationScope,
+  unreadNotificationCount,
+} from "@/components/notifications/notificationList"
 import { toast } from "@/lib/toast"
 
 vi.unmock("@/lib/toast")
 
 beforeEach(() => {
   vi.useFakeTimers()
-  setV2NotificationScope("artifact-notification-owner")
+  setNotificationScope("artifact-notification-owner")
+  flush()
 })
 afterEach(() => {
   cleanup()
-  resetV2NotificationsForTest()
+  resetNotificationsForTest()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
-const mount = () => {
+const mount = async () => {
   const [state, setState] = createSignal({
     scope: "user-1:graph-1:file-1",
     unread: true,
@@ -57,13 +58,16 @@ const mount = () => {
       onSubmit={async () => {}}
     />
   ))
+  flush()
+  await Promise.resolve()
+  flush()
   return { ...view, state, setState, dismiss, open }
 }
 
 describe("artifact assistant reply drawer", () => {
-  it("delivers the exact reply through one transient drawer without opening the editor", () => {
-    const view = mount()
-    const entry = v2NotificationPeek()!
+  it("delivers the exact reply through one transient drawer without opening the editor", async () => {
+    const view = await mount()
+    const entry = notificationPeek()!
     expect(entry.body).toBe(view.state().message)
     expect(entry.feedback).toMatchObject({
       retention: "transient",
@@ -73,8 +77,8 @@ describe("artifact assistant reply drawer", () => {
       "Show more",
       "Dismiss",
     ])
-    expect(v2Notifications()).toEqual([])
-    expect(v2UnreadNotificationCount()).toBe(0)
+    expect(notificationList()).toEqual([])
+    expect(unreadNotificationCount()).toBe(0)
     expect(screen.queryByText(view.state().message)).toBeNull()
     expect(screen.queryByRole("textbox")).toBeNull()
     expect(
@@ -84,14 +88,16 @@ describe("artifact assistant reply drawer", () => {
     ).toBeInTheDocument()
   })
 
-  it("retracts on expiry without marking the reply read or republishing unchanged props", () => {
-    const view = mount()
+  it("retracts on expiry without marking the reply read or republishing unchanged props", async () => {
+    const view = await mount()
     vi.advanceTimersByTime(5000)
-    expect(v2NotificationPeek()).toBeUndefined()
+    flush()
+    expect(notificationPeek()).toBeUndefined()
     expect(view.dismiss).not.toHaveBeenCalled()
     expect(view.open).not.toHaveBeenCalled()
     view.setState({ ...view.state() })
-    expect(v2NotificationPeek()).toBeUndefined()
+    flush()
+    expect(notificationPeek()).toBeUndefined()
     expect(
       screen.getByRole("button", { name: /Unread assistant reply/ })
     ).toBeInTheDocument()
@@ -100,25 +106,28 @@ describe("artifact assistant reply drawer", () => {
   it.each(["action", "cancel"])(
     "preserves the explicit %s callback",
     async (action) => {
-      const view = mount()
-      await runV2NotificationAction(v2NotificationPeek()!.id, action)
+      const view = await mount()
+      await runNotificationAction(notificationPeek()!.id, action)
       expect(view.dismiss).toHaveBeenCalledOnce()
       expect(view.open).toHaveBeenCalledTimes(action === "action" ? 1 : 0)
     }
   )
 
-  it("removes old delivery and rejects its callbacks when the selected file changes", () => {
+  it("removes old delivery and rejects its callbacks when the selected file changes", async () => {
     const publish = vi.spyOn(toast, "info")
-    const view = mount()
-    const oldId = v2NotificationPeek()!.id
+    const view = await mount()
+    const oldId = notificationPeek()!.id
     const oldAction = publish.mock.calls[0][1]!.action!.onClick!
     view.setState({
       ...view.state(),
       scope: "user-1:graph-1:file-2",
       message: "Second file reply.",
     })
-    expect(getV2NotificationIds()).not.toContain(oldId)
-    expect(v2NotificationPeek()?.body).toBe("Second file reply.")
+    flush()
+    await Promise.resolve()
+    flush()
+    expect(getNotificationIds()).not.toContain(oldId)
+    expect(notificationPeek()?.body).toBe("Second file reply.")
     oldAction(new MouseEvent("click"))
     expect(view.dismiss).not.toHaveBeenCalled()
     expect(view.open).not.toHaveBeenCalled()
@@ -126,17 +135,19 @@ describe("artifact assistant reply drawer", () => {
 
   it.each(["account", "unmount"])(
     "removes stale notification callbacks on %s",
-    (change) => {
+    async (change) => {
       const publish = vi.spyOn(toast, "info")
-      const view = mount()
-      const id = v2NotificationPeek()!.id
+      const view = await mount()
+      const id = notificationPeek()!.id
       const oldAction = publish.mock.calls[0][1]!.action!.onClick!
       if (change === "account") {
-        setV2NotificationScope("different-account")
+        setNotificationScope("different-account")
         view.setState({ ...view.state() })
-        expect(v2NotificationPeek()).toBeUndefined()
+        flush()
+        expect(notificationPeek()).toBeUndefined()
       } else view.unmount()
-      expect(getV2NotificationIds()).not.toContain(id)
+      flush()
+      expect(getNotificationIds()).not.toContain(id)
       oldAction(new MouseEvent("click"))
       expect(view.dismiss).not.toHaveBeenCalled()
       expect(view.open).not.toHaveBeenCalled()

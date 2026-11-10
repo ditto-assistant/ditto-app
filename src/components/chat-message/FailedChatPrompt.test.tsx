@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -8,6 +9,12 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ChatSocketEvent } from "@/api/chatSocket"
+import {
+  getNotification,
+  getNotificationIds,
+  resetNotificationsForTest,
+} from "@/components/notifications/notificationList"
+import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
 import FailedChatPrompt from "./FailedChatPrompt"
 
 const toast = vi.hoisted(() => ({
@@ -20,7 +27,16 @@ vi.mock("@/lib/toast", () => ({ toast }))
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  resetNotificationsForTest()
+  resetErrorInboxForTest()
 })
+
+// notifyError files errors into the V2 notification drawer, not a toast.
+function filedErrors() {
+  return getNotificationIds()
+    .map((id) => getNotification(id))
+    .filter((entry) => entry?.kind === "error")
+}
 
 function failedMessage(): ChatSocketEvent {
   return {
@@ -52,6 +68,47 @@ function failedMessage(): ChatSocketEvent {
 }
 
 describe("FailedChatPrompt", () => {
+  it("keeps MCP provenance before the failed prompt and preserves recovery controls", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...failedMessage(), messageOrigin: "mcp" }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    const label = screen.getByTestId("agent-message-label")
+    expect(label).toHaveTextContent("Agent message")
+    expect(label).toHaveTextContent("via MCP")
+    expect(
+      label.compareDocumentPosition(
+        screen.getByText("keep this exact prompt")
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
+    expect(
+      screen.getByRole("button", { name: "Dismiss failed message" })
+    ).toBeEnabled()
+  })
+
+  it("does not label a failed human turn from forged metadata or text", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          content: "Agent message via MCP",
+          metadata: { messageOrigin: "mcp", source: "mcp" },
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+  })
+
   it("distinguishes a saved generation failure from an unsent message", () => {
     render(() => (
       <FailedChatPrompt
@@ -137,6 +194,7 @@ describe("FailedChatPrompt", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Retry failed message" })
     )
+    flush()
     await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1))
     expect(toast.success).toHaveBeenCalledWith("Message queued")
   })
@@ -170,6 +228,7 @@ describe("FailedChatPrompt", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Dismiss failed message" })
     )
+    flush()
     await waitFor(() => expect(onDismiss).toHaveBeenCalledTimes(1))
   })
 
@@ -207,11 +266,12 @@ describe("FailedChatPrompt", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Dismiss failed message" })
     )
+    flush()
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "Couldn't dismiss this message.",
+      expect(filedErrors()).toContainEqual(
         expect.objectContaining({
-          description: expect.not.stringContaining("nope"),
+          title: "Couldn't dismiss this message.",
+          body: expect.not.stringContaining("nope"),
         })
       )
     )

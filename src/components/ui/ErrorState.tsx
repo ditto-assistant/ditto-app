@@ -1,9 +1,10 @@
 import { AlertCircle } from "lucide-solid"
-import type { Component, JSX } from "solid-js"
+import type { Component } from "solid-js"
 import { Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { T } from "@/i18n"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 export interface ErrorStateProps {
   icon?: JSX.Element

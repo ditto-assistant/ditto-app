@@ -1,13 +1,19 @@
 /**
  * Native provider model catalogs (`GET /api/v5/models/:provider`) for the
  * providers Settings → Models and the model picker browse directly: OpenAI,
- * Anthropic, Chutes, Engy and Google AI Studio. Shaped like
+ * Anthropic, Chutes, Engy, Instant and Google AI Studio. Shaped like
  * OpenRouterModelsResponseSchema, the schema useProviderModelsInfinite and
  * modelServices parse with.
  */
 import { failure, route, type SimulatorRoute } from "./router"
 
-type NativeProvider = "openai" | "anthropic" | "chutes" | "engy" | "google-ai"
+type NativeProvider =
+  | "openai"
+  | "anthropic"
+  | "chutes"
+  | "engy"
+  | "instant"
+  | "google-ai"
 
 interface CatalogModel {
   id: string
@@ -32,6 +38,7 @@ const LABELS: Record<NativeProvider, string> = {
   anthropic: "Anthropic",
   chutes: "Chutes",
   engy: "Engy",
+  instant: "Instant",
   "google-ai": "Google AI Studio",
 }
 
@@ -321,6 +328,25 @@ export const NATIVE_PROVIDER_MODELS: Record<NativeProvider, CatalogModel[]> = {
       free: false,
       recommended: false,
       zeroDataRetentionSupported: true,
+    }),
+  ],
+  // Simulator fixture only. Instant names GLM 5.3 Flash Uncensored as its
+  // model publicly (@thinkinstant); the native id and prices here are not
+  // read from Instant's catalog, which needs a key.
+  instant: [
+    model("instant", "glm-5.3-flash-uncensored", {
+      name: "GLM 5.3 Flash Uncensored",
+      created: 1790000000,
+      description:
+        "Instant's uncensored GLM model on Bittensor SN46, charged to your Instant key.",
+      contextLength: 131072,
+      maxCompletionTokens: 16384,
+      inputModalities: ["text"],
+      supportedParameters: ["tools"],
+      pricing: { prompt: "", completion: "", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
     }),
   ],
   "google-ai": [

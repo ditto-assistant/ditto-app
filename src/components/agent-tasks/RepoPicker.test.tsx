@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { RepoPicker } from "@/components/agent-tasks/RepoPicker"
 
@@ -43,11 +43,15 @@ vi.mock("@/hooks/useGitHub", () => ({
     data: { connected: true },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   }),
   useGitHubRepos: () => ({
     data: github.repos,
     isError: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   }),
 }))
 
@@ -62,6 +66,7 @@ function RepoPickerHarness(props: { onChange?: (value: string) => void }) {
       value={value()}
       onChange={(next) => {
         setValue(next)
+        flush()
         props.onChange?.(next)
       }}
     />
@@ -78,25 +83,36 @@ describe("RepoPicker", () => {
     })
 
     fireEvent.focus(input)
+    flush()
     expect(input).toHaveAttribute("aria-autocomplete", "list")
+    flush()
     expect(input).toHaveAttribute("aria-expanded", "true")
+    flush()
     expect(screen.getByRole("listbox")).toHaveAttribute(
       "id",
       input.getAttribute("aria-controls")
     )
 
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
     const options = screen.getAllByRole("option")
+    flush()
     expect(input).toHaveAttribute("aria-activedescendant", options[0].id)
+    flush()
     expect(options[0]).toHaveAttribute("aria-selected", "true")
 
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
     expect(input).toHaveAttribute("aria-activedescendant", options[1].id)
+    flush()
     expect(options[1]).toHaveAttribute("aria-selected", "true")
 
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     expect(input).toHaveValue(github.repos[1].htmlUrl)
+    flush()
     expect(input).toHaveAttribute("aria-expanded", "false")
+    flush()
     expect(input).not.toHaveAttribute("aria-activedescendant")
   })
 
@@ -111,12 +127,17 @@ describe("RepoPicker", () => {
       name: "Repository (optional)",
     })
     fireEvent.focus(input)
+    flush()
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
     parentKeyDown.mockClear()
 
     fireEvent.keyDown(input, { key: "Escape" })
+    flush()
 
+    flush()
     expect(input).toHaveAttribute("aria-expanded", "false")
+    flush()
     expect(parentKeyDown).not.toHaveBeenCalled()
   })
 
@@ -129,15 +150,20 @@ describe("RepoPicker", () => {
     const toggle = screen.getByRole("button", {
       name: "Toggle repository list",
     })
+    flush()
     expect(toggle).not.toHaveAttribute("tabindex", "-1")
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "false")
 
     fireEvent.click(toggle)
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "true")
 
     const pasted = "https://github.com/example/custom-repo"
     fireEvent.input(input, { target: { value: pasted } })
+    flush()
     expect(onChange).toHaveBeenLastCalledWith(pasted)
+    flush()
     expect(input).toHaveValue(pasted)
   })
 })

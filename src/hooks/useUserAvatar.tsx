@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
 import { DEFAULT_USER_AVATAR } from "@/constants"
@@ -131,8 +132,8 @@ export function useUserAvatar(
 
   // Always return a valid avatar URL - access query properties directly for reactivity
   return createMemo(() =>
-    query.isLoading || query.isPending || query.isError
+    query.isPending || query.isLoading || query.isError
       ? safeFallback
-      : (userAvatarSrc(query.data, safeFallback) ?? safeFallback)
+      : (userAvatarSrc(queryData(query), safeFallback) ?? safeFallback)
   )
 }

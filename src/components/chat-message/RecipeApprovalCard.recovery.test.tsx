@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -124,12 +125,14 @@ describe("scheduled workflow proposal recovery", () => {
     fireEvent.click(
       screen.getAllByRole("button", { name: /^save workflow$/i })[0]
     )
+    flush()
     await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
     expect(screen.queryByText("Workflow saved")).toBeNull()
     for (const button of screen.getAllByRole("button", { name: /saving/i }))
       expect(button).toBeDisabled()
     // The other surface cannot start another request while the first waits.
     fireEvent.click(screen.getAllByRole("button", { name: /saving/i })[1])
+    flush()
     expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
     rejectSchedule(new Error("schedule unavailable"))
     await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2))
@@ -140,6 +143,7 @@ describe("scheduled workflow proposal recovery", () => {
     fireEvent.click(
       screen.getAllByRole("button", { name: /^save workflow$/i })[1]
     )
+    flush()
     await waitFor(() =>
       expect(screen.getAllByText("Workflow saved")).toHaveLength(2)
     )
@@ -168,6 +172,7 @@ describe("scheduled workflow proposal recovery", () => {
     )
     expect(screen.queryByText("Workflow saved")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Workflow saved")).toBeInTheDocument()
     )
@@ -215,6 +220,7 @@ describe("scheduled workflow proposal recovery", () => {
       mount()
       await waitFor(() => expect(mocks.getRecipeByKey).toHaveBeenCalled())
       fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
+      flush()
       await waitFor(() =>
         expect(mocks.createAutomation).toHaveBeenCalledTimes(1)
       )
@@ -229,6 +235,7 @@ describe("scheduled workflow proposal recovery", () => {
         )
       )
       fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
+      flush()
       await waitFor(() =>
         expect(screen.getByText("Workflow saved")).toBeInTheDocument()
       )

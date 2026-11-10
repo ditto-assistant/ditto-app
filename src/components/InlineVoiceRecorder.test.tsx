@@ -1,17 +1,18 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { toast } from "@/lib/toast"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createSignal, flush } from "solid-js"
 import InlineVoiceRecorder from "./InlineVoiceRecorder"
+import type { VoicePhase } from "@/hooks/useVoiceRecorder"
+import type { JSX } from "@solidjs/web"
 
 const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockOpenNativeAppSettings = vi.fn(async () => true)
 const mockAudioFile = new File(["audio"], "voice.webm", { type: "audio/webm" })
-let mockRecorderPhase:
-  | { state: "idle" }
-  | { state: "post-recording"; audioFile: File } = {
+let mockRecorderPhase: VoicePhase = {
   state: "post-recording",
   audioFile: mockAudioFile,
 }
@@ -34,7 +35,7 @@ const mockRecorder = {
   stopRecording: vi.fn(),
   cancel: vi.fn(),
   getAudioFile: vi.fn(() => mockAudioFile),
-  transcribe: vi.fn(async () => null),
+  transcribe: vi.fn(async (): Promise<string | null> => null),
 }
 
 vi.mock("@/hooks/useVoiceRecorder", () => ({
@@ -103,6 +104,60 @@ describe("InlineVoiceRecorder", () => {
     mockRecorderError =
       "Transcription failed. Your audio has been saved. Audio is too long to transcribe. You can attach and send it instead."
     mockPermissionError = null
+  })
+
+  it("inserts a dictation transcript after stopping without attaching audio", async () => {
+    mockRecorderError = null
+    mockRecorder.transcribe.mockResolvedValueOnce("Plan my afternoon")
+    const onTranscribe = vi.fn()
+    const onAttachAudio = vi.fn()
+    render(() => (
+      <InlineVoiceRecorder
+        dictation
+        onAttachAudio={onAttachAudio}
+        onTranscribe={onTranscribe}
+        onCancel={vi.fn()}
+      />
+    ))
+    await vi.waitFor(() => {
+      expect(onTranscribe).toHaveBeenCalledWith("Plan my afternoon")
+    })
+    expect(mockEnsureAIDataConsent).toHaveBeenCalledWith("voice_transcription")
+    expect(mockRecorder.transcribe).toHaveBeenCalledOnce()
+    expect(onAttachAudio).not.toHaveBeenCalled()
+  })
+
+  it("keeps a failed dictation for manual retry instead of transcribing in a loop", async () => {
+    const [phase, setPhase] = createSignal<VoicePhase>({
+      state: "post-recording",
+      audioFile: mockAudioFile,
+    })
+    const phaseSpy = vi.spyOn(mockRecorder, "phase").mockImplementation(phase)
+    try {
+      render(() => (
+        <InlineVoiceRecorder
+          dictation
+          onAttachAudio={vi.fn()}
+          onTranscribe={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      ))
+      await vi.waitFor(() => {
+        expect(mockRecorder.transcribe).toHaveBeenCalledOnce()
+      })
+      setPhase({ state: "transcribing", audioFile: mockAudioFile })
+      flush()
+      setPhase({ state: "post-recording", audioFile: mockAudioFile })
+      flush()
+      expect(mockRecorder.transcribe).toHaveBeenCalledOnce()
+      expect(screen.getByLabelText("Transcribe to text")).toBeEnabled()
+      fireEvent.click(screen.getByLabelText("Transcribe to text"))
+      await vi.waitFor(() => {
+        expect(mockRecorder.transcribe).toHaveBeenCalledTimes(2)
+      })
+    } finally {
+      phaseSpy.mockRestore()
+    }
   })
 
   it("keeps attach/transcribe actions visible when transcription fails", () => {

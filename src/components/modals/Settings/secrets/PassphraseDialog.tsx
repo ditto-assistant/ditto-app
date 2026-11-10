@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, Show } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -46,10 +46,10 @@ export default function PassphraseDialog(props: PassphraseDialogProps) {
   // signal would mean a second, unrelated action silently reuses a passphrase
   // the user typed for a different one.
   createEffect(
-    on(
-      () => props.open,
-      () => setPassphrase("")
-    )
+    () => props.open,
+    () => {
+      setPassphrase("")
+    }
   )
 
   const submit = (e?: Event) => {

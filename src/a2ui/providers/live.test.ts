@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
   clearCardProviders,
-  mentions,
   isLocalCardRequest,
+  mentions,
   provideCard,
   registerCardProvider,
 } from "./live"

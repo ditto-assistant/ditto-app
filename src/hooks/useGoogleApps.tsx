@@ -1,4 +1,4 @@
-import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import {
   disconnectGoogleAccount,
@@ -13,17 +13,6 @@ import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import type { Accessor } from "solid-js"
 
-const disconnectedGoogleStatus = {
-  isConnected: false,
-  gmailEnabled: false,
-  calendarEnabled: false,
-  docsEnabled: false,
-  sheetsEnabled: false,
-  driveEnabled: false,
-  gcpProjectId: null,
-  accounts: [],
-}
-
 /**
  * Fetch the user's Google Workspace connection status and settings.
  */
@@ -36,10 +25,11 @@ export function useGoogleStatus(
     queryKey: "google-status",
     url: (userId) => `/api/v4/users/${userId}/google/status`,
     schema: GoogleStatusSchema,
-    fallback: disconnectedGoogleStatus,
-    placeholderData: disconnectedGoogleStatus,
+    // Failure is not evidence of disconnection. Every observer shares this
+    // query key, so all must preserve the same authoritative error contract.
     enabled: options.enabled,
     staleTime: 0,
+    retry: false,
   })
 }
 
@@ -51,7 +41,7 @@ export function useUpdateGoogleSettings() {
   const queryClient = useQueryClient()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: async (settings: GoogleSettingsUpdate) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Not authenticated")
@@ -75,7 +65,7 @@ export function useDisconnectGoogleAccount() {
   const queryClient = useQueryClient()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (accountId: string) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Not authenticated")
@@ -105,7 +95,7 @@ export function useDisconnectAllGoogleAccounts() {
   const queryClient = useQueryClient()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: async (accountIds: string[]) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Not authenticated")
@@ -161,7 +151,7 @@ export function useUpdateGoogleAccount() {
   const queryClient = useQueryClient()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: ({
       accountId,
       update,

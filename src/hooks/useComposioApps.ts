@@ -1,6 +1,6 @@
 import {
-  assertNoPendingComposioConnection,
   useComposioConnectionCompletion,
+  withComposioConnectionRequest,
 } from "./useComposioConnectionCompletion"
 import {
   useInfiniteQuery,
@@ -9,6 +9,7 @@ import {
 } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import {
+  checkComposioConnection,
   type ComposioAppsParams,
   type ComposioAppsResponse,
   type ComposioConnectRequest,
@@ -18,10 +19,12 @@ import {
   connectComposioApp,
   disconnectComposioApp,
   listComposioApps,
+  reconnectComposioConnection,
   setComposioDefaultConnection,
   updateComposioConnectionAlias,
 } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
+import { APP_RECOMMENDATIONS_QUERY_KEY } from "@/lib/appRecommendationKeys"
 
 export const COMPOSIO_APPS_QUERY_KEY = "composio-apps"
 
@@ -81,13 +84,15 @@ export function useComposioApps(
       getNextPageParam: (lastPage) => lastPage.nextCursor,
       // A concrete first page prevents Solid Query's data getter from
       // suspending the composer when lazy mention discovery is enabled.
-      placeholderData: (previousData) =>
-        previousData ?? {
-          pages: [{ apps: [], total: 0, categories: [] }],
-          pageParams: [""],
-        },
+      placeholderData: () => ({
+        pages: [{ apps: [], total: 0, categories: [] }],
+        pageParams: [""],
+      }),
       enabled: !!userId && current.enabled !== false,
-      staleTime: 5 * 60_000,
+      // The catalog is persisted, so a reload restores it with its original
+      // fetch time. Connection state changes in another window, so a restored
+      // copy older than this is revalidated rather than shown as current.
+      staleTime: 30_000,
       refetchInterval: (catalogQuery) =>
         catalogQuery.state.data?.pages.some((page) =>
           page.apps.some((app) => app.connectionStatus === "connecting")
@@ -97,12 +102,17 @@ export function useComposioApps(
       // Returning from Composio's hosted connection flow is the primary status
       // refresh path. The backend owns account polling; the browser only
       // refreshes this catalog and consumes its normalized connection status.
-      refetchOnWindowFocus: true,
+      // "always": a fresh-looking copy is exactly what the hosted window made
+      // stale.
+      refetchOnWindowFocus: "always",
     }
   })
 }
 
 export interface ConnectComposioAppVariables extends ComposioConnectRequest {
+  replyTarget?: import("@/api/composio").ComposioReplyTarget
+  connectionId?: string
+  verifyReconnect?: boolean
   slug: string
 }
 
@@ -122,6 +132,9 @@ function useInvalidateComposioCaches() {
 
   return () => {
     void queryClient.invalidateQueries({
+      queryKey: [APP_RECOMMENDATIONS_QUERY_KEY],
+    })
+    void queryClient.invalidateQueries({
       queryKey: [COMPOSIO_APPS_QUERY_KEY],
     })
     void queryClient.invalidateQueries({ queryKey: ["automation-tools"] })
@@ -129,8 +142,11 @@ function useInvalidateComposioCaches() {
   }
 }
 
-export function useConnectComposioApp() {
-  const trackCompletion = useComposioConnectionCompletion()
+export function useConnectComposioApp(
+  completionEnabled?: Accessor<boolean>,
+  completionName?: Accessor<string>
+) {
+  const trackCompletion = useComposioConnectionCompletion(completionEnabled)
   const { user } = useAuth()
   const invalidateCaches = useInvalidateComposioCaches()
 
@@ -139,17 +155,61 @@ export function useConnectComposioApp() {
     Error,
     ConnectComposioAppVariables
   >(() => ({
-    mutationFn: async ({ slug, alias }) => {
-      assertNoPendingComposioConnection(user()!.uid, slug)
-      return unwrap(
-        await connectComposioApp(user()!.uid, slug, {
-          ...(alias ? { alias } : {}),
-        })
-      )
+    mutationFn: async ({
+      slug,
+      alias,
+      connectionId,
+      verifyReconnect,
+      replyTarget,
+    }) => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("Sign in to connect an app.")
+      const name = completionName?.()
+      return withComposioConnectionRequest(uid, slug, async () => {
+        const result = unwrap(
+          await (connectionId
+            ? reconnectComposioConnection(uid, slug, connectionId)
+            : connectComposioApp(uid, slug, {
+                ...(alias ? { alias } : {}),
+              }))
+        )
+        // Do not enqueue the previous account's authorization under a new user.
+        if (user()?.uid !== uid)
+          throw new Error("The signed-in account changed.")
+        // An existing ACTIVE ledger entry is not proof that reauthorization
+        // finished. Reconnect is checked after the hosted window returns.
+        if (connectionId && verifyReconnect) {
+          if (replyTarget)
+            trackCompletion(
+              slug,
+              result.connectedAccountId,
+              name,
+              true,
+              replyTarget
+            )
+          else trackCompletion(slug, result.connectedAccountId, name, true)
+        } else if (!connectionId) {
+          if (replyTarget)
+            trackCompletion(
+              slug,
+              result.connectedAccountId,
+              name,
+              false,
+              replyTarget
+            )
+          else if (name) trackCompletion(slug, result.connectedAccountId, name)
+          else trackCompletion(slug, result.connectedAccountId)
+        }
+        return result
+      })
     },
-    onSuccess: (result, variables) => {
-      trackCompletion(variables.slug, result.connectedAccountId)
-      invalidateCaches()
+    onSuccess: () => {
+      // A minted link is the whole success: the account connects later, in
+      // the hosted window. Refresh outside this mutation's action, whose
+      // isPending only clears once every read it started settles; a catalog
+      // refetch begun here held the card on "Opening…" and kept the catalog's
+      // later refreshes off screen for as long as it polled (DITTO-1937).
+      setTimeout(invalidateCaches, 0)
     },
   }))
 }
@@ -165,6 +225,27 @@ export function useDisconnectComposioApp() {
   >(() => ({
     mutationFn: async ({ slug, connectionId }) =>
       unwrap(await disconnectComposioApp(user()!.uid, slug, connectionId)),
+    onSuccess: invalidateCaches,
+  }))
+}
+
+export function useCheckComposioConnection() {
+  const { user } = useAuth()
+  const invalidateCaches = useInvalidateComposioCaches()
+  return useMutation<
+    { status: "valid" | "reconnect_required" },
+    Error,
+    DisconnectComposioAppVariables
+  >(() => ({
+    mutationFn: async ({ slug, connectionId }) => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("Sign in to check a connection.")
+      const result = unwrap(
+        await checkComposioConnection(uid, slug, connectionId)
+      )
+      if (user()?.uid !== uid) throw new Error("The signed-in account changed.")
+      return result
+    },
     onSuccess: invalidateCaches,
   }))
 }

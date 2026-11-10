@@ -69,7 +69,7 @@ try {
       !!(window as any).__dittoSimulator &&
       !!document.querySelector("#main-content")
   )
-  await page.locator("button.v2-profile-menu-trigger").click()
+  await page.locator("button.profile-menu-trigger").click()
   const drawer = page.getByRole("dialog", {
     name: "Chats sidebar",
     exact: true,
@@ -205,7 +205,7 @@ try {
     )
   } else {
     await page.evaluate(() => (window as any).__mobilePhase("old-search/open"))
-    await page.locator("button.v2-profile-menu-trigger").click()
+    await page.locator("button.profile-menu-trigger").click()
     await drawer.waitFor({ state: "visible" })
     await drawer
       .getByRole("button", { name: "Load older chats", exact: true })
@@ -269,7 +269,7 @@ try {
       "5"
     )
     assert.equal(errors.length, 0)
-    await page.locator("button.v2-profile-menu-trigger").click()
+    await page.locator("button.profile-menu-trigger").click()
     await drawer.waitFor({ state: "visible" })
     await page.evaluate(() =>
       (window as any).__dittoSimulator.selectDittosGraph("omniaura")

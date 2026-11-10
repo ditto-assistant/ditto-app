@@ -3,6 +3,7 @@ import { z } from "zod"
 import type { User } from "firebase/auth"
 import {
   consentAPIURL,
+  ConsentContextSchema,
   createOAuthAuthorize,
   denyOAuthAuthorize,
   getConsentProfile,
@@ -49,6 +50,22 @@ function makeOAuthAuthorizeRequest() {
 // ============================================================================
 // Schema Tests: OAuthAuthorizeResponseSchema
 // ============================================================================
+
+describe("ConsentContextSchema", () => {
+  it("keeps whether the client can link accounts, absent on older backends", () => {
+    expect(
+      ConsentContextSchema.parse({ isApp: false, canLinkAccounts: false })
+        .canLinkAccounts
+    ).toBe(false)
+    expect(
+      ConsentContextSchema.parse({ isApp: false, canLinkAccounts: true })
+        .canLinkAccounts
+    ).toBe(true)
+    expect(
+      ConsentContextSchema.parse({ isApp: false }).canLinkAccounts
+    ).toBeUndefined()
+  })
+})
 
 describe("OAuthAuthorizeResponseSchema", () => {
   it("parses a valid response with redirect_url", () => {
@@ -637,6 +654,21 @@ describe("OAuth grant spending details", () => {
       spentTokens: 1_250_000_000,
       spendPeriod: "daily",
     })
+  })
+  it("reads a connection with no expiry as lasting until revoked (DITTO-2489)", () => {
+    const grant = OAuthGrantSchema.parse({
+      id: "forever",
+      createdAt: "2026-11-07T00:00:00Z",
+      authorizationExpiresAt: null,
+    })
+    expect(grant.authorizationExpiresAt).toBeNull()
+    expect(
+      OAuthGrantSchema.parse({
+        id: "dated",
+        createdAt: "2026-11-07T00:00:00Z",
+        authorizationExpiresAt: "2026-11-14T00:00:00Z",
+      }).authorizationExpiresAt
+    ).toEqual(new Date("2026-11-14T00:00:00Z"))
   })
   it("does not invent a cap or usage for legacy grants", () => {
     const grant = OAuthGrantSchema.parse({

@@ -132,6 +132,8 @@ vi.mock("firebase/auth", () => ({
 
 vi.mock("@/lib/firebase", () => ({
   auth: mockAuth,
+  // The sidebar account menu records the active profile (DITTO-2482).
+  rememberAccountProfile: vi.fn(),
 }))
 
 vi.mock("@/firebaseConfig", () => ({
@@ -193,3 +195,9 @@ vi.mock("@/firebaseConfig", () => ({
       "http://localhost:3400/api/v3/users/test/app-preferences/whats-new",
   },
 }))
+
+// jsdom does not implement scrollIntoView; Kobalte 2 menus and listboxes call
+// it on keyboard navigation. Tests that assert on scrolling install their own.
+if (!Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = function scrollIntoView() {}
+}

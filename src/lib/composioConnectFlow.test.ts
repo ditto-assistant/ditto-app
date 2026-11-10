@@ -2,15 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   beginComposioBundleRun,
   cancelComposioBundleRun,
+  clearComposioCallbackParam,
   clearComposioConnectParam,
   composioBundleStepStates,
   type ComposioLinkNavigator,
+  finishComposioCallbackEarly,
   isComposioCallbackPage,
   matchesComposioConnectSlug,
   newComposioBundleRun,
-  readComposioConnectParam,
+  onComposioConnectionComplete,
   readComposioBundleRun,
+  readComposioConnectParam,
   resumeComposioBundleRun,
+  resumeNativeComposioBundleRun,
   signalComposioConnectionComplete,
   writeComposioBundleRun,
 } from "./composioConnectFlow"
@@ -158,6 +162,140 @@ describe("resumeComposioBundleRun", () => {
   })
 })
 
+describe("resumeNativeComposioBundleRun", () => {
+  it("advances only once the backend confirms the step connected", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+    const isConnected = vi.fn(async () => true)
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      isConnected
+    )
+
+    expect(isConnected).toHaveBeenCalledWith("gmail")
+    expect(run?.connected).toEqual(["gmail"])
+    expect(run?.status).toBe("running")
+    expect(win.visited).toEqual(["https://connect.composio.dev/googlecalendar"])
+  })
+
+  it("stops without recording a connection when consent was dismissed", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => false
+    )
+
+    expect(run?.status).toBe("cancelled")
+    expect(run?.connected).toEqual([])
+    expect(win.visited).toEqual([])
+    expect(win.closed).toBe(true)
+  })
+
+  it("advances an unchecked step as unconfirmed, never as connected", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+
+    const failed = await resumeNativeComposioBundleRun(navigatorFor(win), () =>
+      Promise.reject(new Error("offline"))
+    )
+    expect(failed?.status).toBe("running")
+    expect(failed?.index).toBe(1)
+    expect(failed?.connected).toEqual([])
+    expect(failed?.unconfirmed).toEqual(["gmail"])
+    expect(win.visited).toEqual(["https://connect.composio.dev/googlecalendar"])
+  })
+
+  it("never reports the final step connected when its check is unknown", async () => {
+    // The final bundle step: dismissed sheet, catalog confirmation unknown.
+    // The dialog reports onConnected and the success toast from `connected`,
+    // so this run must finish with nothing in it.
+    for (const check of [
+      async () => undefined,
+      () => Promise.reject(new Error("offline")),
+    ]) {
+      localStorage.clear()
+      const win = fakeWindow()
+      writeComposioBundleRun({
+        ...newComposioBundleRun(["gmail", "googlecalendar"]),
+        index: 1,
+        connected: ["gmail"],
+      })
+
+      const run = await resumeNativeComposioBundleRun(navigatorFor(win), check)
+
+      expect(run?.status).toBe("done")
+      expect(run?.connected).toEqual(["gmail"])
+      expect(run?.unconfirmed).toEqual(["googlecalendar"])
+      expect(win.closed).toBe(true)
+      expect(run && composioBundleStepStates(run)).toEqual({
+        gmail: "connected",
+        googlecalendar: "unconfirmed",
+      })
+    }
+  })
+
+  it("records a confirmed final step as connected", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun({
+      ...newComposioBundleRun(["gmail", "googlecalendar"]),
+      index: 1,
+      connected: ["gmail"],
+    })
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => true
+    )
+
+    expect(run?.status).toBe("done")
+    expect(run?.connected).toEqual(["gmail", "googlecalendar"])
+    expect(run?.unconfirmed).toEqual([])
+  })
+
+  it("does not apply a stale check to a run started while it was pending", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(
+      newComposioBundleRun(["gmail", "googlecalendar"], Date.now() - 1_000)
+    )
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => {
+        // The first run is stopped and a new one starts at the same index.
+        writeComposioBundleRun(
+          newComposioBundleRun(["gmail", "googlecalendar"], Date.now())
+        )
+        return true
+      }
+    )
+
+    expect(run?.status).toBe("running")
+    expect(run?.index).toBe(0)
+    expect(run?.connected).toEqual([])
+    expect(win.visited).toEqual([])
+  })
+
+  it("does nothing when the run was stopped while the check was in flight", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+
+    const run = await resumeNativeComposioBundleRun(
+      navigatorFor(win),
+      async () => {
+        cancelComposioBundleRun()
+        return true
+      }
+    )
+
+    expect(run?.status).toBe("cancelled")
+    expect(run?.connected).toEqual([])
+    expect(win.visited).toEqual([])
+  })
+})
+
 describe("composioBundleStepStates", () => {
   it("shows the queue the way the dialog reads it", () => {
     const states = composioBundleStepStates({
@@ -200,6 +338,30 @@ describe("callback signalling", () => {
     ).toBe(true)
   })
 
+  it("carries the selected reconnect ID through callback storage and clears it from the URL", () => {
+    const target = callbackWindow(
+      "?composio_connection=complete&composio_reconnect_id=ca-selected"
+    )
+    const listener = vi.fn()
+    const stop = onComposioConnectionComplete(listener)
+    signalComposioConnectionComplete(target)
+    const value = localStorage.getItem("apps:composio-connection-complete")!
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "apps:composio-connection-complete",
+        newValue: value,
+      })
+    )
+    expect(listener).toHaveBeenCalledWith("ca-selected")
+    clearComposioCallbackParam(target)
+    expect(target.history.replaceState).toHaveBeenCalledWith(
+      null,
+      "",
+      "/settings/apps"
+    )
+    stop()
+  })
+
   it("writes a different value each time, or the opener never hears the second one", () => {
     signalComposioConnectionComplete()
     const first = localStorage.getItem("apps:composio-connection-complete")
@@ -208,6 +370,70 @@ describe("callback signalling", () => {
     expect(localStorage.getItem("apps:composio-connection-complete")).not.toBe(
       first
     )
+  })
+})
+
+// DITTO-1818: the popup only closed once Settings › Apps had mounted inside
+// it, signed in, at the right route. A single connection needs none of that.
+describe("finishComposioCallbackEarly", () => {
+  const popupAt = (search: string) =>
+    ({
+      location: { href: `https://app.heyditto.ai/settings/apps${search}` },
+      history: { state: null, replaceState: vi.fn() },
+      close: vi.fn(),
+      closed: false,
+      setTimeout: vi.fn(),
+    }) as unknown as Window & { close: ReturnType<typeof vi.fn> }
+
+  it("signals the opener and closes a single connection's window before the app renders", () => {
+    const target = popupAt("?composio_connection=complete")
+    const listener = vi.fn()
+    const stop = onComposioConnectionComplete(listener)
+
+    expect(finishComposioCallbackEarly(target)).toBe(true)
+
+    const value = localStorage.getItem("apps:composio-connection-complete")
+    expect(value).not.toBeNull()
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "apps:composio-connection-complete",
+        newValue: value,
+      })
+    )
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(target.close).toHaveBeenCalledTimes(1)
+    expect(target.history.replaceState).toHaveBeenCalledWith(
+      null,
+      "",
+      "/settings/apps"
+    )
+    stop()
+  })
+
+  it("does nothing on an ordinary page load", () => {
+    const target = popupAt("")
+    expect(finishComposioCallbackEarly(target)).toBe(false)
+    expect(target.close).not.toHaveBeenCalled()
+    expect(localStorage.getItem("apps:composio-connection-complete")).toBeNull()
+  })
+
+  it("leaves a multi-app run in progress to the Apps surface that mints its next link", () => {
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googledrive"]))
+    const target = popupAt("?composio_connection=complete")
+
+    expect(finishComposioCallbackEarly(target)).toBe(false)
+    expect(target.close).not.toHaveBeenCalled()
+    expect(readComposioBundleRun()?.status).toBe("running")
+  })
+
+  it("ends a run that was stopped from the dialog along with its window", () => {
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googledrive"]))
+    cancelComposioBundleRun()
+    const target = popupAt("?composio_connection=complete")
+
+    expect(finishComposioCallbackEarly(target)).toBe(true)
+    expect(target.close).toHaveBeenCalledTimes(1)
+    expect(readComposioBundleRun()).toBeNull()
   })
 })
 

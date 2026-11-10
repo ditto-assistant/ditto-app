@@ -1,9 +1,10 @@
-import { createEffect, createSignal } from "solid-js"
+import { type Accessor, createEffect, createSignal, deep } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
 
 type ResettableQuery<D> = {
   isSuccess: boolean
+  isRefetchError?: boolean
   data?: D
   error?: unknown
 }
@@ -16,29 +17,35 @@ type ResettableQuery<D> = {
  * A successful empty response replaces the retained value; auth loss/change and
  * explicit auth failures clear it so data cannot cross accounts.
  */
-export function useRetainedQueryData<D>(query: ResettableQuery<D>) {
+export function useRetainedQueryData<Q extends ResettableQuery<unknown>>(
+  query: Q
+): Accessor<Q["data"] | undefined> {
+  type D = Q["data"]
   const { user } = useAuth()
   const [value, setValue] = createSignal<D>()
   let uid = user()?.uid
-  let lastData: D | undefined
-  let dataUID = uid
-  createEffect(() => {
-    const nextUID = user()?.uid
-    const error = query.error
-    const data = query.isSuccess && nextUID ? query.data : undefined
-    if (!nextUID || nextUID !== uid) {
-      uid = nextUID
-      setValue(undefined)
+  createEffect(
+    () => {
+      const nextUID = user()?.uid
+      return {
+        nextUID,
+        error: query.error,
+        data: query.isSuccess && nextUID ? (deep(query.data) as D) : undefined,
+      }
+    },
+    ({ nextUID, error, data }) => {
+      if (!nextUID || nextUID !== uid) {
+        uid = nextUID
+        setValue(undefined)
+      }
+      if (!nextUID) return
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setValue(undefined)
+        return
+      }
+      if (data === undefined) return
+      setValue(() => data)
     }
-    if (!nextUID) return
-    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
-      setValue(undefined)
-      return
-    }
-    if (data === undefined || (data === lastData && nextUID !== dataUID)) return
-    lastData = data
-    dataUID = nextUID
-    setValue(() => data)
-  })
+  )
   return value
 }

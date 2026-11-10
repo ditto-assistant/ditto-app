@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Connect GitHub in preview apps",
+          "description": "GitHub sign-in now works in Ditto preview apps, so you can connect your GitHub account while testing a preview."
+        }
+      ]
+    }
+  ]
+}

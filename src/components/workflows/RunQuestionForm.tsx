@@ -69,8 +69,13 @@ export const RunQuestionForm: Component<{
   )
   const draftFor = (q: InputParam): TypedDraft =>
     drafts()[q.name] ?? emptyTypedDraft
+  // Merge from the updater's draft: Solid 2 defers writes, so two patches in
+  // one tick (choice + other text) would otherwise both start from the old read.
   const setDraft = (q: InputParam, patch: Partial<TypedDraft>) =>
-    setDrafts((d) => ({ ...d, [q.name]: { ...draftFor(q), ...patch } }))
+    setDrafts((d) => ({
+      ...d,
+      [q.name]: { ...(d[q.name] ?? emptyTypedDraft), ...patch },
+    }))
   // A question with a usual value can be left blank: the usual value is used.
   const needed = (q: InputParam) =>
     q.required && (q.default === undefined || q.default === null)
@@ -112,7 +117,7 @@ export const RunQuestionForm: Component<{
       data-run-question
       class={
         props.notification
-          ? "v2-notification-question mt-2 min-w-0 w-full text-[var(--v2-ink)]"
+          ? "notification-question mt-2 min-w-0 w-full text-[var(--app-ink)]"
           : props.embedded
             ? "mt-2"
             : "rounded-xl border border-[color-mix(in_oklch,var(--status-warning)_45%,transparent)] bg-[color-mix(in_oklch,var(--status-warning)_10%,transparent)] p-4"
@@ -132,12 +137,12 @@ export const RunQuestionForm: Component<{
       </Show>
       <Show when={props.form.prompt}>
         <p
-          class={
+          class={[
             props.notification
-              ? "text-sm text-[var(--v2-ink)]"
-              : "text-sm text-foreground"
-          }
-          classList={{ "mt-3": !props.embedded }}
+              ? "text-sm text-[var(--app-ink)]"
+              : "text-sm text-foreground",
+            { "mt-3": !props.embedded },
+          ]}
         >
           {props.form.prompt}
         </p>
@@ -146,7 +151,7 @@ export const RunQuestionForm: Component<{
         <ul
           class={
             props.notification
-              ? "mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto text-sm text-[var(--v2-muted)]"
+              ? "mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto text-sm text-[var(--app-muted)]"
               : "mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto rounded-lg border border-border bg-background p-3 text-sm"
           }
           aria-label={t(msg("What the workflow found"))}
@@ -168,7 +173,7 @@ export const RunQuestionForm: Component<{
             <li
               class={
                 props.notification
-                  ? "text-sm text-[var(--v2-muted)]"
+                  ? "text-sm text-[var(--app-muted)]"
                   : helperText
               }
             >
@@ -205,12 +210,12 @@ export const RunQuestionForm: Component<{
         <div class="mt-3 flex flex-wrap justify-center gap-2">
           <button
             type="button"
-            class="v2-notification-action is-primary"
+            class="notification-action is-primary"
             onClick={send}
             disabled={props.pending || blocked()}
-            aria-busy={props.pending}
+            aria-busy={props.pending ? "true" : "false"}
           >
-            <span class="v2-notification-action-label">
+            <span class="notification-action-label">
               <span class="is-reserved" aria-hidden="true">
                 <T>Send answer</T>
               </span>

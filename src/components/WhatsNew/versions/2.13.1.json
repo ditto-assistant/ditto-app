@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Remote coding sessions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find and control live coding sessions",
+          "description": "For accounts with Remote Control access, active sessions from connected coding tools are easier to find, grouped by tool and shown with their connection status and host. Open a session to return to its conversation and continue controlling it from Ditto."
+        },
+        {
+          "type": "fixed",
+          "title": "See each active session in the right place",
+          "description": "For accounts with Remote Control access, remote sessions now appear once in their tool’s list, with their identity and conversation state preserved as you move between the session directory and its chat."
+        }
+      ]
+    }
+  ]
+}

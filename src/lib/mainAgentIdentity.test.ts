@@ -3,6 +3,7 @@ import { ChatAgentSchema } from "@/api/chatAgents"
 import { SessionSchema } from "@/api/sessions"
 import {
   isCanonicalSpaceMainSession,
+  isMainAgentID,
   resolveMainAgentIdentity,
 } from "./mainAgentIdentity"
 
@@ -83,5 +84,15 @@ describe("Main agent identity", () => {
       agentId: "main",
       name: "Main Ditto",
     })
+  })
+})
+
+describe("isMainAgentID", () => {
+  it("names personal and Space Mains, nothing else", () => {
+    expect(isMainAgentID("main")).toBe(true)
+    expect(isMainAgentID(id)).toBe(true)
+    expect(isMainAgentID("research")).toBe(false)
+    expect(isMainAgentID("mainframe-agent")).toBe(false)
+    expect(isMainAgentID(undefined)).toBe(false)
   })
 })

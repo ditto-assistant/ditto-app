@@ -1,18 +1,24 @@
+import type { ActiveGraphState } from "@/hooks/useActiveGraph"
+import { flush } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import type { JSX } from "@solidjs/web"
 /// <reference lib="dom" />
+import { TestRouter } from "@/test/renderWithRouter"
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderSolid,
   screen,
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { Route, Router } from "@solidjs/router"
+
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const passportMocks = vi.hoisted(() => ({
   listVendors: vi.fn(),
+  unlock: vi.fn(),
   upload: vi.fn(),
   commit: vi.fn(),
   getJob: vi.fn(),
@@ -26,7 +32,7 @@ const confirmationMocks = vi.hoisted(() => ({
 }))
 const authState = vi.hoisted(() => ({ uid: "passport-user" }))
 
-const [activeGraph, setActiveGraph] = createSignal({
+const [activeGraph, setActiveGraph] = createSignal<ActiveGraphState>({
   alias: "main",
   kgID: "",
   status: "main" as "main" | "resolved" | "loading" | "missing",
@@ -38,18 +44,20 @@ const [activeGraph, setActiveGraph] = createSignal({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => activeGraph,
   activeGraphTargetMatches: (
-    target: { alias: string; kgID: string },
+    target: { alias: string; kgID: string; companyID?: string },
     graph: {
       alias: string
       kgID: string
       ready: boolean
+      companyID?: string
       canWrite: boolean
     }
   ) =>
     graph.ready &&
     graph.canWrite &&
     graph.alias === target.alias &&
-    graph.kgID === target.kgID,
+    graph.kgID === target.kgID &&
+    graph.companyID === target.companyID,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: authState.uid }) }),
@@ -63,6 +71,7 @@ vi.mock("@/api/passport", async (importOriginal) => {
     uploadPassportImport: passportMocks.upload,
     commitPassportImport: passportMocks.commit,
     getPassportJob: passportMocks.getJob,
+    unlockPassport: passportMocks.unlock,
     getPassportExportEstimate: passportMocks.estimate,
     startPassportExport: passportMocks.startExport,
     pollPassportJob: passportMocks.poll,
@@ -88,7 +97,7 @@ vi.mock("@/hooks/useInsightReport", () => ({
 vi.mock("@/components/InsightReport", () => ({ default: () => null }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/lib/toast", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
 import ImportTabContent, { SessionSampleList } from "./ImportTabContent"
@@ -103,9 +112,7 @@ function deferred<T>() {
 
 function renderImport() {
   return render(() => (
-    <Router>
-      <Route path="*" component={ImportTabContent} />
-    </Router>
+    <TestRouter routes={[{ path: "*", component: ImportTabContent }]} />
   ))
 }
 
@@ -136,20 +143,20 @@ describe("passport workspace safety", () => {
 
     await screen.findByText("100 B")
 
-    expect(container.querySelectorAll(".v2-settings-group")).toHaveLength(2)
+    expect(container.querySelectorAll(".settings-group")).toHaveLength(2)
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
     expect(container.querySelector(".grid.grid-cols-2")).not.toBeNull()
 
     const metricRows = ["Memories", "Subjects", "Links", "Approx. size"].map(
-      (label) => screen.getByText(label).closest(".v2-settings-row")
+      (label) => screen.getByText(label).closest(".settings-row")
     )
     expect(metricRows[0]).not.toBeNull()
     expect(metricRows.every((row) => row === metricRows[0])).toBe(true)
     expect(metricRows[0]?.querySelectorAll("output")).toHaveLength(4)
     const download = screen.getByRole("button", {
-      name: "Download passport.zip",
+      name: "Download your data",
     })
-    expect(download.closest(".v2-settings-row")).toBe(metricRows[0])
+    expect(download.closest(".settings-row")).toBe(metricRows[0])
 
     const disclosure = screen.getByText("Show technical details")
     expect(disclosure.closest("details")).not.toHaveAttribute("open")
@@ -159,9 +166,129 @@ describe("passport workspace safety", () => {
     expect(within(contents).getAllByRole("listitem")).toHaveLength(5)
     expect(
       screen.getByRole("link", {
-        name: "Verify a passport without signing in",
+        name: "Check an export file without signing in",
       })
     ).toHaveAttribute("rel", "noopener noreferrer")
+  })
+
+  it.each([false, true])(
+    "restores to a company workspace only while its scope is unchanged (changed=%s)",
+    async (changed) => {
+      setActiveGraph({
+        ...activeGraph(),
+        alias: "company/graph",
+        kgID: "app_company_owner",
+        companyID: "company-1",
+        status: "resolved",
+      })
+      passportMocks.listVendors.mockResolvedValue({
+        ok: [{ id: "ditto", label: "Ditto passport" }],
+      })
+      const unlocked = deferred<{ ok: File }>()
+      passportMocks.unlock.mockReturnValue(unlocked.promise)
+      passportMocks.upload.mockResolvedValue({
+        err: new Error("stop after upload"),
+      })
+      const { container } = render(() => (
+        <TestRouter
+          url="/settings?source=ditto"
+          routes={[{ path: "*", component: ImportTabContent }]}
+        />
+      ))
+      const credential = await screen.findByLabelText(
+        "Vault password or recovery code"
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Upload & preview" })
+        ).toBeDefined()
+      )
+      const file = new File(["encrypted"], "passport.zip", {
+        type: "application/zip",
+      })
+      fireEvent.change(container.querySelector('input[type="file"]')!, {
+        target: { files: [file] },
+      })
+      flush()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Upload & preview" })
+        ).toBeEnabled()
+      )
+      fireEvent.input(credential, { target: { value: "password" } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+      await waitFor(() => expect(passportMocks.unlock).toHaveBeenCalled())
+      expect(credential).toHaveValue("")
+      if (changed) {
+        setActiveGraph({ ...activeGraph(), companyID: "company-2" })
+        flush()
+      }
+      const plain = new File(["verified"], "ditto-passport.zip", {
+        type: "application/zip",
+      })
+      unlocked.resolve({ ok: plain })
+      if (changed) {
+        await screen.findByText(
+          "Your account or workspace changed. Choose the passport again to restore it."
+        )
+        expect(passportMocks.upload).not.toHaveBeenCalled()
+      } else {
+        await waitFor(() =>
+          expect(passportMocks.upload).toHaveBeenCalledWith(
+            "ditto",
+            plain,
+            "app_company_owner"
+          )
+        )
+      }
+    }
+  )
+
+  it("clears a typed passport credential when its workspace changes", async () => {
+    passportMocks.listVendors.mockResolvedValue({
+      ok: [{ id: "ditto", label: "Ditto passport" }],
+    })
+    render(() => (
+      <TestRouter
+        url="/settings?source=ditto"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    const credential = await screen.findByLabelText(
+      "Vault password or recovery code"
+    )
+    fireEvent.input(credential, { target: { value: "private-password" } })
+    expect(credential).toHaveValue("private-password")
+    setActiveGraph({
+      ...activeGraph(),
+      alias: "company/graph",
+      kgID: "app_company_owner",
+      companyID: "company-1",
+      status: "resolved",
+    })
+    flush()
+    expect(credential).toHaveValue("")
+  })
+
+  it("explains encrypted passport recovery while keeping download available", async () => {
+    passportMocks.estimate.mockResolvedValueOnce({
+      ok: {
+        memories: 2,
+        subjects: 1,
+        subject_links: 1,
+        approx_bytes: 100,
+        encrypted: true,
+      },
+    })
+    render(() => <ExportPassportCard />)
+    await screen.findByText("Encrypted passport")
+    expect(
+      screen.getByText(/Keep your vault password or recovery kit/)
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Download your data" })
+    ).toBeEnabled()
   })
 
   it("announces unavailable estimates through a danger-toned Settings row", async () => {
@@ -180,9 +307,9 @@ describe("passport workspace safety", () => {
       expect(metric?.querySelector("output")).toBeNull()
     }
     expect(error).toHaveAttribute("data-tone", "danger")
-    expect(error).toHaveTextContent("Estimate service unavailable")
+    expect(error).not.toHaveTextContent("Estimate service unavailable")
     expect(
-      screen.getByRole("button", { name: "Download passport.zip" })
+      screen.getByRole("button", { name: "Download your data" })
     ).toBeDisabled()
   })
 
@@ -192,20 +319,21 @@ describe("passport workspace safety", () => {
     })
     render(() => <ExportPassportCard />)
     const download = await screen.findByRole("button", {
-      name: "Download passport.zip",
+      name: "Download your data",
     })
     await waitFor(() => expect(download).toBeEnabled())
     download.focus()
-    const stats = screen.getByText("Memories").closest(".v2-settings-row")
+    const stats = screen.getByText("Memories").closest(".settings-row")
     const graph = activeGraph()
 
     setActiveGraph({ ...graph, label: "Main memory refreshed" })
+    flush()
 
     expect(passportMocks.estimate).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole("button", { name: "Download passport.zip" })).toBe(
+    expect(screen.getByRole("button", { name: "Download your data" })).toBe(
       download
     )
-    expect(screen.getByText("Memories").closest(".v2-settings-row")).toBe(stats)
+    expect(screen.getByText("Memories").closest(".settings-row")).toBe(stats)
     expect(stats).toHaveTextContent("2")
     expect(document.activeElement).toBe(download)
   })
@@ -213,13 +341,14 @@ describe("passport workspace safety", () => {
   it("clears the estimate and does not refetch after logout", async () => {
     render(() => <ExportPassportCard />)
     const download = await screen.findByRole("button", {
-      name: "Download passport.zip",
+      name: "Download your data",
     })
     await waitFor(() => expect(download).toBeEnabled())
     expect(passportMocks.estimate).toHaveBeenCalledTimes(1)
 
     authState.uid = ""
     setActiveGraph({ ...activeGraph() })
+    flush()
 
     await waitFor(() => expect(download).toBeDisabled())
     expect(passportMocks.estimate).toHaveBeenCalledTimes(1)
@@ -241,12 +370,13 @@ describe("passport workspace safety", () => {
       .mockImplementationOnce(() => nextEstimate.promise)
     render(() => <ExportPassportCard />)
     const download = await screen.findByRole("button", {
-      name: "Download passport.zip",
+      name: "Download your data",
     })
     await waitFor(() => expect(download).toBeEnabled())
 
     authState.uid = "other-passport-user"
     setActiveGraph({ ...activeGraph() })
+    flush()
 
     await waitFor(() => expect(passportMocks.estimate).toHaveBeenCalledTimes(2))
     expect(download).toBeDisabled()
@@ -279,6 +409,7 @@ describe("passport workspace safety", () => {
       },
     ])
 
+    flush()
     expect(document.querySelector('[data-session-id="session-1"]')).toBe(row)
     expect(row).toHaveTextContent("Fresh")
     expect(row).toHaveTextContent("3 turns")
@@ -320,7 +451,9 @@ describe("passport workspace safety", () => {
     fireEvent.input(screen.getByLabelText("Paste JSON"), {
       target: { value: '{"vendor":"paste","memories":[]}' },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await screen.findByText("Initial sample")
     const row = document.querySelector('[data-session-id="session-focus"]')
     const cancel = screen.getByRole("button", { name: "Cancel" })
@@ -367,12 +500,15 @@ describe("passport workspace safety", () => {
     fireEvent.input(screen.getByLabelText("Paste JSON"), {
       target: { value: '{"vendor":"paste","memories":[]}' },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await screen.findByText("Preview")
     await new Promise((resolve) => setTimeout(resolve, 1250))
     await waitFor(() => expect(passportMocks.getJob).toHaveBeenCalledOnce())
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     passportMocks.upload.mockResolvedValueOnce({
       ok: {
         id: "import-new",
@@ -391,7 +527,9 @@ describe("passport workspace safety", () => {
     fireEvent.input(screen.getByLabelText("Paste JSON"), {
       target: { value: '{"vendor":"paste","memories":[]}' },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await screen.findByText("New preview")
     const newCancel = screen.getByRole("button", { name: "Cancel" })
     newCancel.focus()
@@ -467,7 +605,9 @@ describe("passport workspace safety", () => {
     fireEvent.input(paste, {
       target: { value: '{"vendor":"paste","memories":[]}' },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await screen.findByText("Old")
     await new Promise((resolve) => setTimeout(resolve, 1250))
     await waitFor(() =>
@@ -475,10 +615,13 @@ describe("passport workspace safety", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     fireEvent.input(screen.getByLabelText("Paste JSON"), {
       target: { value: '{"vendor":"paste","memories":[]}' },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await new Promise((resolve) => setTimeout(resolve, 1250))
     await waitFor(() =>
       expect(passportMocks.getJob).toHaveBeenCalledWith("job-b")
@@ -566,7 +709,9 @@ describe("passport workspace safety", () => {
         value: '{"vendor":"paste","memories":[{"prompt":"p","response":"r"}]}',
       },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await waitFor(() =>
       expect(passportMocks.upload).toHaveBeenCalledWith(
         "paste",
@@ -620,11 +765,14 @@ describe("passport workspace safety", () => {
         value: '{"vendor":"paste","memories":[{"prompt":"p","response":"r"}]}',
       },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     const commitButton = await screen.findByRole("button", {
       name: "Import 1 memories",
     })
     fireEvent.click(commitButton)
+    flush()
     await waitFor(() => expect(confirmationMocks.show).toHaveBeenCalledOnce())
 
     setActiveGraph({
@@ -635,6 +783,7 @@ describe("passport workspace safety", () => {
       canWrite: true,
       ready: true,
     })
+    flush()
     const confirmation = confirmationMocks.show.mock.calls[0]?.[0] as {
       onConfirm: () => void
     }
@@ -661,15 +810,16 @@ describe("passport workspace safety", () => {
     render(() => <ExportPassportCard />)
 
     const download = await screen.findByRole("button", {
-      name: "Download passport.zip",
+      name: "Download your data",
     })
     await waitFor(() => expect(download).toBeEnabled())
     fireEvent.click(download)
+    flush()
     await waitFor(() =>
       expect(passportMocks.startExport).toHaveBeenCalledWith("app_a_owner")
     )
     await waitFor(() => expect(download).toHaveAttribute("aria-busy", "true"))
-    expect(download).not.toHaveAttribute("aria-label", "Download passport.zip")
+    expect(download).not.toHaveAttribute("aria-label", "Download your data")
     expect(download.getAttribute("aria-label")).toBe(
       download.textContent?.trim()
     )
@@ -693,3 +843,15 @@ describe("passport workspace safety", () => {
     expect(passportMocks.startExport).not.toHaveBeenCalledWith("app_b_owner")
   })
 })
+
+function render(ui: () => JSX.Element) {
+  return renderSolid(() => (
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {ui()}
+    </QueryClientProvider>
+  ))
+}

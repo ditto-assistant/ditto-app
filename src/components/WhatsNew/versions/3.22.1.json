@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find Ditto in a new account right away",
+          "description": "Ditto now appears in the agents pane even before your first message creates its Personal Space entry, so you can open a chat with Ditto immediately."
+        }
+      ]
+    }
+  ]
+}

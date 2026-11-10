@@ -10,8 +10,8 @@ import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 
 /**
- * Generic MCP onboarding page — same content as Settings → MCP Keys tab,
- * but as a standalone, deep-linkable page (no app shell). Use this when you
+ * Generic MCP onboarding page — same content as Settings → Use Ditto in
+ * other apps, but as a standalone, deep-linkable page (no app shell). Use this when you
  * need the full setup instructions for every MCP client (Claude, Grok,
  * Cursor, Codex, Antigravity, etc.).
  */
@@ -19,24 +19,38 @@ const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const auth = useAuth()
   const navigate = useNavigate()
 
-  createEffect(() => {
-    if (auth.isLoading()) return
-    if (!canAccessAuthenticatedRoutes(auth.user())) {
-      const path = props.autoOpenCreate ? "/mcp/newkey" : "/mcp"
-      navigate(`/login?next=${encodeURIComponent(path)}`, { replace: true })
+  createEffect(
+    () => ({
+      loading: auth.isLoading(),
+      allowed: canAccessAuthenticatedRoutes(auth.user()),
+      autoOpen: props.autoOpenCreate,
+    }),
+    ({ loading, allowed, autoOpen }) => {
+      if (loading) return
+      if (!allowed) {
+        const path = autoOpen ? "/mcp/newkey" : "/mcp"
+        navigate(`/login?next=${encodeURIComponent(path)}`, { replace: true })
+      }
     }
-  })
+  )
 
   let hasTracked = false
-  createEffect(() => {
-    if (hasTracked || auth.isLoading()) return
-    if (!canAccessAuthenticatedRoutes(auth.user())) return
-    hasTracked = true
-    track("mcp_landing", {
-      action: "view",
-      auto_open: props.autoOpenCreate ? "true" : "false",
-    })
-  })
+  createEffect(
+    () => ({
+      loading: auth.isLoading(),
+      allowed: canAccessAuthenticatedRoutes(auth.user()),
+      autoOpen: props.autoOpenCreate,
+    }),
+    ({ loading, allowed, autoOpen }) => {
+      if (hasTracked || loading) return
+      if (!allowed) return
+      hasTracked = true
+      track("mcp_landing", {
+        action: "view",
+        auto_open: autoOpen ? "true" : "false",
+      })
+    }
+  )
 
   const handleBackToDitto = () => {
     track("mcp_landing", {

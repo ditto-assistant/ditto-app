@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Secrets",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get help when Ditto can't save a secret",
+          "description": "If Ditto can't save a secret, the dialog now explains the issue and offers ways to continue, such as copying safe details or sending feedback."
+        }
+      ]
+    }
+  ]
+}

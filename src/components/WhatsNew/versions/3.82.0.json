@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Create spaces from templates",
+      "features": [
+        {
+          "type": "new",
+          "title": "Browse, preview, and publish space templates",
+          "description": "When this feature is available for your account, explore space templates, preview their contents, and create a space from one in Settings or from the space switcher. You can also prepare a template to publish and run a dry run before submitting it."
+        }
+      ]
+    }
+  ]
+}

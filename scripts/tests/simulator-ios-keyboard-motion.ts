@@ -83,8 +83,8 @@ try {
           const input =
             document.querySelector<HTMLTextAreaElement>(inputSelector)!
           const main = document.querySelector("#main-content")!
-          const header = document.querySelector(".v2-shell-header")!
-          const footer = document.querySelector(".v2-mobile-command-region")!
+          const header = document.querySelector(".shell-header")!
+          const footer = document.querySelector(".mobile-command-region")!
           const feed = document.querySelector<HTMLElement>(
             ".messages-scroll-view"
           )!

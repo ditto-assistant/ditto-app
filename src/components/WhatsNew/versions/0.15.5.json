@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Improvements",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Unified Memory Dashboard Search",
+          "description": "Streamlined the search experience by consolidating two separate search bars into one intuitive interface. Now when you search for memories, you'll also see related subjects automatically - making it easier to discover connections and explore your knowledge base seamlessly."
+        }
+      ]
+    }
+  ]
+}

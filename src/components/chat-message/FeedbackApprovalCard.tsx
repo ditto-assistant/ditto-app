@@ -5,8 +5,14 @@ import {
   Paperclip,
   Send,
   X,
-} from "@/components/v2/V2AppIcons"
-import { Component, createMemo, createSignal, Show } from "solid-js"
+} from "@/components/shell/AppIcons"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  Show,
+} from "solid-js"
 import { z } from "zod"
 import {
   FEEDBACK_CATEGORY_LABELS,
@@ -16,6 +22,7 @@ import {
 } from "@/api/feedbackReports"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
+import { toUserFacingError, type UserFacingError } from "@/lib/errors"
 import {
   useCreateFeedbackReport,
   useDeleteFeedbackDraft,
@@ -23,6 +30,7 @@ import {
   useFeedbackReportByToolCall,
   useSubmitFeedbackDraft,
 } from "@/hooks/useFeedbackReports"
+import { useCardOutcome } from "./cardOutcome"
 import { FeedbackReportDialog } from "./FeedbackReportDialog"
 
 /**
@@ -136,8 +144,10 @@ export const FeedbackApprovalCard: Component<{
   const submit = useSubmitFeedbackDraft()
   const discard = useDeleteFeedbackDraft()
   const [override, setOverride] = createSignal<CardState | null>(null)
-  const [errorMsg, setErrorMsg] = createSignal("")
+  const [sendError, setSendError] = createSignal<UserFacingError | null>(null)
   const [open, setOpen] = createSignal(false)
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
 
   const idempotencyKey = () =>
     props.proposal.spec.sourceToolCallId || props.idempotencyKey
@@ -156,9 +166,29 @@ export const FeedbackApprovalCard: Component<{
   const draftReport = () => (draft.isSuccess ? draft.data : undefined)
   const healedReport = () => (healed.isSuccess ? healed.data : undefined)
 
+  // The cached draft can be OLDER than this card: update_feedback_draft's card
+  // mounts while the previous card's fetch is still inside staleTime, and
+  // drafts never poll, so nothing would ever refetch (backend#2908). This
+  // card's own revision then wins, and one refetch brings the cache (and the
+  // older card, which flips to superseded) up to date.
+  const cacheBehindProposal = () => {
+    const d = draftReport()
+    const revision = props.proposal.draftRevision
+    return !!d && revision != null && (d.draftRevision ?? 0) < revision
+  }
+  createEffect(
+    () =>
+      draftId() && cacheBehindProposal()
+        ? `${draftId()}:${props.proposal.draftRevision}`
+        : null,
+    (behind) => {
+      if (behind) void draft.refetch()
+    }
+  )
+
   const report = createMemo<FeedbackReport>(() => {
     const d = draftReport()
-    if (draftId() && d) return d
+    if (draftId() && d && !cacheBehindProposal()) return d
     const h = healedReport()
     if (!draftId() && h) return h
     return reportFromProposal(props.proposal)
@@ -191,32 +221,56 @@ export const FeedbackApprovalCard: Component<{
 
   const onSend = async () => {
     setOverride("sending")
+    setSendError(null)
     try {
       if (draftId()) {
-        await submit.mutateAsync({
+        await submit.mutate({
           reportId: draftId()!,
           toolCallId: idempotencyKey(),
         })
       } else {
-        await create.mutateAsync(props.proposal.spec as FeedbackReportSpec)
+        await create.mutate(props.proposal.spec as FeedbackReportSpec)
       }
       setOverride("sent")
       setOpen(false)
+      reportOutcome("submitted", report().title)
     } catch (e) {
       setOverride("error")
-      setErrorMsg(
-        e instanceof Error ? e.message : t(msg("Failed to send feedback"))
+      // Never render the raw error text (AGENTS.md "User-facing errors").
+      setSendError(
+        toUserFacingError(e, t, { operation: t(msg("Couldn't send feedback")) })
       )
     }
   }
   const onDismiss = () => {
+    const title = report().title
     setOverride("cancelled")
     setOpen(false)
-    if (draftId()) discard.mutate({ reportId: draftId()! })
+    // Dismissing is final the moment it is clicked (nothing was sent), so the
+    // agent hears it now.
+    reportOutcome("dismissed", title)
+    const reportId = draftId()
+    if (!reportId) return
+    // Deleting the draft is best-effort and must not hold the agent. The
+    // executor runs in this click, so a synchronous throw settles the promise
+    // instead of escaping.
+    void new Promise((resolve) => resolve(discard.mutate({ reportId }))).catch(
+      () => undefined
+    )
   }
 
+  // Shared by the card and the Review dialog, so a failed Send is explained
+  // wherever it was clicked (the dialog covers the card).
   const actions = () => (
     <div class="flex flex-wrap items-center gap-2" aria-live="polite">
+      <Show when={state() === "error" && sendError()}>
+        {(error) => (
+          <p class="w-full text-xs text-destructive" role="alert">
+            <span class="font-medium">{error().title}.</span>{" "}
+            {error().message}
+          </p>
+        )}
+      </Show>
       <Show
         when={
           state() === "pending" || state() === "sending" || state() === "error"
@@ -307,11 +361,6 @@ export const FeedbackApprovalCard: Component<{
               <T>Review</T>
             </button>
           </div>
-          <Show when={state() === "error"}>
-            <p class="mt-2 text-xs text-destructive" role="alert">
-              {errorMsg()}
-            </p>
-          </Show>
           <div class="mt-2">{actions()}</div>
         </div>
       </div>

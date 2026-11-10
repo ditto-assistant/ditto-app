@@ -1,9 +1,11 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import TeleportTabContent from "./TeleportTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   capsules: [] as unknown[],
@@ -343,12 +345,16 @@ describe("TeleportTabContent", () => {
     })
     renderTab()
     fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
     await screen.findByText("Launch")
     fireEvent.click(screen.getByRole("radio", { name: "Codex" }))
+    flush()
     fireEvent.input(screen.getByLabelText("First message (optional)"), {
       target: { value: "run the tests" },
     })
+    flush()
     fireEvent.click(screen.getByLabelText("Launch cloud session"))
+    flush()
     await waitFor(() => expect(mocks.launch).toHaveBeenCalledTimes(1))
     expect(mocks.launch).toHaveBeenCalledWith("cap-1", {
       harness: "codex",
@@ -377,8 +383,10 @@ describe("TeleportTabContent", () => {
     })
     renderTab()
     fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
     await screen.findByText("Launch")
     fireEvent.click(screen.getByLabelText("Launch cloud session"))
+    flush()
     await waitFor(() =>
       expect(mocks.navigate).toHaveBeenCalledWith(
         "/chat/external%3Ainference-42cc?graph=omniaura%2Fditto"
@@ -391,6 +399,7 @@ describe("TeleportTabContent", () => {
     mocks.capsules = [capsule]
     renderTab()
     fireEvent.click(screen.getByLabelText("Delete heyditto-stack"))
+    flush()
     expect(mocks.showConfirmationDialog).toHaveBeenCalledTimes(1)
     expect(mocks.del).not.toHaveBeenCalled()
   })

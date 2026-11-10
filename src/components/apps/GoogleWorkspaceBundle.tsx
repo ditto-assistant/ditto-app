@@ -8,6 +8,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
+import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import type { ComposioApp } from "@/api/composio"
 import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
@@ -18,10 +19,13 @@ import {
   type ComposioBundleRun,
   type ComposioBundleStepState,
   composioBundleStepStates,
+  type ComposioLinkNavigator,
   onComposioConnectionComplete,
   openComposioConnectPopup,
   readComposioBundleRun,
+  resumeNativeComposioBundleRun,
 } from "@/lib/composioConnectFlow"
+import { isNativePlatform } from "@/lib/platform"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
@@ -49,46 +53,47 @@ import { Skeleton } from "../ui/skeleton"
  * on its own — while letting someone tick the services they want and sign in
  * once per service without hunting for each card.
  */
+const NATIVE_CONNECTED_CHECKS = 3
+const NATIVE_CONNECTED_CHECK_INTERVAL_MS = 1_000
+
 export const useGoogleWorkspaceBundle = () => {
   const catalog = useComposioApps(() => ({
     slugs: [...GOOGLE_WORKSPACE_SLUGS],
     limit: GOOGLE_WORKSPACE_SLUGS.length,
   }))
-  // Read `.data` inside a createEffect rather than a createMemo, so the read
-  // cannot register a Suspense boundary and evict the settings surface.
-  //
-  // Why the `isSuccess` guard did not prevent it. solid-query's proxy decides
-  // which branch to take from `state.data` — the reconciled store — while
-  // returning the RESOURCE's value. A reset clears `state.data` before the
-  // store's `status` stops saying success, so in that window the guard passes,
-  // the proxy takes its suspending `queryResource()` branch, and the read
-  // registers with the nearest Suspense owner. Registration IS the fallback
-  // (`increment` is `if (++counter === 1) setFallback(true)`), so the surface
-  // swaps to its skeleton and `insertExpression`'s `replaceChild` destroys the
-  // subtree. The guard and the branch condition are different store properties
-  // updated in sequence, not one atomic state, which is why no offending read
-  // is visible inside the observed window.
-  //
-  // `createEffect` sets `c.user = true` before `updateComputation`, and
-  // registration is gated on `!Listener.user`, so an effect read cannot arm it.
-  // This is the pattern the sibling consumer of the same query already uses
-  // (AppCatalog.tsx:335), so it needs no query-key reconstruction — which
-  // matters here because the key is six parts wide and AppCatalog holds a
-  // different one.
-  const [workspaceApps, setWorkspaceApps] = createSignal<ComposioApp[]>([])
-  createEffect(() => {
-    setWorkspaceApps(
-      catalog.isSuccess
-        ? (catalog.data?.pages.flatMap((p) => p.apps) ?? [])
-        : []
-    )
-  })
+  const workspaceApps = createMemo(
+    () => queryData(catalog)?.pages.flatMap((page) => page.apps) ?? []
+  )
   const summary = createMemo(() => summarizeGoogleWorkspace(workspaceApps()))
   return {
     summary,
     isPending: () => catalog.isPending,
     isError: () => catalog.isError,
     refetch: () => void catalog.refetch(),
+    /**
+     * Whether the backend now reports `slug` connected: `true`, `false` from a
+     * refresh that succeeded, or `undefined` when no refresh succeeded.
+     * Composio can take a moment to mark a just-authorized account active, so
+     * a negative answer is re-checked briefly before it is believed.
+     */
+    isConnected: async (slug: string): Promise<boolean | undefined> => {
+      let answered = false
+      for (let attempt = 0; attempt < NATIVE_CONNECTED_CHECKS; attempt++) {
+        if (attempt > 0)
+          await new Promise((resolve) =>
+            setTimeout(resolve, NATIVE_CONNECTED_CHECK_INTERVAL_MS)
+          )
+        const result = await catalog.refetch()
+        // A failed refresh resolves with stale data; it answers nothing.
+        if (result.isError) continue
+        answered = true
+        const app = result.data?.pages
+          .flatMap((page) => page.apps)
+          .find((candidate) => candidate.slug === slug)
+        if (app?.connectionStatus === "connected") return true
+      }
+      return answered ? false : undefined
+    },
   }
 }
 
@@ -120,8 +125,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
   // A run ends in another window, so completion is observed rather than
   // awaited: report it once, refresh what the catalog now says, and let the
   // dialog fall back to its normal selection state.
-  createEffect(() => {
-    const current = run()
+  createEffect(run, (current) => {
     if (!current || current.status === "running") return
     if (current.startedAt === finishedRunAt) return
     finishedRunAt = current.startedAt
@@ -140,9 +144,26 @@ export const GoogleWorkspaceBundleDialog: Component<{
         })
       )
     }
+    // The run's own step states are cleared below; the rows then show what the
+    // refreshed catalog says, which is the only real answer for these steps.
+    // The dialog stays open (see below) so that answer is on screen.
+    if (current.unconfirmed.length > 0) {
+      toast.info(
+        t(
+          msg(
+            "Ditto couldn't confirm {{count}} Google connections. Apps marked connected below are ready; select any others to try again."
+          ),
+          { count: current.unconfirmed.length }
+        )
+      )
+    }
     clearComposioBundleRun()
     setRun(null)
-    if (current.status === "done" && current.failed.length === 0) {
+    if (
+      current.status === "done" &&
+      current.failed.length === 0 &&
+      current.unconfirmed.length === 0
+    ) {
       props.onOpenChange(false)
     }
   })
@@ -155,10 +176,17 @@ export const GoogleWorkspaceBundleDialog: Component<{
   // Opening the dialog offers everything that is not connected yet; that is the
   // "select all of Google" case the bundle exists for. Reopening after a run
   // starts from whatever is still unconnected rather than the stale selection.
-  createEffect(() => {
-    if (!props.open || running()) return
-    setSelected(new Set(props.bundle.summary().suggestedSlugs))
-  })
+  createEffect(
+    () => ({
+      open: props.open,
+      running: running(),
+      slugs: props.bundle.summary().suggestedSlugs,
+    }),
+    ({ open, running, slugs }) => {
+      if (!open || running) return
+      setSelected(new Set(slugs))
+    }
+  )
 
   const toggle = (slug: string) =>
     setSelected((current) => {
@@ -180,26 +208,48 @@ export const GoogleWorkspaceBundleDialog: Component<{
 
     // The window has to be created inside this click, or the browser treats
     // step one as an unsolicited popup.
-    const popup = openComposioConnectPopup("google-workspace")
+    //
+    // In the native app there is no popup to drive itself between steps: each
+    // step is its own browser sheet on a different origin, whose callback page
+    // cannot see this run. This window advances it when a sheet returns, and
+    // only once the backend confirms that step connected.
+    const native = isNativePlatform()
+    const nativeOptions = native
+      ? {
+          closeButtonText: t(msg("Done")),
+          onReturn: () => {
+            void resumeNativeComposioBundleRun(
+              navigator,
+              props.bundle.isConnected
+            ).then((next) => {
+              if (next) setRun(next)
+            })
+          },
+        }
+      : undefined
+    let popup = openComposioConnectPopup("google-workspace", nativeOptions)
     if (!popup) {
       toast.error(t(msg("Allow pop-ups to connect your Google apps.")))
       return
+    }
+    const navigator: ComposioLinkNavigator = {
+      mintLink: async (slug) => {
+        const { redirectUrl } = await connect.mutate({ slug })
+        return redirectUrl
+      },
+      navigate: (url) => {
+        if (native && popup?.closed)
+          popup = openComposioConnectPopup("google-workspace", nativeOptions)
+        if (popup) popup.location.href = url
+      },
+      close: () => popup?.close(),
     }
     track("apps", {
       action: "google_workspace_bundle_connect",
       count: queue.length,
     })
     finishedRunAt = 0
-    void beginComposioBundleRun(queue, {
-      mintLink: async (slug) => {
-        const { redirectUrl } = await connect.mutateAsync({ slug })
-        return redirectUrl
-      },
-      navigate: (url) => {
-        popup.location.href = url
-      },
-      close: () => popup.close(),
-    }).then(setRun)
+    void beginComposioBundleRun(queue, navigator).then(setRun)
     setRun(readComposioBundleRun())
   }
 
@@ -244,7 +294,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
           <Show
             when={!props.bundle.isError()}
             fallback={
-              <div class="v2-feedback-callout" role="alert">
+              <div class="feedback-callout" role="alert">
                 <p class="text-sm font-medium text-foreground">
                   <T>We couldn't load your Google apps.</T>
                 </p>
@@ -446,6 +496,9 @@ const GoogleServiceRow: Component<{
               <Unplug class="h-3 w-3" aria-hidden="true" />
               <T>Failed</T>
             </span>
+          </Show>
+          <Show when={props.state === "unconfirmed"}>
+            <T>Not confirmed</T>
           </Show>
           <Show when={props.state === "stopped"}>
             <T>Stopped</T>

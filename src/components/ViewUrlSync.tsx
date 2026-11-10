@@ -1,5 +1,5 @@
 import { useBeforeLeave, useLocation, useNavigate } from "@solidjs/router"
-import { batch, createEffect, createMemo, createSignal, on } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import {
   consumeCanonicalGraphNavigation,
   projectActiveGraphLocation,
@@ -15,7 +15,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import {
   buildViewPath,
-  isDefaultChatLaunch,
+  isDefaultHomeLaunch,
   parsePathToView,
 } from "@/lib/viewRoutes"
 import {
@@ -23,7 +23,8 @@ import {
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import { takeWebPushLaunchSurface } from "@/lib/webPush"
-import { v2CardSurfaceView } from "@/components/v2/v2CardSurfaceState"
+import { planSettingsHistoryStep } from "@/lib/settingsHistory"
+import { cardSurfaceView } from "@/components/files/cardSurfaceState"
 
 declare global {
   interface Window {
@@ -41,8 +42,9 @@ declare global {
  *   signals -> path  : reflected whenever the surface/thread/tab changes
  *
  * Each writer only acts on an actual diff, so the loop terminates. The path
- * uses history entries for deliberate surface and tab changes. Only incoming
- * URL normalization replaces the current entry.
+ * uses history entries for deliberate surface and tab changes. Incoming URL
+ * normalization replaces the current entry, and a visit to Settings is one
+ * entry that leaving pops (see settingsHistory.ts, DITTO-2472).
  *
  * The simulator shares initial URL hydration, then drives surfaces directly.
  * Snapshot routes keep their dedicated controller and never reflect the URL.
@@ -66,100 +68,121 @@ export default function ViewUrlSync() {
   let reflectedPath: string | undefined
   let reflecting = false
   let replaceNormalization = false
+  // Leaving Settings pops its entry; until the router lands there, the
+  // reflected path is already on its way and must not be written again.
+  let pendingTraversal: string | undefined
+  // Only the first traversal after our own navigate(-1) is ours. A second
+  // Back the user presses while it is pending must still meet the guard.
+  let ownTraversalUnconfirmed = false
+  let traversalTimer: ReturnType<typeof setTimeout> | undefined
   const [appliedPath, setAppliedPath] = createSignal<string | null>(null)
+  onCleanup(() => clearTimeout(traversalTimer))
 
   // Router owns restoring a blocked browser Back/Forward entry. Blocking here
   // keeps URL, graph and thread selection together; reflecting the old path
   // after popstate would otherwise replace history and overwrite the intent.
   useBeforeLeave((event) => {
-    if (!canHydrate() || reflecting || event.defaultPrevented) return
+    if (!canHydrate() || reflecting) return
+    if (event.defaultPrevented) {
+      // Another guard already stopped this traversal. If it was our own pop,
+      // the one-shot bypass is spent, or a later Back would use it unguarded.
+      if (ownTraversalUnconfirmed && event.to === -1)
+        ownTraversalUnconfirmed = false
+      return
+    }
+    // Our own pop out of Settings: leaving was approved before it started.
+    // The router reports a history traversal as its delta, so only that one
+    // step back, once, skips the guard; another Back, a link or a
+    // programmatic navigate in the meantime is still asked about unsaved
+    // changes.
+    if (ownTraversalUnconfirmed && event.to === -1) {
+      ownTraversalUnconfirmed = false
+      return
+    }
     if (deferSurfaceLeave(() => event.retry(true))) event.preventDefault()
   })
 
   // path -> signals
   createEffect(
-    on(
-      () => [location.pathname + location.search, canHydrate()] as const,
-      ([destination, ready]) => {
-        if (!ready || destination === appliedPath()) return
-        const pathname = location.pathname
-        applyApprovedSurfaceNavigation(() =>
-          batch(() => {
-            // Reset the old graph exactly once before hydrating the new route.
-            projectActiveGraphLocation(location.search)
-            setAppliedPath(destination)
-            replaceNormalization = true
+    () => [location.pathname + location.search, canHydrate()] as const,
+    ([destination, ready]) => {
+      if (!ready || destination === appliedPath()) return
+      pendingTraversal = undefined
+      ownTraversalUnconfirmed = false
+      clearTimeout(traversalTimer)
+      const pathname = location.pathname
+      applyApprovedSurfaceNavigation(() => {
+        // Reset the old graph exactly once before hydrating the new route.
+        projectActiveGraphLocation(location.search)
+        setAppliedPath(destination)
+        replaceNormalization = true
 
-            if (consumeCanonicalGraphNavigation(destination) && hydrated())
-              return
-            const firstHydration = !hydrated()
-            const initialLaunch = !window.__dittoInitialViewHydrated
-            window.__dittoInitialViewHydrated = true
-            // A tapped alert opened this window and WebPushLaunchTap routes it;
-            // the launch path must not open its own surface over that.
-            if (initialLaunch && takeWebPushLaunchSurface()) {
-              setHydrated(true)
-              return
-            }
-            // Do not replay startup after a shell remount, or turn Back to chats
-            // into another draft. An existing pending target also survives reloads
-            // of this component; its identity is deliberately absent from the URL.
-            if (
-              firstHydration &&
-              isDefaultChatLaunch(location) &&
-              (pendingAgentThread() || v2CardSurfaceView() === "cards")
-            ) {
-              setHydrated(true)
-              return
-            }
-            if (initialLaunch && isDefaultChatLaunch(location)) {
-              // This is the same local-only pending flow as the New chat action.
-              // The missing ?graph= means Main Memory; no graph switch, query, or
-              // server thread creation is needed, and the saved draft stays intact.
-              surfaces.openNewChat()
-              setHydrated(true)
-              return
-            }
+        if (consumeCanonicalGraphNavigation(destination) && hydrated()) return
+        const firstHydration = !hydrated()
+        const initialLaunch = !window.__dittoInitialViewHydrated
+        window.__dittoInitialViewHydrated = true
+        // A tapped alert opened this window and WebPushLaunchTap routes it;
+        // the launch path must not open its own surface over that.
+        if (initialLaunch && takeWebPushLaunchSurface()) {
+          setHydrated(true)
+          return
+        }
+        // Do not replay startup after a shell remount, or turn Back to chats
+        // into another draft. An existing pending target also survives reloads
+        // of this component; its identity is deliberately absent from the URL.
+        if (
+          firstHydration &&
+          isDefaultHomeLaunch(location) &&
+          (pendingAgentThread() || cardSurfaceView() === "cards")
+        ) {
+          setHydrated(true)
+          return
+        }
+        if (initialLaunch && isDefaultHomeLaunch(location)) {
+          // Home resumes the current workspace without creating a draft or
+          // server thread. Existing pending targets are preserved above.
+          surfaces.openChatDirectory()
+          setHydrated(true)
+          return
+        }
 
-            if (import.meta.env.VITE_SIMULATOR) {
-              if (
-                firstHydration &&
-                !new URLSearchParams(location.search).has("snapshot")
-              ) {
-                surfaces.applyView(parsePathToView(pathname, location.search))
-              }
-              setHydrated(true)
-              return
-            }
-
-            setHydrated(true)
-
-            // A URL we just wrote reflects state that is already authoritative.
-            // Re-applying it would discard state not encoded in the URL, such as
-            // the chosen agent for an unsent chat (all such drafts share "/").
-            const isReflection = destination === reflectedPath
-            reflectedPath = undefined
-            if (isReflection) {
-              replaceNormalization = false
-              return
-            }
-
-            // Legacy `?openModal=…`/`?openTab=…` deep links are handled by
-            // HomeScreen on mount; don't clobber them with the home surface
-            // before that runs. The reflect effect normalizes the URL afterward
-            // once HomeScreen has switched to the requested surface.
-            if (
-              pathname === "/" &&
-              /[?&](openModal|openTab)=/.test(location.search)
-            ) {
-              return
-            }
-
+        if (import.meta.env.VITE_SIMULATOR) {
+          if (
+            firstHydration &&
+            !new URLSearchParams(location.search).has("snapshot")
+          ) {
             surfaces.applyView(parsePathToView(pathname, location.search))
-          })
-        )
-      }
-    )
+          }
+          setHydrated(true)
+          return
+        }
+
+        setHydrated(true)
+
+        // A URL we just wrote reflects state that is already authoritative.
+        // Re-applying it would discard state not encoded in the URL, such as
+        // the chosen agent for an unsent chat (all such drafts share "/").
+        const isReflection = destination === reflectedPath
+        reflectedPath = undefined
+        if (isReflection) {
+          replaceNormalization = false
+          return
+        }
+
+        // Legacy `?openModal=…`/`?openTab=…` deep links are handled by
+        // HomeScreen on mount; don't clobber them with the home surface
+        // before that runs. The reflect effect normalizes the URL afterward
+        // once HomeScreen has switched to the requested surface.
+        if (
+          pathname === "/" &&
+          /[?&](openModal|openTab)=/.test(location.search)
+        ) {
+          return
+        }
+
+        surfaces.applyView(parsePathToView(pathname, location.search))
+      })
+    }
   )
 
   // signals -> path. We carry the existing search string (?graph=, etc.) through
@@ -167,51 +190,102 @@ export default function ViewUrlSync() {
   // alone would clobber the query. The active graph lives in ?graph= (the single
   // source of truth), so preserving the search is what keeps it sticky across
   // in-app navigation. Comparing path+search keeps the effect at a fixed point.
-  createEffect(() => {
-    // Hydrate an incoming router location before reflecting the previous
-    // surface over it. Also keep simulator navigation state-owned after launch.
-    if (
-      import.meta.env.VITE_SIMULATOR ||
-      !hydrated() ||
-      appliedPath() !== location.pathname + location.search
-    )
-      return
-    const desiredPath = buildViewPath({
-      surface: surfaces.surface(),
-      threadId: surfaces.activeThreadId(),
-      settingsTab: surfaces.settingsTab(),
-      memoriesTab: surfaces.memoriesTab(),
-      filesCategory: filesRouteState().category,
-      filesMemoryView: filesMemoryView(),
-      agentTasksView: agentTasksView(),
-    })
-    const query = new URLSearchParams(location.search)
-    if (
-      surfaces.surface() === "files" &&
-      filesMemoryView() === "closed" &&
-      filesRouteState().artifactId
-    ) {
-      query.set("artifact", filesRouteState().artifactId!)
-      if (filesRouteState().ownerAgentId)
-        query.set("owner", filesRouteState().ownerAgentId!)
-      else query.delete("owner")
-    } else {
-      query.delete("artifact")
-      query.delete("owner")
-    }
-    const search = query.toString()
-    const desired = desiredPath + (search ? `?${search}` : "")
-    if (desired !== location.pathname + location.search) {
-      reflectedPath = desired
-      reflecting = true
-      try {
-        navigate(desired + location.hash, { replace: replaceNormalization })
-      } finally {
-        reflecting = false
+  createEffect(
+    () => {
+      // Hydrate an incoming router location before reflecting the previous
+      // surface over it. Also keep simulator navigation state-owned after launch.
+      if (
+        import.meta.env.VITE_SIMULATOR ||
+        !hydrated() ||
+        appliedPath() !== location.pathname + location.search
+      )
+        return
+      const desiredPath = buildViewPath({
+        surface: surfaces.surface(),
+        threadId: surfaces.activeThreadId(),
+        settingsTab: surfaces.settingsTab(),
+        memoriesTab: surfaces.memoriesTab(),
+        filesCategory: filesRouteState().category,
+        filesMemoryView: filesMemoryView(),
+        agentTasksView: agentTasksView(),
+      })
+      const query = new URLSearchParams(location.search)
+      if (
+        surfaces.surface() === "files" &&
+        filesMemoryView() === "closed" &&
+        filesRouteState().artifactId
+      ) {
+        query.set("artifact", filesRouteState().artifactId!)
+        if (filesRouteState().ownerAgentId)
+          query.set("owner", filesRouteState().ownerAgentId!)
+        else query.delete("owner")
+      } else {
+        query.delete("artifact")
+        query.delete("owner")
       }
+      const search = query.toString()
+      const desired = desiredPath + (search ? `?${search}` : "")
+      return {
+        desired,
+        current: location.pathname + location.search,
+        hash: location.hash,
+      }
+    },
+    (plan) => {
+      if (!plan) return
+      const { desired, current, hash } = plan
+      if (desired !== current && desired !== pendingTraversal) {
+        const step = planSettingsHistoryStep({
+          current,
+          desired,
+          normalize: replaceNormalization,
+          entryState: window.history.state,
+        })
+        reflectedPath = desired
+        reflecting = true
+        try {
+          if (step.kind === "back") {
+            pendingTraversal = desired
+            ownTraversalUnconfirmed = true
+            navigate(-1)
+            // A traversal that never lands (blocked, or no entry after all)
+            // must not strand the URL. Replace the Settings entry rather than
+            // push above it, so Back from here cannot reopen Settings.
+            clearTimeout(traversalTimer)
+            traversalTimer = setTimeout(() => {
+              if (pendingTraversal !== desired) return
+              pendingTraversal = undefined
+              ownTraversalUnconfirmed = false
+              if (location.pathname + location.search === desired) return
+              // Writing the URL here is a navigation of its own: if a leave
+              // guard is holding unsaved state meanwhile, wait for it.
+              const writeFallback = () => {
+                if (location.pathname + location.search === desired) return
+                reflecting = true
+                try {
+                  navigate(desired + hash, { replace: true })
+                } finally {
+                  reflecting = false
+                }
+              }
+              if (deferSurfaceLeave(writeFallback)) return
+              writeFallback()
+            }, 1500)
+          } else {
+            navigate(
+              desired + hash,
+              step.state
+                ? { replace: step.replace, state: step.state }
+                : { replace: step.replace }
+            )
+          }
+        } finally {
+          reflecting = false
+        }
+      }
+      replaceNormalization = false
     }
-    replaceNormalization = false
-  })
+  )
 
   return null
 }

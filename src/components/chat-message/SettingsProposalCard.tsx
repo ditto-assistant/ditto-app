@@ -1,10 +1,11 @@
+import { queryData } from "@/lib/queryData"
 import {
   ArrowRight,
   Check,
   Loader2,
   SlidersHorizontal,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { User } from "@/api/getUser"
@@ -16,6 +17,7 @@ import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 const SettingChangeSchema = z.object({
   key: z.string(),
@@ -130,10 +132,14 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
     "idle" | "applying" | "cancelled" | "error"
   >("idle")
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
+  const changeTitle = () =>
+    props.proposal.changes.map((c) => c.label).join(", ")
 
   const liveSatisfied = createMemo(() => {
     if (userQuery.isPending) return false
-    return patchSatisfiedBy(patch(), userQuery.data?.preferences)
+    return patchSatisfiedBy(patch(), queryData(userQuery)?.preferences)
   })
 
   const status = createMemo<
@@ -155,18 +161,24 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
     // Route it through the provider for the instant visual/localStorage update;
     // the mutation below still persists the full patch to the backend.
     if (p.appearance) appearance.setAppearance(p.appearance)
-    mutation.mutate(p, {
-      // On success the hook updates the user cache, so liveSatisfied() flips to
-      // true and status() derives "applied".
-      onSuccess: () => setLocal("idle"),
-      onError: (err) => {
-        setErrorMsg(err?.message || t(msg("Failed to apply settings")))
+    void mutation
+      .mutate(p)
+      .then(() => {
+        // On success the hook updates the user cache, so liveSatisfied() flips to
+        // true and status() derives "applied".
+        setLocal("idle")
+        reportOutcome("applied", changeTitle())
+      })
+      .catch(() => {
+        setErrorMsg(t(msg("Failed to apply settings")))
         setLocal("error")
-      },
-    })
+      })
   }
 
-  const onCancel = () => setLocal("cancelled")
+  const onCancel = () => {
+    setLocal("cancelled")
+    reportOutcome("dismissed", changeTitle())
+  }
 
   return (
     <div class="rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">

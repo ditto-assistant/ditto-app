@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
@@ -59,6 +60,18 @@ export const SetupKeyringResponseSchema = z.object({
 export type SetupKeyringResponse = z.infer<typeof SetupKeyringResponseSchema>
 
 const StatusSchema = z.object({ status: z.string() })
+export const RotatePassphraseResponseSchema = z.object({
+  status: z.literal("rotated"),
+})
+export const RecoverPassphraseResponseSchema = z.object({
+  status: z.literal("recovered"),
+})
+export type RotatePassphraseResponse = z.infer<
+  typeof RotatePassphraseResponseSchema
+>
+export type RecoverPassphraseResponse = z.infer<
+  typeof RecoverPassphraseResponseSchema
+>
 
 export function getKeyring(): Promise<Result<Keyring>> {
   return fetchDittoAPI("/api/v5/secrets/keyring", KeyringSchema)
@@ -81,21 +94,29 @@ export function setupKeyring(
 export function rotatePassphrase(
   currentPassphrase: string,
   newPassphrase: string
-): Promise<Result<Keyring>> {
-  return fetchDittoAPI("/api/v5/secrets/keyring/rotate", KeyringSchema, {
-    method: "POST",
-    body: { currentPassphrase, newPassphrase },
-  })
+): Promise<Result<RotatePassphraseResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/rotate",
+    RotatePassphraseResponseSchema,
+    {
+      method: "POST",
+      body: { currentPassphrase, newPassphrase },
+    }
+  )
 }
 
 export function recoverPassphrase(
   recoveryCode: string,
   newPassphrase: string
-): Promise<Result<Keyring>> {
-  return fetchDittoAPI("/api/v5/secrets/keyring/recover", KeyringSchema, {
-    method: "POST",
-    body: { recoveryCode, newPassphrase },
-  })
+): Promise<Result<RecoverPassphraseResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/recover",
+    RecoverPassphraseResponseSchema,
+    {
+      method: "POST",
+      body: { recoveryCode, newPassphrase },
+    }
+  )
 }
 
 /** Irreversible: deletes the keyring and every secret under it. */
@@ -124,6 +145,15 @@ export const SecretMetadataSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   lastUsedAt: z.string().optional().nullable(),
+  /**
+   * Set on a provider credential (a Discord bot token): the server validated
+   * it with the provider before storing, and fixed its policy.
+   */
+  provider: z.string().optional(),
+  /** The public identity validation returned, e.g. the bot's name. */
+  providerAccount: z
+    .object({ id: z.string(), label: z.string().optional() })
+    .optional(),
 })
 export type SecretMetadata = z.infer<typeof SecretMetadataSchema>
 
@@ -149,7 +179,15 @@ export interface PutSecretInput {
   accessMode?: string
   allowedHosts?: string[]
   allowedSurfaces?: string[]
+  /**
+   * "discord" stores a Discord bot token. The server checks it with Discord
+   * first and ignores the policy fields above; re-submitting the same name
+   * rotates the token for the same bot.
+   */
+  provider?: SecretProvider
 }
+
+export type SecretProvider = "discord"
 
 /**
  * Create or replace a secret. Re-submitting an existing name rotates the value
@@ -186,6 +224,17 @@ export function patchSecret(
   return fetchDittoAPI("/api/v5/secrets", SecretMetadataSchema, {
     method: "PATCH",
     body: input,
+  })
+}
+
+export function renameSecret(
+  input: { name: string; newName: string; scope: string; passphrase: string },
+  user: User
+): Promise<Result<SecretMetadata>> {
+  return fetchDittoAPI("/api/v5/secrets/rename", SecretMetadataSchema, {
+    method: "POST",
+    body: input,
+    user,
   })
 }
 

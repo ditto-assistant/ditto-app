@@ -7,6 +7,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   onCleanup,
   Show,
@@ -20,14 +21,17 @@ import {
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, useT } from "@/i18n"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsNavItem,
-  visibleNavigationSpaceItems,
+  settingsPageIdForTab,
+  type SettingsSection,
+  settingsSectionLabel,
+  visibleSettingsTabItems,
 } from "./settingsNav"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
-import "./V2SettingsMobileCraft.css"
+import "./SettingsMobileCraft.css"
 
 /** A surrounding Account surface keeps the picker mounted across section routes. */
 export const MobileSettingsSectionOwnerContext = createContext(false)
@@ -79,8 +83,10 @@ export function SettingsSectionSelector(props: {
   let typeahead = ""
   let typeaheadTimer: ReturnType<typeof setTimeout> | undefined
   const sectionLabel = () => props.label ?? t(msg("Settings section"))
-  const currentItem = () =>
-    props.items.find((item) => item.id === props.activeTab)
+  // Items are pages; the active tab may be any tab on one of them.
+  const activeId = () =>
+    settingsPageIdForTab(props.activeTab, props.items) ?? props.activeTab
+  const currentItem = () => props.items.find((item) => item.id === activeId())
   const groups = createMemo(() => [
     ...SETTINGS_SECTION_ORDER.filter((section) =>
       props.items.some((item) => item.section === section)
@@ -109,6 +115,7 @@ export function SettingsSectionSelector(props: {
     motion?.cancel()
     setPresent(true)
     setOpen(true)
+    flush()
     queueMicrotask(() => {
       if (!open()) return
       const rows = options()
@@ -163,18 +170,22 @@ export function SettingsSectionSelector(props: {
       )
     }
   }
-  createEffect(() => {
-    if (!open()) return
-    const outside = (event: Event) => {
-      if (event.target instanceof Node && !root?.contains(event.target)) close()
+  createEffect(
+    () => open(),
+    () => {
+      if (!open()) return
+      const outside = (event: Event) => {
+        if (event.target instanceof Node && !root?.contains(event.target))
+          close()
+      }
+      document.addEventListener("pointerdown", outside)
+      document.addEventListener("focusin", outside)
+      return () => {
+        document.removeEventListener("pointerdown", outside)
+        document.removeEventListener("focusin", outside)
+      }
     }
-    document.addEventListener("pointerdown", outside)
-    document.addEventListener("focusin", outside)
-    onCleanup(() => {
-      document.removeEventListener("pointerdown", outside)
-      document.removeEventListener("focusin", outside)
-    })
-  })
+  )
   onCleanup(() => {
     clearTimeout(typeaheadTimer)
     motion?.cancel()
@@ -184,8 +195,10 @@ export function SettingsSectionSelector(props: {
       ref={(element) => {
         root = element
       }}
-      class="v2-settings-mobile-section v2-studio-settings-disclosure"
-      classList={{ "is-page-title": props.asPageTitle }}
+      class={[
+        "settings-mobile-section",
+        { "is-page-title": props.asPageTitle },
+      ]}
       onKeyDown={onKeyDown}
     >
       <button
@@ -194,10 +207,10 @@ export function SettingsSectionSelector(props: {
         }}
         type="button"
         id="settings-mobile-section"
-        class="v2-settings-section-trigger"
+        class="settings-section-trigger"
         aria-label={sectionLabel()}
         aria-describedby={currentLabelId}
-        aria-expanded={open()}
+        aria-expanded={open() ? "true" : "false"}
         aria-controls={menuId}
         aria-haspopup="menu"
         onClick={() => (open() ? close() : show())}
@@ -216,7 +229,7 @@ export function SettingsSectionSelector(props: {
         </Show>
         <span
           id={currentLabelId}
-          classList={{ "sr-only": !!props.contextLabel && !props.asPageTitle }}
+          class={{ "sr-only": !!props.contextLabel && !props.asPageTitle }}
         >
           {currentItem() ? t(currentItem()!.label) : sectionLabel()}
         </span>
@@ -229,7 +242,7 @@ export function SettingsSectionSelector(props: {
         id={menuId}
         role="menu"
         aria-label={sectionLabel()}
-        class="v2-studio-settings-section-groups"
+        class="studio-settings-section-groups"
         hidden={!present()}
         inert={!open()}
         aria-hidden={open() ? undefined : "true"}
@@ -237,12 +250,18 @@ export function SettingsSectionSelector(props: {
         <For each={groups()}>
           {(section) => (
             <div
-              class="v2-studio-settings-section-group"
+              class="studio-settings-section-group"
               role="group"
-              aria-label={section ? t(section) : undefined}
+              aria-label={
+                section
+                  ? t(settingsSectionLabel(section as SettingsSection))
+                  : undefined
+              }
             >
               <Show when={section}>
-                <p class="v2-studio-settings-nav-label">{t(section)}</p>
+                <p class="studio-settings-nav-label">
+                  {t(settingsSectionLabel(section as SettingsSection))}
+                </p>
               </Show>
               <For
                 each={props.items
@@ -255,9 +274,9 @@ export function SettingsSectionSelector(props: {
                     <button
                       type="button"
                       role="menuitemradio"
-                      class="v2-studio-settings-section-option"
-                      aria-checked={props.activeTab === id}
-                      tabIndex={-1}
+                      class="studio-settings-section-option"
+                      aria-checked={activeId() === id ? "true" : "false"}
+                      tabindex={-1}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault()
@@ -265,12 +284,12 @@ export function SettingsSectionSelector(props: {
                         }
                       }}
                       onClick={() => {
-                        if (props.activeTab !== id) props.onSelect(id)
+                        if (activeId() !== id) props.onSelect(id)
                         close(true)
                       }}
                     >
                       <span
-                        class="v2-studio-settings-link-icon"
+                        class="studio-settings-link-icon"
                         aria-hidden="true"
                       >
                         {item()?.icon}
@@ -294,7 +313,7 @@ export function SettingsSectionSelector(props: {
 /** The Account landing bypasses Settings.tsx, but needs the same section access. */
 export default function MobileSettingsSections() {
   const t = useT()
-  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const features = useFeatures()
   const { user } = useAuth()
   const client = useQueryClient()
@@ -309,10 +328,7 @@ export default function MobileSettingsSections() {
           uid,
         ])?.features
       : undefined
-    return visibleNavigationSpaceItems(
-      "settings",
-      (flag) => flags?.[flag] === true
-    )
+    return visibleSettingsTabItems((flag) => flags?.[flag] === true)
   })
   return (
     <Show when={!isDesktop()}>

@@ -5,6 +5,8 @@ import {
   reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCustomToken,
+  unlink,
   updatePassword,
   type User,
   verifyBeforeUpdateEmail,
@@ -20,10 +22,16 @@ import {
   acquireNativeOAuthCredential,
   type FederatedProviderID,
   isFederatedProviderID,
+  nativeMicrosoftIdToken,
+  PROVIDER_MICROSOFT,
   providerLabel,
   resetNativeAuthBridge,
   webProviderFor,
 } from "@/lib/authProviders"
+import {
+  exchangeMicrosoftSignIn,
+  microsoftAvailableInCurrentShell,
+} from "@/lib/microsoftSignIn"
 import { getActiveAccountID, getActiveAuth } from "@/lib/firebase"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
 import { remintActiveSession } from "@/lib/sharedSession"
@@ -49,9 +57,9 @@ export class ReauthCancelledError extends Error {
  * Thrown when there is no way to re-authenticate this account: it has no
  * password, and none of its providers is one we can drive.
  *
- * `describeProviders` only recognises google/apple/github/twitter, so an
- * account on some other provider (microsoft.com, a generic OIDC tenant, phone)
- * lands here. Distinct from a cancellation so the UI reports it instead of
+ * `describeProviders` only recognises google/apple/github/twitter/microsoft,
+ * so an account on some other provider (a generic OIDC tenant, phone) lands
+ * here. Distinct from a cancellation so the UI reports it instead of
  * silently doing nothing.
  */
 export class ReauthUnavailableError extends Error {
@@ -96,6 +104,68 @@ export function describeProviders(user: User | null): ProviderSummary {
   }
 }
 
+export type SignInProviderID = FederatedProviderID | "password"
+
+/** Require another method the current app can actually use for signing in. */
+export function canUnlinkSignInProvider(
+  user: User | null,
+  providerID: SignInProviderID
+): boolean {
+  if (
+    !user ||
+    !user.providerData.some((provider) => provider.providerId === providerID)
+  )
+    return false
+  const summary = describeProviders(user)
+  return (
+    (providerID !== PASSWORD_PROVIDER_ID &&
+      summary.hasPassword &&
+      !!user.email &&
+      user.emailVerified) ||
+    summary.federated.some(
+      (id) =>
+        id !== providerID &&
+        (id !== PROVIDER_MICROSOFT || microsoftAvailableInCurrentShell())
+    )
+  )
+}
+
+/** Re-check the active account and the latest provider list immediately before removal. */
+export async function unlinkSignInProvider(
+  providerID: SignInProviderID,
+  expected: { uid: string; accountID: string }
+): Promise<void> {
+  const activeAuth = getActiveAuth()
+  const accountID = getActiveAccountID()
+  const user = requireActiveUser()
+  if (user.uid !== expected.uid || accountID !== expected.accountID)
+    throw new ActiveAccountChangedError()
+  await user.reload()
+  const current = getActiveAuth().currentUser
+  if (
+    getActiveAuth() !== activeAuth ||
+    getActiveAccountID() !== accountID ||
+    current?.uid !== user.uid
+  ) {
+    throw new ActiveAccountChangedError()
+  }
+  if (!canUnlinkSignInProvider(current, providerID)) {
+    throw Object.assign(
+      new Error("Another usable sign-in method is required"),
+      { code: "auth/last-sign-in-method" }
+    )
+  }
+  await unlink(current, providerID)
+  // The shared cookie is a separate snapshot of the user's token claims.
+  // Re-mint it on a best-effort basis only if this account remains active.
+  if (
+    getActiveAccountID() === accountID &&
+    getActiveAuth().currentUser === current
+  ) {
+    await remintActiveSession(current)
+  }
+}
+
 function requireActiveUser(): User {
   const user = getActiveAuth().currentUser
   if (!user) throw new Error("No signed-in user")
@@ -122,11 +192,50 @@ async function reauthenticate(user: User, input: ReauthInput): Promise<void> {
   // session behind.
   await resetNativeAuthBridge()
   try {
+    if (input.providerID === PROVIDER_MICROSOFT) {
+      await reauthenticateNativeMicrosoft(user)
+      return
+    }
     const credential = await acquireNativeOAuthCredential(input.providerID)
     await reauthenticateWithCredential(user, credential)
   } finally {
     await resetNativeAuthBridge()
   }
+}
+
+/**
+ * Firebase has no native Microsoft credential to re-authenticate with, so this
+ * signs the same account in again with a custom token from a fresh Microsoft
+ * sign-in. That gives the active account a recent sign-in, which is all
+ * re-authentication proves; `withReauth` re-reads the current user afterwards.
+ * A Microsoft account that belongs to another Ditto user is refused before
+ * anything is signed in. Until the custom-token sign-in, only the native
+ * plugin's own session holds the Microsoft account (reset by the caller); the
+ * app's Firebase JS session is untouched.
+ *
+ * The native prompt and the exchange both await, so the active account can
+ * change meanwhile: the sign-in goes to the auth instance captured up front,
+ * and only while it is still the active one for the same user.
+ */
+async function reauthenticateNativeMicrosoft(user: User): Promise<void> {
+  const auth = getActiveAuth()
+  const accountID = getActiveAccountID()
+  const idToken = await nativeMicrosoftIdToken()
+  const { userID, customToken } = await exchangeMicrosoftSignIn(idToken)
+  if (
+    getActiveAuth() !== auth ||
+    getActiveAccountID() !== accountID ||
+    auth.currentUser?.uid !== user.uid
+  ) {
+    throw new ActiveAccountChangedError()
+  }
+  if (userID !== user.uid) {
+    throw Object.assign(
+      new Error("That Microsoft account belongs to a different user"),
+      { code: "auth/user-mismatch" }
+    )
+  }
+  await signInWithCustomToken(auth, customToken)
 }
 
 /**
@@ -374,6 +483,9 @@ const CREDENTIAL_ERROR_MESSAGES: Record<string, string> = {
     "Network error. Check your connection and try again."
   ),
   "auth/requires-recent-login": msg("Please confirm it's you and try again."),
+  "auth/last-sign-in-method": msg(
+    "Keep another sign-in method before removing this one."
+  ),
 }
 
 /** Codes that mean the user backed out, not that anything failed. */

@@ -1,4 +1,4 @@
-import { createEffect, on, onCleanup, onMount } from "solid-js"
+import { createEffect, onCleanup, onSettled } from "solid-js"
 import { registerNativeNotificationDevice } from "@/api/nativeNotifications"
 import { useAuth } from "@/hooks/useAuth"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
@@ -147,7 +147,7 @@ export default function WebPushNotificationsController() {
     retryRegistration()
   }
 
-  onMount(() => {
+  onSettled(() => {
     navigator.serviceWorker.addEventListener("message", onServiceWorkerMessage)
     if (installed) {
       document.addEventListener("visibilitychange", onVisibilityChange)
@@ -159,37 +159,35 @@ export default function WebPushNotificationsController() {
   // Only the installed app holds a push subscription; a tab just routes taps.
   if (installed) {
     createEffect(
-      on(
-        () => [auth.user()?.uid ?? "", nativeNotificationPermission()] as const,
-        ([uid, permission], previous) => {
-          // Auth restoring on launch goes from no user to the user; only a
-          // previously signed-in account changing is an identity change.
-          const identityChanged = Boolean(
-            previous && previous[0] !== "" && previous[0] !== uid
-          )
-          if (identityChanged) {
-            forgetRegistration()
-            // A new account must never inherit the previous account's token;
-            // register() waits for this deletion, which waits for any device
-            // request the previous account still has in flight.
-            const inFlight = deviceRequest
-            pendingReset = pendingReset
-              .then(() => inFlight)
-              .then(() => deleteWebPushToken())
-              .catch(() => undefined)
-            if (uid && permission === "granted") void register(uid)
-            return
-          }
-          // Signing out is an identity change above; an empty uid otherwise is
-          // only auth still restoring, which must not churn the token.
-          if (!uid) return
-          if (permission !== "granted") {
-            forgetRegistration()
-            return
-          }
-          void register(uid)
+      () => [auth.user()?.uid ?? "", nativeNotificationPermission()] as const,
+      ([uid, permission], previous) => {
+        // Auth restoring on launch goes from no user to the user; only a
+        // previously signed-in account changing is an identity change.
+        const identityChanged = Boolean(
+          previous && previous[0] !== "" && previous[0] !== uid
+        )
+        if (identityChanged) {
+          forgetRegistration()
+          // A new account must never inherit the previous account's token;
+          // register() waits for this deletion, which waits for any device
+          // request the previous account still has in flight.
+          const inFlight = deviceRequest
+          pendingReset = pendingReset
+            .then(() => inFlight)
+            .then(() => deleteWebPushToken())
+            .catch(() => undefined)
+          if (uid && permission === "granted") void register(uid)
+          return
         }
-      )
+        // Signing out is an identity change above; an empty uid otherwise is
+        // only auth still restoring, which must not churn the token.
+        if (!uid) return
+        if (permission !== "granted") {
+          forgetRegistration()
+          return
+        }
+        void register(uid)
+      }
     )
   }
 
@@ -214,7 +212,7 @@ export default function WebPushNotificationsController() {
  */
 export function WebPushLaunchTap() {
   const { handleNotificationTap } = useNotificationTapRouter()
-  onMount(() => {
+  onSettled(() => {
     const tap = takeWebPushLaunchTap()
     if (tap) handleNotificationTap(tap)
   })

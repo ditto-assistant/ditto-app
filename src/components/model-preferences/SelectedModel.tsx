@@ -94,8 +94,10 @@ export const SelectedModel: Component<{
               </p>
             </Show>
             <div
-              class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
-              classList={{ hidden: !!props.compact && !modelPrefs.isPending }}
+              class={[
+                "mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground",
+                { hidden: !!props.compact && !modelPrefs.isPending },
+              ]}
             >
               <Show when={(selectedModel()?.attachableImageCount ?? 0) > 0}>
                 <span

@@ -147,6 +147,74 @@ describe("persistOptions", () => {
     expect(persistOptions.persister).toBeDefined()
   })
 
+  // A mutation made offline is PAUSED, and TanStack's default dehydration
+  // persists paused mutations — variables included — so a vault passphrase,
+  // recovery code or secret value typed while offline would be written to
+  // IndexedDB in plaintext for up to maxAge. Nothing registers mutation
+  // defaults, so a restored mutation could never resume anyway.
+  it("never persists a paused mutation's variables", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate, onlineManager } =
+      await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    onlineManager.setOnline(false)
+    try {
+      const mutation = client.getMutationCache().build(client, {
+        mutationFn: async (v: string) => v,
+      })
+      void mutation.execute("synthetic vault passphrase")
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mutation.state.isPaused).toBe(true)
+      const persisted = dehydrate(client, persistOptions.dehydrateOptions)
+      expect(JSON.stringify(persisted)).not.toContain(
+        "synthetic vault passphrase"
+      )
+    } finally {
+      onlineManager.setOnline(true)
+      client.clear()
+    }
+  })
+
+  it("discards legacy snapshots containing paused plaintext mutations", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate, onlineManager } =
+      await import("@tanstack/solid-query")
+    const { persistQueryClientRestore } =
+      await import("@tanstack/query-persist-client-core")
+    const oldClient = new QueryClient()
+    const restoredClient = new QueryClient()
+    onlineManager.setOnline(false)
+    try {
+      const mutation = oldClient.getMutationCache().build(oldClient, {
+        mutationFn: async (value: string) => value,
+      })
+      void mutation.execute("synthetic legacy passphrase")
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const legacy = {
+        timestamp: Date.now(),
+        buster: "v5",
+        clientState: dehydrate(oldClient),
+      }
+      expect(JSON.stringify(legacy)).toContain("synthetic legacy passphrase")
+      const storage = {
+        persistClient: vi.fn(),
+        restoreClient: vi.fn().mockResolvedValue(legacy),
+        removeClient: vi.fn(),
+      }
+      await persistQueryClientRestore({
+        ...persistOptions,
+        queryClient: restoredClient,
+        persister: storage,
+      })
+      expect(restoredClient.getMutationCache().getAll()).toHaveLength(0)
+      expect(storage.removeClient).toHaveBeenCalledOnce()
+    } finally {
+      onlineManager.setOnline(true)
+      oldClient.clear()
+      restoredClient.clear()
+    }
+  })
+
   it("persister key includes the active API base", async () => {
     await freshImport()
     expect(capturedKey).toBe("ditto-solid-query:http-localhost-3400")

@@ -1,7 +1,8 @@
 import { Loader } from "lucide-solid"
-import { ComponentProps, JSX, Show, splitProps } from "solid-js"
+import { omit, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import type { ComponentProps, JSX } from "@solidjs/web"
 
 interface ModalButtonProps extends ComponentProps<typeof Button> {
   icon?: JSX.Element
@@ -12,7 +13,9 @@ interface ModalButtonProps extends ComponentProps<typeof Button> {
 }
 
 export function ModalButton(props: ModalButtonProps) {
-  const [local, rest] = splitProps(props, [
+  const local = props
+  const rest = omit(
+    props,
     "children",
     "variant",
     "icon",
@@ -20,8 +23,8 @@ export function ModalButton(props: ModalButtonProps) {
     "fullWidth",
     "fixedWidth",
     "size",
-    "class",
-  ])
+    "class"
+  )
 
   return (
     <Button

@@ -17,6 +17,7 @@ import {
   setFeedbackAttachmentIncluded,
   submitFeedbackDraft,
 } from "@/api/feedbackReports"
+import { setChatCardStatus } from "@/api/recipes"
 import { track } from "@/lib/analytics"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
@@ -43,6 +44,10 @@ const messagesKey = (uid: string | undefined, id: string) => [
   uid ?? "",
 ]
 const summaryKey = (uid: string | undefined) => ["feedback-summary", uid ?? ""]
+
+// Only mounted feedback views observe these queries. Pause polling in a hidden
+// browser tab; draft details stay stable while the user edits them.
+const FEEDBACK_REFRESH_MS = 60_000
 
 function useInvalidateFeedback() {
   const queryClient = useQueryClient()
@@ -127,6 +132,10 @@ export function useFeedbackReport(
       queryFn: () => getFeedbackReport(uid as string, reportId as string),
       enabled: !!uid && !!reportId && (enabled ? enabled() : true),
       staleTime: 5_000,
+      refetchInterval: (query) =>
+        query.state.data?.status === "draft" ? false : FEEDBACK_REFRESH_MS,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: (query) => query.state.data?.status !== "draft",
       retry: false,
     }
   })
@@ -143,6 +152,9 @@ export function useFeedbackReports(status?: () => string | undefined) {
       queryFn: () => listFeedbackReports(uid as string, filter),
       enabled: !!uid,
       staleTime: 15_000,
+      refetchInterval: FEEDBACK_REFRESH_MS,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: true,
     }
   })
 }
@@ -156,6 +168,9 @@ export function useFeedbackSummary() {
       queryFn: () => getFeedbackSummary(uid as string),
       enabled: !!uid,
       staleTime: 15_000,
+      refetchInterval: FEEDBACK_REFRESH_MS,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: true,
     }
   })
 }
@@ -254,6 +269,57 @@ export function useAddFeedbackAttachment() {
   }))
 }
 
+/** A follow-up card's decision this session: sent ("applied") or dismissed. */
+export type FeedbackFollowUpCardDecision = "applied" | "dismissed"
+
+const followUpCardKey = (uid: string | undefined, toolCallId: string) => [
+  "feedback-followup-card",
+  toolCallId,
+  uid ?? "",
+]
+
+/**
+ * The decision made on a follow-up card earlier in this session. The stored
+ * card (its tool result) carries the decision after a reload, but the chat
+ * history already in memory does not, so a card that remounts reads it here.
+ * Never fetches: it is only written by the send and dismiss below.
+ */
+export function useFeedbackFollowUpCardDecision(
+  toolCallId: () => string | undefined
+) {
+  const { user } = useAuth()
+  return useQuery<FeedbackFollowUpCardDecision | null>(() => ({
+    queryKey: followUpCardKey(user()?.uid, toolCallId() ?? ""),
+    queryFn: () => null,
+    // Always has data, so reading it never suspends the card (a pending
+    // query's .data holds every later update back under Solid 2).
+    initialData: null,
+    enabled: false,
+    staleTime: Infinity,
+  }))
+}
+
+/**
+ * Dismiss a follow-up card: remembered for this session, and recorded on the
+ * stored card so a reload or another device shows it dismissed too.
+ */
+export function useDismissFeedbackFollowUp() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return async (toolCallId: string | undefined) => {
+    const uid = user()?.uid
+    if (!uid || !toolCallId) return
+    const key = followUpCardKey(uid, toolCallId)
+    if (queryClient.getQueryData(key) === "applied") return
+    queryClient.setQueryData(key, "dismissed")
+    const res = await setChatCardStatus(uid, toolCallId, {
+      status: "dismissed",
+    })
+    if (res.err)
+      console.warn("could not record feedback follow-up dismissal", res.err)
+  }
+}
+
 export function useSendFeedbackFollowUp() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -261,12 +327,18 @@ export function useSendFeedbackFollowUp() {
   return useMutation<
     FeedbackMessage,
     Error,
-    { reportId: string; body: string }
+    { reportId: string; body: string; sourceToolCallId?: string }
   >(() => ({
-    mutationFn: ({ reportId, body }) =>
-      sendFeedbackFollowUp(user()!.uid, reportId, body),
+    mutationFn: ({ reportId, body, sourceToolCallId }) =>
+      sendFeedbackFollowUp(user()!.uid, reportId, body, sourceToolCallId),
     onSuccess: (_, vars) => {
       const uid = user()?.uid
+      if (vars.sourceToolCallId) {
+        queryClient.setQueryData(
+          followUpCardKey(uid, vars.sourceToolCallId),
+          "applied"
+        )
+      }
       void queryClient.invalidateQueries({
         queryKey: messagesKey(uid, vars.reportId),
       })

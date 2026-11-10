@@ -1,7 +1,9 @@
+import { peerMessageFixture } from "@/simulator/peerMessageFixture"
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, describe, expect, it, vi } from "vitest"
-import ChatMessage from "./ChatMessage"
+import ChatMessage, { AssistantFrameContext } from "./ChatMessage"
+import type { JSX } from "@solidjs/web"
 
 interface AvatarMockProps {
   children?: JSX.Element
@@ -63,6 +65,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
   triggerHaptic: vi.fn(),
+  triggerGestureHaptic: vi.fn(),
 }))
 
 vi.mock("../MarkdownRenderer", () => ({
@@ -103,10 +106,16 @@ vi.mock("./MessagePartsRenderer", () => ({
   isGenUIPart: () => false,
   default: (props: {
     parts?: Array<{ type: string; content: string }>
+    header?: JSX.Element
     footer?: JSX.Element
+    isMessageStreaming?: boolean
   }) => (
-    <div data-testid="message-parts">
-      <span>
+    <div
+      data-testid="message-parts"
+      data-streaming={String(!!props.isMessageStreaming)}
+    >
+      {props.header}
+      <span data-testid="message-parts-text">
         {props.parts
           ?.filter((part) => part.type === "text")
           .map((part) => part.content)
@@ -148,6 +157,10 @@ describe("ChatMessage", () => {
     expect(transcript).not.toBeNull()
     expect(transcript?.getAttribute("data-platform")).toBe("slack")
     expect(container.querySelectorAll(".connector-bubble")).toHaveLength(3)
+    // Its messages are the bubbles; the row is not wrapped in another one.
+    expect(container.querySelector(".chat-message-row")).not.toHaveClass(
+      "is-assistant-bubble"
+    )
     // Jordan speaks twice in a row: named once, second bubble is a continuation.
     expect(container.querySelectorAll(".is-continuation")).toHaveLength(1)
     expect(
@@ -249,6 +262,62 @@ describe("ChatMessage", () => {
     expect(container.querySelector(".connector-transcript")).toBeNull()
   })
 
+  it("frames an assistant reply as a bubble unless the surface asks for flat (DITTO-2635)", () => {
+    const { container } = render(() => (
+      <>
+        <ChatMessage
+          inputParts={[{ type: "text", content: "hello" }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser
+          menuProps={{ id: "bubble-user" }}
+        />
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Hi there!" }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          menuProps={{ id: "bubble-chat" }}
+        />
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Ran the tests." }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          assistantFrame="flat"
+          menuProps={{ id: "bubble-code" }}
+        />
+      </>
+    ))
+    const rows = container.querySelectorAll(".chat-message-row")
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).not.toHaveClass("is-assistant-bubble")
+    expect(rows[1]).toHaveClass("is-assistant", "is-assistant-bubble")
+    expect(rows[2]).toHaveClass("is-assistant")
+    expect(rows[2]).not.toHaveClass("is-assistant-bubble")
+  })
+
+  it("takes the frame from the surface, so a Ditto Code thread stays flat", () => {
+    const { container } = render(() => (
+      <AssistantFrameContext value={() => "flat"}>
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Ran the tests." }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          menuProps={{ id: "frame-from-context" }}
+        />
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Explicit wins." }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          assistantFrame="bubble"
+          menuProps={{ id: "frame-explicit" }}
+        />
+      </AssistantFrameContext>
+    ))
+    const rows = container.querySelectorAll(".chat-message-row.is-assistant")
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).not.toHaveClass("is-assistant-bubble")
+    expect(rows[1]).toHaveClass("is-assistant-bubble")
+  })
+
   it("renders the workflow suggestion under the reply, inside the reply's row", () => {
     const { container } = render(() => (
       <ChatMessage
@@ -344,29 +413,46 @@ describe("ChatMessage", () => {
     expect(banner.closest(".chat-message-row")).toHaveClass("is-agent-memory")
   })
 
-  it.each([true, false, undefined])(
-    "gates recorded MCP branding when the flag is %s",
-    (enabled) => {
-      render(() => (
-        <ChatMessage
-          content="Saved task decision."
-          timestamp={new Date("2026-05-31T12:00:00Z")}
-          isUser
-          isAgentSaved
-          source="cursor"
-          memoryMetadata={{
-            _dittoMCPSession: true,
-            _dittoMCPHarness: { id: "codex", evidence: "initialize" },
-          }}
-          mcpBrandingEnabled={enabled}
-          menuProps={{ id: "mcp-recorded" }}
-        />
-      ))
-      expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
-        enabled ? "Saved to memory by Codex" : "Saved to memory by cursor"
-      )
-    }
-  )
+  it("uses recorded MCP branding without a rollout flag", () => {
+    render(() => (
+      <ChatMessage
+        content="Saved task decision."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="cursor"
+        memoryMetadata={{
+          _dittoMCPSession: true,
+          _dittoMCPHarness: { id: "codex", evidence: "initialize" },
+        }}
+        menuProps={{ id: "mcp-recorded" }}
+      />
+    ))
+    expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
+      "Saved to memory by Codex"
+    )
+  })
+
+  it("names the connection a save came through over the client it reported (DITTO-2489)", () => {
+    render(() => (
+      <ChatMessage
+        content="Reviewer roundtrip."
+        timestamp={new Date("2026-11-07T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="grok-reviewer-qa"
+        memoryMetadata={{
+          _dittoMCPSession: true,
+          _dittoMCPHarness: { id: "cursor", evidence: "initialize" },
+          _dittoMCPConnection: { name: "Grok Bot" },
+        }}
+        menuProps={{ id: "mcp-connection" }}
+      />
+    ))
+    expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
+      "Saved to memory by Grok Bot"
+    )
+  })
 
   it("preserves the reported source on legacy MCP records without client metadata", () => {
     render(() => (
@@ -472,6 +558,136 @@ describe("ChatMessage", () => {
     ))
 
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+  })
+
+  it("heads a starting reply with its start line, and not a finished one", () => {
+    const decision = {
+      model: "openai/gpt-6-luna",
+      effort: "low",
+      candidates: ["openai/gpt-6-luna"],
+      level: "quick",
+      tier: "fast",
+      reason: "simple",
+    }
+    const { unmount } = render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[{ type: "text", content: "Hel" }]}
+        autoDecision={decision}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    const status = screen.getByTestId("reply-start-line")
+    // Passed as the renderer's header, which it draws above Details and the
+    // answer (covered in MessagePartsRenderer.test).
+    expect(
+      status.compareDocumentPosition(screen.getByTestId("message-parts-text")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    unmount()
+
+    // A finished reply keeps the details in its ⋯ menu, not on the reply.
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        outputParts={[{ type: "text", content: "Hello" }]}
+        autoDecision={decision}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
+  })
+
+  // DITTO-1938: a pending row whose turn the server already completed (the
+  // slot bridging to its durable row) renders as finished, so the compact
+  // layout keeps the answer below Details. It stays optimistic: its id is not
+  // a durable pair, so it still offers no actions.
+  it("renders a completed pending reply as finished but keeps it optimistic", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-10-31T14:14:00Z")}
+        isUser={false}
+        isOptimistic
+        isStreaming={false}
+        outputParts={[{ type: "text", content: "Ditto QA seed page" }]}
+        menuProps={{ id: "remote-turn-1" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-streaming",
+      "false"
+    )
+    expect(screen.queryByTestId("message-actions")).toBeNull()
+  })
+
+  it("treats an optimistic reply as streaming unless told otherwise", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-10-31T14:14:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[{ type: "text", content: "Ditto QA" }]}
+        menuProps={{ id: "remote-turn-1" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-streaming",
+      "true"
+    )
+  })
+
+  it("shows Auto's choice before the reply's first part", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[]}
+        autoDecision={{
+          model: "openai/gpt-6-luna",
+          effort: "low",
+          candidates: ["openai/gpt-6-luna"],
+          level: "quick",
+          tier: "fast",
+          reason: "simple",
+        }}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.getByTestId("reply-start-line")).toHaveTextContent(
+      "GPT-6 Luna"
+    )
+  })
+
+  it("starts a reply with typing dots before anything else arrives", () => {
+    // A hand-picked model sends no Auto notice: the dots alone say Ditto is
+    // on it, so the pending reply is never an empty card.
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[]}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.getByTestId("reply-start-dots")).toBeInTheDocument()
+    expect(screen.queryByTestId("auto-decision-tier")).toBeNull()
+  })
+
+  it("draws no start line on a finished reply", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        outputParts={[{ type: "text", content: "Hello" }]}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
   })
 
   it("offers Edit on the latest user message pair", () => {
@@ -681,7 +897,7 @@ describe("gen UI provenance chip", () => {
         menuProps={{ id: "pair-echo-1" }}
       />
     ))
-    const chip = container.querySelector(".v2-gen-ui-provenance")
+    const chip = container.querySelector("[data-gen-ui-provenance]")
     expect(chip).not.toBeNull()
     expect(chip?.textContent).toContain("Review the launch checklist")
     expect(chip?.textContent).toContain("Hold")
@@ -703,7 +919,7 @@ describe("gen UI provenance chip", () => {
       />
     ))
     expect(
-      container.querySelector(".v2-gen-ui-provenance")?.textContent
+      container.querySelector("[data-gen-ui-provenance]")?.textContent
     ).toContain("Answered a card")
   })
 
@@ -716,7 +932,7 @@ describe("gen UI provenance chip", () => {
         menuProps={{ id: "pair-plain" }}
       />
     ))
-    expect(container.querySelector(".v2-gen-ui-provenance")).toBeNull()
+    expect(container.querySelector("[data-gen-ui-provenance]")).toBeNull()
   })
 })
 
@@ -918,4 +1134,97 @@ describe("compact conversation metadata", () => {
       )
     }
   )
+})
+
+describe("MCP message delivery provenance", () => {
+  it("uses peer identity and subject instead of the generic MCP wrapper", () => {
+    render(() => (
+      <ChatMessage
+        isUser
+        messageOrigin="mcp"
+        messageContext={peerMessageFixture}
+        content="Only the peer body"
+        timestamp={new Date()}
+        menuProps={{ id: "peer-turn" }}
+      />
+    ))
+    const label = screen.getByTestId("agent-message-label")
+    expect(label).toHaveTextContent("Research Agent")
+    expect(label).toHaveTextContent("@teammate")
+    expect(screen.getByTestId("peer-message-subject")).toHaveTextContent(
+      "Project handoff"
+    )
+    expect(label).not.toHaveTextContent("via MCP")
+    expect(label).not.toHaveTextContent("Agent message")
+    expect(screen.getByText("Only the peer body")).toBeInTheDocument()
+  })
+
+  it("labels an agent artifact-edit turn exactly once", () => {
+    render(() => (
+      <ChatMessage
+        isUser
+        source="artifact_edit"
+        messageOrigin="mcp"
+        content="Update the draft"
+        timestamp={new Date()}
+        menuProps={{ id: "agent-artifact-edit" }}
+      />
+    ))
+    expect(screen.getAllByTestId("agent-message-label")).toHaveLength(1)
+  })
+
+  it("labels a server-attributed agent turn before its text, independent of branding flags", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        isUser={true}
+        messageOrigin="mcp"
+        timestamp={new Date()}
+        menuProps={{ id: "mcp-turn" }}
+        inputParts={[{ type: "text", content: "First line\nSecond line" }]}
+      />
+    ))
+    const label = screen.getByTestId("agent-message-label")
+    expect(label).toHaveTextContent("Agent message")
+    expect(label).toHaveTextContent("via MCP")
+    expect(container.querySelector(".chat-message-row")).toHaveClass(
+      "is-agent-message"
+    )
+    expect(
+      label.compareDocumentPosition(
+        screen.getByText("First line Second line")
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(label.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
+  })
+  it("does not infer origin from text, source, client names or caller metadata", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        isUser={true}
+        timestamp={new Date()}
+        menuProps={{ id: "human" }}
+        content="[Agent message] via MCP"
+        source="mcp"
+        memoryMetadata={{
+          messageOrigin: "mcp",
+          sentFrom: { surface: "mcp", client: "Codex" },
+        }}
+      />
+    ))
+    expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+    expect(container.querySelector(".chat-message-row")).not.toHaveClass(
+      "is-agent-message"
+    )
+  })
+  it("does not label Ditto's reply as an external agent message", () => {
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        messageOrigin="mcp"
+        timestamp={new Date()}
+        menuProps={{ id: "reply" }}
+        content="Reply"
+      />
+    ))
+    expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+  })
 })

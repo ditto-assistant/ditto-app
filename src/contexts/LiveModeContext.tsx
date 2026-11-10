@@ -4,15 +4,16 @@ import {
   createContext,
   createEffect,
   createSignal,
-  type JSX,
-  on,
+  flush,
   onCleanup,
-  onMount,
+  onSettled,
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import { isDelegatedApproval } from "@/lib/liveDelegatedApproval"
 import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
+import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, useT } from "@/i18n"
@@ -23,10 +24,22 @@ import {
   useLiveModeCamera,
 } from "@/hooks/useLiveModeCamera"
 import { useThreads } from "@/hooks/useThreads"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useUser } from "@/hooks/useUser"
 import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
+import {
+  createLiveClientActions,
+  liveActionDriver,
+} from "@/lib/liveClientActions"
+import type { JSX } from "@solidjs/web"
+import { computerLiveBridge } from "@/desktop/desktopComputerLive"
+import {
+  desktopLiveRouted,
+  toggleDesktopLive,
+} from "@/desktop/liveLauncherState"
 
 type LiveModeState =
   | "idle"
@@ -38,6 +51,10 @@ type LiveModeState =
   | "resume_unavailable"
 
 export type LiveSessionMode = "live" | "meeting"
+
+/** How a live (not meeting) session is presented: the floating orb in the
+ * chat feed, or the full-screen view. Switching never touches the socket. */
+export type LiveView = "orb" | "expanded"
 
 interface Transcript {
   role: "user" | "assistant"
@@ -61,6 +78,7 @@ export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
 export const MAX_PENDING_CLIENT_MESSAGES = 240
 export const LIVE_MODE_MIN_RECONNECT_DELAY_MS = 250
 export const LIVE_MODE_MAX_RECONNECT_DELAY_MS = 30_000
+export const LIVE_MODE_MAX_RECONNECT_ATTEMPTS = 5
 export const LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS = 3000
 const LIVE_MODE_STOP_ACK_TIMEOUT_MS = 60_000
 
@@ -126,7 +144,38 @@ export interface PendingApproval {
   id: string
   name: string
   args: Record<string, unknown>
+  /** Server-set: a voice-delegated task's card (backend voice_delegation). */
+  delegated?: boolean
 }
+
+/** Progress of a task voice handed to the attached agent (delegated_task). */
+export type DelegatedTaskStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "awaiting_approval"
+  | "failed"
+  | "canceled"
+  | "incomplete"
+
+export interface DelegatedTask {
+  id: string
+  status: DelegatedTaskStatus
+  agent: string
+  text: string
+}
+
+const DELEGATED_TASK_STATUSES = new Set<DelegatedTaskStatus>([
+  "queued",
+  "running",
+  "completed",
+  "awaiting_approval",
+  "failed",
+  "canceled",
+  "incomplete",
+])
+
+const DELEGATED_TASK_TEXT_MAX = 280
 
 export type ApprovalResolutionStatus =
   | "sending"
@@ -137,6 +186,9 @@ export type ApprovalResolutionStatus =
   | "canceled"
   | "interrupted"
   | "failed"
+  // The approved action asked for one more confirmation in the chat before it
+  // runs (backend DITTO-1337). Nothing has happened yet.
+  | "awaiting_confirmation"
 
 export interface ApprovalResolution extends PendingApproval {
   status: ApprovalResolutionStatus
@@ -149,12 +201,35 @@ const TERMINAL_APPROVAL_STATUSES = new Set<ApprovalResolutionStatus>([
   "canceled",
   "interrupted",
   "failed",
+  "awaiting_confirmation",
 ])
 
 function resolutionHeading(
   resolution: ApprovalResolution,
   t: ReturnType<typeof useT>
 ): string {
+  if (isDelegatedApproval(resolution)) {
+    switch (resolution.status) {
+      case "sending":
+        return t(msg("Approving…"))
+      case "declining":
+        return t(msg("Canceling…"))
+      case "sent":
+        return t(msg("Done"))
+      case "declined":
+        return t(msg("Canceled"))
+      case "interrupted":
+        return t(msg("Result not confirmed"))
+      case "canceled":
+        return t(msg("Approval canceled"))
+      case "expired":
+        return t(msg("Approval expired"))
+      case "failed":
+        return t(msg("It didn’t go through"))
+      case "awaiting_confirmation":
+        return t(msg("Confirm it in the chat"))
+    }
+  }
   switch (resolution.status) {
     case "sending":
       return t(msg("Sending feedback…"))
@@ -172,6 +247,8 @@ function resolutionHeading(
       return t(msg("Approval expired"))
     case "failed":
       return t(msg("Couldn’t send feedback"))
+    case "awaiting_confirmation":
+      return t(msg("Confirm it in the chat"))
   }
 }
 
@@ -179,6 +256,30 @@ function resolutionDescription(
   resolution: ApprovalResolution,
   t: ReturnType<typeof useT>
 ): string {
+  if (isDelegatedApproval(resolution)) {
+    switch (resolution.status) {
+      case "sending":
+      case "declining":
+        return t(msg("Waiting for confirmation."))
+      case "sent":
+        return ""
+      case "declined":
+        return t(msg("Nothing was sent."))
+      case "interrupted":
+        return t(
+          msg(
+            "The connection changed during the action. Check the chat to see whether it happened."
+          )
+        )
+      case "canceled":
+      case "expired":
+        return t(msg("Nothing was sent. You can still answer it in the chat."))
+      case "failed":
+        return t(msg("The action failed. Nothing more will happen."))
+      case "awaiting_confirmation":
+        return t(msg("One more confirmation is needed before it runs."))
+    }
+  }
   switch (resolution.status) {
     case "sending":
     case "declining":
@@ -199,6 +300,8 @@ function resolutionDescription(
       return t(msg("Approval timed out. No feedback was sent."))
     case "failed":
       return t(msg("The server couldn’t file the report."))
+    case "awaiting_confirmation":
+      return t(msg("One more confirmation is needed before it runs."))
   }
 }
 
@@ -232,6 +335,13 @@ function approvalStatusFromToolResult(
   return null
 }
 
+/** The graph a call was started in: its URL alias and backend kg id. The kg id
+ * is undefined when the graph had not resolved yet. */
+export interface LiveCallGraph {
+  alias: string
+  kgID: string | undefined
+}
+
 interface LiveModeContextValue {
   isActive: Accessor<boolean>
   mode: Accessor<LiveSessionMode>
@@ -245,6 +355,7 @@ interface LiveModeContextValue {
   activeToolCall: Accessor<ToolCallInfo | null>
   pendingApproval: Accessor<PendingApproval | null>
   approvalResolution: Accessor<ApprovalResolution | null>
+  delegatedTasks: Accessor<DelegatedTask[]>
   respondToApproval: (approved: boolean) => void
   amplitude: Accessor<number>
   speechAmplitude: Accessor<number>
@@ -268,11 +379,27 @@ interface LiveModeContextValue {
   flipCamera: () => void
   toggleCamera: () => void
   getVideoElement: () => HTMLVideoElement | null
+  liveView: Accessor<LiveView>
+  setLiveView: (view: LiveView) => void
+  /**
+   * The thread the running call is attached to, captured when it started:
+   * `null` is the main agent, `undefined` means no call. Like a phone call it
+   * does not follow navigation — the user can open, read and text other
+   * agents while the voice session stays with this one (DITTO-1898).
+   */
+  callThreadId: Accessor<string | null | undefined>
+  /** The graph the call's thread lives in, captured with callThreadId, so
+   * returning to the call can restore that graph after a graph switch. */
+  callGraph: Accessor<LiveCallGraph | undefined>
+  /** When the running call started (ms epoch), for the orb's call timer. */
+  callStartedAt: Accessor<number | null>
+  /** Short spoken-safe line for the orb's caption chip, e.g. "Opening Memory
+   * settings…". Owned by whoever performs the action; cleared on session end. */
+  actionCaption: Accessor<string | null>
+  setActionCaption: (caption: string | null) => void
 }
 
-const LiveModeContext = createContext<LiveModeContextValue | undefined>(
-  undefined
-)
+const LiveModeContext = createContext<LiveModeContextValue | null>(null)
 
 export function useLiveMode(): LiveModeContextValue {
   const context = useContext(LiveModeContext)
@@ -280,6 +407,11 @@ export function useLiveMode(): LiveModeContextValue {
     throw new Error("useLiveMode must be used within a LiveModeProvider")
   }
   return context
+}
+
+/** For chrome that may render outside the provider (tests, embeds). */
+export function useOptionalLiveMode(): LiveModeContextValue | undefined {
+  return useContext(LiveModeContext) ?? undefined
 }
 
 interface LiveModeProviderProps {
@@ -295,18 +427,48 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const queryClient = useQueryClient()
   const { activeThreadId } = useThreads()
 
-  // Invalidate the active thread's conversation history so the chat feed
+  // The call's own thread, snapshotted at start. Navigation never rebinds it.
+  const [callThreadId, setCallThreadId] = createSignal<
+    string | null | undefined
+  >(undefined)
+  const [callGraph, setCallGraph] = createSignal<LiveCallGraph | undefined>(
+    undefined
+  )
+  const activeKgID = useActiveGraphKgID()
+  const currentGraph = (): LiveCallGraph => ({
+    alias: activeGraphAlias(),
+    kgID: activeKgID(),
+  })
+  const [callStartedAt, setCallStartedAt] = createSignal<number | null>(null)
+
+  // Invalidate the call thread's conversation history so its chat feed
   // re-fetches the realtime turns the backend just persisted. Called on
   // every session-end path (server-acked, ws close, error, manual stop).
-  function invalidateConversationHistory() {
+  // The call may have ended while the user was viewing another agent, so the
+  // thread is the one the call was attached to, not the one on screen.
+  function invalidateConversationHistory(
+    threadId: string | null | undefined = callThreadId()
+  ) {
     const uid = auth.user()?.uid
     if (!uid) return
+    // History is keyed [conversations, uid, graph, session(, variant)]; match
+    // the session segment so this hits whichever graph the call ran in.
+    const sessionID = threadId ?? "main"
     queryClient.invalidateQueries({
-      queryKey: ["conversations", uid, activeThreadId() ?? "main"],
+      queryKey: ["conversations", uid],
+      predicate: (query) => query.queryKey[3] === sessionID,
     })
   }
 
   const [isActive, setIsActive] = createSignal(false)
+  const [liveView, setLiveView] = createSignal<LiveView>("orb")
+  const [actionCaption, setActionCaption] = createSignal<string | null>(null)
+  // Every session opens as the orb; presentation never outlives its session.
+  createEffect(isActive, (active, previous) => {
+    if (previous === undefined || active) return
+    setLiveView("orb")
+    setActionCaption(null)
+  })
   const [mode, setMode] = createSignal<LiveSessionMode>("live")
   const [state, setState] = createSignal<LiveModeState>("idle")
   const [transcripts, setTranscripts] = createSignal<Transcript[]>([])
@@ -360,63 +522,136 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
-  createEffect(
-    on(approvalResolution, (resolution) => {
-      if (!resolution) {
-        dismissPendingApprovalFeedback()
-        return
-      }
+  createEffect(approvalResolution, (resolution) => {
+    if (!resolution) {
+      dismissPendingApprovalFeedback()
+      return
+    }
 
-      const id = `live-approval:${resolution.id}`
-      const terminal = TERMINAL_APPROVAL_STATUSES.has(resolution.status)
-      // Brief success receipts settle quickly; explanations need reading time.
-      // Use the same lifetime for the drawer and its resolution bookkeeping.
-      const duration = !terminal
-        ? Infinity
+    const id = `live-approval:${resolution.id}`
+    const terminal = TERMINAL_APPROVAL_STATUSES.has(resolution.status)
+    // Brief success receipts settle quickly; explanations need reading time.
+    // Use the same lifetime for the drawer and its resolution bookkeeping.
+    const duration = !terminal
+      ? Infinity
+      : resolution.status === "sent"
+        ? LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS
+        : resolution.status === "interrupted"
+          ? 8000
+          : 6000
+    if (lastApprovalFeedback?.id !== id) dismissPendingApprovalFeedback()
+    if (
+      lastApprovalFeedback?.id !== id ||
+      lastApprovalFeedback.status !== resolution.status
+    ) {
+      const publish = !terminal
+        ? toast.loading
         : resolution.status === "sent"
-          ? LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS
-          : resolution.status === "interrupted"
-            ? 8000
-            : 6000
-      if (lastApprovalFeedback?.id !== id) dismissPendingApprovalFeedback()
-      if (
-        lastApprovalFeedback?.id !== id ||
-        lastApprovalFeedback.status !== resolution.status
-      ) {
-        const publish = !terminal
-          ? toast.loading
-          : resolution.status === "sent"
-            ? toast.success
-            : resolution.status === "failed"
-              ? toast.error
-              : resolution.status === "interrupted"
-                ? toast.warning
-                : toast.info
-        publish(resolutionHeading(resolution, t), {
-          id,
-          description: resolutionDescription(resolution, t),
-          retention: "transient",
-          duration,
-        })
-        lastApprovalFeedback = { id, status: resolution.status }
-      }
-      if (!terminal) return
+          ? toast.success
+          : resolution.status === "failed"
+            ? toast.error
+            : resolution.status === "interrupted"
+              ? toast.warning
+              : toast.info
+      publish(resolutionHeading(resolution, t), {
+        id,
+        description: resolutionDescription(resolution, t),
+        retention: "transient",
+        duration,
+      })
+      lastApprovalFeedback = { id, status: resolution.status }
+    }
+    if (!terminal) return
 
-      const { status } = resolution
-      const dismissTimer = setTimeout(() => {
-        setApprovalResolution((current) =>
-          current?.id === resolution.id && current.status === status
-            ? null
-            : current
-        )
-      }, duration)
+    const { status } = resolution
+    const dismissTimer = setTimeout(() => {
+      setApprovalResolution((current) =>
+        current !== null &&
+        current.id === resolution.id &&
+        current.status === status
+          ? null
+          : current
+      )
+    }, duration)
 
-      // The shared drawer owns visible expiry, including time queued behind a
-      // decision. Clearing bookkeeping must not discard an unseen result.
-      onCleanup(() => clearTimeout(dismissTimer))
-    })
-  )
+    // The shared drawer owns visible expiry, including time queued behind a
+    // decision. Clearing bookkeeping must not discard an unseen result.
+    return () => clearTimeout(dismissTimer)
+  })
   onCleanup(dismissPendingApprovalFeedback)
+
+  // Delegated tasks (backend voice_delegation): one notification per task,
+  // updated in place as the task moves. Server text is shown as plain text
+  // only; a task's spoken result comes from the model separately.
+  const [delegatedTasks, setDelegatedTasks] = createSignal<DelegatedTask[]>([])
+  const openTaskToasts = new Set<string>()
+  // Request text by task id, kept apart from the short visible list so a
+  // task that scrolled out of it still shows its request on a later update.
+  const delegatedTaskText = new Map<string, string>()
+  let unqueuedHandOffs = 0
+  const dismissDelegatedTaskToasts = () => {
+    for (const id of openTaskToasts) toast.dismiss(id)
+    openTaskToasts.clear()
+  }
+  function showDelegatedTask(task: DelegatedTask) {
+    const id = `live-task:${task.id}`
+    const agent = task.agent || t(msg("Your agent"))
+    const text =
+      task.text.length > DELEGATED_TASK_TEXT_MAX
+        ? `${task.text.slice(0, DELEGATED_TASK_TEXT_MAX - 1)}…`
+        : task.text
+    const options = (duration: number) => ({
+      id,
+      description: text,
+      retention: "transient" as const,
+      duration,
+    })
+    switch (task.status) {
+      case "queued":
+      case "running":
+        openTaskToasts.add(id)
+        toast.loading(
+          t(msg("{{agent}} is working on it"), { agent }),
+          options(Infinity)
+        )
+        return
+      case "completed":
+        openTaskToasts.delete(id)
+        toast.success(t(msg("{{agent}} finished"), { agent }), options(8000))
+        return
+      case "awaiting_approval":
+        openTaskToasts.delete(id)
+        toast.info(
+          t(msg("{{agent}} needs your approval"), { agent }),
+          options(8000)
+        )
+        return
+      case "failed":
+        openTaskToasts.delete(id)
+        toast.error(
+          t(msg("{{agent}} couldn’t do it"), { agent }),
+          options(10000)
+        )
+        return
+      case "canceled":
+        openTaskToasts.delete(id)
+        toast.info(
+          t(msg("{{agent}}’s task was canceled"), { agent }),
+          options(6000)
+        )
+        return
+      case "incomplete":
+        openTaskToasts.delete(id)
+        toast.warning(t(msg("Still working"), { agent }), {
+          ...options(10000),
+          description:
+            text ||
+            t(msg("The result will appear in the chat when it’s ready.")),
+        })
+        return
+    }
+  }
+  onCleanup(dismissDelegatedTaskToasts)
 
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
@@ -452,11 +687,48 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
   const endingSockets = new Map<WebSocket, ReturnType<typeof setTimeout>>()
 
+  // Voice orchestration (lib/liveClientActions.ts): `client_action` frames run
+  // against the app through the in-router bridge, and `client_context` keeps
+  // the server's view of the route and active agent current. Context only goes
+  // to a socket whose session has started.
+  let contextSocket: WebSocket | null = null
+  const clientActions = createLiveClientActions({
+    driver: liveActionDriver,
+    setLiveView: () => setLiveView,
+    sessionReady: () =>
+      !!ws && ws === contextSocket && ws.readyState === WebSocket.OPEN,
+    sendContext: (message) => ws?.send(JSON.stringify(message)),
+  })
+
+  // In-app navigation never ends a call: the provider sits above the Router.
+  // Leaving the document does — browser Back past the first page this
+  // document loaded, a reload, closing the tab — so ask first while a call
+  // is active instead of ending it silently. Simulator sessions are scripted,
+  // with no call to lose, and harnesses reload them freely.
+  const confirmLeavingCall = (event: BeforeUnloadEvent): void => {
+    if (!isActive() || import.meta.env.VITE_SIMULATOR) return
+    event.preventDefault()
+    event.returnValue = ""
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("beforeunload", confirmLeavingCall)
+    onCleanup(() =>
+      window.removeEventListener("beforeunload", confirmLeavingCall)
+    )
+  }
+
   // Simulator builds (the heyditto.ai demo) have no microphone pipeline or
   // realtime backend, so a session shows a scripted transcript instead of
   // opening a socket. Also used by the `?snapshot=live-mode` screenshots.
-  function showSimulatorLiveSession(sessionMode: LiveSessionMode): void {
+  function showSimulatorLiveSession(
+    sessionMode: LiveSessionMode,
+    threadId: string | null = activeThreadId(),
+    graph: LiveCallGraph = currentGraph()
+  ): void {
     sessionStartedAt = Date.now()
+    setCallStartedAt(sessionStartedAt)
+    setCallThreadId(threadId)
+    setCallGraph(graph)
     setIsActive(true)
     setState("listening")
     setMode(sessionMode)
@@ -497,7 +769,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     })
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (!import.meta.env.VITE_SIMULATOR) return
     if (typeof window === "undefined") return
     const params = new URL(window.location.href).searchParams
@@ -654,6 +926,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function scheduleLiveModeReconnect(): void {
     if (!currentConnection || !isActive()) return
+    if (reconnectAttempts >= LIVE_MODE_MAX_RECONNECT_ATTEMPTS) {
+      failConnection({ code: "live_connection_failed" }, "retry_limit")
+      return
+    }
 
     resetInterruptedPlayback()
     setState("reconnecting")
@@ -665,7 +941,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
     const attempt = reconnectAttempts
     const delayMs = liveModeReconnectDelayMs(attempt)
-    reconnectAttempts += 1
 
     clearReconnectTimer()
     reconnectTimer = setTimeout(() => {
@@ -674,7 +949,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       void connectLiveModeWebSocket(true)
     }, delayMs)
     track("Live Mode Reconnect Scheduled", {
-      attempt: reconnectAttempts,
+      attempt: reconnectAttempts + 1,
       delayMs,
     })
   }
@@ -693,6 +968,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       connectingGeneration === generation
     ) {
       return
+    }
+    // Count dials here so online/foreground events cannot bypass the limit.
+    // Only session_started resets it; opening a socket is not admission.
+    if (isReconnect) {
+      if (reconnectAttempts >= LIVE_MODE_MAX_RECONNECT_ATTEMPTS) {
+        failConnection({ code: "live_connection_failed" }, "retry_limit")
+        return
+      }
+      reconnectAttempts += 1
     }
     connectingGeneration = generation
 
@@ -774,6 +1058,54 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         connectingGeneration = null
       }
     }
+  }
+
+  function failConnection(
+    error: Record<string, unknown>,
+    reason: "server_error" | "retry_limit"
+  ): void {
+    const retryMode = mode()
+    const retryUser = auth.user()?.uid
+    const retryThread = callThreadId() ?? null
+    const retryGraph = callGraph() ?? currentGraph()
+    track("Live Mode Connection Failed", {
+      reason,
+      attempt: reconnectAttempts,
+      sessionEstablished,
+      mode: retryMode,
+    })
+    // A server error is a failed session, including on older backends that
+    // send only message text. Detach close handlers before releasing capture
+    // so a following close cannot start a new admission attempt.
+    cleanupSession()
+    flush()
+    notifyError(
+      {
+        ...error,
+        code:
+          typeof error.code === "string"
+            ? error.code
+            : "live_connection_failed",
+      },
+      t,
+      {
+        // A setup refusal never connected, so keep its own "couldn't
+        // start" title rather than "disconnected" (FB-75).
+        operation:
+          error.code === "live_setup_too_large"
+            ? undefined
+            : retryMode === "meeting"
+              ? t(msg("Meeting mode disconnected"))
+              : t(msg("Live Mode disconnected")),
+        where: retryMode === "meeting" ? "Meeting mode" : "Live Mode",
+        onRetry: () => {
+          // Drawer actions can outlive the call or its account. A retry
+          // calls the same agent back wherever the user is now.
+          if (providerDisposed || auth.user()?.uid !== retryUser) return
+          void startSession(retryMode, retryThread, retryGraph)
+        },
+      }
+    )
   }
 
   function markResumeUnavailable(message: string): void {
@@ -887,6 +1219,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           flushPendingClientMessages(socket)
         if (!restoredRecovery) setState("listening")
         reconnectAttempts = 0
+        contextSocket = socket
+        clientActions.sessionStarted()
         if (isReconnect) {
           track(
             currentConnection?.mode === "meeting"
@@ -1062,11 +1396,87 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           id: (data.id as string) ?? "",
           name: (data.name as string) ?? "tool",
           args: (data.args as Record<string, unknown>) ?? {},
+          // Only the server's top-level field marks a delegated card.
+          ...(data.delegated === true ? { delegated: true } : {}),
         })
         break
 
+      case "delegated_task": {
+        if (mode() === "meeting") break
+        const status = data.status as DelegatedTaskStatus
+        if (!DELEGATED_TASK_STATUSES.has(status)) break
+        // A failed hand-off has no task id yet; still show it, each one
+        // separately.
+        const id =
+          typeof data.id === "string" && data.id
+            ? data.id
+            : `unqueued-${++unqueuedHandOffs}`
+        const incoming = typeof data.text === "string" ? data.text.trim() : ""
+        const task: DelegatedTask = {
+          id,
+          status,
+          agent: typeof data.name === "string" ? data.name : "",
+          // The queued frame carries the request; later frames carry the
+          // result. Keep the request until a result replaces it.
+          text: incoming || (delegatedTaskText.get(id) ?? ""),
+        }
+        if (
+          status === "completed" ||
+          status === "failed" ||
+          status === "canceled"
+        ) {
+          // Final: nothing later needs the request. Approval and
+          // still-working states keep it, because the task can resume or be
+          // canceled afterwards with a frame that carries no text.
+          delegatedTaskText.delete(id)
+        } else if ((status === "queued" || status === "running") && incoming) {
+          // Only the request is remembered, never a status line such as
+          // "Waiting for your approval."
+          delegatedTaskText.set(id, incoming)
+          // Safety bound only: settled tasks leave the map, so it holds the
+          // in-progress tasks and never reaches this in practice.
+          if (delegatedTaskText.size > 50) {
+            const oldest = delegatedTaskText.keys().next().value
+            if (oldest !== undefined) delegatedTaskText.delete(oldest)
+          }
+        }
+        setDelegatedTasks((tasks) =>
+          [...tasks.filter((existing) => existing.id !== id), task].slice(-5)
+        )
+        showDelegatedTask(task)
+        break
+      }
+
       case "user_approval_resolved": {
         const id = (data.id as string) ?? ""
+        if (id && data.status === "not_recorded") {
+          // The answer did not land; nothing changed and the card is still
+          // open on the server. Show it again rather than a final failure.
+          const card =
+            (pendingApproval()?.id === id ? pendingApproval() : null) ??
+            (approvalResolution()?.id === id ? approvalResolution() : null)
+          if (card) {
+            const { id: cardId, name, args, delegated } = card
+            setApprovalResolution(null)
+            setPendingApproval({
+              id: cardId,
+              name,
+              args,
+              ...(delegated ? { delegated: true } : {}),
+            })
+          }
+          // Its own toast id: clearing the resolution above dismisses the
+          // pending "Sending…" receipt, which uses live-approval:<id>.
+          toast.warning(t(msg("Your answer wasn’t recorded")), {
+            id: `live-approval-retry:${id}`,
+            description: card
+              ? t(msg("Nothing changed. Try again, or answer it in the chat."))
+              : t(msg("Nothing changed. You can answer it in the chat.")),
+            retention: "transient",
+            duration: 6000,
+          })
+          break
+        }
         const status = approvalStatusFromServer(data.status)
         if (!id || !status) break
         const current =
@@ -1081,6 +1491,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           id,
           name: current?.name ?? (data.name as string) ?? "tool",
           args: current?.args ?? {},
+          ...(current?.delegated ? { delegated: true } : {}),
           status,
         })
         break
@@ -1117,22 +1528,32 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "error": {
-        const errorMsg =
-          (data.message as string) ?? t(msg("An error occurred in live mode"))
-        toast.error(errorMsg)
-        // Auto-end session if balance depleted
-        if (errorMsg.includes("balance") || errorMsg.includes("depleted")) {
-          cleanupSession()
-        }
+        failConnection(data, "server_error")
         break
       }
+
+      case "client_action":
+        // Results go only to the socket that asked; the server times out
+        // actions whose socket dropped.
+        clientActions.handle(data, (result) => {
+          if (ws === socket && socket.readyState === WebSocket.OPEN)
+            socket.send(JSON.stringify(result))
+        })
+        break
 
       default:
         break
     }
   }
 
-  async function startSession(nextMode: LiveSessionMode): Promise<void> {
+  async function startSession(
+    nextMode: LiveSessionMode,
+    // Captured before the first await: consent and microphone prompts can
+    // take a while, and the call belongs to the agent the user pressed call
+    // on, not to whatever they open while the prompt is up.
+    threadId: string | null = activeThreadId(),
+    graph: LiveCallGraph = currentGraph()
+  ): Promise<void> {
     if (providerDisposed || isActive() || activeStartup !== null) return
     const generation = ++startupGeneration
     activeStartup = generation
@@ -1183,14 +1604,19 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
 
       if (import.meta.env.VITE_SIMULATOR) {
-        showSimulatorLiveSession(nextMode)
+        showSimulatorLiveSession(nextMode, threadId, graph)
+        flush()
         return
       }
 
       setMode(nextMode)
       setState("connecting")
+      setCallThreadId(threadId)
+      setCallGraph(graph)
       setIsActive(true)
+      flush()
       sessionStartedAt = Date.now()
+      setCallStartedAt(sessionStartedAt)
       setTranscripts([])
       setMeetingSummary("")
       setTranscriptMayBeIncomplete(false)
@@ -1295,11 +1721,16 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       if (!isCurrentStart()) return
 
-      // Build WebSocket URL — include the active thread's session ID so the
-      // backend persists the voice-session memory to the correct agent thread.
+      // Build WebSocket URL with the call thread's session ID so the backend
+      // persists the voice-session memory to the agent that was called.
+      // Reconnects reuse currentConnection, so navigation never rebinds it.
       const wsBase = getAPIBaseURL().replace(/^http/, "ws")
-      const threadId = activeThreadId() ?? "main"
-      currentConnection = { wsBase, threadId, captureMode, mode: nextMode }
+      currentConnection = {
+        wsBase,
+        threadId: threadId ?? "main",
+        captureMode,
+        mode: nextMode,
+      }
       await connectLiveModeWebSocket(false, token)
       if (!isCurrentStart()) return
 
@@ -1318,18 +1749,29 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       cleanupSession()
     } finally {
       if (activeStartup === generation) activeStartup = null
+      flush()
     }
   }
 
-  function startLiveMode(): Promise<void> {
+  async function startLiveMode(): Promise<void> {
+    // Ditto Desktop with `desktop_live_mode`: Live runs in the native aura,
+    // which sees the screen and can use the computer once consented. Meeting
+    // mode keeps the in-app session.
+    if (desktopLiveRouted()) {
+      await toggleDesktopLive(computerLiveBridge())
+      return
+    }
+    flush()
     return startSession("live")
   }
 
   function startMeetingMode(): Promise<void> {
+    flush()
     return startSession("meeting")
   }
 
   function stopLiveMode() {
+    const endingThread = callThreadId()
     const endingSocket = ws
     const waitForServer =
       endingSocket != null && endingSocket.readyState === WebSocket.OPEN
@@ -1357,7 +1799,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           const message = JSON.parse(event.data as string) as { type?: unknown }
           if (message?.type !== "session_ended") return
           closeEndingSocket(endingSocket)
-          invalidateConversationHistory()
+          invalidateConversationHistory(endingThread)
         } catch {
           // Only the final acknowledgement matters for this retired socket.
         }
@@ -1383,8 +1825,16 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   async function restartLiveMode(): Promise<void> {
     const currentMode = mode()
+    // "Start new call" redials the same agent, even from another thread.
+    const thread = callThreadId()
+    const graph = callGraph()
     cleanupSession()
-    await startSession(currentMode)
+    flush()
+    await startSession(
+      currentMode,
+      thread === undefined ? activeThreadId() : thread,
+      graph ?? currentGraph()
+    )
   }
 
   function handleOnline(): void {
@@ -1454,9 +1904,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   function startSummaryPolling() {
     clearSummarizing()
     setIsSummarizing(true)
-    // Poll every 2.5s — invalidate cache so the query refetches
+    // Poll every 2.5s — invalidate cache so the query refetches. The thread
+    // is captured now: cleanupSession clears callThreadId right after this.
+    const pollThread = callThreadId()
     summaryPollTimer = setInterval(() => {
-      invalidateConversationHistory()
+      invalidateConversationHistory(pollThread)
     }, 2500)
     // Auto-stop after 30s to avoid indefinite polling
     summaryPollTimeout = setTimeout(() => {
@@ -1465,6 +1917,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function cleanupSession(options: { preserveSocket?: boolean } = {}) {
+    clientActions.sessionEnded()
     startupGeneration += 1
     activeStartup = null
     wakeLockRequest = null
@@ -1539,8 +1992,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setActiveToolCall(null)
     setPendingApproval(null)
     setApprovalResolution(null)
+    setDelegatedTasks([])
+    delegatedTaskText.clear()
+    dismissDelegatedTaskToasts()
     sessionStartedAt = 0
     currentConnection = undefined
+    setCallThreadId(undefined)
+    setCallGraph(undefined)
+    setCallStartedAt(null)
     resumeToken = ""
     resumeReady = false
     sessionEstablished = false
@@ -1689,6 +2148,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     activeToolCall,
     pendingApproval,
     approvalResolution,
+    delegatedTasks,
     respondToApproval,
     amplitude: audio.amplitude,
     speechAmplitude: audio.playbackAmplitude,
@@ -1733,11 +2193,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     flipCamera,
     toggleCamera,
     getVideoElement: camera.getVideoElement,
+    liveView,
+    setLiveView,
+    callThreadId,
+    callGraph,
+    callStartedAt,
+    actionCaption,
+    setActionCaption,
   }
 
-  return (
-    <LiveModeContext.Provider value={value}>
-      {props.children}
-    </LiveModeContext.Provider>
-  )
+  return <LiveModeContext value={value}>{props.children}</LiveModeContext>
 }

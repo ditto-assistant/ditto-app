@@ -1,4 +1,4 @@
-import type { Accessor } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import type { ChatQueueState } from "@/lib/chatSocketBridge"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
@@ -12,25 +12,20 @@ type Query<T> = {
 }
 
 export function createChatFeedFailedPrompts(
-  chatQueueQuery: Query<ChatQueueState>,
+  queueState: Accessor<ChatQueueState | undefined>,
   activeAgentID: Accessor<string>,
   userID: Accessor<string>
 ) {
-  // This reads the same persisted queue as the composer. Reading its resource
-  // in a memo subscribes the whole feed to Suspense before the startup refetch
-  // settles, detaching the already-focused composer when that response lands.
-  return createQueryProjection<ChatSocketEvent[]>(() => {
-    if (
-      chatQueueQuery.isLoading ||
-      chatQueueQuery.isPending ||
-      chatQueueQuery.status !== "success"
-    ) {
-      return []
-    }
-    const state = chatQueueQuery.data
-    if (!state || (state.agentID && state.agentID !== activeAgentID()))
-      return []
+  // `queueState` is a cache snapshot (useChatQueueSnapshot), not the query's
+  // `.data`: reading the resource here joined the whole feed to the queue
+  // fetch, so opening a thread whose queue was not cached held the switch
+  // until that request answered (DITTO-2553), and before that detached the
+  // focused composer when a startup refetch landed.
+  return createMemo<ChatSocketEvent[]>(() => {
+    const agentID = activeAgentID()
     const uid = userID()
+    const state = queueState()
+    if (!state || (state.agentID && state.agentID !== agentID)) return []
     return state.items
       .filter(
         (row) =>
@@ -60,10 +55,8 @@ export function createChatFeedModeration(
   // the existing sender-attribution reads rather than additional requests.
   return createQueryProjection(() => {
     if (
-      accessibleGraphs.isLoading ||
       accessibleGraphs.isPending ||
       accessibleGraphs.status !== "success" ||
-      companies.isLoading ||
       companies.isPending ||
       companies.status !== "success"
     ) {

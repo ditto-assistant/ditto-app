@@ -1,3 +1,8 @@
+import { flush } from "solid-js"
+import {
+  secretFormRequest,
+  setSecretFormRequest,
+} from "@/lib/secretFormRequest"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
@@ -11,16 +16,14 @@ import {
   browserOpen,
   closeBrowser,
   filesReturnSurface,
-  getLastNavigationSpaceTab,
+  getLastSettingsTab,
   mainSurface,
   memoriesTab,
   normalizeSettingsSurfaceTab,
   rearmBrowserAutoOpen,
   requestAgentTasks,
-  requestAI,
   requestArchive,
   requestBrowser,
-  requestConnections,
   requestedFilesNavigation,
   requestedFilesWorkspaceId,
   requestFiles,
@@ -42,61 +45,117 @@ import {
 
 const resetHomeScreen = () => {
   setMainSurface("new-chat")
+  flush()
   setActiveSubject(null)
+  flush()
   setSettingsSurfaceTab("general")
+  flush()
   requestSettings()
+  flush()
   returnFromSettings()
+  flush()
   requestFiles()
+  flush()
   returnFromFiles()
+  flush()
   requestAgentTasks()
+  flush()
   returnFromAgentTasks()
+  flush()
 }
 
 describe("useHomeScreen settings navigation", () => {
+  it("cancels an unconsumed secure-form request on leaving Settings", () => {
+    requestSettings("secrets")
+    flush()
+    setSecretFormRequest({ userId: "qa-owner", provider: "discord" })
+    flush()
+    expect(secretFormRequest()?.userId).toBe("qa-owner")
+    returnFromSettings()
+    flush()
+    expect(secretFormRequest()).toBeUndefined()
+    requestSettings("secrets")
+    flush()
+    expect(secretFormRequest()).toBeUndefined()
+  })
+
   beforeEach(() => {
     resetHomeScreen()
+    flush()
   })
   it("abandons an unsent thread on navigation and does not restore it on return", () => {
     requestNewChat()
+    flush()
     startNewAgentThread({ agentId: "research", agentName: "Research" })
+    flush()
     requestNewChat()
+    flush()
     expect(pendingAgentThread()?.agentId).toBe("research")
     requestSettings()
+    flush()
     expect(pendingAgentThread()).toBeNull()
     returnFromSettings()
+    flush()
     expect(mainSurface()).toBe("new-chat")
     expect(pendingAgentThread()).toBeNull()
+  })
+
+  it("opens the tab set just before requestSettings(), not the previous one", () => {
+    // Connector OAuth return, Quick Search and upgrade links all set a tab
+    // and then call requestSettings() in the same tick, before any flush.
+    setSettingsSurfaceTab("general")
+    flush()
+    for (const tab of ["apps", "usage", "preferences"] as const) {
+      setSettingsSurfaceTab(tab)
+      requestSettings()
+      flush()
+      expect(settingsSurfaceTab()).toBe(tab)
+    }
   })
 
   it("returns from settings to the surface that opened it", () => {
     requestFiles()
+    flush()
     requestSettings()
+    flush()
     expect(mainSurface()).toBe("settings")
 
     returnFromSettings()
+    flush()
     expect(mainSurface()).toBe("files")
 
     requestNewChat()
+    flush()
     requestSettings()
+    flush()
     returnFromSettings()
+    flush()
     expect(mainSurface()).toBe("new-chat")
 
     setMainSurface("chat")
+    flush()
     requestSettings()
+    flush()
     returnFromSettings()
+    flush()
     expect(mainSurface()).toBe("chat")
 
     requestSubjectView({ id: "subject-1", name: "Subject" })
+    flush()
     requestSettings()
+    flush()
     returnFromSettings()
+    flush()
     expect(mainSurface()).toBe("memories")
     expect(activeSubjectData()?.id).toBe("subject-1")
   })
 
   it("opens a full subject from the Library surface", () => {
     requestFiles()
+    flush()
     const subject = { id: "library-subject", name: "Project notes" }
     requestSubjectView(subject)
+    flush()
     expect(mainSurface()).toBe("memories")
     expect(memoriesTab()).toBe("subjects")
     expect(activeSubjectData()).toEqual(subject)
@@ -105,14 +164,19 @@ describe("useHomeScreen settings navigation", () => {
   it("clears retained selection on an explicit entry and keeps a newly requested subject", () => {
     const subject = { id: "library-subject", name: "Project notes" }
     requestSubjectView(subject)
+    flush()
     requestFiles()
+    flush()
     expect(activeSubjectData()).toEqual(subject)
     requestMemories()
+    flush()
     expect(mainSurface()).toBe("memories")
     expect(memoriesTab()).toBe("subjects")
     expect(activeSubjectData()).toBeNull()
     requestNewChat()
+    flush()
     requestSubjectView(subject)
+    flush()
     expect(mainSurface()).toBe("memories")
     expect(activeSubjectData()).toEqual(subject)
   })
@@ -120,28 +184,82 @@ describe("useHomeScreen settings navigation", () => {
   it("preserves the selected subject through Graph and back to Subjects", () => {
     const subject = { id: "selected", name: "Subject being read" }
     requestSubjectView(subject)
+    flush()
     setMemoriesTab("map")
+    flush()
     requestMemories()
+    flush()
     expect(activeSubjectData()).toEqual(subject)
     setMemoriesTab("subjects")
+    flush()
     requestMemories()
+    flush()
     expect(memoriesTab()).toBe("subjects")
     expect(activeSubjectData()).toEqual(subject)
   })
 
   it("keeps the original return target when settings is requested twice", () => {
     requestFiles()
+    flush()
     requestSettings()
+    flush()
     requestSettings()
+    flush()
 
     returnFromSettings()
+    flush()
     expect(mainSurface()).toBe("files")
   })
+
+  // Friends and Archive are pages of their own, so neither can be the active
+  // tab while the Settings surface is showing (DITTO-2472, review on #3934):
+  // every way of selecting one from Settings moves to its own surface.
+  it.each(["friends", "archived"] as const)(
+    "never keeps %s active on the Settings surface",
+    (tab) => {
+      setMainSurface("chat")
+      flush()
+      requestSettings("models")
+      flush()
+      expect(mainSurface()).toBe("settings")
+      requestSettings(tab)
+      flush()
+      expect(mainSurface()).toBe(tab)
+      requestSettings("models")
+      flush()
+      expect(mainSurface()).toBe("settings")
+      // A Settings panel that selects the tab directly is routed out too.
+      setSettingsSurfaceTab(tab)
+      flush()
+      expect(mainSurface()).toBe(tab)
+    }
+  )
+
+  // Review on #3934: Friends and Archive are pages of their own, so a panel
+  // selecting one must not make the next plain requestSettings() open it.
+  it.each(["friends", "archived"] as const)(
+    "opens a Settings page by default after a panel selected %s",
+    (tab) => {
+      setMainSurface("chat")
+      flush()
+      requestSettings("models")
+      flush()
+      setSettingsSurfaceTab(tab)
+      flush()
+      expect(mainSurface()).toBe(tab)
+      requestSettings()
+      flush()
+      expect(mainSurface()).toBe("settings")
+      expect(settingsSurfaceTab()).not.toBe(tab)
+    }
+  )
 
   it("normalizes legacy settings tab aliases", () => {
     expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("billing")).toBe("usage")
-    expect(normalizeSettingsSurfaceTab("api-keys")).toBe("usage")
+    expect(normalizeSettingsSurfaceTab("api-keys")).toBe("models")
+    // Teleport is a section of Ditto Code now (DITTO-2124).
+    expect(normalizeSettingsSurfaceTab("teleport")).toBe("ditto-code")
     expect(normalizeSettingsSurfaceTab("hippius")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("private-storage")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")
@@ -166,28 +284,36 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("code-mode-docs")).toBe("apps")
   })
 
-  it("resolves the developer tab", () => {
-    expect(normalizeSettingsSurfaceTab("developer")).toBe("developer")
+  it("sends the retired org and developer tabs to the consoles page", () => {
+    expect(normalizeSettingsSurfaceTab("consoles")).toBe("consoles")
+    for (const tab of ["developer", "companies", "endpoints", "router"])
+      expect(normalizeSettingsSurfaceTab(tab)).toBe("consoles")
   })
 })
 
 describe("useHomeScreen V2 primary navigation", () => {
   beforeEach(() => {
     resetHomeScreen()
+    flush()
   })
 
   it("opens Friends and Temporary Chats as first-class surfaces", () => {
     requestFriends()
+    flush()
     expect(mainSurface()).toBe("friends")
 
     requestTemporaryChats()
+    flush()
     expect(mainSurface()).toBe("temporary")
   })
 
   it("returns from Settings to a V2 destination", () => {
     requestFriends()
+    flush()
     requestSettings()
+    flush()
     returnFromSettings()
+    flush()
     expect(mainSurface()).toBe("friends")
   })
 })
@@ -195,56 +321,81 @@ describe("useHomeScreen V2 primary navigation", () => {
 describe("useHomeScreen files navigation", () => {
   beforeEach(() => {
     resetHomeScreen()
+    flush()
   })
 
   it("returns from files to the surface that opened it", () => {
     setMainSurface("chat")
+    flush()
     requestFiles()
+    flush()
     expect(mainSurface()).toBe("files")
 
     returnFromFiles()
+    flush()
     expect(mainSurface()).toBe("chat")
 
     requestNewChat()
+    flush()
     requestFiles()
+    flush()
     returnFromFiles()
+    flush()
     expect(mainSurface()).toBe("new-chat")
 
     requestMemories()
+    flush()
     requestFiles()
+    flush()
     returnFromFiles()
+    flush()
     expect(mainSurface()).toBe("memories")
 
     requestAgentTasks()
+    flush()
     requestFiles()
+    flush()
     returnFromFiles()
+    flush()
     expect(mainSurface()).toBe("agent-tasks")
 
     requestSettings()
+    flush()
     requestFiles()
+    flush()
     returnFromFiles()
+    flush()
     expect(mainSurface()).toBe("settings")
   })
 
   it("keeps the original return target when files is requested twice", () => {
     setMainSurface("chat")
+    flush()
     requestFiles()
+    flush()
     requestFiles()
+    flush()
 
     returnFromFiles()
+    flush()
     expect(mainSurface()).toBe("chat")
   })
 
   it("records an explicit initial workspace for files when provided", () => {
     requestFiles({ workspaceId: null })
+    flush()
     expect(requestedFilesWorkspaceId()).toBeNull()
 
     returnFromFiles()
+    flush()
     requestFiles({ workspaceId: "thread-1" })
+    flush()
     expect(requestedFilesWorkspaceId()).toBe("thread-1")
 
     returnFromFiles()
+    flush()
     requestFiles()
+    flush()
     expect(requestedFilesWorkspaceId()).toBeUndefined()
   })
 })
@@ -252,20 +403,27 @@ describe("useHomeScreen files navigation", () => {
 describe("useHomeScreen browser navigation", () => {
   beforeEach(() => {
     resetHomeScreen()
+    flush()
     closeBrowser()
+    flush()
     rearmBrowserAutoOpen()
+    flush()
   })
 
   it("opens and closes the browser independently from the main surface", () => {
     setMainSurface("chat")
+    flush()
     requestBrowser()
+    flush()
     expect(browserOpen()).toBe(true)
     expect(mainSurface()).toBe("chat")
 
     setMainSurface("settings")
+    flush()
     expect(browserOpen()).toBe(true)
 
     closeBrowser()
+    flush()
     expect(browserOpen()).toBe(false)
     expect(mainSurface()).toBe("settings")
   })
@@ -274,12 +432,16 @@ describe("useHomeScreen browser navigation", () => {
 describe("useHomeScreen tasks navigation", () => {
   beforeEach(() => {
     resetHomeScreen()
+    flush()
   })
 
   it("does not make Tasks the parent of ordinary folder navigation", () => {
     requestFiles()
+    flush()
     requestAgentTasks()
+    flush()
     requestFiles({ view: "list", navigation: "browse", workspaceId: null })
+    flush()
     expect(mainSurface()).toBe("files")
     expect(filesReturnSurface()).not.toBe("agent-tasks")
     expect(requestedFilesNavigation()).toMatchObject({
@@ -290,8 +452,11 @@ describe("useHomeScreen tasks navigation", () => {
 
   it("returns from Tasks to the folder list instead of a retained editor", () => {
     requestFiles()
+    flush()
     requestAgentTasks()
+    flush()
     returnFromAgentTasks()
+    flush()
     expect(mainSurface()).toBe("files")
     expect(filesReturnSurface()).not.toBe("agent-tasks")
     expect(requestedFilesNavigation()).toMatchObject({ view: "list" })
@@ -299,37 +464,50 @@ describe("useHomeScreen tasks navigation", () => {
 
   it("keeps a task-output handoff nested and requests Projects explicitly", () => {
     requestAgentTasks()
+    flush()
     requestFiles({ view: "projects", workspaceId: "agent-9" })
+    flush()
     expect(filesReturnSurface()).toBe("agent-tasks")
     expect(requestedFilesNavigation()).toMatchObject({
       view: "projects",
       workspaceId: "agent-9",
     })
     returnFromFiles()
+    flush()
     expect(mainSurface()).toBe("agent-tasks")
   })
 
   it("returns from tasks to the surface that opened it", () => {
     requestFiles()
+    flush()
     requestAgentTasks()
+    flush()
     expect(mainSurface()).toBe("agent-tasks")
     expect(agentTasksReturnSurface()).toBe("files")
 
     returnFromAgentTasks()
+    flush()
     expect(mainSurface()).toBe("files")
 
     requestNewChat()
+    flush()
     requestAgentTasks()
+    flush()
     returnFromAgentTasks()
+    flush()
     expect(mainSurface()).toBe("new-chat")
   })
 
   it("keeps the original return target when tasks is requested twice", () => {
     requestFiles()
+    flush()
     requestAgentTasks()
+    flush()
     requestAgentTasks()
+    flush()
 
     returnFromAgentTasks()
+    flush()
     expect(mainSurface()).toBe("files")
   })
 })
@@ -337,108 +515,160 @@ describe("useHomeScreen tasks navigation", () => {
 describe("useHomeScreen browser auto-open", () => {
   beforeEach(() => {
     closeBrowser()
+    flush()
     rearmBrowserAutoOpen()
+    flush()
   })
 
   it("opens the browser for an agent-driven browser tool call", () => {
     autoOpenBrowser()
+    flush()
     expect(browserOpen()).toBe(true)
   })
 
   it("stops reopening once the user closes it, until their next turn", () => {
     autoOpenBrowser()
+    flush()
     closeBrowser()
+    flush()
     expect(browserOpen()).toBe(false)
 
     autoOpenBrowser()
+    flush()
     expect(browserOpen()).toBe(false)
 
     rearmBrowserAutoOpen()
+    flush()
     autoOpenBrowser()
+    flush()
     expect(browserOpen()).toBe(true)
   })
 
   it("always honors an explicit request, even while suppressed", () => {
     autoOpenBrowser()
+    flush()
     closeBrowser()
+    flush()
     requestBrowser()
+    flush()
     expect(browserOpen()).toBe(true)
   })
 })
 
-describe("configuration destination ownership", () => {
+describe("Settings is the one configuration surface (DITTO-2472)", () => {
   beforeEach(() => {
     localStorage.clear()
     resetHomeScreen()
+    flush()
   })
 
   it.each([
-    ["agents", "ai"],
-    ["workflows", "ai"],
-    ["models", "ai"],
-    ["apps", "connections"],
-    ["mcp", "connections"],
-    ["storage", "connections"],
+    ["agents", "settings"],
+    ["workflows", "settings"],
+    ["models", "settings"],
+    ["apps", "settings"],
+    ["mcp", "settings"],
+    ["ditto-code", "settings"],
+    ["instructions", "settings"],
+    ["groups", "settings"],
+    ["storage", "settings"],
+    ["secrets", "settings"],
     ["general", "settings"],
     ["preferences", "settings"],
     ["friends", "friends"],
     ["archived", "archived"],
   ] as const)("opens legacy %s requests in %s", (tab, surface) => {
     setSettingsSurfaceTab(tab)
+    flush()
     requestSettings()
+    flush()
     expect(mainSurface()).toBe(surface)
   })
 
-  it("remembers each space independently", () => {
+  it("remembers the last Settings page, including a former Customize page", () => {
     requestSettings("preferences")
-    requestAI("models")
-    requestConnections("storage")
-    expect(getLastNavigationSpaceTab("settings")).toBe("preferences")
-    expect(getLastNavigationSpaceTab("ai")).toBe("models")
-    expect(getLastNavigationSpaceTab("connections")).toBe("storage")
-    requestAI()
+    flush()
+    requestSettings("models")
+    flush()
+    expect(getLastSettingsTab()).toBe("models")
+    returnFromSettings()
+    flush()
+    requestSettings()
+    flush()
+    expect(mainSurface()).toBe("settings")
     expect(settingsSurfaceTab()).toBe("models")
   })
 
-  it("rejects obsolete stored Settings ownership and cross-space requests", () => {
+  it("ignores Customize's retired per-space memory and unknown stored tabs", () => {
+    localStorage.setItem("ai:lastTab", "models")
+    localStorage.setItem("connections:lastTab", "mcp")
+    localStorage.setItem("settings:lastTab", "not-a-tab")
+    expect(getLastSettingsTab()).toBe("general")
     localStorage.setItem("settings:lastTab", "apps")
-    expect(getLastNavigationSpaceTab("settings")).toBe("general")
-    requestAI("storage")
-    expect(settingsSurfaceTab()).toBe("agents")
-    expect(mainSurface()).toBe("ai")
+    expect(getLastSettingsTab()).toBe("apps")
   })
 
-  it("returns to the preceding configuration space and its selected tab", () => {
+  it("returns to the chat after hopping across former Customize pages", () => {
     requestFiles()
-    requestAI()
-    requestConnections("mcp")
+    flush()
+    requestSettings("instructions")
+    flush()
+    requestSettings("mcp")
+    flush()
     requestSettings("general")
+    flush()
+    requestSettings("models")
+    flush()
     returnFromSettings()
-    expect(mainSurface()).toBe("connections")
-    expect(settingsSurfaceTab()).toBe("mcp")
+    flush()
+    // Back from Settings never lands on another configuration page.
+    expect(mainSurface()).toBe("files")
     requestArchive()
+    flush()
     expect(mainSurface()).toBe("archived")
+  })
+
+  it("never returns to Settings itself, however often Back is pressed", () => {
+    requestNewChat()
+    flush()
+    for (const tab of ["models", "apps", "general", "workflows"] as const) {
+      requestSettings(tab)
+      flush()
+    }
+    returnFromSettings()
+    flush()
+    expect(mainSurface()).toBe("new-chat")
+    returnFromSettings()
+    flush()
+    expect(mainSurface()).toBe("new-chat")
   })
 })
 
 it("opens the Memories directory after a Files selection survives through Chat", () => {
   requestFiles()
+  flush()
   const subject = { id: "files-selection", name: "Old Files subject" }
   setActiveSubject(subject)
+  flush()
   requestNewChat()
+  flush()
   expect(activeSubjectData()).toEqual(subject)
   requestMemories()
+  flush()
   expect(mainSurface()).toBe("memories")
   expect(activeSubjectData()).toBeNull()
   requestSubjectView({ id: "fresh-subject", name: "Fresh explicit subject" })
+  flush()
   expect(activeSubjectData()?.id).toBe("fresh-subject")
 })
 it.each([false, true])(
   "preserves selected subject until the explicit directory leave is approved (%s)",
   async (allowed) => {
     requestFiles()
+    flush()
     const subject = { id: "guarded-subject", name: "Guarded subject" }
     setActiveSubject(subject)
+    flush()
     let resolve!: (value: boolean) => void
     const pending = new Promise<boolean>((done) => {
       resolve = done
@@ -449,6 +679,7 @@ it.each([false, true])(
     })
     try {
       requestMemories()
+      flush()
       expect(mainSurface()).toBe("files")
       expect(activeSubjectData()).toEqual(subject)
       resolve(allowed)
@@ -459,6 +690,7 @@ it.each([false, true])(
     } finally {
       unregister()
       setActiveSubject(null)
+      flush()
     }
   }
 )

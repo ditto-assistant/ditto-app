@@ -1,3 +1,7 @@
+import { toUserFacingError } from "@/lib/errors"
+import { useAuth } from "@/hooks/useAuth"
+import { useQuery } from "@tanstack/solid-query"
+import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   Check,
@@ -10,22 +14,21 @@ import {
   ShieldCheck,
   Sparkles,
   UploadCloud,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   createEffect,
   createMemo,
-  createResource,
   createSignal,
+  deep,
   For,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
 } from "solid-js"
 import { useSearchParams } from "@solidjs/router"
 import { toast } from "@/lib/toast"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import {
   commitPassportImport,
   getPassportJob,
@@ -35,15 +38,16 @@ import {
   PassportVendor,
   PassportVendorID,
   PassportVendorIDSchema,
+  unlockPassport,
   uploadPassportImport,
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import InsightReport from "@/components/InsightReport"
@@ -121,6 +125,8 @@ function extractPastedJSON(raw: string): string {
 
 export default function ImportTabContent() {
   const t = useT()
+  const { user: passportUser } = useAuth()
+  const [passportCredential, setPassportCredential] = createSignal("")
   const { showConfirmationDialog } = useConfirmationDialog()
   // The v5 passport backend resolves ?kg as a FULL kg_id, not the short alias.
   // ActiveGraphState keeps main distinct from a loading or invalid non-main
@@ -152,8 +158,9 @@ export default function ImportTabContent() {
     }
     return null
   })
-  const [vendorsResource, { refetch: refetchVendors }] = createResource(
-    async (): Promise<{
+  const vendorsQuery = useQuery(() => ({
+    queryKey: ["passportVendors"],
+    queryFn: async (): Promise<{
       vendors: PassportVendor[]
       error: string | null
     }> => {
@@ -168,8 +175,10 @@ export default function ImportTabContent() {
         vendors: result.ok,
         error: null,
       }
-    }
-  )
+    },
+  }))
+  const vendorsResource = () => queryData(vendorsQuery)
+  const refetchVendors = () => vendorsQuery.refetch()
 
   // Import source (the vendor) is kept in the URL as `?source=` so it survives a
   // tab refresh — a user who picked "ChatGPT" and reloaded shouldn't be bounced
@@ -180,7 +189,11 @@ export default function ImportTabContent() {
   // vendor id that isn't in VENDOR_DETAILS — which would crash on .hint/.instructions.
   const selectedVendor = (): PassportVendorID => {
     const parsed = PassportVendorIDSchema.safeParse(params.source)
-    return parsed.success ? parsed.data : "paste"
+    return parsed.success
+      ? parsed.data === "claude_code"
+        ? "claude"
+        : parsed.data
+      : "paste"
   }
   const setSelectedVendor = (id: PassportVendorID): void =>
     setParams({ source: id === "paste" ? undefined : id }, { replace: true })
@@ -228,8 +241,7 @@ export default function ImportTabContent() {
   // has moved to another surface by the time polling sees it.
   let previewNotifiedJobId: string | null = null
   let completionNotifiedJobId: string | null = null
-  createEffect(() => {
-    const current = job()
+  createEffect(job, (current) => {
     if (!current) return
 
     if (
@@ -272,41 +284,39 @@ export default function ImportTabContent() {
    * surfaced as a toast so a flaky connection doesn't leave the UI silently
    * stuck on "Parsing…".
    */
-  createEffect(
-    on(activePollId, (id) => {
-      if (!id) return
-      let cancelled = false
-      let pollInFlight = false
-      let consecutiveFailures = 0
-      const handle = window.setInterval(async () => {
-        if (pollInFlight) return
-        pollInFlight = true
-        try {
-          const result = await getPassportJob(id)
-          if (result.err) {
-            consecutiveFailures++
-            if (consecutiveFailures === 3) {
-              // Surface only once per streak so we don't spam.
-              toast.error(
-                t(msg("Lost connection to passport job — still trying.")) +
-                  " " +
-                  result.err.message
-              )
-            }
-            return
+  createEffect(activePollId, (id) => {
+    if (!id) return
+    let cancelled = false
+    let pollInFlight = false
+    let consecutiveFailures = 0
+    const handle = window.setInterval(async () => {
+      if (pollInFlight) return
+      pollInFlight = true
+      try {
+        const result = await getPassportJob(id)
+        if (result.err) {
+          consecutiveFailures++
+          if (consecutiveFailures === 3) {
+            // Surface only once per streak so we don't spam.
+            toast.error(
+              t(msg("Lost connection to passport job — still trying.")) +
+                " " +
+                result.err.message
+            )
           }
-          consecutiveFailures = 0
-          if (!cancelled && activePollId() === id) setJob(result.ok)
-        } finally {
-          pollInFlight = false
+          return
         }
-      }, POLL_INTERVAL_MS)
-      onCleanup(() => {
-        cancelled = true
-        window.clearInterval(handle)
-      })
-    })
-  )
+        consecutiveFailures = 0
+        if (!cancelled && activePollId() === id) setJob(result.ok)
+      } finally {
+        pollInFlight = false
+      }
+    }, POLL_INTERVAL_MS)
+    return () => {
+      cancelled = true
+      window.clearInterval(handle)
+    }
+  })
 
   const vendorOptions = createMemo<PassportVendor[]>(() => {
     const fromServer = vendorsResource()?.vendors
@@ -333,6 +343,7 @@ export default function ImportTabContent() {
   }
 
   const handleUpload = async () => {
+    const actorUID = passportUser()?.uid
     const graph = activeGraph()
     if (!graph.ready || !graph.canWrite) {
       toast.error(
@@ -384,8 +395,34 @@ export default function ImportTabContent() {
       const target = {
         alias: graph.alias,
         kgID: graph.kgID,
+        companyID: graph.companyID,
+        companySlug: graph.companySlug,
+        companyName: graph.companyName,
         label:
-          graph.status === "main" ? t(msg("your main memory")) : graph.label,
+          graph.status === "main" ? t(msg("your personal Space")) : graph.label,
+      }
+      if (vendor === "ditto" && passportCredential()) {
+        const credential = passportCredential()
+        setPassportCredential("")
+        const unlocked = await unlockPassport(file, credential)
+        if (unlocked.err) {
+          setErrorMessage(toUserFacingError(unlocked.err, t).message)
+          return
+        }
+        file = unlocked.ok
+        if (
+          passportUser()?.uid !== actorUID ||
+          !activeGraphTargetMatches(target, activeGraph())
+        ) {
+          setErrorMessage(
+            t(
+              msg(
+                "Your account or workspace changed. Choose the passport again to restore it."
+              )
+            )
+          )
+          return
+        }
       }
       const result = await uploadPassportImport(vendor, file, target.kgID)
       if (result.err || !result.ok) {
@@ -492,13 +529,29 @@ export default function ImportTabContent() {
     setSelectedVendor("paste")
   }
 
+  const credentialScope = createMemo(() =>
+    JSON.stringify([
+      selectedVendor(),
+      activeGraph().alias,
+      activeGraph().kgID,
+      activeGraph().companyID,
+      passportUser()?.uid,
+    ])
+  )
+  createEffect(credentialScope, () => {
+    setPassportCredential("")
+  })
+  createEffect(selectedFile, () => {
+    setPassportCredential("")
+  })
+
   const currentVendorDetails = createMemo(
     () => VENDOR_DETAILS[selectedVendor()]
   )
 
   return (
-    <V2SettingsPage class="v2-settings-import-page">
-      <V2SettingsIntro
+    <SettingsPage class="settings-import-page">
+      <SettingsIntro
         title={<T>Import memory</T>}
         description={
           <>
@@ -516,7 +569,7 @@ export default function ImportTabContent() {
         }
       />
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Import your memory</T>}
         bodyClass="min-w-0 max-w-full space-y-4 p-4"
       >
@@ -572,7 +625,7 @@ export default function ImportTabContent() {
                 setSelectedVendor(e.currentTarget.value as PassportVendorID)
               }
               disabled={
-                vendorsResource.loading ||
+                vendorsQuery.isPending ||
                 uploading() ||
                 !!job() ||
                 !!importBlockedReason()
@@ -581,7 +634,7 @@ export default function ImportTabContent() {
               class="h-11 w-full min-w-0 max-w-full rounded-md border bg-background px-3 text-sm text-foreground disabled:opacity-50"
             >
               <Show
-                when={!vendorsResource.loading}
+                when={!vendorsQuery.isPending}
                 fallback={<option>{t(msg("Loading…"))}</option>}
               >
                 <For each={vendorOptions()}>
@@ -604,6 +657,34 @@ export default function ImportTabContent() {
         </div>
 
         <Show when={!job()}>
+          <Show when={selectedVendor() === "ditto"}>
+            <div class="space-y-2">
+              <label for="passport-credential" class="text-sm font-medium">
+                <T>Vault password or recovery code</T>
+              </label>
+              <input
+                id="passport-credential"
+                type="password"
+                autocomplete="off"
+                class="min-h-11 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                value={passportCredential()}
+                onInput={(e) => setPassportCredential(e.currentTarget.value)}
+                disabled={uploading()}
+                aria-describedby="passport-credential-hint"
+              />
+              <p
+                id="passport-credential-hint"
+                class="text-xs text-muted-foreground"
+              >
+                <T>
+                  For an encrypted passport, use the vault password or recovery
+                  code from when it was downloaded. Leave blank for an
+                  unencrypted passport.
+                </T>
+              </p>
+            </div>
+          </Show>
+
           <Show
             when={selectedVendor() !== "paste"}
             fallback={
@@ -677,6 +758,7 @@ export default function ImportTabContent() {
                 !isVendorEnabled(selectedVendor())
               }
               allowFolder={currentVendorDetails().supportsFolder}
+              folderExtensions={currentVendorDetails().folderExtensions}
               zipName={`${selectedVendor()}-folder.zip`}
               onSelect={handleFileSelect}
             />
@@ -766,10 +848,10 @@ export default function ImportTabContent() {
             />
           )}
         </Show>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup title={<T>What gets imported?</T>}>
-        <V2SettingsRow class="items-start">
+      <SettingsGroup title={<T>What gets imported?</T>}>
+        <SettingsRow class="items-start">
           <div class="space-y-2 text-sm text-muted-foreground">
             <p>
               <T>
@@ -798,9 +880,9 @@ export default function ImportTabContent() {
               </T>
             </p>
           </div>
-        </V2SettingsRow>
-      </V2SettingsGroup>
-    </V2SettingsPage>
+        </SettingsRow>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 
@@ -811,6 +893,7 @@ function FileDropzone(props: {
   /** When true, a folder (e.g. an Obsidian vault) can be picked or dropped; it
    * is zipped client-side before upload. */
   allowFolder?: boolean
+  folderExtensions?: readonly string[]
   /** Name for the client-side zip produced from a picked folder. */
   zipName?: string
   onSelect: (file: File | null) => void
@@ -837,9 +920,9 @@ function FileDropzone(props: {
     (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
 
   const zipFolder = async (files: File[]) => {
-    const notes = filterNoteFiles(files)
+    const notes = filterNoteFiles(files, props.folderExtensions)
     if (notes.length === 0) {
-      toast.error(t(msg("No .md or .txt notes found in that folder.")))
+      toast.error(t(msg("No supported import files found in that folder.")))
       return
     }
     // Guard before zipFilesToFile reads every note into memory: a vault whose
@@ -999,7 +1082,7 @@ function FileDropzone(props: {
                 disabled={busy()}
                 onClick={openPicker}
               >
-                <T>a .zip</T>
+                <T>choose a file</T>
               </button>
             </Show>
           </p>
@@ -1399,9 +1482,14 @@ export function SessionSampleList(props: { samples: PassportSample[] }) {
   const [sampleStore, setSampleStore] = createStore<{
     items: PassportSample[]
   }>({ items: [] })
-  createEffect(() => {
-    setSampleStore("items", reconcile(props.samples, { key: "session_id" }))
-  })
+  createEffect(
+    () => deep(props.samples),
+    (samples) => {
+      setSampleStore((state) => {
+        reconcile(samples, "session_id")(state.items)
+      })
+    }
+  )
   return (
     <div class="space-y-2">
       <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">

@@ -4,11 +4,12 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AccessibleKnowledgeGraphSchema } from "@/api/accessibleKnowledgeGraphs"
 import { ChatSocketEventSchema } from "@/api/chatSocket"
 import type { ChatQueueState } from "@/lib/chatSocketBridge"
+import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import {
   createChatFeedFailedPrompts,
   createChatFeedModeration,
@@ -62,7 +63,7 @@ function setup() {
   const replies = new Map<string, (data: any) => void>()
   const fallback = vi.fn(() => <span>Loading feed</span>)
   const Shell = () => {
-    const queueQuery = useQuery(() => ({
+    useQuery(() => ({
       queryKey: ["queue", thread()],
       queryFn: () =>
         new Promise<ChatQueueState>((resolve) => replies.set("queue", resolve)),
@@ -79,7 +80,8 @@ function setup() {
           replies.set("companies", resolve)
         ),
     }))
-    const failed = createChatFeedFailedPrompts(queueQuery, thread, uid)
+    const queueState = useChatQueueSnapshot(() => ["queue", thread()])
+    const failed = createChatFeedFailedPrompts(queueState, thread, uid)
     const moderate = createChatFeedModeration(graphQuery, companyQuery, kgID)
     return (
       <div>
@@ -95,9 +97,9 @@ function setup() {
   }
   const view = render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={fallback()}>
+      <Loading fallback={fallback()}>
         <Shell />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
   return { ...view, client, replies, fallback, setThread, setUID, setKgID }
@@ -156,9 +158,13 @@ describe("ChatFeed query projections", () => {
     )
     view.setThread("new-thread")
     await waitFor(() => expect(view.getByTestId("failed").textContent).toBe(""))
-    view.client.setQueryData(
-      ["queue", "new-thread"],
-      queue([row("wrong-thread")])
+    // Resolve the new key's pending fetch; v6 holds cache writes until an
+    // in-flight fetch settles rather than letting them replace its promise.
+    view.replies.get("queue")!(queue([row("wrong-thread")]))
+    await waitFor(() =>
+      expect(
+        view.client.isFetching({ queryKey: ["queue", "new-thread"] })
+      ).toBe(0)
     )
     expect(view.getByTestId("failed").textContent).toBe("")
     view.client.setQueryData(

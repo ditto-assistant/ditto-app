@@ -1,5 +1,5 @@
-import { Check } from "@/components/v2/V2AppIcons"
-import { Component, createSignal, For, Show } from "solid-js"
+import { Check } from "@/components/shell/AppIcons"
+import { Component, createSignal, flush, For, Show } from "solid-js"
 import {
   helperText,
   itemTitle,
@@ -26,6 +26,8 @@ export function useAskDitto(opts: { inChat: boolean }) {
     const idle = !compose.message().trim() && !compose.isWaitingForResponse()
     if (opts.inChat && idle) {
       compose.setMessage(prompt)
+      // Submission reads the composer immediately; publish the deferred write first.
+      flush()
       void compose.handleSubmit()
       return
     }

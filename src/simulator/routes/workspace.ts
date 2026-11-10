@@ -3,6 +3,7 @@ import { workspaceCompanyRoutes } from "./workspaceCompanyRoutes"
 import { workspaceGraphRoutes } from "./workspaceGraphRoutes"
 import { workspaceModelRoutes } from "./workspaceModels"
 import { workspaceRouterRoutes } from "./workspaceRouterRoutes"
+import { workspaceSpaceTemplateRoutes } from "./workspaceSpaceTemplateRoutes"
 
 /**
  * Companies, developer apps and dedicated graphs, Router endpoints and keys,
@@ -12,6 +13,7 @@ import { workspaceRouterRoutes } from "./workspaceRouterRoutes"
 export const workspaceRoutes: SimulatorRoute[] = [
   ...workspaceCompanyRoutes,
   ...workspaceGraphRoutes,
+  ...workspaceSpaceTemplateRoutes,
   ...workspaceRouterRoutes,
   ...workspaceModelRoutes,
 ]

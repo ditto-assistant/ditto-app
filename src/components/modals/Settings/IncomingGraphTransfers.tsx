@@ -1,10 +1,11 @@
+import { queryData } from "@/lib/queryData"
 import {
   ArrowLeftRight,
   Bot,
   Check,
   Loader2,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { type Component, createMemo, For, Match, Show, Switch } from "solid-js"
 import type { IncomingGraphTransfer } from "@/api/appStore"
 import type { AgentTransfer } from "@/api/chatAgents"
@@ -24,7 +25,7 @@ import { msg, T, useT, Var } from "@/i18n"
 
 // IncomingGraphTransfers — the recipient's inbox: graphs and agents another
 // account has offered to transfer to you. Accept reparents the graph (or moves
-// the agent into your Main Memory); decline dismisses it. Hidden when empty.
+// the agent into your personal Space); decline dismisses it. Hidden when empty.
 const IncomingGraphTransfers: Component = () => (
   <>
     <GraphTransfersInbox />
@@ -40,9 +41,7 @@ const GraphTransfersInbox: Component = () => {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const transfers = createMemo<IncomingGraphTransfer[]>(() =>
-    incoming.isLoading || incoming.isPending
-      ? []
-      : (incoming.data?.transfers ?? [])
+    incoming.isPending ? [] : (queryData(incoming)?.transfers ?? [])
   )
 
   const confirmAccept = (transfer: IncomingGraphTransfer) => {
@@ -159,7 +158,7 @@ const GraphTransfersInbox: Component = () => {
 }
 
 // Agents offered to you. Accepting moves the agent — threads, memories,
-// sessions and connections — into your Main Memory.
+// sessions and connections — into your personal Space.
 const AgentTransfersInbox: Component = () => {
   const t = useT()
   const incoming = useIncomingAgentTransfers()
@@ -168,7 +167,7 @@ const AgentTransfersInbox: Component = () => {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const transfers = createMemo<AgentTransfer[]>(() =>
-    incoming.isPending ? [] : (incoming.data?.transfers ?? [])
+    incoming.isPending ? [] : (queryData(incoming)?.transfers ?? [])
   )
 
   const accepting = (transfer: AgentTransfer) =>
@@ -179,7 +178,7 @@ const AgentTransfersInbox: Component = () => {
       title: t(msg("Accept agent transfer")),
       content: t(
         msg(
-          `Take over "{{name}}" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your Main Memory. Its endpoint and MCP keys keep working and become yours to manage.`
+          `Take over "{{name}}" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your personal Space. Its endpoint keys keep working and become yours to manage. MCP keys the sender connected stop working, so connect your own.`
         ),
         {
           name: transfer.agentName || transfer.agentId,
@@ -247,7 +246,7 @@ const AgentTransfersInbox: Component = () => {
                       <Button
                         size="sm"
                         disabled={accept.isPending || decline.isPending}
-                        aria-busy={accepting(transfer)}
+                        aria-busy={accepting(transfer) ? "true" : "false"}
                         onClick={() => confirmAccept(transfer)}
                       >
                         <Show

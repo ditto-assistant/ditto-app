@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "New agents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "New agents greet you from every creation flow",
+          "description": "Agents created from the New Ditto modal now start with a welcome message, too."
+        }
+      ]
+    }
+  ]
+}

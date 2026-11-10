@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Workflow Task Organization",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find workflow-created code tasks together",
+          "description": "Code tasks created by the same workflow are now grouped together, with the workflow name and run details shown at a glance. You can open the workflow directly from its tasks."
+        }
+      ]
+    }
+  ]
+}

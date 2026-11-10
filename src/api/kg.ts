@@ -81,6 +81,9 @@ export const KGGraphOverviewSchema = z.object({
     .default([]),
   clusterEdges: z.array(ClusterEdgeSchema).default([]),
   hasMoreClusters: z.boolean().default(false),
+  // Subjects in no persisted cluster. The overview lists clusters only, so the
+  // UI offers these as one more entry (DITTO-2013). Absent on older backends.
+  unclusteredSubjects: z.number().default(0),
 })
 export type KGGraphOverview = z.infer<typeof KGGraphOverviewSchema>
 
@@ -120,6 +123,15 @@ export function getKGGraphCluster(
     params.set("fingerprint", fingerprint)
     params.set("limit", "60")
     params.set("maxEdges", "300")
+    return `/api/v4/users/${userId}/kg/graph?${params}`
+  }, KGGraphResponseSchema)
+}
+
+// The strongest subjects outside every persisted cluster (at most 60).
+export function getKGGraphUnclustered(kg: string): Promise<Result<KGGraph>> {
+  return fetchDittoAPI((userId) => {
+    const params = graphParams(kg)
+    params.set("mode", "unclustered")
     return `/api/v4/users/${userId}/kg/graph?${params}`
   }, KGGraphResponseSchema)
 }

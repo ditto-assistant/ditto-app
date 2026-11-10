@@ -1,21 +1,25 @@
-import { mcpHarnessIdentity } from "@/lib/mcpHarness"
-import { Bot, Pencil } from "@/components/v2/V2AppIcons"
+import type { MessageContext } from "@/types/messageContext"
+import { agentSaveSourceLabel } from "@/lib/memory-utils"
+import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
   type Accessor,
+  createContext,
+  createEffect,
   createMemo,
   createSignal,
   For,
-  type JSX,
-  mergeProps,
+  merge,
+  onCleanup,
   Show,
+  useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
-import { conversationModel } from "@/components/v2/conversationContextData"
-import { V2AppMark } from "@/components/v2/V2Brand"
-import V2ActivitySummary from "@/components/v2/V2ActivitySummary"
+import { conversationModel } from "@/components/shell/conversationContextData"
+import { AppMark } from "@/components/shell/Brand"
+import ActivitySummary from "@/components/shell/ActivitySummary"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -23,10 +27,20 @@ import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { msg, T, useT, Var } from "@/i18n"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
 import { copyTextToClipboard } from "@/lib/clipboard"
-import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import {
+  HapticPattern,
+  triggerGestureHaptic,
+  triggerHaptic,
+} from "@/lib/haptics"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { messageTokenUsage } from "@/lib/messageTokenUsage"
+import { type AutoDecision } from "@/lib/autoDecision"
+import AgentMessageLabel from "./AgentMessageLabel"
+import RecalledMemories from "./RecalledMemories"
+import ReplyStartLine from "./ReplyStartLine"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
 import "./ConnectorTranscript.css"
@@ -36,6 +50,7 @@ import {
   type TranscriptMessage,
 } from "@/lib/connectorTranscript"
 import MessageActions from "./MessageActions"
+import MessageActionSheet from "./MessageActionSheet"
 import InferenceTurnHeader from "./InferenceTurnHeader"
 import MessagePartsRenderer, { isGenUIPart } from "./MessagePartsRenderer"
 import type { SaveAsWorkflowSource } from "./SaveAsWorkflowButton"
@@ -44,8 +59,8 @@ import "./ChatResponsePresentation.css"
 import { type GenUIProvenance, genUIProvenanceFor } from "@/lib/genUIProvenance"
 import {
   genUICardTitleForUI,
-  reviveV2GenUICard,
-} from "@/components/v2/genUIDeckIndex"
+  reviveGenUICard,
+} from "@/components/shell/genUIDeckIndex"
 import {
   type InferenceContext,
   isStructuredKind,
@@ -56,17 +71,52 @@ import SenderTag, {
   type SenderIdentity,
   senderInitials,
 } from "./SenderTag"
+import type { JSX } from "@solidjs/web"
+
+/**
+ * Phones, where a reply's actions live in a long-press sheet: narrow AND a
+ * coarse (touch) pointer, so a narrow desktop window keeps its inline row.
+ */
+const PHONE_MEDIA_QUERY = "(max-width: 767px) and (pointer: coarse)"
+/** Hold time before a press opens the sheet (Android's default is 400–500). */
+const LONG_PRESS_MS = 500
+/** Movement (px) that turns a press into a scroll or a selection. */
+const LONG_PRESS_SLOP = 10
+/** Controls inside a bubble that keep their own tap and never start a press. */
+const LONG_PRESS_IGNORE =
+  'a[href], button, input, textarea, select, summary, label, [role="button"], [role="link"], [contenteditable="true"]'
+
+/**
+ * How an assistant reply is framed: a soft bubble in chat, or flat prose on
+ * the rail where a transcript reads as one document (a Ditto Code task).
+ */
+export type AssistantFrame = "bubble" | "flat"
+
+/**
+ * Surfaces that host a transcript provide the frame for every reply under
+ * them; ChatFeed provides "flat" while a Ditto Code task is on screen. A
+ * row's own `assistantFrame` prop wins over the context.
+ */
+export const AssistantFrameContext = createContext<Accessor<AssistantFrame>>(
+  () => "bubble"
+)
 
 interface ChatMessageProps {
   content?: string
   timestamp: number | Date
   isUser: boolean
+  /** Server-owned delivery origin, separate from caller metadata/source. */
+  messageContext?: MessageContext
+  messageOrigin?: string
   isOptimistic?: boolean
+  /** Whether the reply is still arriving. Defaults to `isOptimistic`; a
+   *  pending row the server already finished is optimistic (no durable id for
+   *  its actions) but no longer streaming. */
+  isStreaming?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
   /** Server-stamped MCP attribution, separate from the caller source label. */
   memoryMetadata?: Record<string, unknown>
-  mcpBrandingEnabled?: boolean
   // Provenance detail for the source; for chat connectors this is the channel
   // or chat label, e.g. "#frontend".
   sourceContext?: string
@@ -101,11 +151,24 @@ interface ChatMessageProps {
    * structured outputs, and the system-prompt disclosure.
    */
   inference?: InferenceContext | null
+  /** Offer "Send to another agent" in the ⋯ menu (chat feed only). */
+  canForwardToAgent?: boolean
+  /**
+   * How an assistant reply is framed. Chat surfaces give it a soft bubble
+   * (`"bubble"`, the default); Ditto Code task transcripts pass `"flat"` so a
+   * run's log reads as one continuous document on the rail.
+   */
+  assistantFrame?: AssistantFrame
   menuProps: {
     id: string
   }
   // Progressive image rendering (only for partial images during streaming)
   imagePartial?: string
+  /**
+   * What Auto chose for this streaming reply. While the reply starts it heads
+   * the reply as Ditto tuning the request, then collapses away.
+   */
+  autoDecision?: AutoDecision
   // v2 content arrays (already presigned by backend)
   inputParts?: ContentV2[]
   outputParts?: ContentV2[]
@@ -149,13 +212,14 @@ interface ChatMessageProps {
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
   // SolidJS: Use mergeProps for defaults instead of destructuring
-  const props = mergeProps(
+  const props = merge(
     {
       isOptimistic: false,
       hideActions: {},
     },
     rawProps
   )
+  const isStreaming = () => props.isStreaming ?? props.isOptimistic
 
   // Memoize the user avatar so streamed assistant tokens do not force image work.
   const responseModel = createMemo(() => conversationModel(props.outputParts))
@@ -172,7 +236,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const onDelete = () => {
     if (props.source === "onboarding") return
     triggerHaptic(HapticPattern.Light)
-    if (props.isOptimistic) return
+    // A message still saving is deleted too: the row goes now and its save is
+    // cancelled (useMemoryDeletion → pendingMessageDeletes, ditto-app#4064).
     confirmMemoryDeletion(props.menuProps.id, { kgID: props.kgID })
   }
 
@@ -281,6 +346,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     return connector
   })
   const isArtifactEdit = () => props.source === "artifact_edit"
+  const contextFrame = useContext(AssistantFrameContext)
+  const assistantFrame = () => props.assistantFrame ?? contextFrame()
   const isOnboardingMessage = () =>
     props.source === "onboarding" && !props.isUser
   const isOnboardingCard = () =>
@@ -293,6 +360,83 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       )
     )
   const isAgentMemory = () => props.isUser && !!props.isAgentSaved
+  // A connector transcript draws each message as its own bubble. Only the
+  // reply's answer is bubbled (`.chat-answer-bubble`); its memories, Details
+  // and cards sit unframed above it.
+  const isAssistantBubble = () =>
+    !props.isUser &&
+    !connectorSource() &&
+    assistantFrame() !== "flat" &&
+    !isOnboardingCard() &&
+    !isRealtimeSummary() &&
+    !isArtifactEdit()
+  // On a phone a reply bubble holds only its content: its actions move to a
+  // sheet opened by a long press (DITTO-2635). Desktop keeps the inline row.
+  const isNarrowScreen = useMediaQuery(PHONE_MEDIA_QUERY)
+  // Two separate questions. The phone LAYOUT (no footer row in the bubble)
+  // holds for the reply's whole life, including while it streams, so the
+  // bubble never changes height when the reply settles; dropping the footer
+  // at that moment shifted a just-lifted prompt in the column-reverse feed.
+  // The SHEET is usable only once there is a settled reply to act on. A reply
+  // without a bubble (finalized with no content) keeps its inline row.
+  const usesPhoneLayout = () =>
+    isNarrowScreen() &&
+    isAssistantBubble() &&
+    !isOnboardingMessage() &&
+    !!(hasContent() || props.isOptimistic || showUnknownResponse())
+  const usesActionSheet = () =>
+    usesPhoneLayout() && !props.isOptimistic && !isStreaming()
+  const [actionSheetOpen, setActionSheetOpen] = createSignal(false)
+  let press: { pointerId: number; x: number; y: number; timer: number } | null =
+    null
+  let swallowNextClick = false
+  let swallowReset: number | undefined
+  const cancelPress = () => {
+    if (!press) return
+    clearTimeout(press.timer)
+    press = null
+  }
+  onCleanup(cancelPress)
+  const startPress = (event: PointerEvent) => {
+    // A second finger is not a new press; leave the holding one alone.
+    if (!event.isPrimary) return
+    swallowNextClick = false
+    cancelPress()
+    if (!usesActionSheet() || props.isOptimistic) return
+    if (event.pointerType !== "touch" && event.pointerType !== "pen") return
+    // Links, buttons and code-block copy keep their tap.
+    if ((event.target as Element | null)?.closest(LONG_PRESS_IGNORE)) return
+    const pointerId = event.pointerId
+    press = {
+      pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      timer: window.setTimeout(() => {
+        press = null
+        // Only the lift of this finger; a click that lands elsewhere must not
+        // leave the flag set for a later keyboard or assistive activation.
+        swallowNextClick = true
+        clearTimeout(swallowReset)
+        swallowReset = window.setTimeout(
+          () => (swallowNextClick = false),
+          1_000
+        )
+        triggerGestureHaptic("menu-open")
+        setActionSheetOpen(true)
+      }, LONG_PRESS_MS),
+    }
+  }
+  // Only the finger that started the press ends it.
+  const endPress = (event: PointerEvent) => {
+    if (press && press.pointerId === event.pointerId) cancelPress()
+  }
+  const movePress = (event: PointerEvent) => {
+    if (!press || press.pointerId !== event.pointerId) return
+    const dx = event.clientX - press.x
+    const dy = event.clientY - press.y
+    // A finger that travels is scrolling or selecting, not holding.
+    if (dx * dx + dy * dy > LONG_PRESS_SLOP * LONG_PRESS_SLOP) cancelPress()
+  }
   const inference = () => props.inference ?? null
   // Structured-output assistant rows (title prompts, JSON tool calls) render
   // their payload as pretty-printed JSON instead of markdown prose.
@@ -305,17 +449,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       .join("")
     return prettyJSON(text)
   })
-  const agentMemorySourceLabel = () => {
-    const harness = mcpHarnessIdentity({
-      mcpHarness: props.memoryMetadata?._dittoMCPHarness,
-    })
-    if (props.mcpBrandingEnabled && harness) return harness.name
-    // Older records keep their reported source when no recorded client
-    // identity is available; this text does not establish a branded agent.
-    return props.source && props.source !== "mcp"
-      ? props.source
-      : t(msg("an agent"))
-  }
+  const agentMemorySourceLabel = () =>
+    agentSaveSourceLabel(
+      { metadata: props.memoryMetadata, source: props.source },
+      t(msg("an agent"))
+    )
   const isAndroidExplicitContentHidden = () =>
     isNativePlatform() &&
     getPlatformInfo().isAndroid &&
@@ -346,7 +484,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     assistantResponsePresentation({
       parts: props.outputParts,
       legacyText: props.content,
-      isStreaming: props.isOptimistic,
+      // A completed optimistic row is still hydrating its durable copy, so
+      // "No reply was saved" must wait for it.
+      isStreaming: !!props.isOptimistic,
       isHiddenPart: (part) => !props.genUIEnabled && isGenUIPart(part),
     })
   )
@@ -399,15 +539,57 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     !props.inference &&
     !["realtime", "artifact_edit", "onboarding"].includes(props.source ?? "")
 
+  // A reply that is still pending already renders its parts renderer (empty),
+  // so its footer lives there from the first frame rather than moving in
+  // when the first part arrives. The renderer only mounts with outputParts.
   const usesRendererFooter = () =>
     !props.isUser &&
-    (props.outputParts?.length ?? 0) > 0 &&
+    ((props.outputParts?.length ?? 0) > 0 ||
+      (!!props.outputParts && !!props.isOptimistic)) &&
     !connectorTranscript() &&
     !structuredOutput() &&
     !isRealtimeSummary() &&
     !isArtifactEdit() &&
     (hasContent() || props.isOptimistic || showUnknownResponse())
-  const MessageUtility = () => (
+  const usageInMenu = () => !!usesRendererFooter() && !isOnboardingMessage()
+  const responseUsage = createMemo(() => messageTokenUsage(props.outputParts))
+  // The agent has started on the reply: anything beyond the memories Ditto
+  // recalled for it and its usage.
+  const agentStarted = createMemo(() =>
+    (props.outputParts ?? []).some(
+      (part) => part.type !== "seed_memories" && part.type !== "token_usage"
+    )
+  )
+  // Leaving the phone layout unmounts the sheet without a close; forget it
+  // was open (and any pending lift swallow) so returning does not reopen it
+  // without a gesture or eat the next tap.
+  createEffect(usesActionSheet, (uses) => {
+    if (uses) return
+    cancelPress()
+    setActionSheetOpen(false)
+    swallowNextClick = false
+    clearTimeout(swallowReset)
+  })
+  const copyMessage = async (): Promise<boolean> => {
+    triggerHaptic(HapticPattern.Light)
+    if (isAndroidExplicitContentHidden()) return false
+
+    const textToCopy = getMessageText()
+
+    // Copy to clipboard - inline feedback handled by the caller.
+    // copyTextToClipboard falls back to execCommand on mobile
+    // WebViews where navigator.clipboard is unavailable (#1552).
+    if (textToCopy) {
+      const success = await copyTextToClipboard(textToCopy)
+      if (!success) {
+        toast.error(t(msg("Failed to copy to clipboard")))
+      }
+      return success
+    }
+    return false
+  }
+  // In the phone's action sheet the sheet has its own Copy row.
+  const MessageUtility = (utility: { inSheet?: boolean }) => (
     <div
       class={cn(
         "chat-message-meta mt-1.5 mb-1.5 flex items-center gap-2 w-full",
@@ -470,8 +652,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               </Avatar>
             }
           >
-            <span class="v2-message-glyph-avatar" aria-hidden="true">
-              <V2AppMark size={20} />
+            <span class="message-glyph-avatar" aria-hidden="true">
+              <AppMark size={20} />
             </span>
           </Show>
         </div>
@@ -506,8 +688,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           <Show when={!isOnboardingMessage()}>
             <MessageActions
               isUser={props.isUser}
+              usage={usageInMenu() ? responseUsage() : undefined}
               timestampLabel={formatChatTimestamp(props.timestamp)}
               canCopy={
+                !utility.inSheet &&
                 !isAndroidExplicitContentHidden() &&
                 getMessageText().trim().length > 0
               }
@@ -527,30 +711,20 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   ? getMessageText()
                   : undefined
               }
+              forwardSource={
+                props.canForwardToAgent &&
+                !connectorSource() &&
+                !isAndroidExplicitContentHidden()
+                  ? getMessageText()
+                  : undefined
+              }
               pairID={props.menuProps.id}
               kgID={props.kgID}
               hideActions={props.hideActions}
               isOptimistic={props.isOptimistic}
               initialFeedbackType={props.feedbackType}
               initialFeedbackComment={props.feedbackComment}
-              onCopy={async () => {
-                triggerHaptic(HapticPattern.Light)
-                if (isAndroidExplicitContentHidden()) return false
-
-                const textToCopy = getMessageText()
-
-                // Copy to clipboard - inline feedback handled by MessageActions.
-                // copyTextToClipboard falls back to execCommand on mobile
-                // WebViews where navigator.clipboard is unavailable (#1552).
-                if (textToCopy) {
-                  const success = await copyTextToClipboard(textToCopy)
-                  if (!success) {
-                    toast.error(t(msg("Failed to copy to clipboard")))
-                  }
-                  return success
-                }
-                return false
-              }}
+              onCopy={copyMessage}
               onDelete={onDelete}
               canDelete={canDelete()}
               canEdit={canEdit()}
@@ -565,24 +739,78 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
-      class={cn(
-        "chat-message-row flex flex-col w-full", // stack each message
-        props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
-      )}
-      classList={{
-        "is-user": props.isUser,
-        "has-other-author": !!senderIdentity(),
-        "has-compact-message-meta": usesCompactMessageMeta(),
-        "is-assistant": !props.isUser,
-        "is-agent-memory": isAgentMemory(),
-        "is-onboarding-message": isOnboardingMessage(),
-        "is-onboarding-card": isOnboardingCard(),
-        "has-response-layout": !props.isUser && !connectorSource(),
-      }}
+      class={[
+        cn(
+          "chat-message-row flex flex-col w-full", // stack each message
+          props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
+        ),
+        {
+          "is-user": props.isUser,
+          "has-other-author": !!senderIdentity(),
+          "has-compact-message-meta": usesCompactMessageMeta(),
+          "is-assistant": !props.isUser,
+          "is-assistant-bubble": isAssistantBubble(),
+          "has-action-sheet": usesPhoneLayout(),
+          // Only once the sheet can open does the press stop being a
+          // native selection.
+          "action-sheet-ready": usesActionSheet(),
+          "is-agent-memory": isAgentMemory(),
+          "is-agent-message": props.isUser && props.messageOrigin === "mcp",
+          "is-onboarding-message": isOnboardingMessage(),
+          "is-onboarding-card": isOnboardingCard(),
+          "has-response-layout": !props.isUser && !connectorSource(),
+        },
+      ]}
     >
       {/* Chat bubble - render for content OR optimistic messages without content */}
       <Show when={hasContent() || props.isOptimistic || showUnknownResponse()}>
-        <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+        <div
+          class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative"
+          onPointerDown={startPress}
+          onPointerMove={movePress}
+          onPointerUp={endPress}
+          onPointerCancel={endPress}
+          onPointerLeave={endPress}
+          ref={(element: HTMLDivElement) => {
+            // The finger that opened the sheet lifts as a click; drop it
+            // before a link or button under it can act on it.
+            element.addEventListener(
+              "click",
+              (event) => {
+                if (!swallowNextClick) return
+                swallowNextClick = false
+                event.preventDefault()
+                event.stopPropagation()
+              },
+              { capture: true }
+            )
+          }}
+          onContextMenu={(event: MouseEvent) => {
+            // Android fires contextmenu for the same hold; the sheet owns it.
+            // Links and controls keep their native menu.
+            if (!usesActionSheet()) return
+            if ((event.target as Element | null)?.closest(LONG_PRESS_IGNORE))
+              return
+            event.preventDefault()
+          }}
+        >
+          <Show when={usesActionSheet() && !props.isOptimistic}>
+            <button
+              type="button"
+              class="sr-only focus-visible:not-sr-only message-action-sheet-trigger"
+              data-testid="message-action-sheet-trigger"
+              onClick={() => setActionSheetOpen(true)}
+            >
+              <T>Message actions</T>
+            </button>
+          </Show>
+          <Show
+            when={
+              props.isUser && props.messageOrigin === "mcp" && isArtifactEdit()
+            }
+          >
+            <AgentMessageLabel messageContext={props.messageContext} />
+          </Show>
           <Show
             when={isRealtimeSummary()}
             fallback={
@@ -606,6 +834,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         "border border-dashed border-opacity-20"
                     )}
                   >
+                    <Show when={props.isUser && props.messageOrigin === "mcp"}>
+                      <AgentMessageLabel
+                        messageContext={props.messageContext}
+                      />
+                    </Show>
                     <Show when={isAgentMemory()}>
                       <div
                         class="flex items-center gap-2 px-3 pt-2.5 sm:px-4 -mb-1"
@@ -644,17 +877,17 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             class="chat-response-unavailable"
                             data-testid="response-outcome-unknown"
                           >
-                            <T>No reply was saved.</T>
+                            <Show
+                              when={responsePresentation().hasUnsupportedPart}
+                              fallback={<T>No reply was saved.</T>}
+                            >
+                              <T>
+                                This reply has content this version of Ditto
+                                can't show.
+                              </T>
+                            </Show>
                           </p>
                         </Show>
-                        {/* Show skeleton placeholder for optimistic messages without content */}
-                        <Show when={props.isOptimistic && !hasContent()}>
-                          <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
-                            <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
-                            <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
-                          </div>
-                        </Show>
-
                         {/* Render v2 parts if provided (images/files already presigned) */}
                         <Show when={props.inputParts && props.isUser}>
                           <Show
@@ -697,19 +930,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           {(provenance) => (
                             <button
                               type="button"
-                              class="v2-gen-ui-provenance"
-                              onClick={() =>
-                                reviveV2GenUICard(provenance().uiId)
-                              }
+                              data-gen-ui-provenance
+                              onClick={() => reviveGenUICard(provenance().uiId)}
                             >
                               <span aria-hidden="true">▣</span>
-                              <span class="v2-gen-ui-provenance-title">
-                                {provenance().cardTitle}
-                              </span>
+                              <span>{provenance().cardTitle}</span>
                               <Show when={provenance().actionLabel}>
-                                <span class="v2-gen-ui-provenance-action">
-                                  · {provenance().actionLabel}
-                                </span>
+                                <span>· {provenance().actionLabel}</span>
                               </Show>
                             </button>
                           )}
@@ -726,11 +953,31 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     keyPrefix="out"
                                     streamingArgs={props.streamingArgs}
                                     genUIEnabled={props.genUIEnabled}
-                                    isMessageStreaming={props.isOptimistic}
+                                    isMessageStreaming={isStreaming()}
                                     compactAssistant
+                                    answerBubble={isAssistantBubble()}
+                                    usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
+                                    // The start line while the reply starts
+                                    // (from before its first part), then
+                                    // what Ditto recalled, which stays.
+                                    header={
+                                      <>
+                                        <Show when={isStreaming()}>
+                                          <ReplyStartLine
+                                            decision={props.autoDecision}
+                                            started={agentStarted()}
+                                          />
+                                        </Show>
+                                        <RecalledMemories
+                                          parts={props.outputParts}
+                                          starting={!!isStreaming()}
+                                        />
+                                      </>
+                                    }
                                     footer={
-                                      usesRendererFooter() ? (
+                                      usesRendererFooter() &&
+                                      !usesPhoneLayout() ? (
                                         <MessageUtility />
                                       ) : undefined
                                     }
@@ -803,7 +1050,14 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           <Show
                             when={connectorSource()}
                             fallback={
-                              <MarkdownRenderer>
+                              <MarkdownRenderer
+                                math
+                                class={
+                                  isAssistantBubble() && !!props.content?.trim()
+                                    ? "chat-answer-bubble"
+                                    : undefined
+                                }
+                              >
                                 {props.content}
                               </MarkdownRenderer>
                             }
@@ -869,7 +1123,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         parts={props.outputParts!}
                         keyPrefix="out"
                         genUIEnabled={props.genUIEnabled}
-                        isMessageStreaming={props.isOptimistic}
+                        isMessageStreaming={isStreaming()}
                       />
                     </Show>
                     <Show
@@ -884,14 +1138,14 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         )
                       }
                     >
-                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                      <MarkdownRenderer math>{props.content}</MarkdownRenderer>
                     </Show>
                   </div>
                 </div>
               </Show>
             }
           >
-            <V2ActivitySummary
+            <ActivitySummary
               open={summaryOpen()}
               onOpenChange={setSummaryOpen}
               title={t(msg("Voice session summary"))}
@@ -912,23 +1166,42 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     parts={props.outputParts!}
                     keyPrefix="out"
                     genUIEnabled={props.genUIEnabled}
-                    isMessageStreaming={props.isOptimistic}
+                    isMessageStreaming={isStreaming()}
                     compactAssistant
+                    header={
+                      <RecalledMemories
+                        parts={props.outputParts}
+                        starting={!!isStreaming()}
+                      />
+                    }
                   />
                 </Show>
                 <Show
                   when={!(props.outputParts && props.outputParts.length > 0)}
                 >
-                  <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                  <MarkdownRenderer math>{props.content}</MarkdownRenderer>
                 </Show>
               </div>
-            </V2ActivitySummary>
+            </ActivitySummary>
           </Show>
         </div>
       </Show>
 
-      <Show when={!usesRendererFooter()}>
+      <Show when={!usesRendererFooter() && !usesPhoneLayout()}>
         <MessageUtility />
+      </Show>
+      <Show when={usesActionSheet()}>
+        <MessageActionSheet
+          open={actionSheetOpen()}
+          onOpenChange={(open) => {
+            if (!open) swallowNextClick = false
+            setActionSheetOpen(open)
+          }}
+          onCopy={copyMessage}
+          text={isAndroidExplicitContentHidden() ? "" : getMessageText()}
+        >
+          <MessageUtility inSheet />
+        </MessageActionSheet>
       </Show>
       {props.afterReply}
     </div>

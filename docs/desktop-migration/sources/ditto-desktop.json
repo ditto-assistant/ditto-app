@@ -1,0 +1,796 @@
+{
+  "repository": "ditto-assistant/ditto-desktop",
+  "capturedAt": "2026-10-28T20:16:50.372397+00:00",
+  "branches": [
+    {
+      "name": "archive/disk-cleanup-2026-10-20/relaxed-wozniak/task--desktop-sync-qa-20261020-163228-8cd65d01",
+      "sha": "8cd65d01b69a1600771f7b95e8a0d721f0892d88"
+    },
+    {
+      "name": "claude/desktop-sync-qa-fixes-20261020",
+      "sha": "8cd65d01b69a1600771f7b95e8a0d721f0892d88"
+    },
+    {
+      "name": "claude/desktop-upstream-sync-20261019",
+      "sha": "4998771858b1f43db1b1c198c69c8daf7a972075"
+    },
+    {
+      "name": "claude/desktop-upstream-sync-20261022",
+      "sha": "5aa762abf5c1b13734d903b24468b37ec41b4d4f"
+    },
+    {
+      "name": "claude/live-aura-shell-ea1b3d",
+      "sha": "79e099a4ec874952fd4df00fd9c93eab795c2379"
+    },
+    {
+      "name": "claude/live-bridge-e47b49",
+      "sha": "6f9349b04b9027eccaf0dad60951865ab888d213"
+    },
+    {
+      "name": "claude/live-client-ce0d77",
+      "sha": "edf8fa4ef95b9b72943e69c096cc79d2a3dede1c"
+    },
+    {
+      "name": "claude/live-composer-launcher-a94693",
+      "sha": "d92f7d6edc503fc41a3aebc4bf655db1139064d7"
+    },
+    {
+      "name": "claude/live-orchestrator-foldin-413db0",
+      "sha": "1d39cd8c42b1896c86170d4b52f9ec73505f7e1f"
+    },
+    {
+      "name": "claude/qa-live-audit-77dd88",
+      "sha": "ae18ca7e423cfc477abffc091057223098c0665b"
+    },
+    {
+      "name": "claude/qa-live-ux-b1c133",
+      "sha": "39f91351c843da089408d8aa40ab4efe5da9300e"
+    },
+    {
+      "name": "codex/desktop-self-merge",
+      "sha": "7dc5c038a0dcefa24db573fd9977079d4bcbf2d4"
+    },
+    {
+      "name": "codex/ditto-desktop-upstream-sync",
+      "sha": "461d042b72e1f3494b80873c2a1e57fc236c3616"
+    },
+    {
+      "name": "codex/gtm-89-node-security",
+      "sha": "4708b684ade4cf4e6b1fd78013b1b94d39444bf2"
+    },
+    {
+      "name": "codex/local-telegram-fork-ops",
+      "sha": "04c20839c104247d069b3d7cd7228f7d1a5a369f"
+    },
+    {
+      "name": "codex/mobile-account-switch-hotkey",
+      "sha": "caa154ad63347e1a41f7f4ebffd000f18c6a476d"
+    },
+    {
+      "name": "codex/v2-account-switcher",
+      "sha": "67baa891c2ec84f73d9b5dc38876260e130c11ea"
+    },
+    {
+      "name": "ditto/cloud-sign-in",
+      "sha": "270af3e70b7a5aef74ba7403055c19ea4c5d8440"
+    },
+    {
+      "name": "ditto/fix-release-smoke-expo-sharing",
+      "sha": "e9ac5960cde3b476daa2d4e5d72aee631d091474"
+    },
+    {
+      "name": "ditto/google-messages-pairing",
+      "sha": "9cf863f65b0cc225c7e86bdc36d93fbaa44cd41b"
+    },
+    {
+      "name": "ditto-harness-provider",
+      "sha": "20c8881de696882e5bf380923767d273016044c1"
+    },
+    {
+      "name": "feat/chat-knowledge-packets",
+      "sha": "ef6dbec65bcdcf967df5e38c64956b406dbec180"
+    },
+    {
+      "name": "feat/desktop-computer-use",
+      "sha": "d30f75371f4d6dfec39c394e58cda65adeacfec7"
+    },
+    {
+      "name": "feat/desktop-provider-runtime",
+      "sha": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703"
+    },
+    {
+      "name": "feat/discord-accessibility-replies",
+      "sha": "cdacc0098cffbf8d1ad10447c8802d4837cb6e8f"
+    },
+    {
+      "name": "feat/discord-imessage-adapters",
+      "sha": "1632af6c05bb9098040f23f73b65440add4fad0f"
+    },
+    {
+      "name": "feat/discord-live-inbox",
+      "sha": "486420b938a416024075159fefdf3653178ed162"
+    },
+    {
+      "name": "feat/discord-media-cache",
+      "sha": "2e710d17012d0100b860a28fe4014dbad63793bb"
+    },
+    {
+      "name": "feat/live-mode",
+      "sha": "417e698d079795c080c5ea559e99e7ee640f259f"
+    },
+    {
+      "name": "feat/local-chat-foundation",
+      "sha": "9965f945f995a7f0285d3837fad767ef3c71f861"
+    },
+    {
+      "name": "feat/native-chat-driver-core",
+      "sha": "78631194a417c6512c200d1f4d3946cb90e14198"
+    },
+    {
+      "name": "feat/omnisynth-toolkit",
+      "sha": "d734e95d6bb84dfb928d1efaaec0c87b2c9d7bab"
+    },
+    {
+      "name": "feat/telegram-local-bridge",
+      "sha": "0162e39ee53158899314b85737e0dee7820988cb"
+    },
+    {
+      "name": "feat/unified-ditto-desktop",
+      "sha": "8765776e00e65e2e5fe8588e2f9cf5b141f093b2"
+    },
+    {
+      "name": "feat/unified-inbox",
+      "sha": "747ebe9d77e4f218b8fc2e715dcb8bdf2b8cf3c4"
+    },
+    {
+      "name": "fix/discord-attachment-cdn-host",
+      "sha": "028c74f56c65bb1571b386e4f0b9555998a855b9"
+    },
+    {
+      "name": "main",
+      "sha": "3af5058c8a4308d303e682537bf053d5fbdbce65"
+    },
+    {
+      "name": "pr-assets/live-client",
+      "sha": "fd606f9dd74d10be2a5931995a8ba399fbf6a71c"
+    },
+    {
+      "name": "pr-assets/live-composer-launcher",
+      "sha": "1afec3eae87373d295e901ffc27b5574a67ff038"
+    }
+  ],
+  "branchesPages": 1,
+  "pulls": [
+    {
+      "number": 45,
+      "title": "feat(desktop): Live launcher in the composer like the web app",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-25T00:47:40Z",
+      "updatedAt": "2026-10-25T00:47:41Z",
+      "head": "claude/live-composer-launcher-a94693",
+      "headSha": "d92f7d6edc503fc41a3aebc4bf655db1139064d7",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/desktop-computer-use",
+      "baseSha": "b8b2774267a9a0bf3752fc1a5d17e9e05c8e6007",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/45"
+    },
+    {
+      "number": 44,
+      "title": "feat(desktop): immersive Live Mode with computer use [DITTO-1420]",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-24T07:14:07Z",
+      "updatedAt": "2026-10-24T07:14:07Z",
+      "head": "feat/live-mode",
+      "headSha": "417e698d079795c080c5ea559e99e7ee640f259f",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/desktop-computer-use",
+      "baseSha": "a815f15181d35198966663fd1bfbf3210df3ddca",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/44"
+    },
+    {
+      "number": 43,
+      "title": "fix(desktop): live mode QA fixes",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-24T07:00:37Z",
+      "updatedAt": "2026-10-24T07:00:37Z",
+      "head": "claude/qa-live-ux-b1c133",
+      "headSha": "39f91351c843da089408d8aa40ab4efe5da9300e",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/live-mode",
+      "baseSha": "f12144e7531de371a9d021c56720479e379f3b8e",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/43"
+    },
+    {
+      "number": 42,
+      "title": "fix(desktop): live mode audit fixes and contract tests",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-24T07:05:57Z",
+      "updatedAt": "2026-10-24T07:05:57Z",
+      "head": "claude/qa-live-audit-77dd88",
+      "headSha": "ae18ca7e423cfc477abffc091057223098c0665b",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/live-mode",
+      "baseSha": "bbc1e0956cb788fddaf3a9f1aa1e0fb56d8fabfc",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/42"
+    },
+    {
+      "number": 41,
+      "title": "feat(desktop): live mode drives Ditto through the web orchestrator",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-24T06:02:25Z",
+      "updatedAt": "2026-10-24T06:02:25Z",
+      "head": "claude/live-orchestrator-foldin-413db0",
+      "headSha": "1d39cd8c42b1896c86170d4b52f9ec73505f7e1f",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/live-mode",
+      "baseSha": "ab44fa460752834a2e63318c23e08d0c9b58dec4",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/41"
+    },
+    {
+      "number": 40,
+      "title": "feat(desktop): live mode main-process bridge",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-24T04:53:48Z",
+      "updatedAt": "2026-10-24T04:53:48Z",
+      "head": "claude/live-bridge-e47b49",
+      "headSha": "6f9349b04b9027eccaf0dad60951865ab888d213",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/live-mode",
+      "baseSha": "e54cee0921dff0da665c21bf1e84bff511ac19fa",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/40"
+    },
+    {
+      "number": 39,
+      "title": "feat(desktop): live mode realtime client and aura",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-24T04:53:51Z",
+      "updatedAt": "2026-10-24T04:53:52Z",
+      "head": "claude/live-client-ce0d77",
+      "headSha": "edf8fa4ef95b9b72943e69c096cc79d2a3dede1c",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/live-mode",
+      "baseSha": "e54cee0921dff0da665c21bf1e84bff511ac19fa",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/39"
+    },
+    {
+      "number": 38,
+      "title": "feat(desktop): live mode aura overlay",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-24T05:12:51Z",
+      "updatedAt": "2026-10-24T05:12:51Z",
+      "head": "claude/live-aura-shell-ea1b3d",
+      "headSha": "79e099a4ec874952fd4df00fd9c93eab795c2379",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/live-mode",
+      "baseSha": "0d664dff198510d681fd64ca1bd0d23f00c37b3e",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/38"
+    },
+    {
+      "number": 37,
+      "title": "fix: update node runtimes and electron certificate mitigation",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-23T01:55:26Z",
+      "updatedAt": "2026-10-23T01:55:26Z",
+      "head": "codex/gtm-89-node-security",
+      "headSha": "4708b684ade4cf4e6b1fd78013b1b94d39444bf2",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "fe7d5f0fef0429ac7e1bdb7a908770aeb46aca48",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/37"
+    },
+    {
+      "number": 36,
+      "title": "chore: sync upstream t3code 23bd75380 (644 commits), re-enable CI on free runners",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-23T04:29:06Z",
+      "updatedAt": "2026-10-23T04:29:06Z",
+      "head": "claude/desktop-upstream-sync-20261022",
+      "headSha": "5aa762abf5c1b13734d903b24468b37ec41b4d4f",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "331e6a66eb67a000b3f89e4df7f75647803f782c",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/36"
+    },
+    {
+      "number": 35,
+      "title": "chore(claude): allow pull request merge commands",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": null,
+      "updatedAt": "2026-10-22T22:48:12Z",
+      "head": "codex/desktop-self-merge",
+      "headSha": "7dc5c038a0dcefa24db573fd9977079d4bcbf2d4",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "660793bf1439226b6ab3b8d5c3cc564aaebbecfa",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/35"
+    },
+    {
+      "number": 34,
+      "title": "fix(ditto): runtime QA fixes for the upstream sync (#33)",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-22T22:48:10Z",
+      "updatedAt": "2026-10-22T22:48:10Z",
+      "head": "claude/desktop-sync-qa-fixes-20261020",
+      "headSha": "8cd65d01b69a1600771f7b95e8a0d721f0892d88",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "claude/desktop-upstream-sync-20261019",
+      "baseSha": "393f897cdfce8747e5a46afe6f216fe175aad619",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/34"
+    },
+    {
+      "number": 33,
+      "title": "chore: catch up with upstream t3code via merge commit, add weekly sync",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-22T22:48:51Z",
+      "updatedAt": "2026-10-22T22:48:51Z",
+      "head": "claude/desktop-upstream-sync-20261019",
+      "headSha": "4998771858b1f43db1b1c198c69c8daf7a972075",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "660793bf1439226b6ab3b8d5c3cc564aaebbecfa",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/33"
+    },
+    {
+      "number": 32,
+      "title": "feat(desktop): add Computer Use for Ditto agents [DITTO-1001]",
+      "state": "open",
+      "draft": false,
+      "mergedAt": null,
+      "updatedAt": "2026-10-28T12:09:57Z",
+      "head": "feat/desktop-computer-use",
+      "headSha": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/32"
+    },
+    {
+      "number": 31,
+      "title": "feat(desktop): reuse T3 provider adapters in the Ditto shell",
+      "state": "open",
+      "draft": false,
+      "mergedAt": null,
+      "updatedAt": "2026-10-18T01:37:35Z",
+      "head": "feat/desktop-provider-runtime",
+      "headSha": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "660793bf1439226b6ab3b8d5c3cc564aaebbecfa",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/31"
+    },
+    {
+      "number": 30,
+      "title": "feat(desktop): unify Ditto Code, memory and local chats",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-10-16T00:46:55Z",
+      "updatedAt": "2026-10-16T00:46:55Z",
+      "head": "feat/unified-ditto-desktop",
+      "headSha": "8765776e00e65e2e5fe8588e2f9cf5b141f093b2",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "9bbf43866a3b81e971524ce35504f4af428d6e11",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/30"
+    },
+    {
+      "number": 29,
+      "title": "feat(server): omnisynth_* MCP tools for the OmniSynth DAW",
+      "state": "open",
+      "draft": false,
+      "mergedAt": null,
+      "updatedAt": "2026-10-17T21:15:34Z",
+      "head": "feat/omnisynth-toolkit",
+      "headSha": "d734e95d6bb84dfb928d1efaaec0c87b2c9d7bab",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "9bbf43866a3b81e971524ce35504f4af428d6e11",
+      "author": "omarzanji",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/29"
+    },
+    {
+      "number": 28,
+      "title": "chore: sync Ditto Desktop with upstream t3code",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-22T23:12:37Z",
+      "updatedAt": "2026-09-22T23:12:38Z",
+      "head": "codex/ditto-desktop-upstream-sync",
+      "headSha": "461d042b72e1f3494b80873c2a1e57fc236c3616",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "f9db2db546681ec1701a7608848dc8661b943337",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/28"
+    },
+    {
+      "number": 27,
+      "title": "chore: rebrand upstream T3 Code strings",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-13T23:10:24Z",
+      "updatedAt": "2026-09-13T23:12:06Z",
+      "head": "chore/rebrand-upstream-strings",
+      "headSha": "24e70e2bc733c057e263d9a43caff5432e645b27",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "c44fc56b231ff316ae61ad54ec4f068f6bb833a2",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/27"
+    },
+    {
+      "number": 26,
+      "title": "feat(server): Ditto host mode over the host bridge protocol",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-13T23:20:12Z",
+      "updatedAt": "2026-09-13T23:21:57Z",
+      "head": "feat/host-mode",
+      "headSha": "b7402bd895fdaa98e901af26e65673fe72012682",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "0186cf37eaeab9be8046cf4d566a5faed5b92174",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/26"
+    },
+    {
+      "number": 25,
+      "title": "feat(web): devices settings with Ditto host pairing and remote sessions",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-13T23:09:52Z",
+      "updatedAt": "2026-09-13T23:11:17Z",
+      "head": "feat/devices-pairing",
+      "headSha": "d9edfcdea3aab110b70c821b73579f9b90026d13",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "c44fc56b231ff316ae61ad54ec4f068f6bb833a2",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/25"
+    },
+    {
+      "number": 24,
+      "title": "chore: sync with t3code upstream dd6ba84dc96f",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-13T23:07:58Z",
+      "updatedAt": "2026-09-13T23:20:24Z",
+      "head": "sync/t3code-20260913",
+      "headSha": "c4240576e17a84f04ab224105d53c71663ba28c6",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "0e765429c9e5e74154db011460d1b9aae07567ec",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/24"
+    },
+    {
+      "number": 23,
+      "title": "feat(ditto): device-code sign-in and a Teleport thread action",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-13T23:08:29Z",
+      "updatedAt": "2026-09-13T23:08:31Z",
+      "head": "feat/teleport",
+      "headSha": "e5265cafdb8fa6838ac5d1e731f674be24dbb805",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "c44fc56b231ff316ae61ad54ec4f068f6bb833a2",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/23"
+    },
+    {
+      "number": 22,
+      "title": "fix(mobile): pin expo-sharing so the Release Smoke job resolves the patched version",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-03T23:06:27Z",
+      "updatedAt": "2026-09-03T23:06:46Z",
+      "head": "ditto/fix-release-smoke-expo-sharing",
+      "headSha": "e9ac5960cde3b476daa2d4e5d72aee631d091474",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "f3ef04cca6a68b28659a48bf0be27e466e7e9bff",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/22"
+    },
+    {
+      "number": 21,
+      "title": "feat(ditto): Google Messages pairing from Settings \u2192 Ditto Account",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-03T23:14:41Z",
+      "updatedAt": "2026-09-03T23:15:45Z",
+      "head": "ditto/google-messages-pairing",
+      "headSha": "9cf863f65b0cc225c7e86bdc36d93fbaa44cd41b",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "be0c7498838bb322fd207be669da594f98c0e159",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/21"
+    },
+    {
+      "number": 20,
+      "title": "feat(ditto): sign in with Ditto and a Ditto Account settings section",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-03T23:10:47Z",
+      "updatedAt": "2026-09-03T23:12:30Z",
+      "head": "ditto/cloud-sign-in",
+      "headSha": "270af3e70b7a5aef74ba7403055c19ea4c5d8440",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "6d816e0d2d20b4c010fdbb57f9711477f37f374f",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/20"
+    },
+    {
+      "number": 19,
+      "title": "feat(mobile): add account switch shortcut",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-03T00:15:48Z",
+      "updatedAt": "2026-09-03T00:15:48Z",
+      "head": "codex/v2-account-switcher",
+      "headSha": "67baa891c2ec84f73d9b5dc38876260e130c11ea",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "72b64c8fc0cfa1e4385cf4383eb13f71e8d9b310",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/19"
+    },
+    {
+      "number": 18,
+      "title": "feat(brand): apply Ditto identity across clients",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-01T01:26:43Z",
+      "updatedAt": "2026-09-01T01:26:46Z",
+      "head": "codex/ditto-v2-branding",
+      "headSha": "f2006dedb140748e5cc3cb101b9812d1a7434d1e",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "4e9ba85f7cfa9eedae587d87fbf1f073cb891e88",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/18"
+    },
+    {
+      "number": 17,
+      "title": "fix(discord): download attachments from the CDN host, not the media proxy",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-09-23T01:53:30Z",
+      "updatedAt": "2026-09-23T01:53:30Z",
+      "head": "fix/discord-attachment-cdn-host",
+      "headSha": "028c74f56c65bb1571b386e4f0b9555998a855b9",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "4e9ba85f7cfa9eedae587d87fbf1f073cb891e88",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/17"
+    },
+    {
+      "number": 16,
+      "title": "Add Telegram build configuration and curated fork operations",
+      "state": "open",
+      "draft": false,
+      "mergedAt": null,
+      "updatedAt": "2026-09-05T19:26:46Z",
+      "head": "codex/local-telegram-fork-ops",
+      "headSha": "04c20839c104247d069b3d7cd7228f7d1a5a369f",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "4e9ba85f7cfa9eedae587d87fbf1f073cb891e88",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/16"
+    },
+    {
+      "number": 15,
+      "title": "Sync fork with current upstream T3 Code",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T22:42:11Z",
+      "updatedAt": "2026-08-30T22:42:13Z",
+      "head": "codex/sync-upstream-t3code-20260830-2",
+      "headSha": "be53f629291efe5a903d122497c2ad881442ec74",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "ece7cc572dc6af1197bc69a566fed9ea795706d5",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/15"
+    },
+    {
+      "number": 14,
+      "title": "Sync fork with upstream T3 Code",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T20:31:05Z",
+      "updatedAt": "2026-08-30T20:31:07Z",
+      "head": "codex/sync-upstream-t3code-20260830",
+      "headSha": "b28486382dca95329fd8372f1b238bb5fb09e088",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "1e10c5e3cf1746c5befc33d8ae7daec872c1b41f",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/14"
+    },
+    {
+      "number": 12,
+      "title": "feat: define app-scoped native automation adapters",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T18:51:50Z",
+      "updatedAt": "2026-08-30T18:52:05Z",
+      "head": "feat/native-chat-driver-core",
+      "headSha": "78631194a417c6512c200d1f4d3946cb90e14198",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/telegram-local-bridge",
+      "baseSha": "0162e39ee53158899314b85737e0dee7820988cb",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/12"
+    },
+    {
+      "number": 11,
+      "title": "feat: attach chat knowledge packets to coding tasks",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T18:51:47Z",
+      "updatedAt": "2026-08-30T18:51:48Z",
+      "head": "feat/chat-knowledge-packets",
+      "headSha": "ef6dbec65bcdcf967df5e38c64956b406dbec180",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/discord-live-inbox",
+      "baseSha": "486420b938a416024075159fefdf3653178ed162",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/11"
+    },
+    {
+      "number": 10,
+      "title": "feat: add a local-first Telegram inbox bridge",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T18:51:48Z",
+      "updatedAt": "2026-08-30T18:51:49Z",
+      "head": "feat/telegram-local-bridge",
+      "headSha": "0162e39ee53158899314b85737e0dee7820988cb",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/chat-knowledge-packets",
+      "baseSha": "ef6dbec65bcdcf967df5e38c64956b406dbec180",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/10"
+    },
+    {
+      "number": 8,
+      "title": "feat: add a composite live Discord inbox",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T18:51:46Z",
+      "updatedAt": "2026-08-30T18:51:47Z",
+      "head": "feat/discord-live-inbox",
+      "headSha": "486420b938a416024075159fefdf3653178ed162",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/discord-accessibility-replies",
+      "baseSha": "cdacc0098cffbf8d1ad10447c8802d4837cb6e8f",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/8"
+    },
+    {
+      "number": 7,
+      "title": "feat: add a local Discord protocol sidecar",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T18:51:45Z",
+      "updatedAt": "2026-08-30T18:51:54Z",
+      "head": "feat/discord-accessibility-replies",
+      "headSha": "cdacc0098cffbf8d1ad10447c8802d4837cb6e8f",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/discord-media-cache",
+      "baseSha": "2e710d17012d0100b860a28fe4014dbad63793bb",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/7"
+    },
+    {
+      "number": 6,
+      "title": "Cache Discord media locally",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T18:51:44Z",
+      "updatedAt": "2026-08-30T18:51:44Z",
+      "head": "feat/discord-media-cache",
+      "headSha": "2e710d17012d0100b860a28fe4014dbad63793bb",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/unified-inbox",
+      "baseSha": "8728582533a3c1c621f0fead045f23fb98786ef6",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/6"
+    },
+    {
+      "number": 5,
+      "title": "Add local unified inbox and managed Discord sync",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T20:20:35Z",
+      "updatedAt": "2026-08-30T20:20:43Z",
+      "head": "feat/unified-inbox",
+      "headSha": "747ebe9d77e4f218b8fc2e715dcb8bdf2b8cf3c4",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/discord-imessage-adapters",
+      "baseSha": "1632af6c05bb9098040f23f73b65440add4fad0f",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/5"
+    },
+    {
+      "number": 3,
+      "title": "Add Discord and iMessage channel adapters",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T20:20:34Z",
+      "updatedAt": "2026-08-30T20:20:34Z",
+      "head": "feat/discord-imessage-adapters",
+      "headSha": "1632af6c05bb9098040f23f73b65440add4fad0f",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "feat/local-chat-foundation",
+      "baseSha": "9965f945f995a7f0285d3837fad767ef3c71f861",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/3"
+    },
+    {
+      "number": 2,
+      "title": "Define local-first universal chat foundation",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T20:20:33Z",
+      "updatedAt": "2026-08-30T20:20:33Z",
+      "head": "feat/local-chat-foundation",
+      "headSha": "9965f945f995a7f0285d3837fad767ef3c71f861",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "ditto-harness-provider",
+      "baseSha": "20c8881de696882e5bf380923767d273016044c1",
+      "author": "Peyton-Spencer",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/2"
+    },
+    {
+      "number": 1,
+      "title": "Add Ditto harness provider integration",
+      "state": "closed",
+      "draft": false,
+      "mergedAt": "2026-08-30T20:20:32Z",
+      "updatedAt": "2026-08-30T20:20:32Z",
+      "head": "ditto-harness-provider",
+      "headSha": "20c8881de696882e5bf380923767d273016044c1",
+      "headRepo": "ditto-assistant/ditto-desktop",
+      "base": "main",
+      "baseSha": "ff1761012af46ceb5f1ecc9b2be00aae288a1691",
+      "author": "nicktallen",
+      "url": "https://github.com/ditto-assistant/ditto-desktop/pull/1"
+    }
+  ],
+  "pullsPages": 1
+}

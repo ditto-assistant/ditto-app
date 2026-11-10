@@ -22,7 +22,8 @@
     "vite-env",
     "@capacitor/ios",
     "@faircopy/rules-nlp",
-    "basecoat-css"
+    "basecoat-css",
+    "conventional-changelog-conventionalcommits"
   ],
   "rules": {
     "files": "error",

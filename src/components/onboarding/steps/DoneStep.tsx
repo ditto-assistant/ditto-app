@@ -1,10 +1,11 @@
 import { Check, Coins, Minus } from "lucide-solid"
-import { For, type JSX, Show } from "solid-js"
+import { For, Show } from "solid-js"
 import type { OnboardingCredits } from "@/api/onboardingProfile"
 import StepFrame from "@/components/onboarding/StepFrame"
-import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 export type DoneSummaryItem = {
   id: string
@@ -35,7 +36,7 @@ export default function DoneStep(props: {
       return t(msg("{{name}} is ready"), { name: props.template.agentName })
     }
     if (allDone()) return t(msg("You're all set"))
-    if (doneCount() > 1) return t(msg("Good start"))
+    if (doneCount() > 1) return t(msg("You're in"))
     return t(msg("Ready when you are"))
   }
 
@@ -121,8 +122,8 @@ export default function DoneStep(props: {
       <Show when={balance() > 0}>
         <p class="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
           <Coins class="h-4 w-4" aria-hidden="true" />
-          {t(msg("{{amount}} free credits are in your balance."), {
-            amount: formatTokens(balance()),
+          {t(msg("You have {{amount}} in free credits."), {
+            amount: formatDollarBalance(balance()),
           })}
         </p>
       </Show>

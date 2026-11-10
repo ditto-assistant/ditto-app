@@ -12,7 +12,10 @@ import { hydrateTemporaryChats } from "@/lib/temporaryChats"
  */
 export function useTemporaryChatsStore(): void {
   const { user } = useAuth()
-  createEffect(() => {
-    hydrateTemporaryChats(user()?.uid ?? "")
-  })
+  createEffect(
+    () => user()?.uid ?? "",
+    (uid) => {
+      hydrateTemporaryChats(uid)
+    }
+  )
 }

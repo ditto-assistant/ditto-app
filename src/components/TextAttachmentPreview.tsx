@@ -1,11 +1,4 @@
-import {
-  createEffect,
-  createSignal,
-  For,
-  Match,
-  onCleanup,
-  Switch,
-} from "solid-js"
+import { createEffect, createSignal, For, Match, Switch } from "solid-js"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { Button } from "@/components/ui/button"
 import { T } from "@/i18n"
@@ -22,40 +15,42 @@ export default function TextAttachmentPreview(props: {
   const [failed, setFailed] = createSignal(false)
   const [retry, setRetry] = createSignal(0)
 
-  createEffect(() => {
-    const url = props.url
-    retry()
-    const controller = new AbortController()
-    let disposed = false
-    setContent("")
-    setLoading(true)
-    setFailed(false)
+  createEffect(
+    () => [props.url, retry()] as const,
+    ([url]) => {
+      const controller = new AbortController()
+      let disposed = false
+      setContent("")
+      setLoading(true)
+      setFailed(false)
 
-    const load = async () => {
-      const target = new URL(url, window.location.href)
-      const api = new URL(getAPIBaseURL(), window.location.href)
-      // Signed storage URLs must not receive the user's Ditto credentials.
-      const authenticated =
-        target.origin === window.location.origin || target.origin === api.origin
-      const response = authenticated
-        ? await fetchWithDittoHeaders(url, { signal: controller.signal })
-        : await fetch(url, { signal: controller.signal })
-      if (!response.ok) throw new Error("Attachment request failed")
-      const text = await response.text()
-      if (!disposed) setContent(text)
+      const load = async () => {
+        const target = new URL(url, window.location.href)
+        const api = new URL(getAPIBaseURL(), window.location.href)
+        // Signed storage URLs must not receive the user's Ditto credentials.
+        const authenticated =
+          target.origin === window.location.origin ||
+          target.origin === api.origin
+        const response = authenticated
+          ? await fetchWithDittoHeaders(url, { signal: controller.signal })
+          : await fetch(url, { signal: controller.signal })
+        if (!response.ok) throw new Error("Attachment request failed")
+        const text = await response.text()
+        if (!disposed) setContent(text)
+      }
+      void load()
+        .catch(() => {
+          if (!disposed) setFailed(true)
+        })
+        .finally(() => {
+          if (!disposed) setLoading(false)
+        })
+      return () => {
+        disposed = true
+        controller.abort()
+      }
     }
-    void load()
-      .catch(() => {
-        if (!disposed) setFailed(true)
-      })
-      .finally(() => {
-        if (!disposed) setLoading(false)
-      })
-    onCleanup(() => {
-      disposed = true
-      controller.abort()
-    })
-  })
+  )
 
   return (
     <div

@@ -1,4 +1,4 @@
-import { ThumbsDown, ThumbsUp } from "@/components/v2/V2AppIcons"
+import { ThumbsDown, ThumbsUp } from "@/components/shell/AppIcons"
 import { Component, createSignal, Show } from "solid-js"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
@@ -63,7 +63,7 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
 
   return (
     <Dialog open={props.open} onOpenChange={handleOpenChange}>
-      <DialogContent class="v2-message-dialog max-w-sm sm:max-w-md">
+      <DialogContent class="message-dialog max-w-sm sm:max-w-md">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <Show

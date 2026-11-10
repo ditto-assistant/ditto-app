@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
@@ -14,8 +14,8 @@ import { cn } from "@/lib/utils"
  * fell through to `document` — which never scrolls in this app, since the shell
  * is fixed and every surface scrolls an inner container — so auto-paging stayed
  * armed by nothing for the life of the sentinel. The phone's chats surface
- * stopped at its first page, and the desktop rail, whose control is
- * deliberately invisible (`quiet`), had no way to load older chats at all.
+ * stopped at its first page, and the desktop rail, whose control was
+ * formerly invisible (`quiet`), had no way to load older chats at all.
  */
 function scrollerFor(element: HTMLElement): HTMLElement | Document {
   let node: HTMLElement | null = element.parentElement
@@ -50,7 +50,7 @@ function scrollerFor(element: HTMLElement): HTMLElement | Document {
  *   pages the sentinel stops arming itself and waits for an explicit action,
  *   so "load as you scroll" cannot become "download the whole history".
  * - **It never becomes keyboard-inaccessible.** A real focusable button is
- *   always rendered — quiet, but present — because an observer that only fires
+ *   always rendered and visible because an observer that only fires
  *   on scroll strands keyboard and screen-reader users at the end of the list.
  *   It is also the fallback where `IntersectionObserver` is unavailable, and
  *   the way to page a list that is too short to scroll at all.
@@ -77,10 +77,9 @@ export function InfiniteListSentinel(props: {
   rootMargin?: string
   class?: string
   /**
-   * Keep the button operable but out of sight. Used where the visible button
-   * would read as chrome the design does not want (the V2 chats directory
-   * loads older pages on scroll) — the control stays focusable and clickable
-   * so keyboard, screen-reader, and too-short-to-scroll users can still page.
+   * Use compact spacing for sidebar lanes. The observed target and manual
+   * control stay in normal flow: clipping either with sr-only makes intersection
+   * detection unreliable and strands pointer users after automatic paging.
    */
   quiet?: boolean
 }) {
@@ -110,61 +109,68 @@ export function InfiniteListSentinel(props: {
   // resolved while the sentinel may still be off-document (see `scrollerFor`).
   // Only THIS list's own scroller counts: a scroll of some outer container the
   // sentinel merely sits inside is not the user reading this list, and arming
-  // on it would page a rail nobody has touched — which, for a `quiet` sentinel
-  // that is always within `rootMargin`, means pages landing under an open menu.
-  createEffect(() => {
-    const element = sentinel()
-    if (!element || scrolled()) return
-    const onScroll = (event: Event) => {
-      const target = event.target
-      // `contains` first: it is cheap, and it keeps the layout-flushing style
-      // read out of every scroll of an unrelated surface — a streaming chat
-      // transcript fires these continuously.
-      if (target !== document) {
-        if (!(target instanceof Node) || !target.contains(element)) return
+  // on it would page a rail nobody has touched, potentially adding rows under
+  // an open menu when the sentinel is already near the viewport.
+  createEffect(
+    () => (!scrolled() ? sentinel() : undefined),
+    (element) => {
+      if (!element) return
+      const onScroll = (event: Event) => {
+        const target = event.target
+        // `contains` first: it is cheap, and it keeps the layout-flushing style
+        // read out of every scroll of an unrelated surface — a streaming chat
+        // transcript fires these continuously.
+        if (target !== document) {
+          if (!(target instanceof Node) || !target.contains(element)) return
+        }
+        if (target === scrollerFor(element)) setScrolled(true)
       }
-      if (target === scrollerFor(element)) setScrolled(true)
+      document.addEventListener("scroll", onScroll, {
+        capture: true,
+        passive: true,
+      })
+      return () =>
+        document.removeEventListener("scroll", onScroll, { capture: true })
     }
-    document.addEventListener("scroll", onScroll, {
-      capture: true,
-      passive: true,
-    })
-    onCleanup(() =>
-      document.removeEventListener("scroll", onScroll, { capture: true })
-    )
-  })
+  )
 
-  createEffect(() => {
-    const element = sentinel()
-    // Re-arm whenever any input changes: once a fetch settles the observer has
-    // to be recreated, or a sentinel still on screen would never fire again.
-    const armed =
-      !!element &&
-      scrolled() &&
-      props.hasMore() &&
-      !props.isFetching() &&
-      !failed() &&
-      !autoExhausted()
-    if (!armed) return
-    if (typeof IntersectionObserver === "undefined") return
+  createEffect(
+    () => {
+      const element = sentinel()
+      // Re-arm whenever any input changes: once a fetch settles the observer has
+      // to be recreated, or a sentinel still on screen would never fire again.
+      const armed =
+        !!element &&
+        scrolled() &&
+        props.hasMore() &&
+        !props.isFetching() &&
+        !failed() &&
+        !autoExhausted()
+      return armed
+        ? { element, rootMargin: props.rootMargin ?? "600px 0px" }
+        : undefined
+    },
+    (target) => {
+      if (!target || typeof IntersectionObserver === "undefined") return
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) request(true)
-      },
-      { rootMargin: props.rootMargin ?? "600px 0px" }
-    )
-    observer.observe(element)
-    onCleanup(() => observer.disconnect())
-  })
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) request(true)
+        },
+        { rootMargin: target.rootMargin }
+      )
+      observer.observe(target.element)
+      return () => observer.disconnect()
+    }
+  )
 
   return (
     <Show when={props.hasMore() || props.isFetching() || failed()}>
       <div
         ref={setSentinel}
         class={cn(
-          "flex flex-col items-center gap-1 px-3 py-2",
-          props.quiet && "sr-only",
+          "flex flex-col items-center gap-1",
+          props.quiet ? "px-1 py-0" : "px-3 py-2",
           props.class
         )}
         data-infinite-sentinel={props.label}

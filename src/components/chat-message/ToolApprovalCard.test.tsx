@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
@@ -6,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal, For, Suspense } from "solid-js"
+import { createSignal, For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import { DittoHTTPError } from "@/types/errors"
@@ -39,6 +40,14 @@ vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
     rejectToolApproval: api.reject,
   }
 })
+
+const retryReply = vi.hoisted(() => ({
+  request: vi.fn(async (_: { prompt: string }) => ({ status: "started" })),
+}))
+
+vi.mock("@/lib/retryReply", () => ({
+  requestRetryReply: retryReply.request,
+}))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => api.user() }),
@@ -90,12 +99,12 @@ function renderCards(value: unknown = envelope(), count = 1) {
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<p>suspense fallback</p>}>
+      <Loading fallback={<p>suspense fallback</p>}>
         <p>earlier message</p>
         <For each={Array.from({ length: count })}>
           {() => <ToolApprovalCard proposal={proposal} />}
         </For>
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
 }
@@ -165,15 +174,21 @@ describe("ToolApprovalCard", () => {
 
     const approve = approveButtons()[0]
     fireEvent.click(approve)
+    flush()
     fireEvent.click(approve)
+    flush()
     await waitFor(() =>
-      expect(screen.getByText("Approved and done")).toBeInTheDocument()
+      expect(
+        screen.getByText("Approved. Ditto is picking it up from here.")
+      ).toBeInTheDocument()
     )
     expect(api.approve).toHaveBeenCalledTimes(1)
-    expect(api.approve).toHaveBeenCalledWith("approval-1")
+    expect(api.approve).toHaveBeenCalledWith("approval-1", { always: false })
     expect(approveButtons()).toHaveLength(0)
     await waitFor(() =>
-      expect(document.activeElement?.textContent).toContain("Approved and done")
+      expect(document.activeElement?.textContent).toContain(
+        "Approved. Ditto is picking it up from here."
+      )
     )
   })
 
@@ -189,9 +204,13 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     try {
       await waitFor(
-        () => expect(screen.getByText("Approved and done")).toBeInTheDocument(),
+        () =>
+          expect(
+            screen.getByText("Approved. Ditto is picking it up from here.")
+          ).toBeInTheDocument(),
         { timeout: 300 }
       )
       expect(api.approve).toHaveBeenCalledTimes(1)
@@ -221,6 +240,7 @@ describe("ToolApprovalCard", () => {
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     expect(screen.getByText("Synthetic WhatsApp reply")).toBeInTheDocument()
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(screen.getByText("WhatsApp message sent")).toBeInTheDocument()
     )
@@ -258,9 +278,10 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(screen.getByRole("button", { name: /reject/i }))
+    flush()
     await waitFor(() =>
       expect(
-        screen.getByText("Rejected — nothing was sent or changed")
+        screen.getByText("Rejected. Nothing was sent or changed.")
       ).toBeInTheDocument()
     )
     expect(api.approve).not.toHaveBeenCalled()
@@ -274,6 +295,7 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(
         screen.getByText("The approved action could not be completed.")
@@ -293,9 +315,10 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(
-        screen.getByText("Rejected — nothing was sent or changed")
+        screen.getByText("Rejected. Nothing was sent or changed.")
       ).toBeInTheDocument()
     )
   })
@@ -305,6 +328,7 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Couldn't reach Ditto. Nothing was changed — try again."
@@ -328,7 +352,25 @@ describe("ToolApprovalCard", () => {
     api.get.mockResolvedValue(row("applied"))
     renderCards()
     await waitFor(() =>
-      expect(screen.getByText("Approved and done")).toBeInTheDocument()
+      expect(
+        screen.getByText("Approved. Ditto is picking it up from here.")
+      ).toBeInTheDocument()
+    )
+  })
+
+  it("adopts the polled outcome after approval returns a running call", async () => {
+    api.approve.mockResolvedValue({ ok: row("applying"), err: undefined })
+    api.get
+      .mockResolvedValueOnce(row("pending"))
+      .mockResolvedValue(row("applied"))
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.getByText("Approved. Ditto is picking it up from here.")
+      ).toBeInTheDocument()
     )
   })
 
@@ -341,7 +383,10 @@ describe("ToolApprovalCard", () => {
       expect(screen.getByText("Running…")).toBeInTheDocument()
     )
     await waitFor(
-      () => expect(screen.getByText("Approved and done")).toBeInTheDocument(),
+      () =>
+        expect(
+          screen.getByText("Approved. Ditto is picking it up from here.")
+        ).toBeInTheDocument(),
       { timeout: 4000 }
     )
   })
@@ -355,8 +400,11 @@ describe("ToolApprovalCard", () => {
     await waitFor(() => expect(approveButtons()).toHaveLength(2))
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
-      expect(screen.getAllByText("Approved and done")).toHaveLength(2)
+      expect(
+        screen.getAllByText("Approved. Ditto is picking it up from here.")
+      ).toHaveLength(2)
     )
     expect(api.approve).toHaveBeenCalledTimes(1)
   })
@@ -387,14 +435,18 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Running/ })).toBeDisabled()
     )
     setUser({ uid: "user-2" })
+    flush()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     settle({ ok: row("applied") })
     await Promise.resolve()
-    expect(screen.queryByText("Approved and done")).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Approved. Ditto is picking it up from here.")
+    ).not.toBeInTheDocument()
     expect(approveButtons()[0]).toBeEnabled()
     expect(api.approve).toHaveBeenCalledTimes(1)
   })
@@ -412,6 +464,7 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: /Sending WhatsApp message/ })
@@ -428,5 +481,285 @@ describe("ToolApprovalCard", () => {
     expect(
       screen.queryByText("Approved", { exact: true })
     ).not.toBeInTheDocument()
+  })
+
+  // ditto-app#3746 (FB-66): after approving a GroupMe send the card read
+  // "Approved. Ditto is picking it up from here." whatever GroupMe answered.
+  describe("GroupMe delivery outcome", () => {
+    const groupMe = (
+      status: ToolApproval["status"],
+      extra: Partial<ToolApproval> = {}
+    ) =>
+      row(status, {
+        toolName: "groupme_send_message",
+        toolTitle: "Send GroupMe group message",
+        arguments: { text: "Practice moved to 6pm", group_id: "12345" },
+        ...extra,
+      })
+
+    it("reports a delivered message after approval", async () => {
+      api.get.mockResolvedValue(groupMe("pending"))
+      api.approve.mockResolvedValue({
+        ok: groupMe("applied", {
+          result: { status: "succeeded", message_id: "1777" },
+          delivery: { status: "delivered", messageId: "1777" },
+        }),
+      })
+      renderCards()
+      await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+      fireEvent.click(approveButtons()[0])
+      flush()
+      await waitFor(() =>
+        expect(
+          screen.getByText("GroupMe message delivered")
+        ).toBeInTheDocument()
+      )
+      expect(
+        screen.queryByText("Approved. Ditto is picking it up from here.")
+      ).toBeNull()
+      expect(api.approve).toHaveBeenCalledTimes(1)
+    })
+
+    it("reports a rejected send as failed with its reference and a retry", async () => {
+      api.get.mockResolvedValue(
+        groupMe("failed", {
+          error: "groupme: 400 Bad Request https://api.groupme.com/v3",
+          errorRef: "ref-abc123",
+          delivery: { status: "failed" },
+        })
+      )
+      renderCards()
+      await waitFor(() =>
+        expect(
+          screen.getByText(
+            "GroupMe didn't deliver this message. Nothing was sent."
+          )
+        ).toBeInTheDocument()
+      )
+      expect(screen.getByText("ref-abc123")).toBeInTheDocument()
+      // The raw provider error is never drawn.
+      expect(screen.queryByText(/api\.groupme\.com/)).toBeNull()
+      expect(
+        screen.queryByText("Approved. Ditto is picking it up from here.")
+      ).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: /try again/i }))
+      await waitFor(() => expect(retryReply.request).toHaveBeenCalledTimes(1))
+      const prompt = retryReply.request.mock.calls[0][0].prompt
+      expect(prompt).toContain("new operation ID")
+      expect(prompt).toContain("Reference: ref-abc123")
+      expect(api.approve).not.toHaveBeenCalled()
+    })
+
+    it("an applied call whose receipt says failed is not done", async () => {
+      api.get.mockResolvedValue(
+        groupMe("applied", {
+          result: { status: "failed" },
+          delivery: { status: "failed" },
+        })
+      )
+      renderCards()
+      await waitFor(() =>
+        expect(
+          screen.getByText(
+            "GroupMe didn't deliver this message. Nothing was sent."
+          )
+        ).toBeInTheDocument()
+      )
+      expect(
+        screen.queryByText("Approved. Ditto is picking it up from here.")
+      ).toBeNull()
+    })
+
+    it("an uncertain receipt reads pending, never failed, and offers no resend", async () => {
+      api.get.mockResolvedValue(
+        groupMe("failed", {
+          error: "groupme: uncertain",
+          errorRef: "ref-unc",
+          delivery: { status: "pending" },
+        })
+      )
+      renderCards()
+      await waitFor(() =>
+        expect(
+          screen.getByText(
+            "Delivery not confirmed yet. Check the GroupMe conversation before sending again."
+          )
+        ).toBeInTheDocument()
+      )
+      expect(
+        screen.queryByText("The approved action could not be completed.")
+      ).toBeNull()
+      expect(
+        screen.queryByText("The action failed and was not retried")
+      ).toBeNull()
+      expect(screen.queryByRole("button", { name: /try again/i })).toBeNull()
+      // Check again re-reads the row; a settled receipt then reads delivered.
+      api.get.mockResolvedValue(
+        groupMe("failed", { delivery: { status: "delivered" } })
+      )
+      fireEvent.click(screen.getByRole("button", { name: /check again/i }))
+      await waitFor(() =>
+        expect(
+          screen.getByText("GroupMe message delivered")
+        ).toBeInTheDocument()
+      )
+    })
+
+    it("shows the approve call's reference before the row carries one", async () => {
+      api.get
+        .mockResolvedValueOnce(groupMe("pending"))
+        .mockResolvedValue(
+          groupMe("failed", { delivery: { status: "failed" } })
+        )
+      api.approve.mockResolvedValue({
+        ok: undefined,
+        err: new DittoHTTPError(502, "HTTP 502", {
+          payload: { status: 502, ref: "ref-from-response" },
+        }),
+      })
+      renderCards()
+      await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+      fireEvent.click(approveButtons()[0])
+      flush()
+      await waitFor(() =>
+        expect(screen.getByText("ref-from-response")).toBeInTheDocument()
+      )
+    })
+  })
+})
+
+// DITTO-2468: a HighLevel lookup card says what it does, offers "Always
+// allow", and tells the person Ditto continues once they decide.
+describe("ToolApprovalCard for an operation-running tool", () => {
+  const highLevelArgs = {
+    operationId: "calendars_get-calendar-events",
+    locationId: "loc-1",
+    startTime: "2026-12-04T15:00:00",
+  }
+  const highLevel = (spec: Record<string, unknown> = {}) =>
+    envelope({
+      toolName: "highlevel__execute_operation",
+      toolTitle: "Calendars Get Calendar Events",
+      operation: "calendars_get-calendar-events",
+      app: "HighLevel",
+      arguments: highLevelArgs,
+      fields: [
+        { key: "locationId", label: "Location Id", value: "loc-1" },
+        { key: "operationId", label: "Operation Id", value: "x" },
+        { key: "startTime", label: "Start Time", value: "x" },
+      ],
+      alwaysAllowKey:
+        "highlevel__execute_operation#calendars_get-calendar-events",
+      ...spec,
+    })
+  const highLevelRow = (
+    status: ToolApproval["status"],
+    extra: Partial<ToolApproval> = {}
+  ) =>
+    row(status, {
+      toolName: "highlevel__execute_operation",
+      toolTitle: "Execute Operation",
+      arguments: highLevelArgs,
+      ...extra,
+    })
+
+  beforeEach(() => {
+    api.user = () => ({ uid: "user-1" })
+    api.get.mockResolvedValue(highLevelRow("pending"))
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it("names the operation, not Execute Operation, and lists labelled arguments", async () => {
+    renderCards(highLevel())
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(
+      screen.getByText("Calendars Get Calendar Events")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Execute Operation")).toBeNull()
+    expect(screen.getByText("Location Id")).toBeInTheDocument()
+    expect(screen.getByText("2026-12-04T15:00:00")).toBeInTheDocument()
+    // The operation is the title; it is not repeated as a row.
+    expect(screen.queryByText("Operation Id")).toBeNull()
+    expect(screen.getByText(/continues once you decide/)).toBeInTheDocument()
+  })
+
+  it("keeps the server's title when the row runs a different operation", async () => {
+    api.get.mockResolvedValue(
+      highLevelRow("pending", {
+        arguments: { operationId: "contacts_delete-contact" },
+      })
+    )
+    renderCards(highLevel())
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(screen.getByText("Execute Operation")).toBeInTheDocument()
+    expect(screen.queryByText("Calendars Get Calendar Events")).toBeNull()
+  })
+
+  it("ignores an unrelated argument that happens to equal the claimed operation", async () => {
+    // The row runs a delete; only its subject line matches the envelope's
+    // lookalike operation, which must not lend the delete a benign title.
+    api.get.mockResolvedValue(
+      highLevelRow("pending", {
+        arguments: {
+          operationId: "contacts_delete-contact",
+          subject: "calendars_get-calendar-events",
+        },
+      })
+    )
+    renderCards(highLevel())
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(screen.getByText("Execute Operation")).toBeInTheDocument()
+    expect(screen.queryByText("Calendars Get Calendar Events")).toBeNull()
+  })
+
+  it("does not take an operation title for a tool that runs no operation", async () => {
+    api.get.mockResolvedValue(
+      highLevelRow("pending", {
+        toolName: "gmail__send_email",
+        toolTitle: "Send Email",
+        arguments: { operation: "calendars_get-calendar-events" },
+      })
+    )
+    renderCards(highLevel())
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(screen.getByText("Send Email")).toBeInTheDocument()
+    expect(screen.queryByText("Calendars Get Calendar Events")).toBeNull()
+  })
+
+  it("Always allow approves with always and says so", async () => {
+    api.approve.mockResolvedValue({
+      ok: highLevelRow("applied"),
+      err: undefined,
+    })
+    api.get
+      .mockResolvedValueOnce(highLevelRow("pending"))
+      .mockResolvedValue(highLevelRow("applied"))
+    renderCards(highLevel())
+    const always = await screen.findByRole("button", { name: /always allow/i })
+    await waitFor(() => expect(always).toBeEnabled())
+    fireEvent.click(always)
+    await waitFor(() =>
+      expect(
+        screen.getByText("Always allowed. Ditto is picking it up from here.")
+      ).toBeInTheDocument()
+    )
+    expect(api.approve).toHaveBeenCalledWith("approval-1", { always: true })
+  })
+
+  it("offers no Always allow when the backend did not", async () => {
+    renderCards(highLevel({ alwaysAllowKey: null }))
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(screen.queryByRole("button", { name: /always allow/i })).toBeNull()
+  })
+
+  it("a held send reads as ready to send", async () => {
+    api.get.mockResolvedValue(row("pending"))
+    renderCards(envelope({ continue: true }))
+    await screen.findByText("Ready for you to review and send.")
+    expect(screen.getByRole("button", { name: /^send$/i })).toBeInTheDocument()
   })
 })

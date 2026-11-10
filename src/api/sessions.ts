@@ -50,6 +50,16 @@ export const SessionMetadataSchema = z
       .object({ threadID: z.string().min(1), at: z.string().optional() })
       .optional()
       .catch(undefined),
+    // A chat folded into its agent's main chat (DITTO-2110): when its
+    // messages began and how many it holds, which place and gate its pill.
+    folded: z
+      .object({
+        firstAt: z.string().optional(),
+        lastAt: z.string().optional(),
+        pairs: z.number().int().optional(),
+      })
+      .optional()
+      .catch(undefined),
     // A Ditto Code task's thread: the task it records, and where it works.
     codeTask: z
       .object({
@@ -67,6 +77,15 @@ export const SessionMetadataSchema = z
     // their endpoint identity here. This — not the "inference:<slug>" default
     // title — is what identifies the thread, so renames never break it.
     kind: z.string().optional(),
+    remoteControl: z
+      .object({
+        sessionId: z.string(),
+        harness: z.string().optional(),
+        inference: z.enum(["router", "native"]),
+        transport: z.enum(["cli", "channels"]),
+      })
+      .optional()
+      .catch(undefined),
     inference: z
       .object({
         endpointId: z.string().optional(),
@@ -169,6 +188,9 @@ const SessionBaseSchema = z.object({
   threadKind: ThreadKindSchema.optional().catch(undefined),
   // Canonical v3 metadata carries the resolved Space for alias validation.
   kgID: z.string().optional(),
+  // Connected chats only: whether the chat saves to Ditto memories, which is
+  // what lets agents search it. Absent (older backends) means saving is on.
+  memorySaving: z.boolean().optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
   // Compact sidebar metadata. These fields are optional on legacy /sessions
@@ -262,6 +284,8 @@ export type CreateSessionParams = {
   /** Client-generated idempotency key for double-click/retry-safe creation. */
   clientRequestID?: string
   allowedTools?: string[]
+  /** Ask the new agent to speak first (backend flag `agent_welcome`). */
+  welcome?: boolean
 }
 
 export type UpdateSessionParams = {

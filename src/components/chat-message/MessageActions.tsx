@@ -1,6 +1,7 @@
 import {
   Bookmark,
   BookmarkCheck,
+  ChevronRight,
   ClipboardCopy,
   FileText,
   Link2,
@@ -8,16 +9,16 @@ import {
   Share2,
   Trash,
   Volume2,
-} from "@/components/v2/V2AppIcons"
-import { Component, createSignal, Show } from "solid-js"
+} from "@/components/shell/AppIcons"
+import { Component, createMemo, createSignal, Show } from "solid-js"
 import { marked } from "marked"
 import { toast } from "@/lib/toast"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
 import {
-  V2ResponseActionIcon,
-  V2ResponseActions,
-} from "@/components/v2/V2ResponseActions"
+  ResponseActionIcon,
+  ResponseActions,
+} from "@/components/shell/ResponseActions"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,6 +32,7 @@ import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { restoreMathSource, withMath } from "@/lib/markdownMath"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
@@ -40,9 +42,20 @@ import { notifyError } from "@/lib/errors"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 import { canLinkMemoryInGraph } from "@/lib/memoryLinks"
 import MemoryShareDialog from "./MemoryShareDialog"
+import ForwardToAgentMenu from "./ForwardToAgentMenu"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
 import { useResponseDocument } from "./useResponseDocument"
+import { usageCostLabel } from "./TokenUsageDisplay"
+import UsageDetailsDialog from "./UsageDetailsDialog"
+import {
+  autoEffortLabel,
+  autoTierName,
+  modelNameReader,
+  savedAutoDecision,
+  useOptionalQueryClient,
+} from "@/lib/autoDecision"
+import type { TokenUsage } from "@/api/LLM"
 
 interface MessageActionsProps {
   isUser: boolean
@@ -50,6 +63,11 @@ interface MessageActionsProps {
   timestampLabel?: string
   /** Exact model provenance stays available without repeating it above each answer. */
   modelLabel?: string
+  /**
+   * The reply's usage. Its model and cost head the ⋯ menu, which opens the
+   * full breakdown; nothing about cost is drawn on the reply itself.
+   */
+  usage?: TokenUsage
   /** Ordinary user messages keep Copy and Edit in the single More menu. */
   compactUser?: boolean
   /** Ordinary replies offer document actions once, through More. */
@@ -66,6 +84,11 @@ interface MessageActionsProps {
   copyUnformattedSource?: string
   /** Save the actual answer, never rendered tool metadata. */
   saveResponseSource?: string
+  /**
+   * The message text another agent can be handed ("Send to another agent").
+   * Only the chat feed passes it: the menu needs the chat shell around it.
+   */
+  forwardSource?: string
   pairID: string
   /** Immutable canonical KG of the rendered source pair. */
   kgID?: string
@@ -99,6 +122,8 @@ const paragraphTags = "h1, h2, h3, h4, h5, h6, p, blockquote, pre, table"
  */
 export const renderedMarkdownToPlainText = (element: HTMLElement): string => {
   const clone = element.cloneNode(true) as HTMLElement
+  // Math copies as the TeX it was written in, not KaTeX's glyph spans.
+  restoreMathSource(clone)
 
   clone
     .querySelectorAll("script, style, [aria-hidden='true']")
@@ -141,7 +166,9 @@ export const markdownSourceToPlainText = (source: string): string => {
   const root = document.implementation
     .createHTMLDocument("")
     .createElement("div")
-  root.innerHTML = marked.parse(source, { async: false }) as string
+  root.innerHTML = withMath(
+    () => marked.parse(source, { async: false }) as string
+  )
   return renderedMarkdownToPlainText(root)
 }
 
@@ -161,6 +188,36 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const [copied, setCopied] = createSignal(false)
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   const [shareDialogOpen, setShareDialogOpen] = createSignal(false)
+  const [usageDialogOpen, setUsageDialogOpen] = createSignal(false)
+  // Every reply carries these menus, but few are ever opened: mount each
+  // dialog on its first open (then keep it, so closing still animates).
+  const openedOnce = (open: () => boolean) => {
+    let opened = false
+    return createMemo(() => (opened ||= open()))
+  }
+  const shareDialogMounted = openedOnce(shareDialogOpen)
+  const usageDialogMounted = openedOnce(usageDialogOpen)
+  const flagDialogMounted = openedOnce(flagDialogOpen)
+  // The model that answered, named as the model picker names it, and the price.
+  const readModelName = modelNameReader(useOptionalQueryClient())
+  const usageSummary = () => {
+    const usage = props.usage
+    if (!usage) return ""
+    const model = usage.execution?.finalModel ?? usage.model
+    return `${readModelName(model)} · ${usageCostLabel(usage, t)}`
+  }
+  // How Ditto tuned the request, when Auto did: the reply no longer carries it.
+  const tunedSummary = () => {
+    const decision = savedAutoDecision(props.usage)
+    if (!decision) return ""
+    const parts = [
+      autoTierName(decision.tier, t),
+      autoEffortLabel(decision.effort, t),
+    ].filter(Boolean)
+    return parts.length
+      ? t(msg("Tuned by Auto · {{choice}}"), { choice: parts.join(" · ") })
+      : t(msg("Tuned by Auto"))
+  }
   const [linkPending, setLinkPending] = createSignal(false)
   const { user } = useAuth()
   // A memory link names one saved turn in the viewer's personal graph. Rows
@@ -348,7 +405,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         props.isUser && "items-end"
       )}
     >
-      <V2ResponseActions isUser={props.isUser}>
+      <ResponseActions isUser={props.isUser}>
         <Show
           when={
             !props.isUser &&
@@ -361,7 +418,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         >
           <button
             type="button"
-            class="v2-response-save-document"
+            class="response-save-document"
             disabled={responseDocument.pending()}
             onClick={() =>
               responseDocument.saved()
@@ -387,11 +444,8 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             onClick={handleCopy}
             aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
           >
-            <Show
-              when={copied()}
-              fallback={<V2ResponseActionIcon name="copy" />}
-            >
-              <V2ResponseActionIcon
+            <Show when={copied()} fallback={<ResponseActionIcon name="copy" />}>
+              <ResponseActionIcon
                 name="check"
                 class="motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 motion-safe:duration-200"
               />
@@ -418,7 +472,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             disabled={props.isOptimistic}
             aria-label={t(msg("Edit message"))}
           >
-            <V2ResponseActionIcon name="edit" />
+            <ResponseActionIcon name="edit" />
           </Button>
         </Show>
 
@@ -441,14 +495,14 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             )}
             onClick={() => handleFeedbackClick("like")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
-            aria-pressed={feedback.feedbackType() === "like"}
+            aria-pressed={feedback.feedbackType() === "like" ? "true" : "false"}
             aria-label={
               feedback.feedbackType() === "like"
                 ? t(msg("Remove like"))
                 : t(msg("Like response"))
             }
           >
-            <V2ResponseActionIcon name="positive" />
+            <ResponseActionIcon name="positive" />
           </Button>
           <Button
             variant="ghost"
@@ -459,14 +513,16 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             )}
             onClick={() => handleFeedbackClick("dislike")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
-            aria-pressed={feedback.feedbackType() === "dislike"}
+            aria-pressed={
+              feedback.feedbackType() === "dislike" ? "true" : "false"
+            }
             aria-label={
               feedback.feedbackType() === "dislike"
                 ? t(msg("Remove dislike"))
                 : t(msg("Dislike response"))
             }
           >
-            <V2ResponseActionIcon name="negative" />
+            <ResponseActionIcon name="negative" />
           </Button>
         </Show>
 
@@ -483,19 +539,57 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             disabled={props.isOptimistic && !compactUserActions()}
             aria-label={t(msg("More actions"))}
           >
-            <V2ResponseActionIcon name="more" />
+            <ResponseActionIcon name="more" />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align={props.isUser ? "end" : "start"}
             class="min-w-[160px]"
             onCloseAutoFocus={(event) => {
               // The report dialog owns focus after its menu item is selected.
-              if (flagDialogOpen() || shareDialogOpen() || editFromMenu)
+              if (
+                flagDialogOpen() ||
+                shareDialogOpen() ||
+                usageDialogOpen() ||
+                editFromMenu
+              )
                 event.preventDefault()
               editFromMenu = false
             }}
           >
-            <Show when={props.timestampLabel || props.modelLabel}>
+            <Show when={props.usage}>
+              {/* The menu's metadata header, made the way into the receipt:
+                  it adds no row of its own to a menu that is already long. */}
+              <DropdownMenuItem
+                class="chat-message-menu-metadata gap-2 text-xs text-muted-foreground"
+                data-testid="message-usage-menu-item"
+                onSelect={() => setUsageDialogOpen(true)}
+              >
+                <span class="min-w-0 flex-1 space-y-1">
+                  <Show when={props.timestampLabel}>
+                    <span class="block">{props.timestampLabel}</span>
+                  </Show>
+                  <span class="block wrap-anywhere tabular-nums text-foreground/80">
+                    {usageSummary()}
+                  </span>
+                  <Show when={tunedSummary()}>
+                    <span
+                      class="block wrap-anywhere"
+                      data-testid="message-usage-tuned"
+                    >
+                      {tunedSummary()}
+                    </span>
+                  </Show>
+                  <span class="sr-only">
+                    <T>Usage details</T>
+                  </span>
+                </span>
+                <ChevronRight class="h-3.5 w-3.5 flex-none" />
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </Show>
+            <Show
+              when={!props.usage && (props.timestampLabel || props.modelLabel)}
+            >
               <div class="chat-message-menu-metadata max-w-72 space-y-1 px-2 py-1.5 text-xs font-normal text-muted-foreground">
                 <Show when={props.timestampLabel}>
                   <div>{props.timestampLabel}</div>
@@ -516,7 +610,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                   class="gap-2"
                   onSelect={() => void handleCopy()}
                 >
-                  <V2ResponseActionIcon name={copied() ? "check" : "copy"} />
+                  <ResponseActionIcon name={copied() ? "check" : "copy"} />
                   <span>{copied() ? <T>Copied!</T> : <T>Copy message</T>}</span>
                 </DropdownMenuItem>
               </Show>
@@ -529,7 +623,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                     handleEditClick()
                   }}
                 >
-                  <V2ResponseActionIcon name="edit" />
+                  <ResponseActionIcon name="edit" />
                   <span>
                     <T>Edit message</T>
                   </span>
@@ -550,7 +644,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 disabled={props.isOptimistic || feedback.isSubmitting()}
                 onSelect={() => handleFeedbackClick("like")}
               >
-                <V2ResponseActionIcon name="positive" />
+                <ResponseActionIcon name="positive" />
                 <span>
                   {feedback.feedbackType() === "like"
                     ? t(msg("Remove like"))
@@ -562,7 +656,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 disabled={props.isOptimistic || feedback.isSubmitting()}
                 onSelect={() => handleFeedbackClick("dislike")}
               >
-                <V2ResponseActionIcon name="negative" />
+                <ResponseActionIcon name="negative" />
                 <span>
                   {feedback.feedbackType() === "dislike"
                     ? t(msg("Remove dislike"))
@@ -692,6 +786,13 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               </DropdownMenuItem>
             </Show>
 
+            <Show when={props.forwardSource?.trim()}>
+              <ForwardToAgentMenu
+                text={() => props.forwardSource ?? ""}
+                disabled={props.isOptimistic}
+              />
+            </Show>
+
             <Show
               when={
                 !props.isUser && !props.hideActions.feedback && isWritable()
@@ -705,7 +806,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                   setFlagDialogOpen(true)
                 }}
               >
-                <V2ResponseActionIcon name="flag" />
+                <ResponseActionIcon name="flag" />
                 <span>
                   <T>Report response</T>
                 </span>
@@ -738,7 +839,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             </Show>
           </DropdownMenuContent>
         </DropdownMenu>
-      </V2ResponseActions>
+      </ResponseActions>
       <Show when={compactUserActions() && copied()}>
         <span class="sr-only" role="status">
           <T>Copied!</T>
@@ -786,7 +887,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Button>
         </div>
       </Show>
-      <Show when={canLinkMemory()}>
+      <Show when={canLinkMemory() && shareDialogMounted()}>
         <MemoryShareDialog
           open={shareDialogOpen()}
           pairID={props.pairID}
@@ -794,12 +895,24 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           returnFocus={() => moreActionsTrigger}
         />
       </Show>
-      <FeedbackFlagDialog
-        open={flagDialogOpen()}
-        onSubmit={handleFlagSubmit}
-        onClose={() => setFlagDialogOpen(false)}
-        returnFocus={() => moreActionsTrigger}
-      />
+      <Show when={usageDialogMounted() && props.usage}>
+        {(usage) => (
+          <UsageDetailsDialog
+            open={usageDialogOpen()}
+            usage={usage()}
+            onClose={() => setUsageDialogOpen(false)}
+            returnFocus={() => moreActionsTrigger}
+          />
+        )}
+      </Show>
+      <Show when={flagDialogMounted()}>
+        <FeedbackFlagDialog
+          open={flagDialogOpen()}
+          onSubmit={handleFlagSubmit}
+          onClose={() => setFlagDialogOpen(false)}
+          returnFocus={() => moreActionsTrigger}
+        />
+      </Show>
     </div>
   )
 }

@@ -26,6 +26,7 @@ import {
   DOCS_REVIEW_RUN_ID,
   isWorkflowsDocsInteractiveScenario,
 } from "../scenarios/workflowsDocs"
+import { setSimulatorCardFields } from "../mockChatState"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
 import { simulatorFlagOn } from "../simulatorFlags"
@@ -1350,6 +1351,10 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
         : {}),
     }
     chatCardStatuses.set(params.toolCallId, record)
+    // Written into the stored card like the backend, so history read later
+    // (another surface, a remount after a cache reset) shows the decision.
+    if (status === "dismissed")
+      setSimulatorCardFields(params.toolCallId, { status: "dismissed" })
     return record
   }),
 ]

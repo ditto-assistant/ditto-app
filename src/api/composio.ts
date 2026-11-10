@@ -41,6 +41,7 @@ export const ComposioCatalogSortSchema = z.enum([
 export type ComposioCatalogSort = z.infer<typeof ComposioCatalogSortSchema>
 
 export const ComposioConnectionSchema = z.object({
+  needsReconnect: z.boolean().optional(),
   id: z.string(),
   status: ComposioConnectedAccountStatusSchema,
   alias: z.string(),
@@ -58,6 +59,11 @@ export const ComposioConnectionSchema = z.object({
 export type ComposioConnection = z.infer<typeof ComposioConnectionSchema>
 
 export const ComposioAppSchema = z.object({
+  setupInstructions: z.string().optional(),
+  recommendationReason: z
+    .enum(["mentioned", "workflow"])
+    .optional()
+    .catch(undefined),
   slug: z.string(),
   name: z.string(),
   description: z.string(),
@@ -206,6 +212,30 @@ export function connectComposioApp(
   )
 }
 
+export function reconnectComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+): Promise<Result<ComposioConnectResponse>> {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/reconnect`,
+    ComposioConnectResponseSchema,
+    { method: "POST" }
+  )
+}
+
+export function checkComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+) {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/check`,
+    z.object({ status: z.enum(["valid", "reconnect_required"]) }),
+    { method: "POST" }
+  )
+}
+
 export function disconnectComposioApp(
   userId: string,
   slug: string,
@@ -284,11 +314,25 @@ export const ComposioConnectionCompletionSchema = z.object({
 export function completeComposioConnection(
   userId: string,
   slug: string,
-  connectionId: string
+  connectionId: string,
+  replyTarget?: ComposioReplyTarget
 ) {
+  const query = replyTarget
+    ? "?" +
+      new URLSearchParams({
+        replyThreadId: replyTarget.threadId,
+        replyKG: replyTarget.kgID,
+      }).toString()
+    : ""
   return fetchDittoAPI(
-    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/complete`,
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/complete${query}`,
     ComposioConnectionCompletionSchema,
     { method: "POST" }
   )
+}
+
+/** Immutable chat destination captured before starting hosted authorization. */
+export interface ComposioReplyTarget {
+  threadId: string
+  kgID: string
 }

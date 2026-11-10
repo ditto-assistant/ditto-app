@@ -16,6 +16,15 @@ export function mainAgentDisplayName(name?: string): string {
     : "Main Ditto"
 }
 
+/**
+ * Whether an agent id names a Main: the personal alias "main", or a Space's
+ * Main, whose identity is always minted as `main:<kgID>` (see
+ * `isCanonicalSpaceMainSession`).
+ */
+export function isMainAgentID(agentId: string | undefined): boolean {
+  return agentId === "main" || !!agentId?.startsWith("main:")
+}
+
 /** Only this exact returned identity can resolve the Main alias in a Space. */
 export function isCanonicalSpaceMainSession(
   session: Session,

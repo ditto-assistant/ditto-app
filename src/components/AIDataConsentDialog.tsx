@@ -87,7 +87,7 @@ export function AIDataConsentDetails(props: AIDataConsentDetailsProps) {
         {(error) => (
           <p
             role="alert"
-            class="v2-feedback-callout rounded-md border border-border bg-muted/25 p-2 text-sm text-foreground"
+            class="feedback-callout rounded-md border border-border bg-muted/25 p-2 text-sm text-foreground"
           >
             {error()}
           </p>

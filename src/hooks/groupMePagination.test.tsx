@@ -1,6 +1,6 @@
 import { renderHook, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { afterEach, expect, it, vi } from "vitest"
 import type { ConnectorMessage } from "@/api/connectors"
 
@@ -33,6 +33,7 @@ import {
   useConnectorMessages,
   useConnectorAutoSync,
 } from "./useConnectorMessages"
+import type { JSX } from "@solidjs/web"
 
 afterEach(() => {
   vi.clearAllMocks()

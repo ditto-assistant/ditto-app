@@ -1,0 +1,105 @@
+[
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/telegram-sidecar/NOTICE.md",
+    "destination": "desktop/runtime/native-src/telegram-sidecar/NOTICE.md",
+    "sourceSha256": "53d9d4b29d2c15477976486216b8a910ab1bd4fa9d0691b014931f3e2ef7926f",
+    "destinationSha256": "53d9d4b29d2c15477976486216b8a910ab1bd4fa9d0691b014931f3e2ef7926f",
+    "disposition": "Bounded standalone native helper; login/session/Keychain integration not activated.",
+    "supersedes": {
+      "source": "native/telegram-sidecar/NOTICE.md",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "53d9d4b29d2c15477976486216b8a910ab1bd4fa9d0691b014931f3e2ef7926f",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/telegram-sidecar/go.mod",
+    "destination": "desktop/runtime/native-src/telegram-sidecar/go.mod",
+    "sourceSha256": "6a79f9dbdc68919f7c5c258aa375c310c47f8f415627612ba37928c7d30f4c2f",
+    "destinationSha256": "6a79f9dbdc68919f7c5c258aa375c310c47f8f415627612ba37928c7d30f4c2f",
+    "disposition": "Bounded standalone native helper; login/session/Keychain integration not activated.",
+    "supersedes": {
+      "source": "native/telegram-sidecar/go.mod",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "6a79f9dbdc68919f7c5c258aa375c310c47f8f415627612ba37928c7d30f4c2f",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/telegram-sidecar/go.sum",
+    "destination": "desktop/runtime/native-src/telegram-sidecar/go.sum",
+    "sourceSha256": "1fc6f91859eec048d48b5a2cabd8c0d7b66c86f7296e85bfed8fc70d05ed4b5a",
+    "destinationSha256": "1fc6f91859eec048d48b5a2cabd8c0d7b66c86f7296e85bfed8fc70d05ed4b5a",
+    "disposition": "Bounded standalone native helper; login/session/Keychain integration not activated.",
+    "supersedes": {
+      "source": "native/telegram-sidecar/go.sum",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "1fc6f91859eec048d48b5a2cabd8c0d7b66c86f7296e85bfed8fc70d05ed4b5a",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/telegram-sidecar/main.go",
+    "destination": "desktop/runtime/native-src/telegram-sidecar/main.go",
+    "sourceSha256": "5bd9fcbb8367c9f3626efc77ca6659cbb2d650d73ecf375c7605dafed617fb3e",
+    "destinationSha256": "b60a427d4423248744c32f08e98bc7dd2fb3d7902f68bfc092f5d146b162d7a2",
+    "disposition": "Bounded standalone native helper; login/session/Keychain integration not activated.",
+    "supersedes": {
+      "source": "native/telegram-sidecar/main.go",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "84e3d02cfb9ce14dfdb61d77911cfb9b565cf08dfa8e9ed8476eaea49680517e",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    },
+    "adaptation": "Add read-only message.receipt dispatch to reconcile uncertain sends without repeating MTProto operations."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/telegram-sidecar/main_test.go",
+    "destination": "desktop/runtime/native-src/telegram-sidecar/main_test.go",
+    "sourceSha256": "c02dde4a5e40ff30ba6ca73e48b9626c674148a86ab5842ae7f14aace6b63ec7",
+    "destinationSha256": "c02dde4a5e40ff30ba6ca73e48b9626c674148a86ab5842ae7f14aace6b63ec7",
+    "disposition": "Bounded standalone native helper; login/session/Keychain integration not activated.",
+    "supersedes": {
+      "source": "native/telegram-sidecar/main_test.go",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "d7cb49c62599d2757c02bf756a3360e49dd1aa2961e8339be589ca51b115228f",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "04c20839c104247d069b3d7cd7228f7d1a5a369f",
+    "source": "apps/desktop/scripts/build-telegram-sidecar.mjs",
+    "destination": "scripts/desktop/build-telegram-sidecar.mjs",
+    "sourceSha256": "0dfecf2b70ce5f631c42adf76ceb7647009a09fa75c0aa3f1b2f3c22e4d8d151",
+    "destinationSha256": "795c553a0be1e9bde1ab211b764473c7e648bfc32c9749353b4a0813d86cf466",
+    "adaptation": "Resolve source and output in the extracted app-native runtime; build remains opt-in and credentials are not provisioned."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "04c20839c104247d069b3d7cd7228f7d1a5a369f",
+    "source": "apps/desktop/scripts/telegram-sidecar-credentials.mjs",
+    "destination": "scripts/desktop/telegram-sidecar-credentials.mjs",
+    "sourceSha256": "b2d572efe5b1fd1ace8542ebc5b617449f45cd87f4477195799da3e9f364655a",
+    "destinationSha256": "c588d6db52319ce5e12b55ee0196bd1b8728e056bee19b7ec51ef912773cb167",
+    "adaptation": "App formatter only; original credential validation semantics retained."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "04c20839c104247d069b3d7cd7228f7d1a5a369f",
+    "source": "apps/desktop/scripts/telegram-sidecar-credentials.test.mjs",
+    "destination": "scripts/desktop/telegram-sidecar-credentials.test.mjs",
+    "sourceSha256": "af614f2e8073a52e9d7a19b049839a6c47c9a0c2abd90b629dab99c0cd43e79a",
+    "destinationSha256": "609e92e2308bc0ee3d8ae79610472066669cfefa8bc1ac39a92964ea8af5d08a",
+    "adaptation": "App formatter only; original credential validation semantics retained."
+  }
+]

@@ -4,7 +4,7 @@
  */
 
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -37,7 +37,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   ),
   DropdownMenuItem: (props: {
     children: JSX.Element
-    onClick?: () => void
+    onSelect?: () => void
     disabled?: boolean
     title?: string
     class?: string
@@ -47,7 +47,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
       data-testid={props["data-testid"]}
       disabled={props.disabled}
       title={props.title}
-      onClick={() => props.onClick?.()}
+      onClick={() => props.onSelect?.()}
     >
       {props.children}
     </button>
@@ -71,13 +71,14 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   ),
 }))
 
-vi.mock("@/components/v2/V2Brand", () => ({
-  V2Icon: (props: { name: string }) => (
+vi.mock("@/components/shell/Brand", () => ({
+  BrandIcon: (props: { name: string }) => (
     <svg aria-hidden="true" data-v2-icon={props.name} />
   ),
 }))
 
 import { ComposerAttachMenu } from "./ComposerAttachMenu"
+import type { JSX } from "@solidjs/web"
 
 const png = (name = "shot.png") =>
   new File(["bytes"], name, { type: "image/png" })

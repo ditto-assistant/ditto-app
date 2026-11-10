@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Customize",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A simpler home for customization",
+          "description": "The Agents & AI area is now called Customize, with clearer sections for Ditto and connections. Existing links and bookmarks continue to open the right page, and Customize now opens on Instructions."
+        }
+      ]
+    }
+  ]
+}

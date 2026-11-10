@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find Router work in Code",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse Router endpoints and sessions together",
+          "description": "Router endpoints now appear in the Code group instead of the Agents list. Open an endpoint to find its sessions, and archive a finished session with the option to undo."
+        }
+      ]
+    }
+  ]
+}

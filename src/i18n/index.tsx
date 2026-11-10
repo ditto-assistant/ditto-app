@@ -13,9 +13,10 @@
  * solid-translate CLI (`bun run i18n:translate`); the Vite plugin runs in
  * serve-only mode (`translate: false`) so app builds stay hermetic.
  */
-import { createEffect, type JSX } from "solid-js"
+import { createEffect } from "solid-js"
 import { TranslationProvider, useTranslation } from "solid-translate"
 import manifest from "virtual:solid-translate/lazy"
+import type { JSX } from "@solidjs/web"
 
 // The source-locale dictionary (`en.json`) is a pure identity map — every key
 // translates to itself — so fetching it changes no rendered output. Dropping
@@ -107,9 +108,9 @@ export function useT(): TranslateFn {
  */
 function DocumentLangSync() {
   const { locale } = useAppLocale()
-  createEffect(() => {
+  createEffect(locale, (lang) => {
     if (typeof document !== "undefined") {
-      document.documentElement.lang = locale()
+      document.documentElement.lang = lang
     }
   })
   return null

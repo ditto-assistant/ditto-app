@@ -1,4 +1,4 @@
-import type { V2FileCategory } from "@/components/v2/v2FilesState"
+import type { FileCategory } from "@/components/files/filesState"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import {
   type FilesMemoryView,
@@ -9,9 +9,9 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
-  getNavigationSpaceDefaultTab,
-  getSettingsTabSpace,
-  isNavigationSpaceTab,
+  DEFAULT_SETTINGS_TAB,
+  isLegacyCustomizePrefix,
+  LEGACY_CUSTOMIZE_PREFIXES,
   navigationPathForTab,
 } from "@/lib/navigationSpaces"
 
@@ -35,10 +35,13 @@ import {
  *   /files/insights      memory insights
  *   /files/about-you     what Ditto knows about you
  *   /temporary           temporary chats (legacy /search redirects here)
- *   /settings[/:tab]     settings
+ *   /settings[/:tab]     settings, including the pages that were Customize
+ *                        (instructions, spaces, models, workflows, Ditto Code,
+ *                        agents, apps, MCP)
  *   /memories[/:tab]     memories
- *   /ai[/:tab]           agents, workflows, memory spaces, models
- *   /connections[/:tab]  connected apps, tools, devices, and storage
+ *   /ai[/:tab], /connections[/:tab], /customize[/:tab]
+ *                        retired Customize URLs; they open the same page in
+ *                        Settings and are replaced by its /settings URL
  *   /chat/archive        archived conversations
  *   /files/tasks         task execution (legacy /agents redirects here)
  *   /code                Ditto Code mode (the agent-tasks surface's Code view;
@@ -51,7 +54,7 @@ import {
 
 export interface ParsedView {
   surface: MainSurface
-  filesCategory?: V2FileCategory
+  filesCategory?: FileCategory
   filesMemoryView?: FilesMemoryView
   artifactId?: string | null
   ownerAgentId?: string | null
@@ -64,21 +67,57 @@ export interface ParsedView {
   memoriesTab: MemoriesTab | null
 }
 
-/** Only an ordinary app entry asks for a fresh personal Main child draft.
+/** Only an ordinary app entry selects the default personal Home.
  * Graph, onboarding, notification, legacy modal and unknown query parameters
  * are intentional destinations. Presentation-only simulator flags are safe.
+ * `/chat` is not an entry: it is the canonical path of the Main chat itself
+ * (see `buildViewPath`), so a refresh or shared link reopens Main's history.
  * This is a launch policy, not the meaning of navigating back to the directory.
  */
-export function isDefaultChatLaunch(location: {
+export function isDefaultHomeLaunch(location: {
   pathname: string
   search: string
   hash: string
 }): boolean {
-  if (!/^\/(?:chat\/?)?$/.test(location.pathname) || location.hash) return false
+  if (location.pathname !== "/" || location.hash) return false
   const params = new URLSearchParams(location.search)
   return [...params.keys()].every((key) =>
     ["shell", "snapshotTheme"].includes(key)
   )
+}
+
+/** First path segments the shell owns, including legacy aliases. */
+const VIEW_PATH_HEADS = new Set([
+  "",
+  "chat",
+  // Legacy home alias (see onboardingGateDecision HOME_PATHS); falls home.
+  "chats",
+  "files",
+  "friends",
+  "studio",
+  "browser",
+  "search",
+  "temporary",
+  // Retired Customize prefixes (DITTO-2472); they redirect into Settings.
+  "ai",
+  "connections",
+  "customize",
+  "settings",
+  "memories",
+  "code",
+  "tasks",
+  "agents",
+  "automations",
+])
+
+/**
+ * Whether the shell has a surface for this path. Anything else is a broken or
+ * mistyped link and shows a not-found page instead of quietly opening home.
+ * Unknown subtabs of a known surface still normalize to its default tab.
+ */
+export function isKnownViewPath(pathname: string): boolean {
+  const head = pathname.replace(/^\/+|\/+$/g, "").split("/")[0] ?? ""
+  return VIEW_PATH_HEADS.has(head)
 }
 
 /** Map a browser pathname to the view it represents. Unknown paths fall home. */
@@ -184,15 +223,35 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
         memoriesTab: null,
       }
     case "ai":
-    case "connections": {
+    case "connections":
+    case "customize": {
+      // Customize was folded into Settings (DITTO-2472). Its old links open the
+      // same page there; a bare prefix opens the page it used to open first.
+      // ViewUrlSync replaces the address with the /settings URL, so the old
+      // one never becomes a Back entry of its own.
       const tab = normalizeSettingsSurfaceTab(sub)
+      if (tab === "friends")
+        return {
+          surface: "friends",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
+      if (tab === "archived")
+        return {
+          surface: "archived",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
       return {
-        surface: head,
+        surface: "settings",
         threadId: null,
         settingsTab:
-          tab && isNavigationSpaceTab(tab, head)
-            ? tab
-            : getNavigationSpaceDefaultTab(head),
+          tab ??
+          (isLegacyCustomizePrefix(head)
+            ? LEGACY_CUSTOMIZE_PREFIXES[head]
+            : DEFAULT_SETTINGS_TAB),
         memoriesTab: null,
       }
     }
@@ -213,7 +272,7 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
           memoriesTab: null,
         }
       return {
-        surface: tab ? getSettingsTabSpace(tab) : "settings",
+        surface: "settings",
         threadId: null,
         settingsTab: tab,
         memoriesTab: null,
@@ -278,7 +337,7 @@ export function buildViewPath(args: {
   threadId: string | null
   settingsTab: SettingsSurfaceTab
   memoriesTab: MemoriesTab
-  filesCategory?: V2FileCategory
+  filesCategory?: FileCategory
   filesMemoryView?: FilesMemoryView
   agentTasksView?: "tasks" | "code"
 }): string {
@@ -302,20 +361,9 @@ export function buildViewPath(args: {
     case "temporary":
       return "/temporary"
     case "settings":
-    case "ai":
-    case "connections": {
-      // Legacy Settings callers are canonicalized to the page's owner too.
-      if (args.settingsTab === "friends") return "/friends"
-      if (args.settingsTab === "archived") return "/chat/archive"
-      const space =
-        args.surface === "settings"
-          ? getSettingsTabSpace(args.settingsTab)
-          : args.surface
-      const tab = isNavigationSpaceTab(args.settingsTab, space)
-        ? args.settingsTab
-        : getNavigationSpaceDefaultTab(space)
-      return navigationPathForTab(tab)
-    }
+      // Friends and Archive are pages of their own; every other tab, including
+      // the former Customize pages, is /settings/<tab>.
+      return navigationPathForTab(args.settingsTab)
     case "archived":
       return "/chat/archive"
     case "memories":
@@ -346,7 +394,7 @@ function safeDecodeRouteSegment(value: string): string | null {
   }
 }
 /** `/files` alone is the Library's Suggested tab (`recents`). */
-function normalizeFilesCategory(value: string): V2FileCategory {
+function normalizeFilesCategory(value: string): FileCategory {
   return [
     "recents",
     "favorites",
@@ -357,6 +405,6 @@ function normalizeFilesCategory(value: string): V2FileCategory {
     "images",
     "audio",
   ].includes(value)
-    ? (value as V2FileCategory)
+    ? (value as FileCategory)
     : "recents"
 }

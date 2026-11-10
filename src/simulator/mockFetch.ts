@@ -3,12 +3,17 @@
  * Bypasses Firebase auth entirely — no TDZ issues.
  */
 
+import { applySimulatorUploadFault } from "./simulatorUploadFaults"
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import {
   handleMockAgentSettings,
   isMockAgentSettingsPath,
 } from "./mockAgentSettings"
 import { matchSimulatorOverride } from "./simulatorOverrides"
+import {
+  beginSimulatorRequest,
+  finishSimulatorRequest,
+} from "./simulatorLatency"
 import {
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
@@ -29,6 +34,7 @@ import { isNewUserScenario } from "./simulatorScenario"
 import { handleSimulatorRoutes } from "./routes"
 import { simulatorArtifactContentResponse } from "./routes/agentsArtifactContent"
 import { recordSimulatorUpload, SIMULATOR_UPLOAD_ORIGIN } from "./mockUploads"
+import { mockPromptSuggestions } from "./mockPromptSuggestions"
 
 const BASE_URL =
   import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
@@ -109,6 +115,8 @@ let simulatorDiscordInstalls: {
   teamName: string
   status: string
   createdAt: string
+  botIdentity?: "canonical" | "byob"
+  botApplicationId?: string
 }[] = []
 
 const simulatorSlackStatus = () => ({
@@ -289,6 +297,31 @@ export async function fetchWithDittoHeadersForUser(
   urlOrFn: string | ((userId: string) => string),
   options: RequestInit & { headers?: Record<string, string> } = {}
 ): Promise<Response> {
+  const raw =
+    typeof urlOrFn === "function"
+      ? urlOrFn(user?.uid ?? SIMULATOR_USER_ID)
+      : urlOrFn
+  const parsed = new URL(raw, "https://simulator.local")
+  const record = beginSimulatorRequest(
+    parsed.pathname + parsed.search,
+    options.method ?? "GET"
+  )
+  const response =
+    (await applySimulatorUploadFault(
+      parsed.pathname,
+      options.method ?? "GET",
+      options.body,
+      options.signal
+    )) ?? (await answerSimulatorRequest(user, urlOrFn, options))
+  await finishSimulatorRequest(record)
+  return response
+}
+
+async function answerSimulatorRequest(
+  user: SimulatorAuthUser | null,
+  urlOrFn: string | ((userId: string) => string),
+  options: RequestInit & { headers?: Record<string, string> } = {}
+): Promise<Response> {
   const headers = new Headers(options.headers)
   headers.set("X-Device-ID", "simulator-device")
   headers.set("X-App-Version", "simulator-0.1.0")
@@ -316,6 +349,18 @@ export async function fetchWithDittoHeadersForUser(
   const parsedURL = new URL(url)
   const path = parsedURL.pathname + parsedURL.search
   const method = options.method ?? "GET"
+  if (
+    parsedURL.pathname === "/api/v5/prompt-suggestions" &&
+    method === "POST"
+  ) {
+    const override = matchSimulatorOverride(path, method)
+    if (override) {
+      if (override.delayMs)
+        await new Promise((resolve) => setTimeout(resolve, override.delayMs))
+      return simulatorRawResponse(override.body, { status: override.status })
+    }
+    return mockPromptSuggestions(options)
+  }
   if (isMockAgentSettingsPath(path)) {
     const override = matchSimulatorOverride(path, method)
     if (override) {
@@ -588,7 +633,12 @@ export async function fetchWithDittoHeadersForUser(
   // Routes no legacy handler answers (src/simulator/routes/). Consulted last
   // so the specialised handlers above keep precedence; fetchDittoAPI falls
   // back to this helper, so both fetch layers reach the same table.
-  const routed = handleSimulatorRoutes(path, method, options.body)
+  const routed = handleSimulatorRoutes(
+    path,
+    method,
+    options.body,
+    options.headers
+  )
   if (routed) {
     return simulatorRawResponse(
       routed.status === 204 ? undefined : routed.body,

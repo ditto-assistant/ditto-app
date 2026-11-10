@@ -1,0 +1,297 @@
+import { queryData } from "@/lib/queryData"
+import { createMemo, For, lazy, Loading, Show } from "solid-js"
+import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_ONBOARDING } from "@/api/features"
+import { ConnectorListSchema } from "@/api/connectors"
+import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
+import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
+import { useComposeContext } from "@/contexts/ComposeContext"
+import { BrandIcon } from "@/components/shell/Brand"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useFeature } from "@/hooks/useFeatures"
+import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
+import { useWelcomeSuggestions } from "@/hooks/useWelcomeSuggestions"
+import { useWorkflowStarter } from "@/hooks/useWorkflowRecommendations"
+import { msg, useT } from "@/i18n"
+import { starterLabel } from "@/lib/workflowRecommendations"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
+import { isMainAgentID } from "@/lib/mainAgentIdentity"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import { useThreads } from "@/hooks/useThreads"
+import { activeBotFor } from "./activeBot"
+import {
+  botStarters,
+  CHAT_ONBOARDING_APPS,
+  noAppsStarters,
+} from "./botStarters"
+import AgentAvatar from "./AgentAvatar"
+
+const ContinueHome = lazy(() => import("@/components/continuity/ContinueHome"))
+
+export default function HomeSurface() {
+  const t = useT()
+  return (
+    <Show
+      when={!pendingAgentThread()}
+      fallback={
+        <section class="home-surface" aria-label={t(msg("Chats home"))}>
+          <ThreadEmptyState
+            heading={
+              pendingAgentThread()?.agentId === "main"
+                ? t(msg("What can I help with?"))
+                : t(msg("Message {{name}}"), {
+                    name: pendingAgentThread()?.agentName ?? "Ditto",
+                  })
+            }
+          />
+        </section>
+      }
+    >
+      <div
+        class="absolute inset-0 overflow-y-auto overscroll-contain bg-background"
+        data-continue-home-scroll
+      >
+        <Loading
+          fallback={
+            <div
+              class="mx-auto w-full max-w-[1180px] space-y-7 px-4 py-10 sm:px-7 lg:px-9"
+              role="status"
+              aria-label={t(msg("Loading your home"))}
+            >
+              <div class="h-9 w-52 animate-pulse rounded-xl bg-muted" />
+              <div class="grid gap-5 md:grid-cols-2">
+                <div class="h-64 animate-pulse rounded-3xl bg-muted" />
+                <div class="h-64 animate-pulse rounded-3xl bg-muted" />
+              </div>
+            </div>
+          }
+        >
+          <ContinueHome />
+        </Loading>
+      </div>
+    </Show>
+  )
+}
+
+export function ThreadEmptyState(props: { heading?: string } = {}) {
+  // An empty chat with another bot introduces that bot, not Ditto.
+  const threads = useThreads()
+  const bot = createMemo(() =>
+    activeBotFor(
+      threads.activeThreadId(),
+      threads.sessions(),
+      threads.sidebarAgents?.() ?? []
+    )
+  )
+  // The first-use greeting is Ditto's own, so it wins over the generic heading
+  // a pending Main chat passes in (the phone layout always opens one).
+  const heading = () =>
+    greetNewUser()
+      ? t(msg("Hey, I'm Ditto"))
+      : (props.heading ??
+        (bot()
+          ? t(msg("Message {{name}}"), { name: bot()!.name })
+          : t(msg("What can I help with?"))))
+  const surfaces = useSurfaceCoordinator()
+  const hasConnectedApps = useHasConnectedApps()
+  // A no-app task is safe before the connection reads settle, including when
+  // either read fails. Only the optional setup nudge needs a confirmed empty
+  // catalog, so existing connections never flash a setup request.
+  const offerNoAppsStarter = () =>
+    !bot() &&
+    (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId)) &&
+    hasConnectedApps() !== true
+  const nudgeConnectApps = () => !bot() && hasConnectedApps() === false
+  // Connections remain optional; the first useful task needs no apps.
+  const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  // Only Main's own chat: a pending draft for another agent keeps that
+  // agent's heading and gets no connect tiles.
+  const greetNewUser = () =>
+    (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId)) &&
+    nudgeConnectApps() &&
+    chatOnboarding()
+  const chatConnectors = useFeature(FLAG_CHAT_CONNECTORS)
+  const loadOnboardingConnectors = createMemo(
+    () => greetNewUser() && chatConnectors()
+  )
+  // The same account-scoped catalog Settings uses owns provider flags and
+  // operator readiness. A static tile must not promise an unavailable setup.
+  const connectors = useDittoQuery({
+    queryKey: "onboarding-connectors",
+    url: (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connectors`,
+    schema: ConnectorListSchema,
+    transform: (data) => data.connectors,
+    enabled: loadOnboardingConnectors,
+    staleTime: 30_000,
+  })
+  const onboardingApps = createMemo(() => {
+    const available = chatConnectors() ? (queryData(connectors) ?? []) : []
+    return CHAT_ONBOARDING_APPS.filter(
+      (app) =>
+        app.source === "composio" ||
+        available.some(
+          (connector) =>
+            connector.id === app.slug &&
+            connector.enabled &&
+            !connector.comingSoon
+        )
+    )
+  })
+  const botDescription = () => {
+    const value = bot()?.metadata.description
+    if (typeof value === "string" && value.trim()) return value.trim()
+    return offerNoAppsStarter()
+      ? t(
+          msg(
+            "I'm Ditto, your main agent. Start with a small task, no connected apps needed. Try planning tomorrow morning: you'll get a simple schedule and three priorities."
+          )
+        )
+      : ""
+  }
+  const compose = useComposeContext()
+  const welcomeSuggestions = useWelcomeSuggestions()
+  const t = useT()
+  // At most one a week: a suggested workflow the person keeps asking for,
+  // in place of the last everyday starter so the row stays three long.
+  const workflowStarter = useWorkflowStarter()
+  const suggestedWorkflow = () =>
+    !bot() &&
+    (!pendingAgentThread() || pendingAgentThread()?.agentId === "main")
+      ? workflowStarter.recommendation()
+      : undefined
+  const starters = createMemo(() => {
+    // A bot's chat starts from what that bot does, not Main's suggestions.
+    const current = bot()
+    if (current) return botStarters(current, t)
+    if (offerNoAppsStarter()) return noAppsStarters(t)
+    const list = welcomeSuggestions.isPending
+      ? WELCOME_SUGGESTION_FALLBACKS
+      : (queryData(welcomeSuggestions)?.suggestions ??
+        WELCOME_SUGGESTION_FALLBACKS)
+    return suggestedWorkflow() ? list.slice(0, 2) : list
+  })
+  const starterIcons = ["memory-dropdown", "doc", "search"] as const
+
+  return (
+    <Show
+      when={!compose.departingPrompt?.()}
+      fallback={
+        // Enter was pressed; the chat it opens is still being placed. Show the
+        // message where it will land so the feed is never empty in between.
+        <section class="thread-departing" aria-label="Sending your message">
+          <p class="thread-departing__bubble">{compose.departingPrompt?.()}</p>
+        </section>
+      }
+    >
+      <section class="thread-zero" aria-label="Start a conversation">
+        <div class="thread-zero-compact">
+          {/* The connect greeting is Ditto speaking, so it carries Ditto's
+              mark in a Space Main too; otherwise only the personal Main
+              draft does, as before. */}
+          <Show
+            when={
+              !pendingAgentThread() ||
+              pendingAgentThread()?.agentId === "main" ||
+              greetNewUser()
+            }
+          >
+            <Show
+              when={bot()}
+              fallback={
+                <span class="studio-home-mark" role="img" aria-label="Ditto" />
+              }
+            >
+              {(bot) => <AgentAvatar agent={bot()} size={56} />}
+            </Show>
+          </Show>
+          <div class="thread-zero-copy">
+            <h2>{heading()}</h2>
+            <Show when={botDescription()}>
+              <p class="thread-zero-bot">{botDescription()}</p>
+            </Show>
+            <Show when={greetNewUser()}>
+              <details class="thread-zero-connect" data-chat-onboarding-apps>
+                <summary>{t(msg("Connect an app (optional)"))}</summary>
+                <ChatAppConnectionsCard
+                  apps={onboardingApps()}
+                  flag={FLAG_CHAT_ONBOARDING}
+                  title={t(msg("Available apps"))}
+                />
+              </details>
+            </Show>
+            {/* Starters step aside while a draft exists but keep their space,
+              so the greeting does not jump on the first keystroke. */}
+            <div
+              class="chat-starters"
+              role="group"
+              aria-label="Start with a prompt"
+              data-drafting={compose.message().trim() ? "true" : undefined}
+              aria-hidden={compose.message().trim() ? "true" : undefined}
+              inert={!!compose.message().trim()}
+            >
+              <For each={starters()}>
+                {(starter, index) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // User supplies the subject; nothing is sent until they submit.
+                      if (compose.message().trim()) return
+                      compose.setMessage(starter.prompt)
+                      compose.focusMainInput()
+                    }}
+                  >
+                    <BrandIcon
+                      name={starterIcons[index()] ?? "memory-dropdown"}
+                      size={16}
+                    />
+                    <span>{starter.label}</span>
+                  </button>
+                )}
+              </For>
+              <Show when={nudgeConnectApps()}>
+                {/* Same destination as Connect apps in the launcher. */}
+                <button
+                  type="button"
+                  data-connect-apps-starter
+                  onClick={() => surfaces.openSettings("apps")}
+                >
+                  <BrandIcon name="plug" size={16} />
+                  <span>
+                    {greetNewUser()
+                      ? t(msg("More apps"))
+                      : t(msg("Connect apps"))}
+                  </span>
+                </button>
+              </Show>
+              <Show when={suggestedWorkflow()}>
+                {(recommendation) => (
+                  // One chip, two buttons: the prompt, and a small × that
+                  // closes it for good (remembered for this suggestion).
+                  <span class="chat-starter-dismissible">
+                    <button
+                      type="button"
+                      data-workflow-starter
+                      onClick={() => workflowStarter.open(recommendation())}
+                    >
+                      <BrandIcon name="workflow" size={16} />
+                      <span>{starterLabel(recommendation().title, t)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="chat-starter-dismiss"
+                      data-workflow-starter-dismiss
+                      aria-label={t(msg("Don't show this suggestion"))}
+                      title={t(msg("Don't show this suggestion"))}
+                      onClick={() => workflowStarter.dismiss(recommendation())}
+                    >
+                      <BrandIcon name="close" size={12} />
+                    </button>
+                  </span>
+                )}
+              </Show>
+            </div>
+          </div>
+        </div>
+      </section>
+    </Show>
+  )
+}

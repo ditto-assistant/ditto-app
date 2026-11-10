@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Work with Code tasks like a conversation",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Read task activity in a conversation",
+          "description": "Code tasks now show your prompts, follow-up instructions, tool activity, and the agent’s reasoning and replies in a familiar conversation view. Review usage from a reply, steer the task from the composer, and find task actions in a clearer header and menu."
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -7,7 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { hippiusStorageQueryKey } from "@/hooks/useHippiusStorage"
 import StorageTabContent from "./StorageTabContent"
@@ -62,6 +63,7 @@ beforeEach(() => {
   state.pending = undefined
   state.error = undefined
   setUID("storage-user")
+  flush()
 })
 afterEach(() => cleanup())
 
@@ -75,18 +77,20 @@ describe("StorageTabContent query resets", () => {
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="parent-fallback">Loading</p>}>
+        <Loading fallback={<p data-testid="parent-fallback">Loading</p>}>
           <StorageTabContent />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
 
     const edit = await screen.findByRole("button", { name: "Edit" })
     const row = edit.closest("div.rounded-md.border")!
     fireEvent.click(edit)
+    flush()
     const bucketInput = screen.getByLabelText("Bucket")
     await Promise.resolve()
     fireEvent.input(bucketInput, { target: { value: "QA unsaved bucket" } })
+    flush()
     bucketInput.focus()
 
     const pending = deferred<unknown>()
@@ -145,16 +149,20 @@ describe("StorageTabContent query resets", () => {
 
     await screen.findByText("first-test-bucket")
     fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    flush()
     const draft = screen.getByLabelText("Bucket")
     await Promise.resolve()
     fireEvent.input(draft, { target: { value: "private account draft" } })
+    flush()
 
     setUID("other-user")
+    flush()
     await screen.findByText("second-user-bucket")
     expect(screen.queryByText("first-test-bucket")).toBeNull()
     expect(screen.queryByDisplayValue("private account draft")).toBeNull()
 
     setUID(undefined)
+    flush()
     await waitFor(() =>
       expect(screen.queryByText("second-user-bucket")).toBeNull()
     )
@@ -166,17 +174,19 @@ describe("StorageTabContent query resets", () => {
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="parent-fallback">Loading</p>}>
+        <Loading fallback={<p data-testid="parent-fallback">Loading</p>}>
           <StorageTabContent />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
 
     await screen.findByText("first-test-bucket")
     fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    flush()
     const draft = screen.getByLabelText("Bucket")
     await Promise.resolve()
     fireEvent.input(draft, { target: { value: "must clear" } })
+    flush()
 
     const query = client.getQueryCache().find({
       queryKey: hippiusStorageQueryKey("storage-user"),

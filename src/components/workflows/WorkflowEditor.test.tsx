@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX, Show } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { setShowTechnicalDetails } from "./technicalDetails"
@@ -14,6 +14,7 @@ import { WorkflowEditor } from "./WorkflowEditor"
 import type { InputParam } from "@/api/recipes"
 import { DittoHTTPError } from "@/types/errors"
 import * as home from "@/hooks/useHomeScreen"
+import type { JSX } from "@solidjs/web"
 
 const state = vi.hoisted(() => ({
   create: vi.fn(),
@@ -66,19 +67,19 @@ vi.mock("@/hooks/useWorkflowRehearsal", () => ({
 vi.mock("@/hooks/useRecipes", () => ({
   useCreateRecipe: (opts: unknown) => {
     state.saveHookOptions.push(opts)
-    return { isPending: false, mutateAsync: state.promote }
+    return { isPending: false, mutate: state.promote }
   },
   useUpdateRecipe: (opts: unknown) => {
     state.saveHookOptions.push(opts)
-    return { isPending: false, mutateAsync: state.promote }
+    return { isPending: false, mutate: state.promote }
   },
 }))
 vi.mock("@/hooks/useAutomations", () => {
-  const mutation = () => ({ isPending: false, mutateAsync: vi.fn() })
+  const mutation = () => ({ isPending: false, mutate: vi.fn() })
   return {
     useCreateAutomation: (opts: unknown) => {
       state.scheduleHookOptions.push(opts)
-      return { isPending: false, mutateAsync: state.createSchedule }
+      return { isPending: false, mutate: state.createSchedule }
     },
     useUpdateAutomation: mutation,
     useDeleteAutomation: mutation,
@@ -108,7 +109,9 @@ vi.mock("@/components/automations/CronBuilder", () => ({
   CronBuilder: () => null,
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
-vi.mock("@/lib/chat-scroll", () => ({ rememberChatSurfaceDeparture: vi.fn() }))
+vi.mock("@/lib/chat/scrollController", () => ({
+  rememberChatSurfaceDeparture: vi.fn(),
+}))
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: (text: string) => {
     state.copied.push(text)
@@ -143,11 +146,13 @@ beforeEach(() => {
   state.toolCatalog = undefined
   state.track.mockReset()
   setTestFlags(WORKFLOW_FLAGS_ON)
+  flush()
 })
 afterEach(() => {
   cleanup()
   // The plain view is what a person starts with.
   setShowTechnicalDetails(false)
+  flush()
 })
 
 function renderEditor(existing?: { recipeId: string }) {
@@ -163,6 +168,7 @@ function renderEditor(existing?: { recipeId: string }) {
           onDone={() => {
             closed()
             setOpen(false)
+            flush()
           }}
         />
       </Show>
@@ -175,6 +181,7 @@ function editGoal(value: string) {
   fireEvent.input(screen.getByDisplayValue("Original goal"), {
     target: { value },
   })
+  flush()
 }
 
 function deferred<T>() {
@@ -190,6 +197,7 @@ describe("workflow draft exits", () => {
     const closed = renderEditor()
     editGoal("Original goal, with the final sentence")
     fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(state.create).toHaveBeenCalledTimes(1)
     expect(state.create.mock.calls[0][1]).toMatchObject({
@@ -203,14 +211,17 @@ describe("workflow draft exits", () => {
     const closed = renderEditor()
     editGoal("Final offline edit")
     fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't save your draft"
     )
     expect(closed).not.toHaveBeenCalled()
     expect(screen.getByDisplayValue("Final offline edit")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Retry saving draft" }))
+    flush()
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
     fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(state.create).toHaveBeenCalledTimes(2)
   })
@@ -218,11 +229,11 @@ describe("workflow draft exits", () => {
   it("waits for one draft save and follows the most recent destination", async () => {
     const pending = deferred<{ ok: { id: string } }>()
     state.create.mockReturnValueOnce(pending.promise)
-    home.requestAI("workflows")
+    home.requestSettings("workflows")
     render(() => (
       <Show
         when={
-          home.mainSurface() === "ai" &&
+          home.mainSurface() === "settings" &&
           home.settingsSurfaceTab() === "workflows"
         }
         fallback={
@@ -234,7 +245,7 @@ describe("workflow draft exits", () => {
         <WorkflowEditor
           seedName="Research"
           seedSteps={[{ type: "agentic", goal: "Original goal" }]}
-          onDone={() => home.requestAI("models")}
+          onDone={() => home.requestSettings("models")}
         />
       </Show>
     ))
@@ -244,11 +255,11 @@ describe("workflow draft exits", () => {
     expect(
       screen.getByDisplayValue("Last edit before destination navigation")
     ).toBeVisible()
-    expect(home.mainSurface()).toBe("ai")
-    home.requestAI("models")
+    expect(home.mainSurface()).toBe("settings")
+    home.requestSettings("models")
     pending.resolve({ ok: { id: "draft-1" } })
     await waitFor(() => expect(home.settingsSurfaceTab()).toBe("models"))
-    expect(home.mainSurface()).toBe("ai")
+    expect(home.mainSurface()).toBe("settings")
     expect(state.create).toHaveBeenCalledTimes(1)
     expect(state.create.mock.calls[0][1].steps[0].goal).toBe(
       "Last edit before destination navigation"
@@ -261,6 +272,7 @@ describe("workflow draft exits", () => {
     const closed = renderEditor()
     editGoal("Old account draft")
     fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
     await waitFor(() => expect(state.create).toHaveBeenCalledTimes(1))
     state.uid = "different-account"
     pending.resolve({ ok: { id: "draft-1" } })
@@ -277,6 +289,7 @@ describe("workflow draft exits", () => {
     fireEvent.submit(
       screen.getByRole("button", { name: "Create workflow" }).closest("form")!
     )
+    flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(state.create).toHaveBeenCalledTimes(1)
     expect(state.promote).toHaveBeenCalledWith({
@@ -292,6 +305,7 @@ describe("workflow draft exits", () => {
     const closed = renderEditor({ recipeId: "active-recipe" })
     editGoal("Unsubmitted active edit")
     fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
     expect(closed).toHaveBeenCalledTimes(1)
     expect(state.create).not.toHaveBeenCalled()
     expect(state.update).not.toHaveBeenCalled()
@@ -301,6 +315,7 @@ describe("workflow draft exits", () => {
 
 const draftReply = (over: Record<string, unknown>) => ({
   ok: {
+    outline: [],
     name: "",
     description: "",
     steps: [],
@@ -320,7 +335,9 @@ function renderBlankEditor() {
 
 function describeIt(label: string, button: string, value: string) {
   fireEvent.input(screen.getByLabelText(label), { target: { value } })
+  flush()
   fireEvent.click(screen.getByRole("button", { name: button }))
+  flush()
 }
 
 describe("describing a workflow", () => {
@@ -379,7 +396,7 @@ describe("describing a workflow", () => {
     expect(notice).toHaveTextContent("Ditto can't build this yet")
     expect(notice).toHaveTextContent("To read your email, connect Gmail first.")
     expect(
-      screen.getByRole("button", { name: "Open Apps & services" })
+      screen.getByRole("button", { name: "Open Connectors" })
     ).toBeVisible()
     expect(
       screen.getByDisplayValue("Check my email each morning")
@@ -451,6 +468,51 @@ describe("describing a workflow", () => {
     ).toBeVisible()
     expect(state.synthesize.mock.calls[0][2]).toMatchObject({
       current: { steps: [{ goal: "Original goal", key: "step1" }] },
+    })
+  })
+
+  it("preserves a kept step's execution limits after a described change", async () => {
+    const limits = {
+      timeoutSeconds: 600,
+      maxToolCalls: 12,
+      maxTurns: 9,
+      budgetMillicents: 5000,
+    }
+    state.synthesize.mockResolvedValueOnce(
+      draftReply({
+        steps: [{ key: "step1", kind: "agentic", goal: "A shorter recap" }],
+      })
+    )
+    const closed = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        existing={{ recipeId: "r-1" }}
+        seedName="Research"
+        seedSteps={[
+          {
+            type: "agentic",
+            goal: "Original goal",
+            backendId: "step-1",
+            outputKey: "step1",
+            limits,
+          },
+        ]}
+        onDone={closed}
+      />
+    ))
+    describeIt(
+      "Describe a change, and Ditto makes it",
+      "Change it",
+      "Make the recap shorter"
+    )
+    expect(await screen.findByDisplayValue("A shorter recap")).toBeVisible()
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Save workflow" }).closest("form")!
+    )
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.promote.mock.calls[0][0].spec.steps[0]).toMatchObject({
+      id: "step-1",
+      ...limits,
     })
   })
 })
@@ -605,6 +667,7 @@ describe("the plan comes first", () => {
     // Folded, not gone: the step Ditto wrote is still in the editor.
     expect(screen.getByDisplayValue("Recap the day")).toBeInTheDocument()
     fireEvent.click(toggle)
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(body).not.toHaveClass("hidden")
   })
@@ -711,15 +774,18 @@ describe("the plan comes first", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Change Write the recap" })
     )
+    flush()
     fireEvent.input(
       within(screen.getByTestId("workflow-outline-edit")).getByRole("textbox"),
       { target: { value: "Recap only meetings." } }
     )
+    flush()
     fireEvent.click(
       within(screen.getByTestId("workflow-outline-edit")).getByRole("button", {
         name: "Change it",
       })
     )
+    flush()
     await waitFor(() => expect(state.replan).toHaveBeenCalledTimes(1))
     expect(state.replan.mock.calls[0][1]).toEqual(plan)
     expect(state.replan.mock.calls[0][2]).toEqual({
@@ -735,15 +801,18 @@ describe("the plan comes first", () => {
     // A choice: described, and sent with the plan and the sentence it was on.
     state.synthesize.mockResolvedValueOnce(rebuilt("Recap only meetings."))
     fireEvent.click(screen.getByRole("button", { name: "Change events" }))
+    flush()
     fireEvent.input(
       within(screen.getByTestId("workflow-outline-edit")).getByRole("textbox"),
       { target: { value: "tomorrow's events too" } }
     )
+    flush()
     fireEvent.click(
       within(screen.getByTestId("workflow-outline-edit")).getByRole("button", {
         name: "Change it",
       })
     )
+    flush()
     await waitFor(() => expect(state.synthesize).toHaveBeenCalledTimes(1))
     const [, change, opts] = state.synthesize.mock.calls[0]
     expect(change).toBe("tomorrow's events too")
@@ -830,6 +899,7 @@ describe("the plan comes first", () => {
     fireEvent.input(screen.getByLabelText("Goal for step 1"), {
       target: { value: "Recap the day, meetings only." },
     })
+    flush()
     // The plan would put the old step back: its parts are only read now.
     expect(
       screen.queryByRole("button", { name: "Change Write the recap" })
@@ -865,11 +935,14 @@ describe("the plan comes first", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Change Write the recap" })
     )
+    flush()
     const form = within(screen.getByTestId("workflow-outline-edit"))
     fireEvent.input(form.getByRole("textbox"), {
       target: { value: "Recap my email." },
     })
+    flush()
     fireEvent.click(form.getByRole("button", { name: "Change it" }))
+    flush()
     await screen.findByTestId("workflow-unmet")
     expect(
       screen.getByLabelText("Describe a change, and Ditto makes it")
@@ -886,6 +959,7 @@ describe("the plan comes first", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Or build the steps yourself" })
     )
+    flush()
     expect(name()).not.toHaveClass("hidden")
     expect(
       screen.getByRole("button", { name: "Create workflow" }).parentElement
@@ -1149,6 +1223,7 @@ describe("a workflow drafted from a chat", () => {
     fireEvent.submit(
       screen.getByRole("button", { name: "Save workflow" }).closest("form")!
     )
+    flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(state.promote.mock.calls[0][0].spec.source).toBeUndefined()
   })
@@ -1189,8 +1264,10 @@ describe("things that change each time", () => {
   const submit = (name = "Create workflow") =>
     fireEvent.submit(screen.getByRole("button", { name }).closest("form")!)
   const savedSpec = () => state.promote.mock.calls[0][0].spec
-  const openStep = (n: number) =>
+  const openStep = (n: number) => {
     fireEvent.click(screen.getByRole("button", { name: `Edit step ${n}` }))
+    flush()
+  }
 
   it("shows a goal that names an input with the input's label, not code", () => {
     renderInputs({
@@ -1209,6 +1286,7 @@ describe("things that change each time", () => {
       "Research inputs.topic"
     )
     fireEvent.click(within(step).getByRole("button", { name: "Done" }))
+    flush()
     expect(within(step).queryByLabelText("Goal for step 1")).toBeNull()
   })
 
@@ -1285,15 +1363,20 @@ describe("things that change each time", () => {
       within(section()).getByText(/Add one for anything you'd change/)
     ).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Add one" }))
+    flush()
     const s = within(section())
     fireEvent.input(s.getByLabelText("Name"), {
       target: { value: "Max items" },
     })
+    flush()
     fireEvent.change(s.getByLabelText("Kind"), {
       target: { value: "number" },
     })
+    flush()
     fireEvent.input(s.getByLabelText("Usually"), { target: { value: "5" } })
+    flush()
     fireEvent.click(s.getByLabelText("Required"))
+    flush()
     submit()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(savedSpec().inputSchema).toEqual([
@@ -1311,10 +1394,14 @@ describe("things that change each time", () => {
   it("fixes a new input's name once the person leaves the field", async () => {
     const closed = renderInputs()
     fireEvent.click(screen.getByRole("button", { name: "Add one" }))
+    flush()
     const name = within(section()).getByLabelText("Name")
     fireEvent.input(name, { target: { value: "Repo" } })
+    flush()
     fireEvent.blur(name)
+    flush()
     fireEvent.input(name, { target: { value: "GitHub repository" } })
+    flush()
     submit()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(savedSpec().inputSchema).toEqual([
@@ -1334,6 +1421,7 @@ describe("things that change each time", () => {
     fireEvent.change(s.getByLabelText("Kind"), {
       target: { value: "number" },
     })
+    flush()
     expect(s.getByLabelText("Usually")).toHaveAttribute("aria-invalid", "true")
     expect(
       screen.getByText("The usual value for “Topic” needs to be a number.")
@@ -1348,6 +1436,7 @@ describe("things that change each time", () => {
     fireEvent.change(within(section()).getByLabelText("Kind"), {
       target: { value: "boolean" },
     })
+    flush()
     expect(within(section()).getByLabelText("Usually")).toHaveValue("")
     submit()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
@@ -1359,8 +1448,10 @@ describe("things that change each time", () => {
   it("flags two inputs with the same name", () => {
     renderInputs({ inputs: [topic] })
     fireEvent.click(screen.getByRole("button", { name: "Add another" }))
+    flush()
     const names = within(section()).getAllByLabelText("Name")
     fireEvent.input(names[1], { target: { value: "topic" } })
+    flush()
     expect(
       within(section()).getByText("Another input already has this name.")
     ).toBeVisible()
@@ -1375,11 +1466,13 @@ describe("things that change each time", () => {
     renderInputs({ inputs: [topic] })
     expect(screen.queryByText("Uses: Topic")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Insert an input" }))
+    flush()
     fireEvent.click(
       within(
         screen.getByRole("group", { name: "Insert an input into step 1" })
       ).getByRole("button", { name: "Topic" })
     )
+    flush()
     expect(screen.getByLabelText("Goal for step 1")).toHaveValue(
       "Original goal inputs.topic"
     )
@@ -1395,6 +1488,7 @@ describe("things that change each time", () => {
     fireEvent.input(within(section()).getByLabelText("Name"), {
       target: { value: "Subject" },
     })
+    flush()
     openStep(1)
     expect(screen.getByLabelText("Goal for step 1")).toHaveValue(
       "Research inputs.topic"
@@ -1433,12 +1527,14 @@ describe("things that change each time", () => {
     openStep(1)
     expect(screen.getByText("Uses: Repository")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Insert an input" }))
+    flush()
     expect(
       within(
         screen.getByRole("group", { name: "Insert an input into step 1" })
       ).getByRole("button", { name: "Repository" })
     ).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Remove “Repository”" }))
+    flush()
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Step 1 uses “Repository”."
     )
@@ -1462,6 +1558,7 @@ describe("things that change each time", () => {
     fireEvent.input(screen.getByLabelText("Goal for step 1"), {
       target: { value: "Summarize inputs.repo_name today" },
     })
+    flush()
     submit("Save workflow")
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(savedSpec().inputSchema).toEqual([legacy])
@@ -1473,6 +1570,7 @@ describe("things that change each time", () => {
       goals: ["Research inputs.topic", "Draft", "Post about inputs.topic"],
     })
     fireEvent.click(screen.getByRole("button", { name: "Remove “Topic”" }))
+    flush()
     const alert = screen.getByRole("alert")
     expect(alert).toHaveTextContent(
       "Step 1 and Step 3 use “Topic”. If you remove it, those steps get nothing in its place."
@@ -1484,13 +1582,16 @@ describe("things that change each time", () => {
       ).toHaveFocus()
     ).then(() => {
       fireEvent.click(within(alert).getByRole("button", { name: "Keep it" }))
+      flush()
       expect(screen.queryByRole("alert")).toBeNull()
       fireEvent.click(screen.getByRole("button", { name: "Remove “Topic”" }))
+      flush()
       fireEvent.click(
         within(screen.getByRole("alert")).getByRole("button", {
           name: "Remove “Topic”",
         })
       )
+      flush()
       expect(within(section()).queryByLabelText("Name")).toBeNull()
       expect(
         screen.getAllByText("Mentions an input that no longer exists: topic")
@@ -1501,6 +1602,7 @@ describe("things that change each time", () => {
   it("removes an unused input without asking", () => {
     renderInputs({ inputs: [topic] })
     fireEvent.click(screen.getByRole("button", { name: "Remove “Topic”" }))
+    flush()
     expect(screen.queryByRole("alert")).toBeNull()
     expect(within(section()).queryByLabelText("Name")).toBeNull()
   })
@@ -1519,6 +1621,7 @@ describe("things that change each time", () => {
     // On a schedule nobody is there to ask: said on the input, with both
     // ways out, and Create waits (with a pointer to the input beside it).
     fireEvent.click(screen.getByLabelText("On a schedule"))
+    flush()
     const usual = within(section()).getByLabelText("Usually")
     const message = screen.getByText(
       "A scheduled run can't ask for this. Add a usual value, or run it only when you start it."
@@ -1533,17 +1636,21 @@ describe("things that change each time", () => {
       )
     ).toBeVisible()
     fireEvent.submit(create().closest("form")!)
+    flush()
     await Promise.resolve()
     expect(state.promote).not.toHaveBeenCalled()
 
     // Either way out works: a usual value…
     fireEvent.input(usual, { target: { value: "AI news" } })
+    flush()
     expect(create()).not.toBeDisabled()
     expect(screen.queryByText(/A scheduled run can't ask for this/)).toBeNull()
     // …or running it only when started.
     fireEvent.input(usual, { target: { value: "" } })
+    flush()
     expect(create()).toBeDisabled()
     fireEvent.click(screen.getByLabelText("Only when I start it"))
+    flush()
     expect(create()).not.toBeDisabled()
   })
 
@@ -1561,6 +1668,7 @@ describe("things that change each time", () => {
       screen.getByRole("region", { name: "Things that change each time" })
     expect(summary()).toHaveTextContent("Topic · asked each run")
     fireEvent.click(screen.getByLabelText("On a schedule"))
+    flush()
     expect(summary()).toHaveTextContent("Topic · no usual value")
     expect(summary()).not.toHaveTextContent("asked each run")
   })
@@ -1658,6 +1766,7 @@ describe("tools a workflow runs on its own", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Ask before step 1 reads web pages" })
     )
+    flush()
     expect(
       screen.getByText(
         "This step will stop and wait for you each time it reads web pages."
@@ -1667,17 +1776,20 @@ describe("tools a workflow runs on its own", () => {
       "Runs on its own without asking: searches the web."
     )
     fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
     expect(disclosure()).toHaveTextContent("reads web pages, searches the web")
     expect(screen.queryByText(/will stop and wait for you/)).toBeNull()
 
     fireEvent.click(
       screen.getByRole("button", { name: "Ask before step 1 reads web pages" })
     )
+    flush()
     fireEvent.click(
       screen.getByRole("button", {
         name: "Ask before step 1 searches the web",
       })
     )
+    flush()
     // Nothing left to allow: no disclosure, and the warning names both.
     expect(disclosure()).toBeNull()
     expect(
@@ -1694,6 +1806,7 @@ describe("tools a workflow runs on its own", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Ask before step 1 reads web pages" })
     )
+    flush()
     expect(screen.queryByText(/stop and wait/)).toBeNull()
     expect(
       screen.getByText(
@@ -1712,9 +1825,11 @@ describe("tools a workflow runs on its own", () => {
     expect(state.promote).not.toHaveBeenCalled()
     // search_web isn't called by the code, so taking it back blocks nothing.
     fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Ask before step 1 searches the web" })
     )
+    flush()
     expect(create).toBeEnabled()
     submit()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
@@ -1739,6 +1854,7 @@ describe("tools a workflow runs on its own", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Ask before step 1 posts to Slack" })
     )
+    flush()
     expect(
       screen.getByText(
         "This step will stop and wait for you each time it posts to Slack."
@@ -1765,8 +1881,8 @@ describe("a workflow the backend won't save as written", () => {
     const closed = renderEditor()
     // No success toast either: Create opens the new workflow's page.
     expect(state.saveHookOptions).toEqual([
-      { invalidInline: true, quietSuccess: true },
-      { invalidInline: true, quietSuccess: true },
+      { invalidInline: true, quietSuccess: true, quietError: true },
+      { invalidInline: true, quietSuccess: true, quietError: true },
     ])
     submit()
     const alert = await screen.findByRole("alert")
@@ -1817,11 +1933,13 @@ describe("a workflow the backend won't save as written", () => {
     const allowButton = within(step).getByRole("button", { name: "Allow" })
     await waitFor(() => expect(allowButton).toHaveFocus())
     fireEvent.click(within(step).getByRole("button", { name: "Copy details" }))
+    flush()
     await waitFor(() => expect(state.copied).toHaveLength(1))
     expect(state.copied[0]).toContain("Reference: ref-123")
     expect(state.copied[0]).toContain(`Detail: ${raw}`)
     // Allow puts the tool on the step's list; Create goes through.
     fireEvent.click(allowButton)
+    flush()
     expect(screen.queryByText(/needs your OK/)).toBeNull()
     expect(
       screen.getByText(/Runs on its own without asking: reads web pages\./)
@@ -1866,9 +1984,11 @@ describe("a workflow the backend won't save as written", () => {
     const closed = renderEditor()
     submit()
     await waitFor(() => expect(state.promote).toHaveBeenCalledTimes(1))
-    await Promise.resolve()
+    // Said next to Create in the person's words (FB-77), never the raw text.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't create the workflow"
+    )
     expect(screen.queryByText(/pq:/)).toBeNull()
-    expect(screen.queryByRole("alert")).toBeNull()
     expect(closed).not.toHaveBeenCalled()
   })
 })
@@ -1991,6 +2111,7 @@ describe("the editor opened on a draft from a chat", () => {
         name: "Edit the things that change each time",
       })
     )
+    flush()
     expect(
       within(
         screen.getByRole("region", { name: "Things that change each time" })
@@ -2001,16 +2122,22 @@ describe("the editor opened on a draft from a chat", () => {
   it("renames the workflow from its title", async () => {
     renderFromChat()
     fireEvent.click(screen.getByRole("button", { name: "Weekly PR digest" }))
+    flush()
     const field = screen.getByLabelText("Workflow name")
     fireEvent.input(field, { target: { value: "Monday digest" } })
+    flush()
     fireEvent.keyDown(field, { key: "Enter" })
+    flush()
     expect(screen.getByRole("heading", { name: "Monday digest" })).toBeVisible()
     // Clearing it and leaving keeps the name it had.
     fireEvent.click(screen.getByRole("button", { name: "Monday digest" }))
+    flush()
     fireEvent.input(screen.getByLabelText("Workflow name"), {
       target: { value: "  " },
     })
+    flush()
     fireEvent.keyDown(screen.getByLabelText("Workflow name"), { key: "Enter" })
+    flush()
     expect(screen.getByRole("heading", { name: "Monday digest" })).toBeVisible()
   })
 
@@ -2026,13 +2153,16 @@ describe("the editor opened on a draft from a chat", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Show technical details" })
     )
+    flush()
     fireEvent.click(
       within(step).getByRole("button", { name: "Show the code for step 1" })
     )
+    flush()
     expect(within(step).getByLabelText("Code for step 1")).toHaveValue(
       "return tools.read_links({ urls: [inputs.repo] })"
     )
     fireEvent.click(within(step).getByRole("button", { name: "Hide code" }))
+    flush()
     expect(within(step).queryByLabelText("Code for step 1")).toBeNull()
   })
 
@@ -2071,6 +2201,7 @@ describe("the editor opened on a draft from a chat", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Show technical details" })
     )
+    flush()
     expect(within(first).getByLabelText("Code for step 1")).toBeVisible()
     expect(screen.getByRole("group", { name: "How step 1 runs" })).toBeVisible()
     expect(screen.getByText(/Open the graph editor/)).toBeVisible()
@@ -2082,6 +2213,7 @@ describe("the editor opened on a draft from a chat", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Hide technical details" })
     )
+    flush()
     expect(screen.queryByLabelText("Code for step 1")).toBeNull()
   })
 
@@ -2105,10 +2237,12 @@ describe("the editor opened on a draft from a chat", () => {
     expect(screen.getByText("Mondays at 9:00")).toBeVisible()
     expect(screen.getByText("Suggested from your chat")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Edit when it runs" }))
+    flush()
     expect(
       screen.queryByRole("button", { name: "Edit when it runs" })
     ).toBeNull()
     fireEvent.click(screen.getByLabelText("Only when I start it"))
+    flush()
     expect(screen.queryByText("Suggested from your chat")).toBeNull()
   })
 
@@ -2129,6 +2263,7 @@ describe("the editor opened on a draft from a chat", () => {
   it("Change something… redrafts from the same chat with the change", async () => {
     state.synthesizeFromThread.mockResolvedValue({
       ok: {
+        outline: [],
         name: "Weekly PR digest",
         description: "",
         steps: [
@@ -2158,10 +2293,13 @@ describe("the editor opened on a draft from a chat", () => {
     })
     renderFromChat()
     fireEvent.click(screen.getByRole("button", { name: "Change something…" }))
+    flush()
     fireEvent.input(screen.getByLabelText("What should change?"), {
       target: { value: "also email me the result" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Redraft" }))
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Gather PRs and email me")).toBeVisible()
     )
@@ -2339,9 +2477,11 @@ describe("creating a workflow once", () => {
     // The first write was a create; a changed workflow is written to the
     // same id, never created again, and never turned back into a draft.
     fireEvent.click(screen.getByRole("button", { name: "Edit step 1" }))
+    flush()
     fireEvent.input(screen.getByLabelText("Goal for step 1"), {
       target: { value: "Gather the merged PRs and their notes" },
     })
+    flush()
     await new Promise((done) => setTimeout(done, 1_000))
     expect(state.create).not.toHaveBeenCalled()
     expect(state.update).not.toHaveBeenCalled()
@@ -2366,6 +2506,116 @@ describe("creating a workflow once", () => {
     expect(onSaved).toHaveBeenCalledWith({ recipeId: "recipe-1" })
     expect(onDone).toHaveBeenCalledOnce()
     expect(state.promote).toHaveBeenCalledOnce()
+  })
+
+  // FB-77: Create gave no sign of what it was doing, so a slow save looked
+  // stuck. Each write it makes is shown as it runs, a slow one says so, and a
+  // failure says why with its reference and a way to try again.
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    flush()
+  }
+  const savePhase = (phase: string) =>
+    document.querySelector(
+      `[data-testid="workflow-save-progress"] [data-phase="${phase}"]`
+    )
+
+  it("shows each write while Create runs, and says when it is slow", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const recipe = deferred<{ id: string }>()
+      const schedule = deferred<{ id: string }>()
+      state.promote.mockReset().mockReturnValueOnce(recipe.promise)
+      state.createSchedule.mockReset().mockReturnValueOnce(schedule.promise)
+      const { onSaved } = renderReview()
+      press("Create workflow")
+      flush()
+      await settle()
+      const status = screen.getByRole("status", {
+        name: "Creating your workflow",
+      })
+      expect(status).toHaveTextContent("Creating the workflow")
+      expect(status).toHaveTextContent("Saving its schedule")
+      expect(savePhase("workflow")).toHaveAttribute("data-state", "active")
+      expect(savePhase("workflow")).toHaveAttribute("aria-current", "step")
+      expect(savePhase("schedule")).toHaveAttribute("data-state", "pending")
+      expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled()
+      expect(screen.queryByTestId("workflow-save-slow")).toBeNull()
+
+      recipe.resolve({ id: "recipe-1" })
+      await settle()
+      expect(savePhase("workflow")).toHaveAttribute("data-state", "done")
+      expect(savePhase("schedule")).toHaveAttribute("data-state", "active")
+
+      vi.advanceTimersByTime(8_000)
+      flush()
+      expect(screen.getByTestId("workflow-save-slow")).toHaveTextContent(
+        "This is taking longer than usual."
+      )
+
+      schedule.resolve({ id: "schedule-1" })
+      await settle()
+      expect(onSaved).toHaveBeenCalledOnce()
+      expect(screen.queryByTestId("workflow-save-progress")).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("says why Create failed, with its reference, and Try again creates it once", async () => {
+    state.promote
+      .mockReset()
+      .mockRejectedValueOnce(
+        new DittoHTTPError(500, "HTTP 500: upstream exploded", {
+          payload: { code: "internal", status: 500 },
+          referenceId: "ref-500",
+        })
+      )
+      .mockResolvedValue({ id: "recipe-1" })
+    const { onSaved, onCreated } = renderReview({ schedule: false })
+    press("Create workflow")
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Couldn't create the workflow")
+    expect(alert).toHaveTextContent("Reference: ref-500")
+    expect(screen.queryByText(/upstream exploded/)).toBeNull()
+    expect(screen.queryByTestId("workflow-save-progress")).toBeNull()
+    expect(onSaved).not.toHaveBeenCalled()
+    // Said here, so the mutation raises no toast as well.
+    expect(state.saveHookOptions[0]).toMatchObject({ quietError: true })
+    const retry = screen.getByRole("button", { name: "Try again" })
+    expect(retry.getAttribute("aria-describedby")).toContain("wf-save-failure")
+
+    fireEvent.click(within(alert).getByRole("button", { name: "Copy details" }))
+    flush()
+    await waitFor(() => expect(state.copied).toHaveLength(1))
+    expect(state.copied[0]).toContain("Reference: ref-500")
+
+    press("Try again")
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+    expect(screen.queryByRole("alert")).toBeNull()
+    // The same key both times: the retry cannot make a second workflow.
+    expect(state.promote).toHaveBeenCalledTimes(2)
+    expect(state.promote.mock.calls[1][0].idempotencyKey).toBe(
+      state.promote.mock.calls[0][0].idempotencyKey
+    )
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith("recipe-1")
+  })
+
+  it("gives the reference when only the schedule failed", async () => {
+    state.createSchedule.mockReset().mockRejectedValueOnce(
+      new DittoHTTPError(503, "HTTP 503: scheduler", {
+        payload: { code: "unavailable", status: 503 },
+        referenceId: "ref-sched",
+      })
+    )
+    renderReview()
+    press("Create workflow")
+    await screen.findByText(/its schedule wasn't saved/)
+    expect(screen.getByTestId("workflow-save-ref")).toHaveTextContent(
+      "Reference: ref-sched"
+    )
+    // One alert: the sentence about the schedule.
+    expect(screen.getAllByRole("alert")).toHaveLength(1)
   })
 
   it("continues a draft that was kept while the person was elsewhere", async () => {
@@ -2406,6 +2656,7 @@ describe("creating a workflow once", () => {
       )
     ).toBeVisible()
     fireEvent.click(screen.getByLabelText("Only when I start it"))
+    flush()
     expect(screen.getByText("Runs only when you start it.")).toBeVisible()
     expect(screen.queryByText(/Times are in/)).toBeNull()
   })

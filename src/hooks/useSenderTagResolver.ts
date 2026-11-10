@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { type Accessor, createMemo } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { CompanyMember } from "@/api/companies"
@@ -42,12 +43,12 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
       const alias = activeGraphAlias()
       if (!alias || alias === "main") return null
       if (
-        accessible.isLoading ||
         accessible.isPending ||
+        accessible.isLoading ||
         accessible.status !== "success"
       )
         return null
-      const list = accessible.data?.knowledgeGraphs ?? []
+      const list = queryData(accessible)?.knowledgeGraphs ?? []
       const entry = list.find((g) => g.alias === alias) ?? null
       return entry && !entry.isMain ? entry : null
     }
@@ -57,12 +58,12 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
     const entry = activeEntry()
     if (!entry) return ""
     if (
-      companies.isLoading ||
       companies.isPending ||
+      companies.isLoading ||
       companies.status !== "success"
     )
       return ""
-    return findOwningCompanyId(entry, companies.data?.companies ?? [])
+    return findOwningCompanyId(entry, queryData(companies)?.companies ?? [])
   })
 
   // Shared feed = a non-main graph the user didn't create themselves, or one a
@@ -80,14 +81,14 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
     ReadonlyMap<string, CompanyMember>
   >(() => {
     if (
-      members.isLoading ||
       members.isPending ||
+      members.isLoading ||
       members.status !== "success"
     ) {
       return new Map<string, CompanyMember>()
     }
     const map = new Map<string, CompanyMember>()
-    for (const m of members.data?.members ?? []) {
+    for (const m of queryData(members)?.members ?? []) {
       if (m.userUid) map.set(m.userUid, m)
     }
     return map

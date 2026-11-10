@@ -1,0 +1,35 @@
+diff --git a/dist/source/Icon.jsx b/dist/source/Icon.jsx
+index 44586b5583e405c13cc91f326da55880c1ad0776..653e95e8d6e8016509f84f2015dbd816284e3ffd 100644
+--- a/dist/source/Icon.jsx
++++ b/dist/source/Icon.jsx
+@@ -6,8 +6,8 @@
+ */
+ 
+ // src/Icon.tsx
+-import { For, splitProps } from "solid-js";
+-import { Dynamic } from "solid-js/web";
++import { For, omit } from "solid-js";
++import { Dynamic } from "@solidjs/web";
+ import defaultAttributes from "./defaultAttributes";
+ 
+ // ../shared/src/utils/hasA11yProp.ts
+@@ -42,16 +42,15 @@ var toPascalCase = (string) => {
+ 
+ // src/Icon.tsx
+ var Icon = (props) => {
+-  const [localProps, rest] = splitProps(props, [
+-    "color",
++  const localProps = props;
++  const rest = omit(props, "color",
+     "size",
+     "strokeWidth",
+     "children",
+     "class",
+     "name",
+     "iconNode",
+-    "absoluteStrokeWidth"
+-  ]);
++    "absoluteStrokeWidth");
+   return <svg
+     {...defaultAttributes}
+     width={localProps.size ?? defaultAttributes.width}

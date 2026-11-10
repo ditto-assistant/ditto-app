@@ -1,13 +1,21 @@
+import { queryData } from "@/lib/queryData"
 import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
 import { marked, Marked, type Tokens } from "marked"
+import { closeStreamingMarkdown } from "@/lib/streamingMarkdown"
 import {
   createEffect,
   createMemo,
+  createRenderEffect,
   createSignal,
   For,
   onCleanup,
   Show,
 } from "solid-js"
+import {
+  BlockHtmlCache,
+  patchMarkdownBlocks,
+  type PlacedBlock,
+} from "@/lib/markdownBlocks"
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -22,6 +30,7 @@ import {
   resolveContextMentionDisplay,
 } from "@/lib/contextMentionPresentation"
 import { artifactMentionId } from "@/lib/contextMentions"
+import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { isShareId } from "@/lib/memoryLinks"
@@ -518,21 +527,25 @@ function MarkdownFileMention(props: {
   html: string
 }) {
   const { title } = useArtifactMention(() => props.id)
-  createEffect(() => {
-    // Reapply after a streamed markdown parse replaces the generated buttons.
-    void props.html
-    const label = title()
-    props
-      .container()
-      ?.querySelectorAll<HTMLButtonElement>("[data-context-file-id]")
-      .forEach((button) => {
-        if (button.dataset.contextFileId !== props.id) return
-        const text = button.querySelector("[data-ditto-link-label]")
-        if (text) text.textContent = label
-        button.setAttribute("aria-label", `Open artifact: ${label}`)
-        button.title = label
-      })
-  })
+  createEffect(
+    () => ({
+      html: props.html,
+      label: title(),
+      id: props.id,
+      container: props.container(),
+    }),
+    ({ label, id, container }) => {
+      container
+        ?.querySelectorAll<HTMLButtonElement>("[data-context-file-id]")
+        .forEach((button) => {
+          if (button.dataset.contextFileId !== id) return
+          const text = button.querySelector("[data-ditto-link-label]")
+          if (text) text.textContent = label
+          button.setAttribute("aria-label", `Open artifact: ${label}`)
+          button.title = label
+        })
+    }
+  )
   return <ArtifactMentionPreview id={props.id} thumbnailOnly />
 }
 
@@ -544,29 +557,35 @@ function MarkdownMemoryMention(props: {
 }) {
   const t = useT()
   const share = useMemoryShare(() => props.shareId)
-  createEffect(() => {
-    // Reapply after a streamed markdown parse replaces the generated links.
-    void props.html
-    const data = share.isSuccess ? share.data : undefined
-    const unavailable = share.isError || data === null
-    const title = data?.title
-    if (!unavailable && !title) return
-    const label = unavailable ? t(msg("Unavailable memory")) : title!
-    const accessible = unavailable
-      ? label
-      : t(msg("Memory link: {{title}}"), { title: label })
-    props
-      .container()
-      ?.querySelectorAll<HTMLAnchorElement>("[data-memory-share-id]")
-      .forEach((link) => {
-        if (link.dataset.memoryShareId !== props.shareId) return
-        const text = link.querySelector("[data-ditto-link-label]")
-        if (text) text.textContent = label
-        link.setAttribute("aria-label", accessible)
-        link.title = accessible
-        link.toggleAttribute("data-memory-unavailable", unavailable)
-      })
-  })
+  createEffect(
+    () => ({
+      html: props.html,
+      data: queryData(share),
+      isError: share.isError,
+      shareId: props.shareId,
+      container: props.container(),
+      unavailableLabel: t(msg("Unavailable memory")),
+    }),
+    ({ data, isError, shareId, container, unavailableLabel }) => {
+      const unavailable = isError || data === null
+      const title = data?.title
+      if (!unavailable && !title) return
+      const label = unavailable ? unavailableLabel : title!
+      const accessible = unavailable
+        ? label
+        : t(msg("Memory link: {{title}}"), { title: label })
+      container
+        ?.querySelectorAll<HTMLAnchorElement>("[data-memory-share-id]")
+        .forEach((link) => {
+          if (link.dataset.memoryShareId !== shareId) return
+          const text = link.querySelector("[data-ditto-link-label]")
+          if (text) text.textContent = label
+          link.setAttribute("aria-label", accessible)
+          link.title = accessible
+          link.toggleAttribute("data-memory-unavailable", unavailable)
+        })
+    }
+  )
   return null
 }
 
@@ -728,24 +747,60 @@ marked.use({
   },
 })
 
+// Typeset \(…\), $…$, \[…\] and $$…$$ (DITTO-1496). Registered on the
+// shared instance but inert outside withMath, which the `math` prop and chat
+// copy (MessageActions) turn on.
+marked.use(markdownMath())
+
 // Last line of defence over the whole rendered string. The renderers above
 // already escape and allowlist, so this should be a no-op; it exists so one
 // missed escape cannot become script. It keeps what they legitimately emit:
 // styles, data-/aria- attributes, copy buttons, inline SVG icons and links'
 // target="_blank".
+// KaTeX's MathML wraps each formula in <semantics> with its TeX in an
+// <annotation>; both hold only text, so they are kept for screen readers
+// (annotation-xml, which can carry HTML, stays forbidden).
 const renderedMarkdownPurifyConfig: DOMPurifyConfig = {
-  ADD_ATTR: ["target"],
+  ADD_ATTR: ["target", "encoding"],
+  ADD_TAGS: ["semantics", "annotation"],
 }
 
-const renderMarkdownToHtml = (source: string) => {
-  const preprocessed = decorateContextMentionsForMarkdown(
-    sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
-  )
-  const parsed = marked.parse(preprocessed) as string
-  return DOMPurify.sanitize(
+const sanitizeRenderedMarkdown = (parsed: string) =>
+  DOMPurify.sanitize(
     repairStyledInlineSpansInParsedMarkdown(parsed),
     renderedMarkdownPurifyConfig
   )
+
+// Rendered HTML of one top-level block, by everything that decides it: the
+// block's source, whether math is on and typeset, and the document's link
+// reference definitions (the lexer resolves [text][ref] against them).
+const blockHtmlCache = new BlockHtmlCache()
+
+/**
+ * Render markdown as its top-level blocks, each lexed once with the whole
+ * source and then parsed and sanitized on its own (cached by its source), so
+ * a growing reply re-renders only its last block. Joined, the blocks are the
+ * same HTML a single marked.parse of the source produces: this marked
+ * instance has no hooks or walkTokens, and its parser renders tokens
+ * independently.
+ */
+export const renderMarkdownBlocks = (source: string, math = false) => {
+  const run = () => {
+    const preprocessed = decorateContextMentionsForMarkdown(
+      sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
+    )
+    const tokens = marked.lexer(preprocessed)
+    const links = Object.keys(tokens.links ?? {}).length
+      ? JSON.stringify(tokens.links)
+      : ""
+    const mode = math ? (mathRendererReady() ? "math+" : "math") : "plain"
+    return tokens.map((token) =>
+      blockHtmlCache.get(`${mode}\u0000${links}\u0000${token.raw}`, () =>
+        sanitizeRenderedMarkdown(marked.parser([token]) as string)
+      )
+    )
+  }
+  return math ? withMath(run) : run()
 }
 
 const markLoadedMarkdownImage = (event: Event) => {
@@ -754,10 +809,69 @@ const markLoadedMarkdownImage = (event: Event) => {
     target.classList.add("loaded")
 }
 
+// Mention ids of one rendered block. Blocks repeat across streaming passes, so
+// the parse is cached with the block.
+const blockMentionCache = new Map<string, string[]>()
+const blockMentionIds = (
+  html: string,
+  attribute: string,
+  read: (node: HTMLElement) => string
+): string[] => {
+  const key = `${attribute}\u0000${html}`
+  const hit = blockMentionCache.get(key)
+  if (hit) return hit
+  const template = document.createElement("template")
+  template.innerHTML = html
+  const ids = Array.from(
+    template.content.querySelectorAll<HTMLElement>(`[${attribute}]`)
+  ).map(read)
+  blockMentionCache.set(key, ids)
+  if (blockMentionCache.size > 500) {
+    const oldest = blockMentionCache.keys().next().value
+    if (oldest !== undefined) blockMentionCache.delete(oldest)
+  }
+  return ids
+}
+
+/**
+ * The rendered markdown container. Its children are written only here, block
+ * by block (patchMarkdownBlocks): a block whose HTML did not change keeps its
+ * DOM nodes, so finished paragraphs, tables and code blocks of a streaming
+ * reply stay mounted while the last block grows.
+ */
+function MarkdownBlocks(props: {
+  blocks: readonly string[]
+  class: string
+  onClick: (event: MouseEvent) => void
+  ref: (element: HTMLDivElement) => void
+}) {
+  const element = (
+    <div class={props.class} onClick={props.onClick} />
+  ) as HTMLDivElement
+  // load does not bubble, so listen in the capture phase.
+  element.addEventListener("load", markLoadedMarkdownImage, true)
+  props.ref(element)
+  let placed: PlacedBlock[] = []
+  createRenderEffect(
+    () => props.blocks,
+    (next) => {
+      placed = patchMarkdownBlocks(element, placed, next)
+    }
+  )
+  return element
+}
+
 interface MarkdownRendererProps {
   class?: string
   className?: string
   children?: string
+  /** The source is still streaming: render its half-written tail cleanly. */
+  streaming?: boolean
+  /**
+   * Typeset \(…\), $…$, \[…\] and $$…$$ (chat replies). Off elsewhere: in
+   * CommonMark documents "\(" is an escaped parenthesis.
+   */
+  math?: boolean
 }
 
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
@@ -781,8 +895,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const [parseSource, setParseSource] = createSignal(currentSource())
   let lastParseAt = 0
   let trailingTimer: ReturnType<typeof setTimeout> | undefined
-  createEffect(() => {
-    const src = currentSource() // track props.children
+  createEffect(currentSource, (src) => {
     const now = performance.now()
     if (now - lastParseAt >= MARKDOWN_THROTTLE_MS) {
       // Leading edge — apply immediately.
@@ -808,44 +921,36 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     if (trailingTimer) clearTimeout(trailingTimer)
   })
 
-  // Use createMemo for reactive markdown parsing
-  const htmlContent = createMemo(() => {
+  // The rendered blocks. Math re-renders once KaTeX has loaded (until then
+  // it shows its TeX source); renderMarkdownBlocks reads that signal.
+  const blocks = createMemo(() => {
     const source = parseSource()
-    if (!source) return ""
-    return renderMarkdownToHtml(source)
+    if (!source) return [] as string[]
+    const markdown = props.streaming ? closeStreamingMarkdown(source) : source
+    return renderMarkdownBlocks(markdown, !!props.math)
   })
+  // The whole rendered document; it changes whenever a block does, which is
+  // when the mention hydrators below must look at the DOM again.
+  const htmlContent = createMemo(() => blocks().join(""))
 
   let contentElement: HTMLDivElement | undefined
-  const memoryMentionIds = createMemo(() => {
-    const html = htmlContent()
-    if (!html.includes("data-memory-share-id=")) return []
-    const template = document.createElement("template")
-    template.innerHTML = html
-    return [
-      ...new Set(
-        Array.from(
-          template.content.querySelectorAll<HTMLElement>(
-            "[data-memory-share-id]"
-          )
-        ).map((node) => node.dataset.memoryShareId!)
-      ),
-    ]
-  })
-  const fileMentionIds = createMemo(() => {
-    const html = htmlContent()
-    if (!html.includes("data-context-file-id=")) return []
-    const template = document.createElement("template")
-    template.innerHTML = html
-    return [
-      ...new Set(
-        Array.from(
-          template.content.querySelectorAll<HTMLElement>(
-            "[data-context-file-id]"
-          )
-        ).map((node) => node.dataset.contextFileId!)
-      ),
-    ]
-  })
+  const mentionIds = (attribute: string, read: (node: HTMLElement) => string) =>
+    createMemo(() => {
+      const found = new Set<string>()
+      for (const html of blocks()) {
+        if (!html.includes(`${attribute}=`)) continue
+        for (const id of blockMentionIds(html, attribute, read)) found.add(id)
+      }
+      return [...found]
+    })
+  const memoryMentionIds = mentionIds(
+    "data-memory-share-id",
+    (node) => node.dataset.memoryShareId!
+  )
+  const fileMentionIds = mentionIds(
+    "data-context-file-id",
+    (node) => node.dataset.contextFileId!
+  )
 
   // Handle copy button clicks via event delegation
   const handleClick = async (e: MouseEvent) => {
@@ -967,15 +1072,13 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
 
   return (
     <Show when={hasContent()}>
-      <div
+      <MarkdownBlocks
+        blocks={blocks()}
+        class={`markdown-content ${cssClass()}`}
+        onClick={handleClick}
         ref={(element) => {
           contentElement = element
-          // load does not bubble, so listen in the capture phase.
-          element.addEventListener("load", markLoadedMarkdownImage, true)
         }}
-        class={`markdown-content ${cssClass()}`}
-        innerHTML={htmlContent()}
-        onClick={handleClick}
       />
       <For each={memoryMentionIds()}>
         {(shareId) => (

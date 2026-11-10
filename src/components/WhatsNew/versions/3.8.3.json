@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat sections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Section errors are easier to understand",
+          "description": "Errors when loading chat sections now appear in your selected language."
+        }
+      ]
+    }
+  ]
+}

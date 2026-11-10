@@ -10,6 +10,8 @@ export interface BackendErrorPayload {
   retryAfterMs?: number
   /** Per-field validation problems: {"email": "is required"}. */
   fields?: Record<string, string>
+  /** Structured context for an actionable backend error. */
+  params?: Record<string, unknown>
   blockedCategories?: string[]
   categories?: string[]
 }
@@ -238,6 +240,22 @@ export function getErrorCode(error: unknown): string | undefined {
     return errorCodeFromRecord(asRecord(error.cause))
   }
   return undefined
+}
+
+export function isConnectorSendRejected(
+  error: unknown,
+  actionId: string,
+  sessionId: string
+): boolean {
+  if (
+    !(error instanceof DittoBackendError) ||
+    error.status !== 422 ||
+    error.payload.code !== "connector_send_rejected" ||
+    error.payload.action !== "fix_input"
+  )
+    return false
+  const params = asRecord(error.payload.params)
+  return params?.actionId === actionId && params?.sessionId === sessionId
 }
 
 export function hasErrorStatus(error: unknown, status: number): boolean {

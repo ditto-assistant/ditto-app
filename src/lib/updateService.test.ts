@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // Mock the registerSW callback capture
 let swCallbacks: {
+  onNeedReload?: () => void
   onNeedRefresh?: () => void
   onOfflineReady?: () => void
   onRegistered?: (reg: ServiceWorkerRegistration | undefined) => void
@@ -178,28 +179,63 @@ describe("updateService", () => {
       expect(result).toBe(true)
     })
 
-    it("should detect 'Unexpected token' errors as chunk errors", async () => {
+    it("detects the Safari, Firefox and Vite chunk messages", async () => {
       const { handleLazyLoadError } = await freshImport()
 
-      const result = handleLazyLoadError(new Error("Unexpected token '<'"))
-
-      expect(result).toBe(true)
+      for (const message of [
+        "Importing a module script failed.",
+        "error loading dynamically imported module: https://x/assets/a.js",
+        "Unable to preload CSS for /assets/a.css",
+      ]) {
+        expect(handleLazyLoadError(new TypeError(message))).toBe(true)
+      }
     })
 
-    it("should detect 'Failed to import' errors", async () => {
-      const { handleLazyLoadError } = await freshImport()
+    // DITTO-2475. "Failed to fetch" is Chromium's message for EVERY failed
+    // fetch(). Treating it as a stale chunk turned a dropped connection or a
+    // backend restart into "Update required", a cache wipe and a reload — on
+    // Edge and Chrome only, since Safari and Firefox word it differently.
+    it("does not treat a Chromium network error as a stale chunk", async () => {
+      const { handleLazyLoadError, getUpdateState } = await freshImport()
 
-      const result = handleLazyLoadError(new Error("Failed to import module"))
-
-      expect(result).toBe(true)
+      expect(handleLazyLoadError(new TypeError("Failed to fetch"))).toBe(false)
+      expect(getUpdateState().status).toBe("idle")
+      expect(window.dispatchEvent).not.toHaveBeenCalled()
     })
 
-    it("should detect 'Failed to fetch' errors", async () => {
+    it("does not treat a JSON parse error as a stale chunk", async () => {
       const { handleLazyLoadError } = await freshImport()
 
-      const result = handleLazyLoadError(new Error("Failed to fetch"))
+      expect(
+        handleLazyLoadError(
+          new SyntaxError(
+            "Unexpected token '<', \"<!doctype \"... is not valid JSON"
+          )
+        )
+      ).toBe(false)
+    })
 
-      expect(result).toBe(true)
+    it("does not treat app errors that start 'Failed to' as stale chunks", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      expect(
+        handleLazyLoadError(new Error("Failed to fetch OpenRouter models page"))
+      ).toBe(false)
+      expect(handleLazyLoadError(new Error("Failed to import module"))).toBe(
+        false
+      )
+    })
+
+    it("keeps index.html's pre-boot pattern list in step", async () => {
+      const { CHUNK_ERROR_PATTERNS } = await freshImport()
+      const { readFileSync } = await import("node:fs")
+      const { resolve } = await import("node:path")
+      const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8")
+      const block = html.match(/var CHUNK_ERROR_PATTERNS = \[([\s\S]*?)\]/)
+      expect(block).toBeTruthy()
+      const inline = [...block![1].matchAll(/"([^"]+)"/g)].map((m) => m[1])
+      expect(inline).toEqual(CHUNK_ERROR_PATTERNS)
+      expect(inline).not.toContain("Failed to fetch")
     })
 
     it("should detect ChunkLoadError by name", async () => {
@@ -268,7 +304,11 @@ describe("updateService", () => {
     it("should dispatch update-error event with outdated flag", async () => {
       const { handleLazyLoadError, UPDATE_ERROR } = await freshImport()
 
-      handleLazyLoadError(new Error("Failed to fetch"))
+      handleLazyLoadError(
+        new TypeError(
+          "Failed to fetch dynamically imported module: https://x/assets/a.js"
+        )
+      )
 
       expect(window.dispatchEvent).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -318,15 +358,20 @@ describe("updateService", () => {
       expect(window.location.reload).toHaveBeenCalled()
     })
 
-    it("should fall back to reload on error", async () => {
-      const { applyUpdate } = await freshImport()
+    it("should offer retry instead of reloading the same build on error", async () => {
+      const { applyUpdate, updateApplying, updateApplyError } =
+        await freshImport()
       window.__updateSW = vi.fn(() => {
         throw new Error("SW error")
       })
 
       applyUpdate()
+      // Same Solid instance as the freshly imported module.
+      ;(await import("solid-js")).flush()
 
-      expect(window.location.reload).toHaveBeenCalled()
+      expect(window.location.reload).not.toHaveBeenCalled()
+      expect(updateApplying()).toBe(false)
+      expect(updateApplyError()).toBeTruthy()
     })
   })
 
@@ -442,7 +487,7 @@ describe("updateService", () => {
       expect(typeof window.__updateSW).toBe("function")
     })
 
-    it("should attempt to clear vite/workbox caches on version upgrade", async () => {
+    it("preserves the newly installed precache on version upgrade", async () => {
       mockLocalStorage._store["app-version"] = "1.0.0"
 
       const cacheKeys = ["vite-cache-v1", "workbox-precache", "other-cache"]
@@ -454,10 +499,8 @@ describe("updateService", () => {
 
       initUpdateService()
 
-      // Wait for the async cache clearing
-      await vi.waitFor(() => {
-        expect(window.caches.keys).toHaveBeenCalled()
-      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.caches.delete).not.toHaveBeenCalled()
     })
 
     it("should handle registerSW onNeedRefresh callback", async () => {
@@ -645,32 +688,343 @@ describe("updateService", () => {
       expect(mockUpdateSW).toHaveBeenCalledWith(true)
     })
 
-    it("should schedule a page reload", async () => {
-      const { initUpdateService } = await freshImport()
+    it("does not blindly reload before a worker activates", async () => {
+      const { initUpdateService, markAppBooted } = await freshImport()
+      mockUpdateSW.mockResolvedValue(undefined)
       initUpdateService()
-
-      window.__updateSW?.()
-
-      // The plugin's prompt-mode client reloads once the new worker is
-      // controlling; this timer is only the fallback for when that event never
-      // arrives, so it is deliberately later than the old 500ms.
-      vi.advanceTimersByTime(600)
+      markAppBooted()
+      await window.__updateSW?.()
+      await vi.advanceTimersByTimeAsync(3000)
       expect(window.location.reload).not.toHaveBeenCalled()
-      vi.advanceTimersByTime(1600)
-      expect(window.location.reload).toHaveBeenCalled()
+      expect(window.caches.delete).not.toHaveBeenCalled()
     })
 
-    it("should fall back to reload if updateSW throws", async () => {
-      mockUpdateSW.mockImplementation(() => {
-        throw new Error("SW activation failed")
-      })
-
+    it("propagates activation rejection to the caller", async () => {
+      mockUpdateSW.mockRejectedValue(new Error("SW activation failed"))
       const { initUpdateService } = await freshImport()
       initUpdateService()
+      await expect(window.__updateSW?.()).rejects.toThrow(
+        "SW activation failed"
+      )
+      expect(window.location.reload).not.toHaveBeenCalled()
+    })
 
-      window.__updateSW?.()
+    it("waits for real activation, keeps caches, and reloads once", async () => {
+      const worker = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        waiting: worker,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      mockUpdateSW.mockResolvedValue(undefined)
+      const { initUpdateService, markAppBooted, applyUpdate, updateApplying } =
+        await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(registration)
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(updateApplying()).toBe(true)
+      expect(window.location.reload).not.toHaveBeenCalled()
+      expect(window.caches.delete).not.toHaveBeenCalled()
+      worker.state = "activated"
+      worker.dispatchEvent(new Event("statechange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
 
-      expect(window.location.reload).toHaveBeenCalled()
+    it("ends a stuck worker attempt with retry and ignores late activation", async () => {
+      const worker = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        waiting: worker,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      mockUpdateSW.mockResolvedValue(undefined)
+      const {
+        initUpdateService,
+        markAppBooted,
+        applyUpdate,
+        updateApplying,
+        updateApplyError,
+      } = await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(registration)
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(updateApplying()).toBe(false)
+      expect(updateApplyError()).toBeTruthy()
+      worker.state = "activated"
+      worker.dispatchEvent(new Event("statechange"))
+      swCallbacks.onNeedReload?.()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.location.reload).not.toHaveBeenCalled()
+      expect(window.caches.delete).not.toHaveBeenCalled()
+    })
+
+    it("adopts a worker activated by another client only after consent", async () => {
+      const active = Object.assign(new EventTarget(), { state: "activating" })
+      Object.defineProperty(navigator, "serviceWorker", {
+        value: { controller: {} },
+        configurable: true,
+      })
+      try {
+        const registration = {
+          active,
+          update: vi.fn().mockResolvedValue(undefined),
+        } as unknown as ServiceWorkerRegistration
+        const { initUpdateService, markAppBooted, applyUpdate } =
+          await freshImport()
+        initUpdateService()
+        markAppBooted()
+        swCallbacks.onRegistered?.(registration)
+        swCallbacks.onNeedRefresh?.()
+        Object.defineProperty(navigator.serviceWorker, "controller", {
+          value: active,
+          configurable: true,
+        })
+        swCallbacks.onNeedReload?.()
+        expect(window.location.reload).not.toHaveBeenCalled()
+        applyUpdate()
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(window.location.reload).not.toHaveBeenCalled()
+        active.state = "activated"
+        active.dispatchEvent(new Event("statechange"))
+        await vi.advanceTimersByTimeAsync(0)
+        expect(window.location.reload).toHaveBeenCalledTimes(1)
+      } finally {
+        Reflect.deleteProperty(navigator, "serviceWorker")
+      }
+    })
+
+    // DITTO-2475: a worker made redundant by a newer deploy mid-activation
+    // used to fail the attempt ("Ditto couldn't restart"). Production deployed
+    // five times between 19:04 and 19:32 UTC on 2026-11-06.
+    it("follows a waiting worker that a newer deploy replaced", async () => {
+      const first = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const second = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        waiting: first as unknown,
+        installing: null,
+        update: vi.fn().mockResolvedValue(undefined),
+      }
+      const {
+        initUpdateService,
+        markAppBooted,
+        applyUpdate,
+        updateApplyError,
+      } = await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(
+        registration as unknown as ServiceWorkerRegistration
+      )
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(first.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" })
+
+      // The newer deploy's worker finishes installing first.
+      registration.waiting = second
+      first.state = "redundant"
+      first.dispatchEvent(new Event("statechange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(second.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" })
+      expect(window.location.reload).not.toHaveBeenCalled()
+
+      second.state = "activated"
+      second.dispatchEvent(new Event("statechange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+      expect(updateApplyError()).toBeUndefined()
+    })
+
+    // DITTO-2475, reproduced in Chromium: Update pressed while the new worker
+    // was still installing cleared the offer and stayed on the old build.
+    it("waits for a newer worker that is still installing", async () => {
+      const installing = Object.assign(new EventTarget(), {
+        state: "installing",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        waiting: null as unknown,
+        installing: installing as unknown,
+        update: vi.fn().mockResolvedValue(undefined),
+      }
+      const { initUpdateService, markAppBooted, applyUpdate } =
+        await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(
+        registration as unknown as ServiceWorkerRegistration
+      )
+      swCallbacks.onNeedRefresh?.()
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(installing.postMessage).not.toHaveBeenCalled()
+
+      installing.state = "installed"
+      installing.dispatchEvent(new Event("statechange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(installing.postMessage).toHaveBeenCalledWith({
+        type: "SKIP_WAITING",
+      })
+      installing.state = "activated"
+      installing.dispatchEvent(new Event("statechange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
+
+    // The router's "Updating Ditto…" screen used to wait here forever: the
+    // build was stale, but this browser had not yet found the new worker.
+    it("recovery with nothing newer asks for the deploy and reloads", async () => {
+      const registration = {
+        waiting: null,
+        installing: null,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const { initUpdateService, recoverFromBrokenBuild } = await freshImport()
+      initUpdateService()
+      swCallbacks.onRegistered?.(registration)
+      ;(registration.update as ReturnType<typeof vi.fn>).mockClear()
+
+      expect(recoverFromBrokenBuild("stale chunk import failed")).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(registration.update).toHaveBeenCalledTimes(1)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
+
+    it("recovery before the worker registers reloads onto the current deploy", async () => {
+      mockUpdateSW.mockResolvedValue(undefined)
+      const { initUpdateService, recoverFromBrokenBuild } = await freshImport()
+      initUpdateService()
+
+      recoverFromBrokenBuild("stale chunk import failed")
+      await vi.advanceTimersByTimeAsync(0)
+      // The plugin gets its chance to hand over to a waiting worker first...
+      expect(mockUpdateSW).toHaveBeenCalledWith(true)
+      expect(window.location.reload).not.toHaveBeenCalled()
+
+      // ...and when nothing takes over, the page still leaves the stale build.
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
+
+    // Review on #3928: the fallback used to be armed only after the plugin's
+    // handover settled, so a handover that never settles left "Updating…" up.
+    it("recovery before registration reloads even if the plugin never settles", async () => {
+      // Recovery is budgeted per session; earlier tests in this file spend it.
+      sessionStorage.clear()
+      mockUpdateSW.mockReturnValue(new Promise(() => {}))
+      const { initUpdateService, recoverFromBrokenBuild } = await freshImport()
+      initUpdateService()
+
+      expect(recoverFromBrokenBuild("stale chunk import failed")).toBe(true)
+      await vi.advanceTimersByTimeAsync(4999)
+      expect(window.location.reload).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
+
+    it("Update on an outdated build reloads even with no worker waiting", async () => {
+      const registration = {
+        waiting: null,
+        installing: null,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const {
+        initUpdateService,
+        markAppBooted,
+        applyUpdate,
+        handleLazyLoadError,
+      } = await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(registration)
+      handleLazyLoadError(
+        new TypeError(
+          "Failed to fetch dynamically imported module: https://x/assets/a.js"
+        )
+      )
+
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
+
+    it("offers the update when another tab activated a newer worker", async () => {
+      const registration = {
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const { initUpdateService, getUpdateState, UPDATE_READY } =
+        await freshImport()
+      initUpdateService()
+      swCallbacks.onRegistered?.(registration)
+
+      swCallbacks.onNeedReload?.()
+
+      expect(window.location.reload).not.toHaveBeenCalled()
+      expect(getUpdateState().needsRefresh).toBe(true)
+      expect(window.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: UPDATE_READY })
+      )
+    })
+
+    it("hands chunk errors index.html caught after boot to the prompt", async () => {
+      const { initUpdateService, getUpdateState } = await freshImport()
+      initUpdateService()
+
+      window.__dittoStaleChunk?.(
+        new TypeError(
+          "Failed to fetch dynamically imported module: https://x/assets/a.js"
+        )
+      )
+
+      expect(getUpdateState().status).toBe("outdated")
+      expect(window.location.reload).not.toHaveBeenCalled()
+    })
+
+    it("tells index.html's boot guard once the app has rendered", async () => {
+      const { markAppBooted } = await freshImport()
+      delete window.__dittoBooted
+      markAppBooted()
+      expect(window.__dittoBooted).toBe(true)
+    })
+
+    it("clears a consumed offer when no waiting or newer active worker exists", async () => {
+      const registration = {
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const {
+        initUpdateService,
+        markAppBooted,
+        applyUpdate,
+        getUpdateState,
+        updateApplying,
+      } = await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(registration)
+      swCallbacks.onNeedRefresh?.()
+      expect(getUpdateState().needsRefresh).toBe(true)
+      applyUpdate()
+      // Same Solid instance as the freshly imported module.
+      ;(await import("solid-js")).flush()
+      expect(getUpdateState().needsRefresh).toBe(false)
+      expect(updateApplying()).toBe(false)
+      expect(window.location.reload).not.toHaveBeenCalled()
     })
   })
 
@@ -729,9 +1083,9 @@ describe("updateService", () => {
       const patterns = [
         "Loading chunk abc failed",
         "Failed to fetch dynamically imported module",
-        "Unexpected token in module",
-        "Failed to import",
-        "Failed to fetch",
+        "Importing a module script failed",
+        "error loading dynamically imported module",
+        "Unable to preload CSS for /assets/a.css",
       ]
 
       for (const pattern of patterns) {

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createMemo, untrack } from "solid-js"
+import { queryData } from "@/lib/queryData"
+import { createEffect, createMemo } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   answerRecipeRun,
@@ -141,11 +142,11 @@ export function usePendingRecipeActions() {
     // No `fallback`: it would mask isError, making a failed fetch indistinguish-
     // able from "nothing to approve" — the worst possible lie for this surface.
   })
-  // Guarded HERE, not at the call site: a bare `() => q.data.actions` accessor
+  // Guarded HERE, not at the call site: a bare `() => queryData(q).actions` accessor
   // suspends wherever a consumer reads it, and this feeds an always-mounted
   // badge — precisely the shape that blanked the app in #1845.
   const actions = (): PendingRecipeAction[] =>
-    q.isPending ? [] : (q.data?.actions ?? [])
+    q.isPending ? [] : (queryData(q)?.actions ?? [])
   const count = createMemo(() => actions().length)
   return { query: q, actions, count }
 }
@@ -171,21 +172,26 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
   // this run ending.
   let watchedRunId: string | undefined
   let wasRunning = false
-  createEffect(() => {
-    const current = runId()
-    if (!query.isSuccess) return
-    void query.dataUpdatedAt
-    const status = untrack(() => query.data)?.status
-    const running = !!status && RUNNING_RUN_STATUSES.has(status)
-    if (watchedRunId !== current) {
-      watchedRunId = current
+  createEffect(
+    () => ({
+      current: runId(),
+      success: query.isSuccess,
+      updatedAt: query.dataUpdatedAt,
+      status: queryData(query)?.status,
+    }),
+    ({ current, success, status }) => {
+      if (!success) return
+      const running = !!status && RUNNING_RUN_STATUSES.has(status)
+      if (watchedRunId !== current) {
+        watchedRunId = current
+        wasRunning = running
+        return
+      }
+      if (wasRunning && !running)
+        void queryClient.invalidateQueries({ queryKey: ["recipes"] })
       wasRunning = running
-      return
     }
-    if (wasRunning && !running)
-      void queryClient.invalidateQueries({ queryKey: ["recipes"] })
-    wasRunning = running
-  })
+  )
   return query
 }
 
@@ -241,6 +247,8 @@ export function useRecordChatCardDecision() {
 export interface RecipeSaveOptions {
   invalidInline?: boolean
   quietSuccess?: boolean
+  /** The caller shows every failure itself (with its reference and a retry). */
+  quietError?: boolean
 }
 
 export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
@@ -267,6 +275,7 @@ export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
       if (!opts.quietSuccess) toast.success(t(msg("Workflow created")))
     },
     onError: (e) => {
+      if (opts.quietError) return
       if (opts.invalidInline && workflowInvalidReason(e)) return
       notifyError(e, t, {
         operation: t(msg("Couldn't create the workflow")),
@@ -293,6 +302,7 @@ export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
         if (!opts.quietSuccess) toast.success(t(msg("Workflow updated")))
       },
       onError: (e) => {
+        if (opts.quietError) return
         if (opts.invalidInline && workflowInvalidReason(e)) return
         notifyError(e, t, {
           operation: t(msg("Couldn't update the workflow")),

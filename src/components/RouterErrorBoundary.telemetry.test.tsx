@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 vi.mock("@/lib/updateService", () => ({
+  handleLazyLoadError: vi.fn(() => true),
   applyUpdate: mocks.applyUpdate,
   isOutdatedChunkError: mocks.isOutdatedChunkError,
   recoverFromBrokenBuild: mocks.recoverFromBrokenBuild,

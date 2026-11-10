@@ -1,10 +1,11 @@
+import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   Check,
   Layers,
   Loader2,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import {
@@ -16,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { useAgentWorkflowDetail } from "@/hooks/useAgentWorkflows"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, Plural, T, useT, Var } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
 
@@ -77,10 +79,12 @@ export const WorkflowApprovalCard: Component<{
   )
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
   const local = createMemo<CardState>(() => {
     // Guard the .data read so an enabled+first-fetching query doesn't suspend
     // ChatFeed to the app-level skeleton; fall back to the envelope status.
-    const liveStatus = live.isPending ? undefined : live.data?.status
+    const liveStatus = live.isPending ? undefined : queryData(live)?.status
     const serverState = statusToCardState(liveStatus ?? props.proposal.status)
     const o = override()
     // Optimistic states win; a sticky "error" yields once the server is decided.
@@ -98,7 +102,7 @@ export const WorkflowApprovalCard: Component<{
   const isStale = createMemo(() => {
     if (local() !== "pending") return false
     if (live.isPending) return false
-    const liveWf = live.data
+    const liveWf = queryData(live)
     if (!liveWf || liveWf.status !== "awaiting_approval") return false
     return (
       liveWf.goal.trim() !== props.proposal.goal.trim() ||
@@ -130,6 +134,7 @@ export const WorkflowApprovalCard: Component<{
       return
     }
     setOverride("applied")
+    reportOutcome("approved", props.proposal.goal)
   }
 
   const onCancel = async () => {
@@ -148,6 +153,7 @@ export const WorkflowApprovalCard: Component<{
       return
     }
     setOverride("cancelled")
+    reportOutcome("rejected", props.proposal.goal)
   }
 
   return (

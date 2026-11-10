@@ -220,11 +220,11 @@ body.platform-native.platform-ios
     [role="option"],
     [role="tab"],
     [role="toolbar"],
-    .v2-desktop-global-rail,
-    .v2-desktop-sidebar,
-    .v2-mobile-sidebar,
-    .v2-shell-header,
-    .v2-depth-header,
+    .desktop-global-rail,
+    .desktop-sidebar,
+    .mobile-sidebar,
+    .shell-header,
+    .depth-header,
     .main-surface-header,
     .messages-scroll-view
   ) {
@@ -246,7 +246,7 @@ body.platform-native.platform-ios .messages-scroll-view .chat-text-agent {
 /* The header's context drawer can contain a file preview. Opt its content
    back in even when it inherits non-selectable shell chrome; the control
    rules below still keep preview actions and titles non-selectable. */
-body.platform-native.platform-ios .v2-preview-canvas {
+body.platform-native.platform-ios .preview-canvas {
   -webkit-user-select: text;
   user-select: text;
   -webkit-touch-callout: default;
@@ -255,7 +255,7 @@ body.platform-native.platform-ios .v2-preview-canvas {
 /* Preview images may offer WebKit's native image callout. Keep the viewer's
    existing pan/pinch behavior; this does not add a custom save gesture. */
 body.platform-native.platform-ios .image-viewer-img,
-body.platform-native.platform-ios .v2-preview-canvas img {
+body.platform-native.platform-ios .preview-canvas img {
   -webkit-touch-callout: default;
 }
 

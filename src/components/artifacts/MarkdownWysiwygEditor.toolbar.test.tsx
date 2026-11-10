@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { MarkdownWysiwygEditor } from "./MarkdownWysiwygEditor"
 
@@ -54,6 +54,7 @@ afterEach(() => {
 })
 
 const mount = (showToolbar?: boolean, initialContent = "Launch notes") => {
+  HTMLElement.prototype.scrollIntoView ??= vi.fn()
   const [content, setContent] = createSignal(initialContent)
   const [canEdit, setCanEdit] = createSignal(true)
   const onSave = vi.fn()
@@ -68,6 +69,7 @@ const mount = (showToolbar?: boolean, initialContent = "Launch notes") => {
       onSave={onSave}
     />
   ))
+  flush()
   const editor = screen.getByRole("textbox")
   const selectText = () => {
     editor.focus()
@@ -76,6 +78,7 @@ const mount = (showToolbar?: boolean, initialContent = "Launch notes") => {
     window.getSelection()?.removeAllRanges()
     window.getSelection()?.addRange(range)
     document.dispatchEvent(new Event("selectionchange"))
+    flush()
   }
   return { editor, content, selectText, setCanEdit, onSave }
 }
@@ -108,10 +111,12 @@ describe("Markdown formatting toolbar", () => {
         return true
       })
       fireEvent.click(button)
+      flush()
       expect(execCommand).toHaveBeenCalledWith(command, false, undefined)
       expect(content()).toBe(markdown)
       expect(scrollOwner.scrollTop).toBe(120)
       fireEvent.keyDown(editor, { key: "s", ctrlKey: true })
+      flush()
       expect(onSave).toHaveBeenCalledOnce()
     }
   )
@@ -121,14 +126,17 @@ describe("Markdown formatting toolbar", () => {
     selectText()
     const style = screen.getByRole("combobox", { name: "Paragraph style" })
     fireEvent.change(style, { target: { value: "h2" } })
+    flush()
     expect(execCommand).toHaveBeenLastCalledWith("formatBlock", false, "h2")
     fireEvent.click(screen.getByRole("button", { name: "Bulleted list" }))
+    flush()
     expect(execCommand).toHaveBeenLastCalledWith(
       "insertUnorderedList",
       false,
       undefined
     )
     fireEvent.click(screen.getByRole("button", { name: "Numbered list" }))
+    flush()
     expect(execCommand).toHaveBeenLastCalledWith(
       "insertOrderedList",
       false,
@@ -137,6 +145,7 @@ describe("Markdown formatting toolbar", () => {
     const bold = screen.getByRole("button", { name: "Bold" })
     bold.focus()
     fireEvent.keyDown(bold, { key: "ArrowRight" })
+    flush()
     expect(screen.getByRole("button", { name: "Italic" })).toHaveFocus()
   })
 
@@ -151,9 +160,11 @@ describe("Markdown formatting toolbar", () => {
     selectText()
     expect(undo).toBeEnabled()
     fireEvent.click(undo)
+    flush()
     expect(execCommand).toHaveBeenLastCalledWith("undo", false, undefined)
     execCommand.mockClear()
     setCanEdit(false)
+    flush()
     for (const control of screen.getAllByRole("button"))
       expect(control).toBeDisabled()
     for (const select of screen.getAllByRole("combobox")) {
@@ -162,6 +173,7 @@ describe("Markdown formatting toolbar", () => {
       else expect(select).toBeDisabled()
     }
     fireEvent.click(screen.getByRole("button", { name: "Bold" }))
+    flush()
     expect(execCommand).not.toHaveBeenCalled()
   })
 
@@ -173,8 +185,11 @@ describe("Markdown formatting toolbar", () => {
     ).not.toBeInTheDocument()
     const more = screen.getByRole("button", { name: "More formatting" })
     fireEvent.pointerDown(more, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.pointerUp(more, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.click(more)
+    flush()
     const strike = await screen.findByRole("menuitemcheckbox", {
       name: "Strikethrough",
     })
@@ -188,6 +203,7 @@ describe("Markdown formatting toolbar", () => {
       return true
     })
     fireEvent.keyDown(strike, { key: "Enter" })
+    flush()
     expect(execCommand).toHaveBeenCalledWith("strikeThrough", false, undefined)
     expect(content()).toBe("~~Launch notes~~")
     await waitFor(() => expect(editor).toHaveFocus())
@@ -198,12 +214,16 @@ describe("Markdown formatting toolbar", () => {
     selectText()
     const more = screen.getByRole("button", { name: "More formatting" })
     fireEvent.pointerDown(more, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.pointerUp(more, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.click(more)
+    flush()
     fireEvent.keyDown(
       await screen.findByRole("menuitem", { name: "Insert table" }),
       { key: "Enter" }
     )
+    flush()
     expect(
       await screen.findByRole("dialog", { name: "Insert table" })
     ).toBeInTheDocument()
@@ -211,6 +231,7 @@ describe("Markdown formatting toolbar", () => {
       expect(screen.getByRole("spinbutton", { name: "Columns" })).toHaveFocus()
     )
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     await waitFor(() => expect(more).toHaveFocus())
   })
 
@@ -231,6 +252,7 @@ describe("Markdown formatting toolbar", () => {
     } as DOMRect)
     bold.focus()
     fireEvent.keyDown(bold, { key: "ArrowRight" })
+    flush()
     expect(underline).toHaveFocus()
     expect(toolbar.scrollLeft).toBe(42)
   })

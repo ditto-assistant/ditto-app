@@ -45,6 +45,15 @@ const parseWorkflow = (source: string) =>
     >
   }
 
+test("native mobile regressions stay manual-only during the CI cost pause", () => {
+  const native = Bun.YAML.parse(
+    readWorkflow("../../.github/workflows/native-mobile.yml")
+  ) as { on: Record<string, unknown>; jobs: Record<string, unknown> }
+  assert.deepEqual(Object.keys(native.on), ["workflow_dispatch"])
+  assert.ok(native.jobs["ios-native"])
+  assert.ok(native.jobs["android-native"])
+})
+
 test("every required job uses exact source and cannot honor optimizer skips", () => {
   const required = [
     "lint",
@@ -294,8 +303,8 @@ test("native platform, composer, and runner changes select automatic coverage", 
     "src/App.tsx",
     "src/lib/nativeKeyboardMotion.ts",
     "src/lib/androidNavigationSurface.ts",
-    "src/components/v2/V2Chat.tsx",
-    "src/components/v2/v2.css",
+    "src/components/shell/Chat.tsx",
+    "src/components/shell/app.css",
     "src/components/SendMessage.tsx",
     "src/styles/layouts/chat.css",
     "scripts/tests/run-native-android-ci.sh",
@@ -325,12 +334,13 @@ test("keyboard, composer, viewport and native changes select the iOS keyboard su
   }
   for (const file of [
     "src/lib/iosKeyboardState.ts",
+    "src/lib/viewport/iosViewportModel.ts",
     "src/lib/nativeKeyboardMotion.ts",
     "src/lib/platform.ts",
     "src/components/SendMessage.tsx",
-    "src/components/v2/V2Chat.tsx",
-    "src/components/v2/V2FilePreview.tsx",
-    "src/components/v2/v2.css",
+    "src/components/shell/Chat.tsx",
+    "src/components/files/FilePreview.tsx",
+    "src/components/shell/app.css",
     "src/styles/layouts/chat.css",
     "src/App.tsx",
     "index.html",
@@ -355,6 +365,6 @@ test("keyboard, composer, viewport and native changes select the iOS keyboard su
     classify(["docs/readme.md", "src/api/services.ts"]),
     "keyboard=false"
   )
-  assert.equal(classify(["src/components/v2/V2Sidebar.tsx"]), "keyboard=false")
+  assert.equal(classify(["src/components/shell/Sidebar.tsx"]), "keyboard=false")
   assert.equal(classify([]), "keyboard=true", "Empty diff fails closed")
 })

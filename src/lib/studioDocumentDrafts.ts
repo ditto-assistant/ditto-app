@@ -5,7 +5,7 @@ import {
   CreativeProjectManifestV1Schema,
   readCreativeProjectDraft,
 } from "@/lib/creativeProjectManifest"
-import { readV2RecentFiles } from "@/lib/v2RecentFiles"
+import { readRecentFiles } from "@/lib/recentFiles"
 
 export interface StudioDocumentScope {
   uid: string
@@ -70,7 +70,7 @@ export function recentStudioDocumentDrafts(
   const drafts: CreativeProjectDraft[] = []
   let invalidCount = 0
   let storageUnavailable = false
-  for (const recent of readV2RecentFiles(scope.uid, scope.graphKgID, storage)) {
+  for (const recent of readRecentFiles(scope.uid, scope.graphKgID, storage)) {
     const result = readCreativeProjectDraft(
       { ...scope, projectId: recent.artifactId },
       storage

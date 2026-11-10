@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   clearGenUIProvenance,
@@ -14,6 +15,7 @@ describe("genUIProvenance", () => {
       cardTitle: "Hobbies",
       actionLabel: "Share hobbies",
     })
+    flush()
     expect(genUIProvenanceFor("turn_1")?.cardTitle).toBe("Hobbies")
     expect(genUIProvenanceFor("client_1")?.uiId).toBe("ui_a")
     expect(genUIProvenanceFor("other")).toBeUndefined()
@@ -25,6 +27,7 @@ describe("genUIProvenance", () => {
       cardTitle: "X",
       actionLabel: "",
     })
+    flush()
     expect(genUIProvenanceFor("ui_b")).toBeUndefined()
   })
 })
