@@ -748,10 +748,12 @@ export function createChatSocketClient(
   let backgrounded = false
 
   const topics = new Set<string>()
+  const requestedTopics = new Set<string>()
+  const topicRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
   // A rejection is terminal for this subscription attempt. Keeping it in the
   // full desired set retries it whenever ANY other topic changes or we reconnect.
-  // Explicit attempts may retry after backoff (e.g. a newly created thread),
-  // but reconnect/visibility wakeups must never resurrect a rejected topic.
+  // Only still-requested topics get bounded automatic retries. Retained,
+  // off-screen topics must not be revived by reconnect/visibility wakeups.
   const deniedTopics = new Map<string, { attempts: number; retryAt: number }>()
   const activeStreams = new Set<string>()
   const lastEventIDs = readChatSocketLastEventIDs(userID)
@@ -1313,6 +1315,38 @@ export function createChatSocketClient(
     }
   }
 
+  function clearTopicRetry(topic: string) {
+    const timer = topicRetryTimers.get(topic)
+    if (timer !== undefined) clearTimeout(timer)
+    topicRetryTimers.delete(topic)
+  }
+
+  function scheduleTopicRetry(topic: string) {
+    const denied = deniedTopics.get(topic)
+    if (
+      !started ||
+      !requestedTopics.has(topic) ||
+      !denied ||
+      denied.attempts > 3 ||
+      topicRetryTimers.has(topic)
+    )
+      return
+    topicRetryTimers.set(
+      topic,
+      setTimeout(
+        () => {
+          topicRetryTimers.delete(topic)
+          if (!started || !requestedTopics.has(topic)) return
+          topics.add(topic)
+          if (socket && socketOpen && socket.readyState === WS_OPEN) {
+            sendFullSubscribe(socket)
+          }
+        },
+        Math.max(0, denied.retryAt - Date.now())
+      )
+    )
+  }
+
   function handleServerEvent(event: ChatSocketEvent) {
     if (
       event.type === "error" &&
@@ -1320,6 +1354,10 @@ export function createChatSocketClient(
       event.topic
     ) {
       const previous = deniedTopics.get(event.topic)
+      // Unsolicited duplicates neither restart backoff nor touch storage.
+      const hadTopic = topics.delete(event.topic)
+      const hadCursor = Object.hasOwn(lastEventIDs, event.topic)
+      if (previous && !hadTopic && !hadCursor) return
       const attempts = (previous?.attempts ?? 0) + 1
       deniedTopics.set(event.topic, {
         attempts,
@@ -1327,16 +1365,21 @@ export function createChatSocketClient(
           Date.now() +
           Math.min(300_000, 30_000 * 2 ** Math.min(attempts - 1, 4)),
       })
-      topics.delete(event.topic)
       delete lastEventIDs[event.topic]
-      flushPersist()
+      if (hadCursor) flushPersist()
+      clearTopicRetry(event.topic)
+      scheduleTopicRetry(event.topic)
       // One error reaches the toast/inbox per rejected topic, even if the
       // backend supplied a fresh reference for each frame. Healthy topics and
       // the socket stay connected; no reconnect can fix an authorization denial.
-      if (previous) return
+      if (!previous) emitEvent(event)
+      // Denials are not replayable data: even an eventID must not restore
+      // the cursor that was just removed.
+      return
     }
     if (event.type === "subscribed" && event.topic) {
       deniedTopics.delete(event.topic)
+      clearTopicRetry(event.topic)
     }
     // Transport cursors are per TOPIC, while stream rendering is deduped by
     // (streamID, seq) across the thread + userstream fan-out. Record the raw
@@ -1511,6 +1554,7 @@ export function createChatSocketClient(
       dialing = false
       removeLifecycleListeners()
       clearReconnectTimer()
+      for (const topic of topicRetryTimers.keys()) clearTopicRetry(topic)
       teardownSocket()
       rejectPendingCommands(
         new ChatSocketUnavailableError("Chat socket closed")
@@ -1548,16 +1592,27 @@ export function createChatSocketClient(
       return () => eventListeners.delete(listener)
     },
     subscribe(topic) {
-      if (!topic || topics.has(topic)) return
+      if (!topic) return
+      requestedTopics.add(topic)
+      if (topics.has(topic)) return
       const denied = deniedTopics.get(topic)
-      if (denied && Date.now() < denied.retryAt) return
+      if (denied && Date.now() < denied.retryAt) {
+        scheduleTopicRetry(topic)
+        return
+      }
+      clearTopicRetry(topic)
       topics.add(topic)
       // Send the FULL set (server reconciles to it). Not open: resent in onopen.
       if (socket && socketOpen && socket.readyState === WS_OPEN) {
         sendFullSubscribe(socket)
       }
     },
-    unsubscribe() {
+    unsubscribe(topic) {
+      requestedTopics.delete(topic)
+      clearTopicRetry(topic)
+      // A retry queued while offline has not been accepted; do not carry it
+      // into a later reconnect after the caller has left this thread.
+      if (deniedTopics.has(topic)) topics.delete(topic)
       // Intentionally ADDITIVE: keep thread subscriptions for the session and
       // never drop them here. The server's subscribe reconciler drops whatever
       // is absent from a received set, so shrinking the set (then re-sending it

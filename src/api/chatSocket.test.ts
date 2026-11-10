@@ -322,7 +322,7 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
-  it("clears a rejected topic's persisted resume cursor", async () => {
+  it("clears a rejected topic's persisted cursor even when the denial has an event ID", async () => {
     const topic = threadTopic("u1", "deleted")
     writeChatSocketLastEventIDs("u1", { [topic]: "42" })
     const { client, sockets } = makeClient()
@@ -330,9 +330,97 @@ describe("createChatSocketClient", () => {
     client.connect()
     await flush()
     sockets[0].open()
-    sockets[0].serverEvent({ type: "error", code: "topic_forbidden", topic })
+    sockets[0].serverEvent({
+      type: "error",
+      code: "topic_forbidden",
+      topic,
+      eventID: "43",
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
     expect(client.lastEventID(topic)).toBe("")
     expect(readChatSocketLastEventIDs("u1")[topic]).toBeUndefined()
+    client.close()
+  })
+
+  it("does not rewrite storage for duplicate denials", async () => {
+    const topic = threadTopic("u1", "deleted")
+    writeChatSocketLastEventIDs("u1", { [topic]: "42" })
+    const { client, sockets } = makeClient()
+    client.subscribe(topic)
+    client.connect()
+    await flush()
+    sockets[0].open()
+    const write = vi.mocked(localStorage.setItem)
+    write.mockClear()
+    const denial = { type: "error", code: "topic_forbidden", topic }
+    sockets[0].serverEvent(denial)
+    expect(write).toHaveBeenCalledTimes(1)
+    sockets[0].serverEvent({ ...denial, ref: "fresh-reference" })
+    expect(write).toHaveBeenCalledTimes(1)
+    client.close()
+  })
+
+  it("automatically retries a still-active topic, with a three-retry limit", async () => {
+    const { client, sockets } = makeClient()
+    const topic = threadTopic("u1", "active")
+    client.subscribe(topic)
+    client.connect()
+    await flush()
+    sockets[0].open()
+    for (const delay of [30_000, 60_000, 120_000]) {
+      sockets[0].serverEvent({ type: "error", code: "topic_forbidden", topic })
+      const sent = sockets[0].sent.length
+      await vi.advanceTimersByTimeAsync(delay - 1)
+      expect(sockets[0].sent).toHaveLength(sent)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(sockets[0].sent).toHaveLength(sent + 1)
+    }
+    sockets[0].serverEvent({ type: "error", code: "topic_forbidden", topic })
+    const sent = sockets[0].sent.length
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(sockets[0].sent).toHaveLength(sent)
+    expect(client.subscribedTopics()).not.toContain(topic)
+    client.close()
+  })
+
+  it.each(["unsubscribe", "close"] as const)(
+    "cancels a denied topic retry on %s",
+    async (action) => {
+      const { client, sockets } = makeClient()
+      const topic = threadTopic("u1", "old")
+      client.subscribe(topic)
+      client.connect()
+      await flush()
+      sockets[0].open()
+      sockets[0].serverEvent({ type: "error", code: "topic_forbidden", topic })
+      if (action === "unsubscribe") client.unsubscribe(topic)
+      else client.close()
+      const sent = sockets[0].sent.length
+      await vi.advanceTimersByTimeAsync(600_000)
+      expect(sockets[0].sent).toHaveLength(sent)
+      expect(client.subscribedTopics()).not.toContain(topic)
+      client.close()
+    }
+  )
+
+  it("does not reconnect a denied topic whose offline retry is no longer requested", async () => {
+    const { client, sockets } = makeClient()
+    const topic = threadTopic("u1", "old")
+    client.subscribe(topic)
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({ type: "error", code: "topic_forbidden", topic })
+    setNavigatorOnline(false)
+    sockets[0].serverClose()
+    await vi.advanceTimersByTimeAsync(30_000)
+    client.unsubscribe(topic)
+    setNavigatorOnline(true)
+    window.dispatchEvent(new Event("online"))
+    await flush()
+    sockets[1].open()
+    expect(JSON.stringify(sockets[1].sentFrames())).not.toContain("old")
+    expect(client.subscribedTopics()).not.toContain(topic)
     client.close()
   })
 
