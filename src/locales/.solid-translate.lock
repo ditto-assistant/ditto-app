@@ -48038,9 +48038,9 @@
       "hash": "f89554b8397487bc",
       "source": "Add one and Ditto can use its tools in chats"
     },
-    "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and work workspaces may need an admin to add Ditto.": {
-      "hash": "b0dacd4992bf75a9",
-      "source": "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and work workspaces may need an admin to add Ditto."
+    "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and workspaces may need an admin to add Ditto.": {
+      "hash": "7c4d18abb8b435d4",
+      "source": "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and workspaces may need an admin to add Ditto."
     },
     "Open ChatGPT Plugins on the web, select +, then Add custom MCP server.": {
       "hash": "9d034abaec0a3ac7",

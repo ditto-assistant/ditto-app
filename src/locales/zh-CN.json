@@ -814,7 +814,7 @@
   "Add Ditto as a remote custom connector in Claude Desktop. OAuth handles sign-in, so no API key is required.": "将 Ditto 添加为 Claude Desktop 中的远程自定义连接器。OAuth 处理登录，因此无需 API 密钥。",
   "Add Ditto as a remote MCP server in Cursor. Use OAuth when Cursor prompts for authentication.": "将 Ditto 添加为 Cursor 中的远程 MCP 服务器。当 Cursor 提示进行身份验证时，使用 OAuth。",
   "Add Ditto from a terminal, then authenticate with OAuth from Claude Code.": "从终端添加 Ditto，然后通过 Claude Code 使用 OAuth 进行身份验证。",
-  "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and work workspaces may need an admin to add Ditto.": "在网页版 ChatGPT 中将 Ditto 添加为自定义 MCP 服务器。OAuth 处理登录，因此无需 API 密钥。能否使用取决于你的 ChatGPT 套餐：部分套餐只允许 ChatGPT 读取你的记忆，在工作空间中可能需要管理员来添加 Ditto。",
+  "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and workspaces may need an admin to add Ditto.": "在网页版 ChatGPT 中将 Ditto 添加为自定义 MCP 服务器。OAuth 处理登录，因此无需 API 密钥。能否使用取决于你的 ChatGPT 套餐：部分套餐只允许 ChatGPT 读取你的记忆，在工作空间中可能需要管理员来添加 Ditto。",
   "Add domain": "添加域",
   "Add file": "添加文件",
   "Add files": "添加文件",

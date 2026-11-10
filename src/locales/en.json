@@ -814,7 +814,7 @@
   "Add Ditto as a remote custom connector in Claude Desktop. OAuth handles sign-in, so no API key is required.": "Add Ditto as a remote custom connector in Claude Desktop. OAuth handles sign-in, so no API key is required.",
   "Add Ditto as a remote MCP server in Cursor. Use OAuth when Cursor prompts for authentication.": "Add Ditto as a remote MCP server in Cursor. Use OAuth when Cursor prompts for authentication.",
   "Add Ditto from a terminal, then authenticate with OAuth from Claude Code.": "Add Ditto from a terminal, then authenticate with OAuth from Claude Code.",
-  "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and work workspaces may need an admin to add Ditto.": "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and work workspaces may need an admin to add Ditto.",
+  "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and workspaces may need an admin to add Ditto.": "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and workspaces may need an admin to add Ditto.",
   "Add domain": "Add domain",
   "Add file": "Add file",
   "Add files": "Add files",

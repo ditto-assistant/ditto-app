@@ -814,7 +814,7 @@
   "Add Ditto as a remote custom connector in Claude Desktop. OAuth handles sign-in, so no API key is required.": "Claude Desktop에서 Ditto를 원격 사용자 지정 커넥터로 추가합니다. OAuth가 로그인 처리를 담당하므로 API 키가 필요하지 않습니다.",
   "Add Ditto as a remote MCP server in Cursor. Use OAuth when Cursor prompts for authentication.": "Cursor에서 Ditto를 원격 MCP 서버로 추가합니다. Cursor가 인증을 요청할 때 OAuth를 사용합니다.",
   "Add Ditto from a terminal, then authenticate with OAuth from Claude Code.": "터미널에서 Ditto를 추가한 다음 Claude Code에서 OAuth로 인증합니다.",
-  "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and work workspaces may need an admin to add Ditto.": "웹의 ChatGPT에서 Ditto를 사용자 지정 MCP 서버로 추가합니다. OAuth가 로그인 처리를 담당하므로 API 키가 필요하지 않습니다. 사용 가능 여부는 ChatGPT 요금제에 따라 다릅니다. 일부 요금제에서는 ChatGPT가 메모리를 읽기만 할 수 있으며, 업무용 워크스페이스에서는 관리자가 Ditto를 추가해야 할 수도 있습니다.",
+  "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and workspaces may need an admin to add Ditto.": "웹의 ChatGPT에서 Ditto를 사용자 지정 MCP 서버로 추가합니다. OAuth가 로그인 처리를 담당하므로 API 키가 필요하지 않습니다. 사용 가능 여부는 ChatGPT 요금제에 따라 다릅니다. 일부 요금제에서는 ChatGPT가 메모리를 읽기만 할 수 있으며, 워크스페이스에서는 관리자가 Ditto를 추가해야 할 수도 있습니다.",
   "Add domain": "도메인 추가",
   "Add file": "파일 추가",
   "Add files": "파일 추가",
