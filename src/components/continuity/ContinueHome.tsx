@@ -367,8 +367,8 @@ export function ContinueHomeContent() {
           </p>
           <h1 class="text-[28px] font-semibold tracking-[-0.035em] sm:text-[34px]">
             {home.name()
-              ? t(msg("Welcome back, {{name}}."), { name: home.name() })
-              : t(msg("Welcome back."))}
+              ? t(msg("Welcome, {{name}}."), { name: home.name() })
+              : t(msg("Welcome"))}
           </h1>
           <p class="mt-2 text-sm text-muted-foreground">
             {t(msg("A place for everything taking shape."))}
