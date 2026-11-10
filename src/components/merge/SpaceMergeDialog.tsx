@@ -108,6 +108,16 @@ function SpaceMergeDialog(props: {
       if (from !== "" && from === to) setInto(MERGE_INTO_MAIN)
     }
   )
+  // So does one that left the loaded Spaces (deleted elsewhere meanwhile).
+  createEffect(
+    () =>
+      spaces.state() === "ready" &&
+      into() !== MERGE_INTO_MAIN &&
+      !spaces().some((g) => g.appID === into()),
+    (gone) => {
+      if (gone) setInto(MERGE_INTO_MAIN)
+    }
+  )
 
   const preview = useSpaceMergePreview(() => (props.open ? source() : ""), into)
   const data = () => queryData(preview)

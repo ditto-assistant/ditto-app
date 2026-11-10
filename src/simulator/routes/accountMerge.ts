@@ -162,7 +162,7 @@ export function simulatorAccountSpaces(uid: string): SimSourceSpace[] {
           summary: summary(150, 6, 12),
         },
       ]
-    default:
+    case SIM_PRIMARY_ACCOUNT.uid:
       return [
         personal(summary(1204, 86, 41, 3, 0)),
         ...personalGraphs()
@@ -175,6 +175,10 @@ export function simulatorAccountSpaces(uid: string): SimSourceSpace[] {
             summary: spaceSummary(g.appID),
           })),
       ]
+    default:
+      // An account the simulator doesn't know has only an empty personal
+      // Space, never another account's.
+      return [personal(summary(0, 0, 0))]
   }
 }
 

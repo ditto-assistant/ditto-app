@@ -1,4 +1,4 @@
-import { createMemo, createSignal, Match, Switch } from "solid-js"
+import { createMemo, createSignal, Match, onCleanup, Switch } from "solid-js"
 import {
   SettingsGroup,
   SettingsRow,
@@ -23,8 +23,13 @@ function MergeSettingsGroups() {
   const spaces = useMergeableSpaces()
   // Shares the request list's cache with the requests group above.
   const requestsQuery = useAccountMergeRequests()
+  // A pending request stops locking when it expires, with or without a
+  // refetch, so the clock is read too.
+  const [now, setNow] = createSignal(Date.now())
+  const tick = setInterval(() => setNow(Date.now()), 30_000)
+  onCleanup(() => clearInterval(tick))
   const locks = createMemo(() =>
-    mergeLocks(queryData(requestsQuery)?.requests ?? [])
+    mergeLocks(queryData(requestsQuery)?.requests ?? [], now())
   )
   return (
     <>

@@ -49,7 +49,10 @@ function relativeFromNow(iso: string, now = Date.now()): string {
   const ms = at - now
   const minutes = Math.round(ms / 60_000)
   // From the minute that rounds to 60, hours (never "in 60 minutes").
-  if (Math.abs(minutes) >= 60) return rtf.format(Math.round(ms / HOUR), "hour")
+  // The distance is rounded, then given its direction, so 90 minutes reads
+  // the same either way.
+  if (Math.abs(minutes) >= 60)
+    return rtf.format(Math.sign(ms) * Math.round(Math.abs(ms) / HOUR), "hour")
   // Under a minute either way still reads as a minute, in its direction.
   return rtf.format(minutes === 0 ? Math.sign(ms) : minutes, "minute")
 }

@@ -21,9 +21,11 @@ const refused = (title: string, message: string): Verdict => ({
   reportable: false,
 })
 
+// Also what a failed retry of the finishing step answers, after the data
+// has moved, so it doesn't claim nothing changed.
 const failed = (t: TranslateFn): Verdict => ({
   title: t(msg("The merge didn't finish")),
-  message: t(msg("Nothing changed. Try again.")),
+  message: t(msg("Try again. Anything that already moved stays where it is.")),
   action: "retry",
   retryable: true,
   reportable: true,

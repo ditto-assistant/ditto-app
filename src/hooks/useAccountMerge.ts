@@ -237,6 +237,14 @@ export function useRunAccountMerge() {
           where: WHERE,
         })
     },
+    // A request that threw rather than answering (offline, a crash in the
+    // client) is reported too.
+    onError: (error) => {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't merge the accounts")),
+        where: WHERE,
+      })
+    },
   }))
 }
 

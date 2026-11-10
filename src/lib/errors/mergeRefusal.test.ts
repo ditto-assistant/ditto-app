@@ -54,7 +54,9 @@ describe("merge error copy", () => {
     const ue = toUserFacingError(backend(500, "account_merge_failed", "retry"))
     expect(ue.retryable).toBe(true)
     expect(ue.reportable).toBe(true)
-    expect(ue.message).toBe("Nothing changed. Try again.")
+    expect(ue.message).toBe(
+      "Try again. Anything that already moved stays where it is."
+    )
   })
 
   it("keeps the caller's operation as the title", () => {
