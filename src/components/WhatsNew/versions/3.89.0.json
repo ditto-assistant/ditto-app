@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Links in Home answers",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use links as sources in Home",
+          "description": "Home can now include recent links as sources in answers, so you can filter answers to links and open a cited link directly. You can also hide the Links section when you don't want it on Home."
+        }
+      ]
+    }
+  ]
+}
