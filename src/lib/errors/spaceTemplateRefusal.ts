@@ -181,6 +181,9 @@ export function spaceTemplateRefusal(
         retryable: false,
         reportable: false,
       }
+    // Spaces are unlimited on every plan (DITTO-2668). The backend sends this
+    // only while a plan still limits Spaces (an older backend, mid-rollout),
+    // and then the upgrade advice is accurate.
     case "space_limit_reached":
       return {
         title: t(msg("You've reached your Space limit")),

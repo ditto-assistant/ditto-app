@@ -125,7 +125,8 @@ export const workspaceCompanyRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/entitlements", () => ({
     tier: 3,
     entitlements: [
-      { resource: "dedicated_graph", limit: 10, used: 1 },
+      // Spaces are unlimited on every plan (DITTO-2668).
+      { resource: "dedicated_graph", limit: -1, used: 1 },
       {
         resource: "company",
         limit: SIM_COMPANY_LIMIT,

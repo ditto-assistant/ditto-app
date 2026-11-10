@@ -54,7 +54,7 @@
         },
         {
           "resource": "space",
-          "limit": 1,
+          "limit": -1,
           "perSeat": false
         },
         {
@@ -159,7 +159,7 @@
         },
         {
           "resource": "space",
-          "limit": 1,
+          "limit": -1,
           "perSeat": false
         },
         {
@@ -265,7 +265,7 @@
         },
         {
           "resource": "space",
-          "limit": 3,
+          "limit": -1,
           "perSeat": false
         },
         {
@@ -370,7 +370,7 @@
         },
         {
           "resource": "space",
-          "limit": 10,
+          "limit": -1,
           "perSeat": false
         },
         {
