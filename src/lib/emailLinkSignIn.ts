@@ -69,6 +69,24 @@ export function emailLinkSignInAvailable(): boolean {
 }
 
 /**
+ * True for a path on this origin. Browsers read `\` as `/` and drop tabs and
+ * newlines, so `/\evil.com` and `/\t/evil.com` are protocol-relative URLs to
+ * another host; resolving against the origin is what catches them.
+ */
+function isAppPath(path: string): boolean {
+  if (!path.startsWith("/") || path.includes("\\")) return false
+  try {
+    const resolved = new URL(path, window.location.origin)
+    return (
+      resolved.origin === window.location.origin &&
+      !resolved.pathname.startsWith("//")
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
  * The link returns to this origin's /login, carrying an app-internal
  * destination so it survives being opened on another device.
  */
@@ -76,7 +94,7 @@ export function emailLinkActionCodeSettings(
   returnTo?: string
 ): ActionCodeSettings {
   const url = new URL("/login", window.location.origin)
-  if (returnTo?.startsWith("/") && !returnTo.startsWith("//")) {
+  if (returnTo && isAppPath(returnTo)) {
     url.searchParams.set("redirect", returnTo)
   }
   return {

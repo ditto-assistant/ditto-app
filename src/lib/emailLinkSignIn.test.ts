@@ -130,7 +130,15 @@ describe("emailLinkActionCodeSettings", () => {
     })
   })
 
-  it.each(["//evil.example", "https://evil.example/x", "home"])(
+  it.each([
+    "//evil.example",
+    "/\\evil.example",
+    "/\\/evil.example",
+    "/\t/evil.example",
+    "/\n/evil.example",
+    "https://evil.example/x",
+    "home",
+  ])(
     "drops a destination that is not an app path (%s)",
     (returnTo) => {
       expect(emailLinkActionCodeSettings(returnTo).url).toBe(
