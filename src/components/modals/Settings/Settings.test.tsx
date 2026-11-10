@@ -128,6 +128,11 @@ vi.mock("@/components/workflows/WorkflowsSurface", () => ({
   default: () => <div data-testid="workflows-surface" />,
 }))
 
+// The merge groups have their own tests; here they only need to be placed.
+vi.mock("@/components/merge/MergeSettingsGroups", () => ({
+  default: () => <div data-testid="merge-settings-groups" />,
+}))
+
 vi.mock("@/api/userContent", () => ({
   deleteUserAccount: vi.fn(),
 }))
@@ -712,6 +717,12 @@ describe("SettingsSurfaceContent", () => {
     render(() => <SettingsSurfaceContent />)
 
     expect(screen.getByText("Before you delete")).toBeInTheDocument()
+    // Merging accounts and Spaces sits above the export and the deletion.
+    const merge = screen.getByTestId("merge-settings-groups")
+    expect(
+      merge.compareDocumentPosition(screen.getByText("Before you delete")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     expect(
       screen.getByText("Export & backup", { selector: ".settings-row-title" })
     ).toBeInTheDocument()

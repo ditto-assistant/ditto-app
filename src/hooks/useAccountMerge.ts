@@ -1,0 +1,237 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import type { User } from "firebase/auth"
+import type { Accessor } from "solid-js"
+import {
+  ACCOUNT_MERGE_PATH,
+  type AccountMergeRequest,
+  AccountMergeRequestsSchema,
+  approveAccountMerge,
+  cancelAccountMerge,
+  createAccountMerge,
+  type MergePlan,
+  previewAccountMerge,
+} from "@/api/accountMerge"
+import {
+  type AccessibleKnowledgeGraph,
+  AccessibleKnowledgeGraphsResponseSchema,
+} from "@/api/accessibleKnowledgeGraphs"
+import { msg, useT } from "@/i18n"
+import { type MergeRunOutcome, runAccountMerge } from "@/lib/accountMerge"
+import { notifyError } from "@/lib/errors"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { toast } from "@/lib/toast"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import type { Result } from "@/types/common"
+
+const ACCOUNT_MERGE_REQUESTS_KEY = "accountMergeRequests"
+const PREVIEW_KEY = "accountMergePreview"
+const TARGET_SPACES_KEY = "accountMergeTargetSpaces"
+const WHERE = "Settings › Account › Merge accounts"
+
+function unwrap<T>(result: Result<T>): T {
+  if (result.err) throw result.err
+  return result.ok as T
+}
+
+/** One side of a merge: who it is and the sign-in that acts for it. */
+export interface MergeSide {
+  uid: string
+  user: User
+}
+
+/** Live and recent merge requests this account is part of. */
+export function useAccountMergeRequests() {
+  return useDittoQuery({
+    queryKey: ACCOUNT_MERGE_REQUESTS_KEY,
+    url: ACCOUNT_MERGE_PATH,
+    schema: AccountMergeRequestsSchema,
+    staleTime: 15 * 1000,
+    // While files copy and the source is deleted, the request moves on its
+    // own; poll so "Finishing" turns into "Merged" without a reload.
+    refetchInterval: (query) =>
+      query.state.data?.requests.some((r) => r.status === "running")
+        ? 5000
+        : false,
+  })
+}
+
+/**
+ * The source account's Spaces, credits, blockers and what will not move,
+ * read with the SOURCE's sign-in (which may not be the active account).
+ */
+export function useAccountMergePreview(source: Accessor<MergeSide | null>) {
+  return useQuery(() => {
+    const side = source()
+    return {
+      queryKey: [PREVIEW_KEY, side?.uid ?? ""],
+      queryFn: async ({ signal }) =>
+        unwrap(await previewAccountMerge(side?.user, signal)),
+      enabled: !!side,
+      staleTime: 0,
+      retry: false,
+    }
+  })
+}
+
+/**
+ * Spaces the TARGET owns personally (not its personal Space, not team
+ * Spaces): the only Spaces a source Space may merge into besides the
+ * target's personal Space. Readable only with the target's sign-in.
+ */
+export function ownedPersonalSpaces(
+  graphs: readonly AccessibleKnowledgeGraph[]
+): AccessibleKnowledgeGraph[] {
+  return graphs.filter(
+    (g) =>
+      !g.isMain &&
+      g.owned &&
+      g.mode === "personal" &&
+      !g.companyID &&
+      g.appID !== ""
+  )
+}
+
+export function useMergeTargetSpaces(target: Accessor<MergeSide | null>) {
+  return useQuery(() => {
+    const side = target()
+    return {
+      queryKey: [TARGET_SPACES_KEY, side?.uid ?? ""],
+      queryFn: async ({ signal }) =>
+        ownedPersonalSpaces(
+          unwrap(
+            await fetchDittoAPI(
+              "/api/v5/knowledge-graphs",
+              AccessibleKnowledgeGraphsResponseSchema,
+              { user: side?.user, signal }
+            )
+          ).knowledgeGraphs
+        ),
+      enabled: !!side,
+      staleTime: 30 * 1000,
+    }
+  })
+}
+
+/** After data moves, the target's Spaces, balance and requests changed. */
+async function invalidateAfterAccountMerge(
+  queryClient: ReturnType<typeof useQueryClient>
+): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: [ACCOUNT_MERGE_REQUESTS_KEY] }),
+    queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] }),
+    queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
+    queryClient.invalidateQueries({ queryKey: ["user"] }),
+    queryClient.invalidateQueries({ queryKey: ["balance"] }),
+  ])
+}
+
+/**
+ * Approve an incoming request as the target (the active account). The
+ * backend moves everything in one transaction; a refusal changes nothing.
+ */
+export function useApproveAccountMerge() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const mutation = useMutation<
+    AccountMergeRequest,
+    Error,
+    { id: string; confirmEmail: string }
+  >(() => ({
+    mutationFn: async ({ id, confirmEmail }) =>
+      unwrap(await approveAccountMerge(undefined, id, confirmEmail)),
+    onSuccess: async () => {
+      await invalidateAfterAccountMerge(queryClient)
+    },
+    onError: (error, vars) => {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't merge the accounts")),
+        where: WHERE,
+        onRetry: () => void mutation.mutate(vars).catch(() => {}),
+      })
+    },
+  }))
+  return mutation
+}
+
+/** Cancel (or decline) a pending request, from either side. */
+export function useCancelAccountMerge() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  return useMutation<unknown, Error, { id: string; decline: boolean }>(() => ({
+    mutationFn: async ({ id }) => unwrap(await cancelAccountMerge(id)),
+    onSuccess: async (_data, vars) => {
+      await queryClient.invalidateQueries({
+        queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+      })
+      toast.success(
+        vars.decline
+          ? t(msg("Merge request declined"))
+          : t(msg("Merge request cancelled"))
+      )
+    },
+    onError: (error) => {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't cancel the merge request")),
+        where: WHERE,
+      })
+    },
+  }))
+}
+
+export interface RunAccountMergeVars {
+  /** The account merged away; creates the request with its sign-in. */
+  source: MergeSide
+  /** The account that keeps everything, when signed in on this device. */
+  target: MergeSide | null
+  /** How the request names the target. */
+  targetRef: { targetUid: string } | { targetEmail: string }
+  /** The source account's email as the person typed it. */
+  confirmEmail: string
+  plan: MergePlan
+  /** A request an earlier attempt created whose approval failed. */
+  existingRequestId?: string
+}
+
+/**
+ * The merge as one action: create as the source, then (when the target is
+ * signed in here) approve as the target. Resolves with the outcome, failures
+ * included, after the failure has been shown; it never moves data on a
+ * failed call.
+ */
+export function useRunAccountMerge() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  return useMutation<MergeRunOutcome, Error, RunAccountMergeVars>(() => ({
+    mutationFn: (vars) =>
+      runAccountMerge({
+        existingRequestId: vars.existingRequestId,
+        create: () =>
+          createAccountMerge(vars.source.user, {
+            ...vars.targetRef,
+            confirmEmail: vars.confirmEmail,
+            plan: vars.plan,
+          }),
+        approve: vars.target
+          ? (id) =>
+              approveAccountMerge(vars.target!.user, id, vars.confirmEmail)
+          : null,
+      }),
+    onSuccess: async (outcome) => {
+      if (outcome.ok && outcome.outcome === "merged") {
+        await invalidateAfterAccountMerge(queryClient)
+        return
+      }
+      await queryClient.invalidateQueries({
+        queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+      })
+      if (!outcome.ok)
+        notifyError(outcome.error, t, {
+          operation:
+            outcome.phase === "create"
+              ? t(msg("Couldn't start the merge"))
+              : t(msg("Couldn't merge the accounts")),
+          where: WHERE,
+        })
+    },
+  }))
+}

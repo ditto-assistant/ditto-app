@@ -1,0 +1,359 @@
+import { flush } from "solid-js"
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { JSX } from "@solidjs/web"
+import type { AccountMergePreview } from "@/api/accountMerge"
+
+const ME = {
+  uid: "uid-simplish",
+  email: "hello@simplish.ai",
+  displayName: "Christian Rodwell",
+  photoURL: null,
+}
+const GMAIL = {
+  id: "slot-gmail",
+  uid: "uid-gmail",
+  email: "christian@gmail.com",
+  displayName: "Christian",
+  photoURL: null,
+  lastActiveAt: 1,
+}
+
+const state = vi.hoisted(() => ({
+  preview: undefined as AccountMergePreview | undefined,
+  previewFor: [] as string[],
+  sessions: [] as unknown[],
+  restored: {} as Record<string, unknown>,
+  create: vi.fn(),
+  approve: vi.fn(),
+  removeAccount: vi.fn(async () => {}),
+  switchAccount: vi.fn(async () => {}),
+  notifyError: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ME,
+    accountSessions: () => state.sessions,
+    activeAccountID: () => "default",
+    addAccount: vi.fn(async () => {}),
+    switchAccount: state.switchAccount,
+    removeAccount: state.removeAccount,
+  }),
+}))
+vi.mock("@/lib/firebase", () => ({
+  restoreAccountSessionUser: async (id: string) => state.restored[id] ?? null,
+}))
+vi.mock("@solidjs/router", () => ({ useNavigate: () => vi.fn() }))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+}))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: state.notifyError,
+}))
+vi.mock("@/api/accountMerge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/accountMerge")>()),
+  createAccountMerge: state.create,
+  approveAccountMerge: state.approve,
+}))
+// The preview and the target's Spaces are reads; the run stays real so the
+// create-then-approve sequence is what is under test.
+vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useAccountMerge")>()),
+  useAccountMergePreview: (source: () => { uid: string } | null) => ({
+    get data() {
+      const side = source()
+      if (side) state.previewFor.push(side.uid)
+      return side ? state.preview : undefined
+    },
+    get isSuccess() {
+      return !!source() && !!state.preview
+    },
+    isError: false,
+    isRefetchError: false,
+    refetch: vi.fn(),
+  }),
+  useMergeTargetSpaces: () => ({
+    data: [],
+    isSuccess: true,
+    isError: false,
+    isRefetchError: false,
+  }),
+}))
+vi.mock("@/components/ui/dialog", async () => {
+  const { Show } = await import("solid-js")
+  const Wrap = (props: { children?: JSX.Element }) => (
+    <div>{props.children}</div>
+  )
+  return {
+    Dialog: (props: { open: boolean; children?: JSX.Element }) => (
+      <Show when={props.open}>
+        <div role="dialog">{props.children}</div>
+      </Show>
+    ),
+    DialogContent: Wrap,
+    DialogHeader: Wrap,
+    DialogFooter: Wrap,
+    DialogTitle: (props: { children?: JSX.Element }) => (
+      <h2>{props.children}</h2>
+    ),
+    DialogDescription: (props: { children?: JSX.Element }) => (
+      <p>{props.children}</p>
+    ),
+  }
+})
+
+import { AccountMergeWizard } from "./AccountMergeWizard"
+
+const summary = {
+  memories: 842,
+  subjects: 140,
+  threads: 57,
+  files: 23,
+  agents: 1,
+  sharedSubjects: 30,
+  encrypted: false,
+}
+
+const gmailPreview = (
+  overrides: Partial<AccountMergePreview> = {}
+): AccountMergePreview => ({
+  account: {
+    uid: GMAIL.uid,
+    email: GMAIL.email,
+    displayName: GMAIL.displayName,
+  },
+  spaces: [
+    { source: "main", appId: "", name: "Personal Space", main: true, summary },
+  ],
+  credits: 42_500_000_000,
+  blockers: [],
+  notMoved: [{ code: "connected_apps", count: 2 }],
+  defaultPlan: {
+    spaces: [
+      {
+        source: "main",
+        action: "merge",
+        into: "main",
+        name: "Christian's personal space",
+      },
+    ],
+  },
+  ...overrides,
+})
+
+const requestFor = (status: "pending" | "running") => ({
+  id: "req-1",
+  source: { uid: GMAIL.uid, email: GMAIL.email, displayName: "" },
+  target: { uid: ME.uid, email: ME.email, displayName: "" },
+  plan: { spaces: [] },
+  status,
+  stage: status === "running" ? "data_moved" : "requested",
+  role: "source" as const,
+  expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+  result:
+    status === "running" ? { spaces: [], credits: 42_500_000_000 } : undefined,
+})
+
+function renderWizard() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>
+      <AccountMergeWizard open onOpenChange={vi.fn()} />
+    </QueryClientProvider>
+  ))
+}
+
+const button = (name: RegExp | string) => screen.getByRole("button", { name })
+
+async function toSpacesStep() {
+  await fireEvent.click(screen.getByRole("radio", { name: /Christian/ }))
+  flush()
+  await fireEvent.click(button("Continue"))
+  await waitFor(() =>
+    expect(screen.getByTestId("merge-step-spaces")).toBeInTheDocument()
+  )
+}
+
+beforeEach(() => {
+  state.preview = gmailPreview()
+  state.previewFor = []
+  state.sessions = [{ id: "default", ...ME, lastActiveAt: 0 }, GMAIL]
+  state.restored = {
+    [GMAIL.id]: { uid: GMAIL.uid, email: GMAIL.email },
+  }
+  state.create.mockReset()
+  state.approve.mockReset()
+  state.removeAccount.mockClear()
+  state.switchAccount.mockClear()
+  state.notifyError.mockReset()
+})
+afterEach(() => {
+  cleanup()
+  flush()
+})
+
+describe("AccountMergeWizard", () => {
+  it("needs the other account before continuing", async () => {
+    renderWizard()
+    expect(button("Continue")).toBeDisabled()
+    await fireEvent.click(screen.getByRole("radio", { name: /Christian/ }))
+    flush()
+    expect(button("Continue")).toBeEnabled()
+  })
+
+  it("reads the preview with the account being merged away", async () => {
+    renderWizard()
+    await toSpacesStep()
+    expect(state.previewFor).toContain(GMAIL.uid)
+    expect(state.previewFor).not.toContain(ME.uid)
+    // Only a personal Space: the choice is combine or keep separate.
+    expect(screen.getByTestId("merge-personal-combine")).toBeInTheDocument()
+    expect(screen.getByTestId("merge-personal-keep")).toBeInTheDocument()
+  })
+
+  it("can't continue while the account has blockers", async () => {
+    state.preview = gmailPreview({
+      blockers: [{ code: "encrypted_spaces", count: 1 }],
+    })
+    renderWizard()
+    await toSpacesStep()
+    expect(screen.getByTestId("merge-blockers")).toHaveTextContent(
+      "Some of its Spaces are encrypted"
+    )
+    expect(screen.getByTestId("merge-spaces-continue")).toBeDisabled()
+  })
+
+  it("enables the merge once the source email is typed, in any case", async () => {
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    const submit = screen.getByTestId("merge-accounts-submit")
+    expect(submit).toBeDisabled()
+    expect(screen.getByTestId("merge-deletion-warning")).toHaveTextContent(
+      `${GMAIL.email} will be permanently deleted`
+    )
+    const input = screen.getByTestId("merge-confirm-email")
+    await fireEvent.input(input, { target: { value: "christian@gmail.co" } })
+    flush()
+    expect(submit).toBeDisabled()
+    await fireEvent.input(input, {
+      target: { value: "  CHRISTIAN@Gmail.com " },
+    })
+    flush()
+    expect(submit).toBeEnabled()
+  })
+
+  it("with both accounts here, creates as the source and approves as the target", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({ ok: requestFor("running") })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await fireEvent.click(screen.getByTestId("merge-accounts-submit"))
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-done")).toBeInTheDocument()
+    )
+    const [sourceUser, body] = state.create.mock.calls[0]
+    expect(sourceUser).toMatchObject({ uid: GMAIL.uid })
+    expect(body).toMatchObject({
+      targetUid: ME.uid,
+      confirmEmail: GMAIL.email,
+      plan: { spaces: [{ source: "main", action: "merge", into: "main" }] },
+    })
+    const [targetUser, id, confirm] = state.approve.mock.calls[0]
+    expect(targetUser).toMatchObject({ uid: ME.uid })
+    expect(id).toBe("req-1")
+    expect(confirm).toBe(GMAIL.email)
+    // The merged-away account leaves this device's account switcher.
+    await waitFor(() =>
+      expect(state.removeAccount).toHaveBeenCalledWith(GMAIL.id)
+    )
+  })
+
+  it("with only this account here, requests the merge and waits for approval", async () => {
+    state.preview = {
+      ...gmailPreview(),
+      account: { uid: ME.uid, email: ME.email, displayName: ME.displayName },
+    }
+    state.create.mockResolvedValue({
+      ok: {
+        ...requestFor("pending"),
+        source: { uid: ME.uid, email: ME.email, displayName: "" },
+        target: { uid: "", email: "other@work.com", displayName: "" },
+      },
+    })
+    renderWizard()
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /^The other account/ })
+    )
+    flush()
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /isn't signed in here/ })
+    )
+    flush()
+    await fireEvent.input(screen.getByPlaceholderText(/Email of the account/), {
+      target: { value: "other@work.com" },
+    })
+    flush()
+    await fireEvent.click(button("Continue"))
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-spaces")).toBeInTheDocument()
+    )
+    expect(state.previewFor).toContain(ME.uid)
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: ME.email },
+    })
+    flush()
+    expect(screen.getByTestId("merge-accounts-submit")).toHaveTextContent(
+      "Request merge"
+    )
+    await fireEvent.click(screen.getByTestId("merge-accounts-submit"))
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-waiting")).toHaveTextContent(
+        "Waiting for other@work.com to approve"
+      )
+    )
+    expect(state.create.mock.calls[0][1]).toMatchObject({
+      targetEmail: "other@work.com",
+    })
+    expect(state.approve).not.toHaveBeenCalled()
+    expect(state.removeAccount).not.toHaveBeenCalled()
+  })
+
+  it("keeps everything when the create is refused", async () => {
+    state.create.mockResolvedValue({ err: new Error("refused") })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await fireEvent.click(screen.getByTestId("merge-accounts-submit"))
+    await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
+    expect(state.approve).not.toHaveBeenCalled()
+    expect(state.removeAccount).not.toHaveBeenCalled()
+    expect(screen.getByTestId("merge-step-review")).toBeInTheDocument()
+  })
+})

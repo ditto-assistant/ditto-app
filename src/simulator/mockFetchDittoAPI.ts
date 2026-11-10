@@ -125,12 +125,17 @@ import {
 import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
 import { simulatorFlagOverrides, WORKFLOW_FLAGS } from "./simulatorFlags"
 import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
+import { SIMULATOR_UID_HEADER } from "./simulatorAccounts"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
   body?: unknown
   headers?: Record<string, string>
   signal?: AbortSignal
+  /**
+   * The account a call acts as. With `?simAccounts=1` a call can act as a
+   * secondary account; the routes read it from SIMULATOR_UID_HEADER.
+   */
   user?: User
   expectedUserID?: string
 }
@@ -7792,8 +7797,17 @@ const handleSimulatorRequest = (
 export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
   url: string | ((userId: string) => string),
   schema: TSchema,
-  options: FetchDittoAPIOptions = {}
+  callerOptions: FetchDittoAPIOptions = {}
 ): Promise<Result<z.infer<TSchema>>> {
+  const options: FetchDittoAPIOptions = callerOptions.user?.uid
+    ? {
+        ...callerOptions,
+        headers: {
+          ...callerOptions.headers,
+          [SIMULATOR_UID_HEADER]: callerOptions.user.uid,
+        },
+      }
+    : callerOptions
   try {
     const principalUID = options.user?.uid ?? SIMULATOR_USER_ID
     if (options.expectedUserID && principalUID !== options.expectedUserID) {

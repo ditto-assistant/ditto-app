@@ -5,6 +5,8 @@
  * Memories picker's knowledge-graph list, alias resolution and deletion.
  */
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import { SIMULATOR_UID_HEADER } from "../simulatorAccounts"
+import { simulatorSecondaryKnowledgeGraphs } from "./accountMerge"
 import { failure, noContent, route, type SimulatorRoute } from "./router"
 import {
   accessibleKnowledgeGraphs,
@@ -628,9 +630,14 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
   }),
 
   // ----- Memories picker -----
-  route("GET", "/api/v5/knowledge-graphs", () => ({
-    knowledgeGraphs: accessibleKnowledgeGraphs(),
-  })),
+  route("GET", "/api/v5/knowledge-graphs", ({ headers }) => {
+    // A call made as another signed-in account (?simAccounts=1) lists
+    // that account's own Spaces.
+    const actingAs = headers?.[SIMULATOR_UID_HEADER]
+    if (actingAs && actingAs !== SIMULATOR_USER_ID)
+      return { knowledgeGraphs: simulatorSecondaryKnowledgeGraphs(actingAs) }
+    return { knowledgeGraphs: accessibleKnowledgeGraphs() }
+  }),
   route("GET", "/api/v5/knowledge-graphs/resolve", ({ query }) => {
     const alias = (query.get("alias") ?? "").trim().replace(/^@/, "")
     const lower = alias.toLowerCase()

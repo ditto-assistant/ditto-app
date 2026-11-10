@@ -1,0 +1,348 @@
+import { Loader2, TriangleAlert } from "lucide-solid"
+import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import { MERGE_INTO_MAIN } from "@/api/spaceMerge"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { ThemedSelect } from "@/components/ui/themed-select"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { ownedPersonalSpaces } from "@/hooks/useAccountMerge"
+import { useMergeSpace, useSpaceMergePreview } from "@/hooks/useSpaceMerge"
+import { msg, T, useT, Var } from "@/i18n"
+import { spaceNameMatches } from "@/lib/accountMerge"
+import { toUserFacingError } from "@/lib/errors"
+import { queryData } from "@/lib/queryData"
+import { summaryParts } from "./mergeParts"
+
+/** The caller's own Spaces that can be merged: personal, not team ones. */
+export function useMergeableSpaces() {
+  const graphs = useAccessibleKnowledgeGraphs()
+  return createMemo(() =>
+    ownedPersonalSpaces(queryData(graphs)?.knowledgeGraphs ?? [])
+  )
+}
+
+/**
+ * Merge one of your Spaces into another (DITTO-2669). The preview says what
+ * moves; typing the Space's name confirms, because the Space is deleted.
+ */
+function SpaceMergeDialog(props: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Preselect the Space to merge (from that Space's settings). */
+  sourceAppID?: string
+}) {
+  const t = useT()
+  const spaces = useMergeableSpaces()
+  const merge = useMergeSpace()
+  const [source, setSource] = createSignal("")
+  const [into, setInto] = createSignal(MERGE_INTO_MAIN)
+  const [typed, setTyped] = createSignal("")
+
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (!open) return
+      setSource(props.sourceAppID ?? "")
+      setInto(MERGE_INTO_MAIN)
+      setTyped("")
+    }
+  )
+  // Without a preselection, start from the first Space once they load.
+  createEffect(
+    () => (props.open && source() === "" ? spaces()[0]?.appID : undefined),
+    (first) => {
+      if (first) setSource(first)
+    }
+  )
+
+  const sourceSpace = () => spaces().find((g) => g.appID === source())
+  const sourceName = () => sourceSpace()?.name || ""
+  const sourceOptions = () =>
+    spaces().map((g) => ({ value: g.appID, label: g.name || g.alias }))
+  const intoOptions = () => [
+    { value: MERGE_INTO_MAIN, label: t(msg("Personal Space")) },
+    ...spaces()
+      .filter((g) => g.appID !== source())
+      .map((g) => ({ value: g.appID, label: g.name || g.alias })),
+  ]
+  // A target that stopped being valid (it became the source) goes back to
+  // the personal Space.
+  createEffect(
+    () => [source(), into()] as const,
+    ([from, to]) => {
+      if (from !== "" && from === to) setInto(MERGE_INTO_MAIN)
+    }
+  )
+
+  const preview = useSpaceMergePreview(() => (props.open ? source() : ""), into)
+  const data = () => queryData(preview)
+  const blocked = () => !!data()?.blocked
+  const previewError = () =>
+    preview.isError ? toUserFacingError(preview.error, t) : null
+  const intoName = () =>
+    into() === MERGE_INTO_MAIN
+      ? t(msg("your personal Space"))
+      : (intoOptions().find((o) => o.value === into())?.label ?? "")
+  const canMerge = () =>
+    !!data() &&
+    !blocked() &&
+    spaceNameMatches(typed(), sourceName()) &&
+    !merge.isPending
+
+  const submit = async () => {
+    if (!canMerge()) return
+    try {
+      await merge.mutate({
+        sourceAppID: source(),
+        into: into(),
+        confirmName: sourceName(),
+      })
+      props.onOpenChange(false)
+    } catch {
+      // useMergeSpace showed the failure; nothing changed.
+    }
+  }
+
+  return (
+    <Dialog
+      open={props.open}
+      onOpenChange={(open) => {
+        if (!open && merge.isPending) return
+        props.onOpenChange(open)
+      }}
+    >
+      <DialogContent class="sm:max-w-lg" data-testid="space-merge-dialog">
+        <DialogHeader>
+          <DialogTitle>
+            <T>Merge Spaces</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>
+              Everything in one Space moves into another. The Space you merge is
+              then deleted.
+            </T>
+          </DialogDescription>
+        </DialogHeader>
+        <Show
+          when={spaces().length > 0}
+          fallback={
+            <p class="text-sm text-muted-foreground">
+              <T>
+                You have no other Spaces of your own to merge. Spaces owned by a
+                team can't be merged here.
+              </T>
+            </p>
+          }
+        >
+          <form
+            class="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void submit()
+            }}
+          >
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div class="space-y-1.5">
+                <Label id="space-merge-source-label">
+                  <T>Space to merge</T>
+                </Label>
+                <ThemedSelect
+                  value={source()}
+                  options={sourceOptions()}
+                  onChange={(value) => {
+                    setSource(value)
+                    setTyped("")
+                  }}
+                  aria-labelledby="space-merge-source-label"
+                  disabled={merge.isPending}
+                />
+              </div>
+              <div class="space-y-1.5">
+                <Label id="space-merge-into-label">
+                  <T>Merge into</T>
+                </Label>
+                <ThemedSelect
+                  value={into()}
+                  options={intoOptions()}
+                  onChange={setInto}
+                  aria-labelledby="space-merge-into-label"
+                  disabled={merge.isPending}
+                />
+              </div>
+            </div>
+
+            <div
+              class="rounded-lg border border-border bg-muted/30 p-3 text-sm"
+              role="status"
+              aria-live="polite"
+              data-testid="space-merge-preview"
+            >
+              <Show
+                when={data()}
+                fallback={
+                  <Show
+                    when={previewError()}
+                    fallback={
+                      <p class="flex items-center gap-2 text-muted-foreground">
+                        <Loader2
+                          class="size-4 animate-spin"
+                          aria-hidden="true"
+                        />
+                        <T>Checking what moves…</T>
+                      </p>
+                    }
+                  >
+                    {(error) => (
+                      <div class="space-y-1">
+                        <p class="font-medium text-foreground">
+                          {error().title}
+                        </p>
+                        <p class="text-muted-foreground">{error().message}</p>
+                      </div>
+                    )}
+                  </Show>
+                }
+              >
+                {(p) => (
+                  <Show
+                    when={!p().blocked}
+                    fallback={
+                      <div class="flex gap-2">
+                        <TriangleAlert
+                          class="mt-0.5 size-4 shrink-0 text-destructive"
+                          aria-hidden="true"
+                        />
+                        <div class="space-y-1">
+                          <p class="font-medium text-foreground">
+                            <T>Encrypted Spaces can't be merged</T>
+                          </p>
+                          <p class="text-muted-foreground">
+                            <T>
+                              Turn off encryption for both Spaces in Settings ›
+                              Privacy & security, then try again.
+                            </T>
+                          </p>
+                        </div>
+                      </div>
+                    }
+                  >
+                    <p class="text-foreground">
+                      <Show
+                        when={summaryParts(t, p().summary).length > 0}
+                        fallback={
+                          <T>
+                            <Var name="source">{sourceName()}</Var> is empty.
+                            Merging only deletes it.
+                          </T>
+                        }
+                      >
+                        <T>
+                          Moves into <Var name="into">{intoName()}</Var>:{" "}
+                          <Var name="counts">
+                            {summaryParts(t, p().summary).join(", ")}
+                          </Var>
+                          .
+                        </T>
+                      </Show>
+                    </p>
+                    <Show when={p().summary.sharedSubjects > 0}>
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {p().summary.sharedSubjects === 1
+                          ? t(
+                              msg(
+                                "1 subject exists in both Spaces and becomes one."
+                              )
+                            )
+                          : t(
+                              msg(
+                                "{{n}} subjects exist in both Spaces and become one each."
+                              ),
+                              { n: p().summary.sharedSubjects }
+                            )}
+                      </p>
+                    </Show>
+                    <p class="mt-1 text-xs text-muted-foreground">
+                      <T>
+                        Agents and their chats move too. Sharing settings on{" "}
+                        <Var name="source">{sourceName()}</Var> don't carry
+                        over.
+                      </T>
+                    </p>
+                  </Show>
+                )}
+              </Show>
+            </div>
+
+            <div
+              role="note"
+              class="flex gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm"
+            >
+              <TriangleAlert
+                class="mt-0.5 size-4 shrink-0 text-destructive"
+                aria-hidden="true"
+              />
+              <p class="text-foreground">
+                <T>
+                  Ditto deletes <Var name="source">{sourceName()}</Var> once its
+                  contents move. You can't undo this.
+                </T>
+              </p>
+            </div>
+
+            <label class="block space-y-1.5">
+              <span class="block text-sm text-foreground">
+                <T>
+                  Type <Var name="source">{sourceName()}</Var> to confirm
+                </T>
+              </span>
+              <Input
+                class="h-11 scroll-mb-28 border-border bg-background md:h-9"
+                autocomplete="off"
+                spellcheck={false}
+                value={typed()}
+                disabled={blocked() || merge.isPending}
+                onInput={(e) => setTyped(e.currentTarget.value)}
+                data-testid="space-merge-confirm"
+              />
+            </label>
+
+            <DialogFooter class="sticky -bottom-4 z-10 -mx-[var(--app-feedback-inset,1.5rem)] gap-2 border-t border-border bg-[var(--app-surface)] px-[var(--app-feedback-inset,1.5rem)] pt-3 pb-4">
+              <Button
+                type="button"
+                variant="outline"
+                class="min-h-11 md:min-h-9"
+                disabled={merge.isPending}
+                onClick={() => props.onOpenChange(false)}
+              >
+                <T>Cancel</T>
+              </Button>
+              <Button
+                type="submit"
+                variant="destructive"
+                class="min-h-11 md:min-h-9"
+                disabled={!canMerge()}
+                data-testid="space-merge-submit"
+              >
+                <Show when={merge.isPending}>
+                  <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                </Show>
+                <T>Merge and delete Space</T>
+              </Button>
+            </DialogFooter>
+          </form>
+        </Show>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export default SpaceMergeDialog

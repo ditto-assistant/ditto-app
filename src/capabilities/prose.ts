@@ -646,11 +646,27 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
   {
     tab: "danger",
     category: "account",
-    summary: "Danger zone — permanently delete your account.",
-    exampleQueries: ["delete my account", "close my account"],
+    summary:
+      "Danger zone — merge two of your Ditto accounts into one, merge two of your Spaces, or permanently delete your account.",
+    exampleQueries: [
+      "delete my account",
+      "close my account",
+      "merge accounts",
+      "merge my two Ditto accounts",
+      "combine my Gmail and work accounts",
+      "merge spaces",
+      "combine two Spaces into one",
+    ],
     howTo: [
-      "Open Settings → Account → Delete account",
-      "Follow the deletion flow",
+      "Open Settings → Account → Merge or delete account",
+      "To merge accounts, choose Merge accounts, pick which account keeps everything, choose where each Space goes, then type the merged account's email to confirm; the other account approves too",
+      "To merge Spaces, choose Merge Spaces, pick the Space to merge and the Space it goes into, then type its name to confirm",
+      "To delete the account, choose Delete account",
+    ],
+    constraints: [
+      "Both accounts approve an account merge, each with its own sign-in; the merged account is then deleted and can't be restored.",
+      "Connected apps, API and MCP keys, vault secrets, team memberships and the plan don't move with an account merge.",
+      "Encrypted Spaces and team Spaces can't be merged.",
     ],
   },
 ]
@@ -2043,7 +2059,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     howTo: [
       "Ditto stores your memories and the subjects it extracts so it can recall them later",
       "Data is encrypted in transit between you, Ditto, and the model providers",
-      "You can delete any memory, or delete your entire account from Settings → Account → Delete account",
+      "You can delete any memory, or delete your entire account from Settings → Account → Merge or delete account",
       "You control what connected apps and friends can see of your memory",
     ],
     keywords: ["privacy", "data", "security", "encryption", "delete", "gdpr"],

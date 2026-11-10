@@ -1,0 +1,129 @@
+import { msg, type TranslateFn } from "@/i18n"
+import type { UserFacingError } from "./userFacingError"
+
+type Verdict = Omit<
+  UserFacingError,
+  "code" | "status" | "referenceId" | "technical"
+>
+
+const fix = (title: string, message: string): Verdict => ({
+  title,
+  message,
+  action: "fix_input",
+  retryable: false,
+  reportable: false,
+})
+
+const refused = (title: string, message: string): Verdict => ({
+  title,
+  message,
+  retryable: false,
+  reportable: false,
+})
+
+const failed = (t: TranslateFn): Verdict => ({
+  title: t(msg("The merge didn't finish")),
+  message: t(msg("Nothing changed. Try again.")),
+  action: "retry",
+  retryable: true,
+  reportable: true,
+})
+
+/**
+ * Space merge (DITTO-2669) and account merge (DITTO-2670) refusals. Copy is
+ * fixed per code; the backend's message is never shown. Every refusal leaves
+ * both sides as they were, which the failure copy says.
+ */
+export function mergeRefusal(
+  code: string | undefined,
+  t: TranslateFn
+): Verdict | undefined {
+  switch (code) {
+    case "space_merge_invalid":
+      return fix(
+        t(msg("Choose a Space to merge into")),
+        t(msg("Pick another Space, then try again."))
+      )
+    case "space_merge_confirm_mismatch":
+      return fix(
+        t(msg("The name doesn't match")),
+        t(msg("Type the Space's name exactly as shown."))
+      )
+    case "space_merge_not_found":
+      return refused(
+        t(msg("This Space isn't available")),
+        t(msg("It may have been deleted, or it isn't yours to merge."))
+      )
+    case "space_merge_same_space":
+      return fix(
+        t(msg("A Space can't merge into itself")),
+        t(msg("Choose a different Space to merge into."))
+      )
+    case "space_merge_encrypted":
+      return refused(
+        t(msg("Encrypted Spaces can't be merged")),
+        t(
+          msg(
+            "Turn off encryption for both Spaces in Settings › Privacy & security, then try again."
+          )
+        )
+      )
+    case "space_merge_team_space":
+      return refused(
+        t(msg("Team Spaces can't be merged here")),
+        t(msg("Only Spaces you own yourself can be merged."))
+      )
+    case "space_merge_failed":
+    case "account_merge_failed":
+      return failed(t)
+    case "account_merge_invalid":
+      return fix(
+        t(msg("Check where each Space goes")),
+        t(
+          msg(
+            "One of the Space choices is no longer valid. Go back, review them, then try again."
+          )
+        )
+      )
+    case "account_merge_confirm_mismatch":
+      return fix(
+        t(msg("The email doesn't match")),
+        t(msg("Type the email of the account being merged exactly as shown."))
+      )
+    case "account_merge_target_not_found":
+      return fix(
+        t(msg("No Ditto account uses that email")),
+        t(
+          msg(
+            "Check the email, or sign in to that account on this device and choose it."
+          )
+        )
+      )
+    case "account_merge_same_account":
+      return fix(
+        t(msg("An account can't merge into itself")),
+        t(msg("Choose a different account."))
+      )
+    case "account_merge_not_found":
+      return refused(
+        t(msg("This merge request isn't available")),
+        t(msg("It expired or was cancelled. Start a new merge."))
+      )
+    case "account_merge_in_progress":
+      return refused(
+        t(msg("A merge is already open")),
+        t(
+          msg(
+            "Finish or cancel the open merge request in Settings › Account first."
+          )
+        )
+      )
+    case "account_merge_blocked":
+      return refused(
+        t(msg("This account can't be merged yet")),
+        t(msg("Resolve the items the merge lists, then try again."))
+      )
+    default:
+      return undefined
+  }
+}
