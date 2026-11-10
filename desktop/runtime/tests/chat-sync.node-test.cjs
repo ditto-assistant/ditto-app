@@ -284,3 +284,21 @@ test("a message that can never sync names the reason instead of a service outage
   assert.equal(await f.queue.prepare("owner"), null);
   assert.match(f.queue.status("owner")[0].error, /cannot yet sync securely/);
 });
+
+test("pages carry each author's Discord username, never a token or an oversized handle", async (t) => {
+  const f = fixture(t);
+  f.setRows([
+    { id: "1", timestamp: "2026-10-01T12:00:00Z", content: "Synthetic one", author: { id: "u1", displayName: "Avery Q.", handle: "quillmint" } },
+    { id: "2", timestamp: "2026-10-01T12:01:00Z", content: "Synthetic two", author: { id: "u2", displayName: "No Handle" } },
+    { id: "3", timestamp: "2026-10-01T12:02:00Z", content: "Synthetic three", author: { id: "u3", displayName: "Long", handle: "h".repeat(65) } },
+  ]);
+  await f.queue.select("owner", "discord", "room", true);
+  const registration = await f.queue.prepare("owner");
+  f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
+  const page = await f.queue.prepare("owner");
+  const byId = Object.fromEntries(page.batch.messages.map((m) => [m.messageId, m]));
+  assert.equal(byId["1"].senderHandle, "quillmint");
+  assert.equal("senderHandle" in byId["2"], false);
+  assert.equal("senderHandle" in byId["3"], false);
+  assert.doesNotMatch(JSON.stringify(page), /token|credential|password/i);
+});
