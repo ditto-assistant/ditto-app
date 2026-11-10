@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   chatEnabled: false,
   graph: { label: "Personal Space", kgID: "", ready: true },
   monthCardThrows: false,
+  name: "Sam",
   empty: false,
   error: false,
   links: [] as unknown[],
@@ -88,7 +89,7 @@ vi.mock("@/hooks/useHomeLinks", () => ({
 vi.mock("@/hooks/useContinueHome", () => ({
   useContinueHome: () => ({
     graph: () => mocks.graph,
-    name: () => "Sam",
+    name: () => mocks.name,
     threads: () =>
       mocks.empty
         ? []
@@ -157,6 +158,7 @@ vi.mock("@/hooks/useContinueHome", () => ({
 afterEach(cleanup)
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.name = "Sam"
   mocks.empty = false
   mocks.chatEnabled = false
   mocks.error = false
@@ -179,12 +181,12 @@ describe("month card on Home", () => {
   it("is not shown in a shared space or before the graph resolves", async () => {
     mocks.graph = { label: "Team", kgID: "app_team_owner", ready: true }
     const { unmount } = render(() => <ContinueHomeContent />)
-    await screen.findByText("Welcome back, Sam.")
+    await screen.findByText("Welcome, Sam.")
     expect(screen.queryByTestId("home-month")).toBeNull()
     unmount()
     mocks.graph = { label: "Personal Space", kgID: "", ready: false }
     render(() => <ContinueHomeContent />)
-    await screen.findByText("Welcome back, Sam.")
+    await screen.findByText("Welcome, Sam.")
     expect(screen.queryByTestId("home-month")).toBeNull()
   })
 
@@ -192,7 +194,7 @@ describe("month card on Home", () => {
     mocks.monthCardThrows = true
     vi.spyOn(console, "warn").mockImplementation(() => {})
     render(() => <ContinueHomeContent />)
-    expect(await screen.findByText("Welcome back, Sam.")).toBeInTheDocument()
+    expect(await screen.findByText("Welcome, Sam.")).toBeInTheDocument()
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(screen.queryByTestId("home-month")).toBeNull()
     expect(
@@ -204,7 +206,7 @@ describe("personal home", () => {
   it("keeps the dashboard mounted while focusing results, reveals matching filters, and restores Home", async () => {
     mocks.chatEnabled = true
     render(() => <ContinueHomeContent />)
-    const heading = screen.getByText("Welcome back, Sam.")
+    const heading = screen.getByText("Welcome, Sam.")
     const dashboard = screen.getByRole("region", {
       name: "Pick up where you left off",
     })
@@ -306,6 +308,24 @@ describe("personal home", () => {
       kgID: "",
     })
   })
+  it("welcomes a brand-new account without claiming a previous visit", () => {
+    mocks.empty = true
+    mocks.name = ""
+    render(() => <ContinueHomeContent />)
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      /^Welcome$/
+    )
+    expect(screen.queryByText(/Welcome back/)).not.toBeInTheDocument()
+  })
+
+  it("welcomes a named new account", () => {
+    mocks.empty = true
+    render(() => <ContinueHomeContent />)
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Welcome, Sam."
+    )
+  })
+
   it("has honest empty states without invented personal content", () => {
     mocks.empty = true
     render(() => <ContinueHomeContent />)
