@@ -75,10 +75,12 @@ describe("principal gate", () => {
   it("refuses a held request whose account Firebase left even if publication lags", async () => {
     const release = hold()
     auth.currentUser = { uid: "account-b" }
-    const work = admitPrincipal("account-a").catch((error: Error) => error.name)
+    const work = admitPrincipal("account-a").catch((error: unknown) => error)
     // The release can run before the published signal reflects its write.
     release()
-    expect(await work).toBe("AbortError")
+    const error = await work
+    expect(error).toBeInstanceOf(DOMException)
+    expect((error as DOMException).name).toBe("AbortError")
   })
 
   it("rejects with the caller's abort reason", async () => {

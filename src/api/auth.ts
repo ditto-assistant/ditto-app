@@ -35,6 +35,12 @@ export async function getToken(principal?: User): Promise<TokenResult> {
       },
     }
   } catch (error) {
-    return { err: error instanceof Error ? error : new Error(String(error)) }
+    // Keep a DOMException abort intact: callers recognise cancellation by it.
+    return {
+      err:
+        error instanceof Error || error instanceof DOMException
+          ? error
+          : new Error(String(error)),
+    }
   }
 }

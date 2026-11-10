@@ -14,11 +14,11 @@ import { getActiveAuth } from "./firebase"
  */
 
 /** Thrown when a held request's account changed before it could run. */
-export class AccountTransitionPendingError extends Error {
+export class AccountTransitionPendingError extends DOMException {
   constructor() {
-    super("Account changed while this action was waiting")
-    // Callers already treat an aborted request as a quiet cancellation.
-    this.name = "AbortError"
+    // Callers already treat an aborted request as a quiet cancellation, and
+    // several recognise one only as a DOMException named AbortError.
+    super("Account changed while this action was waiting", "AbortError")
   }
 }
 
