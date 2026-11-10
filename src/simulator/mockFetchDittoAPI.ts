@@ -5581,7 +5581,7 @@ const handleSimulatorRequest = (
       app,
       name: app === "github" ? "GitHub" : app === "linear" ? "Linear" : app,
       status: app === "github" ? fixture : "connected",
-      connectUrl: `${window.location.origin}/settings/apps?connect=${encodeURIComponent(app)}`,
+      connectUrl: `${window.location.origin}/connections/apps?connect=${encodeURIComponent(app)}&connectSource=${app === "github" ? "ditto" : "composio"}`,
     }))
     return {
       handled: true,

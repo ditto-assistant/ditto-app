@@ -212,7 +212,8 @@ describe("OAuth connector prerequisites", () => {
           app: "github",
           name: "GitHub",
           status: "missing",
-          connectUrl: "https://app.heyditto.ai/settings/apps?connect=github",
+          connectUrl:
+            "https://app.heyditto.ai/connections/apps?connect=github&connectSource=ditto",
         },
         { app: "linear", name: "Linear", status: "connected" },
       ],
