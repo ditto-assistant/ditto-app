@@ -225,12 +225,18 @@ describe("AccountMergeWizard", () => {
 
   it("can't continue while the account has blockers", async () => {
     state.preview = gmailPreview({
-      blockers: [{ code: "encrypted_spaces", count: 1 }],
+      blockers: [
+        { code: "encrypted_spaces", count: 1 },
+        { code: "team_endpoints", count: 1 },
+      ],
     })
     renderWizard()
     await toSpacesStep()
     expect(screen.getByTestId("merge-blockers")).toHaveTextContent(
       "Some of its Spaces are encrypted"
+    )
+    expect(screen.getByTestId("merge-blockers")).toHaveTextContent(
+      "A team's inference endpoint saves into one of its Spaces"
     )
     expect(screen.getByTestId("merge-spaces-continue")).toBeDisabled()
   })

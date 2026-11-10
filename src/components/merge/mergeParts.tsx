@@ -395,10 +395,21 @@ export function blockerCopy(
   switch (notice.code) {
     case "owns_team":
       return {
-        title: t(msg("It owns a team with other members")),
+        title: t(msg("It's the only owner of a team")),
         fix: t(
           msg(
-            "Make someone else the team's owner in the Admin console, or remove the other members."
+            "Make another member an owner of the team in the Admin console first."
+          )
+        ),
+      }
+    case "team_endpoints":
+      return {
+        title: t(
+          msg("A team's inference endpoint saves into one of its Spaces")
+        ),
+        fix: t(
+          msg(
+            "Point that endpoint at another Space in the Admin console first."
           )
         ),
       }
@@ -496,6 +507,19 @@ function notMovedCopy(
               )
             : t(msg("Team memberships")),
         what: t(msg("End. Ask to be invited again with the account you keep.")),
+      }
+    case "developer_apps":
+      return {
+        title:
+          n > 0
+            ? counted(
+                t,
+                n,
+                msg("{{n}} developer app"),
+                msg("{{n}} developer apps")
+              )
+            : t(msg("Developer apps")),
+        what: t(msg("Deleted with the account.")),
       }
     case "subscription":
       return {
