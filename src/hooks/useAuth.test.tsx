@@ -296,6 +296,46 @@ describe("auth account transitions", () => {
     }
   })
 
+  it("does not let a no-op switch supersede a sign-in waiting for composition", async () => {
+    let composing = true
+    let finish!: () => void
+    let remove = () => {}
+    let auth!: ReturnType<typeof useAuth>
+    function CaptureAuth() {
+      auth = useAuth()
+      return null
+    }
+    try {
+      render(() => (
+        <AuthProvider>
+          <CaptureAuth />
+          <CurrentAccount />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-a"
+        )
+      )
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: () =>
+          composing
+            ? new Promise<void>((resolve) => (finish = resolve))
+            : Promise.resolve(),
+        ready: () => !composing,
+        isolate: () => () => {},
+      })
+      const before = firebaseMocks.state.beforeChange!({ uid: "account-b" })
+      await Promise.resolve()
+      await auth.switchAccount(firebaseMocks.state.activeAccountID)
+      composing = false
+      finish()
+      await expect(before).resolves.toBeUndefined()
+    } finally {
+      remove()
+    }
+  })
+
   it("restores the old surface if sign-out fails after Firebase preparation", async () => {
     let visible = "account A draft"
     let remove = () => {}
@@ -567,6 +607,19 @@ describe("credentialed work during a held cross-tab transition (DITTO-2482)", ()
       removeFailing()
       consoleError.mockRestore()
     }
+  })
+
+  it("lets a caller abort a token request held by the transition", async () => {
+    changeInAnotherTab(principal("account-b"))
+    const controller = new AbortController()
+    const pending = getToken(undefined, controller.signal)
+    await settle()
+    const reason = new Error("turn fallback cancelled")
+    controller.abort(reason)
+    expect((await pending).err).toBe(reason)
+    expect(fetchMock).not.toHaveBeenCalled()
+    composing = false
+    finish()
   })
 
   it("refuses the old account's work after it signs out in another tab", async () => {

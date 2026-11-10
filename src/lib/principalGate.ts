@@ -81,7 +81,8 @@ export function principalTransitionPending() {
  * Admit a credentialed request or token for `uid`. Outside a transition this
  * returns at once; during one it waits for the transition to settle and
  * throws unless the same account is still published, `uid` is that account
- * and Firebase's principal is `uid` too.
+ * and Firebase's principal is `uid` too. A mismatch no transition is left to
+ * settle is refused at once rather than waited on.
  */
 export async function admitPrincipal(
   uid: string,
@@ -95,7 +96,9 @@ export async function admitPrincipal(
       signal?.removeEventListener("abort", aborted)
     }
     const check = () => {
-      if (principalTransitionPending()) return
+      // With no transition left to settle (one failed or was superseded), the
+      // mismatch has no end to wait for: refuse instead of hanging.
+      if (principalTransitionPending() && holds > 0) return
       done()
       resolve()
     }
@@ -106,6 +109,7 @@ export async function admitPrincipal(
     if (signal?.aborted) return aborted()
     waiters.add(check)
     signal?.addEventListener("abort", aborted, { once: true })
+    check()
   })
   // The published signal can lag its write, so also require Firebase's
   // principal: a held request never runs as an account that has left.

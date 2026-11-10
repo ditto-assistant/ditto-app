@@ -19,13 +19,16 @@ interface TokenResult {
  *
  * @returns {Promise<TokenResult>} A promise that resolves to an object containing either success or error data
  */
-export async function getToken(principal?: User): Promise<TokenResult> {
+export async function getToken(
+  principal?: User,
+  signal?: AbortSignal
+): Promise<TokenResult> {
   const user = principal ?? (await waitForAuthReady())
   if (!user) {
     return { err: new Error("User not logged in") }
   }
   try {
-    await admitPrincipal(user.uid)
+    await admitPrincipal(user.uid, signal)
     const token = await user.getIdToken()
     return {
       ok: {

@@ -42,7 +42,10 @@ import {
   setDraftWriteGuard,
   writeLocalDraft,
 } from "./composerDrafts"
-import { forgetAccountDrafts } from "./draftSessionRetention"
+import {
+  forgetAccountDrafts,
+  setActiveDraftOwner,
+} from "./draftSessionRetention"
 
 const scope = (overrides: Partial<DraftScope> = {}): DraftScope => ({
   accountVersion: 0,
@@ -671,6 +674,34 @@ describe("local mirror", () => {
     })
     expect(localStorage.getItem(draftStorageKey(returning))).not.toBeNull()
     forgetAccountDrafts("user-a")
+    expect(readLocalDraft(returning)).toBeNull()
+    pruneDraftsOutsideAccount(other)
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)).toBeNull()
+  })
+})
+
+describe("discarding a retained local-only draft", () => {
+  it("does not bring back an unsynced copy kept in memory", () => {
+    const owner = scope({ uid: "user-a", localOnly: true })
+    const other = scope({ uid: "user-b", accountVersion: 1 })
+    const returning = scope({
+      uid: "user-a",
+      accountVersion: 2,
+      localOnly: true,
+    })
+    writeLocalDraft(owner, {
+      prompt: "temporary A draft",
+      updatedAt: Date.now(),
+      dirty: true,
+    })
+    pruneDraftsOutsideAccount(other)
+    // The owner is active again before its unsynced copy has been written
+    // back to storage, so the composer reads the copy kept in memory.
+    setActiveDraftOwner(returning)
+    expect(localStorage.getItem(draftStorageKey(returning))).toBeNull()
+    expect(readLocalDraft(returning)?.prompt).toBe("temporary A draft")
+    expect(discardDraft(returning)).toBe(true)
     expect(readLocalDraft(returning)).toBeNull()
     pruneDraftsOutsideAccount(other)
     pruneDraftsOutsideAccount(returning)

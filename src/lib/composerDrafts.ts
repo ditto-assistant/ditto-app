@@ -993,6 +993,8 @@ export const discardDraft = (scope: DraftScope): boolean => {
   pending.get(key)?.saver.cancel()
   pending.delete(key)
   if (scope.localOnly) {
+    // A retained unsynced copy would otherwise be read back or rematerialized.
+    retainedDirtyDrafts.delete(retainedDraftKey(scope))
     const store = storage()
     if (!store) return false
     try {

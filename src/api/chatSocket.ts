@@ -970,7 +970,7 @@ export function createChatSocketClient(
     const controller = new AbortController()
     turnEventFallbacks.set(turnID, controller)
     try {
-      const token = await getToken()
+      const token = await getToken(undefined, controller.signal)
       if (token.err) throw token.err
       if (!token.ok) throw new Error("Unable to authenticate chat stream")
       const headers: Record<string, string> = {

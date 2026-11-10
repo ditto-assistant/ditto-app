@@ -537,8 +537,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
   }
 
   const switchAccount = async (accountID: string) => {
-    const attempt = ++accountTransitionAttempt
+    // A no-op switch must not supersede a transition already in progress.
     if (accountID === activeAccountID()) return
+    const attempt = ++accountTransitionAttempt
     const targetAccountID = await liveAccountSlot(accountID)
     await unregisterNativeNotifications("before account switch")
     await logOutNativePurchases("before account switch")
