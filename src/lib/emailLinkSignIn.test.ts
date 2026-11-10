@@ -87,6 +87,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  // Restores spies even when an assertion failed before the test got there.
+  vi.restoreAllMocks()
   Object.defineProperty(window, "location", {
     value: originalLocation,
     writable: true,
@@ -138,14 +140,11 @@ describe("emailLinkActionCodeSettings", () => {
     "/\n/evil.example",
     "https://evil.example/x",
     "home",
-  ])(
-    "drops a destination that is not an app path (%s)",
-    (returnTo) => {
-      expect(emailLinkActionCodeSettings(returnTo).url).toBe(
-        "https://app.heyditto.ai/login"
-      )
-    }
-  )
+  ])("drops a destination that is not an app path (%s)", (returnTo) => {
+    expect(emailLinkActionCodeSettings(returnTo).url).toBe(
+      "https://app.heyditto.ai/login"
+    )
+  })
 })
 
 describe("sendEmailSignInLink", () => {
@@ -179,7 +178,7 @@ describe("sendEmailSignInLink", () => {
         code: "auth/invalid-hosting-link-domain",
       })
     )
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    vi.spyOn(console, "warn").mockImplementation(() => {})
 
     await sendEmailSignInLink(signedInAuth(null), "jane@example.com")
 
@@ -189,7 +188,6 @@ describe("sendEmailSignInLink", () => {
       url: "https://app.heyditto.ai/login",
       handleCodeInApp: true,
     })
-    warn.mockRestore()
   })
 
   it("does not remember the address when the send fails", async () => {
@@ -209,9 +207,8 @@ describe("readPendingEmailLink", () => {
   it("expires after a day", async () => {
     await sendEmailSignInLink(signedInAuth(null), "jane@example.com")
     const now = Date.now()
-    const spy = vi.spyOn(Date, "now").mockReturnValue(now + 25 * 60 * 60_000)
+    vi.spyOn(Date, "now").mockReturnValue(now + 25 * 60 * 60_000)
     expect(readPendingEmailLink()).toBeNull()
-    spy.mockRestore()
   })
 
   it("ignores malformed storage", () => {
