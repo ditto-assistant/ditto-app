@@ -48049,6 +48049,18 @@
     "Spaces for every plan": {
       "hash": "89fd20160238ecef",
       "source": "Spaces for every plan"
+    },
+    "Home can now include recent links as sources in answers, so you can filter answers to links and open a cited link directly. You can also hide the Links section when you don't want it on Home.": {
+      "hash": "ce62267569260b90",
+      "source": "Home can now include recent links as sources in answers, so you can filter answers to links and open a cited link directly. You can also hide the Links section when you don't want it on Home."
+    },
+    "Links in Home answers": {
+      "hash": "38cd3a98732df988",
+      "source": "Links in Home answers"
+    },
+    "Use links as sources in Home": {
+      "hash": "b686491ad0e482b9",
+      "source": "Use links as sources in Home"
     }
   }
 }
