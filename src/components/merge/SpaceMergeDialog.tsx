@@ -115,6 +115,8 @@ function SpaceMergeDialog(props: {
     }
   const canMerge = () =>
     !!data() &&
+    // A cached preview being refreshed may be out of date (counts, blockers).
+    !preview.isFetching &&
     !blocked() &&
     spaceNameMatches(typed(), sourceName()) &&
     !merge.isPending
@@ -125,7 +127,8 @@ function SpaceMergeDialog(props: {
       await merge.mutate({
         sourceAppID: source(),
         into: into(),
-        confirmName: sourceName(),
+        // What the person typed: the server checks the confirmation too.
+        confirmName: typed().trim(),
         sourceName: sourceName(),
       })
       props.onOpenChange(false)

@@ -66,6 +66,8 @@ export function useMergeSpace() {
         queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
         queryClient.invalidateQueries({ queryKey: ["companyGraphs"] }),
         queryClient.invalidateQueries({ queryKey: ["adminApps"] }),
+        // Memories moved between Spaces.
+        queryClient.invalidateQueries({ queryKey: ["memory-count"] }),
         queryClient.removeQueries({ queryKey: [SPACE_MERGE_PREVIEW_KEY] }),
       ])
       if (wasActive) {

@@ -125,6 +125,7 @@ async function invalidateAfterAccountMerge(
     queryClient.invalidateQueries({ queryKey: ["balance"] }),
     // The target's Spaces now include the ones that moved.
     queryClient.invalidateQueries({ queryKey: [TARGET_SPACES_KEY] }),
+    queryClient.invalidateQueries({ queryKey: ["memory-count"] }),
   ])
 }
 

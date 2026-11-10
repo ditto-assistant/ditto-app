@@ -263,14 +263,19 @@ export function visibleMergeRequests(
  * is pending, running or waiting to finish again, and Spaces shouldn't be
  * rearranged while an account merge moves them.
  */
-export function mergeLocks(requests: readonly AccountMergeRequest[]): {
+export function mergeLocks(
+  requests: readonly AccountMergeRequest[],
+  now = Date.now()
+): {
   accountMergeOpen: boolean
   accountMergeRunning: boolean
 } {
   return {
     accountMergeOpen: requests.some(
       (r) =>
-        r.status === "pending" ||
+        // An expired request is hidden (visibleMergeRequests), so it must
+        // not lock anything the person can't see to cancel.
+        (r.status === "pending" && Date.parse(r.expiresAt) > now) ||
         r.status === "running" ||
         (r.status === "failed" && r.errorCode === "finish_failed")
     ),

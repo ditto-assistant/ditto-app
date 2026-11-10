@@ -49,6 +49,7 @@ import {
 } from "@/lib/accountMerge"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import type { DittoAccountSession } from "@/lib/firebase"
+import { getErrorCode } from "@/types/errors"
 import { restoreAccountSessionUser } from "@/lib/firebase"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
@@ -162,6 +163,14 @@ export function AccountMergeWizard(props: {
       setFinished(null)
       setSwitching(false)
     }
+  )
+
+  // A request whose approval failed is retried as is, so only while the
+  // merge is still between the same two accounts in the same direction.
+  createEffect(
+    () =>
+      `${direction()}|${otherChoice()}|${typedEmail().trim().toLowerCase()}`,
+    () => setPendingRequestId(undefined)
   )
 
   // A new step starts at its top, read from its heading: the button that
@@ -400,6 +409,12 @@ export function AccountMergeWizard(props: {
         return
       }
       setOtherUser(user)
+    } else if (draft.otherChoice !== BY_EMAIL) {
+      // The account chosen then was removed from this device since.
+      setOtherUser(null)
+      setOtherChoice("")
+      setPhase("accounts")
+      return
     } else {
       setOtherUser(null)
     }
@@ -441,7 +456,10 @@ export function AccountMergeWizard(props: {
       existingRequestId: pendingRequestId(),
     })
     if (!outcome.ok) {
-      if (outcome.requestId) setPendingRequestId(outcome.requestId)
+      // A request that no longer exists (it expired, or was cancelled) is
+      // not retried; the next submission asks again.
+      const gone = getErrorCode(outcome.error) === "account_merge_not_found"
+      setPendingRequestId(gone ? undefined : outcome.requestId)
       return
     }
     setFinished(outcome.request)

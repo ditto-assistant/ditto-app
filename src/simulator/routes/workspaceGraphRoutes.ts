@@ -15,6 +15,7 @@ import {
   findCompany,
   isManager,
   nextWorkspaceId,
+  removeApp,
   SIM_DIRECTORY_COMPANIES,
   type SimApp,
   slugifyHandle,
@@ -189,14 +190,6 @@ function setSpaceArchived(appID: string, archive: boolean) {
       changed,
     },
   }
-}
-
-function removeApp(appID: string) {
-  workspace.apps = workspace.apps.filter((a) => a.appID !== appID)
-  workspace.graphKeys = workspace.graphKeys.filter((k) => k.appID !== appID)
-  delete workspace.graphShares[appID]
-  delete workspace.outgoingTransfers[appID]
-  delete workspace.publishRequests[appID]
 }
 
 const graphKeyResponse = (key: (typeof workspace.graphKeys)[number]) => ({

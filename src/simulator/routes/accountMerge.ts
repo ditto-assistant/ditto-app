@@ -23,7 +23,7 @@ import {
   simulatorMergeFlag,
 } from "../simulatorAccounts"
 import { reply, route, type RouteContext, type SimulatorRoute } from "./router"
-import { personalGraphs, workspace } from "./workspaceState"
+import { personalGraphs, removeApp, workspace } from "./workspaceState"
 
 const USD = 1_000_000_000
 const FINISH_AFTER_MS = 6000
@@ -198,7 +198,11 @@ export function simulatorSecondaryKnowledgeGraphs(uid: string) {
     canWrite: true,
   }
   const own = simulatorAccountSpaces(uid)
-    .filter((space) => !space.main)
+    .filter(
+      (space) =>
+        !space.main &&
+        !workspace.deletedKnowledgeGraphs.has(space.appId ?? space.source)
+    )
     .map((space) => ({
       ...main,
       alias: space.appId ?? space.source,
@@ -459,7 +463,10 @@ const live = (uid: string) =>
   requests.some(
     (r) =>
       (r.sourceUid === uid || r.targetUid === uid) &&
-      (advance(r).status === "pending" || r.status === "running")
+      (advance(r).status === "pending" ||
+        r.status === "running" ||
+        // A merge whose last step needs finishing still holds both accounts.
+        (r.status === "failed" && r.errorCode === "finish_failed"))
   )
 
 export const accountMergeRoutes: SimulatorRoute[] = [
@@ -511,13 +518,14 @@ export const accountMergeRoutes: SimulatorRoute[] = [
         : personalGraphs().find((g) => g.appID === into)
     if (into !== "main" && !target)
       return coded(404, "space_merge_not_found", "Not found")
+    // Case doesn't matter, as on the backend.
     if (
       typeof body.confirmName !== "string" ||
-      body.confirmName.trim() !== source.name.trim()
+      body.confirmName.trim().toLowerCase() !== source.name.trim().toLowerCase()
     )
       return coded(400, "space_merge_confirm_mismatch", "Name mismatch")
     const s = spaceSummary(source.appID)
-    workspace.apps = workspace.apps.filter((a) => a.appID !== source.appID)
+    removeApp(source.appID)
     return {
       target: target
         ? {

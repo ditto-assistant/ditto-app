@@ -41,14 +41,16 @@ type Translate = ReturnType<typeof useT>
 
 const HOUR = 60 * 60 * 1000
 
-/** "in 23 hours" / "in 40 minutes", for an expiry still ahead. */
+/** "in 23 hours" / "in 40 minutes", or "5 minutes ago" once it has passed. */
 function relativeFromNow(iso: string, now = Date.now()): string {
   const at = Date.parse(iso)
   if (Number.isNaN(at)) return ""
   const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" })
   const ms = at - now
   if (Math.abs(ms) >= HOUR) return rtf.format(Math.round(ms / HOUR), "hour")
-  return rtf.format(Math.max(1, Math.round(ms / 60_000)), "minute")
+  // Under a minute either way still reads as a minute, in its direction.
+  const minutes = Math.round(ms / 60_000)
+  return rtf.format(minutes === 0 ? Math.sign(ms) || 1 : minutes, "minute")
 }
 
 /** "Expires in 23 hours", with the exact time on hover. */

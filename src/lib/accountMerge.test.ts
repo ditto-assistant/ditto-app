@@ -376,6 +376,13 @@ describe("mergeLocks", () => {
       [request({ status: "completed" })],
       [request({ status: "cancelled" })],
       [request({ status: "failed", errorCode: "other" })],
+      // Expired (hidden, so nothing to cancel) while still pending.
+      [
+        request({
+          status: "pending",
+          expiresAt: new Date(Date.now() - 60_000).toISOString(),
+        }),
+      ],
     ])
       expect(mergeLocks(requests)).toEqual({
         accountMergeOpen: false,
