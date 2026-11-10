@@ -84,6 +84,44 @@ describe("Home preview persistence", () => {
     }
     expect(pinHomePanel(full, panel)).toBe(full)
   })
+  it("keeps version-1 and version-2 layouts saved before Links existed", () => {
+    const disk = storage()
+    const fiveHidden = [
+      "conversation",
+      "activity",
+      "world",
+      "image",
+      "document",
+    ] as const
+    disk.setItem(
+      homeLayoutKey("v2"),
+      JSON.stringify({ version: 2, hidden: fiveHidden, pins: [] })
+    )
+    expect(readHomeLayout(disk, "v2").hidden).toEqual(fiveHidden)
+    disk.setItem(
+      homeLayoutKey("v1"),
+      JSON.stringify({ version: 1, hidden: ["world"], pins: [] })
+    )
+    expect(readHomeLayout(disk, "v1").hidden).toEqual(["world"])
+  })
+  it("hides Links like any other section, up to every section at once", () => {
+    const disk = storage()
+    const all = [
+      "conversation",
+      "activity",
+      "world",
+      "image",
+      "document",
+      "link",
+    ] as const
+    expect(
+      writeHomeLayout(disk, "all", {
+        ...emptyHomeLayout(),
+        hidden: [...all],
+      })
+    ).toBe(true)
+    expect(readHomeLayout(disk, "all").hidden).toEqual(all)
+  })
   it("migrates existing device pins without losing hidden sections", () => {
     const disk = storage()
     disk.setItem(

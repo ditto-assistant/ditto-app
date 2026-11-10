@@ -24,7 +24,11 @@ interface QueryOptionsPassthrough<TData> {
     TData,
     readonly unknown[]
   >["placeholderData"]
-  refetchOnWindowFocus?: boolean
+  /** As TanStack: a function decides per focus from the cached query. */
+  refetchOnWindowFocus?:
+    | boolean
+    | "always"
+    | ((query: Query<any, any, any, any>) => boolean | "always")
   /** As TanStack: a function decides per mount from the cached query. */
   refetchOnMount?:
     | boolean
