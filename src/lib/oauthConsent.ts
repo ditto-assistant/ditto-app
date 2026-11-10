@@ -261,7 +261,8 @@ const NOT_FOR_BARE_CLIENTS = [
  * same as memory:*). A bare client (`bareClient`) asks for everything
  * discovery advertises, but authorize grants it only memory access, so listing
  * the rest would promise access it never gets. A bare client asking for
- * nothing else is refused by the backend; its request is shown unfiltered.
+ * nothing else is refused by the backend; its other scopes stay visible.
+ * Connection metadata is never grantable to a bare client.
  * Opt-in scopes are never listed here: they are checkboxes the person ticks.
  */
 export function grantedConsentScopes(
@@ -276,7 +277,11 @@ export function grantedConsentScopes(
     : requested
   const granted = (
     kept.some((s) => s !== "offline_access") ? kept : requested
-  ).filter((s) => !(OPT_IN_SCOPES as readonly string[]).includes(s))
+  ).filter(
+    (s) =>
+      !(OPT_IN_SCOPES as readonly string[]).includes(s) &&
+      !(bareClient && s.startsWith("connection:"))
+  )
   const labels = new Set<string>()
   return granted.filter((s) => {
     if (s.startsWith("connection:")) return true
@@ -351,7 +356,7 @@ export function usesAgentConnection(scope?: string): boolean {
     scopes.length === 0 ||
     scopes.some(
       (value) =>
-        !/^connection:[a-z0-9][a-z0-9_-]{0,79}:read$/.test(value) &&
+        !value.startsWith("connection:") &&
         ![
           "openid",
           "profile",

@@ -255,9 +255,16 @@ export default function OAuthConsent() {
   const trustedSkip = () => skipsConsent(consentContext(), scope())
   const needsConnections = () =>
     consentScopes(scope()).some((s) => s.startsWith("connection:"))
+  const invalidConnectionScope = () =>
+    consentScopes(scope()).some(
+      (s) =>
+        s.startsWith("connection:") &&
+        !/^connection:[a-z0-9][a-z0-9_-]{0,79}:read$/.test(s)
+    )
   const canCheckConnections = () =>
     !!user()?.uid &&
     needsConnections() &&
+    !invalidConnectionScope() &&
     !bareClient() &&
     consentContext()?.isApp === true &&
     consentContext()?.allowed === true
@@ -1564,6 +1571,14 @@ export default function OAuthConsent() {
                         class="space-y-3 border-t border-border pt-4"
                         aria-label={t(msg("Required app connections"))}
                       >
+                        <Show when={invalidConnectionScope()}>
+                          <p role="alert">
+                            <T>
+                              This app requested an unsupported connection
+                              permission. Contact its developer.
+                            </T>
+                          </p>
+                        </Show>
                         <Show
                           when={
                             requirementsQuery.isPending &&

@@ -259,6 +259,26 @@ describe("OAuth connector prerequisites", () => {
     expect(mocks.authorize).not.toHaveBeenCalled()
   })
   it.each([
+    "connection:github:write",
+    "connection:GitHub:read",
+    "connection:github:read connection:linear:write",
+  ])(
+    "rejects malformed connection permissions with developer guidance: %s",
+    async (scope) => {
+      mocks.params.scope = "openid " + scope
+      render(withQuery(() => <OAuthConsent />))
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "This app requested an unsupported connection permission"
+      )
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Check connections" })
+      ).toBeDisabled()
+      expect(mocks.requirements).not.toHaveBeenCalled()
+      expect(mocks.authorize).not.toHaveBeenCalled()
+    }
+  )
+  it.each([
     { requirements: [] },
     { requirements: [{ app: "linear", name: "Linear", status: "connected" }] },
   ])("rejects incomplete ready responses: %j", async ({ requirements }) => {
