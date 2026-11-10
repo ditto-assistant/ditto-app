@@ -229,6 +229,7 @@ vi.mock("@/lib/firebase", () => {
   return {
     auth,
     getActiveAuth: () => auth,
+    getActiveAccountID: () => mocks.activeAccountID,
     listAccountSessions: () => [],
   }
 })
@@ -1220,6 +1221,56 @@ describe("Login", () => {
         "/login",
         { replace: true },
       ])
+    })
+
+    it("returns to the previous account when the link fails in a new slot", async () => {
+      const toastError = vi.spyOn(toast, "error")
+      mocks.authUser = {
+        uid: "someone-else",
+        email: "other@example.com",
+        emailVerified: true,
+        providerData: [{ providerId: "google.com" }],
+      }
+      rememberSentLink("new@example.com")
+      mocks.signInWithEmailLink.mockRejectedValue(
+        new FirebaseError("auth/invalid-action-code", "used")
+      )
+      openLink()
+
+      render(() => <Login />)
+
+      await waitFor(() =>
+        expect(mocks.switchAccount).toHaveBeenCalledWith("default")
+      )
+      expect(mocks.addAccount).toHaveBeenCalledOnce()
+      expect(mocks.switchAccount.mock.invocationCallOrder[0]).toBeGreaterThan(
+        mocks.signInWithEmailLink.mock.invocationCallOrder[0]
+      )
+      toastError.mockRestore()
+    })
+
+    it("does not report a failed sign-in when only the profile step fails", async () => {
+      const toastError = vi.spyOn(toast, "error")
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {})
+      mocks.getUser.mockRejectedValue(new Error("profile service down"))
+      rememberSentLink("new@example.com")
+      signInFromLink("new@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      // Signed in by the link, so the redirect still takes them into the app.
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.signInWithEmailLink).toHaveBeenCalledOnce()
+      expect(toastError).not.toHaveBeenCalled()
+      expect(consoleError).toHaveBeenCalledWith(
+        "Error finishing sign-in after an email link:",
+        expect.any(Error)
+      )
+      toastError.mockRestore()
+      consoleError.mockRestore()
     })
 
     it("re-authenticates the signed-in password account the link was sent to", async () => {

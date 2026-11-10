@@ -80,6 +80,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { emailInboxLinks } from "@/lib/emailInboxProviders"
 import {
   completeEmailLinkSignIn,
+  type EmailLinkCompletion,
   emailLinkSignInAvailable,
   isEmailSignInLink,
   isSameEmail,
@@ -88,7 +89,12 @@ import {
   sendEmailSignInLink,
   stripEmailLinkParams,
 } from "@/lib/emailLinkSignIn"
-import { auth, getActiveAuth, listAccountSessions } from "@/lib/firebase"
+import {
+  auth,
+  getActiveAccountID,
+  getActiveAuth,
+  listAccountSessions,
+} from "@/lib/firebase"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
 import {
   beginGoogleRedirectSignIn,
@@ -227,7 +233,7 @@ const LoginForm = (props: LoginFormProps) => {
   const t = useT()
   const navigate = useNavigate()
   const location = useLocation()
-  const { user: authUser, signOut, addAccount } = useAuth()
+  const { user: authUser, signOut, addAccount, switchAccount } = useAuth()
   const pendingGoogleRedirect = hasPendingGoogleRedirect()
   const emailLinkEnabled = emailLinkSignInAvailable()
   // An opened sign-in link, captured before anything rewrites the URL.
@@ -271,6 +277,9 @@ const LoginForm = (props: LoginFormProps) => {
   // Opened where the address was not stored (another device or browser).
   const [emailLinkNeedsEmail, setEmailLinkNeedsEmail] = createSignal(false)
   const [emailLinkSentTo, setEmailLinkSentTo] = createSignal("")
+  const [emailLinkSentFor, setEmailLinkSentFor] = createSignal<
+    "signup" | "signin"
+  >("signin")
   // Email sign-up sends a link by default; a password is the opt-in path.
   const [usePasswordSignup, setUsePasswordSignup] =
     createSignal(!emailLinkEnabled)
@@ -1048,6 +1057,9 @@ const LoginForm = (props: LoginFormProps) => {
         lastName: lastName(),
       })
       track("email_link_sent", { via })
+      if (via !== "resend") {
+        setEmailLinkSentFor(via === "signup" ? "signup" : "signin")
+      }
       setVerificationMessage("")
       setEmailLinkSentTo(trimmed)
       return "sent"
@@ -1104,22 +1116,17 @@ const LoginForm = (props: LoginFormProps) => {
     const href = emailLinkHref()
     if (!href) return
     setIsCompletingEmailLink(true)
+    // Set when the link signs in to a new slot, so a failed link can hand the
+    // device back to the account that was active before.
+    let previousAccountID: string | null = null
+    let result: EmailLinkCompletion
     try {
       const current = getActiveAuth().currentUser
-      if (current && !isSameEmail(current.email, address)) await addAccount()
-      const result = await completeEmailLinkSignIn(
-        getActiveAuth(),
-        address,
-        href
-      )
-      leaveEmailLink()
-      if (result.outcome === "linked") {
-        toast.success(t(msg("You can now sign in with links sent to email.")))
+      if (current && !isSameEmail(current.email, address)) {
+        previousAccountID = getActiveAccountID()
+        await addAccount()
       }
-      await handlePostSocialSignIn(result.user, "email_link", {
-        firstName: result.firstName,
-        lastName: result.lastName,
-      })
+      result = await completeEmailLinkSignIn(getActiveAuth(), address, href)
     } catch (error) {
       console.error("Error signing in with email link:", error)
       const code = firebaseErrorCode(error)
@@ -1135,6 +1142,11 @@ const LoginForm = (props: LoginFormProps) => {
           )
         )
       )
+      if (previousAccountID) {
+        await switchAccount(previousAccountID).catch((switchError) =>
+          console.error("Error returning to the previous account:", switchError)
+        )
+      }
       if (code === "auth/invalid-email" || code === "auth/missing-email") {
         setEmailLinkNeedsEmail(true)
       } else {
@@ -1142,6 +1154,24 @@ const LoginForm = (props: LoginFormProps) => {
         leaveEmailLink()
         setEmail(address)
       }
+      setIsCompletingEmailLink(false)
+      return
+    }
+
+    // The link has signed in. A failure from here on is in the profile step,
+    // not the link, so it is not reported as a failed sign-in; once this
+    // settles the redirect effect still takes the person into the app.
+    leaveEmailLink()
+    try {
+      if (result.outcome === "linked") {
+        toast.success(t(msg("You can now sign in with links sent to email.")))
+      }
+      await handlePostSocialSignIn(result.user, "email_link", {
+        firstName: result.firstName,
+        lastName: result.lastName,
+      })
+    } catch (error) {
+      console.error("Error finishing sign-in after an email link:", error)
     } finally {
       setIsCompletingEmailLink(false)
     }
@@ -2045,6 +2075,11 @@ const LoginForm = (props: LoginFormProps) => {
                 email={emailLinkSentTo()}
                 busy={isAuthBusy()}
                 onResend={resendEmailLink}
+                inboxEvent={
+                  emailLinkSentFor() === "signup"
+                    ? "signup_open_inbox"
+                    : "login_open_inbox"
+                }
                 onUseDifferentEmail={() => setEmailLinkSentTo("")}
               />
             </Match>

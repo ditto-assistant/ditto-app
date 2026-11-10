@@ -1,0 +1,94 @@
+import { flush } from "solid-js"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({ track: vi.fn() }))
+
+vi.mock("@/lib/analytics", () => ({
+  track: (...args: unknown[]) => mocks.track(...args),
+}))
+
+import { EmailLinkSent } from "./EmailLinkPanels"
+
+describe("EmailLinkSent", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mocks.track.mockReset()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  const renderSent = (
+    onResend: () => Promise<number | null>,
+    inboxEvent = "login_open_inbox"
+  ) =>
+    render(() => (
+      <EmailLinkSent
+        email="pat@gmail.com"
+        onResend={onResend}
+        onUseDifferentEmail={() => {}}
+        inboxEvent={inboxEvent}
+      />
+    ))
+
+  it("records inbox shortcuts under the flow that sent the link", () => {
+    renderSent(async () => 60, "login_open_inbox")
+
+    fireEvent.click(screen.getByRole("link", { name: "Open Gmail" }))
+
+    expect(mocks.track).toHaveBeenCalledWith("login_open_inbox", {
+      provider: "gmail",
+    })
+    expect(mocks.track).not.toHaveBeenCalledWith(
+      "signup_open_inbox",
+      expect.anything()
+    )
+  })
+
+  it("counts down to resend and restarts with the cooldown the send returned", async () => {
+    const onResend = vi.fn(async () => 300)
+    renderSent(onResend)
+
+    expect(
+      screen.getByRole("button", { name: "Resend link in 1:00" })
+    ).toBeDisabled()
+    vi.advanceTimersByTime(1_000)
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Resend link in 0:59" })
+    ).toBeDisabled()
+    vi.advanceTimersByTime(59_000)
+    flush()
+
+    const resend = screen.getByRole("button", { name: "Resend link" })
+    expect(resend).toBeEnabled()
+    fireEvent.click(resend)
+    await vi.waitFor(() => expect(onResend).toHaveBeenCalledOnce())
+    flush()
+
+    // A rate-limited send hands back a longer wait.
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Resend link in 5:00" })
+      ).toBeDisabled()
+    )
+  })
+
+  it("stays available when the resend sent nothing", async () => {
+    const onResend = vi.fn(async () => null)
+    renderSent(onResend)
+    vi.advanceTimersByTime(60_000)
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Resend link" }))
+    await vi.waitFor(() => expect(onResend).toHaveBeenCalledOnce())
+    flush()
+
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "Resend link" })).toBeEnabled()
+    )
+  })
+})

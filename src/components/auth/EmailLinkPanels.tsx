@@ -60,6 +60,8 @@ export function EmailLinkSent(props: {
   /** Resolves to the cooldown to start, or `null` if nothing was sent. */
   onResend: () => Promise<number | null>
   onUseDifferentEmail: () => void
+  /** Analytics event for an inbox shortcut, named for the flow that sent it. */
+  inboxEvent: string
   busy?: boolean
 }) {
   const t = useT()
@@ -108,7 +110,7 @@ export function EmailLinkSent(props: {
                 buttonVariants({ variant: "outline" }),
                 "h-11 gap-1.5 rounded-full px-4 text-sm font-semibold"
               )}
-              onClick={() => track("signup_open_inbox", { provider: inbox.id })}
+              onClick={() => track(props.inboxEvent, { provider: inbox.id })}
             >
               {inbox.name}
               <ExternalLink class="size-3.5" aria-hidden="true" />
