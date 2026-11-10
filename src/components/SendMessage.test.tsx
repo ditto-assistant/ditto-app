@@ -2716,6 +2716,54 @@ describe("SendMessage", () => {
     expect(mockMessage[0]()).toBe("old account draft")
   })
 
+  it("keeps the old account's focused composer usable for an open composition while a cross-tab change is held", async () => {
+    mockMessage[1]("previous account draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    textarea.focus()
+    fireEvent.compositionStart(textarea)
+    // Another tab changed Firebase's principal; auth holds publication until
+    // this composition ends, so the screen still belongs to the old account.
+    mockPrincipalCurrent[1](false)
+    flush()
+
+    expect(textarea.value).toBe("previous account draft")
+    expect(document.activeElement).toBe(textarea)
+    expect(textarea.readOnly).toBe(false)
+    expect(textarea.disabled).toBe(false)
+    expect(textarea.getAttribute("aria-busy")).toBeNull()
+    expect(textarea.closest("[aria-hidden='true'], [inert], [hidden]")).toBe(
+      null
+    )
+    // Still exposed to assistive technology as the editable field.
+    expect(screen.getAllByRole("textbox")).toContain(textarea)
+
+    // The IME keeps composing into the old account's own draft.
+    fireEvent.input(textarea, {
+      target: { value: "previous account draft にほん" },
+    })
+    fireEvent.compositionEnd(textarea)
+    flush()
+    expect(mockSetMessage).toHaveBeenLastCalledWith(
+      "previous account draft にほん"
+    )
+    expect(document.activeElement).toBe(textarea)
+
+    // Sending stays blocked until the new principal is published.
+    const submit = mockRegisterSubmitCallback.mock.calls.at(
+      -1
+    )![0] as () => Promise<{ status: string }>
+    expect((await submit()).status).toBe("blocked")
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await new Promise((done) => setTimeout(done, 0))
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+  })
+
   it("keeps pending input with its owner across a second account switch", async () => {
     mockMessage[1]("old draft")
     mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)

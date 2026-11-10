@@ -6,6 +6,12 @@ import { forgetSurfaceDrafts } from "@/lib/surfaceDraftSession"
 import { forgetAccountDrafts } from "@/lib/draftSessionRetention"
 import { runAccountTransition } from "@/lib/accountTransition"
 import {
+  admitPrincipal,
+  bindPublishedPrincipal,
+  holdPrincipal,
+  notifyPrincipalChanged,
+} from "@/lib/principalGate"
+import {
   declareDesktopAccount,
   forgetDesktopAccount,
 } from "@/lib/desktopIdentity"
@@ -268,6 +274,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
           (firebaseUser?.uid ?? null) !== (user()?.uid ?? null)
         ) {
           const expectedUID = firebaseUser?.uid ?? null
+          // Until this settles the screen still shows the published account
+          // while Firebase holds another principal: hold credentialed work.
+          const releaseHold = holdPrincipal()
           void runAccountTransition(
             applyUser,
             () =>
@@ -278,9 +287,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
               subscriptionVersion === authSubscriptionVersion &&
               getActiveAuth() === nextAuth &&
               (nextAuth.currentUser?.uid ?? null) === (user()?.uid ?? null)
-          ).catch((err) =>
-            console.error("Failed to apply auth transition:", err)
           )
+            .catch((err) =>
+              console.error("Failed to apply auth transition:", err)
+            )
+            .finally(releaseHold)
           return
         }
         applyUser()
@@ -295,7 +306,17 @@ export const AuthProvider = (props: AuthProviderProps) => {
     )
   }
 
+  // Requests and tokens wait while the published account is not Firebase's
+  // principal, and run only if that account is still the one on screen.
+  createEffect(
+    () => [user()?.uid ?? null, observedPrincipalUID()] as const,
+    () => notifyPrincipalChanged()
+  )
+
   onSettled(() => {
+    const unbindPublishedPrincipal = bindPublishedPrincipal(
+      () => user()?.uid ?? null
+    )
     subscribeToAuth(initialAuth)
     const unsubscribeActiveAuth = onActiveAuthChanged(subscribeToAuth)
     const unsubscribeAccountSessions =
@@ -304,6 +325,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       unsubscribeAuth?.()
       unsubscribeBeforeAuth?.()
       abortActiveAuthPreparation = undefined
+      unbindPublishedPrincipal()
       unsubscribeActiveAuth()
       unsubscribeAccountSessions()
     }
@@ -704,6 +726,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const getToken = async (): Promise<string | undefined> => {
     const currentUser = user()
     if (!currentUser) return undefined
+    await admitPrincipal(currentUser.uid)
     return currentUser.getIdToken()
   }
 

@@ -1,5 +1,6 @@
 import type { User } from "firebase/auth"
 import { waitForAuthReady } from "@/lib/fetch"
+import { admitPrincipal } from "@/lib/principalGate"
 
 interface TokenSuccess {
   token: string
@@ -24,6 +25,7 @@ export async function getToken(principal?: User): Promise<TokenResult> {
     return { err: new Error("User not logged in") }
   }
   try {
+    await admitPrincipal(user.uid)
     const token = await user.getIdToken()
     return {
       ok: {

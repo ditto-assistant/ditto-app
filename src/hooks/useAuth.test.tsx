@@ -7,6 +7,12 @@ import { revalidateCredential } from "@/lib/sessionRevocation"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { registerAccountTransitionParticipant } from "@/lib/accountTransition"
 import type { EnrollOutcome, SharedSession } from "@/lib/sharedSession"
+import type { User } from "firebase/auth"
+import { getToken } from "@/api/auth"
+import {
+  fetchWithDittoHeaders,
+  fetchWithDittoHeadersForUser,
+} from "@/lib/fetch"
 import { AuthProvider, useAuth } from "./useAuth"
 
 const firebaseMocks = vi.hoisted(() => {
@@ -113,6 +119,7 @@ vi.mock("@/api/nativeNotifications", () => ({
 }))
 
 vi.mock("@/lib/deviceId", () => ({
+  APP_VERSION: "test",
   getDeviceID: () => "test-device-id",
 }))
 
@@ -380,6 +387,165 @@ describe("auth account transitions", () => {
     } finally {
       remove()
     }
+  })
+})
+
+describe("credentialed work during a held cross-tab transition (DITTO-2482)", () => {
+  const principal = (uid: string) => ({
+    uid,
+    email: `${uid}@example.test`,
+    getIdToken: vi.fn(async () => `token-${uid}`),
+  })
+  let fetchMock: ReturnType<typeof vi.fn>
+  let composing: boolean
+  let finish: () => void
+  let remove: () => void
+  let auth!: ReturnType<typeof useAuth>
+
+  function CaptureAuth() {
+    auth = useAuth()
+    return null
+  }
+
+  const settle = () => new Promise((done) => setTimeout(done, 0))
+  const sentTokens = () =>
+    fetchMock.mock.calls.map(([, init]) =>
+      new Headers((init as RequestInit).headers).get("Authorization")
+    )
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    firebaseMocks.state.sessions = []
+    firebaseMocks.state.emittedUser = principal("account-a")
+    fetchMock = vi.fn(async () => new Response("{}"))
+    vi.stubGlobal("fetch", fetchMock)
+    composing = true
+    finish = () => {}
+    render(() => (
+      <AuthProvider>
+        <CaptureAuth />
+        <CurrentAccount />
+      </AuthProvider>
+    ))
+    await waitFor(() =>
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "account-a"
+      )
+    )
+    // An open IME composition in the old account's composer.
+    remove = registerAccountTransitionParticipant({
+      waitUntilReady: () =>
+        composing
+          ? new Promise<void>((resolve) => (finish = resolve))
+          : Promise.resolve(),
+      ready: () => !composing,
+      isolate: () => () => {},
+    })
+  })
+
+  afterEach(() => {
+    remove()
+    vi.unstubAllGlobals()
+  })
+
+  const changeInAnotherTab = (next: Record<string, unknown> | null) => {
+    firebaseMocks.auth.currentUser = next
+    firebaseMocks.state.observer!(next)
+  }
+
+  it("dispatches nothing from the old screen while composing, then refuses it", async () => {
+    const accountA = firebaseMocks.auth.currentUser as unknown as User
+    changeInAnotherTab(principal("account-b"))
+    expect(screen.getByTestId("current-account")).toHaveTextContent("account-a")
+
+    const settled: string[] = []
+    const track = (name: string, work: Promise<unknown>) =>
+      work.then(
+        () => settled.push(`${name}:sent`),
+        (error: Error) => settled.push(`${name}:${error.name}`)
+      )
+    // The old screen resolves its principal from Firebase, which is already B.
+    const uncaptured = track(
+      "uncaptured",
+      fetchWithDittoHeaders((uid) => `/api/v2/users/${uid}/agents`, {
+        method: "POST",
+      })
+    )
+    const capturedA = track(
+      "capturedA",
+      fetchWithDittoHeadersForUser(accountA, "/api/v2/drafts", {
+        method: "PATCH",
+      })
+    )
+    const socketToken = track(
+      "socketToken",
+      getToken().then((result) => {
+        if (result.err) throw result.err
+      })
+    )
+    const providerToken = track("providerToken", auth.getToken())
+    await settle()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(settled).toEqual([])
+    expect(screen.getByTestId("current-account")).toHaveTextContent("account-a")
+
+    composing = false
+    finish()
+    await waitFor(() =>
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "account-b"
+      )
+    )
+    await Promise.all([uncaptured, capturedA, socketToken, providerToken])
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(settled.sort()).toEqual([
+      "capturedA:AbortError",
+      "providerToken:AbortError",
+      "socketToken:AbortError",
+      "uncaptured:AbortError",
+    ])
+
+    // Work started by the published account afterwards is not held.
+    await fetchWithDittoHeaders((uid) => `/api/v2/users/${uid}/agents`)
+    expect(sentTokens()).toEqual(["Bearer token-account-b"])
+  })
+
+  it("lets the original account continue when the other tab returns to it", async () => {
+    const accountA = firebaseMocks.auth.currentUser as Record<string, unknown>
+    changeInAnotherTab(principal("account-b"))
+    const capturedA = fetchWithDittoHeadersForUser(
+      accountA as unknown as User,
+      "/api/v2/drafts",
+      { method: "PATCH" }
+    )
+    const uncaptured = fetchWithDittoHeaders("/api/v2/drafts", {
+      method: "PATCH",
+    }).catch((error: Error) => error.name)
+    await settle()
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    changeInAnotherTab(accountA)
+    await capturedA
+    // B's principal was resolved while held, so its request stays refused.
+    expect(await uncaptured).toBe("AbortError")
+    expect(sentTokens()).toEqual(["Bearer token-account-a"])
+    expect(screen.getByTestId("current-account")).toHaveTextContent("account-a")
+    composing = false
+    finish()
+  })
+
+  it("refuses the old account's work after it signs out in another tab", async () => {
+    const accountA = firebaseMocks.auth.currentUser as unknown as User
+    changeInAnotherTab(null)
+    const capturedA = fetchWithDittoHeadersForUser(accountA, "/api/v2/drafts", {
+      method: "PATCH",
+    }).catch((error: Error) => error.name)
+    await settle()
+    expect(fetchMock).not.toHaveBeenCalled()
+    composing = false
+    finish()
+    expect(await capturedA).toBe("AbortError")
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 
