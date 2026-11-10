@@ -78,6 +78,11 @@ const mocks = vi.hoisted(() => ({
   nativeGetIdToken: vi.fn(),
   nativeSignOut: vi.fn(),
   fetchRegionStatus: vi.fn(),
+  addAccount: vi.fn(),
+  sendSignInLinkToEmail: vi.fn(),
+  signInWithEmailLink: vi.fn(),
+  getAdditionalUserInfo: vi.fn(),
+  reauthenticateWithCredential: vi.fn(),
 }))
 
 vi.mock("firebase/app", async (importOriginal) => ({
@@ -124,6 +129,23 @@ vi.mock("@capacitor-firebase/authentication", () => ({
 }))
 
 vi.mock("firebase/auth", () => ({
+  EmailAuthProvider: {
+    credentialWithLink: (email: string, link: string) => ({
+      kind: "emailLink",
+      email,
+      link,
+    }),
+  },
+  getAdditionalUserInfo: (...args: unknown[]) =>
+    mocks.getAdditionalUserInfo(...args),
+  isSignInWithEmailLink: (_auth: unknown, href: string) =>
+    new URL(href).searchParams.get("mode") === "signIn",
+  reauthenticateWithCredential: (...args: unknown[]) =>
+    mocks.reauthenticateWithCredential(...args),
+  sendSignInLinkToEmail: (...args: unknown[]) =>
+    mocks.sendSignInLinkToEmail(...args),
+  signInWithEmailLink: (...args: unknown[]) =>
+    mocks.signInWithEmailLink(...args),
   GithubAuthProvider: class {
     static credentialFromError() {
       return mocks.credentialFromError()
@@ -193,17 +215,23 @@ vi.mock("@/hooks/useAuth", () => ({
     accountSessions: () => mocks.accountSessions,
     activeAccountID: () => mocks.activeAccountID,
     switchAccount: mocks.switchAccount,
+    addAccount: mocks.addAccount,
   }),
 }))
 
-vi.mock("@/lib/firebase", () => ({
-  auth: {
+vi.mock("@/lib/firebase", () => {
+  const auth = {
     get currentUser() {
       return mocks.authUser
     },
-  },
-  listAccountSessions: () => [],
-}))
+    authStateReady: () => Promise.resolve(),
+  }
+  return {
+    auth,
+    getActiveAuth: () => auth,
+    listAccountSessions: () => [],
+  }
+})
 
 vi.mock("@/api/createUser", () => ({
   createUser: (...args: unknown[]) => mocks.createUser(...args),
@@ -315,6 +343,15 @@ describe("Login", () => {
     mocks.activeAccountID = "default"
     mocks.switchAccount.mockReset()
     mocks.switchAccount.mockResolvedValue(undefined)
+    mocks.addAccount.mockReset().mockImplementation(() => {
+      // A new account slot starts signed out.
+      mocks.authUser = null
+      return Promise.resolve()
+    })
+    mocks.sendSignInLinkToEmail.mockReset().mockResolvedValue(undefined)
+    mocks.signInWithEmailLink.mockReset()
+    mocks.getAdditionalUserInfo.mockReset().mockReturnValue({ isNewUser: true })
+    mocks.reauthenticateWithCredential.mockReset().mockResolvedValue({})
   })
 
   afterEach(() => {
@@ -779,7 +816,7 @@ describe("Login", () => {
       screen.getByRole("textbox", { name: "First name" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Create account" })
+      screen.getByRole("button", { name: "Continue with email" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Continue with Google" })
@@ -793,7 +830,7 @@ describe("Login", () => {
       screen.getByRole("button", { name: "Continue with Google" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Create account" })
+      screen.queryByRole("button", { name: "Continue with email" })
     ).not.toBeInTheDocument()
   })
 
@@ -815,6 +852,10 @@ describe("Login", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use a password instead" })
+    )
     flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
@@ -926,6 +967,10 @@ describe("Login", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
     flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use a password instead" })
+    )
+    flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
@@ -955,6 +1000,10 @@ describe("Login", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
     flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use a password instead" })
+    )
+    flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
@@ -980,6 +1029,302 @@ describe("Login", () => {
       screen.getByRole("button", { name: "Try again in a minute" })
     ).toBeDisabled()
     expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
+  })
+
+  describe("Email sign-in links", () => {
+    const LINK_QUERY = "?apiKey=key&oobCode=one-time-code&mode=signIn&lang=en"
+    const rememberSentLink = (email: string, names = {}) =>
+      localStorage.setItem(
+        "ditto.emailLinkSignIn.v1",
+        JSON.stringify({ email, ...names, at: Date.now() })
+      )
+    const openLink = () =>
+      window.history.replaceState(null, "", `/login${LINK_QUERY}`)
+    const signInFromLink = (email: string) =>
+      mocks.signInWithEmailLink.mockImplementation(() => {
+        mocks.authUser = {
+          uid: "link-user",
+          email,
+          emailVerified: true,
+          providerData: [{ providerId: "password" }],
+        }
+        return Promise.resolve({ user: mocks.authUser })
+      })
+
+    afterEach(() => {
+      window.history.replaceState(null, "", "/")
+    })
+
+    it("signs up without a password by default and shows where the link went", async () => {
+      mocks.pathname = "/signup"
+      render(() => <Login />)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+      expect(screen.queryByLabelText(/^Password$/i)).not.toBeInTheDocument()
+      fillInput("First Name", "New")
+      fillInput("Last Name", "User")
+      fillInput("Email", "new@example.com")
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with email" })
+      )
+      flush()
+
+      expect(
+        await screen.findByRole("heading", { name: "Check your email" })
+      ).toBeInTheDocument()
+      expect(screen.getByRole("status")).toHaveTextContent("new@example.com")
+      expect(mocks.sendSignInLinkToEmail).toHaveBeenCalledWith(
+        expect.anything(),
+        "new@example.com",
+        {
+          url: `${window.location.origin}/login`,
+          handleCodeInApp: true,
+          linkDomain: "app.heyditto.ai",
+        }
+      )
+      expect(mocks.createUserWithEmailAndPassword).not.toHaveBeenCalled()
+      // Resend says when it unlocks instead of a bare disabled button.
+      expect(
+        screen.getByRole("button", { name: "Resend link in 1:00" })
+      ).toBeDisabled()
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Use a different email" })
+      )
+      flush()
+      expect(screen.getByLabelText<HTMLInputElement>(/^Email$/i).value).toBe(
+        "new@example.com"
+      )
+    })
+
+    it("asks for every field before sending a sign-up link", () => {
+      const toastError = vi.spyOn(toast, "error")
+      mocks.pathname = "/signup"
+      render(() => <Login />)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+      fillInput("Email", "new@example.com")
+      fireEvent.submit(
+        screen
+          .getByRole("button", { name: "Continue with email" })
+          .closest("form")!
+      )
+      flush()
+
+      expect(toastError).toHaveBeenCalledWith(
+        "Please fill out all fields before signing up."
+      )
+      expect(mocks.sendSignInLinkToEmail).not.toHaveBeenCalled()
+      toastError.mockRestore()
+    })
+
+    it("emails a sign-in link from the sign-in form without a password", async () => {
+      render(() => <Login />)
+
+      fillInput("Email", "existing@example.com")
+      fireEvent.click(
+        screen.getByRole("button", { name: "Email me a sign-in link" })
+      )
+      flush()
+
+      expect(
+        await screen.findByRole("heading", { name: "Check your email" })
+      ).toBeInTheDocument()
+      expect(mocks.sendSignInLinkToEmail).toHaveBeenCalledWith(
+        expect.anything(),
+        "existing@example.com",
+        expect.objectContaining({ handleCodeInApp: true })
+      )
+      expect(mocks.signInWithEmailAndPassword).not.toHaveBeenCalled()
+    })
+
+    it("signs in from an opened link, scrubs the code and creates the profile with the names typed at sign-up", async () => {
+      mocks.searchParams = { redirect: "/settings" }
+      mocks.getUser.mockResolvedValue({ err: new Error("not found") })
+      rememberSentLink("new@example.com", {
+        firstName: "New",
+        lastName: "User",
+      })
+      signInFromLink("new@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      expect(mocks.navigate).toHaveBeenCalledWith("/login", { replace: true })
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith("/settings")
+      )
+      expect(mocks.signInWithEmailLink).toHaveBeenCalledWith(
+        expect.anything(),
+        "new@example.com",
+        expect.stringContaining("oobCode=one-time-code")
+      )
+      expect(mocks.createUser).toHaveBeenCalledWith({
+        userID: "link-user",
+        email: "new@example.com",
+        firstName: "New",
+        lastName: "User",
+      })
+      expect(localStorage.getItem("ditto.emailLinkSignIn.v1")).toBeNull()
+    })
+
+    it("asks for the address when the link was opened on another device", async () => {
+      signInFromLink("traveler@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      expect(
+        await screen.findByRole("heading", { name: "Confirm your email" })
+      ).toBeInTheDocument()
+      expect(mocks.signInWithEmailLink).not.toHaveBeenCalled()
+
+      fillInput("Email", "traveler@example.com")
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+      flush()
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.signInWithEmailLink).toHaveBeenCalledWith(
+        expect.anything(),
+        "traveler@example.com",
+        expect.stringContaining("mode=signIn")
+      )
+    })
+
+    it("keeps a different signed-in account and signs the link in to a new slot", async () => {
+      mocks.authUser = {
+        uid: "someone-else",
+        email: "other@example.com",
+        emailVerified: true,
+        providerData: [{ providerId: "google.com" }],
+      }
+      rememberSentLink("new@example.com")
+      signInFromLink("new@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      await waitFor(() => expect(mocks.signInWithEmailLink).toHaveBeenCalled())
+      expect(mocks.addAccount).toHaveBeenCalledOnce()
+      expect(mocks.addAccount.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.signInWithEmailLink.mock.invocationCallOrder[0]
+      )
+      // The other account's session never carried the person off the link.
+      expect(mocks.navigate.mock.calls[0]).toEqual([
+        "/login",
+        { replace: true },
+      ])
+    })
+
+    it("re-authenticates the signed-in password account the link was sent to", async () => {
+      const reload = vi.fn(async () => {})
+      const getIdToken = vi.fn(async () => "token")
+      mocks.authUser = Object.assign(
+        {
+          uid: "password-user",
+          email: "pat@example.com",
+          emailVerified: false,
+          providerData: [{ providerId: "password" }],
+        },
+        { reload, getIdToken }
+      )
+      rememberSentLink("pat@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.reauthenticateWithCredential).toHaveBeenCalledWith(
+        mocks.authUser,
+        expect.objectContaining({ kind: "emailLink", email: "pat@example.com" })
+      )
+      expect(mocks.signInWithEmailLink).not.toHaveBeenCalled()
+      expect(mocks.addAccount).not.toHaveBeenCalled()
+      expect(getIdToken).toHaveBeenCalledWith(true)
+    })
+
+    it("explains an expired link and returns to sign-in with the address filled in", async () => {
+      const toastError = vi.spyOn(toast, "error")
+      rememberSentLink("late@example.com")
+      mocks.signInWithEmailLink.mockRejectedValue(
+        new FirebaseError("auth/invalid-action-code", "used")
+      )
+      openLink()
+
+      render(() => <Login />)
+
+      expect(
+        await screen.findByRole("heading", { name: "Sign in to Ditto" })
+      ).toBeInTheDocument()
+      expect(toastError).toHaveBeenCalledWith(
+        "This sign-in link has expired or was already used. Send yourself a new one."
+      )
+      expect(screen.getByLabelText<HTMLInputElement>(/^Email$/i).value).toBe(
+        "late@example.com"
+      )
+      toastError.mockRestore()
+    })
+
+    it("offers a sign-in link to an unverified password account", async () => {
+      render(() => <Login />)
+
+      fillInput("Email", "new@example.com")
+      fillInput("Password", "secret123")
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+      flush()
+      await screen.findByText("Please verify your email before signing in.")
+
+      const notice = screen
+        .getByText("Please verify your email before signing in.")
+        .closest("div")!.parentElement!
+      fireEvent.click(
+        within(notice).getByRole("button", { name: "Email me a sign-in link" })
+      )
+      flush()
+
+      expect(
+        await screen.findByRole("heading", { name: "Check your email" })
+      ).toBeInTheDocument()
+      expect(mocks.sendSignInLinkToEmail).toHaveBeenCalledWith(
+        expect.anything(),
+        "new@example.com",
+        expect.objectContaining({ linkDomain: "app.heyditto.ai" })
+      )
+    })
+
+    it("keeps the password form unchanged in native shells", () => {
+      mocks.native = true
+      mocks.pathname = "/signup"
+      render(() => <Login />)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+
+      expect(screen.getByLabelText(/^Password$/i)).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Create account" })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Use a password instead" })
+      ).not.toBeInTheDocument()
+    })
+
+    it("does not offer a sign-in link in native shells", () => {
+      mocks.native = true
+      render(() => <Login />)
+
+      expect(
+        screen.queryByRole("button", { name: "Email me a sign-in link" })
+      ).not.toBeInTheDocument()
+    })
   })
 
   describe("Sign in with Microsoft", () => {

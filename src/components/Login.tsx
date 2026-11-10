@@ -49,6 +49,12 @@ import { fetchRegionAnswer } from "@/api/regionStatus"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
+import {
+  EMAIL_LINK_RATE_LIMIT_COOLDOWN_S,
+  EMAIL_LINK_RESEND_COOLDOWN_S,
+  EmailLinkConfirm,
+  EmailLinkSent,
+} from "@/components/auth/EmailLinkPanels"
 import { LanguageMenu } from "@/components/LanguageMenu"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -72,7 +78,18 @@ import {
 } from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { emailInboxLinks } from "@/lib/emailInboxProviders"
-import { auth, listAccountSessions } from "@/lib/firebase"
+import {
+  completeEmailLinkSignIn,
+  emailLinkSignInAvailable,
+  isEmailSignInLink,
+  isSameEmail,
+  mapEmailLinkError,
+  readPendingEmailLink,
+  sendEmailSignInLink,
+  stripEmailLinkParams,
+} from "@/lib/emailLinkSignIn"
+import { auth, getActiveAuth, listAccountSessions } from "@/lib/firebase"
+import { firebaseErrorCode } from "@/lib/firebaseErrors"
 import {
   beginGoogleRedirectSignIn,
   completeGoogleRedirectSignIn,
@@ -210,8 +227,14 @@ const LoginForm = (props: LoginFormProps) => {
   const t = useT()
   const navigate = useNavigate()
   const location = useLocation()
-  const { user: authUser, signOut } = useAuth()
+  const { user: authUser, signOut, addAccount } = useAuth()
   const pendingGoogleRedirect = hasPendingGoogleRedirect()
+  const emailLinkEnabled = emailLinkSignInAvailable()
+  // An opened sign-in link, captured before anything rewrites the URL.
+  const incomingEmailLink =
+    emailLinkEnabled && isEmailSignInLink(auth, window.location.href)
+      ? window.location.href
+      : null
   const linkFromRedirect = takeLinkRedirect()
   const [email, setEmail] = createSignal("")
   const previewID = previewEnvironmentID(window.location.hostname)
@@ -236,10 +259,28 @@ const LoginForm = (props: LoginFormProps) => {
   >(pendingGoogleRedirect ? "google" : null)
   const [isResolvingGoogleRedirect, setIsResolvingGoogleRedirect] =
     createSignal(pendingGoogleRedirect)
+  // The opened link stays pending until it signs in or the person backs out;
+  // meanwhile the auto-redirect waits, so a session already on this device
+  // cannot carry them away from it.
+  const [emailLinkHref, setEmailLinkHref] = createSignal<string | null>(
+    incomingEmailLink
+  )
+  const [isCompletingEmailLink, setIsCompletingEmailLink] = createSignal(
+    incomingEmailLink !== null
+  )
+  // Opened where the address was not stored (another device or browser).
+  const [emailLinkNeedsEmail, setEmailLinkNeedsEmail] = createSignal(false)
+  const [emailLinkSentTo, setEmailLinkSentTo] = createSignal("")
+  // Email sign-up sends a link by default; a password is the opt-in path.
+  const [usePasswordSignup, setUsePasswordSignup] =
+    createSignal(!emailLinkEnabled)
+  const emailLinkScreen = () =>
+    emailLinkHref() !== null || emailLinkSentTo() !== ""
   const isAuthBusy = () =>
     isSubmitting() ||
     socialProviderLoading() !== null ||
-    isResolvingGoogleRedirect()
+    isResolvingGoogleRedirect() ||
+    isCompletingEmailLink()
   const [verificationMessage, setVerificationMessage] = createSignal("")
   const [createdAccountEmail, setCreatedAccountEmail] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
@@ -427,6 +468,7 @@ const LoginForm = (props: LoginFormProps) => {
   // friends for the post-auth bounce, but dropping the signup-only ?method=).
   const switchMode = (mode: "signin" | "signup") => {
     setVerificationMessage("")
+    setEmailLinkSentTo("")
     swapInstantly(() => {
       setIsCreatingAccount(mode === "signup")
       setEmailSignupMode(false)
@@ -446,6 +488,8 @@ const LoginForm = (props: LoginFormProps) => {
         isResolvingGoogleRedirect() ||
         isSubmitting() ||
         socialProviderLoading() !== null ||
+        emailLinkHref() !== null ||
+        isCompletingEmailLink() ||
         showTOS() ||
         pendingLink() !== null ||
         microsoftLinkUser() !== null,
@@ -544,8 +588,13 @@ const LoginForm = (props: LoginFormProps) => {
     setVerificationMessage("")
   }
 
-  // Shared post-signin logic for all social providers
-  const handlePostSocialSignIn = async (user: User, method: string) => {
+  // Shared post-signin logic for social providers and email links. `names`
+  // are the ones typed at sign-up, for providers that carry no display name.
+  const handlePostSocialSignIn = async (
+    user: User,
+    method: string,
+    names?: { firstName?: string; lastName?: string }
+  ) => {
     // Link any pending credential from a previous account-exists error
     const cred = pendingLink() ? null : pendingCred()
     if (cred) {
@@ -583,8 +632,9 @@ const LoginForm = (props: LoginFormProps) => {
       const createUserResult = await createUser({
         userID: user.uid,
         email: email,
-        firstName: firstNameFromDisplayName(user.displayName),
-        lastName: lastNameFromDisplayName(user.displayName),
+        firstName:
+          names?.firstName || firstNameFromDisplayName(user.displayName),
+        lastName: names?.lastName || lastNameFromDisplayName(user.displayName),
       })
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
@@ -972,6 +1022,147 @@ const LoginForm = (props: LoginFormProps) => {
         setIsResolvingGoogleRedirect(false)
         setSocialProviderLoading(null)
       }
+    })()
+  })
+
+  /**
+   * Sends a sign-in link and switches to the "check your email" screen. The
+   * names are kept with the address so a link opened on this device can
+   * create the Ditto profile with them.
+   */
+  const sendEmailLink = async (
+    address: string,
+    via: "signup" | "signin" | "resend" | "verify"
+  ): Promise<"sent" | "rate-limited" | "failed"> => {
+    const trimmed = address.trim()
+    if (!trimmed) {
+      toast.error(t(msg("Please enter your email address.")))
+      return "failed"
+    }
+    setIsSubmitting(true)
+    try {
+      await sendEmailSignInLink(auth, trimmed, {
+        returnTo:
+          postLoginDestination === "/" ? undefined : postLoginDestination,
+        firstName: firstName(),
+        lastName: lastName(),
+      })
+      track("email_link_sent", { via })
+      setVerificationMessage("")
+      setEmailLinkSentTo(trimmed)
+      return "sent"
+    } catch (error) {
+      console.error("Error sending sign-in link:", error)
+      track("email_link_send_failed", {
+        via,
+        error_code: firebaseErrorCode(error) ?? "unknown",
+      })
+      toast.error(
+        t(
+          mapEmailLinkError(
+            error,
+            msg("We couldn't send the sign-in link. Please try again.")
+          )
+        )
+      )
+      return firebaseErrorCode(error) === "auth/too-many-requests"
+        ? "rate-limited"
+        : "failed"
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleEmailLinkSignUp = async (e?: Event) => {
+    if (e) e.preventDefault()
+    if (isAuthBusy()) return
+    if (!email() || !firstName() || !lastName()) {
+      toast.error(t(msg("Please fill out all fields before signing up.")))
+      return
+    }
+    await sendEmailLink(email(), "signup")
+  }
+
+  const resendEmailLink = async (): Promise<number | null> => {
+    const result = await sendEmailLink(emailLinkSentTo(), "resend")
+    if (result === "sent") return EMAIL_LINK_RESEND_COOLDOWN_S
+    if (result === "rate-limited") return EMAIL_LINK_RATE_LIMIT_COOLDOWN_S
+    return null
+  }
+
+  const leaveEmailLink = () => {
+    setEmailLinkHref(null)
+    setEmailLinkNeedsEmail(false)
+  }
+
+  /**
+   * Signs in with the opened link. A different account already signed in on
+   * this device keeps its session: the link signs in to a new account slot,
+   * as "Add account" would.
+   */
+  const finishEmailLink = async (address: string) => {
+    const href = emailLinkHref()
+    if (!href) return
+    setIsCompletingEmailLink(true)
+    try {
+      const current = getActiveAuth().currentUser
+      if (current && !isSameEmail(current.email, address)) await addAccount()
+      const result = await completeEmailLinkSignIn(
+        getActiveAuth(),
+        address,
+        href
+      )
+      leaveEmailLink()
+      if (result.outcome === "linked") {
+        toast.success(t(msg("You can now sign in with links sent to email.")))
+      }
+      await handlePostSocialSignIn(result.user, "email_link", {
+        firstName: result.firstName,
+        lastName: result.lastName,
+      })
+    } catch (error) {
+      console.error("Error signing in with email link:", error)
+      const code = firebaseErrorCode(error)
+      track("login_failed", {
+        method: "email_link",
+        error_code: code ?? "unknown",
+      })
+      toast.error(
+        t(
+          mapEmailLinkError(
+            error,
+            msg("We couldn't sign you in with that link. Please try again.")
+          )
+        )
+      )
+      if (code === "auth/invalid-email" || code === "auth/missing-email") {
+        setEmailLinkNeedsEmail(true)
+      } else {
+        // An expired or used link cannot be retried; send a new one from here.
+        leaveEmailLink()
+        setEmail(address)
+      }
+    } finally {
+      setIsCompletingEmailLink(false)
+    }
+  }
+
+  onSettled(() => {
+    if (!incomingEmailLink) return
+    // The one-time code is a credential until it is used; keep it out of the
+    // address bar, history and router state.
+    navigate(stripEmailLinkParams(incomingEmailLink), { replace: true })
+
+    void (async () => {
+      // A restored session decides between signing in and linking.
+      await getActiveAuth().authStateReady()
+      const pending = readPendingEmailLink()
+      if (pending) {
+        await finishEmailLink(pending.email)
+        return
+      }
+      setEmailLinkNeedsEmail(true)
+      setIsCompletingEmailLink(false)
     })()
   })
 
@@ -1667,7 +1858,15 @@ const LoginForm = (props: LoginFormProps) => {
             }
           >
             <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-              {microsoftLinkUser() ? (
+              {emailLinkHref() !== null ? (
+                emailLinkNeedsEmail() ? (
+                  <T>Confirm your email</T>
+                ) : (
+                  <T>Signing you in</T>
+                )
+              ) : emailLinkSentTo() ? (
+                <T>Check your email</T>
+              ) : microsoftLinkUser() ? (
                 <T>Finish linking your account</T>
               ) : pendingLink() ? (
                 <T>Sign in and link</T>
@@ -1694,7 +1893,15 @@ const LoginForm = (props: LoginFormProps) => {
               )}
             </h1>
             <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
-              {microsoftLinkUser() ? (
+              {emailLinkHref() !== null ? (
+                emailLinkNeedsEmail() ? (
+                  <T>Enter your email to finish signing in.</T>
+                ) : (
+                  <T>Finishing sign-in from your email link.</T>
+                )
+              ) : emailLinkSentTo() ? (
+                <T>Open the link we sent to finish signing in.</T>
+              ) : microsoftLinkUser() ? (
                 <T>You're signed in. Finish linking your sign-in method.</T>
               ) : pendingLink() ? (
                 <T>Choose the method you already use for this account.</T>
@@ -1744,7 +1951,8 @@ const LoginForm = (props: LoginFormProps) => {
               !createdAccountEmail() &&
               !isPasswordReset() &&
               !pendingLink() &&
-              !microsoftLinkUser()
+              !microsoftLinkUser() &&
+              !emailLinkScreen()
             }
           >
             <p class="mx-auto mt-2 max-w-xs text-center text-xs leading-5 text-muted-foreground/80">
@@ -1755,7 +1963,12 @@ const LoginForm = (props: LoginFormProps) => {
 
         <div class="space-y-[clamp(0.75rem,2dvh,1.5rem)] px-5 py-[clamp(1rem,2.6dvh,2rem)] sm:px-8 sm:py-8">
           <Show
-            when={previewID && !createdAccountEmail() && !isPasswordReset()}
+            when={
+              previewID &&
+              !createdAccountEmail() &&
+              !isPasswordReset() &&
+              !emailLinkScreen()
+            }
           >
             <aside
               class="rounded-md border border-border bg-muted/35 p-3 text-sm"
@@ -1799,7 +2012,8 @@ const LoginForm = (props: LoginFormProps) => {
               !createdAccountEmail() &&
               !isPasswordReset() &&
               pendingLink() === null &&
-              !microsoftLinkUser()
+              !microsoftLinkUser() &&
+              !emailLinkScreen()
             }
           >
             <SignedInAccountsList
@@ -1810,6 +2024,30 @@ const LoginForm = (props: LoginFormProps) => {
             />
           </Show>
           <Switch>
+            <Match when={emailLinkHref() !== null && !emailLinkNeedsEmail()}>
+              <p
+                role="status"
+                class="text-center text-sm text-muted-foreground"
+              >
+                <T>Signing in...</T>
+              </p>
+            </Match>
+            <Match when={emailLinkHref() !== null}>
+              <EmailLinkConfirm
+                initialEmail={email()}
+                busy={isCompletingEmailLink()}
+                onConfirm={(address) => void finishEmailLink(address)}
+                onCancel={leaveEmailLink}
+              />
+            </Match>
+            <Match when={emailLinkSentTo()}>
+              <EmailLinkSent
+                email={emailLinkSentTo()}
+                busy={isAuthBusy()}
+                onResend={resendEmailLink}
+                onUseDifferentEmail={() => setEmailLinkSentTo("")}
+              />
+            </Match>
             <Match when={microsoftLinkUser()}>
               <div class="space-y-4" role="status">
                 <p class="text-sm text-muted-foreground">
@@ -2159,7 +2397,11 @@ const LoginForm = (props: LoginFormProps) => {
                   </Show>
                   <form
                     onSubmit={
-                      isCreatingAccount() ? handleSignUpClick : handleSignIn
+                      !isCreatingAccount()
+                        ? handleSignIn
+                        : usePasswordSignup()
+                          ? handleSignUpClick
+                          : handleEmailLinkSignUp
                     }
                   >
                     <Show when={isCreatingAccount()}>
@@ -2226,24 +2468,26 @@ const LoginForm = (props: LoginFormProps) => {
                         />
                       </div>
 
-                      <PasswordInput
-                        id="login-password"
-                        label={t(msg("Password"))}
-                        placeholder={t(msg("Password"))}
-                        value={password()}
-                        onInput={(e) => setPassword(e.currentTarget.value)}
-                        showPassword={showPassword()}
-                        togglePasswordVisibility={togglePasswordVisibility}
-                        autoComplete={
-                          isCreatingAccount()
-                            ? "new-password"
-                            : "current-password"
-                        }
-                        disabled={isAuthBusy()}
-                        required
-                      />
+                      <Show when={!isCreatingAccount() || usePasswordSignup()}>
+                        <PasswordInput
+                          id="login-password"
+                          label={t(msg("Password"))}
+                          placeholder={t(msg("Password"))}
+                          value={password()}
+                          onInput={(e) => setPassword(e.currentTarget.value)}
+                          showPassword={showPassword()}
+                          togglePasswordVisibility={togglePasswordVisibility}
+                          autoComplete={
+                            isCreatingAccount()
+                              ? "new-password"
+                              : "current-password"
+                          }
+                          disabled={isAuthBusy()}
+                          required
+                        />
+                      </Show>
 
-                      <Show when={isCreatingAccount()}>
+                      <Show when={isCreatingAccount() && usePasswordSignup()}>
                         <PasswordInput
                           id="login-retype-password"
                           label={t(msg("Confirm password"))}
@@ -2269,17 +2513,35 @@ const LoginForm = (props: LoginFormProps) => {
                           class="h-11 w-full rounded-md font-semibold"
                         >
                           {isSubmitting() ? (
-                            isCreatingAccount() ? (
+                            !isCreatingAccount() ? (
+                              <T>Signing in...</T>
+                            ) : usePasswordSignup() ? (
                               <T>Creating account...</T>
                             ) : (
-                              <T>Signing in...</T>
+                              <T>Sending link...</T>
                             )
-                          ) : isCreatingAccount() ? (
+                          ) : !isCreatingAccount() ? (
+                            <T>Sign in</T>
+                          ) : usePasswordSignup() ? (
                             <T>Create account</T>
                           ) : (
-                            <T>Sign in</T>
+                            <T>Continue with email</T>
                           )}
                         </Button>
+                        <Show when={emailLinkEnabled && !isCreatingAccount()}>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            class="mt-2 h-11 w-full rounded-md font-medium shadow-none"
+                            disabled={isAuthBusy()}
+                            onClick={() =>
+                              void sendEmailLink(email(), "signin")
+                            }
+                          >
+                            <Mail class="h-4 w-4" />
+                            <T>Email me a sign-in link</T>
+                          </Button>
+                        </Show>
                       </div>
                     </div>
                   </form>
@@ -2292,6 +2554,24 @@ const LoginForm = (props: LoginFormProps) => {
                         class="text-sm font-medium text-link transition-colors hover:text-link/90"
                       >
                         <T>Forgot your password?</T>
+                      </button>
+                    </div>
+                  </Show>
+                  <Show when={emailLinkEnabled && isCreatingAccount()}>
+                    <div class="pt-[clamp(0.75rem,2dvh,1.5rem)] text-center">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setUsePasswordSignup(!usePasswordSignup())
+                        }
+                        disabled={isAuthBusy()}
+                        class="text-sm font-medium text-link transition-colors hover:text-link/90"
+                      >
+                        {usePasswordSignup() ? (
+                          <T>Email me a sign-in link instead</T>
+                        ) : (
+                          <T>Use a password instead</T>
+                        )}
                       </button>
                     </div>
                   </Show>
@@ -2309,7 +2589,8 @@ const LoginForm = (props: LoginFormProps) => {
               !microsoftLinkUser() &&
               !pendingLink() &&
               !isCreatingAccount() &&
-              !isPasswordReset()
+              !isPasswordReset() &&
+              !emailLinkScreen()
             }
           >
             <div class="relative py-1 sm:py-2">
@@ -2332,7 +2613,8 @@ const LoginForm = (props: LoginFormProps) => {
               !createdAccountEmail() &&
               !isPasswordReset() &&
               !pendingLink() &&
-              !microsoftLinkUser()
+              !microsoftLinkUser() &&
+              !emailLinkScreen()
             }
           >
             {/* The other flow gets a real button, not a buried text link — new
@@ -2363,7 +2645,13 @@ const LoginForm = (props: LoginFormProps) => {
             </div>
           </Show>
 
-          <Show when={!createdAccountEmail() && verificationMessage()}>
+          <Show
+            when={
+              !createdAccountEmail() &&
+              !emailLinkScreen() &&
+              verificationMessage()
+            }
+          >
             <div class="rounded-md border border-primary/25 bg-primary/10 p-4 text-sm text-foreground">
               <div class="mb-3 flex items-start gap-3">
                 <AlertCircle class="h-5 w-5 flex-shrink-0" />
@@ -2386,6 +2674,24 @@ const LoginForm = (props: LoginFormProps) => {
                     t(msg("Resend Verification Email"))
                   )}
                 </Button>
+                {/* Opening a sign-in link verifies the address and signs in
+                    at once, instead of verifying and then signing in again. */}
+                <Show when={emailLinkEnabled}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      void sendEmailLink(
+                        auth.currentUser?.email ?? email(),
+                        "verify"
+                      )
+                    }
+                    disabled={isAuthBusy()}
+                    class="mt-2 w-full bg-card"
+                  >
+                    <T>Email me a sign-in link</T>
+                  </Button>
+                </Show>
               </Show>
             </div>
           </Show>
