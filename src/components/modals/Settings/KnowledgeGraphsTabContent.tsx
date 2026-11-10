@@ -1696,8 +1696,9 @@ export default function KnowledgeGraphsTabContent(props: {
                     title={<T>Merge into another Space</T>}
                     description={
                       <T>
-                        Move its memories, chats and files into another of your
-                        Spaces, then delete it.
+                        Move <Var name="space">{space().name}</Var>'s memories,
+                        chats and files into another Space, then delete{" "}
+                        <Var name="space">{space().name}</Var>.
                       </T>
                     }
                     action={

@@ -249,3 +249,23 @@ export function visibleMergeRequests(
     return false
   })
 }
+
+/**
+ * What an open request locks: another account merge can't start while one
+ * is pending, running or waiting to finish again, and Spaces shouldn't be
+ * rearranged while an account merge moves them.
+ */
+export function mergeLocks(requests: readonly AccountMergeRequest[]): {
+  accountMergeOpen: boolean
+  accountMergeRunning: boolean
+} {
+  return {
+    accountMergeOpen: requests.some(
+      (r) =>
+        r.status === "pending" ||
+        r.status === "running" ||
+        (r.status === "failed" && r.errorCode === "finish_failed")
+    ),
+    accountMergeRunning: requests.some((r) => r.status === "running"),
+  }
+}

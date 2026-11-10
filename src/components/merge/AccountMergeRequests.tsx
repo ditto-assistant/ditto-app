@@ -1,4 +1,4 @@
-import { CircleCheck, Loader2 } from "lucide-solid"
+import { CircleCheck, Inbox, Loader2, TriangleAlert } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { AccountMergeRequest } from "@/api/accountMerge"
 import { MERGE_INTO_MAIN } from "@/api/spaceMerge"
@@ -34,6 +34,8 @@ import {
   DeletionWarning,
   ExpiresIn,
   formatMergeTime,
+  MERGE_DIALOG_CLASS,
+  MergeDialogBody,
   MergeDialogFooter,
   MergeReview,
   moveItems,
@@ -93,12 +95,42 @@ function AccountMergeRequests() {
     visibleMergeRequests(queryData(requestsQuery)?.requests ?? [])
   )
 
+  // A failed load is never shown as "no requests": a request waiting on
+  // this account would silently expire.
+  const loadFailed = () =>
+    requestsQuery.isError && queryData(requestsQuery) === undefined
+
   return (
-    <Show when={requests().length > 0}>
+    <Show when={requests().length > 0 || loadFailed()}>
       <SettingsGroup
         title={<T>Merge requests</T>}
         class="account-merge-requests"
       >
+        <Show when={loadFailed()}>
+          <SettingsRow
+            tone="warning"
+            role="alert"
+            icon={<TriangleAlert class="size-4" aria-hidden="true" />}
+            title={<T>Couldn't load merge requests</T>}
+            description={
+              <T>
+                A request from your other account may be waiting here. Try
+                again.
+              </T>
+            }
+            action={
+              <ModalButton
+                variant="outline"
+                class={rowButton}
+                disabled={requestsQuery.isFetching}
+                onClick={() => void requestsQuery.refetch()}
+                data-testid="merge-requests-retry"
+              >
+                <T>Try again</T>
+              </ModalButton>
+            }
+          />
+        </Show>
         <For each={requests()} keyed={(request) => request.id}>
           {(request) => (
             <MergeRequestRow
@@ -198,13 +230,14 @@ function MergeRequestRow(props: {
               <SettingsRow
                 tone="warning"
                 role="status"
+                icon={<TriangleAlert class="size-4" aria-hidden="true" />}
                 title={<T>Finishing the merge stopped</T>}
                 description={
                   <T>
                     Spaces and credits are already in{" "}
-                    <Var name="target">{accountName(r().target)}</Var>.{" "}
-                    <Var name="source">{accountName(r().source)}</Var> still
-                    exists until finishing succeeds.
+                    <Var name="target">{accountName(r().target)}</Var>. Try
+                    again to finish copying files and deleting{" "}
+                    <Var name="source">{accountName(r().source)}</Var>.
                   </T>
                 }
                 action={
@@ -239,9 +272,10 @@ function MergeRequestRow(props: {
             title={<T>Finishing the merge</T>}
             description={
               <T>
-                Spaces and credits are in{" "}
-                <Var name="target">{accountName(r().target)}</Var>. Ditto is
-                copying files and then deleting{" "}
+                Spaces and credits from{" "}
+                <Var name="source">{accountName(r().source)}</Var> are moving
+                into <Var name="target">{accountName(r().target)}</Var>. Ditto
+                is copying files, then deletes{" "}
                 <Var name="source">{accountName(r().source)}</Var>.
               </T>
             }
@@ -285,6 +319,7 @@ function MergeRequestRow(props: {
       >
         <SettingsRow
           tone="warning"
+          icon={<Inbox class="size-4" aria-hidden="true" />}
           title={
             <T>
               <Var name="source">{accountName(r().source)}</Var> wants to merge
@@ -293,7 +328,11 @@ function MergeRequestRow(props: {
           }
           description={
             <>
-              {gist()} <T>Then Ditto deletes it.</T>{" "}
+              {gist()}{" "}
+              <T>
+                Then Ditto deletes{" "}
+                <Var name="source">{accountName(r().source)}</Var>.
+              </T>{" "}
               <ExpiresIn at={r().expiresAt} />
             </>
           }
@@ -331,6 +370,7 @@ function ApproveMergeDialog(props: {
   const approve = useApproveAccountMerge()
   const graphs = useAccessibleKnowledgeGraphs()
   const [typed, setTyped] = createSignal("")
+  const [overflowing, setOverflowing] = createSignal(false)
   createEffect(
     () => props.request?.id,
     () => {
@@ -399,7 +439,10 @@ function ApproveMergeDialog(props: {
         if (!open && !approve.isPending) props.onClose()
       }}
     >
-      <DialogContent class="sm:max-w-lg" data-testid="approve-merge-dialog">
+      <DialogContent
+        class={`${MERGE_DIALOG_CLASS} sm:max-w-lg`}
+        data-testid="approve-merge-dialog"
+      >
         <DialogHeader>
           <DialogTitle>
             <T>
@@ -413,68 +456,74 @@ function ApproveMergeDialog(props: {
             </T>
           </DialogDescription>
         </DialogHeader>
-        <form
-          class="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void submit()
-          }}
-        >
-          <MergeReview
-            title={<T>Moves to this account</T>}
-            moves={moves()}
-            notMoved={notMovedItems(t, props.request?.summary.notMoved ?? [])}
-          />
-          <DeletionWarning email={sourceEmail()}>
-            <p class="text-muted-foreground">
-              <T>
-                To keep a copy, export it while signed in to{" "}
-                <Var name="email">{sourceEmail()}</Var>.
-              </T>
-            </p>
-          </DeletionWarning>
-          <label class="block space-y-1.5">
-            <span class="block text-sm text-foreground">
-              <T>
-                Type <Var name="email">{sourceEmail()}</Var> to confirm
-              </T>
-            </span>
-            <Input
-              type="email"
-              inputmode="email"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck={false}
-              class="h-11 scroll-mb-28 border-border bg-background md:h-9"
-              value={typed()}
-              onInput={(e) => setTyped(e.currentTarget.value)}
-              data-testid="approve-merge-email"
+        <MergeDialogBody onOverflowChange={setOverflowing}>
+          <form
+            id="approve-merge-form"
+            class="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void submit()
+            }}
+          >
+            <MergeReview
+              title={<T>Moves to this account</T>}
+              moves={moves()}
+              notMoved={notMovedItems(t, props.request?.summary.notMoved ?? [])}
             />
-          </label>
-          <MergeDialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              class="min-h-11 md:min-h-9"
-              disabled={approve.isPending}
-              onClick={() => props.onClose()}
-            >
-              <T>Cancel</T>
-            </Button>
-            <Button
-              type="submit"
-              variant="destructive"
-              class="min-h-11 md:min-h-9"
-              disabled={!confirmed() || approve.isPending}
-              data-testid="approve-merge-submit"
-            >
-              <Show when={approve.isPending}>
-                <Loader2 class="size-4 animate-spin" aria-hidden="true" />
-              </Show>
-              <T>Merge and delete account</T>
-            </Button>
-          </MergeDialogFooter>
-        </form>
+            <DeletionWarning email={sourceEmail()}>
+              <p class="text-muted-foreground">
+                <T>
+                  To keep a copy, export it while signed in to{" "}
+                  <Var name="email">{sourceEmail()}</Var>.
+                </T>
+              </p>
+            </DeletionWarning>
+            <label class="block space-y-1.5">
+              <span class="block text-sm text-foreground">
+                <T>
+                  Type <Var name="email">{sourceEmail()}</Var> to confirm
+                </T>
+              </span>
+              <Input
+                type="email"
+                inputmode="email"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck={false}
+                class="h-11 border-border bg-background md:h-9"
+                value={typed()}
+                onInput={(e) => setTyped(e.currentTarget.value)}
+                data-testid="approve-merge-email"
+              />
+            </label>
+          </form>
+        </MergeDialogBody>
+        <MergeDialogFooter divided={overflowing()}>
+          <Button
+            type="button"
+            variant="outline"
+            class="min-h-11 md:min-h-9"
+            disabled={approve.isPending}
+            onClick={() => props.onClose()}
+          >
+            <T>Cancel</T>
+          </Button>
+          <Button
+            type="submit"
+            form="approve-merge-form"
+            variant="destructive"
+            class="min-h-11 md:min-h-9"
+            disabled={!confirmed() || approve.isPending}
+            data-testid="approve-merge-submit"
+          >
+            <Show when={approve.isPending}>
+              <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+            </Show>
+            <T>
+              Merge and delete <Var name="source">{sourceEmail()}</Var>
+            </T>
+          </Button>
+        </MergeDialogFooter>
       </DialogContent>
     </Dialog>
   )

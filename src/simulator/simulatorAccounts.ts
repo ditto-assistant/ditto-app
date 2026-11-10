@@ -11,6 +11,8 @@
  *                               blocks merging it
  *   ?simMerge=failed            a merge into the simulator account moved its
  *                               data but stopped while finishing
+ *   ?simMerge=requests-error    the merge request list fails to load
+ *   ?simMerge=target-error      a secondary account's Spaces fail to load
  *
  * The flags are read once at load (the router rewrites the URL during
  * startup) and kept for the tab's session so a reload keeps them.
@@ -58,7 +60,7 @@ export const simulatorMultiAccount =
   ACCOUNTS_FLAG === "1" || ACCOUNTS_FLAG === "on" || ACCOUNTS_FLAG === "true"
 
 export const simulatorMergeFlag = (
-  flag: "incoming" | "blocked" | "failed"
+  flag: "incoming" | "blocked" | "failed" | "requests-error" | "target-error"
 ): boolean => MERGE_FLAGS.has(flag)
 
 export const SIM_PRIMARY_ACCOUNT: SimulatorAccount = {

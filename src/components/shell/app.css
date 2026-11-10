@@ -21580,9 +21580,41 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
    outline in the ink color instead. */
 #v2-top-drawer-root
   .top-drawer-dialog
-  :is(button, input, textarea, select, a, [tabindex]):focus-visible {
+  :is(
+    button,
+    input,
+    textarea,
+    select,
+    a,
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
   outline: 2px solid var(--app-ink);
   outline-offset: 2px;
+}
+/* A disabled destructive action reads as unavailable, not as a faded red. */
+#v2-top-drawer-root
+  .top-drawer-dialog
+  button[data-slot="button"][data-variant="destructive"]:disabled,
+#v2-top-drawer-root
+  .top-drawer-dialog
+  [data-slot="dialog-footer"]
+  button[data-slot="button"][data-variant="destructive"]:disabled {
+  border-color: var(--app-line);
+  background: var(--app-raised);
+  color: var(--app-muted);
+  opacity: 1;
+}
+/* Merge dialogs (DITTO-2670): a fixed header and footer around one
+   scrolling body, so the actions never cover content. */
+#v2-top-drawer-root .top-drawer-dialog.merge-dialog {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#v2-top-drawer-root
+  .top-drawer-dialog.merge-dialog
+  > :is([data-slot="dialog-header"], [data-slot="dialog-footer"]) {
+  flex-shrink: 0;
 }
 body:has(
     #v2-top-drawer-root .top-drawer-peek,

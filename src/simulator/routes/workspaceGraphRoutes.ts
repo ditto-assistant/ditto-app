@@ -634,8 +634,12 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
     // A call made as another signed-in account (?simAccounts=1) lists
     // that account's own Spaces.
     const actingAs = headers?.[SIMULATOR_UID_HEADER]
-    if (actingAs && actingAs !== SIMULATOR_USER_ID)
-      return { knowledgeGraphs: simulatorSecondaryKnowledgeGraphs(actingAs) }
+    if (actingAs && actingAs !== SIMULATOR_USER_ID) {
+      const graphs = simulatorSecondaryKnowledgeGraphs(actingAs)
+      return graphs
+        ? { knowledgeGraphs: graphs }
+        : failure(500, "Simulated failure")
+    }
     return { knowledgeGraphs: accessibleKnowledgeGraphs() }
   }),
   route("GET", "/api/v5/knowledge-graphs/resolve", ({ query }) => {

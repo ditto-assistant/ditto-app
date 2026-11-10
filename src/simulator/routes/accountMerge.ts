@@ -180,6 +180,7 @@ export function simulatorAccountSpaces(uid: string): SimSourceSpace[] {
 
 /** Spaces the Gmail account owns, as /api/v5/knowledge-graphs lists them. */
 export function simulatorSecondaryKnowledgeGraphs(uid: string) {
+  if (simulatorMergeFlag("target-error")) return null
   const main = {
     alias: "main",
     kgID: `user_memories_${uid}`,
@@ -566,6 +567,8 @@ export const accountMergeRoutes: SimulatorRoute[] = [
     }
   }),
   route("GET", "/api/v5/account-merge", (ctx) => {
+    if (simulatorMergeFlag("requests-error"))
+      return coded(500, "account_merge_failed", "Simulated failure")
     const uid = actingUid(ctx)
     return {
       requests: requests

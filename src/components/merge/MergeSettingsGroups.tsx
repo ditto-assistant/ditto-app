@@ -1,10 +1,13 @@
-import { createSignal, Show } from "solid-js"
+import { createMemo, createSignal, Match, Switch } from "solid-js"
 import {
   SettingsGroup,
   SettingsRow,
 } from "@/components/shell/SettingsPrimitives"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
+import { useAccountMergeRequests } from "@/hooks/useAccountMerge"
 import { T } from "@/i18n"
+import { mergeLocks } from "@/lib/accountMerge"
+import { queryData } from "@/lib/queryData"
 import AccountMergeRequests from "./AccountMergeRequests"
 import AccountMergeWizard from "./AccountMergeWizard"
 import SpaceMergeDialog, { useMergeableSpaces } from "./SpaceMergeDialog"
@@ -18,6 +21,11 @@ function MergeSettingsGroups() {
   const [wizardOpen, setWizardOpen] = createSignal(false)
   const [spacesOpen, setSpacesOpen] = createSignal(false)
   const spaces = useMergeableSpaces()
+  // Shares the request list's cache with the requests group above.
+  const requestsQuery = useAccountMergeRequests()
+  const locks = createMemo(() =>
+    mergeLocks(queryData(requestsQuery)?.requests ?? [])
+  )
   return (
     <>
       <AccountMergeRequests />
@@ -25,15 +33,27 @@ function MergeSettingsGroups() {
         <SettingsRow
           title={<T>Merge two Ditto accounts</T>}
           description={
-            <T>
-              Move Spaces, chats, files and purchased credits into one account.
-              The other account is then deleted.
-            </T>
+            <Switch
+              fallback={
+                <T>
+                  Move Spaces (memories, chats, files) and purchased credits
+                  into one account. The other account is then deleted.
+                </T>
+              }
+            >
+              <Match when={locks().accountMergeOpen}>
+                <T>
+                  Finish or cancel the open merge request above before starting
+                  another.
+                </T>
+              </Match>
+            </Switch>
           }
           action={
             <ModalButton
               variant="outline"
               fixedWidth
+              disabled={locks().accountMergeOpen}
               onClick={() => setWizardOpen(true)}
               data-testid="open-account-merge"
             >
@@ -46,31 +66,64 @@ function MergeSettingsGroups() {
         <SettingsRow
           title={<T>Combine two of your Spaces</T>}
           description={
-            <Show
-              when={spaces().length > 0}
+            <Switch
               fallback={
+                <T>
+                  Memories, chats, files and agents move into another Space;
+                  sharing settings don't. The Space you merge is then deleted.
+                </T>
+              }
+            >
+              <Match when={locks().accountMergeRunning}>
+                <T>Wait for the account merge above to finish.</T>
+              </Match>
+              <Match when={spaces.state() === "error"}>
+                <T>Your Spaces couldn't load.</T>
+              </Match>
+              <Match when={spaces.state() === "loading"}>
+                <T>Loading your Spaces…</T>
+              </Match>
+              <Match when={spaces().length === 0}>
                 <T>
                   You have only your personal Space. Create another Space to
                   merge it later.
                 </T>
-              }
-            >
-              <T>
-                One Space's memories, chats and files move into another. The
-                Space you merge is then deleted.
-              </T>
-            </Show>
+              </Match>
+            </Switch>
           }
           action={
-            <ModalButton
-              variant="outline"
-              fixedWidth
-              disabled={spaces().length === 0}
-              onClick={() => setSpacesOpen(true)}
-              data-testid="open-space-merge"
+            <Switch
+              fallback={
+                <ModalButton
+                  variant="outline"
+                  fixedWidth
+                  disabled={
+                    locks().accountMergeRunning ||
+                    spaces.state() !== "ready" ||
+                    spaces().length === 0
+                  }
+                  onClick={() => setSpacesOpen(true)}
+                  data-testid="open-space-merge"
+                >
+                  <T>Merge Spaces</T>
+                </ModalButton>
+              }
             >
-              <T>Merge Spaces</T>
-            </ModalButton>
+              <Match
+                when={
+                  spaces.state() === "error" && !locks().accountMergeRunning
+                }
+              >
+                <ModalButton
+                  variant="outline"
+                  fixedWidth
+                  onClick={() => spaces.retry()}
+                  data-testid="space-merge-retry"
+                >
+                  <T>Try again</T>
+                </ModalButton>
+              </Match>
+            </Switch>
           }
         />
       </SettingsGroup>

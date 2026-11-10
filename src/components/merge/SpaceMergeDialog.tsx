@@ -18,14 +18,26 @@ import { msg, T, useT, Var } from "@/i18n"
 import { spaceNameMatches } from "@/lib/accountMerge"
 import { toUserFacingError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
-import { MergeDialogFooter, RadioList, summaryParts } from "./mergeParts"
+import {
+  MERGE_DIALOG_CLASS,
+  MergeDialogBody,
+  MergeDialogFooter,
+  RadioList,
+  summaryParts,
+} from "./mergeParts"
 
 /** The caller's own Spaces that can be merged: personal, not team ones. */
 export function useMergeableSpaces() {
   const graphs = useAccessibleKnowledgeGraphs()
-  return createMemo(() =>
+  const spaces = createMemo(() =>
     ownedPersonalSpaces(queryData(graphs)?.knowledgeGraphs ?? [])
   )
+  return Object.assign(spaces, {
+    /** Whether the list is known: loaded, or failed with nothing to show. */
+    state: (): "loading" | "error" | "ready" =>
+      queryData(graphs) ? "ready" : graphs.isError ? "error" : "loading",
+    retry: () => void graphs.refetch(),
+  })
 }
 
 /**
@@ -44,6 +56,8 @@ function SpaceMergeDialog(props: {
   const [source, setSource] = createSignal("")
   const [into, setInto] = createSignal(MERGE_INTO_MAIN)
   const [typed, setTyped] = createSignal("")
+  const [overflowing, setOverflowing] = createSignal(false)
+  let confirmBlock: HTMLDivElement | undefined
 
   createEffect(
     () => props.open,
@@ -114,241 +128,262 @@ function SpaceMergeDialog(props: {
         props.onOpenChange(open)
       }}
     >
-      <DialogContent class="sm:max-w-lg" data-testid="space-merge-dialog">
+      <DialogContent
+        class={`${MERGE_DIALOG_CLASS} sm:max-w-lg`}
+        data-testid="space-merge-dialog"
+      >
         <DialogHeader>
           <DialogTitle>
             <T>Merge Spaces</T>
           </DialogTitle>
           <DialogDescription>
             <T>
-              Everything in one Space moves into another. The Space you merge is
-              then deleted.
+              Memories, chats, files and agents move; sharing settings don't.
+              The Space you merge is then deleted.
             </T>
           </DialogDescription>
         </DialogHeader>
-        <Show
-          when={spaces().length > 0}
-          fallback={
-            <p class="text-sm text-muted-foreground">
-              <T>
-                You have no other Spaces of your own to merge. Spaces owned by a
-                team can't be merged here.
-              </T>
-            </p>
-          }
-        >
-          <form
-            class="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void submit()
-            }}
+        <MergeDialogBody onOverflowChange={setOverflowing}>
+          <Show
+            when={spaces().length > 0}
+            fallback={
+              <p class="text-sm text-muted-foreground">
+                <T>
+                  You have no other Spaces of your own to merge. Spaces owned by
+                  a team can't be merged here.
+                </T>
+              </p>
+            }
           >
-            <div class="grid items-start gap-3 sm:grid-cols-2">
-              <div class="space-y-1.5">
-                <Label id="space-merge-source-label">
-                  <T>Choose a Space to merge</T>
-                </Label>
-                <RadioList
-                  name="space-merge-source"
-                  label={t(msg("Choose a Space to merge"))}
-                  value={source()}
-                  options={sourceOptions()}
-                  onChange={(value) => {
-                    setSource(value)
-                    setTyped("")
-                  }}
-                  disabled={merge.isPending}
-                  testId="space-merge-source"
-                />
-              </div>
-              <div class="space-y-1.5">
-                <Label id="space-merge-into-label">
-                  <T>Merge into</T>
-                </Label>
-                <RadioList
-                  name="space-merge-into"
-                  label={t(msg("Merge into"))}
-                  value={into()}
-                  options={intoOptions()}
-                  onChange={setInto}
-                  disabled={merge.isPending}
-                  testId="space-merge-into"
-                />
-              </div>
-            </div>
-
-            <div
-              class="rounded-lg border border-border bg-muted/30 p-3 text-sm"
-              role="status"
-              aria-live="polite"
-              data-testid="space-merge-preview"
+            <form
+              id="space-merge-form"
+              class="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void submit()
+              }}
             >
-              <Show
-                when={data()}
-                fallback={
-                  <Show
-                    when={source() !== ""}
-                    fallback={
-                      <p class="text-muted-foreground">
-                        <T>Choose a Space to see what moves.</T>
-                      </p>
-                    }
-                  >
+              <div class="grid items-start gap-3 sm:grid-cols-2">
+                <div class="space-y-1.5">
+                  <Label id="space-merge-source-label">
+                    <T>Choose a Space to merge</T>
+                  </Label>
+                  <RadioList
+                    name="space-merge-source"
+                    labelledBy="space-merge-source-label"
+                    value={source()}
+                    options={sourceOptions()}
+                    onChange={(value) => {
+                      setSource(value)
+                      setTyped("")
+                      // Bring what to confirm into view: the warning and the
+                      // name to type sit below the pickers.
+                      requestAnimationFrame(() =>
+                        confirmBlock?.scrollIntoView({ block: "nearest" })
+                      )
+                    }}
+                    disabled={merge.isPending}
+                    testId="space-merge-source"
+                  />
+                </div>
+                <div class="space-y-1.5">
+                  <Label id="space-merge-into-label">
+                    <T>Merge into</T>
+                  </Label>
+                  <RadioList
+                    name="space-merge-into"
+                    labelledBy="space-merge-into-label"
+                    value={into()}
+                    options={intoOptions()}
+                    onChange={setInto}
+                    disabled={merge.isPending}
+                    testId="space-merge-into"
+                  />
+                </div>
+              </div>
+
+              <div
+                class="rounded-lg border border-border bg-muted/30 p-3 text-sm"
+                role="status"
+                aria-live="polite"
+                data-testid="space-merge-preview"
+              >
+                <Show
+                  when={data()}
+                  fallback={
                     <Show
-                      when={previewError()}
+                      when={source() !== ""}
                       fallback={
-                        <p class="flex items-center gap-2 text-muted-foreground">
-                          <Loader2
-                            class="size-4 animate-spin"
-                            aria-hidden="true"
-                          />
-                          <T>Checking what moves…</T>
+                        <p class="text-muted-foreground">
+                          <T>Choose a Space to see what moves.</T>
                         </p>
                       }
                     >
-                      {(error) => (
-                        <div class="space-y-1">
-                          <p class="font-medium text-foreground">
-                            {error().title}
-                          </p>
-                          <p class="text-muted-foreground">{error().message}</p>
-                        </div>
-                      )}
-                    </Show>
-                  </Show>
-                }
-              >
-                {(p) => (
-                  <Show
-                    when={!p().blocked}
-                    fallback={
-                      <div class="flex gap-2">
-                        <TriangleAlert
-                          class="mt-0.5 size-4 shrink-0 text-destructive"
-                          aria-hidden="true"
-                        />
-                        <div class="space-y-1">
-                          <p class="font-medium text-foreground">
-                            <T>Encrypted Spaces can't be merged</T>
-                          </p>
-                          <p class="text-muted-foreground">
-                            <T>
-                              Turn off encryption for both Spaces in Settings ›
-                              Privacy & security, then try again.
-                            </T>
-                          </p>
-                        </div>
-                      </div>
-                    }
-                  >
-                    <p class="text-foreground">
                       <Show
-                        when={summaryParts(t, p().summary).length > 0}
+                        when={previewError()}
                         fallback={
-                          <T>
-                            <Var name="source">{sourceName()}</Var> is empty.
-                            Merging only deletes it.
-                          </T>
+                          <p class="flex items-center gap-2 text-muted-foreground">
+                            <Loader2
+                              class="size-4 animate-spin"
+                              aria-hidden="true"
+                            />
+                            <T>Checking what moves…</T>
+                          </p>
                         }
                       >
-                        <T>
-                          Moves into <Var name="into">{intoName()}</Var>:{" "}
-                          <Var name="counts">
-                            {summaryParts(t, p().summary).join(", ")}
-                          </Var>
-                          .
-                        </T>
+                        {(error) => (
+                          <div class="space-y-1">
+                            <p class="font-medium text-foreground">
+                              {error().title}
+                            </p>
+                            <p class="text-muted-foreground">
+                              {error().message}
+                            </p>
+                          </div>
+                        )}
                       </Show>
-                    </p>
-                    <Show when={p().summary.sharedSubjects > 0}>
-                      <p class="mt-1 text-xs text-muted-foreground">
-                        {p().summary.sharedSubjects === 1
-                          ? t(
-                              msg(
-                                "1 topic exists in both Spaces and becomes one."
+                    </Show>
+                  }
+                >
+                  {(p) => (
+                    <Show
+                      when={!p().blocked}
+                      fallback={
+                        <div class="flex gap-2">
+                          <TriangleAlert
+                            class="mt-0.5 size-4 shrink-0 text-destructive"
+                            aria-hidden="true"
+                          />
+                          <div class="space-y-1">
+                            <p class="font-medium text-foreground">
+                              <T>Encrypted Spaces can't be merged</T>
+                            </p>
+                            <p class="text-muted-foreground">
+                              <T>
+                                Turn off encryption for both Spaces in Settings
+                                › Privacy & security, then try again.
+                              </T>
+                            </p>
+                          </div>
+                        </div>
+                      }
+                    >
+                      <p class="text-foreground">
+                        <Show
+                          when={summaryParts(t, p().summary).length > 0}
+                          fallback={
+                            <T>
+                              <Var name="source">{sourceName()}</Var> is empty.
+                              Merging only deletes it.
+                            </T>
+                          }
+                        >
+                          <T>
+                            Moves into <Var name="into">{intoName()}</Var>:{" "}
+                            <Var name="counts">
+                              {summaryParts(t, p().summary).join(", ")}
+                            </Var>
+                            .
+                          </T>
+                        </Show>
+                      </p>
+                      <Show when={p().summary.sharedSubjects > 0}>
+                        <p class="mt-1 text-xs text-muted-foreground">
+                          {p().summary.sharedSubjects === 1
+                            ? t(
+                                msg(
+                                  "1 topic exists in both Spaces. Topics with the same name are combined; all memories are kept."
+                                )
                               )
-                            )
-                          : t(
-                              msg(
-                                "{{n}} topics exist in both Spaces and become one each."
-                              ),
-                              { n: p().summary.sharedSubjects }
-                            )}
+                            : t(
+                                msg(
+                                  "{{n}} topics exist in both Spaces. Topics with the same name are combined; all memories are kept."
+                                ),
+                                { n: p().summary.sharedSubjects }
+                              )}
+                        </p>
+                      </Show>
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        <T>
+                          Agents and their chats move too. Sharing settings on{" "}
+                          <Var name="source">{sourceName()}</Var> don't carry
+                          over.
+                        </T>
                       </p>
                     </Show>
-                    <p class="mt-1 text-xs text-muted-foreground">
-                      <T>
-                        Agents and their chats move too. Sharing settings on{" "}
-                        <Var name="source">{sourceName()}</Var> don't carry
-                        over.
-                      </T>
-                    </p>
-                  </Show>
-                )}
-              </Show>
-            </div>
-
-            <Show when={sourceSpace()}>
-              <div
-                role="note"
-                class="flex gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm"
-              >
-                <TriangleAlert
-                  class="mt-0.5 size-4 shrink-0 text-destructive"
-                  aria-hidden="true"
-                />
-                <p class="text-foreground">
-                  <T>
-                    Ditto deletes <Var name="source">{sourceName()}</Var> once
-                    its contents move. You can't undo this.
-                  </T>
-                </p>
+                  )}
+                </Show>
               </div>
 
-              <label class="block space-y-1.5">
-                <span class="block text-sm text-foreground">
-                  <T>
-                    Type <Var name="source">{sourceName()}</Var> to confirm
-                  </T>
-                </span>
-                <Input
-                  class="h-11 scroll-mb-28 border-border bg-background md:h-9"
-                  autocomplete="off"
-                  spellcheck={false}
-                  value={typed()}
-                  disabled={blocked() || merge.isPending}
-                  onInput={(e) => setTyped(e.currentTarget.value)}
-                  data-testid="space-merge-confirm"
-                />
-              </label>
-            </Show>
+              <Show when={sourceSpace()}>
+                <div
+                  ref={(element) => {
+                    confirmBlock = element
+                  }}
+                  class="space-y-4"
+                >
+                  <div
+                    role="note"
+                    class="flex gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm"
+                  >
+                    <TriangleAlert
+                      class="mt-0.5 size-4 shrink-0 text-destructive"
+                      aria-hidden="true"
+                    />
+                    <p class="text-foreground">
+                      <T>
+                        Ditto deletes <Var name="source">{sourceName()}</Var>{" "}
+                        once its contents move. You can't undo this.
+                      </T>
+                    </p>
+                  </div>
 
-            <MergeDialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                class="min-h-11 md:min-h-9"
-                disabled={merge.isPending}
-                onClick={() => props.onOpenChange(false)}
-              >
-                <T>Cancel</T>
-              </Button>
-              <Button
-                type="submit"
-                variant="destructive"
-                class="min-h-11 md:min-h-9"
-                disabled={!canMerge()}
-                data-testid="space-merge-submit"
-              >
-                <Show when={merge.isPending}>
-                  <Loader2 class="size-4 animate-spin" aria-hidden="true" />
-                </Show>
-                <T>Merge and delete Space</T>
-              </Button>
-            </MergeDialogFooter>
-          </form>
-        </Show>
+                  <label class="block space-y-1.5">
+                    <span class="block text-sm text-foreground">
+                      <T>
+                        Type <Var name="source">{sourceName()}</Var> to confirm
+                      </T>
+                    </span>
+                    <Input
+                      class="h-11 border-border bg-background md:h-9"
+                      autocomplete="off"
+                      spellcheck={false}
+                      value={typed()}
+                      disabled={blocked() || merge.isPending}
+                      onInput={(e) => setTyped(e.currentTarget.value)}
+                      data-testid="space-merge-confirm"
+                    />
+                  </label>
+                </div>
+              </Show>
+            </form>
+          </Show>
+        </MergeDialogBody>
+
+        <MergeDialogFooter divided={overflowing()}>
+          <Button
+            type="button"
+            variant="outline"
+            class="min-h-11 md:min-h-9"
+            disabled={merge.isPending}
+            onClick={() => props.onOpenChange(false)}
+          >
+            <T>Cancel</T>
+          </Button>
+          <Button
+            type="submit"
+            form="space-merge-form"
+            variant="destructive"
+            class="min-h-11 md:min-h-9"
+            disabled={!canMerge()}
+            data-testid="space-merge-submit"
+          >
+            <Show when={merge.isPending}>
+              <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+            </Show>
+            <T>Merge and delete Space</T>
+          </Button>
+        </MergeDialogFooter>
       </DialogContent>
     </Dialog>
   )

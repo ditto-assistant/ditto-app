@@ -59,6 +59,8 @@ import {
   DeletionWarning,
   ExpiresIn,
   identityLabel,
+  MERGE_DIALOG_CLASS,
+  MergeDialogBody,
   MergeDialogFooter,
   type MergeIdentity,
   MergePath,
@@ -81,6 +83,21 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 type Phase = WizardStep | "done" | "waiting"
 
 const STEPS: WizardStep[] = ["accounts", "spaces", "review"]
+
+/**
+ * The plan, kept while the person goes to export a copy first: Settings
+ * swaps the whole page, so the wizard itself doesn't survive the trip.
+ * Session-only, and only for the account that saved it.
+ */
+interface WizardDraft {
+  uid: string
+  direction: Direction
+  otherChoice: OtherChoice
+  typedEmail: string
+  choices: SpaceChoices
+  choicesFor: string
+}
+let savedDraft: WizardDraft | null = null
 
 function sessionIdentity(session: DittoAccountSession): MergeIdentity {
   return {
@@ -120,11 +137,18 @@ export function AccountMergeWizard(props: {
   const [finished, setFinished] = createSignal<AccountMergeRequest | null>(null)
   const [switching, setSwitching] = createSignal(false)
 
-  // Every opening starts over.
+  // Every opening starts over, unless the person left to export a copy:
+  // then the plan they made comes back, at the review step.
   createEffect(
     () => props.open,
     (open) => {
       if (!open) return
+      const draft = savedDraft
+      savedDraft = null
+      if (draft && draft.uid === auth.user()?.uid) {
+        void restoreDraft(draft)
+        return
+      }
       setPhase("accounts")
       setDirection("in")
       setOtherChoice("")
@@ -139,6 +163,24 @@ export function AccountMergeWizard(props: {
       setSwitching(false)
     }
   )
+
+  // A new step starts at its top, read from its heading: the button that
+  // moved here is gone, and focus must not fall to a field further down.
+  let bodyEl: HTMLDivElement | undefined
+  let titleEl: HTMLElement | undefined
+  const [overflowing, setOverflowing] = createSignal(false)
+  let shownPhase: Phase | undefined
+  createEffect(phase, (next) => {
+    if (shownPhase === undefined || shownPhase === next) {
+      shownPhase = next
+      return
+    }
+    shownPhase = next
+    requestAnimationFrame(() => {
+      if (bodyEl) bodyEl.scrollTop = 0
+      titleEl?.focus({ preventScroll: true })
+    })
+  })
 
   const me = createMemo<MergeIdentity | null>(() => {
     const user = auth.user()
@@ -232,7 +274,10 @@ export function AccountMergeWizard(props: {
   })
   const gate = () => ({
     hasOtherAccount: hasOtherAccount(),
-    previewReady: !!previewData() && choicesFor() !== "",
+    previewReady:
+      !!previewData() &&
+      choicesFor() !== "" &&
+      (targetSpacesState() === "none" || targetSpacesState() === "ready"),
     blocked: (previewData()?.blockers.length ?? 0) > 0,
     planValid: Object.keys(issues()).length === 0,
     confirmed: emailsMatch(confirmText(), sourceEmail()),
@@ -258,6 +303,25 @@ export function AccountMergeWizard(props: {
       !!source &&
       name.trim().toLowerCase() === identityLabel(source).trim().toLowerCase()
     return clash && target.email ? target.email : name
+  }
+
+  // The target's personal Space, said so it parses even when both accounts
+  // share a name: "the personal Space of hello@simplish.ai".
+  const targetPersonal = () => {
+    const target = targetIdentity()
+    const name = targetName()
+    return target?.email && name === target.email
+      ? t(msg("the personal Space of {{email}}"), { email: target.email })
+      : t(msg("{{name}}'s personal Space"), { name })
+  }
+
+  // With the target signed in here, its own Spaces are choices too. Wait for
+  // them (or say they failed) rather than quietly offering only its
+  // personal Space.
+  const targetSpacesState = (): "none" | "loading" | "error" | "ready" => {
+    if (!pastAccounts() || !targetSide()) return "none"
+    if (queryData(targetSpacesQuery)) return "ready"
+    return targetSpacesQuery.isError ? "error" : "loading"
   }
 
   const sourceName = () => {
@@ -301,6 +365,52 @@ export function AccountMergeWizard(props: {
       setOtherUser(null)
     }
     setPhase("spaces")
+  }
+
+  const restoreDraft = async (draft: WizardDraft) => {
+    setDirection(draft.direction)
+    setOtherChoice(draft.otherChoice)
+    setTypedEmail(draft.typedEmail)
+    setChoices(draft.choices)
+    setChoicesFor(draft.choicesFor)
+    setConfirmText("")
+    setPendingRequestId(undefined)
+    setFinished(null)
+    setRestoreError("")
+    const session = auth
+      .accountSessions()
+      .find((account) => account.id === draft.otherChoice)
+    if (session) {
+      const user = (await restoreAccountSessionUser(session.id)) as User | null
+      if (!user || user.uid !== session.uid) {
+        setOtherUser(null)
+        setRestoreError(endedSessionMessage(t, session))
+        setPhase("accounts")
+        return
+      }
+      setOtherUser(user)
+    } else {
+      setOtherUser(null)
+    }
+    setPhase("review")
+  }
+
+  const exportFirst = () => {
+    const uid = auth.user()?.uid
+    if (uid)
+      savedDraft = {
+        uid,
+        direction: direction(),
+        otherChoice: otherChoice(),
+        typedEmail: typedEmail(),
+        choices: choices(),
+        choicesFor: choicesFor(),
+      }
+    props.onOpenChange(false)
+    requestSettings("passport")
+    toast.info(
+      t(msg("Your merge choices are kept. Open Merge accounts to continue."))
+    )
   }
 
   const runMerge = async () => {
@@ -400,12 +510,20 @@ export function AccountMergeWizard(props: {
   return (
     <Dialog open={props.open} onOpenChange={close}>
       <DialogContent
-        class="sm:max-w-xl"
+        class={`${MERGE_DIALOG_CLASS} sm:max-w-xl`}
         data-testid="account-merge-wizard"
         data-phase={phase()}
       >
         <DialogHeader>
-          <DialogTitle>{stepTitle()}</DialogTitle>
+          <DialogTitle
+            ref={(element: HTMLElement) => {
+              titleEl = element
+            }}
+            tabIndex={-1}
+            class="outline-none"
+          >
+            {stepTitle()}
+          </DialogTitle>
           <Show when={stepIndex() >= 0}>
             <DialogDescription>
               <T>
@@ -415,123 +533,140 @@ export function AccountMergeWizard(props: {
           </Show>
         </DialogHeader>
 
-        <Switch>
-          <Match when={phase() === "accounts"}>
-            <AccountsStep
-              me={me()}
-              direction={direction()}
-              onDirection={(next) => {
-                setDirection(next)
-                if (next === "in" && otherChoice() === BY_EMAIL)
-                  setOtherChoice("")
-              }}
-              others={otherSessions()}
-              otherChoice={otherChoice()}
-              onOtherChoice={(choice) => {
-                setOtherChoice(choice)
-                setRestoreError("")
-              }}
-              typedEmail={typedEmail()}
-              onTypedEmail={setTypedEmail}
-              typedEmailInvalid={
-                usingEmail() && typedEmail().trim() !== "" && !hasOtherAccount()
-              }
-              restoreError={restoreError()}
-              onAddAccount={() => void addAccount()}
-            />
-          </Match>
-          <Match when={phase() === "spaces" || phase() === "review"}>
-            <Show when={sourceIdentity() && targetIdentity()}>
-              <MergePath
-                source={sourceIdentity()!}
-                target={targetIdentity()!}
+        <MergeDialogBody
+          ref={(element) => {
+            bodyEl = element
+          }}
+          onOverflowChange={setOverflowing}
+          testId="account-merge-body"
+        >
+          <Switch>
+            <Match when={phase() === "accounts"}>
+              <AccountsStep
+                me={me()}
+                direction={direction()}
+                onDirection={(next) => {
+                  setDirection(next)
+                  if (next === "in" && otherChoice() === BY_EMAIL)
+                    setOtherChoice("")
+                }}
+                others={otherSessions()}
+                otherChoice={otherChoice()}
+                onOtherChoice={(choice) => {
+                  setOtherChoice(choice)
+                  setRestoreError("")
+                }}
+                typedEmail={typedEmail()}
+                onTypedEmail={setTypedEmail}
+                typedEmailInvalid={
+                  usingEmail() &&
+                  typedEmail().trim() !== "" &&
+                  !hasOtherAccount()
+                }
+                restoreError={restoreError()}
+                onAddAccount={() => void addAccount()}
               />
-            </Show>
-            <Show
-              when={previewData()}
-              fallback={
-                <Show
-                  when={preview.isError}
-                  fallback={
-                    <p
-                      class="flex items-center gap-2 text-sm text-muted-foreground"
-                      role="status"
-                    >
-                      <Loader2 class="size-4 animate-spin" aria-hidden="true" />
-                      <T>Loading that account's Spaces…</T>
-                    </p>
-                  }
-                >
-                  <div class="space-y-2" role="alert">
-                    <p class="text-sm text-muted-foreground">
-                      <T>That account's Spaces couldn't load.</T>
-                    </p>
-                    <Button
-                      variant="outline"
-                      class="min-h-11 md:min-h-9"
-                      onClick={() => void preview.refetch()}
-                    >
-                      <T>Try again</T>
-                    </Button>
-                  </div>
-                </Show>
-              }
-            >
-              {(data) => (
-                <Show
-                  when={phase() === "spaces"}
-                  fallback={
-                    <ReviewStep
+            </Match>
+            <Match when={phase() === "spaces" || phase() === "review"}>
+              <Show when={sourceIdentity() && targetIdentity()}>
+                <MergePath
+                  source={sourceIdentity()!}
+                  target={targetIdentity()!}
+                />
+              </Show>
+              <Show
+                when={previewData()}
+                fallback={
+                  <Show
+                    when={preview.isError}
+                    fallback={
+                      <p
+                        class="flex items-center gap-2 text-sm text-muted-foreground"
+                        role="status"
+                      >
+                        <Loader2
+                          class="size-4 animate-spin"
+                          aria-hidden="true"
+                        />
+                        <T>Loading that account's Spaces…</T>
+                      </p>
+                    }
+                  >
+                    <div class="space-y-2" role="alert">
+                      <p class="text-sm text-muted-foreground">
+                        <T>That account's Spaces couldn't load.</T>
+                      </p>
+                      <Button
+                        variant="outline"
+                        class="min-h-11 md:min-h-9"
+                        onClick={() => void preview.refetch()}
+                      >
+                        <T>Try again</T>
+                      </Button>
+                    </div>
+                  </Show>
+                }
+              >
+                {(data) => (
+                  <Show
+                    when={phase() === "spaces"}
+                    fallback={
+                      <ReviewStep
+                        preview={data()}
+                        choices={choices()}
+                        targetName={targetName()}
+                        targetPersonal={targetPersonal()}
+                        targetSpaces={targetSpaces()}
+                        confirmText={confirmText()}
+                        onConfirmText={setConfirmText}
+                        mode={mode()}
+                        approvalFailed={!!pendingRequestId()}
+                        sourceIsActive={direction() === "out"}
+                        onExport={exportFirst}
+                        onSubmit={() => void runMerge()}
+                      />
+                    }
+                  >
+                    <SpacesStep
                       preview={data()}
                       choices={choices()}
+                      issues={issues()}
+                      onChoice={setChoice}
+                      sourceName={sourceName()}
                       targetName={targetName()}
+                      targetPersonal={targetPersonal()}
                       targetSpaces={targetSpaces()}
-                      confirmText={confirmText()}
-                      onConfirmText={setConfirmText}
-                      mode={mode()}
-                      approvalFailed={!!pendingRequestId()}
-                      sourceIsActive={direction() === "out"}
-                      onExport={() => {
-                        props.onOpenChange(false)
-                        requestSettings("passport")
-                      }}
-                      onSubmit={() => void runMerge()}
+                      targetSpacesState={targetSpacesState()}
+                      onRetryTargetSpaces={() =>
+                        void targetSpacesQuery.refetch()
+                      }
+                      targetSignedIn={!!targetSide()}
                     />
-                  }
-                >
-                  <SpacesStep
-                    preview={data()}
-                    choices={choices()}
-                    issues={issues()}
-                    onChoice={setChoice}
-                    sourceName={sourceName()}
-                    targetName={targetName()}
-                    targetSpaces={targetSpaces()}
-                    targetSignedIn={!!targetSide()}
-                  />
-                </Show>
-              )}
-            </Show>
-          </Match>
-          <Match when={phase() === "waiting"}>
-            <WaitingStep
-              request={finished()}
-              sourceEmail={sourceEmail()}
-              targetEmail={otherIdentity()?.email ?? ""}
-              onSignIn={() => void addAccount()}
-            />
-          </Match>
-          <Match when={phase() === "done"}>
-            <DoneStep
-              request={finished()}
-              preview={previewData()}
-              sourceEmail={sourceEmail()}
-              targetName={targetName()}
-            />
-          </Match>
-        </Switch>
+                  </Show>
+                )}
+              </Show>
+            </Match>
+            <Match when={phase() === "waiting"}>
+              <WaitingStep
+                request={finished()}
+                sourceEmail={sourceEmail()}
+                targetEmail={otherIdentity()?.email ?? ""}
+                onSignIn={() => void addAccount()}
+              />
+            </Match>
+            <Match when={phase() === "done"}>
+              <DoneStep
+                request={finished()}
+                preview={previewData()}
+                sourceEmail={sourceEmail()}
+                targetName={targetName()}
+                keepsThisAccount={direction() === "in"}
+              />
+            </Match>
+          </Switch>
+        </MergeDialogBody>
 
-        <MergeDialogFooter>
+        <MergeDialogFooter divided={overflowing()}>
           <Switch>
             <Match when={phase() === "accounts"}>
               <Button
@@ -682,8 +817,9 @@ function AccountsStep(props: {
           title={<T>This account</T>}
           description={
             <T>
-              Bring another account's Spaces and credits into{" "}
-              <Var name="email">{myEmail()}</Var>. The other account is deleted.
+              Bring another account's Spaces (memories, chats, files) and
+              purchased credits into <Var name="email">{myEmail()}</Var>. The
+              other account is deleted.
             </T>
           }
           testId="merge-direction-in"
@@ -720,7 +856,7 @@ function AccountsStep(props: {
             when={props.direction === "in"}
             fallback={<T>Account to keep</T>}
           >
-            <T>Account to merge into this one</T>
+            <T>Account to delete after its data moves here</T>
           </Show>
         </p>
         <For each={props.others} keyed={(account) => account.id}>
@@ -730,7 +866,20 @@ function AccountsStep(props: {
               value={account().id}
               checked={props.otherChoice === account().id}
               onSelect={() => props.onOtherChoice(account().id)}
-              title={<AccountLine account={sessionIdentity(account())} />}
+              title={
+                <AccountLine
+                  account={sessionIdentity(account())}
+                  caption={
+                    props.direction === "in" ? (
+                      <span class="text-destructive">
+                        <T>Will be deleted</T>
+                      </span>
+                    ) : (
+                      <T>Stays</T>
+                    )
+                  }
+                />
+              }
             />
           )}
         </For>
@@ -814,7 +963,10 @@ function SpacesStep(props: {
   sourceName: string
   onChoice: (source: string, patch: Partial<SpaceChoice>) => void
   targetName: string
+  targetPersonal: string
   targetSpaces: { appID: string; name: string }[]
+  targetSpacesState: "none" | "loading" | "error" | "ready"
+  onRetryTargetSpaces: () => void
   targetSignedIn: boolean
 }) {
   const t = useT()
@@ -862,33 +1014,79 @@ function SpacesStep(props: {
           fallback={
             <T>
               <Var name="source">{props.sourceName}</Var> has only its personal
-              Space. Combine it with <Var name="target">{props.targetName}</Var>
-              's personal Space, or keep it as a Space of its own.
+              Space. Combine it with{" "}
+              <Var name="target">{props.targetPersonal}</Var>, or keep it as a
+              Space of its own.
             </T>
           }
         >
           <T>
-            Memories, chats, agents and files move with their Space. Nothing
-            changes until you confirm.
+            <Var name="n">{props.preview.spaces.length}</Var> Spaces. Choose
+            where each goes; memories, chats, agents and files move with their
+            Space. Nothing changes until you confirm.
           </T>
         </Show>
       </p>
 
-      <div class="space-y-3">
-        <For each={props.preview.spaces} keyed={(space) => space.source}>
-          {(space) => (
-            <SpaceChoiceCard
-              space={space()}
-              choice={props.choices[space().source]}
-              issue={props.issues[space().source]}
-              onChoice={(patch) => props.onChoice(space().source, patch)}
-              targetName={props.targetName}
-              targetSpaces={props.targetSpaces}
-              targetSignedIn={props.targetSignedIn}
-            />
-          )}
-        </For>
-      </div>
+      <Show
+        when={
+          props.targetSpacesState === "none" ||
+          props.targetSpacesState === "ready"
+        }
+        fallback={
+          <Show
+            when={props.targetSpacesState === "error"}
+            fallback={
+              <p
+                class="flex items-center gap-2 text-sm text-muted-foreground"
+                role="status"
+              >
+                <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                <T>
+                  Loading the Spaces of{" "}
+                  <Var name="target">{props.targetName}</Var>…
+                </T>
+              </p>
+            }
+          >
+            <div
+              class="space-y-2"
+              role="alert"
+              data-testid="merge-target-error"
+            >
+              <p class="text-sm text-muted-foreground">
+                <T>
+                  The Spaces of <Var name="target">{props.targetName}</Var>{" "}
+                  couldn't load, so you can't choose where yours go yet.
+                </T>
+              </p>
+              <Button
+                variant="outline"
+                class="min-h-11 md:min-h-9"
+                onClick={() => props.onRetryTargetSpaces()}
+              >
+                <T>Try again</T>
+              </Button>
+            </div>
+          </Show>
+        }
+      >
+        <div class="space-y-3">
+          <For each={props.preview.spaces} keyed={(space) => space.source}>
+            {(space) => (
+              <SpaceChoiceCard
+                space={space()}
+                choice={props.choices[space().source]}
+                issue={props.issues[space().source]}
+                onChoice={(patch) => props.onChoice(space().source, patch)}
+                targetPersonal={props.targetPersonal}
+                targetSpaces={props.targetSpaces}
+                targetSignedIn={props.targetSignedIn}
+              />
+            )}
+          </For>
+        </div>
+      </Show>
     </div>
   )
 }
@@ -898,7 +1096,7 @@ function SpaceChoiceCard(props: {
   choice: SpaceChoice | undefined
   issue: string | undefined
   onChoice: (patch: Partial<SpaceChoice>) => void
-  targetName: string
+  targetPersonal: string
   targetSpaces: { appID: string; name: string }[]
   targetSignedIn: boolean
 }) {
@@ -910,7 +1108,7 @@ function SpaceChoiceCard(props: {
   const intoOptions = () => [
     {
       value: MERGE_INTO_MAIN,
-      label: t(msg("{{name}}'s personal Space"), { name: props.targetName }),
+      label: props.targetPersonal,
     },
     ...props.targetSpaces.map((g) => ({ value: g.appID, label: g.name })),
   ]
@@ -954,8 +1152,8 @@ function SpaceChoiceCard(props: {
                     when={props.targetSpaces.length > 0}
                     fallback={
                       <T>
-                        Combine with <Var name="target">{props.targetName}</Var>
-                        's personal Space
+                        Combine with{" "}
+                        <Var name="target">{props.targetPersonal}</Var>
                       </T>
                     }
                   >
@@ -1008,14 +1206,13 @@ function SpaceChoiceCard(props: {
             }
             title={
               <T>
-                Combine with <Var name="target">{props.targetName}</Var>'s
-                personal Space
+                Combine with <Var name="target">{props.targetPersonal}</Var>
               </T>
             }
             description={
               <T>
                 One personal Space with both histories. Topics with the same
-                name become one.
+                name are combined; all memories are kept.
               </T>
             }
             badge={<RecommendedBadge />}
@@ -1063,6 +1260,7 @@ function ReviewStep(props: {
   preview: AccountMergePreview
   choices: SpaceChoices
   targetName: string
+  targetPersonal: string
   targetSpaces: { appID: string; name: string }[]
   confirmText: string
   onConfirmText: (text: string) => void
@@ -1076,9 +1274,9 @@ function ReviewStep(props: {
   const t = useT()
   const intoName = (into: string) =>
     into === MERGE_INTO_MAIN
-      ? t(msg("{{name}}'s personal Space"), { name: props.targetName })
+      ? props.targetPersonal
       : (props.targetSpaces.find((g) => g.appID === into)?.name ??
-        t(msg("{{name}}'s personal Space"), { name: props.targetName }))
+        props.targetPersonal)
   const moves = () =>
     moveItems(t, {
       spaces: props.preview.spaces,
@@ -1211,6 +1409,8 @@ function DoneStep(props: {
   preview: AccountMergePreview | undefined
   sourceEmail: string
   targetName: string
+  /** The person is in the account that keeps everything. */
+  keepsThisAccount: boolean
 }) {
   const t = useT()
   const spaces = () => props.request?.result?.spaces ?? []
@@ -1226,12 +1426,25 @@ function DoneStep(props: {
         <Show
           when={completed()}
           fallback={
-            <T>
-              Your Spaces and credits are in{" "}
-              <Var name="target">{props.targetName}</Var> now. Ditto is copying
-              files and then deleting{" "}
-              <Var name="email">{props.sourceEmail}</Var>.
-            </T>
+            <Show
+              when={props.keepsThisAccount}
+              fallback={
+                <T>
+                  Spaces and credits from{" "}
+                  <Var name="email">{props.sourceEmail}</Var> are moving to{" "}
+                  <Var name="target">{props.targetName}</Var>. Ditto is copying
+                  files, then deletes{" "}
+                  <Var name="email">{props.sourceEmail}</Var>.
+                </T>
+              }
+            >
+              <T>
+                Spaces and credits from{" "}
+                <Var name="email">{props.sourceEmail}</Var> are moving into this
+                account. Ditto is copying files, then deletes{" "}
+                <Var name="email">{props.sourceEmail}</Var>.
+              </T>
+            </Show>
           }
         >
           <T>

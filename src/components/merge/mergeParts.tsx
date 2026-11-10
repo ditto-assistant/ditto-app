@@ -1,5 +1,5 @@
 import { ArrowRight, TriangleAlert } from "lucide-solid"
-import { For, Show } from "solid-js"
+import { For, onCleanup, Show } from "solid-js"
 import type {
   MergeNotice,
   MergeSourceSpace,
@@ -56,19 +56,62 @@ export function ExpiresIn(props: { at: string }) {
   return (
     <span title={formatMergeTime(props.at)}>
       <T>
-        Expires <Var name="when">{relativeFromNow(props.at)}</Var>
+        Expires <Var name="when">{relativeFromNow(props.at)}</Var>.
       </T>
     </span>
   )
 }
 
+/** Classes for a merge dialog: header, scrolling body, footer in a column. */
+export const MERGE_DIALOG_CLASS =
+  "merge-dialog flex max-h-[85dvh] flex-col overflow-hidden"
+
 /**
- * The actions at the foot of a merge dialog. The drawer scrolls as one, so
- * they stay pinned to its bottom edge, full-bleed over the content.
+ * The scrolling middle of a merge dialog. The header and footer stay put and
+ * only this scrolls, so nothing ever sits under the actions. Reports whether
+ * its content overflows, so the footer can draw a divider only then.
  */
-export function MergeDialogFooter(props: { children: JSX.Element }) {
+export function MergeDialogBody(props: {
+  children: JSX.Element
+  ref?: (element: HTMLDivElement) => void
+  onOverflowChange?: (overflowing: boolean) => void
+  testId?: string
+}) {
+  let observer: ResizeObserver | undefined
+  onCleanup(() => observer?.disconnect())
+  const attach = (element: HTMLDivElement) => {
+    props.ref?.(element)
+    const measure = () =>
+      props.onOverflowChange?.(element.scrollHeight > element.clientHeight + 1)
+    if (typeof ResizeObserver === "undefined") return
+    observer = new ResizeObserver(measure)
+    observer.observe(element)
+    const content = element.firstElementChild
+    if (content) observer.observe(content)
+  }
   return (
-    <DialogFooter class="sticky -bottom-4 z-10 -mx-[var(--app-feedback-inset,1.5rem)] gap-2 border-t border-border bg-[var(--app-surface)] px-[var(--app-feedback-inset,1.5rem)] pt-3 pb-4">
+    <div
+      ref={attach}
+      class="merge-dialog-body -mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-1"
+      data-testid={props.testId}
+    >
+      <div class="space-y-4">{props.children}</div>
+    </div>
+  )
+}
+
+/** The actions at the foot of a merge dialog; divided only when the body scrolls. */
+export function MergeDialogFooter(props: {
+  children: JSX.Element
+  divided?: boolean
+}) {
+  return (
+    <DialogFooter
+      class={cn(
+        "shrink-0 gap-2 border-t pt-3",
+        props.divided ? "border-border" : "border-transparent"
+      )}
+    >
       {props.children}
     </DialogFooter>
   )
@@ -201,7 +244,10 @@ export function ChoiceOption(props: {
  */
 export function RadioList<V extends string>(props: {
   name: string
-  label: string
+  /** The id of the visible label for the group. */
+  labelledBy?: string
+  /** An accessible name when there's no visible label. */
+  label?: string
   value: V | ""
   options: { value: V; label: string; detail?: string }[]
   onChange: (value: V) => void
@@ -211,7 +257,8 @@ export function RadioList<V extends string>(props: {
   return (
     <div
       role="radiogroup"
-      aria-label={props.label}
+      aria-labelledby={props.labelledBy}
+      aria-label={props.labelledBy ? undefined : props.label}
       class="divide-y divide-border rounded-md border border-border"
       data-testid={props.testId}
     >
@@ -379,9 +426,14 @@ export function blockerCopy(
         fix: t(msg("Disconnect the bucket in Settings › Storage first.")),
       }
     default:
+      // An unknown code: the backend's own text is never shown.
       return {
-        title: notice.detail ?? t(msg("Something needs attention first")),
-        fix: "",
+        title: t(msg("Something needs attention before it can be merged")),
+        fix: t(
+          msg(
+            "Send feedback from Settings › Help and feedback so the team can look."
+          )
+        ),
       }
   }
 }
@@ -453,9 +505,10 @@ function notMovedCopy(
         ),
       }
     default:
+      // An unknown code: the backend's own text is never shown.
       return {
-        title: notice.detail ?? t(msg("Other account settings")),
-        what: notice.detail ? "" : t(msg("Deleted with the account.")),
+        title: t(msg("Other account settings")),
+        what: t(msg("Deleted with the account.")),
       }
   }
 }

@@ -11,6 +11,7 @@ import {
   canContinue,
   defaultSpaceChoices,
   emailsMatch,
+  mergeLocks,
   mergeRunMode,
   personalSpaceDefaultName,
   planIssues,
@@ -343,5 +344,35 @@ describe("merge request summary", () => {
         notMoved: [],
       })
     }
+  })
+})
+
+describe("mergeLocks", () => {
+  it("blocks a new account merge while one is open or needs finishing", () => {
+    expect(mergeLocks([request({ status: "pending" })])).toEqual({
+      accountMergeOpen: true,
+      accountMergeRunning: false,
+    })
+    expect(mergeLocks([request({ status: "running" })])).toEqual({
+      accountMergeOpen: true,
+      accountMergeRunning: true,
+    })
+    expect(
+      mergeLocks([request({ status: "failed", errorCode: "finish_failed" })])
+        .accountMergeOpen
+    ).toBe(true)
+  })
+
+  it("leaves both open when requests are finished, cancelled or absent", () => {
+    for (const requests of [
+      [],
+      [request({ status: "completed" })],
+      [request({ status: "cancelled" })],
+      [request({ status: "failed", errorCode: "other" })],
+    ])
+      expect(mergeLocks(requests)).toEqual({
+        accountMergeOpen: false,
+        accountMergeRunning: false,
+      })
   })
 })
