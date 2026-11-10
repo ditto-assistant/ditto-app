@@ -726,6 +726,11 @@ export function createChatSocketClient(
   let backgrounded = false
 
   const topics = new Set<string>()
+  // A rejection is terminal for this subscription attempt. Keeping it in the
+  // full desired set retries it whenever ANY other topic changes or we reconnect.
+  // Explicit attempts may retry after backoff (e.g. a newly created thread),
+  // but reconnect/visibility wakeups must never resurrect a rejected topic.
+  const deniedTopics = new Map<string, { attempts: number; retryAt: number }>()
   const activeStreams = new Set<string>()
   const lastEventIDs = readChatSocketLastEventIDs(userID)
   const pendingSends: string[] = []
@@ -1287,6 +1292,26 @@ export function createChatSocketClient(
   }
 
   function handleServerEvent(event: ChatSocketEvent) {
+    if (event.type === "error" && event.code === "topic_forbidden" && event.topic) {
+      const previous = deniedTopics.get(event.topic)
+      const attempts = (previous?.attempts ?? 0) + 1
+      deniedTopics.set(event.topic, {
+        attempts,
+        retryAt:
+          Date.now() +
+          Math.min(300_000, 30_000 * 2 ** Math.min(attempts - 1, 4)),
+      })
+      topics.delete(event.topic)
+      delete lastEventIDs[event.topic]
+      flushPersist()
+      // One error reaches the toast/inbox per rejected topic, even if the
+      // backend supplied a fresh reference for each frame. Healthy topics and
+      // the socket stay connected; no reconnect can fix an authorization denial.
+      if (previous) return
+    }
+    if (event.type === "subscribed" && event.topic) {
+      deniedTopics.delete(event.topic)
+    }
     // Transport cursors are per TOPIC, while stream rendering is deduped by
     // (streamID, seq) across the thread + userstream fan-out. Record the raw
     // frame before stream dedupe so both topic cursors advance even when the
@@ -1498,6 +1523,8 @@ export function createChatSocketClient(
     },
     subscribe(topic) {
       if (!topic || topics.has(topic)) return
+      const denied = deniedTopics.get(topic)
+      if (denied && Date.now() < denied.retryAt) return
       topics.add(topic)
       // Send the FULL set (server reconciles to it). Not open: resent in onopen.
       if (socket && socketOpen && socket.readyState === WS_OPEN) {
@@ -1512,9 +1539,9 @@ export function createChatSocketClient(
       // each turn's `["sessions"]` invalidation, activeThreadId()/activeKgID()
       // can transiently flip, re-running the effect and — if we dropped — killing
       // the live thread subscription mid-stream (the "streams stop after 1-2
-      // messages" bug). Extra subscriptions are harmless (the FE renders only the
-      // active thread; off-thread frames are ignored/rehydrated) and are exactly
-      // the multi-stream direction. The set is re-sent verbatim on reconnect.
+      // messages" bug). Retained topics are pruned on topic_forbidden so a
+      // removed thread cannot poison subsequent subscribe sets. Off-thread
+      // streams still receive their terminal frames.
     },
     subscribedTopics: () => [...topics],
     lastEventID: (topic) => lastEventIDs[topic] ?? "",
