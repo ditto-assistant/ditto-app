@@ -141,15 +141,27 @@ describe("resource credit usage", () => {
   it("omits progress for zero capacity and retains positive capacity progress", () => {
     mocks.snapshot = resourcesFixture({
       capacities: [
-        { resource: "space", limit: 0, used: 0, reserved: 0 },
+        { resource: "app", limit: 0, used: 0, reserved: 0 },
         { resource: "published_site", limit: 2, used: 1, reserved: 0 },
       ],
     })
     render(() => <ResourceUsageCard />)
-    expect(screen.queryByRole("progressbar", { name: "Spaces" })).toBeNull()
+    expect(
+      screen.queryByRole("progressbar", { name: "Developer-distribution apps" })
+    ).toBeNull()
     expect(
       screen.getByRole("progressbar", { name: "Published sites" })
     ).toHaveAttribute("max", "2")
+  })
+
+  it("shows spaces as unlimited, with no progress toward a cap", () => {
+    mocks.snapshot = resourcesFixture({
+      capacities: [{ resource: "space", limit: -1, used: 37, reserved: 0 }],
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Spaces")).toBeTruthy()
+    expect(screen.getByText(/37 \/\s*Unlimited/)).toBeTruthy()
+    expect(screen.queryByRole("progressbar", { name: "Spaces" })).toBeNull()
   })
 
   it("hides unavailable allowances without inventing a quota", () => {
