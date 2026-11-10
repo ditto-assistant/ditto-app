@@ -59,14 +59,28 @@ interface SimPlanSpace {
   name?: string
 }
 
+interface SimRequestSummary {
+  spaces: SimSourceSpace[]
+  credits: number
+  notMoved: SimNotice[]
+}
+
 interface SimRequest {
   id: string
   sourceUid: string
   targetUid: string
   targetEmail: string
   plan: { spaces: SimPlanSpace[] }
-  status: "pending" | "running" | "completed" | "cancelled" | "expired"
+  status:
+    | "pending"
+    | "running"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | "expired"
   stage: string
+  errorCode?: string
+  summary: SimRequestSummary
   sourceApprovedAt: string
   targetApprovedAt?: string
   approvedAtMs?: number
@@ -247,7 +261,7 @@ const notMoved = (uid: string): SimNotice[] => {
 }
 
 const personalSpaceName = (account: SimulatorAccount) =>
-  `${account.displayName}'s personal space`
+  `${account.displayName}'s personal Space`
 
 // --------------------------------------------------------------------------
 // Requests
@@ -258,27 +272,56 @@ let requestCounter = 0
 
 const isoIn = (ms: number) => new Date(Date.now() + ms).toISOString()
 
+const summaryFor = (uid: string): SimRequestSummary => ({
+  spaces: simulatorAccountSpaces(uid),
+  credits: credits(uid),
+  notMoved: notMoved(uid),
+})
+
+const remotePlan = () => ({
+  spaces: [
+    { source: "main", action: "merge" as const, into: "main" },
+    { source: "sim-agency-clients", action: "move" as const },
+  ],
+})
+
 function seedRequests(): SimRequest[] {
-  if (!simulatorMergeFlag("incoming")) return []
-  return [
-    {
+  const seeds: SimRequest[] = []
+  if (simulatorMergeFlag("incoming"))
+    seeds.push({
       id: "sim-merge-incoming",
       sourceUid: SIM_REMOTE_ACCOUNT.uid,
       targetUid: SIM_PRIMARY_ACCOUNT.uid,
       targetEmail: SIM_PRIMARY_ACCOUNT.email,
-      plan: {
-        spaces: [
-          { source: "main", action: "merge", into: "main" },
-          { source: "sim-agency-clients", action: "move" },
-        ],
-      },
+      plan: remotePlan(),
       status: "pending",
       stage: "requested",
       sourceApprovedAt: isoIn(-20 * 60 * 1000),
       expiresAt: isoIn(23 * 60 * 60 * 1000),
       result: {},
-    },
-  ]
+      summary: summaryFor(SIM_REMOTE_ACCOUNT.uid),
+    })
+  if (simulatorMergeFlag("failed")) {
+    const request: SimRequest = {
+      id: "sim-merge-failed",
+      sourceUid: SIM_REMOTE_ACCOUNT.uid,
+      targetUid: SIM_PRIMARY_ACCOUNT.uid,
+      targetEmail: SIM_PRIMARY_ACCOUNT.email,
+      plan: remotePlan(),
+      status: "failed",
+      stage: "data_moved",
+      errorCode: "finish_failed",
+      sourceApprovedAt: isoIn(-3 * 60 * 60 * 1000),
+      targetApprovedAt: isoIn(-2 * 60 * 60 * 1000),
+      expiresAt: isoIn(21 * 60 * 60 * 1000),
+      completedAt: isoIn(-90 * 60 * 1000),
+      result: {},
+      summary: summaryFor(SIM_REMOTE_ACCOUNT.uid),
+    }
+    request.result = mergeResult(request)
+    seeds.push(request)
+  }
+  return seeds
 }
 
 /** Restore the seeds (tests). */
@@ -330,6 +373,8 @@ function requestJSON(request: SimRequest, caller: string) {
     expiresAt: request.expiresAt,
     completedAt: request.completedAt,
     result: request.result,
+    errorCode: request.errorCode,
+    summary: request.summary,
   }
 }
 
@@ -569,6 +614,7 @@ export const accountMergeRoutes: SimulatorRoute[] = [
       sourceApprovedAt: new Date().toISOString(),
       expiresAt: isoIn(24 * 60 * 60 * 1000),
       result: {},
+      summary: summaryFor(uid),
     }
     requests.push(request)
     return requestJSON(request, uid)
@@ -589,6 +635,24 @@ export const accountMergeRoutes: SimulatorRoute[] = [
     request.targetApprovedAt = new Date().toISOString()
     request.approvedAtMs = Date.now()
     request.result = mergeResult(request)
+    return requestJSON(request, uid)
+  }),
+  route("POST", "/api/v5/account-merge/:id/retry", (ctx) => {
+    const uid = actingUid(ctx)
+    const request = requests.find(
+      (r) =>
+        r.id === ctx.params.id && (r.sourceUid === uid || r.targetUid === uid)
+    )
+    if (
+      !request ||
+      request.status !== "failed" ||
+      request.errorCode !== "finish_failed"
+    )
+      return coded(404, "account_merge_not_found", "Not found")
+    request.status = "running"
+    request.errorCode = undefined
+    request.completedAt = undefined
+    request.approvedAtMs = Date.now()
     return requestJSON(request, uid)
   }),
   route("POST", "/api/v5/account-merge/:id/cancel", (ctx) => {

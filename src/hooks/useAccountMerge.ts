@@ -10,6 +10,7 @@ import {
   createAccountMerge,
   type MergePlan,
   previewAccountMerge,
+  retryAccountMerge,
 } from "@/api/accountMerge"
 import {
   type AccessibleKnowledgeGraph,
@@ -234,4 +235,28 @@ export function useRunAccountMerge() {
         })
     },
   }))
+}
+
+/** Run a failed finish again (the data already moved; copying is idempotent). */
+export function useRetryAccountMerge() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const mutation = useMutation<AccountMergeRequest, Error, { id: string }>(
+    () => ({
+      mutationFn: async ({ id }) => unwrap(await retryAccountMerge(id)),
+      onSuccess: async () => {
+        await queryClient.invalidateQueries({
+          queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+        })
+      },
+      onError: (error, vars) => {
+        notifyError(error, t, {
+          operation: t(msg("Couldn't restart finishing the merge")),
+          where: WHERE,
+          onRetry: () => void mutation.mutate(vars).catch(() => {}),
+        })
+      },
+    })
+  )
+  return mutation
 }

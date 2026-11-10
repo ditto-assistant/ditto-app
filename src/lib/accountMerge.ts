@@ -34,7 +34,7 @@ export function personalSpaceDefaultName(
   account: Pick<MergeAccount, "displayName" | "email">
 ): string {
   const who = account.displayName.trim() || account.email.trim()
-  return who ? `${who}'s personal space` : "Personal space"
+  return who ? `${who}'s personal Space` : "Personal Space"
 }
 
 /**
@@ -128,10 +128,10 @@ export function emailsMatch(typed: string, email: string): boolean {
   return want !== "" && typed.trim().toLowerCase() === want
 }
 
-/** A Space name typed to confirm a Space merge must match exactly. */
+/** A Space name typed to confirm a Space merge, in any letter case. */
 export function spaceNameMatches(typed: string, name: string): boolean {
-  const want = name.trim()
-  return want !== "" && typed.trim() === want
+  const want = name.trim().toLowerCase()
+  return want !== "" && typed.trim().toLowerCase() === want
 }
 
 export type WizardStep = "accounts" | "spaces" | "review"

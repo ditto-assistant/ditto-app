@@ -54,6 +54,7 @@ const MergeSpacePlanSchema = z.object({
   /** The new Space's name when the personal Space moves. */
   name: optionalString,
 })
+export type MergeSpacePlanChoice = z.infer<typeof MergeSpacePlanSchema>
 
 const MergePlanSchema = z.object({
   spaces: list(MergeSpacePlanSchema),
@@ -113,6 +114,23 @@ const AccountMergeStatusSchema = z.enum([
   "expired",
 ])
 
+// What the source saw when it asked: each Space with its counts, the credits
+// that move and what won't. Older backends omit it; read that as empty.
+const EMPTY_REQUEST_SUMMARY = { spaces: [], credits: 0, notMoved: [] }
+const AccountMergeRequestSummarySchema = z
+  .preprocess(
+    (v) => v ?? undefined,
+    z
+      .object({
+        spaces: list(MergeSourceSpaceSchema),
+        credits: z.number().nonnegative().catch(0),
+        notMoved: list(MergeNoticeSchema),
+      })
+      .optional()
+  )
+  .catch(undefined)
+  .transform((v) => v ?? EMPTY_REQUEST_SUMMARY)
+
 const AccountMergeRequestSchema = z.object({
   id: z.string(),
   source: MergeAccountSchema,
@@ -131,6 +149,7 @@ const AccountMergeRequestSchema = z.object({
     .preprocess((v) => v ?? undefined, AccountMergeResultSchema.optional())
     .catch(undefined),
   errorCode: optionalString,
+  summary: AccountMergeRequestSummarySchema,
 })
 export type AccountMergeRequest = z.infer<typeof AccountMergeRequestSchema>
 
@@ -179,6 +198,17 @@ export async function approveAccountMerge(
     `${ACCOUNT_MERGE_PATH}/${encodeURIComponent(id)}/approve`,
     AccountMergeRequestSchema,
     { method: "POST", user, body: { confirmEmail } }
+  )
+}
+
+/** Re-run the finish (file copy, then deletion) of a merge whose data moved. */
+export async function retryAccountMerge(
+  id: string
+): Promise<Result<AccountMergeRequest>> {
+  return fetchDittoAPI(
+    `${ACCOUNT_MERGE_PATH}/${encodeURIComponent(id)}/retry`,
+    AccountMergeRequestSchema,
+    { method: "POST", body: {} }
   )
 }
 

@@ -21557,10 +21557,32 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   button[data-slot="button"]:hover:not(:disabled) {
   opacity: 0.88;
 }
+/* Destructive actions keep their meaning in a drawer: the neutral-ink rule
+   above stops at default/primary, and this arm (same specificity, later)
+   paints only data-variant="destructive" with the destructive tokens. */
+#v2-top-drawer-root
+  .top-drawer-dialog
+  button[data-slot="button"][data-variant="destructive"],
+#v2-top-drawer-root
+  .top-drawer-dialog
+  [data-slot="dialog-footer"]
+  button[data-slot="button"][data-variant="destructive"] {
+  border-color: var(--destructive);
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+}
 #v2-top-drawer-root
   .top-drawer-dialog
   :is(button, input, textarea, select):focus-visible {
   box-shadow: none;
+}
+/* The shadow ring is off in drawers; keep keyboard focus visible with an
+   outline in the ink color instead. */
+#v2-top-drawer-root
+  .top-drawer-dialog
+  :is(button, input, textarea, select, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
 }
 body:has(
     #v2-top-drawer-root .top-drawer-peek,

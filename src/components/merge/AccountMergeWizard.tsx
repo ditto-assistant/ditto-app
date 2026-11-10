@@ -22,13 +22,12 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { ThemedSelect } from "@/components/ui/themed-select"
 import { useAuth } from "@/hooks/useAuth"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import {
   type MergeSide,
   useAccountMergePreview,
@@ -58,11 +57,15 @@ import {
   blockerCopy,
   ChoiceOption,
   DeletionWarning,
-  formatMergeTime,
+  ExpiresIn,
   identityLabel,
+  MergeDialogFooter,
   type MergeIdentity,
   MergePath,
-  notMovedCopy,
+  MergeReview,
+  moveItems,
+  notMovedItems,
+  RadioList,
   RecommendedBadge,
   ReviewList,
   SpaceCounts,
@@ -257,6 +260,17 @@ export function AccountMergeWizard(props: {
     return clash && target.email ? target.email : name
   }
 
+  const sourceName = () => {
+    const source = sourceIdentity()
+    if (!source) return t(msg("The other account"))
+    const name = identityLabel(source)
+    const target = targetIdentity()
+    const clash =
+      !!target &&
+      name.trim().toLowerCase() === identityLabel(target).trim().toLowerCase()
+    return clash && source.email ? source.email : name
+  }
+
   const addAccount = async () => {
     const back = `${window.location.pathname}${window.location.search}${window.location.hash}`
     props.onOpenChange(false)
@@ -339,7 +353,7 @@ export function AccountMergeWizard(props: {
       await auth.switchAccount(session.id)
       await auth.removeAccount(leaving)
       toast.success(
-        t(msg("Accounts merged. You're now using {{account}}."), {
+        t(msg("Merge started. You're now using {{account}}."), {
           account: session.email ?? identityLabel(sessionIdentity(session)),
         })
       )
@@ -377,7 +391,9 @@ export function AccountMergeWizard(props: {
       case "waiting":
         return t(msg("Merge requested"))
       case "done":
-        return t(msg("Accounts merged"))
+        return finished()?.status === "completed"
+          ? t(msg("Accounts merged"))
+          : t(msg("Merge started"))
     }
   }
 
@@ -474,6 +490,11 @@ export function AccountMergeWizard(props: {
                       onConfirmText={setConfirmText}
                       mode={mode()}
                       approvalFailed={!!pendingRequestId()}
+                      sourceIsActive={direction() === "out"}
+                      onExport={() => {
+                        props.onOpenChange(false)
+                        requestSettings("passport")
+                      }}
                       onSubmit={() => void runMerge()}
                     />
                   }
@@ -483,6 +504,7 @@ export function AccountMergeWizard(props: {
                     choices={choices()}
                     issues={issues()}
                     onChoice={setChoice}
+                    sourceName={sourceName()}
                     targetName={targetName()}
                     targetSpaces={targetSpaces()}
                     targetSignedIn={!!targetSide()}
@@ -494,6 +516,7 @@ export function AccountMergeWizard(props: {
           <Match when={phase() === "waiting"}>
             <WaitingStep
               request={finished()}
+              sourceEmail={sourceEmail()}
               targetEmail={otherIdentity()?.email ?? ""}
               onSignIn={() => void addAccount()}
             />
@@ -508,8 +531,7 @@ export function AccountMergeWizard(props: {
           </Match>
         </Switch>
 
-        {/* The drawer scrolls as one; the actions stay in reach at its foot. */}
-        <DialogFooter class="sticky -bottom-4 z-10 -mx-[var(--app-feedback-inset,1.5rem)] gap-2 border-t border-border bg-[var(--app-surface)] px-[var(--app-feedback-inset,1.5rem)] pt-3 pb-4">
+        <MergeDialogFooter>
           <Switch>
             <Match when={phase() === "accounts"}>
               <Button
@@ -621,7 +643,7 @@ export function AccountMergeWizard(props: {
               </Show>
             </Match>
           </Switch>
-        </DialogFooter>
+        </MergeDialogFooter>
       </DialogContent>
     </Dialog>
   )
@@ -673,10 +695,16 @@ function AccountsStep(props: {
           onSelect={() => props.onDirection("out")}
           title={<T>The other account</T>}
           description={
-            <T>
-              Move <Var name="email">{myEmail()}</Var> into another account.
-              This account is deleted.
-            </T>
+            <>
+              <T>
+                Move <Var name="email">{myEmail()}</Var> into another account.
+              </T>{" "}
+              <span class="text-destructive">
+                <T>
+                  <Var name="email">{myEmail()}</Var> will be deleted.
+                </T>
+              </span>
+            </>
           }
           testId="merge-direction-out"
         />
@@ -782,6 +810,8 @@ function SpacesStep(props: {
   preview: AccountMergePreview
   choices: SpaceChoices
   issues: Record<string, string>
+  /** The account merged away, by name (by email when names clash). */
+  sourceName: string
   onChoice: (source: string, patch: Partial<SpaceChoice>) => void
   targetName: string
   targetSpaces: { appID: string; name: string }[]
@@ -831,9 +861,9 @@ function SpacesStep(props: {
           when={others().length > 0}
           fallback={
             <T>
-              This account has only its personal Space. Combine it with{" "}
-              <Var name="target">{props.targetName}</Var>'s personal Space, or
-              keep it as a Space of its own.
+              <Var name="source">{props.sourceName}</Var> has only its personal
+              Space. Combine it with <Var name="target">{props.targetName}</Var>
+              's personal Space, or keep it as a Space of its own.
             </T>
           }
         >
@@ -954,13 +984,15 @@ function SpaceChoiceCard(props: {
                 }
               >
                 {props.targetSpaces.length > 0 ? (
-                  <ThemedSelect
+                  <RadioList
+                    name={`merge-into-${props.space.source}`}
+                    label={t(msg("Space to combine {{name}} with"), {
+                      name: props.space.name,
+                    })}
                     value={props.choice?.into || MERGE_INTO_MAIN}
                     options={intoOptions()}
                     onChange={(into) => props.onChoice({ into })}
-                    aria-label={t(msg("Space to combine {{name}} with"), {
-                      name: props.space.name,
-                    })}
+                    testId={`merge-into-${props.space.source}`}
                   />
                 ) : undefined}
               </ChoiceOption>
@@ -982,7 +1014,7 @@ function SpaceChoiceCard(props: {
             }
             description={
               <T>
-                One personal Space with both histories. Subjects with the same
+                One personal Space with both histories. Topics with the same
                 name become one.
               </T>
             }
@@ -1036,6 +1068,9 @@ function ReviewStep(props: {
   onConfirmText: (text: string) => void
   mode: "both_on_device" | "source_only"
   approvalFailed: boolean
+  /** The account merged away is the one signed in: it can export itself. */
+  sourceIsActive: boolean
+  onExport: () => void
   onSubmit: () => void
 }) {
   const t = useT()
@@ -1044,53 +1079,13 @@ function ReviewStep(props: {
       ? t(msg("{{name}}'s personal Space"), { name: props.targetName })
       : (props.targetSpaces.find((g) => g.appID === into)?.name ??
         t(msg("{{name}}'s personal Space"), { name: props.targetName }))
-  const moves = () => [
-    ...props.preview.spaces.map((space) => {
-      const choice = props.choices[space.source]
-      const name = space.main ? t(msg("Personal Space")) : space.name
-      const where =
-        choice?.action === "merge"
-          ? t(msg("{{space}} → combined with {{into}}"), {
-              space: name,
-              into: intoName(choice.into),
-            })
-          : space.main
-            ? t(msg("{{space}} → new Space “{{name}}”"), {
-                space: name,
-                name: choice?.name.trim() ?? "",
-              })
-            : t(msg("{{space}} → moves as its own Space"), { space: name })
-      const parts = summaryParts(t, space.summary)
-      return {
-        key: space.source,
-        title: where,
-        detail: parts.length > 0 ? parts.join(" · ") : t(msg("Empty")),
-      }
-    }),
-    {
-      key: "credits",
-      title:
-        props.preview.credits > 0
-          ? t(msg("{{amount}} in purchased credits"), {
-              amount: formatDollarBalance(props.preview.credits),
-            })
-          : t(msg("No purchased credits to move")),
-      detail: t(
-        msg("Bookmarks, drafts and automations move with their Spaces.")
-      ),
-    },
-  ]
-  const staying = () => [
-    ...props.preview.notMoved.map((notice) => {
-      const copy = notMovedCopy(t, notice)
-      return { key: notice.code, title: copy.title, detail: copy.what }
-    }),
-    {
-      key: "sharing",
-      title: t(msg("Sharing settings on moved Spaces")),
-      detail: t(msg("Share them again from the account you keep.")),
-    },
-  ]
+  const moves = () =>
+    moveItems(t, {
+      spaces: props.preview.spaces,
+      choiceFor: (source) => props.choices[source],
+      intoName,
+      credits: props.preview.credits,
+    })
   const emailId = "account-merge-confirm-email"
   return (
     <form
@@ -1102,22 +1097,15 @@ function ReviewStep(props: {
         props.onSubmit()
       }}
     >
-      <div class="space-y-4">
-        <ReviewList
-          title={
-            <T>
-              Moves to <Var name="target">{props.targetName}</Var>
-            </T>
-          }
-          items={moves()}
-          testId="merge-review-moves"
-        />
-        <ReviewList
-          title={<T>Doesn't move</T>}
-          items={staying()}
-          testId="merge-review-not-moved"
-        />
-      </div>
+      <MergeReview
+        title={
+          <T>
+            Moves to <Var name="target">{props.targetName}</Var>
+          </T>
+        }
+        moves={moves()}
+        notMoved={notMovedItems(t, props.preview.notMoved)}
+      />
       <DeletionWarning email={props.preview.account.email}>
         <Show when={props.mode === "source_only"}>
           <p class="text-muted-foreground">
@@ -1126,6 +1114,26 @@ function ReviewStep(props: {
               its own sign-in. Nothing moves until then.
             </T>
           </p>
+        </Show>
+        <Show
+          when={props.sourceIsActive}
+          fallback={
+            <p class="text-muted-foreground">
+              <T>
+                To keep a copy, export it while signed in to{" "}
+                <Var name="email">{props.preview.account.email}</Var>.
+              </T>
+            </p>
+          }
+        >
+          <button
+            type="button"
+            class="min-h-11 text-left text-sm font-medium text-foreground underline underline-offset-4 md:min-h-0"
+            onClick={() => props.onExport()}
+            data-testid="merge-export-first"
+          >
+            <T>Export a copy first</T>
+          </button>
         </Show>
       </DeletionWarning>
       <Show when={props.approvalFailed}>
@@ -1162,31 +1170,29 @@ function ReviewStep(props: {
 
 function WaitingStep(props: {
   request: AccountMergeRequest | null
+  sourceEmail: string
   targetEmail: string
   onSignIn: () => void
 }) {
-  const expires = () => {
-    const at = props.request?.expiresAt
-    return at ? formatMergeTime(at) : ""
-  }
+  const target = () => props.request?.target.email || props.targetEmail
   return (
     <div class="space-y-3" role="status" data-testid="merge-step-waiting">
       <p class="text-sm text-foreground">
         <T>
-          Waiting for{" "}
-          <Var name="email">
-            {props.request?.target.email || props.targetEmail}
-          </Var>{" "}
-          to approve. Sign in to that account, open Settings › Account › Merge
-          or delete account, and approve the request.
+          Waiting for <Var name="email">{target()}</Var> to approve. Sign in to
+          that account, open Settings › Account › Merge or delete account, and
+          approve the request.
         </T>
       </p>
       <p class="text-sm text-muted-foreground">
         <T>
-          Nothing moves until then. The request expires{" "}
-          <Var name="when">{expires()}</Var>, and you can cancel it from the
-          same page.
-        </T>
+          Ditto deletes <Var name="source">{props.sourceEmail}</Var> after{" "}
+          <Var name="target">{target()}</Var> approves. Nothing moves until
+          then, and you can cancel the request from the same page.
+        </T>{" "}
+        <Show when={props.request?.expiresAt}>
+          {(at) => <ExpiresIn at={at()} />}
+        </Show>
       </p>
       <Button
         variant="outline"
@@ -1213,12 +1219,27 @@ function DoneStep(props: {
       ? t(msg("Personal Space"))
       : (props.preview?.spaces.find((s) => s.source === source)?.name ??
         fallback)
+  const completed = () => props.request?.status === "completed"
   return (
     <div class="space-y-3" data-testid="merge-step-done">
       <p class="text-sm text-foreground" role="status">
-        <T>
-          Everything moved to <Var name="target">{props.targetName}</Var>.
-        </T>
+        <Show
+          when={completed()}
+          fallback={
+            <T>
+              Your Spaces and credits are in{" "}
+              <Var name="target">{props.targetName}</Var> now. Ditto is copying
+              files and then deleting{" "}
+              <Var name="email">{props.sourceEmail}</Var>.
+            </T>
+          }
+        >
+          <T>
+            Done. Everything that moves is in{" "}
+            <Var name="target">{props.targetName}</Var>, and Ditto deleted{" "}
+            <Var name="email">{props.sourceEmail}</Var>.
+          </T>
+        </Show>
       </p>
       <ReviewList
         title={<T>Moved</T>}
@@ -1245,13 +1266,14 @@ function DoneStep(props: {
         ]}
         testId="merge-done-moved"
       />
-      <p class="text-sm text-muted-foreground">
-        <T>
-          Ditto is copying files and deleting{" "}
-          <Var name="email">{props.sourceEmail}</Var>. This takes a few minutes;
-          you can keep using Ditto.
-        </T>
-      </p>
+      <Show when={!completed()}>
+        <p class="text-sm text-muted-foreground">
+          <T>
+            Finishing takes a few minutes. You can keep using Ditto, and
+            Settings › Account shows when it's done.
+          </T>
+        </p>
+      </Show>
     </div>
   )
 }

@@ -4,6 +4,7 @@ import type {
   AccountMergeRequest,
   MergeSourceSpace,
 } from "@/api/accountMerge"
+import { AccountMergeRequestsSchema } from "@/api/accountMerge"
 import { EMPTY_SPACE_MERGE_SUMMARY } from "@/api/spaceMerge"
 import {
   buildMergePlan,
@@ -57,6 +58,7 @@ const request = (
   stage: "requested",
   role: "source",
   expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  summary: { spaces: [], credits: 0, notMoved: [] },
   ...overrides,
 })
 
@@ -66,7 +68,7 @@ describe("account merge plan defaults", () => {
     expect(choices.main).toEqual({
       action: "merge",
       into: "main",
-      name: "Christian's personal space",
+      name: "Christian's personal Space",
     })
     expect(choices["app-work"]).toMatchObject({ action: "move" })
   })
@@ -93,7 +95,7 @@ describe("account merge plan defaults", () => {
   it("names the moved personal Space after the email when there is no name", () => {
     expect(
       personalSpaceDefaultName({ displayName: " ", email: "a@b.co" })
-    ).toBe("a@b.co's personal space")
+    ).toBe("a@b.co's personal Space")
   })
 })
 
@@ -167,9 +169,11 @@ describe("typed confirmation", () => {
     expect(emailsMatch("", "")).toBe(false)
   })
 
-  it("matches a Space name exactly", () => {
+  it("matches a Space name in any letter case, trimmed", () => {
     expect(spaceNameMatches(" Research ", "Research")).toBe(true)
-    expect(spaceNameMatches("research", "Research")).toBe(false)
+    expect(spaceNameMatches("research", "Research")).toBe(true)
+    expect(spaceNameMatches("Researc", "Research")).toBe(false)
+    expect(spaceNameMatches("", " ")).toBe(false)
   })
 })
 
@@ -287,5 +291,57 @@ describe("visibleMergeRequests", () => {
       now
     )
     expect(shown.map((r) => r.id)).toEqual(["live", "running", "done"])
+  })
+})
+
+describe("merge request summary", () => {
+  const base = {
+    id: "r",
+    source: { uid: "s", email: "s@x.co", displayName: "S" },
+    target: { uid: "t", email: "t@x.co", displayName: "T" },
+    plan: { spaces: [] },
+    status: "pending",
+    stage: "requested",
+    role: "target",
+    expiresAt: "2026-11-11T00:00:00Z",
+    result: {},
+  }
+
+  it("reads the source's preview the request carries", () => {
+    const parsed = AccountMergeRequestsSchema.parse({
+      requests: [
+        {
+          ...base,
+          summary: {
+            spaces: [
+              {
+                source: "main",
+                name: "Personal Space",
+                main: true,
+                summary: { memories: 3, threads: 1, files: 0 },
+              },
+            ],
+            credits: 5_000_000_000,
+            notMoved: [{ code: "api_keys", count: 2 }],
+          },
+        },
+      ],
+    })
+    expect(parsed.requests[0].summary.credits).toBe(5_000_000_000)
+    expect(parsed.requests[0].summary.spaces[0].summary.memories).toBe(3)
+    expect(parsed.requests[0].summary.notMoved[0].code).toBe("api_keys")
+  })
+
+  it("reads an older backend's request, without a summary, as empty", () => {
+    for (const summary of [undefined, null, "bad"]) {
+      const parsed = AccountMergeRequestsSchema.parse({
+        requests: [{ ...base, summary }],
+      })
+      expect(parsed.requests[0].summary).toEqual({
+        spaces: [],
+        credits: 0,
+        notMoved: [],
+      })
+    }
   })
 })

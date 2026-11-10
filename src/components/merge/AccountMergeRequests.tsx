@@ -1,6 +1,6 @@
 import { CircleCheck, Loader2 } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
-import type { AccountMergeRequest, MergePlan } from "@/api/accountMerge"
+import type { AccountMergeRequest } from "@/api/accountMerge"
 import { MERGE_INTO_MAIN } from "@/api/spaceMerge"
 import {
   SettingsGroup,
@@ -12,7 +12,6 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -22,89 +21,71 @@ import {
   useAccountMergeRequests,
   useApproveAccountMerge,
   useCancelAccountMerge,
+  useRetryAccountMerge,
 } from "@/hooks/useAccountMerge"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { emailsMatch, visibleMergeRequests } from "@/lib/accountMerge"
+import { formatDollarBalance } from "@/lib/billingFormat"
+import { sendErrorFeedback, type UserFacingError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
-import { DeletionWarning, formatMergeTime, ReviewList } from "./mergeParts"
+import {
+  DeletionWarning,
+  ExpiresIn,
+  formatMergeTime,
+  MergeDialogFooter,
+  MergeReview,
+  moveItems,
+  notMovedItems,
+} from "./mergeParts"
+
+const WHERE = "Settings › Account › Merge requests"
 
 const accountName = (account: AccountMergeRequest["source"]) =>
   account.email || account.displayName
 
-const when = (iso: string | undefined) => (iso ? formatMergeTime(iso) : "")
+const rowButton = "min-h-11 md:min-h-9"
 
-/** What the plan does, in the words the receiving account can check. */
-function usePlanLines(
-  plan: () => MergePlan,
-  spaceName: (appID: string) => string | undefined
-) {
+/** The finish job gave up after the data moved; retrying it is safe. */
+const FINISH_FAILED = "finish_failed"
+
+/**
+ * One line naming what a request moves, from the summary the source saw:
+ * "Moves here: Personal Space and Clients, plus $42.50 in credits."
+ */
+function useRequestGist(request: () => AccountMergeRequest) {
   const t = useT()
   return createMemo(() => {
-    const lines: { key: string; title: string }[] = []
-    let moving = 0
-    const mergingInto = new Map<string, number>()
-    for (const space of plan().spaces) {
-      if (space.source === MERGE_INTO_MAIN) {
-        lines.push({
-          key: "main",
-          title:
-            space.action === "merge"
-              ? t(msg("Their personal Space combines with yours"))
-              : t(msg("Their personal Space arrives as “{{name}}”"), {
-                  name: space.name ?? "",
-                }),
+    const summary = request().summary
+    const names = summary.spaces.map((space) =>
+      space.main ? t(msg("Personal Space")) : space.name
+    )
+    const spaces =
+      names.length > 0
+        ? new Intl.ListFormat(undefined, { type: "conjunction" }).format(names)
+        : t(msg("its Spaces"))
+    return summary.credits > 0
+      ? t(msg("Moves here: {{spaces}}, plus {{amount}} in credits."), {
+          spaces,
+          amount: formatDollarBalance(summary.credits),
         })
-        continue
-      }
-      if (space.action === "move") moving += 1
-      else {
-        const into = space.into || MERGE_INTO_MAIN
-        mergingInto.set(into, (mergingInto.get(into) ?? 0) + 1)
-      }
-    }
-    if (moving > 0)
-      lines.push({
-        key: "move",
-        title:
-          moving === 1
-            ? t(msg("1 other Space arrives as its own Space"))
-            : t(msg("{{n}} other Spaces arrive as their own Spaces"), {
-                n: moving,
-              }),
-      })
-    for (const [into, n] of mergingInto) {
-      const name =
-        into === MERGE_INTO_MAIN
-          ? t(msg("your personal Space"))
-          : (spaceName(into) ?? t(msg("one of your Spaces")))
-      lines.push({
-        key: `into-${into}`,
-        title:
-          n === 1
-            ? t(msg("1 other Space combines with {{name}}"), { name })
-            : t(msg("{{n}} other Spaces combine with {{name}}"), { n, name }),
-      })
-    }
-    lines.push({
-      key: "credits",
-      title: t(msg("Purchased credits move to this account")),
-    })
-    return lines
+      : t(msg("Moves here: {{spaces}}."), { spaces })
   })
 }
 
 /**
  * Merge requests this account is part of (DITTO-2670): one to approve or
- * decline, one waiting on the other account, one finishing, or one that
- * finished this week. Renders nothing when there are none.
+ * decline, one waiting on the other account, one finishing, one whose
+ * finish needs another try, or one that finished this week. Renders nothing
+ * when there are none.
  */
 function AccountMergeRequests() {
   const t = useT()
   const auth = useAuth()
   const requestsQuery = useAccountMergeRequests()
   const cancel = useCancelAccountMerge()
+  const retry = useRetryAccountMerge()
   const [reviewing, setReviewing] = createSignal<AccountMergeRequest | null>(
     null
   )
@@ -122,12 +103,15 @@ function AccountMergeRequests() {
           {(request) => (
             <MergeRequestRow
               request={request()}
-              cancelling={cancel.isPending}
+              busy={cancel.isPending || retry.isPending}
               onReview={() => setReviewing(request())}
               onCancel={(decline) =>
                 void cancel
                   .mutate({ id: request().id, decline })
                   .catch(() => {})
+              }
+              onRetry={() =>
+                void retry.mutate({ id: request().id }).catch(() => {})
               }
             />
           )}
@@ -139,7 +123,7 @@ function AccountMergeRequests() {
         onApproved={async (request) => {
           setReviewing(null)
           toast.success(
-            t(msg("Merged {{source}} into this account"), {
+            t(msg("Merge started: {{source}} is moving into this account."), {
               source: accountName(request.source),
             })
           )
@@ -159,12 +143,27 @@ function AccountMergeRequests() {
 
 function MergeRequestRow(props: {
   request: AccountMergeRequest
-  cancelling: boolean
+  busy: boolean
   onReview: () => void
   onCancel: (decline: boolean) => void
+  onRetry: () => void
 }) {
+  const t = useT()
   const r = () => props.request
   const incoming = () => r().role === "target"
+  const gist = useRequestGist(r)
+  const sendFeedback = () => {
+    const ue: UserFacingError = {
+      title: t(msg("An account merge didn't finish")),
+      message: t(msg("Finishing stopped after the data moved.")),
+      retryable: r().errorCode === FINISH_FAILED,
+      reportable: true,
+      code: r().errorCode ?? "account_merge_failed",
+      referenceId: r().id,
+      technical: `account merge ${r().id} status=${r().status} stage=${r().stage} error=${r().errorCode ?? ""}`,
+    }
+    sendErrorFeedback(ue, t, WHERE)
+  }
   return (
     <Show
       when={r().status === "pending"}
@@ -186,7 +185,11 @@ function MergeRequestRow(props: {
                   }
                   description={
                     <T>
-                      Finished <Var name="when">{when(r().completedAt)}</Var>.
+                      Finished{" "}
+                      <Var name="when">
+                        {formatMergeTime(r().completedAt ?? "")}
+                      </Var>
+                      .
                     </T>
                   }
                 />
@@ -195,14 +198,35 @@ function MergeRequestRow(props: {
               <SettingsRow
                 tone="warning"
                 role="status"
-                title={<T>The merge didn't finish its last step</T>}
+                title={<T>Finishing the merge stopped</T>}
                 description={
                   <T>
                     Spaces and credits are already in{" "}
-                    <Var name="target">{accountName(r().target)}</Var>. Send
-                    feedback from Settings › Help and include reference{" "}
-                    <Var name="ref">{r().id}</Var>.
+                    <Var name="target">{accountName(r().target)}</Var>.{" "}
+                    <Var name="source">{accountName(r().source)}</Var> still
+                    exists until finishing succeeds.
                   </T>
+                }
+                action={
+                  <span class="flex flex-wrap gap-2">
+                    <ModalButton
+                      variant="outline"
+                      class={rowButton}
+                      onClick={sendFeedback}
+                    >
+                      <T>Send feedback</T>
+                    </ModalButton>
+                    <Show when={r().errorCode === FINISH_FAILED}>
+                      <ModalButton
+                        class={rowButton}
+                        disabled={props.busy}
+                        onClick={() => props.onRetry()}
+                        data-testid="merge-retry"
+                      >
+                        <T>Try finishing again</T>
+                      </ModalButton>
+                    </Show>
+                  </span>
                 }
               />
             </Show>
@@ -215,9 +239,10 @@ function MergeRequestRow(props: {
             title={<T>Finishing the merge</T>}
             description={
               <T>
-                Copying files and deleting{" "}
-                <Var name="source">{accountName(r().source)}</Var>. This takes a
-                few minutes.
+                Spaces and credits are in{" "}
+                <Var name="target">{accountName(r().target)}</Var>. Ditto is
+                copying files and then deleting{" "}
+                <Var name="source">{accountName(r().source)}</Var>.
               </T>
             }
           />
@@ -235,15 +260,21 @@ function MergeRequestRow(props: {
               </T>
             }
             description={
-              <T>
-                Sign in to that account and approve it in Settings › Account.
-                Expires <Var name="when">{when(r().expiresAt)}</Var>.
-              </T>
+              <>
+                <T>
+                  Ditto deletes{" "}
+                  <Var name="source">{accountName(r().source)}</Var> after{" "}
+                  <Var name="target">{accountName(r().target)}</Var> approves.
+                  Nothing moves until then.
+                </T>{" "}
+                <ExpiresIn at={r().expiresAt} />
+              </>
             }
             action={
               <ModalButton
                 variant="outline"
-                disabled={props.cancelling}
+                class={rowButton}
+                disabled={props.busy}
                 onClick={() => props.onCancel(false)}
               >
                 <T>Cancel request</T>
@@ -261,21 +292,22 @@ function MergeRequestRow(props: {
             </T>
           }
           description={
-            <T>
-              Its Spaces and credits move here and it is deleted. Expires{" "}
-              <Var name="when">{when(r().expiresAt)}</Var>.
-            </T>
+            <>
+              {gist()} <T>Then Ditto deletes it.</T>{" "}
+              <ExpiresIn at={r().expiresAt} />
+            </>
           }
           action={
             <span class="flex flex-wrap gap-2">
               <ModalButton
                 variant="outline"
-                disabled={props.cancelling}
+                class={rowButton}
+                disabled={props.busy}
                 onClick={() => props.onCancel(true)}
               >
                 <T>Decline</T>
               </ModalButton>
-              <ModalButton onClick={() => props.onReview()}>
+              <ModalButton class={rowButton} onClick={() => props.onReview()}>
                 <T>Review</T>
               </ModalButton>
             </span>
@@ -286,12 +318,16 @@ function MergeRequestRow(props: {
   )
 }
 
-/** The receiving account's approval, with the same warnings and typed email. */
+/**
+ * The receiving account's approval: the same review the source saw (taken
+ * from the request's summary), the same warning and the typed email.
+ */
 function ApproveMergeDialog(props: {
   request: AccountMergeRequest | null
   onClose: () => void
   onApproved: (request: AccountMergeRequest) => void | Promise<void>
 }) {
+  const t = useT()
   const approve = useApproveAccountMerge()
   const graphs = useAccessibleKnowledgeGraphs()
   const [typed, setTyped] = createSignal("")
@@ -302,11 +338,46 @@ function ApproveMergeDialog(props: {
     }
   )
   const sourceEmail = () => props.request?.source.email ?? ""
-  const lines = usePlanLines(
-    () => props.request?.plan ?? { spaces: [] },
-    (appID) =>
-      queryData(graphs)?.knowledgeGraphs.find((g) => g.appID === appID)?.name
-  )
+  const intoName = (into: string) =>
+    into === MERGE_INTO_MAIN
+      ? t(msg("your personal Space"))
+      : (queryData(graphs)?.knowledgeGraphs.find((g) => g.appID === into)
+          ?.name ?? t(msg("one of your Spaces")))
+  const moves = () => {
+    const request = props.request
+    if (!request) return []
+    const summary = request.summary
+    // An older backend sends no summary: list the plan without counts.
+    const spaces =
+      summary.spaces.length > 0
+        ? summary.spaces
+        : request.plan.spaces.map((plan) => ({
+            source: plan.source,
+            appId: plan.source === MERGE_INTO_MAIN ? "" : plan.source,
+            name:
+              plan.source === MERGE_INTO_MAIN
+                ? t(msg("Personal Space"))
+                : t(msg("Another Space")),
+            main: plan.source === MERGE_INTO_MAIN,
+            summary: {
+              memories: 0,
+              subjects: 0,
+              threads: 0,
+              files: 0,
+              agents: 0,
+              sharedSubjects: 0,
+              encrypted: false,
+            },
+          }))
+    return moveItems(t, {
+      spaces,
+      choiceFor: (source) =>
+        request.plan.spaces.find((plan) => plan.source === source),
+      intoName,
+      credits: summary.credits,
+      withoutCounts: summary.spaces.length === 0,
+    })
+  }
   const confirmed = () => emailsMatch(typed(), sourceEmail())
   const submit = async () => {
     const request = props.request
@@ -349,12 +420,19 @@ function ApproveMergeDialog(props: {
             void submit()
           }}
         >
-          <ReviewList
-            title={<T>What happens</T>}
-            items={lines()}
-            testId="approve-merge-plan"
+          <MergeReview
+            title={<T>Moves to this account</T>}
+            moves={moves()}
+            notMoved={notMovedItems(t, props.request?.summary.notMoved ?? [])}
           />
-          <DeletionWarning email={sourceEmail()} />
+          <DeletionWarning email={sourceEmail()}>
+            <p class="text-muted-foreground">
+              <T>
+                To keep a copy, export it while signed in to{" "}
+                <Var name="email">{sourceEmail()}</Var>.
+              </T>
+            </p>
+          </DeletionWarning>
           <label class="block space-y-1.5">
             <span class="block text-sm text-foreground">
               <T>
@@ -373,7 +451,7 @@ function ApproveMergeDialog(props: {
               data-testid="approve-merge-email"
             />
           </label>
-          <DialogFooter class="sticky -bottom-4 z-10 -mx-[var(--app-feedback-inset,1.5rem)] gap-2 border-t border-border bg-[var(--app-surface)] px-[var(--app-feedback-inset,1.5rem)] pt-3 pb-4">
+          <MergeDialogFooter>
             <Button
               type="button"
               variant="outline"
@@ -388,13 +466,14 @@ function ApproveMergeDialog(props: {
               variant="destructive"
               class="min-h-11 md:min-h-9"
               disabled={!confirmed() || approve.isPending}
+              data-testid="approve-merge-submit"
             >
               <Show when={approve.isPending}>
                 <Loader2 class="size-4 animate-spin" aria-hidden="true" />
               </Show>
               <T>Merge and delete account</T>
             </Button>
-          </DialogFooter>
+          </MergeDialogFooter>
         </form>
       </DialogContent>
     </Dialog>

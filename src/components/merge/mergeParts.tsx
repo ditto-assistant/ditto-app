@@ -1,8 +1,14 @@
 import { ArrowRight, TriangleAlert } from "lucide-solid"
 import { For, Show } from "solid-js"
-import type { MergeNotice } from "@/api/accountMerge"
-import type { SpaceMergeSummary } from "@/api/spaceMerge"
+import type {
+  MergeNotice,
+  MergeSourceSpace,
+  MergeSpacePlanChoice,
+} from "@/api/accountMerge"
+import { MERGE_INTO_MAIN, type SpaceMergeSummary } from "@/api/spaceMerge"
 import { AccountAvatar } from "@/components/AccountIdentity"
+import { DialogFooter } from "@/components/ui/dialog"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
@@ -32,6 +38,41 @@ export function formatMergeTime(iso: string): string {
 }
 
 type Translate = ReturnType<typeof useT>
+
+const HOUR = 60 * 60 * 1000
+
+/** "in 23 hours" / "in 40 minutes", for an expiry still ahead. */
+function relativeFromNow(iso: string, now = Date.now()): string {
+  const at = Date.parse(iso)
+  if (Number.isNaN(at)) return ""
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" })
+  const ms = at - now
+  if (Math.abs(ms) >= HOUR) return rtf.format(Math.round(ms / HOUR), "hour")
+  return rtf.format(Math.max(1, Math.round(ms / 60_000)), "minute")
+}
+
+/** "Expires in 23 hours", with the exact time on hover. */
+export function ExpiresIn(props: { at: string }) {
+  return (
+    <span title={formatMergeTime(props.at)}>
+      <T>
+        Expires <Var name="when">{relativeFromNow(props.at)}</Var>
+      </T>
+    </span>
+  )
+}
+
+/**
+ * The actions at the foot of a merge dialog. The drawer scrolls as one, so
+ * they stay pinned to its bottom edge, full-bleed over the content.
+ */
+export function MergeDialogFooter(props: { children: JSX.Element }) {
+  return (
+    <DialogFooter class="sticky -bottom-4 z-10 -mx-[var(--app-feedback-inset,1.5rem)] gap-2 border-t border-border bg-[var(--app-surface)] px-[var(--app-feedback-inset,1.5rem)] pt-3 pb-4">
+      {props.children}
+    </DialogFooter>
+  )
+}
 
 /** "1,204 memories" / "1 memory". */
 function counted(t: Translate, n: number, one: string, other: string): string {
@@ -85,6 +126,13 @@ export function ChoiceOption(props: {
   children?: JSX.Element
   testId?: string
 }) {
+  let revealed: HTMLDivElement | undefined
+  // A control this choice reveals (a name, a picker, an email) must not land
+  // under the dialog's pinned footer: bring it into view once it renders.
+  const select = () => {
+    props.onSelect()
+    requestAnimationFrame(() => revealed?.scrollIntoView({ block: "nearest" }))
+  }
   return (
     <div
       class={cn(
@@ -102,7 +150,7 @@ export function ChoiceOption(props: {
           value={props.value}
           checked={props.checked}
           disabled={props.disabled}
-          onChange={() => props.onSelect()}
+          onChange={select}
         />
         {/* Drawn, so it reads as a radio in every theme and keeps a focus
             ring; the native input stays for keyboard and screen readers. */}
@@ -133,15 +181,93 @@ export function ChoiceOption(props: {
         </span>
       </label>
       <Show when={props.checked && props.children}>
-        <div class="px-3 pb-3 pl-10">{props.children}</div>
+        <div
+          ref={(el) => {
+            revealed = el
+          }}
+          class="scroll-mb-28 px-3 pb-3 pl-10"
+        >
+          {props.children}
+        </div>
       </Show>
+    </div>
+  )
+}
+
+/**
+ * A compact single-choice list. Used instead of a dropdown inside merge
+ * dialogs: the dropdown's menu portals under the drawer dialog's backdrop and
+ * can't be clicked there.
+ */
+export function RadioList<V extends string>(props: {
+  name: string
+  label: string
+  value: V | ""
+  options: { value: V; label: string; detail?: string }[]
+  onChange: (value: V) => void
+  disabled?: boolean
+  testId?: string
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={props.label}
+      class="divide-y divide-border rounded-md border border-border"
+      data-testid={props.testId}
+    >
+      <For each={props.options}>
+        {(option) => {
+          const checked = () => props.value === option.value
+          return (
+            <label
+              class={cn(
+                "flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 md:min-h-9",
+                checked() && "bg-accent/40",
+                props.disabled && "cursor-not-allowed opacity-60"
+              )}
+            >
+              <input
+                type="radio"
+                class="peer sr-only"
+                name={props.name}
+                value={option.value}
+                checked={checked()}
+                disabled={props.disabled}
+                onChange={() => props.onChange(option.value)}
+              />
+              <span
+                aria-hidden="true"
+                class={cn(
+                  "grid size-4 shrink-0 place-items-center rounded-full border-[1.5px] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring",
+                  checked() ? "border-foreground" : "border-muted-foreground/70"
+                )}
+              >
+                <span
+                  class={cn(
+                    "size-2 rounded-full bg-foreground transition-transform duration-150 ease-out",
+                    checked() ? "scale-100" : "scale-0"
+                  )}
+                />
+              </span>
+              <span class="min-w-0 flex-1 text-sm text-foreground">
+                {option.label}
+              </span>
+              <Show when={option.detail}>
+                <span class="shrink-0 text-xs text-muted-foreground">
+                  {option.detail}
+                </span>
+              </Show>
+            </label>
+          )
+        }}
+      </For>
     </div>
   )
 }
 
 export function RecommendedBadge() {
   return (
-    <span class="rounded-full border border-border px-2 py-px text-[11px] font-medium text-muted-foreground">
+    <span class="rounded-full border border-border px-2 py-px text-xs font-medium text-muted-foreground">
       <T>Recommended</T>
     </span>
   )
@@ -182,7 +308,7 @@ export function AccountLine(props: {
 
 /**
  * Which account goes where, kept in view on every step after the first:
- * the account on the left is deleted, the one on the right keeps everything.
+ * the account on the left will be deleted, the one on the right stays.
  */
 export function MergePath(props: {
   source: MergeIdentity
@@ -201,16 +327,15 @@ export function MergePath(props: {
     >
       <AccountLine
         account={props.source}
-        caption={<span class="text-destructive">{t(msg("Deleted"))}</span>}
+        caption={
+          <span class="text-destructive">{t(msg("Will be deleted"))}</span>
+        }
       />
       <ArrowRight
         class="ml-2.5 size-4 rotate-90 text-muted-foreground sm:ml-0 sm:rotate-0"
         aria-hidden="true"
       />
-      <AccountLine
-        account={props.target}
-        caption={t(msg("Keeps everything"))}
-      />
+      <AccountLine account={props.target} caption={t(msg("Stays"))} />
     </div>
   )
 }
@@ -239,6 +364,15 @@ export function blockerCopy(
           )
         ),
       }
+    case "deletion_pending":
+      return {
+        title: t(msg("It's being deleted")),
+        fix: t(
+          msg(
+            "An account that's being deleted can't be part of a merge. Choose another account."
+          )
+        ),
+      }
     case "own_storage":
       return {
         title: t(msg("Its files live in its own storage bucket")),
@@ -253,7 +387,7 @@ export function blockerCopy(
 }
 
 /** Something that won't move, said as what happens to it. */
-export function notMovedCopy(
+function notMovedCopy(
   t: Translate,
   notice: MergeNotice
 ): { title: string; what: string } {
@@ -383,5 +517,109 @@ export function ReviewList(props: {
         </For>
       </ul>
     </section>
+  )
+}
+
+type MoveChoice = Pick<MergeSpacePlanChoice, "action" | "into" | "name">
+
+/**
+ * What moves, one line per Space with its counts, then the credits when
+ * there are any. The source's review and the approver's read the same lines.
+ */
+export function moveItems(
+  t: Translate,
+  options: {
+    spaces: readonly MergeSourceSpace[]
+    choiceFor: (source: string) => MoveChoice | undefined
+    /** "Maya's personal Space", "Work": where a merge lands. */
+    intoName: (into: string) => string
+    credits: number
+    /** Counts are unknown (an older backend's request). */
+    withoutCounts?: boolean
+  }
+): { key: string; title: string; detail?: string }[] {
+  const items: { key: string; title: string; detail?: string }[] =
+    options.spaces.map((space) => {
+      const choice = options.choiceFor(space.source)
+      const name = space.main ? t(msg("Personal Space")) : space.name
+      const action = choice?.action ?? (space.main ? "merge" : "move")
+      const title =
+        action === "merge"
+          ? t(msg("{{space}} → combined with {{into}}"), {
+              space: name,
+              into: options.intoName(choice?.into || MERGE_INTO_MAIN),
+            })
+          : space.main
+            ? t(msg("{{space}} → new Space “{{name}}”"), {
+                space: name,
+                name: choice?.name?.trim() ?? "",
+              })
+            : t(msg("{{space}} → moves as its own Space"), { space: name })
+      const parts = summaryParts(t, space.summary)
+      return {
+        key: space.source,
+        title,
+        detail: options.withoutCounts
+          ? undefined
+          : parts.length > 0
+            ? parts.join(" · ")
+            : t(msg("Empty")),
+      }
+    })
+  if (options.credits > 0)
+    items.push({
+      key: "credits",
+      title: t(msg("{{amount}} in purchased credits"), {
+        amount: formatDollarBalance(options.credits),
+      }),
+    })
+  return items
+}
+
+/** What doesn't move: the notices, then sharing (which never moves). */
+export function notMovedItems(
+  t: Translate,
+  notices: readonly MergeNotice[]
+): { key: string; title: string; detail?: string }[] {
+  return [
+    ...notices.map((notice) => {
+      const copy = notMovedCopy(t, notice)
+      return { key: notice.code, title: copy.title, detail: copy.what }
+    }),
+    {
+      key: "sharing",
+      title: t(msg("Sharing settings on moved Spaces")),
+      detail: t(msg("Share them again from the account you keep.")),
+    },
+  ]
+}
+
+/**
+ * The full review both sides read before confirming: what moves, what rides
+ * along with each Space, and what doesn't move.
+ */
+export function MergeReview(props: {
+  title: JSX.Element
+  moves: { key: string; title: string; detail?: string }[]
+  notMoved: { key: string; title: string; detail?: string }[]
+}) {
+  return (
+    <div class="space-y-4">
+      <div class="space-y-1.5">
+        <ReviewList
+          title={props.title}
+          items={props.moves}
+          testId="merge-review-moves"
+        />
+        <p class="text-xs leading-5 text-muted-foreground">
+          <T>Bookmarks, drafts and automations move with their Spaces.</T>
+        </p>
+      </div>
+      <ReviewList
+        title={<T>Doesn't move</T>}
+        items={props.notMoved}
+        testId="merge-review-not-moved"
+      />
+    </div>
   )
 }

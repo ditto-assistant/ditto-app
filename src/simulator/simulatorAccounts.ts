@@ -9,6 +9,8 @@
  *                               to merge into the simulator account
  *   ?simMerge=blocked           the Gmail account has an encrypted Space, which
  *                               blocks merging it
+ *   ?simMerge=failed            a merge into the simulator account moved its
+ *                               data but stopped while finishing
  *
  * The flags are read once at load (the router rewrites the URL during
  * startup) and kept for the tab's session so a reload keeps them.
@@ -55,8 +57,9 @@ const MERGE_FLAGS = new Set(
 export const simulatorMultiAccount =
   ACCOUNTS_FLAG === "1" || ACCOUNTS_FLAG === "on" || ACCOUNTS_FLAG === "true"
 
-export const simulatorMergeFlag = (flag: "incoming" | "blocked"): boolean =>
-  MERGE_FLAGS.has(flag)
+export const simulatorMergeFlag = (
+  flag: "incoming" | "blocked" | "failed"
+): boolean => MERGE_FLAGS.has(flag)
 
 export const SIM_PRIMARY_ACCOUNT: SimulatorAccount = {
   id: "default",

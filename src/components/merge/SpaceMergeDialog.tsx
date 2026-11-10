@@ -6,13 +6,11 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ThemedSelect } from "@/components/ui/themed-select"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { ownedPersonalSpaces } from "@/hooks/useAccountMerge"
 import { useMergeSpace, useSpaceMergePreview } from "@/hooks/useSpaceMerge"
@@ -20,7 +18,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { spaceNameMatches } from "@/lib/accountMerge"
 import { toUserFacingError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
-import { summaryParts } from "./mergeParts"
+import { MergeDialogFooter, RadioList, summaryParts } from "./mergeParts"
 
 /** The caller's own Spaces that can be merged: personal, not team ones. */
 export function useMergeableSpaces() {
@@ -56,13 +54,8 @@ function SpaceMergeDialog(props: {
       setTyped("")
     }
   )
-  // Without a preselection, start from the first Space once they load.
-  createEffect(
-    () => (props.open && source() === "" ? spaces()[0]?.appID : undefined),
-    (first) => {
-      if (first) setSource(first)
-    }
-  )
+  // Without a preselection nothing is chosen: the person picks which Space
+  // goes away, never a default.
 
   const sourceSpace = () => spaces().find((g) => g.appID === source())
   const sourceName = () => sourceSpace()?.name || ""
@@ -105,6 +98,7 @@ function SpaceMergeDialog(props: {
         sourceAppID: source(),
         into: into(),
         confirmName: sourceName(),
+        sourceName: sourceName(),
       })
       props.onOpenChange(false)
     } catch {
@@ -150,32 +144,36 @@ function SpaceMergeDialog(props: {
               void submit()
             }}
           >
-            <div class="grid gap-3 sm:grid-cols-2">
+            <div class="grid items-start gap-3 sm:grid-cols-2">
               <div class="space-y-1.5">
                 <Label id="space-merge-source-label">
-                  <T>Space to merge</T>
+                  <T>Choose a Space to merge</T>
                 </Label>
-                <ThemedSelect
+                <RadioList
+                  name="space-merge-source"
+                  label={t(msg("Choose a Space to merge"))}
                   value={source()}
                   options={sourceOptions()}
                   onChange={(value) => {
                     setSource(value)
                     setTyped("")
                   }}
-                  aria-labelledby="space-merge-source-label"
                   disabled={merge.isPending}
+                  testId="space-merge-source"
                 />
               </div>
               <div class="space-y-1.5">
                 <Label id="space-merge-into-label">
                   <T>Merge into</T>
                 </Label>
-                <ThemedSelect
+                <RadioList
+                  name="space-merge-into"
+                  label={t(msg("Merge into"))}
                   value={into()}
                   options={intoOptions()}
                   onChange={setInto}
-                  aria-labelledby="space-merge-into-label"
                   disabled={merge.isPending}
+                  testId="space-merge-into"
                 />
               </div>
             </div>
@@ -190,25 +188,34 @@ function SpaceMergeDialog(props: {
                 when={data()}
                 fallback={
                   <Show
-                    when={previewError()}
+                    when={source() !== ""}
                     fallback={
-                      <p class="flex items-center gap-2 text-muted-foreground">
-                        <Loader2
-                          class="size-4 animate-spin"
-                          aria-hidden="true"
-                        />
-                        <T>Checking what moves…</T>
+                      <p class="text-muted-foreground">
+                        <T>Choose a Space to see what moves.</T>
                       </p>
                     }
                   >
-                    {(error) => (
-                      <div class="space-y-1">
-                        <p class="font-medium text-foreground">
-                          {error().title}
+                    <Show
+                      when={previewError()}
+                      fallback={
+                        <p class="flex items-center gap-2 text-muted-foreground">
+                          <Loader2
+                            class="size-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                          <T>Checking what moves…</T>
                         </p>
-                        <p class="text-muted-foreground">{error().message}</p>
-                      </div>
-                    )}
+                      }
+                    >
+                      {(error) => (
+                        <div class="space-y-1">
+                          <p class="font-medium text-foreground">
+                            {error().title}
+                          </p>
+                          <p class="text-muted-foreground">{error().message}</p>
+                        </div>
+                      )}
+                    </Show>
                   </Show>
                 }
               >
@@ -259,12 +266,12 @@ function SpaceMergeDialog(props: {
                         {p().summary.sharedSubjects === 1
                           ? t(
                               msg(
-                                "1 subject exists in both Spaces and becomes one."
+                                "1 topic exists in both Spaces and becomes one."
                               )
                             )
                           : t(
                               msg(
-                                "{{n}} subjects exist in both Spaces and become one each."
+                                "{{n}} topics exist in both Spaces and become one each."
                               ),
                               { n: p().summary.sharedSubjects }
                             )}
@@ -282,40 +289,42 @@ function SpaceMergeDialog(props: {
               </Show>
             </div>
 
-            <div
-              role="note"
-              class="flex gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm"
-            >
-              <TriangleAlert
-                class="mt-0.5 size-4 shrink-0 text-destructive"
-                aria-hidden="true"
-              />
-              <p class="text-foreground">
-                <T>
-                  Ditto deletes <Var name="source">{sourceName()}</Var> once its
-                  contents move. You can't undo this.
-                </T>
-              </p>
-            </div>
+            <Show when={sourceSpace()}>
+              <div
+                role="note"
+                class="flex gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm"
+              >
+                <TriangleAlert
+                  class="mt-0.5 size-4 shrink-0 text-destructive"
+                  aria-hidden="true"
+                />
+                <p class="text-foreground">
+                  <T>
+                    Ditto deletes <Var name="source">{sourceName()}</Var> once
+                    its contents move. You can't undo this.
+                  </T>
+                </p>
+              </div>
 
-            <label class="block space-y-1.5">
-              <span class="block text-sm text-foreground">
-                <T>
-                  Type <Var name="source">{sourceName()}</Var> to confirm
-                </T>
-              </span>
-              <Input
-                class="h-11 scroll-mb-28 border-border bg-background md:h-9"
-                autocomplete="off"
-                spellcheck={false}
-                value={typed()}
-                disabled={blocked() || merge.isPending}
-                onInput={(e) => setTyped(e.currentTarget.value)}
-                data-testid="space-merge-confirm"
-              />
-            </label>
+              <label class="block space-y-1.5">
+                <span class="block text-sm text-foreground">
+                  <T>
+                    Type <Var name="source">{sourceName()}</Var> to confirm
+                  </T>
+                </span>
+                <Input
+                  class="h-11 scroll-mb-28 border-border bg-background md:h-9"
+                  autocomplete="off"
+                  spellcheck={false}
+                  value={typed()}
+                  disabled={blocked() || merge.isPending}
+                  onInput={(e) => setTyped(e.currentTarget.value)}
+                  data-testid="space-merge-confirm"
+                />
+              </label>
+            </Show>
 
-            <DialogFooter class="sticky -bottom-4 z-10 -mx-[var(--app-feedback-inset,1.5rem)] gap-2 border-t border-border bg-[var(--app-surface)] px-[var(--app-feedback-inset,1.5rem)] pt-3 pb-4">
+            <MergeDialogFooter>
               <Button
                 type="button"
                 variant="outline"
@@ -337,7 +346,7 @@ function SpaceMergeDialog(props: {
                 </Show>
                 <T>Merge and delete Space</T>
               </Button>
-            </DialogFooter>
+            </MergeDialogFooter>
           </form>
         </Show>
       </DialogContent>

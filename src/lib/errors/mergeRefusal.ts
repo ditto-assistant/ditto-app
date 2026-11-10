@@ -118,6 +118,15 @@ export function mergeRefusal(
           )
         )
       )
+    case "account_merge_target_own_storage":
+      return refused(
+        t(msg("That account can't receive files yet")),
+        t(
+          msg(
+            "It stores files in its own storage bucket. Disconnect the bucket in its Settings › Storage, then try again."
+          )
+        )
+      )
     case "account_merge_blocked":
       return refused(
         t(msg("This account can't be merged yet")),

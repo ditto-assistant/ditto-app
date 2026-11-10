@@ -27,6 +27,11 @@ describe("merge error copy", () => {
     [404, "account_merge_not_found", "This merge request isn't available"],
     [409, "account_merge_in_progress", "A merge is already open"],
     [409, "account_merge_blocked", "This account can't be merged yet"],
+    [
+      409,
+      "account_merge_target_own_storage",
+      "That account can't receive files yet",
+    ],
     [500, "account_merge_failed", "The merge didn't finish"],
   ])("%s %s reads as %s", (status, code, title) => {
     const ue = toUserFacingError(backend(status, code))

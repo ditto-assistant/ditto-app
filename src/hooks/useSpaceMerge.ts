@@ -50,46 +50,47 @@ export function useSpaceMergePreview(
 export function useMergeSpace() {
   const t = useT()
   const queryClient = useQueryClient()
-  const mutation = useMutation<SpaceMergeResult, Error, MergeSpaceInput>(
-    () => ({
-      mutationFn: async (input) => unwrap(await mergeSpace(input)),
-      onSuccess: async (result, input) => {
-        const wasActive = graphAliasMatches(
-          activeGraphAlias(),
-          input.sourceAppID
-        )
-        await Promise.all([
-          queryClient.invalidateQueries({
-            queryKey: ["accessibleKnowledgeGraphs"],
-          }),
-          queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
-          queryClient.invalidateQueries({ queryKey: ["companyGraphs"] }),
-          queryClient.invalidateQueries({ queryKey: ["adminApps"] }),
-          queryClient.removeQueries({ queryKey: [SPACE_MERGE_PREVIEW_KEY] }),
-        ])
-        if (wasActive) {
-          const target =
-            result.target.main || !result.target.appId
-              ? MERGE_INTO_MAIN
-              : result.target.appId
-          runAfterSurfaceLeave(() => setActiveGraphAlias(target))
-        }
-        toast.success(
-          t(msg("Merged into {{name}}"), {
-            name: result.target.main
-              ? t(msg("your personal Space"))
-              : result.target.name,
-          })
-        )
-      },
-      onError: (error, input) => {
-        notifyError(error, t, {
-          operation: t(msg("Couldn't merge the Spaces")),
-          where: "Settings › Merge Spaces",
-          onRetry: () => void mutation.mutate(input).catch(() => {}),
+  const mutation = useMutation<
+    SpaceMergeResult,
+    Error,
+    MergeSpaceInput & { sourceName: string }
+  >(() => ({
+    mutationFn: async ({ sourceAppID, into, confirmName }) =>
+      unwrap(await mergeSpace({ sourceAppID, into, confirmName })),
+    onSuccess: async (result, input) => {
+      const wasActive = graphAliasMatches(activeGraphAlias(), input.sourceAppID)
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["accessibleKnowledgeGraphs"],
+        }),
+        queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
+        queryClient.invalidateQueries({ queryKey: ["companyGraphs"] }),
+        queryClient.invalidateQueries({ queryKey: ["adminApps"] }),
+        queryClient.removeQueries({ queryKey: [SPACE_MERGE_PREVIEW_KEY] }),
+      ])
+      if (wasActive) {
+        const target =
+          result.target.main || !result.target.appId
+            ? MERGE_INTO_MAIN
+            : result.target.appId
+        runAfterSurfaceLeave(() => setActiveGraphAlias(target))
+      }
+      toast.success(
+        t(msg("{{space}} was merged into {{target}} and deleted."), {
+          space: input.sourceName,
+          target: result.target.main
+            ? t(msg("your personal Space"))
+            : result.target.name,
         })
-      },
-    })
-  )
+      )
+    },
+    onError: (error, input) => {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't merge the Spaces")),
+        where: "Settings › Merge Spaces",
+        onRetry: () => void mutation.mutate(input).catch(() => {}),
+      })
+    },
+  }))
   return mutation
 }
