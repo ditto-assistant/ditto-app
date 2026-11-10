@@ -70,6 +70,7 @@ type ConsentState =
 import {
   CONSENT_DURATION,
   connectionLastsUntilRevoked,
+  connectionManagementURL,
   skipsConsent,
   urlClientHosts,
   oauthClientDisplayName,
@@ -254,6 +255,12 @@ export default function OAuthConsent() {
   const trustedSkip = () => skipsConsent(consentContext(), scope())
   const needsConnections = () =>
     consentScopes(scope()).some((s) => s.startsWith("connection:"))
+  const canCheckConnections = () =>
+    !!user()?.uid &&
+    needsConnections() &&
+    !bareClient() &&
+    consentContext()?.isApp === true &&
+    consentContext()?.allowed === true
   const requirementsQuery = useQuery(() => ({
     queryKey: [
       "oauth-connection-requirements",
@@ -263,18 +270,15 @@ export default function OAuthConsent() {
       apiBase() ?? "",
     ],
     queryFn: () => getConnectionRequirements(clientId(), scope(), apiBase()),
-    enabled:
-      !!user()?.uid &&
-      needsConnections() &&
-      consentContext()?.isApp === true &&
-      consentContext()?.allowed === true,
+    enabled: canCheckConnections(),
     staleTime: 0,
     retry: false,
     refetchOnWindowFocus: true,
   }))
   const connectionsReady = () =>
     !needsConnections() ||
-    (requirementsQuery.isSuccess &&
+    (canCheckConnections() &&
+      requirementsQuery.isSuccess &&
       requirementsQuery.data.sub === user()?.uid &&
       requirementsQuery.data.ready)
   const connectionName = (s: string) =>
@@ -1544,9 +1548,24 @@ export default function OAuthConsent() {
                         class="space-y-3 border-t border-border pt-4"
                         aria-label={t(msg("Required app connections"))}
                       >
-                        <Show when={requirementsQuery.isPending}>
+                        <Show
+                          when={
+                            requirementsQuery.isPending &&
+                            (canCheckConnections() || contextLoading())
+                          }
+                        >
                           <p role="status">
                             <T>Checking required app connections…</T>
+                          </p>
+                        </Show>
+                        <Show
+                          when={!contextLoading() && !canCheckConnections()}
+                        >
+                          <p role="alert">
+                            <T>
+                              This app cannot request connection details.
+                              Contact its developer.
+                            </T>
                           </p>
                         </Show>
                         <Show when={requirementsQuery.isError}>
@@ -1595,12 +1614,16 @@ export default function OAuthConsent() {
                               <Show
                                 when={
                                   requirement.status === "missing" &&
-                                  requirement.connectUrl
+                                  connectionManagementURL(
+                                    requirement.connectUrl
+                                  )
                                 }
                               >
                                 <a
                                   class="inline-flex min-h-11 items-center underline underline-offset-4"
-                                  href={requirement.connectUrl}
+                                  href={connectionManagementURL(
+                                    requirement.connectUrl
+                                  )}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                 >
@@ -1615,7 +1638,10 @@ export default function OAuthConsent() {
                         <Button
                           variant="outline"
                           class="min-h-11"
-                          disabled={requirementsQuery.isFetching}
+                          disabled={
+                            !canCheckConnections() ||
+                            requirementsQuery.isFetching
+                          }
                           onClick={() => void requirementsQuery.refetch()}
                         >
                           <T>Check connections</T>

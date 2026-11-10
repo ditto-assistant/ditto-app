@@ -21,6 +21,18 @@ import {
   spendingConsentFields,
 } from "./oauthSpendingConsent"
 
+/** Connection management opens a web page, never a script or native app. */
+export function connectionManagementURL(value?: string): string | undefined {
+  if (!value || !/^https?:\/\//i.test(value)) return undefined
+  try {
+    const url = new URL(value)
+    if (url.username || url.password) return undefined
+    return url.href
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * A connection approved on the consent screen lasts until it is revoked, in
  * Ditto Settings or by the client (DITTO-2489). There is no picker: the

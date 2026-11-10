@@ -258,6 +258,54 @@ describe("OAuth connector prerequisites", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(mocks.authorize).not.toHaveBeenCalled()
   })
+  it.each(["https://example.com/client.json", "unregistered-client"])(
+    "explains unsupported connection consent for %s without waiting forever",
+    async (clientId) => {
+      mocks.params.client_id = clientId
+      mocks.context = {
+        isApp: false,
+        allowed: true,
+        member: false,
+        external: false,
+        trusted: false,
+      }
+      render(withQuery(() => <OAuthConsent />))
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "This app cannot request connection details"
+      )
+      expect(
+        screen.queryByText("Checking required app connections…")
+      ).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Check connections" })
+      ).toBeDisabled()
+      expect(mocks.requirements).not.toHaveBeenCalled()
+      expect(mocks.authorize).not.toHaveBeenCalled()
+    }
+  )
+  it.each([
+    "javascript:void(0)",
+    "data:text/plain,fixture",
+    "//example.com/connect",
+  ])("does not render a Connect link for %s", async (connectUrl) => {
+    mocks.requirements.mockResolvedValue({
+      sub: "user",
+      checkedAt: new Date().toISOString(),
+      ready: false,
+      requirements: [
+        { app: "github", name: "GitHub", status: "missing", connectUrl },
+      ],
+    })
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByText(
+      "Connect GitHub in Ditto before continuing to this app."
+    )
+    expect(
+      screen.queryByRole("link", { name: "Connect GitHub" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+  })
 })
 
 describe("OAuth multi-agent consent UI", () => {

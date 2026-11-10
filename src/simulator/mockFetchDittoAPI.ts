@@ -5573,7 +5573,9 @@ const handleSimulatorRequest = (
     const requirements = [
       ...new Set(
         (query.get("scope") ?? "").split(/\s+/).flatMap((scope) => {
-          const match = /^connection:([a-z0-9_-]+):read$/.exec(scope)
+          const match = /^connection:([a-z0-9][a-z0-9_-]{0,79}):read$/.exec(
+            scope
+          )
           return match ? [match[1]] : []
         })
       ),
