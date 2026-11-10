@@ -1,5 +1,12 @@
 import { Loader2, TriangleAlert } from "lucide-solid"
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { MERGE_INTO_MAIN } from "@/api/spaceMerge"
 import { Button } from "@/components/ui/button"
 import {
@@ -17,6 +24,7 @@ import { useMergeSpace, useSpaceMergePreview } from "@/hooks/useSpaceMerge"
 import { msg, T, useT, Var } from "@/i18n"
 import { spaceNameMatches } from "@/lib/accountMerge"
 import { toUserFacingError } from "@/lib/errors"
+import { mergeRefusal } from "@/lib/errors/mergeRefusal"
 import { queryData } from "@/lib/queryData"
 import {
   MERGE_DIALOG_CLASS,
@@ -99,6 +107,12 @@ function SpaceMergeDialog(props: {
     into() === MERGE_INTO_MAIN
       ? t(msg("your personal Space"))
       : (intoOptions().find((o) => o.value === into())?.label ?? "")
+  // The refusal the merge would give, in its own words.
+  const blockedCopy = (code: string | undefined) =>
+    mergeRefusal(code, t) ?? {
+      title: t(msg("These Spaces can't be merged")),
+      message: t(msg("Choose different Spaces, then try again.")),
+    }
   const canMerge = () =>
     !!data() &&
     !blocked() &&
@@ -147,12 +161,42 @@ function SpaceMergeDialog(props: {
           <Show
             when={spaces().length > 0}
             fallback={
-              <p class="text-sm text-muted-foreground">
-                <T>
-                  You have no other Spaces of your own to merge. Spaces owned by
-                  a team can't be merged here.
-                </T>
-              </p>
+              <Switch
+                fallback={
+                  <p class="text-sm text-muted-foreground">
+                    <T>
+                      You have no other Spaces of your own to merge. Spaces
+                      owned by a team can't be merged here.
+                    </T>
+                  </p>
+                }
+              >
+                <Match when={spaces.state() === "loading"}>
+                  <p
+                    class="flex items-center gap-2 text-sm text-muted-foreground"
+                    data-testid="space-merge-loading"
+                  >
+                    <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                    <T>Loading your Spaces…</T>
+                  </p>
+                </Match>
+                <Match when={spaces.state() === "error"}>
+                  <div class="flex flex-wrap items-center gap-3 text-sm">
+                    <p class="text-muted-foreground">
+                      <T>Your Spaces didn't load.</T>
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => spaces.retry()}
+                      data-testid="space-merge-dialog-retry"
+                    >
+                      <T>Try again</T>
+                    </Button>
+                  </div>
+                </Match>
+              </Switch>
             }
           >
             <form
@@ -256,13 +300,10 @@ function SpaceMergeDialog(props: {
                           />
                           <div class="space-y-1">
                             <p class="font-medium text-foreground">
-                              <T>Encrypted Spaces can't be merged</T>
+                              {blockedCopy(p().blocked).title}
                             </p>
                             <p class="text-muted-foreground">
-                              <T>
-                                Turn off encryption for both Spaces in Settings
-                                › Privacy & security, then try again.
-                              </T>
+                              {blockedCopy(p().blocked).message}
                             </p>
                           </div>
                         </div>

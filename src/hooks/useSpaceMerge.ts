@@ -14,7 +14,7 @@ import {
   setActiveGraphAlias,
 } from "@/hooks/activeGraphParam"
 import { msg, useT } from "@/i18n"
-import { notifyError } from "@/lib/errors"
+import { notifyError, toUserFacingError } from "@/lib/errors"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -88,7 +88,10 @@ export function useMergeSpace() {
       notifyError(error, t, {
         operation: t(msg("Couldn't merge the Spaces")),
         where: "Settings › Merge Spaces",
-        onRetry: () => void mutation.mutate(input).catch(() => {}),
+        // A refusal the same input cannot get past offers no retry.
+        onRetry: toUserFacingError(error, t).retryable
+          ? () => void mutation.mutate(input).catch(() => {})
+          : undefined,
       })
     },
   }))

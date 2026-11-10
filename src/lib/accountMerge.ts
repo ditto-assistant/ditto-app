@@ -156,10 +156,18 @@ export function canContinue(step: WizardStep, gate: WizardGate): boolean {
   switch (step) {
     case "accounts":
       return gate.hasOtherAccount
+    // Every later step still needs the other account: a restored draft can
+    // come back after its sign-in on this device ended.
     case "spaces":
-      return gate.previewReady && !gate.blocked && gate.planValid
+      return (
+        gate.hasOtherAccount &&
+        gate.previewReady &&
+        !gate.blocked &&
+        gate.planValid
+      )
     case "review":
       return (
+        gate.hasOtherAccount &&
         gate.previewReady &&
         !gate.blocked &&
         gate.planValid &&

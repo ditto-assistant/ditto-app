@@ -184,6 +184,8 @@ export function simulatorSecondaryKnowledgeGraphs(uid: string) {
   const main = {
     alias: "main",
     kgID: `user_memories_${uid}`,
+    // Thread operations on these graphs act in this account's namespace.
+    threadOwnerUID: uid,
     isMain: true,
     isCompanyMain: false,
     appID: "",
@@ -588,9 +590,12 @@ export const accountMergeRoutes: SimulatorRoute[] = [
     const byEmail =
       typeof body.targetEmail === "string" ? body.targetEmail.trim() : ""
     const known = byEmail
-      ? [SIM_PRIMARY_ACCOUNT, SIM_GMAIL_ACCOUNT, SIM_STUDIO_ACCOUNT].find((a) =>
-          sameEmail(byEmail, a.email)
-        )
+      ? [
+          SIM_PRIMARY_ACCOUNT,
+          SIM_GMAIL_ACCOUNT,
+          SIM_STUDIO_ACCOUNT,
+          SIM_REMOTE_ACCOUNT,
+        ].find((a) => sameEmail(byEmail, a.email))
       : undefined
     if (!byUid && !byEmail)
       return coded(400, "account_merge_invalid", "No target")

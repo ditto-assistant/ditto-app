@@ -349,14 +349,8 @@ export function AccountMergeWizard(props: {
     if (session) {
       setRestoring(true)
       try {
-        const user = (await restoreAccountSessionUser(
-          session.id
-        )) as User | null
-        if (!user || user.uid !== session.uid) {
-          setOtherUser(null)
-          setRestoreError(endedSessionMessage(t, session))
-          return
-        }
+        const user = await restoreOther(session)
+        if (!user) return
         setOtherUser(user)
       } finally {
         setRestoring(false)
@@ -365,6 +359,25 @@ export function AccountMergeWizard(props: {
       setOtherUser(null)
     }
     setPhase("spaces")
+  }
+
+  // The other account's own sign-in on this device, or null with the reason
+  // shown on the accounts step (a restore that fails reads as one that ended).
+  const restoreOther = async (
+    session: DittoAccountSession
+  ): Promise<User | null> => {
+    const user = (await restoreAccountSessionUser(session.id).catch(
+      (err: unknown) => {
+        console.warn("[account merge] couldn't restore the other account", err)
+        return null
+      }
+    )) as User | null
+    if (!user || user.uid !== session.uid) {
+      setOtherUser(null)
+      setRestoreError(endedSessionMessage(t, session))
+      return null
+    }
+    return user
   }
 
   const restoreDraft = async (draft: WizardDraft) => {
@@ -381,10 +394,8 @@ export function AccountMergeWizard(props: {
       .accountSessions()
       .find((account) => account.id === draft.otherChoice)
     if (session) {
-      const user = (await restoreAccountSessionUser(session.id)) as User | null
-      if (!user || user.uid !== session.uid) {
-        setOtherUser(null)
-        setRestoreError(endedSessionMessage(t, session))
+      const user = await restoreOther(session)
+      if (!user) {
         setPhase("accounts")
         return
       }

@@ -223,6 +223,15 @@ const threadNames = (value: unknown) =>
     ? [...new Set(value.map((v) => String(v).trim()).filter(Boolean))]
     : []
 
+// The Spaces of the account a call acts as: another signed-in account
+// (?simAccounts=1) sees its own; null is that account's simulated failure.
+function graphsActingAs(headers: Record<string, string> | undefined) {
+  const actingAs = headers?.[SIMULATOR_UID_HEADER]
+  if (actingAs && actingAs !== SIMULATOR_USER_ID)
+    return simulatorSecondaryKnowledgeGraphs(actingAs)
+  return accessibleKnowledgeGraphs()
+}
+
 export const workspaceGraphRoutes: SimulatorRoute[] = [
   // ----- developer apps -----
   route("GET", "/api/v5/admin/apps", ({ query }) => {
@@ -631,28 +640,22 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
 
   // ----- Memories picker -----
   route("GET", "/api/v5/knowledge-graphs", ({ headers }) => {
-    // A call made as another signed-in account (?simAccounts=1) lists
-    // that account's own Spaces.
-    const actingAs = headers?.[SIMULATOR_UID_HEADER]
-    if (actingAs && actingAs !== SIMULATOR_USER_ID) {
-      const graphs = simulatorSecondaryKnowledgeGraphs(actingAs)
-      return graphs
-        ? { knowledgeGraphs: graphs }
-        : failure(500, "Simulated failure")
-    }
-    return { knowledgeGraphs: accessibleKnowledgeGraphs() }
+    const graphs = graphsActingAs(headers)
+    return graphs
+      ? { knowledgeGraphs: graphs }
+      : failure(500, "Simulated failure")
   }),
-  route("GET", "/api/v5/knowledge-graphs/resolve", ({ query }) => {
+  route("GET", "/api/v5/knowledge-graphs/resolve", ({ headers, query }) => {
     const alias = (query.get("alias") ?? "").trim().replace(/^@/, "")
     const lower = alias.toLowerCase()
-    const graphs = accessibleKnowledgeGraphs()
+    const graphs = graphsActingAs(headers) ?? []
     const match =
       graphs.find((g) => g.alias === alias) ??
       graphs.find((g) => g.alias.toLowerCase() === lower || g.kgID === alias)
     return match ?? failure(404, "No Space matches that address")
   }),
-  route("DELETE", "/api/v5/knowledge-graphs/:appID", ({ params }) => {
-    const known = accessibleKnowledgeGraphs().some(
+  route("DELETE", "/api/v5/knowledge-graphs/:appID", ({ headers, params }) => {
+    const known = (graphsActingAs(headers) ?? []).some(
       (g) => g.appID === params.appID && !g.isMain
     )
     if (!known) return failure(404, "Space not found")

@@ -207,6 +207,13 @@ describe("wizard step gating", () => {
     expect(canContinue("review", { ...ready, confirmed: false })).toBe(false)
     expect(canContinue("review", { ...ready, running: true })).toBe(false)
     expect(canContinue("review", ready)).toBe(true)
+    // A restored draft whose other account is gone can't continue.
+    expect(canContinue("spaces", { ...ready, hasOtherAccount: false })).toBe(
+      false
+    )
+    expect(canContinue("review", { ...ready, hasOtherAccount: false })).toBe(
+      false
+    )
   })
 })
 

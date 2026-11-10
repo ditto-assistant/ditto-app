@@ -422,6 +422,15 @@ export function blockerCopy(
           )
         ),
       }
+    case "credits_reserved":
+      return {
+        title: t(msg("Work running on it is holding credits")),
+        fix: t(
+          msg(
+            "Wait for its running jobs or batches to finish, then try again, so no credits are left behind."
+          )
+        ),
+      }
     case "deletion_pending":
       return {
         title: t(msg("It's being deleted")),
@@ -520,6 +529,19 @@ function notMovedCopy(
               )
             : t(msg("Developer apps")),
         what: t(msg("Deleted with the account.")),
+      }
+    case "mcp_servers":
+      return {
+        title:
+          n > 0
+            ? counted(
+                t,
+                n,
+                msg("{{n}} custom MCP server"),
+                msg("{{n}} custom MCP servers")
+              )
+            : t(msg("Custom MCP servers")),
+        what: t(msg("Removed. Add them again on the account you keep.")),
       }
     case "subscription":
       return {

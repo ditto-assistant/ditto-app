@@ -18,7 +18,7 @@ import {
 } from "@/api/accessibleKnowledgeGraphs"
 import { msg, useT } from "@/i18n"
 import { type MergeRunOutcome, runAccountMerge } from "@/lib/accountMerge"
-import { notifyError } from "@/lib/errors"
+import { notifyError, toUserFacingError } from "@/lib/errors"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -123,6 +123,8 @@ async function invalidateAfterAccountMerge(
     queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
     queryClient.invalidateQueries({ queryKey: ["user"] }),
     queryClient.invalidateQueries({ queryKey: ["balance"] }),
+    // The target's Spaces now include the ones that moved.
+    queryClient.invalidateQueries({ queryKey: [TARGET_SPACES_KEY] }),
   ])
 }
 
@@ -147,7 +149,10 @@ export function useApproveAccountMerge() {
       notifyError(error, t, {
         operation: t(msg("Couldn't merge the accounts")),
         where: WHERE,
-        onRetry: () => void mutation.mutate(vars).catch(() => {}),
+        // A refusal the same input cannot get past offers no retry.
+        onRetry: toUserFacingError(error, t).retryable
+          ? () => void mutation.mutate(vars).catch(() => {})
+          : undefined,
       })
     },
   }))
@@ -253,7 +258,10 @@ export function useRetryAccountMerge() {
         notifyError(error, t, {
           operation: t(msg("Couldn't restart finishing the merge")),
           where: WHERE,
-          onRetry: () => void mutation.mutate(vars).catch(() => {}),
+          // A refusal the same input cannot get past offers no retry.
+          onRetry: toUserFacingError(error, t).retryable
+            ? () => void mutation.mutate(vars).catch(() => {})
+            : undefined,
         })
       },
     })
