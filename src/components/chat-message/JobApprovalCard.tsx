@@ -14,11 +14,13 @@ import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
 import { Button } from "@/components/ui/button"
 import {
   invalidateAgentJobScope,
+  useAgentJobArtifacts,
   useAgentJobDetail,
   useAgentJobScope,
 } from "@/hooks/useAgentJobs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useFeature } from "@/hooks/useFeatures"
@@ -33,6 +35,8 @@ import {
   harnessOption,
 } from "@/lib/harness"
 import { docxProposalMatchesActiveGraph } from "@/lib/docxProposalScope"
+import { queryData } from "@/lib/queryData"
+import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import {
   beginHarnessSetup,
   rememberHarnessForJob,
@@ -297,6 +301,29 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     }
   }
 
+  // #2232: a dispatched DOCX card follows its run to the end so it can say
+  // when the document is ready and open it directly, instead of leaving the
+  // user to find it in Tasks. useAgentJobDetail stops polling at a terminal
+  // status, so a finished card in history costs one fetch.
+  const docxRun = useAgentJobDetail(() =>
+    isDocx() && local() === "applied" && scopeReady()
+      ? props.proposal.jobId
+      : undefined
+  )
+  const docxStatus = () => queryData(docxRun)?.status
+  const docxArtifacts = useAgentJobArtifacts(
+    () => props.proposal.jobId,
+    () => isDocx() && docxStatus() === "completed" && scopeReady()
+  )
+  const completedDocx = () =>
+    findDocxJobArtifact(queryData(docxArtifacts)?.artifacts ?? [])
+  const { viewArtifact } = useArtifactViewer()
+  const openCompletedDocx = () => {
+    const artifact = completedDocx()
+    if (!artifact) return
+    viewArtifact(artifact.id, artifact.agentId)
+  }
+
   const openExactTask = () => {
     const uid = user()?.uid
     const kgID = proposalKgID()
@@ -360,7 +387,21 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               when={local() === "applied"}
               fallback={isDocx() ? <T>Word document</T> : <T>Agent job</T>}
             >
-              {isDocx() ? <T>Document queued</T> : <T>Agent dispatched</T>}
+              <Show when={isDocx()} fallback={<T>Agent dispatched</T>}>
+                <Show
+                  when={docxStatus() === "completed"}
+                  fallback={
+                    <Show
+                      when={docxStatus() === "failed"}
+                      fallback={<T>Document queued</T>}
+                    >
+                      <T>Document failed</T>
+                    </Show>
+                  }
+                >
+                  <T>Document ready</T>
+                </Show>
+              </Show>
             </Show>
           </div>
           <div class="text-xs text-muted-foreground">
@@ -382,7 +423,23 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               }
             >
               {isDocx() ? (
-                <T>DOCX Studio is building and checking this document</T>
+                <Show
+                  when={docxStatus() === "completed"}
+                  fallback={
+                    <Show
+                      when={docxStatus() === "failed"}
+                      fallback={
+                        <T>
+                          DOCX Studio is building and checking this document
+                        </T>
+                      }
+                    >
+                      <T>Open the task to see what went wrong</T>
+                    </Show>
+                  }
+                >
+                  <T>DOCX Studio built and checked this document</T>
+                </Show>
               ) : (
                 t(msg("{{label}} is working on this task"), {
                   label: harnessOption(effectiveHarness()).label,
@@ -604,6 +661,28 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             <T>Dispatching...</T>
           </span>
         </Show>
+        <Show when={local() === "applied" && docxStatus() === "completed"}>
+          <Button
+            size="sm"
+            onClick={openCompletedDocx}
+            disabled={docxArtifacts.isPending || !completedDocx()}
+            aria-busy={docxArtifacts.isPending ? "true" : "false"}
+            class="min-h-11 gap-1.5"
+          >
+            <FileText size={14} />
+            <Show
+              when={!docxArtifacts.isPending}
+              fallback={<T>Finding document…</T>}
+            >
+              <Show
+                when={completedDocx()}
+                fallback={<T>Document unavailable</T>}
+              >
+                <T>Open document</T>
+              </Show>
+            </Show>
+          </Button>
+        </Show>
         <Show when={local() === "applied"}>
           <Button
             size="sm"
@@ -616,12 +695,20 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
                 : undefined
             }
             class="min-h-11 gap-1.5 border-green-600/30 text-green-700 dark:text-green-400"
-            aria-label={t(msg("Track task {{jobId}} in Tasks"), {
-              jobId: props.proposal.jobId,
-            })}
+            aria-label={
+              isDocx()
+                ? t(msg("Open task {{jobId}} in Tasks"), {
+                    jobId: props.proposal.jobId,
+                  })
+                : t(msg("Track task {{jobId}} in Tasks"), {
+                    jobId: props.proposal.jobId,
+                  })
+            }
           >
             <Check size={14} />
-            <T>Track progress in Tasks</T>
+            <Show when={isDocx()} fallback={<T>Track progress in Tasks</T>}>
+              <T>Open task</T>
+            </Show>
           </Button>
         </Show>
         <Show when={local() === "cancelled"}>
