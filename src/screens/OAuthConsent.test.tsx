@@ -258,12 +258,48 @@ describe("OAuth connector prerequisites", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(mocks.authorize).not.toHaveBeenCalled()
   })
+  it.each([
+    { requirements: [] },
+    { requirements: [{ app: "linear", name: "Linear", status: "connected" }] },
+  ])("rejects incomplete ready responses: %j", async ({ requirements }) => {
+    mocks.requirements.mockResolvedValue({
+      sub: "user",
+      checkedAt: new Date().toISOString(),
+      ready: true,
+      requirements,
+    })
+    let client!: QueryClient
+    render(
+      withQuery(
+        () => <OAuthConsent />,
+        (value) => {
+          client = value
+        }
+      )
+    )
+    await waitFor(() =>
+      expect(
+        client.getQueryData([
+          "oauth-connection-requirements",
+          "example-app",
+          mocks.params.scope,
+          "user",
+          "",
+        ])
+      ).toMatchObject({ ready: true })
+    )
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(mocks.authorize).not.toHaveBeenCalled()
+  })
   it("blocks Continue while a successful readiness result is being rechecked", async () => {
     const ready = {
       sub: "user",
       checkedAt: new Date().toISOString(),
       ready: true,
-      requirements: [{ app: "github", name: "GitHub", status: "connected" }],
+      requirements: [
+        { app: "github", name: "GitHub", status: "connected" },
+        { app: "linear", name: "Linear", status: "connected" },
+      ],
     }
     mocks.requirements.mockResolvedValue(ready)
     render(withQuery(() => <OAuthConsent />))
@@ -297,7 +333,10 @@ describe("OAuth connector prerequisites", () => {
         sub: "user",
         checkedAt: new Date().toISOString(),
         ready: true,
-        requirements: [],
+        requirements: [
+          { app: "github", name: "GitHub", status: "connected" },
+          { app: "linear", name: "Linear", status: "connected" },
+        ],
       })
       render(withQuery(() => <OAuthConsent />))
       expect(await screen.findByRole("alert")).toHaveTextContent(

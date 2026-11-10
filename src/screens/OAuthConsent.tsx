@@ -287,7 +287,16 @@ export default function OAuthConsent() {
       !requirementsQuery.isFetching &&
       requirementsQuery.isSuccess &&
       requirementsQuery.data.sub === user()?.uid &&
-      requirementsQuery.data.ready)
+      requirementsQuery.data.ready &&
+      consentScopes(scope())
+        .filter((value) => value.startsWith("connection:"))
+        .every((value) =>
+          requirementsQuery.data.requirements.some(
+            (requirement) =>
+              value === `connection:${requirement.app}:read` &&
+              requirement.status === "connected"
+          )
+        ))
   const connectionName = (s: string) =>
     (requirementsQuery.isSuccess
       ? requirementsQuery.data.requirements
