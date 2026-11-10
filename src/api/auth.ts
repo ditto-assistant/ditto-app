@@ -1,4 +1,5 @@
 import type { User } from "firebase/auth"
+import { abortable } from "@/lib/abortable"
 import { waitForAuthReady } from "@/lib/fetch"
 import { admitPrincipal } from "@/lib/principalGate"
 
@@ -29,7 +30,9 @@ export async function getToken(
   }
   try {
     await admitPrincipal(user.uid, signal)
-    const token = await user.getIdToken()
+    // Firebase cannot cancel the refresh, but a caller that gave up must not
+    // be handed a token as if it had not.
+    const token = await abortable(signal, () => user.getIdToken())
     return {
       ok: {
         token: token,
