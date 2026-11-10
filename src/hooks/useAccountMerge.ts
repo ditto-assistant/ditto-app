@@ -248,9 +248,7 @@ export function useRetryAccountMerge() {
     () => ({
       mutationFn: async ({ id }) => unwrap(await retryAccountMerge(id)),
       onSuccess: async () => {
-        await queryClient.invalidateQueries({
-          queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
-        })
+        await invalidateAfterAccountMerge(queryClient)
       },
       onError: (error, vars) => {
         notifyError(error, t, {

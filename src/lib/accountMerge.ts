@@ -277,7 +277,10 @@ export function mergeLocks(
         // not lock anything the person can't see to cancel.
         (r.status === "pending" && Date.parse(r.expiresAt) > now) ||
         r.status === "running" ||
-        (r.status === "failed" && r.errorCode === "finish_failed")
+        // As long as it is shown (visibleMergeRequests), with its retry.
+        (r.status === "failed" &&
+          r.errorCode === "finish_failed" &&
+          visibleMergeRequests([r], now).length > 0)
     ),
     accountMergeRunning: requests.some((r) => r.status === "running"),
   }

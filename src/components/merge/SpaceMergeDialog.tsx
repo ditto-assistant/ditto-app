@@ -77,7 +77,17 @@ function SpaceMergeDialog(props: {
     }
   )
   // Without a preselection nothing is chosen: the person picks which Space
-  // goes away, never a default.
+  // goes away, never a default. A preselected Space that isn't among the
+  // loaded ones (deleted, or not merge-able) is dropped, so they pick.
+  createEffect(
+    () =>
+      spaces.state() === "ready" &&
+      source() !== "" &&
+      !spaces().some((g) => g.appID === source()),
+    (missing) => {
+      if (missing) setSource("")
+    }
+  )
 
   const sourceSpace = () => spaces().find((g) => g.appID === source())
   // What the picker shows, which is what the person types to confirm.

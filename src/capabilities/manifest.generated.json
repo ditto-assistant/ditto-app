@@ -2723,7 +2723,7 @@
       ],
       "howTo": [
         "Open Settings → Account → Merge or delete account",
-        "To merge accounts, choose Merge accounts, pick which account keeps everything, choose where each Space goes, then type the merged account's email to confirm; the other account approves too",
+        "To merge accounts, choose Merge accounts, pick which account keeps everything, choose where each Space goes, then type the email of the account being merged away (the one that is deleted) to confirm; the other account approves too",
         "To merge Spaces, choose Merge Spaces, pick the Space to merge and the Space it goes into, then type its name to confirm",
         "To delete the account, choose Delete account"
       ],

@@ -47,9 +47,10 @@ function relativeFromNow(iso: string, now = Date.now()): string {
   if (Number.isNaN(at)) return ""
   const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" })
   const ms = at - now
-  if (Math.abs(ms) >= HOUR) return rtf.format(Math.round(ms / HOUR), "hour")
-  // Under a minute either way still reads as a minute, in its direction.
   const minutes = Math.round(ms / 60_000)
+  // From the minute that rounds to 60, hours (never "in 60 minutes").
+  if (Math.abs(minutes) >= 60) return rtf.format(Math.round(ms / HOUR), "hour")
+  // Under a minute either way still reads as a minute, in its direction.
   return rtf.format(minutes === 0 ? Math.sign(ms) : minutes, "minute")
 }
 

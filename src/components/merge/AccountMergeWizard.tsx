@@ -491,7 +491,11 @@ export function AccountMergeWizard(props: {
     setSwitching(true)
     try {
       await auth.switchAccount(session.id)
-      await auth.removeAccount(leaving)
+      // Taking the merged-away account off this device is cleanup: the
+      // switch already happened, so a failure here doesn't undo it.
+      await auth.removeAccount(leaving).catch((err: unknown) => {
+        console.warn("[account merge] couldn't remove merged account", err)
+      })
       toast.success(
         t(msg("Merge started. You're now using {{account}}."), {
           account: session.email ?? identityLabel(sessionIdentity(session)),
@@ -1444,9 +1448,13 @@ function DoneStep(props: {
 }) {
   const t = useT()
   const spaces = () => props.request?.result?.spaces ?? []
-  const nameFor = (source: string, fallback: string) =>
+  // The personal Space merged into a personal Space is "Personal Space"; one
+  // kept as its own Space shows the name it was given.
+  const nameFor = (source: string, into: string, fallback: string) =>
     source === MERGE_INTO_MAIN
-      ? t(msg("Personal Space"))
+      ? into === MERGE_INTO_MAIN || !fallback
+        ? t(msg("Personal Space"))
+        : fallback
       : (props.preview?.spaces.find((s) => s.source === source)?.name ??
         fallback)
   const completed = () => props.request?.status === "completed"
@@ -1489,7 +1497,7 @@ function DoneStep(props: {
         items={[
           ...spaces().map((space) => ({
             key: space.source,
-            title: nameFor(space.source, space.name),
+            title: nameFor(space.source, space.into, space.name),
             detail: space.moved
               ? summaryParts(t, space.moved).join(" · ") || t(msg("Empty"))
               : undefined,

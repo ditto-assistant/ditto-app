@@ -641,16 +641,17 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/knowledge-graphs/resolve", ({ headers, query }) => {
     const alias = (query.get("alias") ?? "").trim().replace(/^@/, "")
     const lower = alias.toLowerCase()
-    const graphs = graphsActingAs(headers) ?? []
+    const graphs = graphsActingAs(headers)
+    if (!graphs) return failure(500, "Simulated failure")
     const match =
       graphs.find((g) => g.alias === alias) ??
       graphs.find((g) => g.alias.toLowerCase() === lower || g.kgID === alias)
     return match ?? failure(404, "No Space matches that address")
   }),
   route("DELETE", "/api/v5/knowledge-graphs/:appID", ({ headers, params }) => {
-    const known = (graphsActingAs(headers) ?? []).some(
-      (g) => g.appID === params.appID && !g.isMain
-    )
+    const graphs = graphsActingAs(headers)
+    if (!graphs) return failure(500, "Simulated failure")
+    const known = graphs.some((g) => g.appID === params.appID && !g.isMain)
     if (!known) return failure(404, "Space not found")
     workspace.deletedKnowledgeGraphs.add(params.appID)
     return { ok: true }

@@ -86,7 +86,9 @@ export function useMergeSpace() {
           space: input.sourceName,
           target: result.target.main
             ? t(msg("your personal Space"))
-            : result.target.name,
+            : result.target.name ||
+              result.target.appId ||
+              t(msg("the other Space")),
         })
       )
     },
