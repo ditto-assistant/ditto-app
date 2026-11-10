@@ -35,10 +35,6 @@ import NotificationsTabContent from "@/components/modals/Settings/NotificationsT
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
-import {
-  MCPServersLink,
-  UseDittoElsewhereLink,
-} from "@/components/modals/Settings/MCPCrossLinks"
 import ConsolesTabContent from "@/components/modals/Settings/ConsolesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import InstructionExtensionsSection from "@/components/modals/Settings/InstructionExtensionsSection"
@@ -78,8 +74,13 @@ import {
   MobileSettingsSectionOwnerContext,
   SettingsSectionSelector,
 } from "./MobileSettingsSections"
-import { visibleSettingsNavItems, visibleSettingsTabItems } from "./settingsNav"
-import { settingsTabLayout } from "@/lib/navigationSpaces"
+import {
+  settingsPageIdForTab,
+  visibleSettingsNavItems,
+  visibleSettingsTabItems,
+} from "./settingsNav"
+import SettingsPageTabs, { settingsStripTab } from "./SettingsPageTabs"
+import { DEFAULT_SETTINGS_TAB, settingsTabLayout } from "@/lib/navigationSpaces"
 import "./SettingsMobileCraft.css"
 import StudioSettingsLayout from "@/components/shell/StudioSettingsLayout"
 import type { JSX } from "@solidjs/web"
@@ -174,35 +175,15 @@ function useSettingsContent(
   // Create the tab content for the danger zone
   const dangerTabContent = (
     <SettingsPage>
-      <SettingsGroup title={<T>Privacy</T>}>
-        <SettingsRow
-          title={<T>Spaces & sharing</T>}
-          description={
-            <T>Review who can access your memories and shared graphs.</T>
-          }
-          action={
-            <ModalButton onClick={() => onTabChange("groups")}>
-              <T>Manage sharing</T>
-            </ModalButton>
-          }
-        />
+      {/* Opened from the Account page (DITTO-2597). Sharing and sign-in have
+          their own pages; only the export a person may want first stays. */}
+      <SettingsGroup title={<T>Before you delete</T>}>
         <SettingsRow
           title={<T>Export & backup</T>}
           description={<T>Keep a copy of your conversations and memory.</T>}
           action={
             <ModalButton onClick={() => onTabChange("passport")}>
               <T>Open exports</T>
-            </ModalButton>
-          }
-        />
-        <SettingsRow
-          title={<T>Account security</T>}
-          description={
-            <T>Manage sign-in methods and account access from your profile.</T>
-          }
-          action={
-            <ModalButton onClick={() => onTabChange("general")}>
-              <T>Open account settings</T>
             </ModalButton>
           }
         />
@@ -258,7 +239,11 @@ function useSettingsContent(
       case "friends":
         return <FriendsTabContent />
       case "groups":
-        return <KnowledgeGraphsTabContent />
+        return (
+          <KnowledgeGraphsTabContent
+            onOpenEncryption={() => onTabChange("security")}
+          />
+        )
       case "usage":
         return <UsageTabContent />
       case "receipts":
@@ -268,7 +253,8 @@ function useSettingsContent(
       case "feedback":
         return <FeedbackTabContent />
       case "apps":
-        return <AppsTabContent showTitle={showPageTitle()} />
+        // The Settings layout names the Connectors page above its tab strip.
+        return <AppsTabContent showTitle={false} />
       case "agents":
         return <AgentsSurface />
       case "workflows":
@@ -287,15 +273,38 @@ function useSettingsContent(
         return (
           <SettingsPage class="settings-mcp-page">
             <MCPServersTabContent />
-            <UseDittoElsewhereLink />
           </SettingsPage>
         )
       case "ditto-mcp":
         return (
           <SettingsPage class="settings-mcp-page">
             <MCPKeysTabContent />
-            <MCPServersLink />
+            {/* Agents that write into Ditto are part of using Ditto from
+                other software, so they open from here (DITTO-2597). */}
+            <SettingsGroup title={<T>Agents</T>}>
+              <SettingsRow
+                title={<T>Agents that use your memory</T>}
+                description={
+                  <T>
+                    See which agents can read and write your Ditto memory, and
+                    pause or revoke them.
+                  </T>
+                }
+                action={
+                  <ModalButton onClick={() => onTabChange("agents")}>
+                    <T>Manage agents</T>
+                  </ModalButton>
+                }
+              />
+            </SettingsGroup>
           </SettingsPage>
+        )
+      case "security":
+        return (
+          <KnowledgeGraphsTabContent
+            view="encryption"
+            onOpenSharing={() => onTabChange("groups")}
+          />
         )
       case "secrets":
         return <SecretsTabContent />
@@ -367,6 +376,10 @@ export function SettingsSurfaceContent(props: {
   const visibleNavItems = createMemo(() => visibleSettingsTabItems(featureOn))
   const activeTabIsVisible = (): boolean =>
     allVisibleItems().some((item) => item.id === activeTab())
+  // The navigation lists pages; the active tab may be any tab on one.
+  const stripTab = () => settingsStripTab(visibleNavItems(), activeTab())
+  const activeNavId = (): SettingsSurfaceTab =>
+    settingsPageIdForTab(activeTab(), visibleNavItems()) ?? activeTab()
   let settingsScrollRef: HTMLDivElement | undefined
   let settingsScrollGuards:
     | ReturnType<typeof installSettingsScrollResetGuards>
@@ -419,7 +432,13 @@ export function SettingsSurfaceContent(props: {
       tab: activeTab(),
       pending: features.isPending,
       visible: activeTabIsVisible(),
-      fallback: visibleNavItems()[0]?.id,
+      // A hidden or unknown tab lands on Profile when it can, as before the
+      // pages were grouped; the first page now opens on Appearance.
+      fallback: allVisibleItems().some(
+        (item) => item.id === DEFAULT_SETTINGS_TAB
+      )
+        ? DEFAULT_SETTINGS_TAB
+        : visibleNavItems()[0]?.id,
     }),
     ({ tab, pending, visible, fallback }) => {
       if (!pending && !visible && fallback && tab !== fallback)
@@ -433,7 +452,7 @@ export function SettingsSurfaceContent(props: {
 
   const handleTabListKeyDown = (event: KeyboardEvent) => {
     const items = visibleNavItems()
-    const currentIndex = items.findIndex((item) => item.id === activeTab())
+    const currentIndex = items.findIndex((item) => item.id === activeNavId())
     if (currentIndex < 0) return
 
     let nextIndex: number | null = null
@@ -492,12 +511,12 @@ export function SettingsSurfaceContent(props: {
                   type="button"
                   role="tab"
                   onClick={() => selectTab(item.id)}
-                  aria-selected={activeTab() === item.id ? "true" : "false"}
+                  aria-selected={activeNavId() === item.id ? "true" : "false"}
                   aria-controls={SETTINGS_SURFACE_PANEL_ID}
-                  tabindex={activeTab() === item.id ? 0 : -1}
+                  tabindex={activeNavId() === item.id ? 0 : -1}
                   class={cn(
                     "flex h-10 w-full items-center gap-2 rounded-md px-3 text-left text-sm font-medium transition-colors",
-                    activeTab() === item.id
+                    activeNavId() === item.id
                       ? "bg-muted text-foreground ring-1 ring-border/70"
                       : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                     item.customClass === "danger" && "text-destructive"
@@ -529,16 +548,31 @@ export function SettingsSurfaceContent(props: {
               onSelect={selectTab}
             />
           </Show>
+          <SettingsPageTabs
+            items={visibleNavItems()}
+            activeTab={activeTab()}
+            onSelect={selectTab}
+            showTitle={!!props.studioNavigation}
+            panelId={SETTINGS_SURFACE_PANEL_ID}
+          />
           <div
             id={SETTINGS_SURFACE_PANEL_ID}
             ref={(element) => {
               settingsScrollRef = element
             }}
-            role={props.showDesktopSidebar === false ? undefined : "tabpanel"}
+            // A tabpanel for whichever tab list controls it: the page's strip
+            // when it has one (named by its current tab), else the rail.
+            role={
+              stripTab() || props.showDesktopSidebar !== false
+                ? "tabpanel"
+                : undefined
+            }
             aria-labelledby={
-              props.showDesktopSidebar === false
-                ? undefined
-                : settingsTabId(activeTab())
+              stripTab()
+                ? `settings-page-tab-${stripTab()}`
+                : props.showDesktopSidebar === false
+                  ? undefined
+                  : settingsTabId(activeNavId())
             }
             data-settings-tab={activeTab()}
             data-navigation-space={settingsTabLayout(activeTab())}
@@ -626,6 +660,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "ditto-mcp"}>
                       {content.tabContent("ditto-mcp")}
+                    </Match>
+                    <Match when={activeTab() === "security"}>
+                      {content.tabContent("security")}
                     </Match>
                     <Match when={activeTab() === "secrets"}>
                       {content.tabContent("secrets")}

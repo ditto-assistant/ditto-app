@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate on your phone",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A clear way back Home",
+          "description": "The mobile navigation pane now has a dedicated Home row, so you can return Home while you're in a chat."
+        }
+      ]
+    }
+  ]
+}

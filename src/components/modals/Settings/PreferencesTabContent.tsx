@@ -865,7 +865,7 @@ const PreferencesTabContent: Component<{
           <AppearancePreview />
         </details>
 
-        <SettingsGroup title={t(msg("Interface character"))}>
+        <SettingsGroup title={t(msg("Look and feel"))}>
           <SettingsSection
             title={t(msg("Density"))}
             description={t(

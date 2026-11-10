@@ -193,6 +193,15 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
 }
 
 /**
+ * The brand name Chats shows for a connected chat app's provider id, with
+ * separators ignored as in `providerContactName` ("google-messages").
+ */
+export const chatProviderName = (provider: string): string | undefined => {
+  const key = provider.toLowerCase().replace(/[^a-z0-9]/g, "")
+  return Object.hasOwn(PROVIDER_NAMES, key) ? PROVIDER_NAMES[key] : undefined
+}
+
+/**
  * A chat-app row represents the provider, not the connected account. Account
  * display names such as "Ditto", a Telegram profile name, or a paired-device
  * number belong inside that provider's settings, not in the root directory.

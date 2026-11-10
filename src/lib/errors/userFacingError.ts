@@ -8,6 +8,7 @@ import {
   isUsageAccessError,
   ResponseValidationError,
 } from "@/types/errors"
+import { spaceTemplateRefusal } from "./spaceTemplateRefusal"
 
 /**
  * What the person can do about an error. Mirrors go-kit errs `Action` — the
@@ -239,6 +240,25 @@ function classify(
     }
   }
 
+  // The backend geoblock (Tier 1 sanctioned regions). Nothing in the app can
+  // change it and it is not a fault, so no retry and no feedback prompt; the
+  // copy says what the limitation is and nothing more (backend#1702).
+  if (
+    code === "region_blocked" ||
+    payloadOf(error)?.type === "https://heyditto.ai/problems/region-blocked"
+  ) {
+    return {
+      title: t(msg("Ditto isn't available in your region")),
+      message: t(
+        msg(
+          "Due to regulatory restrictions, Ditto can't be used from your current location."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+
   if (code === "passport_simulator_restore_unavailable") {
     return {
       title: t(msg("Open the app to restore")),
@@ -331,6 +351,11 @@ function classify(
       reportable: false,
     }
   }
+
+  // Space templates and Space capacity. Before the 402/403/404/409 status
+  // fallbacks below, which would call a Space limit "out of credits".
+  const template = spaceTemplateRefusal(error, code, t)
+  if (template) return template
 
   // Funds held by in-flight work are not spent: waiting releases them, and
   // telling the person to buy credits would be wrong (DITTO-1912).

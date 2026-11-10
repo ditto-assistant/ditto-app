@@ -10,6 +10,7 @@ import {
 import { createSignal } from "solid-js"
 import { createStore } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { setTestFlags } from "@/test/featureFlags"
 
 vi.mock("@/lib/hotkeys", () => ({ createHotkey: vi.fn() }))
 
@@ -88,7 +89,11 @@ vi.mock("@/hooks/useCompanies", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+// Every flag off unless a test sets it (setTestFlags).
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 vi.mock("@/hooks/useAppStore", () => ({
   useCreateSpace: () => ({
     isPending: false,
@@ -126,6 +131,7 @@ import GraphSwitcher, {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  setTestFlags({})
   accessibleQueryOverride = undefined
   authUserAccessor = () => ({ uid: "me" })
 })
@@ -192,6 +198,32 @@ describe("GraphSwitcher backdrop dismissal", () => {
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(trigger))
+  })
+
+  it("offers From a template only with space_templates, opening Spaces & sharing", async () => {
+    const { requestSettings } = await import("@/hooks/useHomeScreen")
+    vi.mocked(requestSettings).mockClear()
+    giveElementsLayout()
+    setTestFlags({ dedicated_graphs: true })
+    const first = render(() => <GraphSwitcher />)
+    fireEvent.click(
+      screen.getByRole("button", { name: /Space: Personal Space/i })
+    )
+    flush()
+    expect(screen.getByRole("button", { name: /New Space/ })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /From a template/ })).toBeNull()
+    first.unmount()
+
+    setTestFlags({ dedicated_graphs: true, space_templates: true })
+    render(() => <GraphSwitcher />)
+    fireEvent.click(
+      screen.getByRole("button", { name: /Space: Personal Space/i })
+    )
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /From a template/ }))
+    flush()
+    expect(requestSettings).toHaveBeenCalledWith("groups")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
   it("renders nested company Spaces with parent-first indentation and context", () => {

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer Fast tools usage details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "More accurate model call and timing totals",
+          "description": "Fast tools usage details now report model-call counts and step time more accurately. When complete timing data isn’t available, Ditto keeps the model-only time separate instead of presenting an incomplete total."
+        }
+      ]
+    }
+  ]
+}

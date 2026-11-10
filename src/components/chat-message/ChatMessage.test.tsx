@@ -2,7 +2,7 @@ import { peerMessageFixture } from "@/simulator/peerMessageFixture"
 import { cleanup, render, screen } from "@solidjs/testing-library"
 
 import { afterEach, describe, expect, it, vi } from "vitest"
-import ChatMessage from "./ChatMessage"
+import ChatMessage, { AssistantFrameContext } from "./ChatMessage"
 import type { JSX } from "@solidjs/web"
 
 interface AvatarMockProps {
@@ -65,6 +65,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
   triggerHaptic: vi.fn(),
+  triggerGestureHaptic: vi.fn(),
 }))
 
 vi.mock("../MarkdownRenderer", () => ({
@@ -156,6 +157,10 @@ describe("ChatMessage", () => {
     expect(transcript).not.toBeNull()
     expect(transcript?.getAttribute("data-platform")).toBe("slack")
     expect(container.querySelectorAll(".connector-bubble")).toHaveLength(3)
+    // Its messages are the bubbles; the row is not wrapped in another one.
+    expect(container.querySelector(".chat-message-row")).not.toHaveClass(
+      "is-assistant-bubble"
+    )
     // Jordan speaks twice in a row: named once, second bubble is a continuation.
     expect(container.querySelectorAll(".is-continuation")).toHaveLength(1)
     expect(
@@ -255,6 +260,62 @@ describe("ChatMessage", () => {
       />
     ))
     expect(container.querySelector(".connector-transcript")).toBeNull()
+  })
+
+  it("frames an assistant reply as a bubble unless the surface asks for flat (DITTO-2635)", () => {
+    const { container } = render(() => (
+      <>
+        <ChatMessage
+          inputParts={[{ type: "text", content: "hello" }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser
+          menuProps={{ id: "bubble-user" }}
+        />
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Hi there!" }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          menuProps={{ id: "bubble-chat" }}
+        />
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Ran the tests." }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          assistantFrame="flat"
+          menuProps={{ id: "bubble-code" }}
+        />
+      </>
+    ))
+    const rows = container.querySelectorAll(".chat-message-row")
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).not.toHaveClass("is-assistant-bubble")
+    expect(rows[1]).toHaveClass("is-assistant", "is-assistant-bubble")
+    expect(rows[2]).toHaveClass("is-assistant")
+    expect(rows[2]).not.toHaveClass("is-assistant-bubble")
+  })
+
+  it("takes the frame from the surface, so a Ditto Code thread stays flat", () => {
+    const { container } = render(() => (
+      <AssistantFrameContext value={() => "flat"}>
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Ran the tests." }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          menuProps={{ id: "frame-from-context" }}
+        />
+        <ChatMessage
+          outputParts={[{ type: "text", content: "Explicit wins." }]}
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          assistantFrame="bubble"
+          menuProps={{ id: "frame-explicit" }}
+        />
+      </AssistantFrameContext>
+    ))
+    const rows = container.querySelectorAll(".chat-message-row.is-assistant")
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).not.toHaveClass("is-assistant-bubble")
+    expect(rows[1]).toHaveClass("is-assistant-bubble")
   })
 
   it("renders the workflow suggestion under the reply, inside the reply's row", () => {

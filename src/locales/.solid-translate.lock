@@ -46897,6 +46897,1218 @@
     "Up to six planning rounds and one minute. Memory reads only. Select Ditto balance and turn Fusion off. Normal credit pricing applies.": {
       "hash": "9b9eebbfa98b7a58",
       "source": "Up to six planning rounds and one minute. Memory reads only. Select Ditto balance and turn Fusion off. Normal credit pricing applies."
+    },
+    "Open chats while messages load": {
+      "hash": "5f590835b7f6c5cf",
+      "source": "Open chats while messages load"
+    },
+    "Opening a chat no longer waits for its queued-message request before updating the conversation, so switching chats feels more responsive even when that request is slow.": {
+      "hash": "fc4437a652b5f580",
+      "source": "Opening a chat no longer waits for its queued-message request before updating the conversation, so switching chats feels more responsive even when that request is slow."
+    },
+    "Switch chats sooner": {
+      "hash": "1730926a21f6e32f",
+      "source": "Switch chats sooner"
+    },
+    "Ditto couldn’t finish updating": {
+      "hash": "605dc6afecd61dd6",
+      "source": "Ditto couldn’t finish updating"
+    },
+    "Get back into Ditto after a failed update": {
+      "hash": "049430b9b3ac69ef",
+      "source": "Get back into Ditto after a failed update"
+    },
+    "If an app update or part of the app fails to load, you can now recover instead of getting stuck on a blank screen. Reload to try again; Ditto keeps your offline avatars and web push setup intact.": {
+      "hash": "701d29c44eb1ae1e",
+      "source": "If an app update or part of the app fails to load, you can now recover instead of getting stuck on a blank screen. Reload to try again; Ditto keeps your offline avatars and web push setup intact."
+    },
+    "Recover from update problems": {
+      "hash": "f72dd9664b84e40a",
+      "source": "Recover from update problems"
+    },
+    "Reload to get the latest version. Ditto kept your drafts.": {
+      "hash": "9b96b5ec54fe9ef5",
+      "source": "Reload to get the latest version. Ditto kept your drafts."
+    },
+    "Mercury 3 plans memory reads through Vercel AI Gateway. Jev chooses the next action. Your selected model writes the answer.": {
+      "hash": "5d8f669c2fd530b0",
+      "source": "Mercury 3 plans memory reads through Vercel AI Gateway. Jev chooses the next action. Your selected model writes the answer."
+    },
+    "Mercury uses Vercel AI Gateway with Inception. Jev and your answer model use OpenRouter. An unavailable provider stops the turn.": {
+      "hash": "2b00911a135ddec3",
+      "source": "Mercury uses Vercel AI Gateway with Inception. Jev and your answer model use OpenRouter. An unavailable provider stops the turn."
+    },
+    "See when Mercury uses Vercel AI Gateway": {
+      "hash": "43b18d444d79f36d",
+      "source": "See when Mercury uses Vercel AI Gateway"
+    },
+    "The Fast tools preview now identifies Vercel AI Gateway as the route for Mercury’s planning requests, making it clearer which provider handles that part of orchestration.": {
+      "hash": "15cae8989391e8b4",
+      "source": "The Fast tools preview now identifies Vercel AI Gateway as the route for Mercury’s planning requests, making it clearer which provider handles that part of orchestration."
+    },
+    "Understand Fast tools routing": {
+      "hash": "d8bca001c3d737ba",
+      "source": "Understand Fast tools routing"
+    },
+    "Choose what agents can remember": {
+      "hash": "0f93929ebd08038d",
+      "source": "Choose what agents can remember"
+    },
+    "Choose whether to save each connected chat to Ditto memories. When you turn saving on, agents can search that chat; when you turn it off, you can still read it, but agents can’t search it.": {
+      "hash": "f83a94e016171865",
+      "source": "Choose whether to save each connected chat to Ditto memories. When you turn saving on, agents can search that chat; when you turn it off, you can still read it, but agents can’t search it."
+    },
+    "Control memory saving for connected chats": {
+      "hash": "2924e70c7a284cbc",
+      "source": "Control memory saving for connected chats"
+    },
+    "Couldn’t change memory saving for this chat": {
+      "hash": "de234287623a8739",
+      "source": "Couldn’t change memory saving for this chat"
+    },
+    "Memory saving is back on.": {
+      "hash": "66c05688937f7343",
+      "source": "Memory saving is back on."
+    },
+    "Memory saving is back on. Ditto is catching up on messages from while it was off.": {
+      "hash": "292559719429a182",
+      "source": "Memory saving is back on. Ditto is catching up on messages from while it was off."
+    },
+    "Save to Ditto memories": {
+      "hash": "1979cd3c6b13024b",
+      "source": "Save to Ditto memories"
+    },
+    "This chat is no longer saving to Ditto memories. Nothing was deleted.": {
+      "hash": "c603bf9569fa2619",
+      "source": "This chat is no longer saving to Ditto memories. Nothing was deleted."
+    },
+    "This chat is saving to Ditto memories, and your agents can query its contents.": {
+      "hash": "86f5147e007d8c6f",
+      "source": "This chat is saving to Ditto memories, and your agents can query its contents."
+    },
+    "You can read this chat, but your agents can't search anything in it.": {
+      "hash": "6b741b58e96284e2",
+      "source": "You can read this chat, but your agents can't search anything in it."
+    },
+    "Easier-to-read tables in message details": {
+      "hash": "89cb44da1fd5306c",
+      "source": "Easier-to-read tables in message details"
+    },
+    "Read agent message details": {
+      "hash": "1718b59d7766bac9",
+      "source": "Read agent message details"
+    },
+    "Tables in agent message details now expand to the available dialog width, making their contents easier to read.": {
+      "hash": "bd8efdafbec54f9d",
+      "source": "Tables in agent message details now expand to the available dialog width, making their contents easier to read."
+    },
+    "“{{workflow}}” runs a workflow you don't own. Remove that step, then try again.": {
+      "hash": "24dd8887f075bd3a",
+      "source": "“{{workflow}}” runs a workflow you don't own. Remove that step, then try again."
+    },
+    "{{n}} agents": {
+      "hash": "bf5f1e7f067ac8f3",
+      "source": "{{n}} agents"
+    },
+    "{{n}} apps to connect": {
+      "hash": "e09245566bd8d3b7",
+      "source": "{{n}} apps to connect"
+    },
+    "{{n}} ask first": {
+      "hash": "a9ccc9dd651af96e",
+      "source": "{{n}} ask first"
+    },
+    "{{n}} docs": {
+      "hash": "e1689781bbf3b5b2",
+      "source": "{{n}} docs"
+    },
+    "{{n}} notes": {
+      "hash": "236bd0019898910e",
+      "source": "{{n}} notes"
+    },
+    "{{n}} rules": {
+      "hash": "b19bb8c466efb53e",
+      "source": "{{n}} rules"
+    },
+    "{{n}} schedules": {
+      "hash": "ca957f61fe9df933",
+      "source": "{{n}} schedules"
+    },
+    "{{n}} schedules are paused. Turn them on in Workflows when you're ready.": {
+      "hash": "6ba6465c5c2e7086",
+      "source": "{{n}} schedules are paused. Turn them on in Workflows when you're ready."
+    },
+    "{{n}} steps": {
+      "hash": "d45df553ae313389",
+      "source": "{{n}} steps"
+    },
+    "{{n}} tools": {
+      "hash": "4c24b1871153bbd2",
+      "source": "{{n}} tools"
+    },
+    "{{n}} workflows": {
+      "hash": "2687cd67c85b1560",
+      "source": "{{n}} workflows"
+    },
+    "{{name}} is now a template": {
+      "hash": "9c364668106d83ed",
+      "source": "{{name}} is now a template"
+    },
+    "1 agent": {
+      "hash": "868279c53f3a7e35",
+      "source": "1 agent"
+    },
+    "1 app to connect": {
+      "hash": "a397aef597f18bc8",
+      "source": "1 app to connect"
+    },
+    "1 asks first": {
+      "hash": "483bcef4e30483ad",
+      "source": "1 asks first"
+    },
+    "1 doc": {
+      "hash": "01be8ff30a8fb6ac",
+      "source": "1 doc"
+    },
+    "1 note": {
+      "hash": "f8d82b6296800780",
+      "source": "1 note"
+    },
+    "1 rule": {
+      "hash": "343bb384004f683b",
+      "source": "1 rule"
+    },
+    "1 schedule": {
+      "hash": "3c31a9491f25f44f",
+      "source": "1 schedule"
+    },
+    "1 schedule is paused. Turn it on in Workflows when you're ready.": {
+      "hash": "e025d3fe6bd47f55",
+      "source": "1 schedule is paused. Turn it on in Workflows when you're ready."
+    },
+    "1 tool": {
+      "hash": "a9ba045d76a1f76a",
+      "source": "1 tool"
+    },
+    "1 workflow": {
+      "hash": "8f745160c3c8677c",
+      "source": "1 workflow"
+    },
+    "A template is a copy of this Space as it is now. Later changes stay out of it until you update it.": {
+      "hash": "d97c47a4c2052530",
+      "source": "A template is a copy of this Space as it is now. Later changes stay out of it until you update it."
+    },
+    "A template keeps a readable copy of the Space, and this Space's content is encrypted.": {
+      "hash": "515b6b51bf3fffca",
+      "source": "A template keeps a readable copy of the Space, and this Space's content is encrypted."
+    },
+    "A workflow can't be copied": {
+      "hash": "5f54645a1c6ea63a",
+      "source": "A workflow can't be copied"
+    },
+    "And {0} more.": {
+      "hash": "3acaef03bd2b0c19",
+      "source": "And {0} more."
+    },
+    "Apps to connect": {
+      "hash": "07d3d42564ea732b",
+      "source": "Apps to connect"
+    },
+    "Browse, preview, and publish space templates": {
+      "hash": "962c7ebd1acacf8c",
+      "source": "Browse, preview, and publish space templates"
+    },
+    "Check changes": {
+      "hash": "01a78dc34b648590",
+      "source": "Check changes"
+    },
+    "Check the details, then try again.": {
+      "hash": "cc231a1c9784999c",
+      "source": "Check the details, then try again."
+    },
+    "Check the name and version, then try again.": {
+      "hash": "f61ff693cc967ff3",
+      "source": "Check the name and version, then try again."
+    },
+    "Check the template's details": {
+      "hash": "66638c3d9f57d0bf",
+      "source": "Check the template's details"
+    },
+    "Checking what this template will copy…": {
+      "hash": "dc92b6aa2942c8a5",
+      "source": "Checking what this template will copy…"
+    },
+    "Connect your own account for {0}.": {
+      "hash": "dfc7380a30eb71e0",
+      "source": "Connect your own account for {0}."
+    },
+    "Couldn't create the Space": {
+      "hash": "2810d2439ae3e088",
+      "source": "Couldn't create the Space"
+    },
+    "Couldn't stop offering the template": {
+      "hash": "d4d64ace7b6cd3bb",
+      "source": "Couldn't stop offering the template"
+    },
+    "Create in": {
+      "hash": "bf1652052c657884",
+      "source": "Create in"
+    },
+    "Create spaces from templates": {
+      "hash": "3b3a947b6a977507",
+      "source": "Create spaces from templates"
+    },
+    "Create the Space in Personal instead.": {
+      "hash": "695d5c8a4ec8f99c",
+      "source": "Create the Space in Personal instead."
+    },
+    "Created {{name}} from a template": {
+      "hash": "143731bff03ddfa2",
+      "source": "Created {{name}} from a template"
+    },
+    "Encrypted Spaces can't become templates": {
+      "hash": "92c8bab6d96d5a75",
+      "source": "Encrypted Spaces can't become templates"
+    },
+    "Every member of {{org}}": {
+      "hash": "328cd20dc588b2e4",
+      "source": "Every member of {{org}}"
+    },
+    "for {{agent}}": {
+      "hash": "513c42fdd8fb8760",
+      "source": "for {{agent}}"
+    },
+    "From a template": {
+      "hash": "13d7469fafc1c312",
+      "source": "From a template"
+    },
+    "Instructions: {0}": {
+      "hash": "5a1c6a18f8ee747e",
+      "source": "Instructions: {0}"
+    },
+    "It may have been removed, or you no longer have access to it.": {
+      "hash": "95f31ede94e94244",
+      "source": "It may have been removed, or you no longer have access to it."
+    },
+    "Its owner stopped offering it. Spaces made from it earlier keep working.": {
+      "hash": "b36632ea84df7c67",
+      "source": "Its owner stopped offering it. Spaces made from it earlier keep working."
+    },
+    "Its template status couldn't load.": {
+      "hash": "22b6d76284552d25",
+      "source": "Its template status couldn't load."
+    },
+    "Loading templates…": {
+      "hash": "3800ee7191b1cd15",
+      "source": "Loading templates…"
+    },
+    "Loading what this template contains…": {
+      "hash": "b229cf5a9094e41f",
+      "source": "Loading what this template contains…"
+    },
+    "Next steps": {
+      "hash": "dd00d3d3e9f73d27",
+      "source": "Next steps"
+    },
+    "No longer offered. The last version was {0}.": {
+      "hash": "fe25082675750443",
+      "source": "No longer offered. The last version was {0}."
+    },
+    "No one can create a Space from it after this. Spaces already made from it stay as they are.": {
+      "hash": "aee760b2fb02bdfe",
+      "source": "No one can create a Space from it after this. Spaces already made from it stay as they are."
+    },
+    "No template matches \"{0}\".": {
+      "hash": "ec00f12f22d2c966",
+      "source": "No template matches \"{0}\"."
+    },
+    "No templates to use yet.": {
+      "hash": "490b1aaf21b5e801",
+      "source": "No templates to use yet."
+    },
+    "Not a template": {
+      "hash": "bc97293f12e2045c",
+      "source": "Not a template"
+    },
+    "Not copied": {
+      "hash": "3edaa13e11505461",
+      "source": "Not copied"
+    },
+    "Not offered. Unarchive this Space to offer it again.": {
+      "hash": "10c42a3b8381d136",
+      "source": "Not offered. Unarchive this Space to offer it again."
+    },
+    "Nothing changed since the last version.": {
+      "hash": "78a37a6adb0d4d57",
+      "source": "Nothing changed since the last version."
+    },
+    "Nothing changed since version {{version}}, so the template stays as it is.": {
+      "hash": "88ecdef8dbcfdfa1",
+      "source": "Nothing changed since version {{version}}, so the template stays as it is."
+    },
+    "Nothing else to set up. Start a chat in it.": {
+      "hash": "e0e7c8351c8a85d0",
+      "source": "Nothing else to set up. Start a chat in it."
+    },
+    "Offer again": {
+      "hash": "f60e0d007e8733e4",
+      "source": "Offer again"
+    },
+    "Once, on {{when}}": {
+      "hash": "aa66dd3f4ae0a44e",
+      "source": "Once, on {{when}}"
+    },
+    "One of its workflows runs a workflow you don't own. Remove that step, then try again.": {
+      "hash": "aa3e9ce5e7bea77c",
+      "source": "One of its workflows runs a workflow you don't own. Remove that step, then try again."
+    },
+    "Only organization owners and admins can do this": {
+      "hash": "383c93548cfdcade",
+      "source": "Only organization owners and admins can do this"
+    },
+    "Only organization Spaces can be shared with one": {
+      "hash": "661b724a4994c206",
+      "source": "Only organization Spaces can be shared with one"
+    },
+    "Only people who manage this Space": {
+      "hash": "bb88f2218d0cc74c",
+      "source": "Only people who manage this Space"
+    },
+    "Open Workflows": {
+      "hash": "45e9d24665f16eb6",
+      "source": "Open Workflows"
+    },
+    "Publish update": {
+      "hash": "a74a0a4b0bae4a85",
+      "source": "Publish update"
+    },
+    "Publishing…": {
+      "hash": "582e0f1abad43e9e",
+      "source": "Publishing…"
+    },
+    "Remove a workflow or schedule you no longer use, then try again.": {
+      "hash": "16035cad89d8b28c",
+      "source": "Remove a workflow or schedule you no longer use, then try again."
+    },
+    "Remove some agents, docs or workflows from the Space, then try again.": {
+      "hash": "338d06d292f6a126",
+      "source": "Remove some agents, docs or workflows from the Space, then try again."
+    },
+    "Remove the keys or passwords Ditto found, then publish again. Nothing was published.": {
+      "hash": "d3637418c0da7d68",
+      "source": "Remove the keys or passwords Ditto found, then publish again. Nothing was published."
+    },
+    "Remove them from the Space, then check again.": {
+      "hash": "818d06b234de3658",
+      "source": "Remove them from the Space, then check again."
+    },
+    "runs {{workflow}}": {
+      "hash": "465963edcf927964",
+      "source": "runs {{workflow}}"
+    },
+    "Schedules": {
+      "hash": "221ff19c904c30d0",
+      "source": "Schedules"
+    },
+    "Search templates": {
+      "hash": "04b9835b977e1fc3",
+      "source": "Search templates"
+    },
+    "Shared with {{org}}": {
+      "hash": "dcfb2b2fbe187cc0",
+      "source": "Shared with {{org}}"
+    },
+    "Start a new Space from a copy of another, or offer one of yours.": {
+      "hash": "0cba18796bb66d1c",
+      "source": "Start a new Space from a copy of another, or offer one of yours."
+    },
+    "Start a Space from a template": {
+      "hash": "58c7d1f4c4930b9e",
+      "source": "Start a Space from a template"
+    },
+    "Start with agents, docs and workflows already set up": {
+      "hash": "5396eb5d5c4624a5",
+      "source": "Start with agents, docs and workflows already set up"
+    },
+    "starts paused": {
+      "hash": "55c0fe3dc0d08897",
+      "source": "starts paused"
+    },
+    "Stop offering": {
+      "hash": "23de2b31695da634",
+      "source": "Stop offering"
+    },
+    "Stop offering {{name}}?": {
+      "hash": "5eb129d0f46dbb33",
+      "source": "Stop offering {{name}}?"
+    },
+    "Template": {
+      "hash": "0575f29df888a27e",
+      "source": "Template"
+    },
+    "Template name": {
+      "hash": "7b905ed0eaf2ffb0",
+      "source": "Template name"
+    },
+    "Template no longer offered": {
+      "hash": "99d548e2ddde9243",
+      "source": "Template no longer offered"
+    },
+    "Template updated to version {{version}}": {
+      "hash": "fcf5626854d6b2b7",
+      "source": "Template updated to version {{version}}"
+    },
+    "Template, private, version {0}": {
+      "hash": "a97da34fa9e5f79b",
+      "source": "Template, private, version {0}"
+    },
+    "Template, shared with {0}, version {1}": {
+      "hash": "f726b05a714d0927",
+      "source": "Template, shared with {0}, version {1}"
+    },
+    "Templates": {
+      "hash": "56b564b75c7fdb48",
+      "source": "Templates"
+    },
+    "Templates couldn't load.": {
+      "hash": "ccd0807b0c52ce4a",
+      "source": "Templates couldn't load."
+    },
+    "The Space behind this template is archived": {
+      "hash": "f547207a991a2ab4",
+      "source": "The Space behind this template is archived"
+    },
+    "These places look like they hold a secret, so nothing was published:": {
+      "hash": "1cbe84e911d84511",
+      "source": "These places look like they hold a secret, so nothing was published:"
+    },
+    "They start paused. Turn each one on when ready.": {
+      "hash": "de29966861dc134e",
+      "source": "They start paused. Turn each one on when ready."
+    },
+    "This request changed since you sent it": {
+      "hash": "e32bca7a8b6c1dc3",
+      "source": "This request changed since you sent it"
+    },
+    "This Space as a template": {
+      "hash": "6685b3bb688c178b",
+      "source": "This Space as a template"
+    },
+    "This Space contains something that looks like a secret": {
+      "hash": "1d405d1fca1bbcc5",
+      "source": "This Space contains something that looks like a secret"
+    },
+    "This Space is too large for a template": {
+      "hash": "456e323bd124bdd5",
+      "source": "This Space is too large for a template"
+    },
+    "This Space isn't owned by an organization. Choose Private instead.": {
+      "hash": "682f18eb854dca8d",
+      "source": "This Space isn't owned by an organization. Choose Private instead."
+    },
+    "This template copies only the Space's name and description.": {
+      "hash": "4bee83781b7bb7f7",
+      "source": "This template copies only the Space's name and description."
+    },
+    "This template couldn't load.": {
+      "hash": "79aed2c1319f3f42",
+      "source": "This template couldn't load."
+    },
+    "This template is no longer offered": {
+      "hash": "caef5f091abeb6de",
+      "source": "This template is no longer offered"
+    },
+    "This template isn't available": {
+      "hash": "bb0e7afc19bb65f6",
+      "source": "This template isn't available"
+    },
+    "This template isn't available to use right now.": {
+      "hash": "345d76d19fbac142",
+      "source": "This template isn't available to use right now."
+    },
+    "Unarchive that Space to publish or use its template again.": {
+      "hash": "bd04d1f5c5f9bbfd",
+      "source": "Unarchive that Space to publish or use its template again."
+    },
+    "Update template": {
+      "hash": "cdf3d76a7834d5c5",
+      "source": "Update template"
+    },
+    "Update the template": {
+      "hash": "c148f198c44a228c",
+      "source": "Update the template"
+    },
+    "Upgrade your plan, or delete a Space you no longer use.": {
+      "hash": "cd0c2549e08144ac",
+      "source": "Upgrade your plan, or delete a Space you no longer use."
+    },
+    "Upgrade your plan, or remove something you no longer use.": {
+      "hash": "6a335ed5a1faa5a8",
+      "source": "Upgrade your plan, or remove something you no longer use."
+    },
+    "Use as template": {
+      "hash": "94136d3154733a52",
+      "source": "Use as template"
+    },
+    "Use this Space as a template": {
+      "hash": "b01738debd602d2c",
+      "source": "Use this Space as a template"
+    },
+    "Used by {0}": {
+      "hash": "cde4a6d6286eae9f",
+      "source": "Used by {0}"
+    },
+    "What it copies": {
+      "hash": "91f125244f4869ec",
+      "source": "What it copies"
+    },
+    "When this feature is available for your account, explore space templates, preview their contents, and create a space from one in Settings or from the space switcher. You can also prepare a template to publish and run a dry run before submitting it.": {
+      "hash": "3b9fdb79999c3562",
+      "source": "When this feature is available for your account, explore space templates, preview their contents, and create a space from one in Settings or from the space switcher. You can also prepare a template to publish and run a dry run before submitting it."
+    },
+    "Who can use it": {
+      "hash": "82d9af69e1a18656",
+      "source": "Who can use it"
+    },
+    "Whose templates": {
+      "hash": "1a781ead769bdf5c",
+      "source": "Whose templates"
+    },
+    "You connect your own account. No connection or sign-in is copied.": {
+      "hash": "ea0e20181423e334",
+      "source": "You connect your own account. No connection or sign-in is copied."
+    },
+    "You're at your workflow or schedule limit": {
+      "hash": "e055748f3be12622",
+      "source": "You're at your workflow or schedule limit"
+    },
+    "You're in {0}": {
+      "hash": "ed6714b932498f17",
+      "source": "You're in {0}"
+    },
+    "You've reached a plan limit": {
+      "hash": "3188058759eedbdc",
+      "source": "You've reached a plan limit"
+    },
+    "You've reached your Space limit": {
+      "hash": "e5415b20c82dfe8d",
+      "source": "You've reached your Space limit"
+    },
+    "Your earlier request already created this Space, so no second copy was made.": {
+      "hash": "ee375389da84c717",
+      "source": "Your earlier request already created this Space, so no second copy was made."
+    },
+    "your organization": {
+      "hash": "bb0bdf0a41b52187",
+      "source": "your organization"
+    },
+    "Yours": {
+      "hash": "54b26f7d3d0ddc66",
+      "source": "Yours"
+    },
+    "More reliable Space settings": {
+      "hash": "a2d0660054dcc273",
+      "source": "More reliable Space settings"
+    },
+    "Settings no longer freezes when you switch to a Space that is still loading, including a newly created Space.": {
+      "hash": "e91303dcc10c8848",
+      "source": "Settings no longer freezes when you switch to a Space that is still loading, including a newly created Space."
+    },
+    "Settings stays responsive while a Space loads": {
+      "hash": "762cce2d6d4198df",
+      "source": "Settings stays responsive while a Space loads"
+    },
+    "Ditto didn't finish answering before you left. Your question is back in the box; send it again when you're ready.": {
+      "hash": "1de5c7cf6d3266ca",
+      "source": "Ditto didn't finish answering before you left. Your question is back in the box; send it again when you're ready."
+    },
+    "Pick up where you left off on Home": {
+      "hash": "7a16e45bfd05609c",
+      "source": "Pick up where you left off on Home"
+    },
+    "Return to Home or reload the app and your recent question and answer are still there. If a reload interrupts an answer, your question returns to the composer so you can choose whether to send it again.": {
+      "hash": "0bfc9d52fea70c71",
+      "source": "Return to Home or reload the app and your recent question and answer are still there. If a reload interrupts an answer, your question returns to the composer so you can choose whether to send it again."
+    },
+    "Your Home conversation survives a reload": {
+      "hash": "58ed3fa482e98372",
+      "source": "Your Home conversation survives a reload"
+    },
+    "Chat connection unavailable.": {
+      "hash": "3f4f5520228ed032",
+      "source": "Chat connection unavailable."
+    },
+    "Connect chat agents to OmniSynth on your computer so they can write and play Strudel patterns. Chat access is separate from Ditto Code access, and you can turn it on for your account when you want to use it.": {
+      "hash": "e52b3d4a27597124",
+      "source": "Connect chat agents to OmniSynth on your computer so they can write and play Strudel patterns. Chat access is separate from Ditto Code access, and you can turn it on for your account when you want to use it."
+    },
+    "Connect OmniSynth on this computer. Access stays off until you turn it on for this account.": {
+      "hash": "267e21827927349d",
+      "source": "Connect OmniSynth on this computer. Access stays off until you turn it on for this account."
+    },
+    "Connected to chat.": {
+      "hash": "e38e64b755e45801",
+      "source": "Connected to chat."
+    },
+    "Couldn't change chat access to OmniSynth.": {
+      "hash": "28e4a9bbf0eac172",
+      "source": "Couldn't change chat access to OmniSynth."
+    },
+    "Let chat agents write and play Strudel": {
+      "hash": "5948580fc80c4065",
+      "source": "Let chat agents write and play Strudel"
+    },
+    "Let chat create and play Strudel music": {
+      "hash": "b4eb621deda896da",
+      "source": "Let chat create and play Strudel music"
+    },
+    "Make music with chat on desktop": {
+      "hash": "e3206a93984f84a2",
+      "source": "Make music with chat on desktop"
+    },
+    "Choose how Fast tools plan": {
+      "hash": "bc9e9e6facc74137",
+      "source": "Choose how Fast tools plan"
+    },
+    "Expand a reply’s usage details to see which tools and models ran, how long they took, and the combined model and tool spend against the turn limit.": {
+      "hash": "20277e844b3d6915",
+      "source": "Expand a reply’s usage details to see which tools and models ran, how long they took, and the combined model and tool spend against the turn limit."
+    },
+    "Mercury": {
+      "hash": "6a7367ef7970d165",
+      "source": "Mercury"
+    },
+    "Mercury + Jev": {
+      "hash": "ccc642b9beecabee",
+      "source": "Mercury + Jev"
+    },
+    "Model and tool spend": {
+      "hash": "74bd69aa23c758aa",
+      "source": "Model and tool spend"
+    },
+    "More control over Fast tools": {
+      "hash": "8c1bb790ac80fd41",
+      "source": "More control over Fast tools"
+    },
+    "Search your memories and the public web with your selected model, or try Mercury for planning. Your selected model writes the answer in every mode.": {
+      "hash": "16779aedc09dde0c",
+      "source": "Search your memories and the public web with your selected model, or try Mercury for planning. Your selected model writes the answer in every mode."
+    },
+    "See Fast tools usage in each reply": {
+      "hash": "bcd3a0962b3db3e8",
+      "source": "See Fast tools usage in each reply"
+    },
+    "Selected model only": {
+      "hash": "153059c5d86afdc8",
+      "source": "Selected model only"
+    },
+    "Selected model only is unavailable. Choose another planner or turn off Fast tools.": {
+      "hash": "be5eb9ae79e6d824",
+      "source": "Selected model only is unavailable. Choose another planner or turn off Fast tools."
+    },
+    "The limit covers model calls and web requests before normal fees. Up to six planning rounds and one minute. Turn off Fast tools for connected apps and actions. Select Ditto balance and turn Fusion off.": {
+      "hash": "27337c08aae1d0ec",
+      "source": "The limit covers model calls and web requests before normal fees. Up to six planning rounds and one minute. Turn off Fast tools for connected apps and actions. Select Ditto balance and turn Fusion off."
+    },
+    "Tool planner": {
+      "hash": "dad03d3e3d6006e1",
+      "source": "Tool planner"
+    },
+    "Turn spend limit": {
+      "hash": "dac97498f6f31811",
+      "source": "Turn spend limit"
+    },
+    "When Fast tools are available, choose Mercury, Mercury + Jev, or your selected model alone where supported. In web mode, replies can also search your memories and the public web.": {
+      "hash": "c9908dd74d3db509",
+      "source": "When Fast tools are available, choose Mercury, Mercury + Jev, or your selected model alone where supported. In web mode, replies can also search your memories and the public web."
+    },
+    "Clearer updates when your connection drops": {
+      "hash": "2f4c150a02d11059",
+      "source": "Clearer updates when your connection drops"
+    },
+    "Couldn't confirm your message was sent. If Ditto received it, the reply will appear here.": {
+      "hash": "77c2ea9a749ea6d7",
+      "source": "Couldn't confirm your message was sent. If Ditto received it, the reply will appear here."
+    },
+    "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here.": {
+      "hash": "8efa980ee3988049",
+      "source": "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here."
+    },
+    "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.": {
+      "hash": "3a321d2425fe2d60",
+      "source": "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message."
+    },
+    "Couldn't stop the response yet. Press Stop once it starts.": {
+      "hash": "178f1111455578cc",
+      "source": "Couldn't stop the response yet. Press Stop once it starts."
+    },
+    "If you press Stop while Ditto sends a message, Ditto now applies it to that message once the server identifies its response, rather than stopping another response or silently dropping the request.": {
+      "hash": "33674838ea533428",
+      "source": "If you press Stop while Ditto sends a message, Ditto now applies it to that message once the server identifies its response, rather than stopping another response or silently dropping the request."
+    },
+    "If your connection drops after the server receives your message, Ditto no longer incorrectly says it was not sent. When the outcome is still unknown, your text stays available while Ditto checks for a late confirmation, helping prevent duplicate sends.": {
+      "hash": "43ff965323c7139a",
+      "source": "If your connection drops after the server receives your message, Ditto no longer incorrectly says it was not sent. When the outcome is still unknown, your text stays available while Ditto checks for a late confirmation, helping prevent duplicate sends."
+    },
+    "More reliable message sending": {
+      "hash": "04722531d8bbe35e",
+      "source": "More reliable message sending"
+    },
+    "Stop the response you meant to stop": {
+      "hash": "6418f34588cead92",
+      "source": "Stop the response you meant to stop"
+    },
+    "Your message was sent after all.": {
+      "hash": "c223597f17cbb1f0",
+      "source": "Your message was sent after all."
+    },
+    "Clearer Fast tools usage details": {
+      "hash": "9662679b4bacbe42",
+      "source": "Clearer Fast tools usage details"
+    },
+    "Ditto couldn't confirm {{count}} Google connections. Apps marked connected below are ready; select any others to try again.": {
+      "hash": "10b74e5a1237a73f",
+      "source": "Ditto couldn't confirm {{count}} Google connections. Apps marked connected below are ready; select any others to try again."
+    },
+    "Fast tools usage details now report model-call counts and step time more accurately. When complete timing data isn’t available, Ditto keeps the model-only time separate instead of presenting an incomplete total.": {
+      "hash": "87de0bf0e7c06f94",
+      "source": "Fast tools usage details now report model-call counts and step time more accurately. When complete timing data isn’t available, Ditto keeps the model-only time separate instead of presenting an incomplete total."
+    },
+    "Model and tool time": {
+      "hash": "b24b1e8ee598f849",
+      "source": "Model and tool time"
+    },
+    "Model calls": {
+      "hash": "f95237a45ae10a90",
+      "source": "Model calls"
+    },
+    "Model time": {
+      "hash": "2e6264be03e5b53e",
+      "source": "Model time"
+    },
+    "More accurate model call and timing totals": {
+      "hash": "40a3b0efb370f686",
+      "source": "More accurate model call and timing totals"
+    },
+    "Not confirmed": {
+      "hash": "bc1c29a467aef97b",
+      "source": "Not confirmed"
+    },
+    "Connect apps on iPhone": {
+      "hash": "8fe38391d578dd7b",
+      "source": "Connect apps on iPhone"
+    },
+    "More reliable app authorization": {
+      "hash": "cf855e8c1502e0ab",
+      "source": "More reliable app authorization"
+    },
+    "You can now start connecting apps from the native iOS app without getting blocked by a pop-up warning. Google Workspace connections continue through the required browser flow, and Ditto confirms each connection before marking it complete.": {
+      "hash": "db19eb928c0d4ece",
+      "source": "You can now start connecting apps from the native iOS app without getting blocked by a pop-up warning. Google Workspace connections continue through the required browser flow, and Ditto confirms each connection before marking it complete."
+    },
+    "Feedback drafts": {
+      "hash": "db18d37dd94f655b",
+      "source": "Feedback drafts"
+    },
+    "See the latest feedback draft": {
+      "hash": "069225896cd8283b",
+      "source": "See the latest feedback draft"
+    },
+    "When a feedback draft is updated, its card now shows the new revision instead of an older cached version.": {
+      "hash": "4876b87c9124243f",
+      "source": "When a feedback draft is updated, its card now shows the new revision instead of an older cached version."
+    },
+    "Interrupt Ditto without cutting off replies by mistake": {
+      "hash": "1737d6eea4d53320",
+      "source": "Interrupt Ditto without cutting off replies by mistake"
+    },
+    "More reliable voice interruptions": {
+      "hash": "af14d68497e6ad2b",
+      "source": "More reliable voice interruptions"
+    },
+    "Open Ditto from Home": {
+      "hash": "129f584a61dee3ee",
+      "source": "Open Ditto from Home"
+    },
+    "Open the Ditto pane from the Home header": {
+      "hash": "2672158464e0bcfb",
+      "source": "Open the Ditto pane from the Home header"
+    },
+    "When Ditto is speaking, a brief sound or echo is less likely to interrupt its reply. Once you begin speaking, Ditto stops its queued audio promptly, including during short pauses between streamed audio chunks.": {
+      "hash": "66a066e5442c5585",
+      "source": "When Ditto is speaking, a brief sound or echo is less likely to interrupt its reply. Once you begin speaking, Ditto stops its queued audio promptly, including during short pauses between streamed audio chunks."
+    },
+    "You can now open the Ditto pane directly from the Home header when using its compact layout.": {
+      "hash": "68cca51c87d1eb24",
+      "source": "You can now open the Ditto pane directly from the Home header when using its compact layout."
+    },
+    "{{app}} (personal)": {
+      "hash": "cb345a086f2a84a0",
+      "source": "{{app}} (personal)"
+    },
+    "Find chat connections under Connected services": {
+      "hash": "2d114d2b086e85e1",
+      "source": "Find chat connections under Connected services"
+    },
+    "See your connected chat apps": {
+      "hash": "f192f4a4c65b869f",
+      "source": "See your connected chat apps"
+    },
+    "Your personal chat app connections, including Telegram, WhatsApp, Discord, and Slack, now appear in your account's Connected services list. The list flags connections that need you to reconnect and labels your personal Slack connection separately from a Slack workspace installation.": {
+      "hash": "15629c530ef57dff",
+      "source": "Your personal chat app connections, including Telegram, WhatsApp, Discord, and Slack, now appear in your account's Connected services list. The list flags connections that need you to reconnect and labels your personal Slack connection separately from a Slack workspace installation."
+    },
+    "Couldn't finish deleting a message. Ditto will try again the next time it opens.": {
+      "source": "Couldn't finish deleting a message. Ditto will try again the next time it opens.",
+      "hash": "55890dbdb370cf62"
+    },
+    "Delete messages while they’re saving": {
+      "source": "Delete messages while they’re saving",
+      "hash": "2672b64a76e69948"
+    },
+    "Keep deleted messages out of your chat": {
+      "source": "Keep deleted messages out of your chat",
+      "hash": "521771c65ada0ab2"
+    },
+    "Message deleted. It won't be saved.": {
+      "source": "Message deleted. It won't be saved.",
+      "hash": "fe2bdfa1b0f4523f"
+    },
+    "You can now delete a message before it finishes saving. It disappears from the chat right away and stays hidden through refreshes; if its response is still running, Ditto cancels it when possible.": {
+      "source": "You can now delete a message before it finishes saving. It disappears from the chat right away and stays hidden through refreshes; if its response is still running, Ditto cancels it when possible.",
+      "hash": "226a0edf842875b5"
+    },
+    "Clearer sign-in restrictions": {
+      "hash": "7b6e65d53a50c8df",
+      "source": "Clearer sign-in restrictions"
+    },
+    "Ditto isn't available in your region": {
+      "hash": "397caf590db8724e",
+      "source": "Ditto isn't available in your region"
+    },
+    "Due to regulatory restrictions, Ditto can't be used from your current location.": {
+      "hash": "18bc2b459cf123f3",
+      "source": "Due to regulatory restrictions, Ditto can't be used from your current location."
+    },
+    "Know when your region prevents Google sign-in": {
+      "hash": "71150f1cc1187f54",
+      "source": "Know when your region prevents Google sign-in"
+    },
+    "When Google sign-in isn't available in your region, Ditto now explains the restriction on the sign-in screen instead of showing an unclear Google error.": {
+      "hash": "58e2f9a02d38ceac",
+      "source": "When Google sign-in isn't available in your region, Ditto now explains the restriction on the sign-in screen instead of showing an unclear Google error."
+    },
+    "Recognize external chats in search": {
+      "hash": "d068a76064799687",
+      "source": "Recognize external chats in search"
+    },
+    "Search results for external chats now show the person's or group's photo when available, alongside an app badge. When no photo is available, the app's logo helps distinguish chats at a glance.": {
+      "hash": "85f9e9e463705fe0",
+      "source": "Search results for external chats now show the person's or group's photo when available, alongside an app badge. When no photo is available, the app's logo helps distinguish chats at a glance."
+    },
+    "See which app your chats come from": {
+      "hash": "586513dd5b8268a4",
+      "source": "See which app your chats come from"
+    },
+    "A more readable sidebar": {
+      "hash": "0d59af2e1bfe3f9c",
+      "source": "A more readable sidebar"
+    },
+    "Read sidebar details more easily": {
+      "hash": "88300abfa7c4d6df",
+      "source": "Read sidebar details more easily"
+    },
+    "Sidebar labels, counts, and notes that were smaller than 12px are now at least 12px, making them easier to read.": {
+      "hash": "2543eed28210dba1",
+      "source": "Sidebar labels, counts, and notes that were smaller than 12px are now at least 12px, making them easier to read."
+    },
+    "A clearer chat": {
+      "hash": "d11b7261f7ad8984",
+      "source": "A clearer chat"
+    },
+    "Assistant replies are easier to follow": {
+      "hash": "94c8fb89be99c0fe",
+      "source": "Assistant replies are easier to follow"
+    },
+    "Ditto's replies now sit in a soft, themed bubble, while code tasks and connector transcripts keep their own layouts. Reply details, menus, and focus indicators remain easy to access.": {
+      "hash": "cec0caec0ee8fa29",
+      "source": "Ditto's replies now sit in a soft, themed bubble, while code tasks and connector transcripts keep their own layouts. Reply details, menus, and focus indicators remain easy to access."
+    },
+    "Actions for this reply from Ditto.": {
+      "hash": "f911e9669f96f880",
+      "source": "Actions for this reply from Ditto."
+    },
+    "Chat on your phone": {
+      "hash": "07b49629c1a3c982",
+      "source": "Chat on your phone"
+    },
+    "Clearer connection approvals": {
+      "hash": "42409e03b84b882e",
+      "source": "Clearer connection approvals"
+    },
+    "Connection approval now shows the name provided by clients that identify themselves through their metadata, instead of displaying a raw client address. If the name lookup is unavailable, you can still continue to the approval page.": {
+      "hash": "e5cbf37106b674d7",
+      "source": "Connection approval now shows the name provided by clients that identify themselves through their metadata, instead of displaying a raw client address. If the name lookup is unavailable, you can still continue to the approval page."
+    },
+    "Message actions": {
+      "hash": "f532ee1f7288365e",
+      "source": "Message actions"
+    },
+    "More ways to use reply actions": {
+      "hash": "3e56560d3568486a",
+      "source": "More ways to use reply actions"
+    },
+    "Press and hold a Ditto reply to open its actions, including copying, selecting text, and giving feedback. You can also open the same action sheet with a keyboard or screen reader; desktop keeps its inline actions.": {
+      "hash": "1be47f9e0d2a6081",
+      "source": "Press and hold a Ditto reply to open its actions, including copying, selecting text, and giving feedback. You can also open the same action sheet with a keyboard or screen reader; desktop keeps its inline actions."
+    },
+    "Recognize more sign-in clients": {
+      "hash": "75e27f057f4395d2",
+      "source": "Recognize more sign-in clients"
+    },
+    "Reply text": {
+      "hash": "80b9dca961735c4e",
+      "source": "Reply text"
+    },
+    "Select text": {
+      "hash": "3370146d6d466cb3",
+      "source": "Select text"
+    },
+    "Touch and hold to select part of the reply.": {
+      "hash": "2bf80798b3160935",
+      "source": "Touch and hold to select part of the reply."
+    },
+    "A clear way back Home": {
+      "hash": "4b4685e08386a3b5",
+      "source": "A clear way back Home"
+    },
+    "Navigate on your phone": {
+      "hash": "eb118c56e6c7a726",
+      "source": "Navigate on your phone"
+    },
+    "The mobile navigation pane now has a dedicated Home row, so you can return Home while you're in a chat.": {
+      "hash": "55a8bf0d1655e63b",
+      "source": "The mobile navigation pane now has a dedicated Home row, so you can return Home while you're in a chat."
+    },
+    "A clearer Settings experience": {
+      "hash": "520e537ac56abb9b",
+      "source": "A clearer Settings experience"
+    },
+    "About your export file": {
+      "hash": "2072b0c438188b7d",
+      "source": "About your export file"
+    },
+    "Admin consoles": {
+      "hash": "99c62879ad37329e",
+      "source": "Admin consoles"
+    },
+    "Agents that use your memory": {
+      "hash": "581f811b0f27bad6",
+      "source": "Agents that use your memory"
+    },
+    "Apps connected to your memory": {
+      "hash": "bf541dcac431bd12",
+      "source": "Apps connected to your memory"
+    },
+    "Before you delete": {
+      "hash": "87b39ad51ad4658c",
+      "source": "Before you delete"
+    },
+    "Check an export file without signing in": {
+      "hash": "84719849b4ad9964",
+      "source": "Check an export file without signing in"
+    },
+    "Choose the Space whose memories you want to encrypt.": {
+      "hash": "a25fe85001b384d3",
+      "source": "Choose the Space whose memories you want to encrypt."
+    },
+    "Custom tools (MCP)": {
+      "hash": "2e041bc51b0f23f7",
+      "source": "Custom tools (MCP)"
+    },
+    "Data controls": {
+      "hash": "7ad7a861da24e76a",
+      "source": "Data controls"
+    },
+    "Default coding agent": {
+      "hash": "29d8cb49a55d25de",
+      "source": "Default coding agent"
+    },
+    "Defaults": {
+      "hash": "610b7468ce69872f",
+      "source": "Defaults"
+    },
+    "Download your data": {
+      "hash": "fdbb4b35c4c483a4",
+      "source": "Download your data"
+    },
+    "Encrypt this Space's memories": {
+      "hash": "df4d04498f4efa42",
+      "source": "Encrypt this Space's memories"
+    },
+    "Encryption is in Settings › Privacy & security.": {
+      "hash": "60896eedd6909c86",
+      "source": "Encryption is in Settings › Privacy & security."
+    },
+    "Encryption, Secrets, and Private storage now live together on a dedicated Privacy & security page, making your data protections easier to find.": {
+      "hash": "2b57eb343edd08b3",
+      "source": "Encryption, Secrets, and Private storage now live together on a dedicated Privacy & security page, making your data protections easier to find."
+    },
+    "Help & feedback": {
+      "hash": "82d59da3395820a0",
+      "source": "Help & feedback"
+    },
+    "Look and feel": {
+      "hash": "f3a8d6981011626d",
+      "source": "Look and feel"
+    },
+    "Manage agents": {
+      "hash": "d2bfb8aa4f26172a",
+      "source": "Manage agents"
+    },
+    "Manage encryption": {
+      "hash": "f83ad21cb518a3cc",
+      "source": "Manage encryption"
+    },
+    "No data retention": {
+      "hash": "1fdbccb32f559867",
+      "source": "No data retention"
+    },
+    "Privacy & security": {
+      "hash": "f38d325999eb36a6",
+      "source": "Privacy & security"
+    },
+    "Privacy and security in one place": {
+      "hash": "34cc35f34215abef",
+      "source": "Privacy and security in one place"
+    },
+    "Related Settings are now grouped into pages with tab navigation, making it easier to find what you need. Existing settings links and access controls continue to work.": {
+      "hash": "aadd77ca20d89046",
+      "source": "Related Settings are now grouped into pages with tab navigation, making it easier to find what you need. Existing settings links and access controls continue to work."
+    },
+    "See which agents can read and write your Ditto memory, and pause or revoke them.": {
+      "hash": "fa9b5136bba26475",
+      "source": "See which agents can read and write your Ditto memory, and pause or revoke them."
+    },
+    "Settings organized into focused pages": {
+      "hash": "cffef84fa1aaef40",
+      "source": "Settings organized into focused pages"
+    },
+    "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your model provider keys). You can still change the harness on each task's approval card.": {
+      "hash": "2eca66e7d0da0e36",
+      "source": "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your model provider keys). You can still change the harness on each task's approval card."
+    },
+    "Who can see a Space is set in": {
+      "hash": "9e8d883af3aa62b5",
+      "source": "Who can see a Space is set in"
+    },
+    "Your model provider keys": {
+      "hash": "cf44f0883cb60e89",
+      "source": "Your model provider keys"
+    },
+    "Zebra account": {
+      "hash": "4f55a6fab88eb013",
+      "source": "Zebra account"
+    },
+    "Answers appear below cards": {
+      "hash": "f48e5d589d6c6432",
+      "source": "Answers appear below cards"
+    },
+    "Assistant replies now keep workflow cards and other details outside the message bubble, with the final answer displayed beneath them. The layout stays steady while a reply streams.": {
+      "hash": "cd422f6cc710d449",
+      "source": "Assistant replies now keep workflow cards and other details outside the message bubble, with the final answer displayed beneath them. The layout stays steady while a reply streams."
+    },
+    "Clearer assistant replies": {
+      "hash": "a7be1774983defb9",
+      "source": "Clearer assistant replies"
+    },
+    "A warmer first welcome": {
+      "hash": "22732124214bab86",
+      "source": "A warmer first welcome"
+    },
+    "Home welcomes new visitors": {
+      "hash": "aef9cb24e1e8709a",
+      "source": "Home welcomes new visitors"
+    },
+    "Welcome, {{name}}.": {
+      "hash": "7857b1a14dfd7b73",
+      "source": "Welcome, {{name}}."
+    },
+    "Your Home now greets you with a simple welcome when you visit for the first time, instead of suggesting you’ve been here before.": {
+      "hash": "ede470379175d4a6",
+      "source": "Your Home now greets you with a simple welcome when you visit for the first time, instead of suggesting you’ve been here before."
+    },
+    "Create Spaces without a plan limit": {
+      "hash": "79d9b891b01a8756",
+      "source": "Create Spaces without a plan limit"
+    },
+    "Every plan now includes unlimited Spaces. Storage, rather than the number of Spaces you create, is what counts toward usage.": {
+      "hash": "3ed4f7fa052c1704",
+      "source": "Every plan now includes unlimited Spaces. Storage, rather than the number of Spaces you create, is what counts toward usage."
+    },
+    "Spaces for every plan": {
+      "hash": "89fd20160238ecef",
+      "source": "Spaces for every plan"
+    },
+    "Home can now include recent links as sources in answers, so you can filter answers to links and open a cited link directly. You can also hide the Links section when you don't want it on Home.": {
+      "source": "Home can now include recent links as sources in answers, so you can filter answers to links and open a cited link directly. You can also hide the Links section when you don't want it on Home.",
+      "hash": "ce62267569260b90"
+    },
+    "Links in Home answers": {
+      "source": "Links in Home answers",
+      "hash": "38cd3a98732df988"
+    },
+    "Use links as sources in Home": {
+      "source": "Use links as sources in Home",
+      "hash": "b686491ad0e482b9"
+    },
+    "A smoother start and more reliable chats": {
+      "hash": "d6f9b280b31fdf20",
+      "source": "A smoother start and more reliable chats"
+    },
+    "Available apps": {
+      "hash": "6a2c89dac784a2ea",
+      "source": "Available apps"
+    },
+    "Chats recover more reliably from temporary connection issues, without repeatedly showing the same error while updates resume.": {
+      "hash": "564718bfc13914b8",
+      "source": "Chats recover more reliably from temporary connection issues, without repeatedly showing the same error while updates resume."
+    },
+    "Connect an app (optional)": {
+      "hash": "7591aa8e0b1a71eb",
+      "source": "Connect an app (optional)"
+    },
+    "Ditto updates its data-validation library to address a known security vulnerability, helping protect the app when it processes data.": {
+      "hash": "6d795a5a9bfd37b9",
+      "source": "Ditto updates its data-validation library to address a known security vulnerability, helping protect the app when it processes data."
+    },
+    "Get started without connecting apps": {
+      "hash": "5b37e75ff9c77ecf",
+      "source": "Get started without connecting apps"
+    },
+    "Help me plan tomorrow morning from 9 to 12. I need to finish one important task, catch up on small jobs and take a break. Give me a simple schedule and three priorities I can adapt. Use only what I've told you here; no connected apps are needed.": {
+      "hash": "37520d7e9866e175",
+      "source": "Help me plan tomorrow morning from 9 to 12. I need to finish one important task, catch up on small jobs and take a break. Give me a simple schedule and three priorities I can adapt. Use only what I've told you here; no connected apps are needed."
+    },
+    "I'm Ditto, your main agent. Start with a small task, no connected apps needed. Try planning tomorrow morning: you'll get a simple schedule and three priorities.": {
+      "hash": "ae161064a2ac17de",
+      "source": "I'm Ditto, your main agent. Start with a small task, no connected apps needed. Try planning tomorrow morning: you'll get a simple schedule and three priorities."
+    },
+    "More reliable chat updates": {
+      "hash": "cf6f7a3e84b9414c",
+      "source": "More reliable chat updates"
+    },
+    "New users can start with a useful task even before connecting any apps, making it easier to see what Ditto can do. Your existing starter draft stays available as you continue setup.": {
+      "hash": "3bf2d69cf1d4ff69",
+      "source": "New users can start with a useful task even before connecting any apps, making it easier to see what Ditto can do. Your existing starter draft stays available as you continue setup."
+    },
+    "Start without connecting": {
+      "hash": "44c7de270c448208",
+      "source": "Start without connecting"
+    },
+    "Updated data validation security": {
+      "hash": "53a14ac7aa601cca",
+      "source": "Updated data validation security"
     }
   }
 }

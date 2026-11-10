@@ -355,6 +355,55 @@ describe("useActiveGraphState", () => {
   // app stayed on the old space until a reload. The oracle: reading `data`
   // touches a signal, and the state must not subscribe to it, while a new
   // answer (a `dataUpdatedAt` change) still recomputes it.
+  // The Settings freeze: every reader of the state mounts more access-list
+  // observers, and the list query re-notifies when they change. If an
+  // unchanged state (a Space not in the list yet, or a resolved one) re-ran
+  // its readers, that loop never settled within one flush.
+  it("does not re-run its readers when a recompute yields the same state", () => {
+    const [dataUpdatedAt, setDataUpdatedAt] = createSignal(1, {
+      ownedWrite: true,
+    })
+    const list = [
+      { alias: "team-space", kgID: "app_team_owner", canWrite: true },
+    ]
+    mocks.queryOverride = {
+      isPending: false,
+      isSuccess: true,
+      isRefetchError: false,
+      status: "success",
+      fetchStatus: "idle",
+      get dataUpdatedAt() {
+        return dataUpdatedAt()
+      },
+      get data() {
+        return { knowledgeGraphs: list }
+      },
+    }
+    for (const [alias, status] of [
+      ["just-created-space", "missing"],
+      ["team-space", "resolved"],
+    ] as const) {
+      mocks.alias = alias
+      let runs = 0
+      const { result, cleanup } = renderHook(() => {
+        const state = useActiveGraphState()
+        return createMemo(() => {
+          runs += 1
+          return state()
+        })
+      })
+      expect(result()).toMatchObject({ status })
+      expect(runs).toBe(1)
+      setDataUpdatedAt((n) => n + 1)
+      flush()
+      setDataUpdatedAt((n) => n + 1)
+      flush()
+      expect(result()).toMatchObject({ status })
+      expect(runs).toBe(1)
+      cleanup()
+    }
+  })
+
   it("follows a refetched access list without subscribing to its data", () => {
     mocks.alias = "team-space"
     const [dataReads, setDataReads] = createSignal(0, { ownedWrite: true })
@@ -383,8 +432,7 @@ describe("useActiveGraphState", () => {
     let runs = 0
     const { result } = renderHook(() => {
       const state = useActiveGraphState()
-      // Each recompute of the state yields a new object, so this re-runs
-      // exactly when the state does.
+      // Re-runs exactly when the state changes.
       return createMemo(() => {
         runs += 1
         return state()

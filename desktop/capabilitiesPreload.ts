@@ -49,6 +49,9 @@ export const capabilitiesBridge = {
   omnisynthSetAccess: (uid: string, enabled: boolean) =>
     call("omnisynth.set-access", uid, enabled),
   omnisynthLaunch: (uid: string) => call("omnisynth.launch", uid),
+  omnisynthSetChatAccess: (uid: string, enabled: boolean) => call("omnisynth.set-chat-access", uid, enabled),
+  omnisynthRelayLink: (uid: string, token: string, apiBase: string) => call("omnisynth.link", uid, token, apiBase),
+  omnisynthRelayUnlink: (uid: string) => call("omnisynth.unlink", uid),
   onEvent(callback: (event: unknown) => void) {
     const listener = (_event: IpcRendererEvent, value: unknown) =>
       callback(value)

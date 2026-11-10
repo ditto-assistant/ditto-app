@@ -9,6 +9,8 @@ import { handleMockLibrary } from "./mockLibrary"
 import { handleMockGroupMeFeatures } from "./mockGroupMeFeatures"
 import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
 import type { User } from "firebase/auth"
+import { withLinkDismissed, withLinkOpened } from "@/lib/homeLinks"
+import type { HomeLinks } from "@/api/homeLinks"
 /**
  * Simulator-mode replacement for @/lib/fetchDittoAPI.
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
@@ -79,6 +81,7 @@ import {
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
   setSimulatorCardFields,
+  setSimulatorSessionMemorySaving,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
@@ -539,6 +542,27 @@ export function updateSimulatorArtifacts(
   simulatorArtifacts = update(simulatorArtifacts)
 }
 
+/** Links marked opened or dismissed in this simulator session (DITTO-2397). */
+const simulatorOpenedLinks = new Set<string>()
+const simulatorDismissedLinks = new Set<string>()
+
+export function resetSimulatorHomeLinks() {
+  simulatorOpenedLinks.clear()
+  simulatorDismissedLinks.clear()
+}
+
+/**
+ * GET /api/v5/links/home: the fixtures with this session's opens and hides
+ * applied, the same way the app applies them optimistically, so a refetch
+ * after a write shows what the server would.
+ */
+function simulatorHomeLinksState() {
+  let data = simulatorHomeLinks() as HomeLinks
+  for (const id of simulatorOpenedLinks) data = withLinkOpened(data, id)
+  for (const id of simulatorDismissedLinks) data = withLinkDismissed(data, id)
+  return data
+}
+
 /** Fixtures for GET /api/v5/links/home: one per card shape (DITTO-2397). */
 function simulatorHomeLinks() {
   const ago = (hours: number) =>
@@ -890,6 +914,9 @@ const simulatorFeatureFlagSeedKeys = [
   "company_creation_whitelist",
   // Settings → Referrals, rendered from src/simulator/mockReferrals.ts.
   "referrals",
+  // Settings → Spaces & sharing → Templates and the switcher's "From a
+  // template" row, answered by routes/workspaceSpaceTemplateRoutes.ts.
+  "space_templates",
   // Conversation → workflow: "Save as workflow" and trying a workflow, the
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
@@ -4344,6 +4371,45 @@ const handleSimulatorRequest = (
       },
     }
   }
+  const connectorMemorySavingMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/memory-saving$/
+  )
+  if (method === "PUT" && connectorMemorySavingMatch) {
+    const sessionId = decodeURIComponent(connectorMemorySavingMatch[1])
+    let body: { enabled?: unknown } = {}
+    try {
+      const rawBody: unknown =
+        typeof options.body === "string"
+          ? JSON.parse(options.body)
+          : options.body
+      if (rawBody !== null && typeof rawBody === "object") {
+        body = rawBody as { enabled?: unknown }
+      }
+    } catch {
+      // Leave the body empty so invalid JSON follows the 400 path below.
+    }
+    if (typeof body.enabled !== "boolean") {
+      return {
+        handled: true,
+        status: 400,
+        body: { error: "enabled must be a boolean" },
+      }
+    }
+    const saved = setSimulatorSessionMemorySaving(sessionId, body.enabled)
+    if (!saved) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "Connected chat not found" },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: { sessionId, ...saved },
+      delayMs: 250,
+    }
+  }
   // --- Per-message operations: react, edit, delete, and the mention roster ---
   const connectorReactionOptionsMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/reaction-options(?:\?|$)/
@@ -6737,12 +6803,13 @@ const handleSimulatorRequest = (
   // Home links module (DITTO-2397). Served so Home never falls through to a
   // real backend; the fixtures cover each card shape the module draws.
   if (path.startsWith("/api/v5/links/home") && method === "GET") {
-    return { handled: true, status: 200, body: simulatorHomeLinks() }
+    return { handled: true, status: 200, body: simulatorHomeLinksState() }
   }
-  if (
-    /^\/api\/v5\/links\/[^/]+\/(opened|dismiss)$/.test(path) &&
-    method === "POST"
-  ) {
+  const linkWrite = /^\/api\/v5\/links\/([^/]+)\/(opened|dismiss)$/.exec(path)
+  if (linkWrite && method === "POST") {
+    const id = decodeURIComponent(linkWrite[1])
+    if (linkWrite[2] === "opened") simulatorOpenedLinks.add(id)
+    else simulatorDismissedLinks.add(id)
     return { handled: true, status: 204 }
   }
 
@@ -7710,7 +7777,12 @@ const handleSimulatorRequest = (
       method
     )
   ) {
-    const routed = handleSimulatorRoutes(path, method, options.body)
+    const routed = handleSimulatorRoutes(
+      path,
+      method,
+      options.body,
+      options.headers
+    )
     if (routed) return routed
   }
 

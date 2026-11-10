@@ -188,6 +188,9 @@ const SessionBaseSchema = z.object({
   threadKind: ThreadKindSchema.optional().catch(undefined),
   // Canonical v3 metadata carries the resolved Space for alias validation.
   kgID: z.string().optional(),
+  // Connected chats only: whether the chat saves to Ditto memories, which is
+  // what lets agents search it. Absent (older backends) means saving is on.
+  memorySaving: z.boolean().optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
   // Compact sidebar metadata. These fields are optional on legacy /sessions

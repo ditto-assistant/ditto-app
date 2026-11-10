@@ -211,6 +211,10 @@ export async function searchHomeMemories(input: {
       throw new Error("Photo originals could not be loaded")
     return {
       query: input.query,
+      // The scope the photos were found in, so a saved Home view or pin can
+      // ask for the same photos again.
+      additionalQueries: input.additionalQueries?.slice(0, 3),
+      window: input.window,
       media: "images",
       sources,
       images,

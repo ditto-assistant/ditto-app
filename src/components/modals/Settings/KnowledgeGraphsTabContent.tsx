@@ -46,7 +46,9 @@ import { Badge } from "@/components/ui/badge"
 import {
   SettingsGroup,
   SettingsPage,
+  SettingsRow,
 } from "@/components/shell/SettingsPrimitives"
+import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -71,6 +73,8 @@ import {
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
 import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
+import { SpaceTemplatesSection } from "@/components/spaceTemplates/SpaceTemplatesSection"
+import type { ManagedSpace } from "@/components/spaceTemplates/SpaceTemplatePublishCard"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDismissKnowledgeGraphShare,
@@ -1387,7 +1391,19 @@ function AppGraphsPanel() {
   )
 }
 
-export default function KnowledgeGraphsTabContent() {
+/**
+ * Spaces & sharing, or (view="encryption") the Encryption tab of Privacy &
+ * security. Both views share the Space picker and the managed-Space gate, so
+ * encryption is offered for exactly the Spaces the caller can manage.
+ */
+export default function KnowledgeGraphsTabContent(props: {
+  view?: "sharing" | "encryption"
+  /** Sharing view: opens the Encryption tab. */
+  onOpenEncryption?: () => void
+  /** Encryption view: opens Spaces & sharing. */
+  onOpenSharing?: () => void
+}) {
+  const isEncryptionView = () => props.view === "encryption"
   const t = useT()
   const { user } = useAuth()
   const accessibleQuery = useAccessibleKnowledgeGraphs()
@@ -1472,6 +1488,19 @@ export default function KnowledgeGraphsTabContent() {
     return accessibleGraphToApp(graph)
   })
   const selectedAppId = createMemo<string>(() => selectedGraph()?.appID ?? "")
+  // The same managed-Space decision, shaped for the template publish card.
+  const managedTemplateSpace = createMemo<ManagedSpace | null>(() => {
+    const graph = selectedGraph()
+    const access = activeAccessGraph()
+    if (!graph || !access) return null
+    const company = access.mode === "company" ? access.companyID : undefined
+    return {
+      appID: graph.appID,
+      name: graph.name || access.name,
+      companyId: company || undefined,
+      companyName: company ? access.companyName : undefined,
+    }
+  })
   const isMainSelected = createMemo(() => {
     const alias = activeGraphAlias()
     return !alias || alias === "main"
@@ -1500,7 +1529,13 @@ export default function KnowledgeGraphsTabContent() {
     <SettingsPage class="settings-groups-page">
       <SettingsGroup
         title={<T>Active Space</T>}
-        description={<T>Choose a Space to manage its privacy and access.</T>}
+        description={
+          isEncryptionView() ? (
+            <T>Choose the Space whose memories you want to encrypt.</T>
+          ) : (
+            <T>Choose a Space to manage its privacy and access.</T>
+          )
+        }
         bodyClass="settings-form-body"
       >
         <GraphSwitcher />
@@ -1551,69 +1586,120 @@ export default function KnowledgeGraphsTabContent() {
             </div>
           }
         >
-          {/* Put protection first after the Memory picker. Encryption routes
-              require the actual kg_id, not the app id used for sharing. */}
-          <Show when={user()?.uid} keyed>
-            {(_uid) => (
-              <GraphEncryptionPanel
-                kg={() => activeAccessGraph()?.kgID ?? ""}
-              />
-            )}
-          </Show>
-          {/* Personal and company child graphs use their authoritative graph
-              slug. Only a company main graph is addressed by the company handle. */}
+          {/* Encryption lives on Privacy & security (DITTO-2597); Spaces &
+              sharing points there. Encryption routes require the actual
+              kg_id, not the app id used for sharing. */}
           <Show
-            when={managedMainCompany()}
+            when={isEncryptionView()}
             fallback={
-              <Show when={selectedGraph()}>
-                {(g) => <SlugRenameCard graph={g()} />}
+              <Show when={props.onOpenEncryption}>
+                {(open) => (
+                  <SettingsGroup title={<T>Encryption</T>}>
+                    <SettingsRow
+                      title={<T>Encrypt this Space's memories</T>}
+                      description={
+                        <T>Encryption is in Settings › Privacy & security.</T>
+                      }
+                      action={
+                        <ModalButton onClick={() => open()()}>
+                          <T>Manage encryption</T>
+                        </ModalButton>
+                      }
+                    />
+                  </SettingsGroup>
+                )}
               </Show>
             }
           >
-            {(company) => (
-              <section class="space-y-1">
-                <h3 class="text-sm font-semibold">
-                  <T>Space address</T>
-                </h3>
-                <p class="text-sm text-muted-foreground">
-                  <T>
-                    This company Space uses the company handle: @
-                    <Var>{company().slug}</Var>. Change it in the{" "}
-                    <a
-                      class="underline underline-offset-2"
-                      href={serviceURL("admin")}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Admin console
-                    </a>
-                    .
-                  </T>
-                </p>
-              </section>
-            )}
+            <Show when={user()?.uid} keyed>
+              {(_uid) => (
+                <GraphEncryptionPanel
+                  kg={() => activeAccessGraph()?.kgID ?? ""}
+                />
+              )}
+            </Show>
           </Show>
+          <Show when={!isEncryptionView()}>
+            {/* Personal and company child graphs use their authoritative graph
+              slug. Only a company main graph is addressed by the company handle. */}
+            <Show
+              when={managedMainCompany()}
+              fallback={
+                <Show when={selectedGraph()}>
+                  {(g) => <SlugRenameCard graph={g()} />}
+                </Show>
+              }
+            >
+              {(company) => (
+                <section class="space-y-1">
+                  <h3 class="text-sm font-semibold">
+                    <T>Space address</T>
+                  </h3>
+                  <p class="text-sm text-muted-foreground">
+                    <T>
+                      This company Space uses the company handle: @
+                      <Var>{company().slug}</Var>. Change it in the{" "}
+                      <a
+                        class="underline underline-offset-2"
+                        href={serviceURL("admin")}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Admin console
+                      </a>
+                      .
+                    </T>
+                  </p>
+                </section>
+              )}
+            </Show>
 
-          {/* Visibility + subscribers for the SELECTED graph (main or a graph you
+            {/* Visibility + subscribers for the SELECTED graph (main or a graph you
               own) — same controls as your personal Space, per graph. */}
-          <GraphSharingPanel kg={selectedAppId} />
-          <SubscribersList kg={selectedAppId} />
+            <GraphSharingPanel kg={selectedAppId} />
+            <SubscribersList kg={selectedAppId} />
+          </Show>
         </Show>
       </Show>
 
-      {/* Less frequent subscription controls stay available without crowding
+      <Show
+        when={!isEncryptionView()}
+        fallback={
+          <Show when={props.onOpenSharing}>
+            {(open) => (
+              <p class="text-sm text-muted-foreground">
+                <T>Who can see a Space is set in</T>{" "}
+                <button
+                  type="button"
+                  class="underline underline-offset-2"
+                  onClick={() => open()()}
+                >
+                  <T>Spaces & sharing</T>
+                </button>
+                .
+              </p>
+            )}
+          </Show>
+        }
+      >
+        {/* Outside the managed-Space gate: anyone can start a Space from a
+          template; only a Space the caller manages gets the publish card. */}
+        <SpaceTemplatesSection managedSpace={managedTemplateSpace} />
+
+        {/* Less frequent subscription controls stay available without crowding
           the selected Memory's settings or the user's own Memory list. */}
-      <details class="border-t pt-4">
-        <summary class="cursor-pointer py-3 text-sm font-semibold">
-          <T>Shared memories</T>
-        </summary>
-        <div class="space-y-6 pt-3">
-          <SharedWithYouPanel />
-          <SubscribePanel />
-          <SubscriptionsList />
-          <AppGraphsPanel />
-        </div>
-      </details>
+        <details class="border-t pt-4">
+          <summary class="cursor-pointer py-3 text-sm font-semibold">
+            <T>Shared memories</T>
+          </summary>
+          <div class="space-y-6 pt-3">
+            <SharedWithYouPanel />
+            <SubscribePanel />
+            <SubscriptionsList />
+            <AppGraphsPanel />
+          </div>
+        </details>
+      </Show>
     </SettingsPage>
   )
 }

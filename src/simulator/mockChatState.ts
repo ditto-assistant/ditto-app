@@ -32,6 +32,7 @@ import {
   largeSpaceHistoryPage,
 } from "./scenarios/largeSpace"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
+import { persistSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import servedViews from "@/components/chat-message/served-views.json"
 
@@ -627,6 +628,20 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:19:00.000Z",
   },
   {
+    // An MCP exchange whose reply is a table card, opened in the audit
+    // dialog (which portals outside `.product-shell`).
+    id: "sim-agent-view-dialog",
+    type: "chat",
+    title: "Agent View Dialog QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T01:30:00.000Z",
+    updatedAt: "2026-04-30T01:31:00.000Z",
+  },
+  {
     // DITTO-2489: a long run of agent traffic and compaction markers between
     // two human turns, which the feed collapses into one group row.
     id: "sim-agent-activity-run",
@@ -766,6 +781,9 @@ export const simulatorSessions: Session[] = [
           : {}),
         ...(index === 0 ? { connectorThreadKind: "group" } : {}),
       },
+      // Every connected chat saves to Ditto memories unless turned off; one
+      // starts off so the Chat details switch shows both states.
+      memorySaving: index !== 1,
       createdAt: "2026-04-30T09:00:00.000Z",
       updatedAt: `2026-04-30T1${index}:30:00.000Z`,
     })
@@ -1588,6 +1606,25 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
       },
     ],
   ],
+  [
+    "sim-agent-view-dialog",
+    [
+      {
+        ...makeSimulatorPartsMemory(
+          "agent-view-dialog-memory",
+          [makeText("Put the comparison in a table.")],
+          viewTurnParts(
+            (servedViews as { type: string }[]).find(
+              (view) => view.type === "table"
+            ),
+            0
+          ),
+          "2026-04-30T01:31:00.000Z"
+        ),
+        messageOrigin: "mcp",
+      },
+    ],
+  ],
   ["sim-agent-activity-run", simulatorAgentActivityRun()],
   [
     "sim-usage-footer-race",
@@ -1947,6 +1984,25 @@ export const updateSimulatorSession = (
   if (params.metadata !== undefined || allowedTools !== undefined)
     persistSimulatorSessionMetadata(updated)
   return updated
+}
+
+/**
+ * Mirrors PUT .../connector-threads/{id}/memory-saving. Only connected chats
+ * qualify; turning saving back on queues a catch-up pass. Leaves updatedAt
+ * alone: a settings change is not conversation activity.
+ */
+export const setSimulatorSessionMemorySaving = (
+  sessionId: string,
+  enabled: boolean
+): { memorySaving: boolean; catchUpQueued: boolean } | null => {
+  const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
+  const session = simulatorSessions[idx]
+  if (!session || session.type !== "external" || !session.metadata?.provider)
+    return null
+  const wasOn = session.memorySaving ?? true
+  simulatorSessions[idx] = { ...session, memorySaving: enabled }
+  persistSimulatorSessionMemorySaving(sessionId, enabled)
+  return { memorySaving: enabled, catchUpQueued: enabled && !wasOn }
 }
 
 export const deleteSimulatorSession = (sessionId: string) => {

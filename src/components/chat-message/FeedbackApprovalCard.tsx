@@ -6,7 +6,13 @@ import {
   Send,
   X,
 } from "@/components/shell/AppIcons"
-import { Component, createMemo, createSignal, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  Show,
+} from "solid-js"
 import { z } from "zod"
 import {
   FEEDBACK_CATEGORY_LABELS,
@@ -160,9 +166,29 @@ export const FeedbackApprovalCard: Component<{
   const draftReport = () => (draft.isSuccess ? draft.data : undefined)
   const healedReport = () => (healed.isSuccess ? healed.data : undefined)
 
+  // The cached draft can be OLDER than this card: update_feedback_draft's card
+  // mounts while the previous card's fetch is still inside staleTime, and
+  // drafts never poll, so nothing would ever refetch (backend#2908). This
+  // card's own revision then wins, and one refetch brings the cache (and the
+  // older card, which flips to superseded) up to date.
+  const cacheBehindProposal = () => {
+    const d = draftReport()
+    const revision = props.proposal.draftRevision
+    return !!d && revision != null && (d.draftRevision ?? 0) < revision
+  }
+  createEffect(
+    () =>
+      draftId() && cacheBehindProposal()
+        ? `${draftId()}:${props.proposal.draftRevision}`
+        : null,
+    (behind) => {
+      if (behind) void draft.refetch()
+    }
+  )
+
   const report = createMemo<FeedbackReport>(() => {
     const d = draftReport()
-    if (draftId() && d) return d
+    if (draftId() && d && !cacheBehindProposal()) return d
     const h = healedReport()
     if (!draftId() && h) return h
     return reportFromProposal(props.proposal)

@@ -9,6 +9,7 @@ import {
   For,
   onCleanup,
   Show,
+  untrack,
 } from "solid-js"
 import {
   ArrowLeft,
@@ -18,6 +19,7 @@ import {
   ChevronDown,
   FileText,
   Image,
+  Link2,
   MessageCircle,
   Pin,
   RefreshCw,
@@ -103,6 +105,7 @@ const palettes = {
 }
 
 function SourceIcon(props: { kind: HomeSource["kind"] }) {
+  if (props.kind === "link") return <Link2 size={18} />
   return (
     <Show
       when={props.kind === "image"}
@@ -572,11 +575,34 @@ export function HomeChatWorkspace(props: {
 }) {
   const t = useT()
   const auth = useAuth()
+  const assistant = useHomePanels({
+    scopeKey: () => props.scope,
+    graphId: () => props.graphId,
+    timezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    user: auth.user,
+    sources: () =>
+      props.sources.map(
+        ({ imageURL: _image, open: _open, ...source }) => source
+      ),
+  })
+  // A reload or a return to Home brings the last conversation back
+  // (DITTO-2146): open in the answer view with the question in the box, as it
+  // was, instead of an empty Home. An interrupted question comes back unsent.
+  // Read once, as initial values: setup may not write signals.
+  const restoredAtMount = assistant.restored()
+  const restoredDraft = restoredAtMount
+    ? (assistant.interrupted() ??
+      assistant
+        .messages()
+        .filter((message) => message.role === "user")
+        .at(-1)?.content ??
+      "")
+    : ""
   let input: HTMLTextAreaElement | undefined
   let composer: HTMLElement | undefined
   let focusFrame: number | undefined
   let motion: Animation | undefined
-  const [focused, setFocused] = createSignal(false)
+  const [focused, setFocused] = createSignal(restoredAtMount)
   const focusComposer = () => {
     if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
     focusFrame = requestAnimationFrame(() => {
@@ -623,7 +649,7 @@ export function HomeChatWorkspace(props: {
     motion?.cancel()
     props.onFocusChange?.(false)
   })
-  const [draft, setDraft] = createSignal("")
+  const [draft, setDraft] = createSignal(restoredDraft)
   createEffect(
     () => props.scope,
     (_scope, previous) => {
@@ -648,17 +674,20 @@ export function HomeChatWorkspace(props: {
       props.onHidden(hidden)
     }
   )
-  const assistant = useHomePanels({
-    scopeKey: () => props.scope,
-    graphId: () => props.graphId,
-    timezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
-    user: auth.user,
-    sources: () =>
-      props.sources.map(
-        ({ imageURL: _image, open: _open, ...source }) => source
-      ),
-  })
-  const [filtered, setFiltered] = createSignal(false)
+  const [filtered, setFiltered] = createSignal(
+    !!(restoredAtMount && assistant.result()?.filter)
+  )
+  // The parent's view state is not ours to write during setup; tell it once,
+  // from an effect.
+  createEffect(
+    () => restoredAtMount,
+    (restored) => {
+      if (!restored) return
+      props.onFocusChange?.(true)
+      const filter = untrack(() => assistant.result()?.filter)
+      if (filter) props.onFilter(filter.sourceIds)
+    }
+  )
   createEffect(assistant.result, (plan) => {
     if (!plan) {
       props.onFilter(null)
@@ -702,6 +731,7 @@ export function HomeChatWorkspace(props: {
       world: t(msg("Memory themes")),
       image: t(msg("Photos")),
       document: t(msg("On your desk")),
+      link: t(msg("Links")),
     })[section]
   const examples = [
     t(msg("What needs my attention?")),

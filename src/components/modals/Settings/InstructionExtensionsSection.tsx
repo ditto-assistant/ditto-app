@@ -652,7 +652,7 @@ export default function InstructionExtensionsSection() {
               </Show>
               <details class="border-t pt-4 text-sm">
                 <summary class="min-h-11 cursor-pointer font-medium">
-                  Instruction keeper
+                  Learn preferences from memories
                 </summary>
                 <div class="space-y-3 pt-3">
                   <p class="text-sm text-muted-foreground">
@@ -661,7 +661,7 @@ export default function InstructionExtensionsSection() {
                   </p>
                   <label class="flex min-h-11 items-center gap-3 text-sm">
                     <SettingsSwitch
-                      aria-label="Enable Instruction keeper"
+                      aria-label="Learn preferences from memories"
                       checked={view().settings.syncEnabled}
                       disabled={!view().eligible}
                       onChange={(checked) => {
@@ -671,7 +671,7 @@ export default function InstructionExtensionsSection() {
                         changed()
                       }}
                     />
-                    Enable Instruction keeper
+                    Learn preferences from memories
                   </label>
                   <div class="space-y-1">
                     <label for="instruction-frequency" class="text-sm">
@@ -711,7 +711,7 @@ export default function InstructionExtensionsSection() {
               </details>
               <details class="border-t pt-4 text-sm">
                 <summary class="cursor-pointer font-medium">
-                  Effective instructions (saved)
+                  What Ditto follows now
                 </summary>
                 <pre class="mt-3 whitespace-pre-wrap break-words font-sans text-sm text-muted-foreground">
                   {view().effectivePrompt ||

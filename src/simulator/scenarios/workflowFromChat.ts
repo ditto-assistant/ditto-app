@@ -465,7 +465,14 @@ export function workflowProposalHistory(now = new Date()): Memory[] {
           "Make that a workflow: every morning at 8, read those sources and write me the digest."
         ),
       ],
-      output: workflowProposalPartsFor("sim-workflow-proposal-long-call"),
+      // The reply closes with prose after the card: the only part of the
+      // turn in a chat bubble, below the card (DITTO-2635).
+      output: [
+        ...workflowProposalPartsFor("sim-workflow-proposal-long-call"),
+        text(
+          "I built a workflow that runs every morning at 8. Want me to keep it?"
+        ),
+      ],
     },
     filler(4),
   ]

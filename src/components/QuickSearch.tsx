@@ -52,6 +52,11 @@ import type { Memory } from "@/api/memories"
 import { isSearchCardSession, type Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { withoutDittoCode } from "@/components/shell/dittoCodeFilter"
+import {
+  ExternalChatAvatar,
+  externalChatAvatarSource,
+  hasExternalChatIdentity,
+} from "@/components/shell/ExternalChatAvatar"
 import type { Subject } from "@/types/common"
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -202,6 +207,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     activeThreadId,
     setActiveThreadId,
     sessions,
+    sidebarAgents,
     registerThreadMetadata,
   } = useThreads()
 
@@ -370,6 +376,30 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       searchableThreadText(thread).includes(term)
     )
   })
+
+  // External chats (Telegram, Discord, GroupMe, …) show the person's or
+  // group's photo, else their app's icon, instead of the generic bot chip
+  // (DITTO-2380). Agent metadata fills in a provider a session omits: the
+  // loaded rows' agents cover the empty-query picker, and the server search's
+  // agents (which win) cover typed searches that reach older chats.
+  const searchAgentsById = createMemo(
+    () =>
+      new Map(
+        [...sidebarAgents(), ...serverThreadSearch.agents()].map((agent) => [
+          agent.id,
+          agent,
+        ])
+      )
+  )
+  const externalAvatar = (thread: QuickSearchThreadResult) => {
+    if (thread.type !== "external" || !thread.session) return undefined
+    const agentId = thread.session.agentId
+    const source = externalChatAvatarSource(
+      thread.session,
+      agentId ? searchAgentsById().get(agentId) : undefined
+    )
+    return hasExternalChatIdentity(source) ? source : undefined
+  }
 
   // Show every agent — the results container scrolls (max-h-[60vh]).
   const visibleThreadResults = createMemo(() => threadResults())
@@ -1106,12 +1136,24 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                                 : undefined
                             }
                           >
-                            <span
-                              class={cn(CHIP_BASE, ACCENTS.blue.chip)}
-                              aria-hidden="true"
+                            <Show
+                              when={externalAvatar(thread)}
+                              fallback={
+                                <span
+                                  class={cn(CHIP_BASE, ACCENTS.blue.chip)}
+                                  aria-hidden="true"
+                                >
+                                  <Bot />
+                                </span>
+                              }
                             >
-                              <Bot />
-                            </span>
+                              {(source) => (
+                                <ExternalChatAvatar
+                                  source={source()}
+                                  size={28}
+                                />
+                              )}
+                            </Show>
                             <div class="flex-1 min-w-0">
                               <div
                                 class={cn(

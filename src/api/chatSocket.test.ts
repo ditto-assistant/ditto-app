@@ -4,6 +4,7 @@ import {
   CHAT_COMMAND_CAPABILITY,
   CHAT_COMPLETION_REPLAY_GRACE_MS,
   CHAT_SOCKET_SUBPROTOCOL,
+  ChatCommandError,
   type ChatSocketEvent,
   ChatSocketEventSchema,
   chatSocketRoutesAvailable,
@@ -11,7 +12,10 @@ import {
   type ChatSocketTicket,
   type ChatWebSocketLike,
   createChatSocketClient,
+  editQueuedChatMessageREST,
   enqueueChatMessageREST,
+  isDefinitiveCommandRejection,
+  isUnknownCommandOutcome,
   listChatQueueSummariesREST,
   mintChatSocketTicket,
   newClientMessageID,
@@ -21,6 +25,10 @@ import {
   userTopic,
   writeChatSocketLastEventIDs,
 } from "./chatSocket"
+import {
+  clearDesktopMusicLease,
+  setDesktopMusicLease,
+} from "@/desktop/desktopMusicTools"
 
 const mocks = vi.hoisted(() => ({
   fetchDittoAPI: vi.fn(),
@@ -132,6 +140,7 @@ function setDocumentVisibility(value: DocumentVisibilityState) {
 }
 
 beforeEach(() => {
+  clearDesktopMusicLease("u1")
   vi.useFakeTimers()
   localStorage.clear()
   mocks.fetchDittoAPI.mockReset()
@@ -237,6 +246,184 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
+  it("prunes a forbidden stale topic from future subscribes and reconnects", async () => {
+    const { client, sockets } = makeClient()
+    const stale = threadTopic("u1", "deleted")
+    client.subscribe(stale)
+    client.subscribe(userTopic("u1"))
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "error",
+      code: "topic_forbidden",
+      topic: stale,
+      ref: "ref-1",
+    })
+    expect(client.subscribedTopics()).not.toContain(stale)
+    client.subscribe(threadTopic("u1", "healthy"))
+    expect(JSON.stringify(sockets[0].sentFrames().at(-1))).not.toContain(
+      "deleted"
+    )
+    sockets[0].serverClose()
+    await vi.advanceTimersByTimeAsync(1_000)
+    sockets[1].open()
+    expect(JSON.stringify(sockets[1].sentFrames())).not.toContain("deleted")
+    expect(client.subscribedTopics()).toContain(threadTopic("u1", "healthy"))
+    client.close()
+  })
+
+  it("backs off explicit retries and surfaces one forbidden error per topic until recovery", async () => {
+    const { client, sockets, mintTicket } = makeClient()
+    const topic = threadTopic("u1", "new-thread")
+    const events: ChatSocketEvent[] = []
+    client.onEvent((event) => events.push(event))
+    client.subscribe(topic)
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "error",
+      code: "topic_forbidden",
+      topic,
+      ref: "ref-1",
+    })
+    const frameCount = sockets[0].sent.length
+    client.subscribe(topic)
+    expect(sockets[0].sent).toHaveLength(frameCount)
+    await vi.advanceTimersByTimeAsync(30_000)
+    client.subscribe(topic)
+    expect(sockets[0].sent).toHaveLength(frameCount + 1)
+    sockets[0].serverEvent({
+      type: "error",
+      code: "topic_forbidden",
+      topic,
+      ref: "ref-2",
+    })
+    expect(
+      events.filter((event) => event.code === "topic_forbidden")
+    ).toHaveLength(1)
+    expect(mintTicket).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    client.subscribe(topic)
+    expect(sockets[0].sent).toHaveLength(frameCount + 1)
+    await vi.advanceTimersByTimeAsync(30_000)
+    client.subscribe(topic)
+    sockets[0].serverEvent({ type: "subscribed", topic })
+    sockets[0].serverEvent({
+      type: "error",
+      code: "topic_forbidden",
+      topic,
+      ref: "ref-3",
+    })
+    expect(
+      events.filter((event) => event.code === "topic_forbidden")
+    ).toHaveLength(2)
+    client.close()
+  })
+
+  it("clears a rejected topic's persisted cursor even when the denial has an event ID", async () => {
+    const topic = threadTopic("u1", "deleted")
+    writeChatSocketLastEventIDs("u1", { [topic]: "42" })
+    const { client, sockets } = makeClient()
+    client.subscribe(topic)
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "error",
+      code: "topic_forbidden",
+      topic,
+      eventID: "43",
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(client.lastEventID(topic)).toBe("")
+    expect(readChatSocketLastEventIDs("u1")[topic]).toBeUndefined()
+    client.close()
+  })
+
+  it("does not rewrite storage for duplicate denials", async () => {
+    const topic = threadTopic("u1", "deleted")
+    writeChatSocketLastEventIDs("u1", { [topic]: "42" })
+    const { client, sockets } = makeClient()
+    client.subscribe(topic)
+    client.connect()
+    await flush()
+    sockets[0].open()
+    const write = vi.mocked(localStorage.setItem)
+    write.mockClear()
+    const denial = { type: "error", code: "topic_forbidden", topic }
+    sockets[0].serverEvent(denial)
+    expect(write).toHaveBeenCalledTimes(1)
+    sockets[0].serverEvent({ ...denial, ref: "fresh-reference" })
+    expect(write).toHaveBeenCalledTimes(1)
+    client.close()
+  })
+
+  it("automatically retries a still-active topic, with a three-retry limit", async () => {
+    const { client, sockets } = makeClient()
+    const topic = threadTopic("u1", "active")
+    client.subscribe(topic)
+    client.connect()
+    await flush()
+    sockets[0].open()
+    for (const delay of [30_000, 60_000, 120_000]) {
+      sockets[0].serverEvent({ type: "error", code: "topic_forbidden", topic })
+      const sent = sockets[0].sent.length
+      await vi.advanceTimersByTimeAsync(delay - 1)
+      expect(sockets[0].sent).toHaveLength(sent)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(sockets[0].sent).toHaveLength(sent + 1)
+    }
+    sockets[0].serverEvent({ type: "error", code: "topic_forbidden", topic })
+    const sent = sockets[0].sent.length
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(sockets[0].sent).toHaveLength(sent)
+    expect(client.subscribedTopics()).not.toContain(topic)
+    client.close()
+  })
+
+  it.each(["unsubscribe", "close"] as const)(
+    "cancels a denied topic retry on %s",
+    async (action) => {
+      const { client, sockets } = makeClient()
+      const topic = threadTopic("u1", "old")
+      client.subscribe(topic)
+      client.connect()
+      await flush()
+      sockets[0].open()
+      sockets[0].serverEvent({ type: "error", code: "topic_forbidden", topic })
+      if (action === "unsubscribe") client.unsubscribe(topic)
+      else client.close()
+      const sent = sockets[0].sent.length
+      await vi.advanceTimersByTimeAsync(600_000)
+      expect(sockets[0].sent).toHaveLength(sent)
+      expect(client.subscribedTopics()).not.toContain(topic)
+      client.close()
+    }
+  )
+
+  it("does not reconnect a denied topic whose offline retry is no longer requested", async () => {
+    const { client, sockets } = makeClient()
+    const topic = threadTopic("u1", "old")
+    client.subscribe(topic)
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({ type: "error", code: "topic_forbidden", topic })
+    setNavigatorOnline(false)
+    sockets[0].serverClose()
+    await vi.advanceTimersByTimeAsync(30_000)
+    client.unsubscribe(topic)
+    setNavigatorOnline(true)
+    window.dispatchEvent(new Event("online"))
+    await flush()
+    sockets[1].open()
+    expect(JSON.stringify(sockets[1].sentFrames())).not.toContain("old")
+    expect(client.subscribedTopics()).not.toContain(topic)
+    client.close()
+  })
+
   it("buffers verbs until open, then flushes after subscribes", async () => {
     const { client, sockets } = makeClient()
     client.subscribe(userTopic("u1"))
@@ -281,7 +468,13 @@ describe("createChatSocketClient", () => {
 
     expect(sockets[0].sentFrames()).toEqual([
       { type: "claim", topic: "user:u1" },
-      { type: "update", topic: "user:u1", messageID: "m1", content: "edited" },
+      {
+        type: "update",
+        topic: "user:u1",
+        messageID: "m1",
+        content: "edited",
+        metadata: { desktopToolsLease: "" },
+      },
       {
         type: "status",
         topic: "user:u1",
@@ -292,6 +485,67 @@ describe("createChatSocketClient", () => {
     ])
     client.close()
   })
+
+  it.each(["socket", "REST"])(
+    "keeps music commands bound to the client account over %s",
+    async (transport) => {
+      const { client, sockets } = makeClient({
+        mintTicket: async () => ({
+          ticket: "ticket",
+          expiresAt: "",
+          capabilities: [CHAT_COMMAND_CAPABILITY],
+        }),
+      })
+      client.connect()
+      await flush()
+      if (transport === "socket") {
+        sockets[0].open()
+        sockets[0].serverEvent({
+          type: "ready",
+          capabilities: [CHAT_COMMAND_CAPABILITY],
+        })
+      }
+      setDesktopMusicLease(
+        "u2",
+        "other-account-lease",
+        "https://staging-api.heyditto.ai",
+        () => "u2"
+      )
+      try {
+        for (const name of ["turn.submit", "turn.edit.commit"] as const) {
+          mocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
+            type: "command.ack",
+            commandID: name,
+            data: {},
+          })
+          const pending = client.executeCommand({
+            commandID: name,
+            name,
+            target: { threadID: "main" },
+            payload: {
+              content: "hello",
+              metadata: { custom: "keep", desktopToolsLease: "stale" },
+            },
+          })
+          const command =
+            transport === "socket"
+              ? sockets[0].sentFrames().at(-1)!
+              : mocks.fetchDittoAPIOrThrow.mock.calls.at(-1)![2].body
+          const ack = { type: "command.ack", commandID: name, data: {} }
+          if (transport === "socket") sockets[0].serverEvent(ack)
+          await pending
+          expect(command.payload.metadata).toEqual(
+            name === "turn.submit"
+              ? { custom: "keep" }
+              : { custom: "keep", desktopToolsLease: "" }
+          )
+        }
+      } finally {
+        clearDesktopMusicLease("u2")
+        client.close()
+      }
+    }
+  )
 
   it("negotiates capabilities and resolves commands by commandID", async () => {
     const { client, sockets } = makeClient()
@@ -371,6 +625,143 @@ describe("createChatSocketClient", () => {
       message: "Turn is missing",
     })
     client.close()
+  })
+
+  it("asks again with the same commandID while the server is still executing it (DITTO-2541)", async () => {
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "ready",
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    const ackEvent = {
+      type: "command.ack",
+      data: {
+        turnID: "turn-1",
+        messageID: "turn-1",
+        message: {
+          type: "message",
+          id: "turn-1",
+          messageID: "turn-1",
+          status: "queued",
+        },
+      },
+    }
+    mocks.fetchDittoAPIOrThrow
+      .mockResolvedValueOnce({
+        type: "command.nack",
+        code: "command_in_progress",
+        error: "chat command is still being processed",
+        retryable: true,
+      })
+      .mockResolvedValueOnce(ackEvent)
+
+    const pending = client.executeCommand({
+      name: "turn.submit",
+      target: { threadID: "main" },
+      payload: { clientMessageID: "cmid-1", content: "hello" },
+    })
+    const commandID = sockets[0].sentFrames().at(-1)!.commandID
+    // The socket drops before the answer: the command goes to REST, where the
+    // first copy is still running.
+    sockets[0].serverClose()
+    // Past the first retry delay.
+    await vi.advanceTimersByTimeAsync(600)
+
+    await expect(pending).resolves.toMatchObject({ type: "command.ack" })
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
+    for (const call of mocks.fetchDittoAPIOrThrow.mock.calls)
+      expect((call[2] as { body: { commandID: string } }).body.commandID).toBe(
+        commandID
+      )
+    client.close()
+  })
+
+  it("still reports command_in_progress once its retries run out", async () => {
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "ready",
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      type: "command.nack",
+      code: "command_in_progress",
+      error: "chat command is still being processed",
+      retryable: true,
+    })
+    const pending = client.executeCommand({
+      name: "turn.submit",
+      target: { threadID: "main" },
+      payload: { clientMessageID: "cmid-3", content: "hello" },
+    })
+    const settled = expect(pending).rejects.toMatchObject({
+      code: "command_in_progress",
+    })
+    sockets[0].serverClose()
+    await vi.advanceTimersByTimeAsync(20_000)
+    // The caller can tell "still executing" from a failure.
+    await settled
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(6)
+    mocks.fetchDittoAPIOrThrow.mockReset()
+    client.close()
+  })
+
+  it("does not retry a retryable nack other than command_in_progress", async () => {
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "ready",
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    mocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
+      type: "command.nack",
+      code: "temporarily_unavailable",
+      error: "could not start chat command",
+      retryable: true,
+    })
+    const pending = client.executeCommand({
+      name: "turn.submit",
+      target: { threadID: "main" },
+      payload: { clientMessageID: "cmid-2", content: "hello" },
+    })
+    sockets[0].serverClose()
+    await expect(pending).rejects.toMatchObject({
+      code: "temporarily_unavailable",
+    })
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    client.close()
+  })
+
+  it("classifies a send's failure as refused, unknown or in progress", () => {
+    const nack = (code: string, retryable: boolean) =>
+      new ChatCommandError({
+        type: "command.nack",
+        code,
+        error: "server text",
+        retryable,
+      } as ChatSocketEvent)
+    // A deliberate refusal: the turn was not accepted.
+    expect(isDefinitiveCommandRejection(nack("forbidden", false))).toBe(true)
+    expect(isUnknownCommandOutcome(nack("forbidden", false))).toBe(false)
+    // A retryable nack may follow a commit that landed: unknown.
+    const retryable = nack("temporarily_unavailable", true)
+    expect(isDefinitiveCommandRejection(retryable)).toBe(false)
+    expect(isUnknownCommandOutcome(retryable)).toBe(true)
+    // Still executing: the caller treats it as accepted, not unknown.
+    expect(isUnknownCommandOutcome(nack("command_in_progress", true))).toBe(
+      false
+    )
+    // Transport failures and gateway errors are unknown; API answers are not.
+    expect(isUnknownCommandOutcome(new Error("socket closed"))).toBe(true)
+    expect(isUnknownCommandOutcome(new DittoHTTPError(504, "x"))).toBe(true)
+    expect(isUnknownCommandOutcome(new DittoHTTPError(400, "x"))).toBe(false)
   })
 
   it("uses REST commands when ticket negotiation succeeds but WS is unavailable", async () => {
@@ -1170,6 +1561,28 @@ describe("createChatSocketClient", () => {
 })
 
 describe("REST fallbacks", () => {
+  it("rebinds an edited queued message to the live music lease and explicitly clears a revoked lease", () => {
+    const input = {
+      content: "edited",
+      metadata: { custom: "keep", desktopToolsLease: "old" },
+    }
+    setDesktopMusicLease(
+      "u1",
+      "current",
+      "https://staging-api.heyditto.ai",
+      () => "u1"
+    )
+    editQueuedChatMessageREST("thread", "message", input, "")
+    expect(
+      mocks.fetchDittoAPIOrThrow.mock.calls.at(-1)?.[2].body.metadata
+    ).toEqual({ custom: "keep", desktopToolsLease: "current" })
+    clearDesktopMusicLease("u1")
+    editQueuedChatMessageREST("thread", "message", input, "")
+    expect(
+      mocks.fetchDittoAPIOrThrow.mock.calls.at(-1)?.[2].body.metadata
+    ).toEqual({ custom: "keep", desktopToolsLease: "" })
+    expect(input.metadata.desktopToolsLease).toBe("old")
+  })
   it("sends the canonical kg on non-main queue writes", () => {
     enqueueChatMessageREST(
       "thread-1",

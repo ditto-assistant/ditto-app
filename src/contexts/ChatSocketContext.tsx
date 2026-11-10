@@ -865,11 +865,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     },
     ({ activeClient, topic }) => {
       if (!activeClient) return
-      if (!topic) return
       if (topic === currentThreadTopic) return
       if (currentThreadTopic) activeClient.unsubscribe(currentThreadTopic)
-      currentThreadTopic = topic
-      activeClient.subscribe(topic)
+      currentThreadTopic = topic ?? ""
+      if (topic) activeClient.subscribe(topic)
     }
   )
 
