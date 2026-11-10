@@ -48049,6 +48049,66 @@
     "Spaces for every plan": {
       "hash": "89fd20160238ecef",
       "source": "Spaces for every plan"
+    },
+    "Home can now include recent links as sources in answers, so you can filter answers to links and open a cited link directly. You can also hide the Links section when you don't want it on Home.": {
+      "source": "Home can now include recent links as sources in answers, so you can filter answers to links and open a cited link directly. You can also hide the Links section when you don't want it on Home.",
+      "hash": "ce62267569260b90"
+    },
+    "Links in Home answers": {
+      "source": "Links in Home answers",
+      "hash": "38cd3a98732df988"
+    },
+    "Use links as sources in Home": {
+      "source": "Use links as sources in Home",
+      "hash": "b686491ad0e482b9"
+    },
+    "A smoother start and more reliable chats": {
+      "hash": "d6f9b280b31fdf20",
+      "source": "A smoother start and more reliable chats"
+    },
+    "Available apps": {
+      "hash": "6a2c89dac784a2ea",
+      "source": "Available apps"
+    },
+    "Chats recover more reliably from temporary connection issues, without repeatedly showing the same error while updates resume.": {
+      "hash": "564718bfc13914b8",
+      "source": "Chats recover more reliably from temporary connection issues, without repeatedly showing the same error while updates resume."
+    },
+    "Connect an app (optional)": {
+      "hash": "7591aa8e0b1a71eb",
+      "source": "Connect an app (optional)"
+    },
+    "Ditto updates its data-validation library to address a known security vulnerability, helping protect the app when it processes data.": {
+      "hash": "6d795a5a9bfd37b9",
+      "source": "Ditto updates its data-validation library to address a known security vulnerability, helping protect the app when it processes data."
+    },
+    "Get started without connecting apps": {
+      "hash": "5b37e75ff9c77ecf",
+      "source": "Get started without connecting apps"
+    },
+    "Help me plan tomorrow morning from 9 to 12. I need to finish one important task, catch up on small jobs and take a break. Give me a simple schedule and three priorities I can adapt. Use only what I've told you here; no connected apps are needed.": {
+      "hash": "37520d7e9866e175",
+      "source": "Help me plan tomorrow morning from 9 to 12. I need to finish one important task, catch up on small jobs and take a break. Give me a simple schedule and three priorities I can adapt. Use only what I've told you here; no connected apps are needed."
+    },
+    "I'm Ditto, your main agent. Start with a small task, no connected apps needed. Try planning tomorrow morning: you'll get a simple schedule and three priorities.": {
+      "hash": "ae161064a2ac17de",
+      "source": "I'm Ditto, your main agent. Start with a small task, no connected apps needed. Try planning tomorrow morning: you'll get a simple schedule and three priorities."
+    },
+    "More reliable chat updates": {
+      "hash": "cf6f7a3e84b9414c",
+      "source": "More reliable chat updates"
+    },
+    "New users can start with a useful task even before connecting any apps, making it easier to see what Ditto can do. Your existing starter draft stays available as you continue setup.": {
+      "hash": "3bf2d69cf1d4ff69",
+      "source": "New users can start with a useful task even before connecting any apps, making it easier to see what Ditto can do. Your existing starter draft stays available as you continue setup."
+    },
+    "Start without connecting": {
+      "hash": "44c7de270c448208",
+      "source": "Start without connecting"
+    },
+    "Updated data validation security": {
+      "hash": "53a14ac7aa601cca",
+      "source": "Updated data validation security"
     }
   }
 }
