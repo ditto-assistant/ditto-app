@@ -24,7 +24,16 @@ export class AccountTransitionPendingError extends DOMException {
 
 let publishedPrincipal: (() => string | null) | undefined
 let holds = 0
+// A transition that ended without publishing Firebase's principal (it failed,
+// or a newer change superseded it) keeps the gate held until they agree.
+let stranded = false
 const waiters = new Set<() => void>()
+
+const principalMismatched = () => {
+  const published = publishedPrincipal?.()
+  if (!published) return false
+  return (getActiveAuth().currentUser?.uid ?? null) !== published
+}
 
 /**
  * The auth provider holds the gate while it defers publishing a principal
@@ -37,6 +46,7 @@ export function holdPrincipal() {
     if (released) return
     released = true
     holds--
+    if (principalMismatched()) stranded = true
     notifyPrincipalChanged()
   }
 }
@@ -53,6 +63,7 @@ export function bindPublishedPrincipal(read: () => string | null) {
 
 /** Re-checks held work after the published or real principal changed. */
 export function notifyPrincipalChanged() {
+  if (stranded && !principalMismatched()) stranded = false
   for (const wake of [...waiters]) wake()
 }
 
@@ -62,10 +73,8 @@ export function notifyPrincipalChanged() {
  * published account is not held.
  */
 export function principalTransitionPending() {
-  if (holds === 0) return false
-  const published = publishedPrincipal?.()
-  if (!published) return false
-  return (getActiveAuth().currentUser?.uid ?? null) !== published
+  if (holds === 0 && !stranded) return false
+  return principalMismatched()
 }
 
 /**

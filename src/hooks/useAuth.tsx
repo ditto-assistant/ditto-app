@@ -139,7 +139,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const t = useT()
   const initialAuth = getActiveAuth()
   const initialUser = initialAuth.currentUser
-  const [user, setUser] = createSignal<User | null>(initialUser)
+  const [user, setUserSignal] = createSignal<User | null>(initialUser)
+  // The principal gate reads this synchronously: a signal write may not be
+  // visible until the next flush, which would refuse the new account's first
+  // requests as if they came from the old screen.
+  let publishedUID = initialUser?.uid ?? null
+  const setUser = (next: User | null) => {
+    publishedUID = next?.uid ?? null
+    setUserSignal(next)
+  }
   // Firebase's currentUser is not a Solid signal. Notify consumers when its
   // identity changes even if publication waits for an open composition.
   const [observedPrincipalUID, setObservedPrincipalUID] = createSignal(
@@ -314,9 +322,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
   )
 
   onSettled(() => {
-    const unbindPublishedPrincipal = bindPublishedPrincipal(
-      () => user()?.uid ?? null
-    )
+    const unbindPublishedPrincipal = bindPublishedPrincipal(() => publishedUID)
     subscribeToAuth(initialAuth)
     const unsubscribeActiveAuth = onActiveAuthChanged(subscribeToAuth)
     const unsubscribeAccountSessions =

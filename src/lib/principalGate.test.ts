@@ -72,15 +72,40 @@ describe("principal gate", () => {
     expect(outcome).toBe("AbortError")
   })
 
-  it("refuses a held request whose account Firebase left even if publication lags", async () => {
+  it("refuses the old account's held work as an abort after it signs out elsewhere", async () => {
     const release = hold()
-    auth.currentUser = { uid: "account-b" }
+    auth.currentUser = null
     const work = admitPrincipal("account-a").catch((error: unknown) => error)
-    // The release can run before the published signal reflects its write.
+    await Promise.resolve()
+    published = null
     release()
     const error = await work
     expect(error).toBeInstanceOf(DOMException)
     expect((error as DOMException).name).toBe("AbortError")
+  })
+
+  it("stays held when a deferred change ends without publishing", async () => {
+    // The transition failed or was superseded: its hold is released while the
+    // screen still shows account A and Firebase holds B.
+    hold()
+    auth.currentUser = { uid: "account-b" }
+    releases.pop()!()
+    expect(principalTransitionPending()).toBe(true)
+    let outcome = "pending"
+    const work = admitPrincipal("account-b").then(
+      () => (outcome = "admitted"),
+      (error: Error) => (outcome = error.name)
+    )
+    await Promise.resolve()
+    expect(outcome).toBe("pending")
+
+    // Firebase returns to the displayed account: the mismatch is resolved.
+    auth.currentUser = { uid: "account-a" }
+    notifyPrincipalChanged()
+    await work
+    expect(outcome).toBe("AbortError")
+    expect(principalTransitionPending()).toBe(false)
+    await expect(admitPrincipal("account-a")).resolves.toBeUndefined()
   })
 
   it("rejects with the caller's abort reason", async () => {

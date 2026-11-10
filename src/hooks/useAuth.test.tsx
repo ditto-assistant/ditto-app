@@ -534,6 +534,41 @@ describe("credentialed work during a held cross-tab transition (DITTO-2482)", ()
     finish()
   })
 
+  it("keeps holding the old screen's work when the deferred switch fails", async () => {
+    const accountA = firebaseMocks.auth.currentUser as Record<string, unknown>
+    const removeFailing = registerAccountTransitionParticipant({
+      waitUntilReady: () => Promise.reject(new Error("participant failed")),
+      ready: () => false,
+      isolate: () => () => {},
+    })
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      changeInAnotherTab(principal("account-b"))
+      await settle()
+      expect(consoleError).toHaveBeenCalledWith(
+        "Failed to apply auth transition:",
+        expect.any(Error)
+      )
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "account-a"
+      )
+      // The transition is over but the screen and Firebase still disagree.
+      const late = fetchWithDittoHeaders("/api/v2/drafts", {
+        method: "PATCH",
+      }).catch((error: Error) => error.name)
+      await settle()
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      changeInAnotherTab(accountA)
+      expect(await late).toBe("AbortError")
+      await fetchWithDittoHeaders("/api/v2/drafts")
+      expect(sentTokens()).toEqual(["Bearer token-account-a"])
+    } finally {
+      removeFailing()
+      consoleError.mockRestore()
+    }
+  })
+
   it("refuses the old account's work after it signs out in another tab", async () => {
     const accountA = firebaseMocks.auth.currentUser as unknown as User
     changeInAnotherTab(null)
