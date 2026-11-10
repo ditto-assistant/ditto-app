@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest"
-import type { HomeLink } from "@/api/homeLinks"
+import { QueryClient } from "@tanstack/solid-query"
+import { describe, expect, it, vi } from "vitest"
+import type { HomeLink, HomeLinks } from "@/api/homeLinks"
 import {
   createLinkWriteTracker,
   createPreviewPoll,
@@ -9,7 +10,9 @@ import {
   homeLinkRefLine,
   homeLinkTitle,
   PREVIEW_POLL_BUDGET_MS,
+  recordLinkWrite,
   truncate,
+  uniqueHomeLinks,
   withLinkDismissed,
   withLinkOpened,
 } from "@/lib/homeLinks"
@@ -153,5 +156,83 @@ describe("link write tracker", () => {
     writes.end("graph-a")
     writes.begin("graph-a")
     expect(writes.active("graph-a")).toBe(true)
+  })
+})
+
+describe("uniqueHomeLinks", () => {
+  it("keeps recent first and drops a link that also appears in missed", () => {
+    const a = link({ id: "a" })
+    const b = link({ id: "b" })
+    expect(
+      uniqueHomeLinks({ sealed: false, recent: [a], missed: [a, b] }).map(
+        (l) => l.id
+      )
+    ).toEqual(["a", "b"])
+    expect(uniqueHomeLinks(undefined)).toEqual([])
+  })
+})
+
+describe("recordLinkWrite", () => {
+  const key = ["home-links", "user_memories_u", "u"] as const
+  const before: HomeLinks = {
+    sealed: false,
+    recent: [link({ id: "a", unread: true })],
+    missed: [link({ id: "a", unread: true }), link({ id: "b" })],
+  }
+
+  it("pauses refetches during the write and reapplies the update after a stale fetch lands", async () => {
+    const qc = new QueryClient()
+    qc.setQueryData(key, before)
+    const tracker = createLinkWriteTracker()
+    const invalidate = vi.spyOn(qc, "invalidateQueries").mockResolvedValue()
+    let finish!: () => void
+    const write = new Promise<void>((resolve) => (finish = resolve))
+
+    const done = recordLinkWrite(
+      qc,
+      tracker,
+      key,
+      "kg",
+      (d) => withLinkDismissed(d, "a"),
+      () => write
+    )
+    // Mid-write: the optimistic update is in the cache and the scope is busy.
+    await vi.waitFor(() =>
+      expect(qc.getQueryData<HomeLinks>(key)?.missed.map((l) => l.id)).toEqual([
+        "b",
+      ])
+    )
+    expect(tracker.active("kg")).toBe(true)
+
+    // A focus refetch that slipped through returns the pre-write state.
+    qc.setQueryData(key, before)
+    finish()
+    await done
+
+    expect(qc.getQueryData<HomeLinks>(key)?.missed.map((l) => l.id)).toEqual([
+      "b",
+    ])
+    expect(qc.getQueryData<HomeLinks>(key)?.recent).toEqual([])
+    expect(tracker.active("kg")).toBe(false)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: key })
+  })
+
+  it("still ends the write and invalidates when the write fails", async () => {
+    const qc = new QueryClient()
+    qc.setQueryData(key, before)
+    const tracker = createLinkWriteTracker()
+    const invalidate = vi.spyOn(qc, "invalidateQueries").mockResolvedValue()
+    await expect(
+      recordLinkWrite(
+        qc,
+        tracker,
+        key,
+        "kg",
+        (d) => withLinkOpened(d, "a"),
+        () => Promise.reject(new Error("offline"))
+      )
+    ).rejects.toThrow("offline")
+    expect(tracker.active("kg")).toBe(false)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: key })
   })
 })

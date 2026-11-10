@@ -40,6 +40,9 @@ vi.mock("@/components/chat-message/ChatAppConnectionsCard", () => ({
     </section>
   ),
 }))
+vi.mock("@/components/continuity/ContinueHome", () => ({
+  default: () => <section aria-label="Your home">Your ongoing work</section>,
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => threadState.activeThreadId,
@@ -171,23 +174,30 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => mocks.desktop,
 }))
 
-describe("ThreadEmptyState", () => {
-  beforeEach(() => {
-    window.localStorage.clear()
-    setTestFlags({})
-    vi.clearAllMocks()
-    setMainSurface("new-chat")
-    flush()
-    onboardingMocks.pathname = "/"
-    welcomeMocks.pending = false
-    starterMocks.recommendation = undefined
-    appsMocks.connected = true
-    appsMocks.catalog = () =>
-      ["slack", "googlemessages", "telegram"].map((id) =>
-        ConnectorSchema.parse({ id, name: id, authKind: "oauth" })
-      )
-  })
+// Each render starts with an empty draft and independent account/thread state.
+beforeEach(() => {
+  window.localStorage.clear()
+  setTestFlags({})
+  vi.clearAllMocks()
+  composeMocks.draft = ""
+  composeMocks.departing = null
+  threadState.activeThreadId = null
+  threadState.sessions = []
+  threadState.agents = []
+  clearPendingAgentThread()
+  setMainSurface("new-chat")
+  flush()
+  onboardingMocks.pathname = "/"
+  welcomeMocks.pending = false
+  starterMocks.recommendation = undefined
+  appsMocks.connected = true
+  appsMocks.catalog = () =>
+    ["slack", "googlemessages", "telegram"].map((id) =>
+      ConnectorSchema.parse({ id, name: id, authKind: "oauth" })
+    )
+})
 
+describe("ThreadEmptyState", () => {
   it("offers this week's suggested workflow in place of the last starter", () => {
     const recommendation = { id: "rec-1", title: "Weekly PR digest" }
     starterMocks.recommendation = recommendation
@@ -243,22 +253,22 @@ describe("ThreadEmptyState", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("pushes a fresh account's Ditto chat toward connecting apps", async () => {
+  it("offers a self-contained task before optional app setup", async () => {
     appsMocks.connected = false
     render(() => <ThreadEmptyState />)
 
-    // Ditto speaks first, and the first starter is Connect apps. Using Ditto
-    // inside ChatGPT or Claude is offered beside it (DITTO-2651).
+    // Value comes first; the task has everything it needs with zero apps.
+    // Using Ditto inside ChatGPT or Claude is offered beside Connect apps
+    // (DITTO-2651).
     expect(
-      screen.getByText(/I'm Ditto, your main agent\. Connect an app/)
+      screen.getByText(/Start with a small task, no connected apps needed/)
     ).toBeInTheDocument()
     const starters = screen.getByRole("group", { name: "Start with a prompt" })
     const buttons = starters.querySelectorAll("button")
-    expect(buttons).toHaveLength(4)
-    expect(buttons[0]).toHaveTextContent("Connect apps")
-    expect(buttons[1]).toHaveTextContent("Use Ditto in ChatGPT or Claude")
-    expect(buttons[2]).toHaveTextContent("Which apps should I connect?")
-    expect(buttons[3]).toHaveTextContent("Prioritize a project decision")
+    expect(buttons).toHaveLength(3)
+    expect(buttons[0]).toHaveTextContent("Start without connecting")
+    expect(buttons[1]).toHaveTextContent("Connect apps")
+    expect(buttons[2]).toHaveTextContent("Use Ditto in ChatGPT or Claude")
 
     await fireEvent.click(screen.getByRole("button", { name: "Connect apps" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
@@ -271,11 +281,23 @@ describe("ThreadEmptyState", () => {
     expect(composeMocks.setMessage).not.toHaveBeenCalled()
 
     await fireEvent.click(
-      screen.getByRole("button", { name: "Which apps should I connect?" })
+      screen.getByRole("button", { name: "Start without connecting" })
     )
     expect(composeMocks.setMessage).toHaveBeenCalledWith(
-      expect.stringContaining("Which of my apps should I connect to you first")
+      expect.stringContaining("Help me plan tomorrow morning from 9 to 12.")
     )
+  })
+
+  it("keeps a person's existing draft when a starter is pressed", async () => {
+    appsMocks.connected = false
+    render(() => <ThreadEmptyState />)
+    const starter = screen.getByRole("button", {
+      name: "Start without connecting",
+    })
+    composeMocks.draft = "My own task is already here"
+    await fireEvent.click(starter)
+    expect(composeMocks.setMessage).not.toHaveBeenCalled()
+    expect(composeMocks.focusMainInput).not.toHaveBeenCalled()
   })
 
   it("greets a fresh account in chat with connect tiles under chat-first onboarding", () => {
@@ -284,10 +306,10 @@ describe("ThreadEmptyState", () => {
     render(() => <ThreadEmptyState />)
 
     expect(screen.getByText("Hey, I'm Ditto")).toBeInTheDocument()
-    expect(
-      screen.getByText(/What do you want to connect first\?/)
-    ).toBeInTheDocument()
+    expect(screen.getByText(/no connected apps needed/)).toBeInTheDocument()
     const tiles = screen.getByTestId("chat-onboarding-tiles")
+    expect(tiles.closest("details")).not.toHaveAttribute("open")
+    expect(screen.getByText("Connect an app (optional)")).toBeInTheDocument()
     expect(tiles).toHaveTextContent(
       "gmail,googlecalendar,slack,googlemessages,telegram"
     )
@@ -374,11 +396,30 @@ describe("ThreadEmptyState", () => {
       screen.queryByRole("button", { name: "Connect apps" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Which apps should I connect?" })
-    ).not.toBeInTheDocument()
-    expect(
       screen.queryByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
     ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Start without connecting" })
+    ).toBeInTheDocument()
+  })
+
+  it("prefills and focuses the app-free task when connection reads failed", async () => {
+    // useHasConnectedApps returns undefined when either query has no usable
+    // result, for pending and failed reads alike. Do not interpret it as a
+    // reason to withhold a task that needs neither query.
+    appsMocks.connected = undefined
+    appsMocks.catalog = () => undefined
+    welcomeMocks.pending = true
+    setTestFlags({ chat_onboarding: true })
+    render(() => <ThreadEmptyState />)
+    expect(screen.queryByTestId("chat-onboarding-tiles")).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start without connecting" })
+    )
+    expect(composeMocks.setMessage).toHaveBeenCalledWith(
+      expect.stringContaining("Help me plan tomorrow morning from 9 to 12.")
+    )
+    expect(composeMocks.focusMainInput).toHaveBeenCalledOnce()
   })
 
   it("drops the apps nudge once an app is connected, and in another bot's chat", () => {
@@ -430,35 +471,11 @@ describe("HomeSurface task navigation", () => {
       ).toBeInTheDocument()
     }
   )
-  it("opens running Tasks contextually from the desktop chat home", async () => {
-    render(() => <HomeSurface />)
-
-    const taskLink = screen.getByRole("button", { name: /View tasks/ })
-    expect(taskLink).toHaveTextContent("2 tasks in progress")
-    await fireEvent.click(taskLink)
-
-    expect(mocks.requestAgentTasksContextual).toHaveBeenCalledOnce()
-  })
-
-  it("enters a pending Main draft once from narrow empty home, with no directory", () => {
-    mocks.desktop = false
-    const { container } = render(() => <HomeSurface />)
-    expect(mocks.openNewChat).toHaveBeenCalledOnce()
-    expect(pendingAgentThread()?.agentId).toBe("main")
-    expect(
-      screen.getByRole("heading", { name: "What can I help with?" })
-    ).toBeVisible()
-    expect(container.querySelector(".mobile-chat-directory")).toBeNull()
-    startNewAgentThread({ agentId: "research", agentName: "Research" })
-    flush()
-    expect(mocks.openNewChat).toHaveBeenCalledOnce()
-    expect(pendingAgentThread()?.agentId).toBe("research")
-  })
-
   it("greets in Main's pending draft but keeps another agent's draft its own", () => {
     setTestFlags({ chat_onboarding: true })
     appsMocks.connected = false
     mocks.desktop = false
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
     render(() => <HomeSurface />)
     expect(pendingAgentThread()?.agentId).toBe("main")
     expect(
@@ -487,47 +504,13 @@ describe("HomeSurface task navigation", () => {
     expect(screen.getByRole("img", { name: "Ditto" })).toBeInTheDocument()
   })
 
-  it("does not replace an existing selection during narrow home hydration", () => {
-    mocks.desktop = false
-    mocks.activeThreadId = "explicit-thread"
+  it("renders continuity home without creating a draft", async () => {
     render(() => <HomeSurface />)
-    expect(mocks.openNewChat).not.toHaveBeenCalled()
-  })
-
-  // DITTO-1937: an app-connection popup is 560px wide, so its cold load of
-  // /settings/apps?composio_connection=complete mounts the narrow home before
-  // the route applies. Entering the draft there sent the popup to chat home,
-  // and the Apps callback that tells the opener never ran.
-  it("leaves a narrow deep link on its own page while the route hydrates", () => {
-    mocks.desktop = false
-    onboardingMocks.pathname = "/settings/apps"
-    clearPendingAgentThread()
-    render(() => <HomeSurface />)
+    expect(
+      await screen.findByRole("region", { name: "Your home" })
+    ).toBeVisible()
     expect(mocks.openNewChat).not.toHaveBeenCalled()
     expect(pendingAgentThread()).toBeFalsy()
-  })
-
-  it("still enters from a legacy home alias", () => {
-    mocks.desktop = false
-    onboardingMocks.pathname = "/chats"
-    render(() => <HomeSurface />)
-    expect(mocks.openNewChat).toHaveBeenCalledOnce()
-  })
-
-  it("waits for auth hydration and does not re-enter after a refresh", () => {
-    mocks.desktop = false
-    const [loading, setLoading] = createSignal(true)
-    mocks.loading = loading
-    render(() => <HomeSurface />)
-    expect(mocks.openNewChat).not.toHaveBeenCalled()
-    setLoading(false)
-    flush()
-    expect(mocks.openNewChat).toHaveBeenCalledOnce()
-    setLoading(true)
-    flush()
-    setLoading(false)
-    flush()
-    expect(mocks.openNewChat).toHaveBeenCalledOnce()
   })
 })
 
@@ -564,8 +547,8 @@ it("keeps the starters' space while drafting so the greeting does not jump", () 
   composeMocks.draft = ""
 })
 
-it("renders exactly three personalized suggestions in the narrow mobile home", () => {
-  mocks.desktop = false
+it("renders exactly three personalized suggestions in a pending Main draft", () => {
+  startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
   render(() => <HomeSurface />)
 
   const suggestions = screen.getByRole("group", { name: "Start with a prompt" })

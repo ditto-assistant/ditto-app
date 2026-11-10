@@ -8,6 +8,8 @@ import { handleMockChatSections } from "./mockChatSections"
 import { handleMockLibrary } from "./mockLibrary"
 import { handleMockGroupMeFeatures } from "./mockGroupMeFeatures"
 import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
+import { withLinkDismissed, withLinkOpened } from "@/lib/homeLinks"
+import type { HomeLinks } from "@/api/homeLinks"
 /**
  * Simulator-mode replacement for @/lib/fetchDittoAPI.
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
@@ -535,6 +537,27 @@ export function updateSimulatorArtifacts(
   update: (artifacts: SimulatorArtifact[]) => SimulatorArtifact[]
 ) {
   simulatorArtifacts = update(simulatorArtifacts)
+}
+
+/** Links marked opened or dismissed in this simulator session (DITTO-2397). */
+const simulatorOpenedLinks = new Set<string>()
+const simulatorDismissedLinks = new Set<string>()
+
+export function resetSimulatorHomeLinks() {
+  simulatorOpenedLinks.clear()
+  simulatorDismissedLinks.clear()
+}
+
+/**
+ * GET /api/v5/links/home: the fixtures with this session's opens and hides
+ * applied, the same way the app applies them optimistically, so a refetch
+ * after a write shows what the server would.
+ */
+function simulatorHomeLinksState() {
+  let data = simulatorHomeLinks() as HomeLinks
+  for (const id of simulatorOpenedLinks) data = withLinkOpened(data, id)
+  for (const id of simulatorDismissedLinks) data = withLinkDismissed(data, id)
+  return data
 }
 
 /** Fixtures for GET /api/v5/links/home: one per card shape (DITTO-2397). */
@@ -6777,12 +6800,13 @@ const handleSimulatorRequest = (
   // Home links module (DITTO-2397). Served so Home never falls through to a
   // real backend; the fixtures cover each card shape the module draws.
   if (path.startsWith("/api/v5/links/home") && method === "GET") {
-    return { handled: true, status: 200, body: simulatorHomeLinks() }
+    return { handled: true, status: 200, body: simulatorHomeLinksState() }
   }
-  if (
-    /^\/api\/v5\/links\/[^/]+\/(opened|dismiss)$/.test(path) &&
-    method === "POST"
-  ) {
+  const linkWrite = /^\/api\/v5\/links\/([^/]+)\/(opened|dismiss)$/.exec(path)
+  if (linkWrite && method === "POST") {
+    const id = decodeURIComponent(linkWrite[1])
+    if (linkWrite[2] === "opened") simulatorOpenedLinks.add(id)
+    else simulatorDismissedLinks.add(id)
     return { handled: true, status: 204 }
   }
 

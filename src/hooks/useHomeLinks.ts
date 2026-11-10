@@ -5,6 +5,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   createPreviewPoll,
   linkWrites,
+  recordLinkWrite,
   withLinkDismissed,
   withLinkOpened,
 } from "@/lib/homeLinks"
@@ -25,19 +26,23 @@ export function useHomeLinks() {
   // Time-bounded, not dataUpdateCount-bounded: the optimistic cache writes
   // below also bump dataUpdateCount and would end polling early.
   const previewPoll = createPreviewPoll()
+  // While an open or hide is being recorded, any refetch could return the
+  // pre-write server state and undo the optimistic update. The tracker is
+  // module-level, so every mounted observer of this graph pauses: polling,
+  // focus and remount refetches alike.
+  const writing = (q: { queryKey: readonly unknown[] }) =>
+    linkWrites.active(writeScope(q.queryKey[1]))
   const query = useDittoQuery({
     queryKey: () => homeLinksKey(kg()),
     url: () => homeLinksURL(kg()),
     schema: HomeLinksSchema,
     enabled: () => graph().ready,
     staleTime: 60_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: (q) => !writing(q),
+    refetchOnMount: (q) => !writing(q),
     retry: 1,
-    // While an open or hide is being recorded, a poll could return the
-    // pre-write server state and undo the optimistic update. The tracker is
-    // module-level, so every mounted observer of this graph pauses.
     refetchInterval: (q) =>
-      linkWrites.active(writeScope(q.queryKey[1]))
+      writing(q)
         ? false
         : previewPoll(
             q.state.data as HomeLinks | undefined,
@@ -45,41 +50,25 @@ export function useHomeLinks() {
           ),
   })
 
+  const record = (
+    id: string,
+    action: "opened" | "dismiss",
+    update: (data: HomeLinks, id: string) => HomeLinks
+  ) =>
+    recordLinkWrite(
+      queryClient,
+      linkWrites,
+      [...homeLinksKey(kg())],
+      writeScope(kg()),
+      (data) => update(data, id),
+      () => markHomeLink(id, action)
+    )
+
   // Fire-and-forget: a failed open record must never block opening the link.
-  // An opened link leaves "missed" (and loses its unread dot) at once; the
-  // refetch after the record settles reconciles a failure.
+  // An opened link leaves "missed" (and loses its unread dot) at once.
   const opened = (id: string) => {
-    const key = [...homeLinksKey(kg())]
-    const scope = writeScope(kg())
-    linkWrites.begin(scope)
-    void queryClient
-      .cancelQueries({ queryKey: key })
-      .then(() => {
-        queryClient.setQueriesData<HomeLinks>({ queryKey: key }, (old) =>
-          old ? withLinkOpened(old, id) : old
-        )
-        return markHomeLink(id, "opened")
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        linkWrites.end(scope)
-        void queryClient.invalidateQueries({ queryKey: key })
-      })
+    void record(id, "opened", withLinkOpened).catch(() => undefined)
   }
-  const dismiss = async (id: string) => {
-    const key = [...homeLinksKey(kg())]
-    const scope = writeScope(kg())
-    linkWrites.begin(scope)
-    try {
-      await queryClient.cancelQueries({ queryKey: key })
-      queryClient.setQueriesData<HomeLinks>({ queryKey: key }, (old) =>
-        old ? withLinkDismissed(old, id) : old
-      )
-      await markHomeLink(id, "dismiss")
-    } finally {
-      linkWrites.end(scope)
-      void queryClient.invalidateQueries({ queryKey: key })
-    }
-  }
+  const dismiss = (id: string) => record(id, "dismiss", withLinkDismissed)
   return { query, opened, dismiss }
 }
