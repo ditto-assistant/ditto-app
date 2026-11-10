@@ -8,7 +8,15 @@ import {
   Terminal,
   X,
 } from "@/components/shell/AppIcons"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { z } from "zod"
 import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
 import { Button } from "@/components/ui/button"
@@ -36,6 +44,7 @@ import {
 } from "@/lib/harness"
 import { docxProposalMatchesActiveGraph } from "@/lib/docxProposalScope"
 import { queryData } from "@/lib/queryData"
+import { queryClient } from "@/lib/queryClient"
 import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import {
   beginHarnessSetup,
@@ -311,6 +320,10 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       : undefined
   )
   const docxStatus = () => queryData(docxRun)?.status
+  // A run stopped from Tasks after approval leaves this card "applied", so
+  // the run's own status is what says it was cancelled.
+  const docxEnded = () =>
+    docxStatus() === "failed" || docxStatus() === "cancelled"
   const docxArtifacts = useAgentJobArtifacts(
     () => props.proposal.jobId,
     () => isDocx() && docxStatus() === "completed" && scopeReady()
@@ -321,6 +334,8 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   const openCompletedDocx = () => {
     const artifact = completedDocx()
     if (!artifact) return
+    // Files lists cached before the run finished do not hold the new DOCX.
+    queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
     viewArtifact(artifact.id, artifact.agentId)
   }
 
@@ -388,19 +403,17 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               fallback={isDocx() ? <T>Word document</T> : <T>Agent job</T>}
             >
               <Show when={isDocx()} fallback={<T>Agent dispatched</T>}>
-                <Show
-                  when={docxStatus() === "completed"}
-                  fallback={
-                    <Show
-                      when={docxStatus() === "failed"}
-                      fallback={<T>Document queued</T>}
-                    >
-                      <T>Document failed</T>
-                    </Show>
-                  }
-                >
-                  <T>Document ready</T>
-                </Show>
+                <Switch fallback={<T>Document queued</T>}>
+                  <Match when={docxStatus() === "completed"}>
+                    <T>Document ready</T>
+                  </Match>
+                  <Match when={docxStatus() === "failed"}>
+                    <T>Document failed</T>
+                  </Match>
+                  <Match when={docxStatus() === "cancelled"}>
+                    <T>Document cancelled</T>
+                  </Match>
+                </Switch>
               </Show>
             </Show>
           </div>
@@ -423,23 +436,21 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               }
             >
               {isDocx() ? (
-                <Show
-                  when={docxStatus() === "completed"}
+                <Switch
                   fallback={
-                    <Show
-                      when={docxStatus() === "failed"}
-                      fallback={
-                        <T>
-                          DOCX Studio is building and checking this document
-                        </T>
-                      }
-                    >
-                      <T>Open the task to see what went wrong</T>
-                    </Show>
+                    <T>DOCX Studio is building and checking this document</T>
                   }
                 >
-                  <T>DOCX Studio built and checked this document</T>
-                </Show>
+                  <Match when={docxStatus() === "completed"}>
+                    <T>DOCX Studio built and checked this document</T>
+                  </Match>
+                  <Match when={docxStatus() === "failed"}>
+                    <T>Open the task to see what went wrong</T>
+                  </Match>
+                  <Match when={docxStatus() === "cancelled"}>
+                    <T>This document was stopped before it finished</T>
+                  </Match>
+                </Switch>
               ) : (
                 t(msg("{{label}} is working on this task"), {
                   label: harnessOption(effectiveHarness()).label,
@@ -461,7 +472,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             <T>Updated</T>
           </span>
         </Show>
-        <Show when={local() === "applied"}>
+        <Show when={local() === "applied" && !docxEnded()}>
           <Check size={16} class="text-green-600 dark:text-green-400" />
         </Show>
       </div>
