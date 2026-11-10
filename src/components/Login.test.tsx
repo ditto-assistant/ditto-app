@@ -83,6 +83,7 @@ const mocks = vi.hoisted(() => ({
   signInWithEmailLink: vi.fn(),
   getAdditionalUserInfo: vi.fn(),
   reauthenticateWithCredential: vi.fn(),
+  authStateReady: vi.fn(),
 }))
 
 vi.mock("firebase/app", async (importOriginal) => ({
@@ -224,7 +225,7 @@ vi.mock("@/lib/firebase", () => {
     get currentUser() {
       return mocks.authUser
     },
-    authStateReady: () => Promise.resolve(),
+    authStateReady: () => mocks.authStateReady(),
   }
   return {
     auth,
@@ -353,6 +354,7 @@ describe("Login", () => {
     mocks.signInWithEmailLink.mockReset()
     mocks.getAdditionalUserInfo.mockReset().mockReturnValue({ isNewUser: true })
     mocks.reauthenticateWithCredential.mockReset().mockResolvedValue({})
+    mocks.authStateReady.mockReset().mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -1347,6 +1349,86 @@ describe("Login", () => {
         "new@example.com",
         expect.objectContaining({ linkDomain: "app.heyditto.ai" })
       )
+    })
+
+    it("brings the unverified-email notice back after leaving the check-email screen", async () => {
+      render(() => <Login />)
+
+      fillInput("Email", "new@example.com")
+      fillInput("Password", "secret123")
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+      flush()
+      const notice = (
+        await screen.findByText("Please verify your email before signing in.")
+      ).closest("div")!.parentElement!
+      fireEvent.click(
+        within(notice).getByRole("button", { name: "Email me a sign-in link" })
+      )
+      flush()
+      await screen.findByRole("heading", { name: "Check your email" })
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Use a different email" })
+      )
+      flush()
+
+      expect(
+        screen.getByText("Please verify your email before signing in.")
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Resend Verification Email" })
+      ).toBeEnabled()
+    })
+
+    it("does not leave the form busy when an opened link cannot be processed", async () => {
+      const toastError = vi.spyOn(toast, "error")
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {})
+      mocks.authStateReady.mockRejectedValue(new Error("storage unavailable"))
+      rememberSentLink("new@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      expect(
+        await screen.findByRole("heading", { name: "Sign in to Ditto" })
+      ).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled()
+      expect(toastError).toHaveBeenCalledWith(
+        "We couldn't sign you in with that link. Please try again."
+      )
+      expect(mocks.signInWithEmailLink).not.toHaveBeenCalled()
+      toastError.mockRestore()
+      consoleError.mockRestore()
+    })
+
+    it("keeps the opened link available after a different-account error", async () => {
+      const toastError = vi.spyOn(toast, "error")
+      mocks.authUser = Object.assign(
+        {
+          uid: "password-user",
+          email: "pat@example.com",
+          emailVerified: true,
+          providerData: [{ providerId: "password" }],
+        },
+        { reload: vi.fn(async () => {}), getIdToken: vi.fn(async () => "t") }
+      )
+      mocks.reauthenticateWithCredential.mockRejectedValue(
+        new FirebaseError("auth/user-mismatch", "mismatch")
+      )
+      rememberSentLink("pat@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      expect(
+        await screen.findByRole("heading", { name: "Confirm your email" })
+      ).toBeInTheDocument()
+      expect(toastError).toHaveBeenCalledWith(
+        "That link is for a different account. Sign out, then open it again."
+      )
+      toastError.mockRestore()
     })
 
     it("keeps the password form unchanged in native shells", () => {

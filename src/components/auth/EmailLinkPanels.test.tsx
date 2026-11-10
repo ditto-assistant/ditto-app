@@ -77,6 +77,29 @@ describe("EmailLinkSent", () => {
     )
   })
 
+  it("contains a rejected resend and lets the person try again", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+    const onResend = vi.fn(async (): Promise<number | null> => {
+      throw new Error("network down")
+    })
+    renderSent(onResend)
+    vi.advanceTimersByTime(60_000)
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Resend link" }))
+    await vi.waitFor(() => expect(onResend).toHaveBeenCalledOnce())
+    flush()
+
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "Resend link" })).toBeEnabled()
+    )
+    expect(consoleError).toHaveBeenCalledWith(
+      "Error resending the sign-in link:",
+      expect.any(Error)
+    )
+    consoleError.mockRestore()
+  })
+
   it("stays available when the resend sent nothing", async () => {
     const onResend = vi.fn(async () => null)
     renderSent(onResend)

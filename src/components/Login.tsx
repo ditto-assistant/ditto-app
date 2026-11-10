@@ -604,8 +604,9 @@ const LoginForm = (props: LoginFormProps) => {
     method: string,
     names?: { firstName?: string; lastName?: string }
   ) => {
-    // Link any pending credential from a previous account-exists error
-    const cred = pendingLink() ? null : pendingCred()
+    // Link any pending credential from a previous account-exists error. An
+    // email link never consumes one: that sign-in did not start the link.
+    const cred = pendingLink() || method === "email_link" ? null : pendingCred()
     if (cred) {
       try {
         await linkWithCredential(user, cred)
@@ -1060,7 +1061,9 @@ const LoginForm = (props: LoginFormProps) => {
       if (via !== "resend") {
         setEmailLinkSentFor(via === "signup" ? "signup" : "signin")
       }
-      setVerificationMessage("")
+      // The unverified-email notice must come back if they leave the
+      // check-email screen, so a verify send (or its resend) keeps it.
+      if (via === "signup" || via === "signin") setVerificationMessage("")
       setEmailLinkSentTo(trimmed)
       return "sent"
     } catch (error) {
@@ -1147,7 +1150,11 @@ const LoginForm = (props: LoginFormProps) => {
           console.error("Error returning to the previous account:", switchError)
         )
       }
-      if (code === "auth/invalid-email" || code === "auth/missing-email") {
+      if (
+        code === "auth/invalid-email" ||
+        code === "auth/missing-email" ||
+        code === "auth/user-mismatch"
+      ) {
         setEmailLinkNeedsEmail(true)
       } else {
         // An expired or used link cannot be retried; send a new one from here.
@@ -1184,15 +1191,29 @@ const LoginForm = (props: LoginFormProps) => {
     navigate(stripEmailLinkParams(incomingEmailLink), { replace: true })
 
     void (async () => {
-      // A restored session decides between signing in and linking.
-      await getActiveAuth().authStateReady()
-      const pending = readPendingEmailLink()
-      if (pending) {
-        await finishEmailLink(pending.email)
-        return
+      try {
+        // A restored session decides between signing in and linking.
+        await getActiveAuth().authStateReady()
+        const pending = readPendingEmailLink()
+        if (pending) {
+          await finishEmailLink(pending.email)
+          return
+        }
+        setEmailLinkNeedsEmail(true)
+      } catch (error) {
+        console.error("Error completing the opened email link:", error)
+        toast.error(
+          t(
+            mapEmailLinkError(
+              error,
+              msg("We couldn't sign you in with that link. Please try again.")
+            )
+          )
+        )
+        leaveEmailLink()
+      } finally {
+        setIsCompletingEmailLink(false)
       }
-      setEmailLinkNeedsEmail(true)
-      setIsCompletingEmailLink(false)
     })()
   })
 

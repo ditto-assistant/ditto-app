@@ -74,6 +74,10 @@ export function EmailLinkSent(props: {
     try {
       const cooldown = await props.onResend()
       if (cooldown !== null) countdown.start(cooldown)
+    } catch (error) {
+      // The caller reports its own failures; this only keeps a rejection
+      // from escaping the click handler.
+      console.error("Error resending the sign-in link:", error)
     } finally {
       setResending(false)
     }
