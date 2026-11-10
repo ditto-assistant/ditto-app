@@ -2,7 +2,10 @@ import { useNavigate, useSearchParams } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
 import { CheckCircle, ShieldCheck, ShieldX, TriangleAlert } from "lucide-solid"
 import { offeredOptInScopes, optInConsentFields } from "@/lib/oauthOptInScopes"
-import { isPartnerGuideScope, isRetiredPartnerRequest } from "@/lib/partnerOAuth"
+import {
+  isPartnerGuideScope,
+  isRetiredPartnerRequest,
+} from "@/lib/partnerOAuth"
 import {
   createEffect,
   createMemo,

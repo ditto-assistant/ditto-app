@@ -219,7 +219,6 @@ describe("OAuth multi-agent consent UI", () => {
     }
   )
 
-
   it("does not describe mixed memory scopes as partner-only access", async () => {
     mocks.params.scope = "partner:guide memory:read"
     render(withQuery(() => <OAuthConsent />))
