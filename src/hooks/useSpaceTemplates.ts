@@ -188,6 +188,7 @@ export function useSpawnSpaceTemplate(
           queryKey: ["accessibleKnowledgeGraphs"],
         }),
         queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
+        queryClient.invalidateQueries({ queryKey: ["entitlements"] }),
         queryClient.invalidateQueries({
           queryKey: [SPACE_TEMPLATES_QUERY_KEY],
         }),
