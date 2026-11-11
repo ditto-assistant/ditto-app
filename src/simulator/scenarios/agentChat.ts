@@ -801,7 +801,7 @@ function reply(
             const pair = addSimulatorPartsConversation(
               threadID,
               [{ type: "text", content: prompt }],
-              [{ type: "text", content: scripted }]
+              [...toolOutput, { type: "text", content: scripted }]
             )
             ctx.streams.publish(topic, {
               type: "pair.created",

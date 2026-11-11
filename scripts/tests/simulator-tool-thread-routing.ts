@@ -264,10 +264,23 @@ async function runCase(browser: Browser, path: string, move: string) {
     // Back in the turn's own chat after it settled: once, with its steps.
     await open(page, ORIGIN, ORIGIN)
     for (const label of ["settled", "after reset"]) {
-      if (label === "after reset") {
-        await sim(page, "resetConversations()")
-        await page.waitForTimeout(1500)
-      }
+      if (label === "after reset") await sim(page, "resetConversations()")
+      // Give the feed until it shows the turn with its steps; a feed that
+      // never does is caught by the frame read below.
+      await page
+        .waitForFunction(
+          (marker) =>
+            [...document.querySelectorAll("#main-content .message-pair")].some(
+              (pair) =>
+                (
+                  pair.querySelector(".chat-text-user")?.textContent ?? ""
+                ).includes(marker) &&
+                !!pair.querySelector("[data-chat-card='activity']")
+            ),
+          marker,
+          { timeout: 10_000 }
+        )
+        .catch(() => undefined)
       await page.evaluate((m) => window.__toolThreadProbe!.start(m), marker)
       await page.waitForTimeout(300)
       const [last] = (
