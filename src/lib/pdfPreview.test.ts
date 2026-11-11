@@ -39,4 +39,15 @@ describe("PDF preview URL routing", () => {
     expect(isDittoAPIURL("//storage.example/document.pdf")).toBe(false)
     expect(isDittoAPIURL("/\\storage.example/document.pdf")).toBe(false)
   })
+  it.each([
+    "/\n/storage.example/document.pdf",
+    "/\r/storage.example/document.pdf",
+    "/\t\\storage.example/document.pdf",
+  ])("does not authenticate normalized external URLs: %s", (url) => {
+    expect(isDittoAPIURL(url)).toBe(false)
+    vi.stubGlobal("window", {
+      location: { href: "capacitor://localhost/", origin: "null" },
+    })
+    expect(isDittoAPIURL(url)).toBe(false)
+  })
 })
