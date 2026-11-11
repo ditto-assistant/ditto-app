@@ -223,6 +223,24 @@ describe("EngagementTracker", () => {
     expect(t.pending().readMs.get(PAIR)).toBe(1_000)
   })
 
+  it("does not credit time after a hide when the page is then discarded", () => {
+    const { t, batches } = tracker()
+    const el = document.createElement("div")
+    t.observeReading(el, PAIR)
+    show(el, 1)
+    t.noteActivity()
+    advance(2_000)
+    visibility = "hidden"
+    document.dispatchEvent(new Event("visibilitychange"))
+    clock += 1_500 // hidden, then the tab is closed
+    window.dispatchEvent(new Event("pagehide"))
+    const sent = new Map(
+      batches.flatMap((b) => b.events).map((e) => [e.id, e.ms ?? 0])
+    )
+    expect([...sent.values()].reduce((a, b) => a + b, 0)).toBe(2_000)
+    expect(t.pending().readMs.get(PAIR) ?? 0).toBe(0)
+  })
+
   it("re-sends an in-flight batch with keepalive when the page goes away", async () => {
     let release: (ok: boolean) => void = () => {}
     const batches: { events: EngagementEvent[]; final: boolean }[] = []

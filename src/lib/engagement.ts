@@ -349,8 +349,12 @@ export class EngagementTracker {
       passive: true,
       capture: true,
     })
+    // Whether the hide was already settled, so pagehide does not credit the
+    // time since then as reading.
+    let hidden = false
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") {
+        hidden = true
         this.settle(true)
         this.updateTicker()
         void this.flush(true)
@@ -358,14 +362,15 @@ export class EngagementTracker {
       }
       // Back from hidden: the time away is not reading. Restart the clock
       // before anything settles.
+      hidden = false
       this.lastTick = this.now()
       this.noteActivity()
       this.updateTicker()
     })
     window.addEventListener("pagehide", () => {
-      // Closing a tab can skip the hidden transition; the interval before it
-      // was still on screen.
-      this.settle(true)
+      // Closing a tab can skip the hidden transition; then the interval before
+      // it was still on screen. After a hide it was not.
+      this.settle(!hidden)
       void this.flush(true)
     })
   }

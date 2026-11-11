@@ -592,7 +592,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       const success = await copyTextToClipboard(textToCopy)
       if (!success) {
         toast.error(t(msg("Failed to copy to clipboard")))
-      } else if (!props.isUser && !connectorSource()) {
+      } else if (isModelReply()) {
         engagement.recordCopy(props.menuProps.id)
       }
       return success
@@ -601,13 +601,19 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   }
   // Reading time for default-model experiments (src/lib/engagement.ts): a
   // finished reply with a saved id counts while it is on screen.
+  // A reply a model wrote for this chat — not a connected chat's transcript,
+  // an onboarding card or a live-mode summary.
+  const isModelReply = () =>
+    !props.isUser &&
+    !connectorSource() &&
+    !isOnboardingMessage() &&
+    !isRealtimeSummary()
   const [rowElement, setRowElement] = createSignal<HTMLDivElement>()
   createEffect(
     () => ({
       el: rowElement(),
       pairId: props.menuProps.id,
-      // A connected chat's transcript row is not a model's reply.
-      track: !props.isUser && !connectorSource() && !isStreaming(),
+      track: isModelReply() && !isStreaming(),
     }),
     ({ el, pairId, track }) => {
       if (!el || !track) return
@@ -745,7 +751,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   : undefined
               }
               pairID={props.menuProps.id}
-              tracksEngagement={!props.isUser && !connectorSource()}
+              tracksEngagement={isModelReply()}
               kgID={props.kgID}
               hideActions={props.hideActions}
               isOptimistic={props.isOptimistic}
