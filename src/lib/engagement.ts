@@ -102,7 +102,8 @@ export class EngagementTracker {
   private lastTick = 0
   private lastActivity = 0
   private lastFlush = Number.NEGATIVE_INFINITY
-  private flushing = false
+  /** The batch being sent, until its request settles. */
+  private inFlight: EngagementEvent[] | null = null
   private listening = false
   private readonly send: SendBatch
   private readonly now: () => number
@@ -115,6 +116,7 @@ export class EngagementTracker {
   /** Records that a reply was copied. */
   recordCopy(pairId: string | null | undefined, surface = "chat") {
     if (!trackablePairID(pairId)) return
+    this.listen()
     this.enqueue({
       id: newID(),
       type: "response_copied",
@@ -133,9 +135,9 @@ export class EngagementTracker {
     pairId: string | null | undefined,
     surface = "chat"
   ): () => void {
-    if (!trackablePairID(pairId) || typeof IntersectionObserver === "undefined")
-      return () => {}
+    if (!trackablePairID(pairId)) return () => {}
     this.listen()
+    if (typeof IntersectionObserver === "undefined") return () => {}
     const observer = this.intersectionObserver()
     const key = pairId!
     el.setAttribute("data-engagement-pair", key)
@@ -168,42 +170,52 @@ export class EngagementTracker {
   async flush(final = false): Promise<void> {
     this.settle()
     const now = this.now()
-    if (this.flushing) return
+    // A regular flush waits for the one in flight. The final one cannot: the
+    // page may be gone before it settles, so it re-sends that batch with
+    // keepalive alongside everything else (ids make the repeat harmless).
+    if (this.inFlight && !final) return
     if (!final && now - this.lastFlush < MIN_FLUSH_SPACING_MS) {
       this.scheduleFlush(MIN_FLUSH_SPACING_MS - (now - this.lastFlush))
       return
     }
     for (const [pairId, read] of this.readMs) {
-      if (read.ms < MIN_READ_MS) continue
-      this.queue.push({
-        id: newID(),
-        type: "response_read",
-        pairId,
-        surface: read.surface,
-        ms: Math.min(Math.round(read.ms), MAX_READ_MS),
-        at: new Date(now).toISOString(),
-      })
-      this.readMs.delete(pairId)
+      // Under the minimum it was a reply scrolled past; drop it so a long
+      // session does not keep one entry per glance.
+      if (read.ms >= MIN_READ_MS) {
+        this.queue.push({
+          id: newID(),
+          type: "response_read",
+          pairId,
+          surface: read.surface,
+          ms: Math.min(Math.round(read.ms), MAX_READ_MS),
+          at: new Date(now).toISOString(),
+        })
+      }
     }
-    if (this.queue.length === 0) return
-    const batch = this.queue.splice(0, MAX_BATCH)
+    this.readMs.clear()
+    const resend = final && this.inFlight ? this.inFlight : []
+    if (this.queue.length === 0 && resend.length === 0) return
+    const batch = [
+      ...resend,
+      ...this.queue.splice(0, MAX_BATCH - resend.length),
+    ]
     this.lastFlush = now
-    this.flushing = true
+    this.inFlight = batch
     let ok = false
     try {
       ok = await this.send(batch, final)
     } catch {
       ok = false
-    } finally {
-      this.flushing = false
     }
+    if (this.inFlight === batch) this.inFlight = null
     if (!ok) {
-      // Ids make a retry idempotent server-side; put the batch back in front.
-      this.queue = [...batch, ...this.queue].slice(-MAX_QUEUE)
+      // Ids make a retry idempotent server-side; put the batch back in front,
+      // without the part another send already carries.
+      const pending = new Set(this.queue.map((e) => e.id))
+      const back = batch.filter((e) => !pending.has(e.id))
+      this.queue = [...back, ...this.queue].slice(-MAX_QUEUE)
     }
-    if (this.queue.length > 0 || this.readMs.size > 0) {
-      this.scheduleFlush(FLUSH_INTERVAL_MS)
-    }
+    if (this.queue.length > 0) this.scheduleFlush(FLUSH_INTERVAL_MS)
   }
 
   /** Pending events and read time, for tests. */
@@ -274,6 +286,7 @@ export class EngagementTracker {
       read.ms += elapsed
       this.readMs.set(pairId, read)
     }
+    this.scheduleFlush(FLUSH_INTERVAL_MS)
   }
 
   private updateTicker() {
@@ -285,7 +298,6 @@ export class EngagementTracker {
       clearInterval(this.ticker)
       this.ticker = null
     }
-    if (this.readMs.size > 0) this.scheduleFlush(FLUSH_INTERVAL_MS)
   }
 
   private listen() {
@@ -302,10 +314,17 @@ export class EngagementTracker {
       capture: true,
     })
     document.addEventListener("visibilitychange", () => {
-      this.settle()
+      if (document.visibilityState === "hidden") {
+        this.settle()
+        this.updateTicker()
+        void this.flush(true)
+        return
+      }
+      // Back from hidden: the time away is not reading. Restart the clock
+      // before anything settles.
+      this.lastTick = this.now()
+      this.noteActivity()
       this.updateTicker()
-      if (document.visibilityState === "hidden") void this.flush(true)
-      else this.noteActivity()
     })
     window.addEventListener("pagehide", () => void this.flush(true))
   }

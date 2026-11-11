@@ -174,6 +174,60 @@ describe("EngagementTracker", () => {
     expect(batches.map((b) => b.final)).toEqual([false, true])
   })
 
+  it("sends read time on its own, without a copy or a hide to trigger it", async () => {
+    const { t, batches } = tracker()
+    const el = document.createElement("div")
+    t.observeReading(el, PAIR)
+    show(el, 1)
+    t.noteActivity()
+    advance(5_000)
+    show(el, 0)
+    advance(FLUSH_INTERVAL_MS)
+    await vi.runOnlyPendingTimersAsync()
+    expect(batches).toHaveLength(1)
+    expect(batches[0].events[0]).toMatchObject({ type: "response_read" })
+  })
+
+  it("does not count the time a tab was hidden when it comes back", () => {
+    const { t, batches } = tracker()
+    const el = document.createElement("div")
+    t.observeReading(el, PAIR)
+    show(el, 1)
+    t.noteActivity()
+    advance(2_000)
+    visibility = "hidden"
+    document.dispatchEvent(new Event("visibilitychange"))
+    // Hiding sends what was read so far.
+    expect(batches.at(-1)?.events[0]).toMatchObject({ ms: 2_000 })
+    clock += 60_000 // timers do not run while hidden
+    visibility = "visible"
+    document.dispatchEvent(new Event("visibilitychange"))
+    advance(1_000)
+    // Only the second after coming back, not the minute away.
+    expect(t.pending().readMs.get(PAIR)).toBe(1_000)
+  })
+
+  it("re-sends an in-flight batch with keepalive when the page goes away", async () => {
+    let release: (ok: boolean) => void = () => {}
+    const batches: { events: EngagementEvent[]; final: boolean }[] = []
+    const t = new EngagementTracker({
+      now: () => clock,
+      send: (events, final) => {
+        batches.push({ events, final })
+        return final ? Promise.resolve(true) : new Promise((r) => (release = r))
+      },
+    })
+    t.recordCopy(PAIR)
+    const first = t.flush()
+    t.recordCopy(PAIR)
+    await t.flush(true)
+    expect(batches.map((b) => b.final)).toEqual([false, true])
+    expect(batches[1].events).toHaveLength(2)
+    expect(batches[1].events[0].id).toBe(batches[0].events[0].id)
+    release(true)
+    await first
+  })
+
   it("schedules one flush per interval while events wait", async () => {
     const { t, batches } = tracker()
     for (let i = 0; i < 20; i++) t.recordCopy(PAIR)
