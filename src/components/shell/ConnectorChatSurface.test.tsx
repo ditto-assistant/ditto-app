@@ -837,8 +837,36 @@ describe("ConnectorChatSurface attachments", () => {
     }
   )
 
+  it.each(["report.pdf", "REPORT.PDF"])(
+    "previews %s without downloading",
+    async (name) => {
+      vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:document")
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {})
+      const view = render(() => (
+        <ConnectorAttachmentView
+          attachment={{ type: "file", name, url: "/api/document" }}
+        />
+      ))
+      expect(mocks.attachmentFetch).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+      await waitFor(() =>
+        expect(mocks.setMediaUrl).toHaveBeenCalledWith("blob:document", {
+          contentType: "application/pdf",
+          filename: name,
+        })
+      )
+      expect(mocks.openModal).toHaveBeenCalledWith("imageViewer")
+      expect(click).not.toHaveBeenCalled()
+      view.unmount()
+      vi.restoreAllMocks()
+    }
+  )
+
   it.each([
-    "report.pdf",
     "sheet.xlsx",
     "document.docx",
     "slides.pptx",

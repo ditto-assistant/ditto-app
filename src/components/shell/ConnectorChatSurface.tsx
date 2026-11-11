@@ -569,6 +569,20 @@ export const ConnectorAttachmentView: Component<{
     void load(true)
   }
 
+  const isPDF = () => /\.pdf$/i.test(props.attachment.name.trim())
+
+  const openFile = async () => {
+    if (!isPDF()) return download()
+    const href = await load()
+    if (!href) return
+    setMediaUrl(href, {
+      contentType: "application/pdf",
+      filename: props.attachment.name,
+    })
+    track("media", { action: "view", context: "connector_attachment" })
+    modal.createOpenHandler(ModalId.imageViewer)()
+  }
+
   const download = async () => {
     const href = await load()
     if (!href) return
@@ -695,8 +709,11 @@ export const ConnectorAttachmentView: Component<{
             type="button"
             class="connector-attachment-chip"
             disabled={state() === "loading"}
-            onClick={() => void download()}
-            title={error() || t(msg("Download attachment"))}
+            onClick={() => void openFile()}
+            title={
+              error() ||
+              (isPDF() ? t(msg("Preview PDF")) : t(msg("Download attachment")))
+            }
           >
             <Show
               when={state() !== "loading"}

@@ -3,11 +3,12 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 /** Same-origin or API-origin URLs need Ditto auth headers; storage URLs must not get them. */
 export const isDittoAPIURL = (url: string): boolean => {
-  if (url.startsWith("/")) return true
   if (typeof window === "undefined") return false
 
   try {
     const targetURL = new URL(url, window.location.href)
+    if (targetURL.protocol !== "http:" && targetURL.protocol !== "https:")
+      return false
     const apiURL = new URL(getAPIBaseURL(), window.location.href)
     return (
       targetURL.origin === window.location.origin ||
