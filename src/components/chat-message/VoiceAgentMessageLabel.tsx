@@ -1,4 +1,6 @@
-import { AudioLines } from "@/components/shell/AppIcons"
+// The waveform Live Mode's own button uses (LiveModeDock), not the app
+// icon set's "audio" glyph, which draws a speaker.
+import { AudioLines } from "lucide-solid"
 import { T } from "@/i18n"
 
 /**

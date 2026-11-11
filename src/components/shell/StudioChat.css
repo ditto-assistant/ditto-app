@@ -819,13 +819,13 @@ html
 }
 html
   .product-shell
-  .chat-message-row.is-user.is-agent-message
+  .chat-message-row.is-user:is(.is-agent-message, .is-voice-agent-message)
   .chat-message-card {
   gap: 0 !important;
 }
 html
   .product-shell
-  .chat-message-row.is-user.is-agent-message
+  .chat-message-row.is-user:is(.is-agent-message, .is-voice-agent-message)
   .chat-message-card
   > .chat-agent-message-label {
   padding-block-end: 0 !important;
