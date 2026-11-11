@@ -35,7 +35,10 @@ import {
   conversationStartMetadata,
   conversationStartOf,
 } from "@/lib/conversationStart"
-import { isVoiceAgentMessage, voiceAgentMetadata } from "@/lib/voiceAgentMessage"
+import {
+  isVoiceAgentMessage,
+  voiceAgentMetadata,
+} from "@/lib/voiceAgentMessage"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import { parseInferenceContext } from "@/lib/inferenceTrace"
