@@ -1,0 +1,331 @@
+/**
+ * Engagement events for default-model experiments (backend
+ * docs/model-experiments.md): that a reply was copied, and how long it was
+ * on screen while someone was reading. These are the only two signals the
+ * server cannot see for itself — feedback, follow-up messages and return
+ * visits it already records.
+ *
+ * Request volume is the constraint. Nothing is sent per event: copies are
+ * queued, read time is summed per reply in memory, and one batch goes out at
+ * most once a minute while there is something to send, plus a final one with
+ * `keepalive` when the page is hidden. A reader who scrolls through fifty
+ * replies in a minute costs one request. Nothing is sent when nothing
+ * happened.
+ */
+import { z } from "zod"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { isClientPlaceholderPairId } from "@/lib/memory-utils"
+
+export type EngagementEventType = "response_copied" | "response_read"
+
+export interface EngagementEvent {
+  id: string
+  type: EngagementEventType
+  pairId: string
+  surface: string
+  at: string
+  ms?: number
+}
+
+/** How often a batch may go out while the page stays open. */
+export const FLUSH_INTERVAL_MS = 60_000
+/** The server allows a short burst, then one batch per 10s; stay under it. */
+export const MIN_FLUSH_SPACING_MS = 10_000
+/** Read time below this is a reply scrolled past, not read. */
+export const MIN_READ_MS = 1_000
+/** Without input for this long the reader is assumed to have walked away. */
+export const IDLE_MS = 120_000
+/** Server-side batch limit. */
+export const MAX_BATCH = 100
+/** Events kept while offline; beyond this the oldest are dropped. */
+export const MAX_QUEUE = 500
+const TICK_MS = 1_000
+/** One tick never adds more than this, so a suspended timer cannot inflate it. */
+const MAX_TICK_MS = 2 * TICK_MS
+const MAX_READ_MS = 3_600_000
+
+const EngagementResponseSchema = z.object({
+  stored: z.number(),
+  dropped: z.number(),
+})
+
+export type SendBatch = (
+  events: EngagementEvent[],
+  final: boolean
+) => Promise<boolean>
+
+const sendBatch: SendBatch = async (events, final) => {
+  const result = await fetchDittoAPI(
+    "/api/v5/engagement/events",
+    EngagementResponseSchema,
+    // keepalive lets the final batch outlive the page; its body limit (64KB)
+    // is far above a full batch.
+    { method: "POST", body: { events }, keepalive: final }
+  )
+  return !result.err
+}
+
+function newID(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID()
+  }
+  // RFC 4122 v4 from Math.random: only for very old WebViews.
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16)
+  })
+}
+
+/** A pair id the server can attach an event to. */
+export function trackablePairID(pairId: string | null | undefined): boolean {
+  return !!pairId && !isClientPlaceholderPairId(pairId) && pairId.length <= 128
+}
+
+export interface EngagementTrackerOptions {
+  send?: SendBatch
+  now?: () => number
+}
+
+/**
+ * The batcher. One instance serves the app (`engagement` below); tests make
+ * their own with a fake `send` and clock.
+ */
+export class EngagementTracker {
+  private queue: EngagementEvent[] = []
+  private readMs = new Map<string, { ms: number; surface: string }>()
+  private visible = new Map<Element, { pairId: string; surface: string }>()
+  private observed = new Map<Element, number>()
+  private observer: IntersectionObserver | null = null
+  private ticker: ReturnType<typeof setInterval> | null = null
+  private flushTimer: ReturnType<typeof setTimeout> | null = null
+  private flushAt = 0
+  private lastTick = 0
+  private lastActivity = 0
+  private lastFlush = Number.NEGATIVE_INFINITY
+  private flushing = false
+  private listening = false
+  private readonly send: SendBatch
+  private readonly now: () => number
+
+  constructor(options: EngagementTrackerOptions = {}) {
+    this.send = options.send ?? sendBatch
+    this.now = options.now ?? (() => Date.now())
+  }
+
+  /** Records that a reply was copied. */
+  recordCopy(pairId: string | null | undefined, surface = "chat") {
+    if (!trackablePairID(pairId)) return
+    this.enqueue({
+      id: newID(),
+      type: "response_copied",
+      pairId: pairId!,
+      surface,
+      at: new Date(this.now()).toISOString(),
+    })
+  }
+
+  /**
+   * Counts the time `el` is on screen as reading time for `pairId`. Returns a
+   * function that stops; time already counted is kept.
+   */
+  observeReading(
+    el: Element,
+    pairId: string | null | undefined,
+    surface = "chat"
+  ): () => void {
+    if (!trackablePairID(pairId) || typeof IntersectionObserver === "undefined")
+      return () => {}
+    this.listen()
+    const observer = this.intersectionObserver()
+    const key = pairId!
+    el.setAttribute("data-engagement-pair", key)
+    el.setAttribute("data-engagement-surface", surface)
+    this.observed.set(el, (this.observed.get(el) ?? 0) + 1)
+    observer.observe(el)
+    return () => {
+      const left = (this.observed.get(el) ?? 1) - 1
+      if (left > 0) {
+        this.observed.set(el, left)
+        return
+      }
+      this.observed.delete(el)
+      this.settle()
+      this.visible.delete(el)
+      observer.unobserve(el)
+      this.updateTicker()
+    }
+  }
+
+  /** Marks the reader as present (an input event). */
+  noteActivity() {
+    this.lastActivity = this.now()
+  }
+
+  /**
+   * Sends what has accumulated. `final` is the page going away: it ignores
+   * the spacing (there is no later chance) and uses keepalive.
+   */
+  async flush(final = false): Promise<void> {
+    this.settle()
+    const now = this.now()
+    if (this.flushing) return
+    if (!final && now - this.lastFlush < MIN_FLUSH_SPACING_MS) {
+      this.scheduleFlush(MIN_FLUSH_SPACING_MS - (now - this.lastFlush))
+      return
+    }
+    for (const [pairId, read] of this.readMs) {
+      if (read.ms < MIN_READ_MS) continue
+      this.queue.push({
+        id: newID(),
+        type: "response_read",
+        pairId,
+        surface: read.surface,
+        ms: Math.min(Math.round(read.ms), MAX_READ_MS),
+        at: new Date(now).toISOString(),
+      })
+      this.readMs.delete(pairId)
+    }
+    if (this.queue.length === 0) return
+    const batch = this.queue.splice(0, MAX_BATCH)
+    this.lastFlush = now
+    this.flushing = true
+    let ok = false
+    try {
+      ok = await this.send(batch, final)
+    } catch {
+      ok = false
+    } finally {
+      this.flushing = false
+    }
+    if (!ok) {
+      // Ids make a retry idempotent server-side; put the batch back in front.
+      this.queue = [...batch, ...this.queue].slice(-MAX_QUEUE)
+    }
+    if (this.queue.length > 0 || this.readMs.size > 0) {
+      this.scheduleFlush(FLUSH_INTERVAL_MS)
+    }
+  }
+
+  /** Pending events and read time, for tests. */
+  pending(): { events: number; readMs: Map<string, number> } {
+    this.settle()
+    return {
+      events: this.queue.length,
+      readMs: new Map([...this.readMs].map(([k, v]) => [k, v.ms])),
+    }
+  }
+
+  private enqueue(event: EngagementEvent) {
+    this.queue.push(event)
+    if (this.queue.length > MAX_QUEUE) this.queue.shift()
+    this.scheduleFlush(FLUSH_INTERVAL_MS)
+  }
+
+  /** Keeps one timer, at the earliest deadline anyone asked for. */
+  private scheduleFlush(delay: number) {
+    const at = this.now() + delay
+    if (this.flushTimer !== null) {
+      if (at >= this.flushAt) return
+      clearTimeout(this.flushTimer)
+    }
+    this.flushAt = at
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null
+      void this.flush()
+    }, delay)
+  }
+
+  private intersectionObserver(): IntersectionObserver {
+    if (this.observer) return this.observer
+    this.observer = new IntersectionObserver(
+      (entries) => {
+        this.settle()
+        for (const entry of entries) {
+          const pairId = entry.target.getAttribute("data-engagement-pair")
+          if (!pairId) continue
+          const surface =
+            entry.target.getAttribute("data-engagement-surface") ?? "chat"
+          if (isBeingRead(entry)) {
+            this.visible.set(entry.target, { pairId, surface })
+          } else {
+            this.visible.delete(entry.target)
+          }
+        }
+        this.updateTicker()
+      },
+      { threshold: [0, 0.1, 0.25, 0.5, 0.75, 1] }
+    )
+    return this.observer
+  }
+
+  /** Adds the time since the last tick to every reply being read. */
+  private settle() {
+    const now = this.now()
+    const elapsed = Math.min(now - this.lastTick, MAX_TICK_MS)
+    this.lastTick = now
+    if (elapsed <= 0 || this.visible.size === 0) return
+    if (!pageVisible() || now - this.lastActivity > IDLE_MS) return
+    const counted = new Set<string>()
+    for (const { pairId, surface } of this.visible.values()) {
+      // One reply rendered twice (a split view) is read once.
+      if (counted.has(pairId)) continue
+      counted.add(pairId)
+      const read = this.readMs.get(pairId) ?? { ms: 0, surface }
+      read.ms += elapsed
+      this.readMs.set(pairId, read)
+    }
+  }
+
+  private updateTicker() {
+    const shouldRun = this.visible.size > 0 && pageVisible()
+    if (shouldRun && this.ticker === null) {
+      this.lastTick = this.now()
+      this.ticker = setInterval(() => this.settle(), TICK_MS)
+    } else if (!shouldRun && this.ticker !== null) {
+      clearInterval(this.ticker)
+      this.ticker = null
+    }
+    if (this.readMs.size > 0) this.scheduleFlush(FLUSH_INTERVAL_MS)
+  }
+
+  private listen() {
+    if (this.listening || typeof document === "undefined") return
+    this.listening = true
+    this.lastActivity = this.now()
+    const active = () => this.noteActivity()
+    for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+      window.addEventListener(type, active, { passive: true, capture: true })
+    }
+    // Scroll does not bubble; capture catches every scroll container.
+    document.addEventListener("scroll", active, {
+      passive: true,
+      capture: true,
+    })
+    document.addEventListener("visibilitychange", () => {
+      this.settle()
+      this.updateTicker()
+      if (document.visibilityState === "hidden") void this.flush(true)
+      else this.noteActivity()
+    })
+    window.addEventListener("pagehide", () => void this.flush(true))
+  }
+}
+
+function pageVisible(): boolean {
+  return (
+    typeof document === "undefined" || document.visibilityState === "visible"
+  )
+}
+
+/**
+ * A reply counts as on screen when most of it is in view, or — for one
+ * taller than the screen — when it fills a good part of the viewport.
+ */
+function isBeingRead(entry: IntersectionObserverEntry): boolean {
+  if (!entry.isIntersecting) return false
+  if (entry.intersectionRatio >= 0.5) return true
+  const viewport = entry.rootBounds?.height ?? window.innerHeight
+  return viewport > 0 && entry.intersectionRect.height >= viewport * 0.4
+}
+
+export const engagement = new EngagementTracker()

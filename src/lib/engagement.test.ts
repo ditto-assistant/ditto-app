@@ -1,0 +1,187 @@
+/// <reference lib="dom" />
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  EngagementTracker,
+  FLUSH_INTERVAL_MS,
+  IDLE_MS,
+  MIN_FLUSH_SPACING_MS,
+  type EngagementEvent,
+} from "./engagement"
+
+type Entry = {
+  target: Element
+  isIntersecting: boolean
+  intersectionRatio: number
+  intersectionRect: { height: number }
+  rootBounds: { height: number }
+}
+let report: (entries: Entry[]) => void = () => {}
+let visibility: DocumentVisibilityState = "visible"
+let clock = 0
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  clock = 1_000_000
+  visibility = "visible"
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(
+    () => visibility
+  )
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: (entries: Entry[]) => void) {
+        report = callback
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+const PAIR = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+
+function tracker() {
+  const batches: { events: EngagementEvent[]; final: boolean }[] = []
+  let ok = true
+  const t = new EngagementTracker({
+    now: () => clock,
+    send: async (events, final) => {
+      batches.push({ events, final })
+      return ok
+    },
+  })
+  return { t, batches, fail: (v: boolean) => (ok = !v) }
+}
+
+function show(el: Element, ratio: number, rectHeight = 0) {
+  report([
+    {
+      target: el,
+      isIntersecting: ratio > 0 || rectHeight > 0,
+      intersectionRatio: ratio,
+      intersectionRect: { height: rectHeight },
+      rootBounds: { height: 800 },
+    },
+  ])
+}
+
+/** Advances the injected clock and the timers together. */
+function advance(ms: number) {
+  for (let left = ms; left > 0; left -= 1_000) {
+    const step = Math.min(1_000, left)
+    clock += step
+    vi.advanceTimersByTime(step)
+  }
+}
+
+describe("EngagementTracker", () => {
+  it("batches copies and sends nothing per event", async () => {
+    const { t, batches } = tracker()
+    t.recordCopy(PAIR)
+    t.recordCopy(PAIR)
+    t.recordCopy("pending-123") // a placeholder id has nothing to attach to
+    expect(batches).toHaveLength(0)
+    await t.flush()
+    expect(batches).toHaveLength(1)
+    expect(batches[0].events.map((e) => e.type)).toEqual([
+      "response_copied",
+      "response_copied",
+    ])
+    expect(new Set(batches[0].events.map((e) => e.id)).size).toBe(2)
+  })
+
+  it("sums on-screen time per reply into one read event", async () => {
+    const { t, batches } = tracker()
+    const el = document.createElement("div")
+    t.observeReading(el, PAIR)
+    show(el, 0.6)
+    t.noteActivity()
+    advance(5_000)
+    show(el, 0) // scrolled away
+    advance(5_000)
+    await t.flush()
+    expect(batches).toHaveLength(1)
+    const [read] = batches[0].events
+    expect(read.type).toBe("response_read")
+    expect(read.pairId).toBe(PAIR)
+    expect(read.ms).toBe(5_000)
+  })
+
+  it("counts a reply taller than the screen when it fills the viewport", () => {
+    const { t } = tracker()
+    const el = document.createElement("div")
+    t.observeReading(el, PAIR)
+    show(el, 0.2, 700) // 20% of a long reply, but most of an 800px screen
+    advance(3_000)
+    expect(t.pending().readMs.get(PAIR)).toBe(3_000)
+  })
+
+  it("does not count a hidden tab or an idle reader", () => {
+    const { t } = tracker()
+    const el = document.createElement("div")
+    t.observeReading(el, PAIR)
+    show(el, 1)
+    visibility = "hidden"
+    advance(4_000)
+    expect(t.pending().readMs.get(PAIR) ?? 0).toBe(0)
+    visibility = "visible"
+    t.noteActivity()
+    advance(IDLE_MS + 10_000)
+    // Only the time before the idle cutoff counts.
+    expect(t.pending().readMs.get(PAIR)).toBeLessThanOrEqual(IDLE_MS + 1_000)
+  })
+
+  it("drops a glance below the minimum", async () => {
+    const { t, batches } = tracker()
+    const el = document.createElement("div")
+    t.observeReading(el, PAIR)
+    show(el, 1)
+    advance(500)
+    show(el, 0)
+    await t.flush()
+    expect(batches).toHaveLength(0)
+  })
+
+  it("spaces flushes and puts a failed batch back", async () => {
+    const { t, batches, fail } = tracker()
+    t.recordCopy(PAIR)
+    fail(true)
+    await t.flush()
+    expect(batches).toHaveLength(1)
+    expect(t.pending().events).toBe(1) // requeued
+    fail(false)
+    await t.flush() // too soon: deferred, not sent
+    expect(batches).toHaveLength(1)
+    advance(MIN_FLUSH_SPACING_MS)
+    await vi.runOnlyPendingTimersAsync()
+    expect(batches).toHaveLength(2)
+    expect(batches[1].events[0].id).toBe(batches[0].events[0].id)
+    expect(t.pending().events).toBe(0)
+  })
+
+  it("sends the final batch on hide with keepalive regardless of spacing", async () => {
+    const { t, batches } = tracker()
+    t.recordCopy(PAIR)
+    await t.flush()
+    t.recordCopy(PAIR)
+    await t.flush(true)
+    expect(batches.map((b) => b.final)).toEqual([false, true])
+  })
+
+  it("schedules one flush per interval while events wait", async () => {
+    const { t, batches } = tracker()
+    for (let i = 0; i < 20; i++) t.recordCopy(PAIR)
+    advance(FLUSH_INTERVAL_MS - 1_000)
+    expect(batches).toHaveLength(0)
+    advance(1_000)
+    await vi.runOnlyPendingTimersAsync()
+    expect(batches).toHaveLength(1)
+    expect(batches[0].events).toHaveLength(20)
+  })
+})

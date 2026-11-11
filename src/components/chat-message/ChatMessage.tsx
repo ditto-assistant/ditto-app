@@ -27,6 +27,7 @@ import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { msg, T, useT, Var } from "@/i18n"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { engagement } from "@/lib/engagement"
 import {
   HapticPattern,
   triggerGestureHaptic,
@@ -591,11 +592,27 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       const success = await copyTextToClipboard(textToCopy)
       if (!success) {
         toast.error(t(msg("Failed to copy to clipboard")))
+      } else if (!props.isUser) {
+        engagement.recordCopy(props.menuProps.id)
       }
       return success
     }
     return false
   }
+  // Reading time for default-model experiments (src/lib/engagement.ts): a
+  // finished reply with a saved id counts while it is on screen.
+  const [rowElement, setRowElement] = createSignal<HTMLDivElement>()
+  createEffect(
+    () => ({
+      el: rowElement(),
+      pairId: props.menuProps.id,
+      track: !props.isUser && !isStreaming(),
+    }),
+    ({ el, pairId, track }) => {
+      if (!el || !track) return
+      return engagement.observeReading(el, pairId)
+    }
+  )
   // In the phone's action sheet the sheet has its own Copy row.
   const MessageUtility = (utility: { inSheet?: boolean }) => (
     <div
@@ -747,6 +764,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
+      ref={setRowElement}
       class={[
         cn(
           "chat-message-row flex flex-col w-full", // stack each message

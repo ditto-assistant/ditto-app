@@ -32,6 +32,7 @@ import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { engagement } from "@/lib/engagement"
 import { restoreMathSource, withMath } from "@/lib/markdownMath"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
@@ -353,6 +354,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
       toast.error(t(msg("Failed to copy to clipboard")))
       return
     }
+    engagement.recordCopy(props.pairID)
 
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
