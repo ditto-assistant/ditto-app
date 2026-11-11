@@ -425,6 +425,7 @@ func (s *sidecar) connect(token string, generation uint64) error {
 	if err != nil {
 		return fmt.Errorf("create Discord session: %w", err)
 	}
+	session.Client = guardWrites(session.Client)
 	if err := session.LoadMainPage(s.ctx); err != nil {
 		return fmt.Errorf("load Discord client metadata: %w", err)
 	}
@@ -619,8 +620,11 @@ func (s *sidecar) sendMessage(channelID, guildID, content, replyToID, nonce stri
 		}
 		return wireMessage{}, fmt.Errorf("verify previous Discord send receipt: %w", fetchErr)
 	}
-	options := []discordgo.RequestOption{sendReferer(session, channelID, guildID)}
-	attachments, err := uploadAttachments(session, channelID, paths, options)
+	// The send intent is the only way a request may write to Discord; see
+	// write_guard.go. Read paths never carry it.
+	intent := withSendIntent(s.ctx)
+	options := []discordgo.RequestOption{sendReferer(session, channelID, guildID), discordgo.WithContext(intent)}
+	attachments, err := uploadAttachments(intent, session, channelID, paths, options)
 	if err != nil {
 		return wireMessage{}, err
 	}
@@ -698,7 +702,7 @@ type pendingUpload struct {
 // uploadAttachments uses the web client's three-step flow: ask Discord for
 // upload slots, PUT each file to its slot, then reference the uploaded
 // objects from the message body instead of sending multipart file parts.
-func uploadAttachments(session *discordgo.Session, channelID string, paths []string, options []discordgo.RequestOption) ([]*discordgo.MessageAttachment, error) {
+func uploadAttachments(ctx context.Context, session *discordgo.Session, channelID string, paths []string, options []discordgo.RequestOption) ([]*discordgo.MessageAttachment, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
@@ -739,7 +743,7 @@ func uploadAttachments(session *discordgo.Session, channelID string, paths []str
 	attachments := make([]*discordgo.MessageAttachment, len(uploads))
 	for index, upload := range uploads {
 		slot := slots.Attachments[index]
-		if err := putAttachment(session.Client, slot.UploadURL, upload.data); err != nil {
+		if err := putAttachment(ctx, session.Client, slot.UploadURL, upload.data); err != nil {
 			return nil, fmt.Errorf("upload Discord attachment %q: %w", upload.name, err)
 		}
 		attachments[index] = &discordgo.MessageAttachment{ID: strconv.Itoa(index), Filename: upload.name, UploadedFilename: slot.UploadFilename, OriginalContentType: upload.contentType}
@@ -749,8 +753,8 @@ func uploadAttachments(session *discordgo.Session, channelID string, paths []str
 
 // putAttachment stores bytes in Discord's upload bucket. The slot URL is
 // pre-signed, so it carries no Discord authorization.
-func putAttachment(client *http.Client, url string, data []byte) error {
-	req, err := http.NewRequest(http.MethodPut, url, bytes.NewReader(data))
+func putAttachment(ctx context.Context, client *http.Client, url string, data []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}

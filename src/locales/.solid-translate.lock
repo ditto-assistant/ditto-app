@@ -48109,6 +48109,66 @@
     "Updated data validation security": {
       "hash": "53a14ac7aa601cca",
       "source": "Updated data validation security"
+    },
+    "Only send Discord messages when you choose to": {
+      "hash": "eedcef62919125a6",
+      "source": "Only send Discord messages when you choose to"
+    },
+    "Safer Discord sending": {
+      "hash": "6c30396517856357",
+      "source": "Safer Discord sending"
+    },
+    "The desktop app now sends a Discord message only when you explicitly send it, helping prevent searches or other actions from accidentally posting to a channel.": {
+      "hash": "bd72bf3cec0382da",
+      "source": "The desktop app now sends a Discord message only when you explicitly send it, helping prevent searches or other actions from accidentally posting to a channel."
+    },
+    "Clearer Discord chat history": {
+      "hash": "6e9de12e57676348",
+      "source": "Clearer Discord chat history"
+    },
+    "See Discord usernames in chat history": {
+      "hash": "2772a6e6246352f9",
+      "source": "See Discord usernames in chat history"
+    },
+    "Synced Discord messages now include each author's username, making it easier to tell people apart when they share a display name.": {
+      "hash": "df78deabddbce536",
+      "source": "Synced Discord messages now include each author's username, making it easier to tell people apart when they share a display name."
+    },
+    "Document cancelled": {
+      "hash": "50f2fd66b334fa8a",
+      "source": "Document cancelled"
+    },
+    "Document Studio updates": {
+      "hash": "1e50095f18a95e6a",
+      "source": "Document Studio updates"
+    },
+    "DOCX Studio built and checked this document": {
+      "hash": "8410d05adadb8844",
+      "source": "DOCX Studio built and checked this document"
+    },
+    "Open documents from Studio cards": {
+      "hash": "83080370cc39bb92",
+      "source": "Open documents from Studio cards"
+    },
+    "Open task": {
+      "hash": "6b5c9394cb7f900b",
+      "source": "Open task"
+    },
+    "Open task {{jobId}} in Tasks": {
+      "hash": "e7a35c2b2a2bf583",
+      "source": "Open task {{jobId}} in Tasks"
+    },
+    "Open the task to see what went wrong": {
+      "hash": "3adcd0896925648a",
+      "source": "Open the task to see what went wrong"
+    },
+    "Studio cards now show when a document is ready, failed, or cancelled, and let you open the finished document directly. Opening it also refreshes Files so the new document appears there.": {
+      "hash": "25780cb21f06ba04",
+      "source": "Studio cards now show when a document is ready, failed, or cancelled, and let you open the finished document directly. Opening it also refreshes Files so the new document appears there."
+    },
+    "This document was stopped before it finished": {
+      "hash": "09fb4f1ad57a6998",
+      "source": "This document was stopped before it finished"
     }
   }
 }
