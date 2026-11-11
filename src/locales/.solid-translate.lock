@@ -48221,6 +48221,50 @@
     "Smoother chat and agent lists on phones": {
       "hash": "3b1b7e9bde7d0985",
       "source": "Smoother chat and agent lists on phones"
+    },
+    "Clearer updates when a workflow or run is unavailable": {
+      "hash": "9d066c086365ef52",
+      "source": "Clearer updates when a workflow or run is unavailable"
+    },
+    "Couldn't load this run": {
+      "hash": "83de4c27963fa185",
+      "source": "Couldn't load this run"
+    },
+    "Couldn't load this workflow": {
+      "hash": "674e50428949b9bc",
+      "source": "Couldn't load this workflow"
+    },
+    "Get back to workflows and their runs": {
+      "hash": "21e394dc85e2e81e",
+      "source": "Get back to workflows and their runs"
+    },
+    "If you can't open a run or workflow, you'll now see a useful explanation and next step. You can sign in again, retry, or open the workflow when those options apply.": {
+      "hash": "8699bee0c62bb8b4",
+      "source": "If you can't open a run or workflow, you'll now see a useful explanation and next step. You can sign in again, retry, or open the workflow when those options apply."
+    },
+    "Open workflow runs after a reload": {
+      "hash": "7762f7d687b58333",
+      "source": "Open workflow runs after a reload"
+    },
+    "This run was deleted, or it isn't in this account.": {
+      "hash": "d94650002da5fb44",
+      "source": "This run was deleted, or it isn't in this account."
+    },
+    "This workflow was deleted, or it isn't in this account.": {
+      "hash": "e0d3fb517054b10e",
+      "source": "This workflow was deleted, or it isn't in this account."
+    },
+    "When you start a run from a saved workflow or an applied proposal, you can return to that run from its card after reloading. Workflow links also open the workflow directly when it isn't in your current list.": {
+      "hash": "e48db98cdc2c8c26",
+      "source": "When you start a run from a saved workflow or an applied proposal, you can return to that run from its card after reloading. Workflow links also open the workflow directly when it isn't in your current list."
+    },
+    "You don't have access to this run.": {
+      "hash": "0cc4fc34a1db84b5",
+      "source": "You don't have access to this run."
+    },
+    "You don't have access to this workflow.": {
+      "hash": "703f5480e0004ed4",
+      "source": "You don't have access to this workflow."
     }
   }
 }
