@@ -128,6 +128,29 @@ describe("Remote Control delivery preference (DITTO-2443)", () => {
     expect(preference.mode()).toBe("steer")
   })
 
+  it("keeps the optimistic choice across an in-flight profile refetch", async () => {
+    let resolve!: (user: User) => void
+    mocks.update.mockImplementation(
+      () => new Promise<User>((done) => (resolve = done))
+    )
+    const preference = mount("queue")
+    void client
+      .fetchQuery({
+        queryKey: ["user", "user-a"],
+        queryFn: () => new Promise<User>(() => {}),
+        staleTime: 0,
+      })
+      .catch(() => {})
+    const save = preference.setMode("steer")
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
+    await new Promise((done) => setTimeout(done, 0))
+    flush()
+    expect(preference.mode()).toBe("steer")
+    resolve(profile("steer"))
+    await save
+    expect(preference.mode()).toBe("steer")
+  })
+
   it("adopts what an older backend answered instead of claiming steer", async () => {
     mocks.update.mockResolvedValue(profile(undefined))
     const preference = mount()

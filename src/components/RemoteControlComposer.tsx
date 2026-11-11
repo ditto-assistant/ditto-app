@@ -1086,8 +1086,11 @@ export default function RemoteControlComposer(
         return
       }
       // Ctrl+Enter is the other action: the normal send when Send now is
-      // the default, Send now otherwise.
-      if (steerByDefault()) void send("queue")
+      // the default, Send now otherwise. A body the normal send cannot take
+      // (a command mid-turn, or a session that does not queue) falls through
+      // to Send now where allowed, else to the explanatory toast.
+      if (steerByDefault() && deliveryAllowed("queue", text()))
+        void send("queue")
       else if (offerSteer() && deliveryAllowed("steer", text()))
         void send("steer")
       else if (!turnActive()) void send()

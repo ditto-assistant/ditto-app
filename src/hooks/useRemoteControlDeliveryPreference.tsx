@@ -93,12 +93,14 @@ export function useRemoteControlDeliveryPreference() {
         )
       }
       try {
+        // Await cancellation first: an in-flight profile refetch reverts to
+        // its pre-fetch snapshot when cancelled, which would otherwise land
+        // after the optimistic write and erase it.
+        await client.cancelQueries({ queryKey: key })
+        const previous =
+          client.getQueryData<User>(key)?.preferences.remoteControlDeliveryMode
         const updated = await optimisticMutate(
           () => {
-            void client.cancelQueries({ queryKey: key })
-            const previous =
-              client.getQueryData<User>(key)?.preferences
-                .remoteControlDeliveryMode
             write(next)
             return () => write(previous)
           },

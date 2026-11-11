@@ -2544,6 +2544,55 @@ describe("capability-driven Claude delivery modes", () => {
       })
     })
 
+    it("sends now on Ctrl+Enter where the session steers but cannot queue", async () => {
+      renderComposer(running, session, () =>
+        owner({ ...tuiDelivery, queue: false })
+      )
+      fireEvent.input(input(), { target: { value: "no queue here" } })
+      flush()
+      fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+      flush()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      expect(mocks.submitSessionTurn.mock.calls[0][1]).toMatchObject({
+        deliveryMode: "steer",
+        text: "no queue here",
+      })
+    })
+
+    it("explains instead of silently dropping a mid-turn command on Ctrl+Enter", async () => {
+      mocks.getSessionCommands.mockResolvedValue({
+        mode: "tui",
+        commands: [
+          {
+            name: "compact",
+            description: "Compact the conversation",
+            source: "builtin",
+            headless: true,
+          },
+        ],
+      })
+      renderComposer(running, session, () => owner())
+      // The catalog must be loaded before a slash line is a command.
+      fireEvent.input(input(), { target: { value: "/" } })
+      flush()
+      await waitFor(() =>
+        expect(screen.getByTestId("remote-control-palette")).toBeTruthy()
+      )
+      fireEvent.input(input(), { target: { value: "/compact keep notes" } })
+      flush()
+      fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+      flush()
+      await waitFor(() =>
+        expect(mocks.toast.message).toHaveBeenCalledWith(
+          "Send now isn't supported for this session. Use its normal Send action."
+        )
+      )
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+      expect(input().value).toBe("/compact keep notes")
+    })
+
     it("falls back to the normal send where the session cannot steer", async () => {
       renderComposer(running, session, () =>
         owner({ ...tuiDelivery, steer: false })
