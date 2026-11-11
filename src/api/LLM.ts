@@ -568,6 +568,9 @@ export async function prompt(opts: {
   // Where the user began this turn when that was not inside its thread (a
   // message typed on Home). The backend records it on the saved pair.
   conversationStart?: ConversationStart
+  // Live Mode's Voice Agent sent this turn (@/lib/voiceAgentMessage). The
+  // backend records it on the saved pair for the feed's label.
+  voiceAgent?: boolean
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     const { simulatePrompt } =
@@ -642,6 +645,9 @@ export async function prompt(opts: {
     }
     if (opts.conversationStart) {
       body.conversationStart = opts.conversationStart
+    }
+    if (opts.voiceAgent) {
+      body.voiceAgent = true
     }
 
     // This explicit account/workspace opt-in applies to ordinary typed chat.

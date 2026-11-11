@@ -11321,6 +11321,7 @@
   "Voice & audio": "音声とオーディオ",
   "Voice activity detection reduces realtime API token usage": "音声アクティビティ検出により、Realtime APIのトークン使用量を削減します",
   "Voice activity detection unavailable": "音声活動検出が利用できません",
+  "Voice Agent message": "音声エージェントのメッセージ",
   "Voice and models": "音声とモデル",
   "Voice change ready": "ボイスチェンジ準備完了",
   "Voice options": "音声オプション",
