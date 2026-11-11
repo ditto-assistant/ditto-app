@@ -2455,7 +2455,11 @@ const PlatformMessageRow: Component<{
               when={hasGroupMeEmoji()}
               fallback={
                 <MarkdownRenderer>
-                  {normalizePlatformMarkup(item().message.text, props.platform)}
+                  {normalizePlatformMarkup(
+                    item().message.text,
+                    props.platform,
+                    item().message.mentionNames
+                  )}
                 </MarkdownRenderer>
               }
             >
