@@ -2432,7 +2432,13 @@ export default function SendMessage(props: SendMessageProps) {
   function releaseIsolation(isolation: NonNullable<typeof accountIsolation>) {
     if (accountIsolation !== isolation || --isolation.owners > 0) return
     accountIsolation = null
-    if (isolation.field?.isConnected)
+    // A failed change can roll back after the next account was published;
+    // the stashed draft goes back only to the scope it was taken from.
+    if (
+      isolation.field?.isConnected &&
+      isolation.scope === activeComposerAccountScope() &&
+      isCurrentPrincipal()
+    )
       composerField.write(isolation.value, { replace: true })
     setAccountTransitionMasked(isolation.wasMasked)
     transitionSourceScope = isolation.previousSourceScope

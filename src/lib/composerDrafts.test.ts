@@ -681,6 +681,34 @@ describe("local mirror", () => {
   })
 })
 
+describe("retained local-only edits", () => {
+  it("does not bring back an edit whose send was confirmed while away", () => {
+    const owner = scope({ uid: "user-a", localOnly: true })
+    const other = scope({ uid: "user-b", accountVersion: 1 })
+    const returning = scope({ uid: "user-a", accountVersion: 2 })
+    writeLocalDraft(owner, {
+      prompt: "edited temporary message",
+      updatedAt: Date.now(),
+      dirty: true,
+      meta: {
+        editingMessageId: "temporary-message",
+        connectorSend: {
+          actionId: "temporary-edit",
+          payload: JSON.stringify([
+            "temporary-message",
+            "edited temporary message",
+          ]),
+        },
+      },
+    })
+    pruneDraftsOutsideAccount(other)
+    rememberConfirmedConnectorIntent(owner, "temporary-edit")
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)?.prompt ?? "").toBe("")
+    expect(readLocalDraft(returning)?.meta?.connectorSend).toBeUndefined()
+  })
+})
+
 describe("discarding a retained local-only draft", () => {
   it("does not bring back an unsynced copy kept in memory", () => {
     const owner = scope({ uid: "user-a", localOnly: true })

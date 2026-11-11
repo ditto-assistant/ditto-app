@@ -24,7 +24,13 @@ export async function getToken(
   principal?: User,
   signal?: AbortSignal
 ): Promise<TokenResult> {
-  const user = principal ?? (await waitForAuthReady())
+  let resolved: User | null
+  try {
+    resolved = principal ?? (await abortable(signal, waitForAuthReady))
+  } catch (error) {
+    return { err: tokenError(error) }
+  }
+  const user = resolved
   if (!user) {
     return { err: new Error("User not logged in") }
   }
@@ -41,12 +47,12 @@ export async function getToken(
       },
     }
   } catch (error) {
-    // Keep a DOMException abort intact: callers recognise cancellation by it.
-    return {
-      err:
-        error instanceof Error || error instanceof DOMException
-          ? error
-          : new Error(String(error)),
-    }
+    return { err: tokenError(error) }
   }
 }
+
+// Keep a DOMException abort intact: callers recognise cancellation by it.
+const tokenError = (error: unknown): Error =>
+  error instanceof Error || error instanceof DOMException
+    ? error
+    : new Error(String(error))

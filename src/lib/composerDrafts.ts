@@ -431,7 +431,13 @@ export const pruneDraftsOutsideAccount = (keep: {
       const [uid, agentID, kgID] = JSON.parse(key) as [string, string, string]
       if (uid !== keep.uid) continue
       const target = { accountVersion: keep.accountVersion, uid, agentID, kgID }
-      const reconciled = reconcileConfirmedConnectorDraft(target, record)
+      // Storage keys do not record `localOnly`, and receipts are qualified by
+      // it. Operation IDs are unique, so a receipt under either scope proves
+      // the retained edit was already sent.
+      const reconciled = reconcileConfirmedConnectorDraft(
+        { ...target, localOnly: true },
+        reconcileConfirmedConnectorDraft(target, record)
+      )
       if (
         record.meta?.connectorSend &&
         !reconciled.meta?.connectorSend &&

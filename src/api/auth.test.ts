@@ -419,5 +419,18 @@ describe("getToken", () => {
       expect(result.ok).toBeUndefined()
       expect(result.err).toBe(reason)
     })
+
+    it("reports the abort while still waiting for auth to be ready", async () => {
+      let settleAuth!: (user: null) => void
+      mockWaitForAuthReady.mockReturnValue(
+        new Promise((resolve) => (settleAuth = resolve))
+      )
+      const controller = new AbortController()
+      const pending = getToken(undefined, controller.signal)
+      const reason = new DOMException("cancelled", "AbortError")
+      controller.abort(reason)
+      settleAuth(null)
+      expect((await pending).err).toBe(reason)
+    })
   })
 })

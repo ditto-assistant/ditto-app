@@ -2840,6 +2840,28 @@ describe("SendMessage", () => {
     expect(mockSetMessage).toHaveBeenCalledWith("new account text")
   })
 
+  it("does not restore the old draft into the next account when a published change rolls back", async () => {
+    mockMessage[1]("previous account draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    expect(textarea.value).toBe("previous account draft")
+
+    await expect(
+      runAccountTransition(() => {
+        // The next account is published, then applying it fails.
+        mockAuthUser[1]({ uid: "other-account" })
+        flush()
+        throw new Error("apply failed")
+      })
+    ).rejects.toThrow("apply failed")
+    flush()
+    expect(textarea.value).not.toContain("previous account draft")
+  })
+
   it("does not submit the previous account's still-visible field after auth changes", async () => {
     mockMessage[1]("previous account draft")
     mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
