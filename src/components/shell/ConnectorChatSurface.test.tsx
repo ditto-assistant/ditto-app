@@ -840,7 +840,9 @@ describe("ConnectorChatSurface attachments", () => {
   it.each(["report.pdf", "REPORT.PDF"])(
     "previews %s without downloading",
     async (name) => {
-      vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:document")
+      vi.spyOn(URL, "createObjectURL")
+        .mockReturnValueOnce("blob:document")
+        .mockReturnValueOnce("blob:viewer")
       vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
       const click = vi
         .spyOn(HTMLAnchorElement.prototype, "click")
@@ -854,7 +856,8 @@ describe("ConnectorChatSurface attachments", () => {
       fireEvent.click(screen.getByRole("button", { name }))
       flush()
       await waitFor(() =>
-        expect(mocks.setMediaUrl).toHaveBeenCalledWith("blob:document", {
+        expect(mocks.setMediaUrl).toHaveBeenCalledWith("blob:viewer", {
+          ownedObjectURL: true,
           contentType: "application/pdf",
           filename: name,
         })
@@ -862,6 +865,8 @@ describe("ConnectorChatSurface attachments", () => {
       expect(mocks.openModal).toHaveBeenCalledWith("imageViewer")
       expect(click).not.toHaveBeenCalled()
       view.unmount()
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:document")
+      expect(URL.revokeObjectURL).not.toHaveBeenCalledWith("blob:viewer")
       vi.restoreAllMocks()
     }
   )

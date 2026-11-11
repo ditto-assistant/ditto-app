@@ -31,4 +31,12 @@ describe("PDF preview URL routing", () => {
     expect(isDittoAPIURL("//storage.example/document.pdf")).toBe(false)
     expect(isDittoAPIURL("data:application/pdf;base64,JVBERg==")).toBe(false)
   })
+  it("keeps app-relative API auth in native webviews", () => {
+    vi.stubGlobal("window", {
+      location: { href: "capacitor://localhost/", origin: "null" },
+    })
+    expect(isDittoAPIURL("/api/document")).toBe(true)
+    expect(isDittoAPIURL("//storage.example/document.pdf")).toBe(false)
+    expect(isDittoAPIURL("/\\storage.example/document.pdf")).toBe(false)
+  })
 })

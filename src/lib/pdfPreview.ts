@@ -3,6 +3,8 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 /** Same-origin or API-origin URLs need Ditto auth headers; storage URLs must not get them. */
 export const isDittoAPIURL = (url: string): boolean => {
+  // Native webviews also use app-relative API paths (capacitor://localhost).
+  if (url.startsWith("/") && !/^[/\\]{2}/.test(url)) return true
   if (typeof window === "undefined") return false
 
   try {

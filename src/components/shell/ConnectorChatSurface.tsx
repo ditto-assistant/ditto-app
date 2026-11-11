@@ -502,6 +502,7 @@ export const ConnectorAttachmentView: Component<{
   }
   let root: HTMLDivElement | undefined
   let objectURL = ""
+  let localBlob: Blob | undefined
   let controller: AbortController | undefined
 
   const isAuthenticated = () => props.attachment.url.startsWith("/api/")
@@ -538,6 +539,7 @@ export const ConnectorAttachmentView: Component<{
       }
       return ""
     }
+    localBlob = result.ok
     objectURL = URL.createObjectURL(result.ok)
     setLocalURL(objectURL)
     setState("ready")
@@ -564,6 +566,7 @@ export const ConnectorAttachmentView: Component<{
       URL.revokeObjectURL(objectURL)
       objectURL = ""
     }
+    localBlob = undefined
     setLocalURL("")
     setState("idle")
     void load(true)
@@ -575,7 +578,9 @@ export const ConnectorAttachmentView: Component<{
     if (!isPDF()) return download()
     const href = await load()
     if (!href) return
-    setMediaUrl(href, {
+    const viewerURL = localBlob ? URL.createObjectURL(localBlob) : href
+    setMediaUrl(viewerURL, {
+      ownedObjectURL: !!localBlob,
       contentType: "application/pdf",
       filename: props.attachment.name,
     })
@@ -600,6 +605,7 @@ export const ConnectorAttachmentView: Component<{
       controller = undefined
       if (objectURL) URL.revokeObjectURL(objectURL)
       objectURL = ""
+      localBlob = undefined
       setLocalURL("")
       setState("idle")
       setError("")
