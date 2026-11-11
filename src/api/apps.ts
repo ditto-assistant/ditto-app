@@ -19,6 +19,8 @@ export const GoogleStatusSchema = z.object({
   docsEnabled: z.boolean(),
   sheetsEnabled: z.boolean(),
   driveEnabled: z.boolean().default(false),
+  // Google Home (early access, google_home flag). Older backends omit it.
+  homeEnabled: z.boolean().default(false),
   gcpProjectId: z.string().nullable().optional(),
   accounts: z.array(GoogleAccountSchema),
 })
@@ -32,6 +34,7 @@ export interface GoogleSettingsUpdate {
   docsEnabled?: boolean
   sheetsEnabled?: boolean
   driveEnabled?: boolean
+  homeEnabled?: boolean
   gcpProjectId?: string | null
   googleTokenId?: string | null
 }
