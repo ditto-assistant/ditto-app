@@ -794,7 +794,11 @@ export default function OAuthConsent() {
                       )
                     }}
                   />
-                  <Show when={canLinkAccounts() && !accessDenied()}>
+                  <Show
+                    when={
+                      !retiredPartner() && canLinkAccounts() && !accessDenied()
+                    }
+                  >
                     <fieldset
                       class="space-y-1 border-b border-border pb-3"
                       data-testid="oauth-link-accounts"
@@ -992,6 +996,7 @@ export default function OAuthConsent() {
                     </Show>
                     <Show
                       when={
+                        !retiredPartner() &&
                         (profile() !== null || signInOnly()) &&
                         listedScopes().length > 0
                       }
@@ -1053,6 +1058,7 @@ export default function OAuthConsent() {
                     </Show>
                     <Show
                       when={
+                        !retiredPartner() &&
                         (profile() !== null || signInOnly()) &&
                         listedScopes().includes("credits:spend")
                       }
@@ -1124,7 +1130,9 @@ export default function OAuthConsent() {
                         </Show>
                       </fieldset>
                     </Show>
-                    <Show when={offeredOptIns().length > 0}>
+                    <Show
+                      when={!retiredPartner() && offeredOptIns().length > 0}
+                    >
                       <fieldset
                         class="space-y-2 rounded-lg border border-border p-3"
                         disabled={busy()}
@@ -1184,6 +1192,7 @@ export default function OAuthConsent() {
                     </Show>
                     <Show
                       when={
+                        !retiredPartner() &&
                         usesAgentConnection(scope()) &&
                         automaticRoutingAvailable()
                       }
@@ -1197,7 +1206,11 @@ export default function OAuthConsent() {
                       </p>
                     </Show>
                     <Show
-                      when={usesAgentConnection(scope()) && !automaticRouting()}
+                      when={
+                        !retiredPartner() &&
+                        usesAgentConnection(scope()) &&
+                        !automaticRouting()
+                      }
                     >
                       <fieldset
                         class="space-y-3 rounded-lg border border-border p-3"

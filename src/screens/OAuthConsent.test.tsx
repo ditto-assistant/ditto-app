@@ -219,6 +219,12 @@ describe("OAuth multi-agent consent UI", () => {
         "https://pr-4106-api.heyditto.ai/mcp/partners"
       )
     ).toBe(true)
+    expect(
+      isRetiredPartnerRequest(
+        "memory:read",
+        "https://api.heyditto.ai./mcp/partners"
+      )
+    ).toBe(true)
   })
 
   it.each([
@@ -267,7 +273,7 @@ describe("OAuth multi-agent consent UI", () => {
     mocks.params.scope = "partner:guide memory:read"
     render(withQuery(() => <OAuthConsent />))
     expect(await screen.findByText("Ditto Partners has moved")).toBeVisible()
-    expect(await screen.findByText("Connect agents")).toBeVisible()
+    expect(screen.queryByText("Connect agents")).toBeNull()
     expect(screen.queryByText(/does not grant memory access/)).toBeNull()
   })
 

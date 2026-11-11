@@ -7,9 +7,10 @@ export function isRetiredPartnerRequest(
   try {
     if (!resource) return false
     const url = new URL(resource)
+    const hostname = url.hostname.replace(/\.$/, "")
     return (
-      (/(^|\.)heyditto\.ai$/i.test(url.hostname) ||
-        ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) &&
+      (/(^|\.)heyditto\.ai$/i.test(hostname) ||
+        ["localhost", "127.0.0.1", "[::1]"].includes(hostname)) &&
       url.pathname.replace(/\/+$/, "") === "/mcp/partners"
     )
   } catch {
