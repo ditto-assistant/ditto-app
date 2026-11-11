@@ -62,7 +62,9 @@ export const SettingsGroup: Component<SettingsGroupProps> = (props) => {
         <div class="settings-group-heading">
           <div class="min-w-0">
             <Show when={props.title}>
-              <h3 id={headingId()}>{props.title}</h3>
+              <h3 id={headingId()} class="settings-group-title">
+                {props.title}
+              </h3>
             </Show>
             <Show when={props.description}>
               <p>{props.description}</p>

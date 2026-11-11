@@ -40,7 +40,7 @@ export function AgentTasksSurface() {
               <header
                 class={["storage-file-heading", { "is-desktop": isDesktop() }]}
               >
-                <div>
+                <div class="storage-file-heading__lead">
                   <h2
                     class={[
                       "text-xl font-semibold tracking-tight",
