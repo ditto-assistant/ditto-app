@@ -43,6 +43,8 @@ const TICK_MS = 1_000
 /** One tick never adds more than this, so a suspended timer cannot inflate it. */
 const MAX_TICK_MS = 2 * TICK_MS
 const MAX_READ_MS = 3_600_000
+/** A send that has not settled by now is treated as lost, not pending. */
+const STALE_SEND_MS = 30_000
 
 const EngagementResponseSchema = z.object({
   stored: z.number(),
@@ -104,6 +106,7 @@ export class EngagementTracker {
   private lastFlush = Number.NEGATIVE_INFINITY
   /** The batch being sent, until its request settles. */
   private inFlight: EngagementEvent[] | null = null
+  private inFlightSince = 0
   private listening = false
   private readonly send: SendBatch
   private readonly now: () => number
@@ -173,6 +176,12 @@ export class EngagementTracker {
     // A regular flush waits for the one in flight. The final one cannot: the
     // page may be gone before it settles, so it re-sends that batch with
     // keepalive as well as everything else (ids make the repeat harmless).
+    if (this.inFlight && now - this.inFlightSince > STALE_SEND_MS) {
+      // A request that never settled (a hung connection) must not block every
+      // later batch. Put its events back; ids make a late success harmless.
+      this.requeue(this.inFlight)
+      this.inFlight = null
+    }
     if (this.inFlight && !final) {
       this.scheduleFlush(MIN_FLUSH_SPACING_MS)
       return
@@ -205,6 +214,7 @@ export class EngagementTracker {
     const batch = this.queue.splice(0, MAX_BATCH)
     this.lastFlush = now
     this.inFlight = batch
+    this.inFlightSince = now
     let ok = false
     try {
       ok = await this.send(batch, final)
@@ -212,11 +222,7 @@ export class EngagementTracker {
       ok = false
     }
     if (this.inFlight === batch) this.inFlight = null
-    if (!ok) {
-      // Ids make a retry idempotent server-side; put the batch back in front.
-      // Over the cap, the newest pending events go, not the ones retried.
-      this.queue = [...batch, ...this.queue].slice(0, MAX_QUEUE)
-    }
+    if (!ok) this.requeue(batch)
     if (this.queue.length > 0 || this.readMs.size > 0) {
       this.scheduleFlush(FLUSH_INTERVAL_MS)
     }
@@ -231,9 +237,20 @@ export class EngagementTracker {
     }
   }
 
+  /**
+   * Puts unsent events back in front; ids make a retry idempotent
+   * server-side. One overflow policy everywhere: past the cap the newest
+   * events are dropped, so what has waited longest still goes first.
+   */
+  private requeue(events: EngagementEvent[]) {
+    const pending = new Set(this.queue.map((e) => e.id))
+    const back = events.filter((e) => !pending.has(e.id))
+    this.queue = [...back, ...this.queue].slice(0, MAX_QUEUE)
+  }
+
   private enqueue(event: EngagementEvent) {
+    if (this.queue.length >= MAX_QUEUE) return
     this.queue.push(event)
-    if (this.queue.length > MAX_QUEUE) this.queue.shift()
     this.scheduleFlush(FLUSH_INTERVAL_MS)
   }
 
@@ -334,7 +351,12 @@ export class EngagementTracker {
       this.noteActivity()
       this.updateTicker()
     })
-    window.addEventListener("pagehide", () => void this.flush(true))
+    window.addEventListener("pagehide", () => {
+      // Closing a tab can skip the hidden transition; the interval before it
+      // was still on screen.
+      this.settle(true)
+      void this.flush(true)
+    })
   }
 }
 

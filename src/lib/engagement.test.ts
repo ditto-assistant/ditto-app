@@ -122,8 +122,8 @@ describe("EngagementTracker", () => {
     expect(t.pending().readMs.get(PAIR)).toBe(3_000)
   })
 
-  it("does not count a hidden tab or an idle reader", () => {
-    const { t } = tracker()
+  it("does not count a hidden tab or an idle reader", async () => {
+    const { t, batches } = tracker()
     const el = document.createElement("div")
     t.observeReading(el, PAIR)
     show(el, 1)
@@ -133,8 +133,17 @@ describe("EngagementTracker", () => {
     visibility = "visible"
     t.noteActivity()
     advance(IDLE_MS + 10_000)
-    // Only the time before the idle cutoff counts.
-    expect(t.pending().readMs.get(PAIR)).toBeLessThanOrEqual(IDLE_MS + 1_000)
+    await vi.runOnlyPendingTimersAsync()
+    // Only the time before the idle cutoff counts, sent or still pending.
+    // A re-sent batch repeats its ids (the server keeps one), so count each
+    // event once.
+    const unique = new Map(
+      batches.flatMap((b) => b.events).map((e) => [e.id, e.ms ?? 0])
+    )
+    const sent = [...unique.values()].reduce((ms, v) => ms + v, 0)
+    const total = sent + (t.pending().readMs.get(PAIR) ?? 0)
+    expect(total).toBeGreaterThanOrEqual(IDLE_MS - 1_000)
+    expect(total).toBeLessThanOrEqual(IDLE_MS + 1_000)
   })
 
   it("drops a glance below the minimum", async () => {
@@ -253,6 +262,29 @@ describe("EngagementTracker", () => {
     advance(FLUSH_INTERVAL_MS)
     await vi.runOnlyPendingTimersAsync()
     expect(batches).toHaveLength(2)
+  })
+
+  it("does not let a request that never settles block later batches", async () => {
+    const batches: EngagementEvent[][] = []
+    const t = new EngagementTracker({
+      now: () => clock,
+      send: (events) => {
+        batches.push(events)
+        // The first request hangs forever; later ones succeed.
+        return batches.length === 1
+          ? new Promise(() => {})
+          : Promise.resolve(true)
+      },
+    })
+    t.recordCopy(PAIR)
+    void t.flush()
+    t.recordCopy(PAIR)
+    advance(31_000)
+    await t.flush()
+    expect(batches).toHaveLength(2)
+    // The hung batch's event goes again, with the new one.
+    expect(batches[1].map((e) => e.id)).toContain(batches[0][0].id)
+    expect(batches[1]).toHaveLength(2)
   })
 
   it("schedules one flush per interval while events wait", async () => {
