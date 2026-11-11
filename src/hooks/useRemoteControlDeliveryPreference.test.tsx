@@ -1,7 +1,7 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { flush } from "solid-js"
+import { createMemo, createRoot, flush } from "solid-js"
 import type { RemoteControlDeliveryMode, User } from "@/api/getUser"
 import { UserSchema } from "@/api/getUser"
 import { useRemoteControlDeliveryPreference } from "./useRemoteControlDeliveryPreference"
@@ -165,6 +165,27 @@ describe("Remote Control delivery preference (DITTO-2443)", () => {
       client.getQueryData<User>(["user", "user-a"])?.preferences
         .remoteControlDeliveryMode
     ).toBe("queue")
+  })
+
+  it("unlocks a tracked isPending reader once the save settles", async () => {
+    let resolve!: (user: User) => void
+    mocks.update.mockImplementation(
+      () => new Promise<User>((done) => (resolve = done))
+    )
+    const preference = mount("queue")
+    const pending = createRoot(() => createMemo(() => preference.isPending()))
+    flush()
+    expect(pending()).toBe(false)
+    const save = preference.setMode("steer")
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
+    flush()
+    expect(pending()).toBe(true)
+    resolve(profile("steer"))
+    await save
+    await waitFor(() => {
+      flush()
+      expect(pending()).toBe(false)
+    })
   })
 
   it("adopts what an older backend answered instead of claiming steer", async () => {

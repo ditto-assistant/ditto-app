@@ -71,16 +71,25 @@ export function useRemoteControlDeliveryPreference() {
   }))
 
   // Held from before the first await until the save settles, so two quick
-  // choices cannot interleave their optimistic snapshots and rollbacks.
+  // choices cannot interleave their optimistic snapshots and rollbacks. The
+  // plain flag guards synchronously (signal writes are batched until flush);
+  // the signal lets tracked readers of isPending() see both transitions.
   let saving = false
+  const [savingSignal, setSavingSignal] = createSignal(false, {
+    ownedWrite: true,
+  })
+  const setSaving = (value: boolean) => {
+    saving = value
+    setSavingSignal(value)
+  }
   return {
     ready,
     mode,
-    isPending: () => saving || mutation.isPending,
+    isPending: () => savingSignal() || mutation.isPending,
     setMode: async (next: RemoteControlDeliveryMode): Promise<void> => {
       const actor = authUser()
       if (!actor || !ready() || saving || mutation.isPending) return
-      saving = true
+      setSaving(true)
       const key = userQueryKey(actor.uid)
       const write = (value: RemoteControlDeliveryMode | undefined) => {
         if (authUser()?.uid !== actor.uid) return
@@ -120,7 +129,7 @@ export function useRemoteControlDeliveryPreference() {
           )
         throw error
       } finally {
-        saving = false
+        setSaving(false)
       }
     },
   }
