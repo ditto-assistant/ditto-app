@@ -147,6 +147,27 @@ describe("persistOptions", () => {
     expect(persistOptions.persister).toBeDefined()
   })
 
+  // The persister re-serializes the whole cache after every cache event, so a
+  // multi-megabyte recipe run or tool catalog made every polling tick a long
+  // main-thread task. Those roots stay in memory but never reach IndexedDB.
+  it("does not persist the oversized recipe and tool-catalog roots", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    try {
+      client.setQueryData(["recipe-run", "run-1", "uid"], { big: "run" })
+      client.setQueryData(["recipe-runs", "recipe-1", "uid"], { big: "runs" })
+      client.setQueryData(["automation-tools", "uid"], { big: "tools" })
+      client.setQueryData(["conversations", "uid", ""], { kept: true })
+      const persisted = dehydrate(client, persistOptions.dehydrateOptions)
+      expect(persisted.queries.map((q) => q.queryKey[0])).toEqual([
+        "conversations",
+      ])
+    } finally {
+      client.clear()
+    }
+  })
+
   // A mutation made offline is PAUSED, and TanStack's default dehydration
   // persists paused mutations — variables included — so a vault passphrase,
   // recovery code or secret value typed while offline would be written to
