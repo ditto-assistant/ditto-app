@@ -27,6 +27,13 @@ function normalizedMessage(conversation, message) {
     text: message.content || "",
     senderId: message.author?.id || "",
     senderName: message.author?.displayName || "",
+    // The Discord username people type ("@someone"); display names are not
+    // unique. Omitted when unknown or longer than the backend accepts.
+    ...(typeof message.author?.handle === "string" &&
+    message.author.handle.length > 0 &&
+    message.author.handle.length <= 64
+      ? { senderHandle: message.author.handle }
+      : {}),
     isFromSelf: message.author?.isSelf === true,
     ...(message.replyToId ? { replyToMessageId: String(message.replyToId) } : {}),
     attachments,
