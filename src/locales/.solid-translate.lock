@@ -48269,6 +48269,18 @@
     "You don't have access to this workflow.": {
       "hash": "703f5480e0004ed4",
       "source": "You don't have access to this workflow."
+    },
+    "Messages sent by the Voice Agent in Live Mode now have a clear label in chat, so you can tell them apart from messages you sent yourself.": {
+      "hash": "cbf9075c75c3063b",
+      "source": "Messages sent by the Voice Agent in Live Mode now have a clear label in chat, so you can tell them apart from messages you sent yourself."
+    },
+    "Recognize Voice Agent messages": {
+      "hash": "3c846b5a64134dc6",
+      "source": "Recognize Voice Agent messages"
+    },
+    "See when a message comes from the Voice Agent": {
+      "hash": "c63976f9a24b73c4",
+      "source": "See when a message comes from the Voice Agent"
     }
   }
 }
