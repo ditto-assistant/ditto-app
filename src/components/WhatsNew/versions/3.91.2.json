@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Get back to workflows and their runs",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open workflow runs after a reload",
+          "description": "When you start a run from a saved workflow or an applied proposal, you can return to that run from its card after reloading. Workflow links also open the workflow directly when it isn't in your current list."
+        },
+        {
+          "type": "fixed",
+          "title": "Clearer updates when a workflow or run is unavailable",
+          "description": "If you can't open a run or workflow, you'll now see a useful explanation and next step. You can sign in again, retry, or open the workflow when those options apply."
+        }
+      ]
+    }
+  ]
+}
