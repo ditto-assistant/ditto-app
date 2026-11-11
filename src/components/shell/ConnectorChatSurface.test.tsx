@@ -871,6 +871,38 @@ describe("ConnectorChatSurface attachments", () => {
     }
   )
 
+  it.each(["reconcile", "unmount"])(
+    "does not open a cached PDF after attachment %s",
+    async (action) => {
+      vi.spyOn(URL, "createObjectURL")
+        .mockReturnValueOnce("blob:document")
+        .mockReturnValueOnce("blob:viewer")
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+      const [url, setURL] = createSignal("/api/document")
+      const view = render(() => (
+        <ConnectorAttachmentView
+          attachment={{ type: "file", name: "report.pdf", url: url() }}
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "report.pdf" }))
+      await waitFor(() => expect(mocks.openModal).toHaveBeenCalled())
+      mocks.openModal.mockClear()
+      mocks.setMediaUrl.mockClear()
+      // A cached load still yields at await; replace the attachment before
+      // that continuation can hand its revoked URL to the viewer.
+      fireEvent.click(screen.getByRole("button", { name: "report.pdf" }))
+      if (action === "reconcile") {
+        setURL("/api/replaced")
+        flush()
+      } else view.unmount()
+      await Promise.resolve()
+      expect(mocks.openModal).not.toHaveBeenCalled()
+      expect(mocks.setMediaUrl).not.toHaveBeenCalled()
+      view.unmount()
+      vi.restoreAllMocks()
+    }
+  )
+
   it.each([
     "sheet.xlsx",
     "document.docx",
