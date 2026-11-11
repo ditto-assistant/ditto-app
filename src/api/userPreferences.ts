@@ -6,8 +6,8 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   DittoCodePreferences,
   EnterKeyBehavior,
-  RemoteControlDeliveryMode,
   PreferredModels,
+  RemoteControlDeliveryMode,
   SidebarPreferences,
   ToolPreferences,
   UserSchema,
