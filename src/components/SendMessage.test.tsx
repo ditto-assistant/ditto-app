@@ -8495,6 +8495,25 @@ describe("SendMessage", () => {
       }
     })
 
+    it("marks only a Voice Agent turn in queued metadata", () => {
+      const input = [{ type: "text" as const, content: "from voice" }]
+      expect(
+        queuedPromptMetadata(
+          input,
+          "",
+          false,
+          undefined,
+          undefined,
+          [],
+          [],
+          undefined,
+          undefined,
+          true
+        )
+      ).toMatchObject({ voiceAgent: true })
+      expect(queuedPromptMetadata(input, "")).not.toHaveProperty("voiceAgent")
+    })
+
     it("serializes Personal Main as an explicit empty queue graph", () => {
       const metadata = queuedPromptMetadata(
         [{ type: "text", content: "personal" }],
@@ -15945,6 +15964,8 @@ describe("sending from Home without a draft", () => {
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
     expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
       sessionId: "research-thread",
+      // Labelled "Voice Agent message" once saved (ditto-app#3910).
+      voiceAgent: true,
     })
     expect(toast.error).not.toHaveBeenCalledWith(WORKSPACE_CHANGED)
     expect(mainSurface()).toBe("new-chat")
@@ -15976,6 +15997,8 @@ describe("sending from Home without a draft", () => {
     expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
       sessionId: "thread-lisbon",
     })
+    // Typed by the person, so never labelled a Voice Agent message.
+    expect(mockPrompt.mock.calls[0]![0].voiceAgent).toBeFalsy()
     expect(mainSurface()).toBe("chat")
     expect(document.querySelector("[data-failed-submission]")).toBeNull()
   })

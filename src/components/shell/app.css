@@ -10,11 +10,12 @@
 
 /* With interactive-widget=resizes-content (index.html) Android Chrome shrinks
    the layout viewport for the IME, so the shell stays at the top and takes the
-   layout height; it never follows the visual viewport's pan offset. */
+   layout height; it never follows the visual viewport's pan offset. No JS
+   height variable: `100%` of the resized viewport is the layout height. */
 body.platform-android .product-shell {
   top: 0;
   bottom: auto;
-  height: calc(var(--vh, 1vh) * 100);
+  height: 100%;
 }
 
 /* Capacitor already resizes its Android WebView for the IME. During opening,

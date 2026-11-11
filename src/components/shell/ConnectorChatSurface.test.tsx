@@ -837,8 +837,73 @@ describe("ConnectorChatSurface attachments", () => {
     }
   )
 
+  it.each(["report.pdf", "REPORT.PDF"])(
+    "previews %s without downloading",
+    async (name) => {
+      vi.spyOn(URL, "createObjectURL")
+        .mockReturnValueOnce("blob:document")
+        .mockReturnValueOnce("blob:viewer")
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {})
+      const view = render(() => (
+        <ConnectorAttachmentView
+          attachment={{ type: "file", name, url: "/api/document" }}
+        />
+      ))
+      expect(mocks.attachmentFetch).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+      await waitFor(() =>
+        expect(mocks.setMediaUrl).toHaveBeenCalledWith("blob:viewer", {
+          ownedObjectURL: true,
+          contentType: "application/pdf",
+          filename: name,
+        })
+      )
+      expect(mocks.openModal).toHaveBeenCalledWith("imageViewer")
+      expect(click).not.toHaveBeenCalled()
+      view.unmount()
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:document")
+      expect(URL.revokeObjectURL).not.toHaveBeenCalledWith("blob:viewer")
+      vi.restoreAllMocks()
+    }
+  )
+
+  it.each(["reconcile", "unmount"])(
+    "does not open a cached PDF after attachment %s",
+    async (action) => {
+      vi.spyOn(URL, "createObjectURL")
+        .mockReturnValueOnce("blob:document")
+        .mockReturnValueOnce("blob:viewer")
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+      const [url, setURL] = createSignal("/api/document")
+      const view = render(() => (
+        <ConnectorAttachmentView
+          attachment={{ type: "file", name: "report.pdf", url: url() }}
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "report.pdf" }))
+      await waitFor(() => expect(mocks.openModal).toHaveBeenCalled())
+      mocks.openModal.mockClear()
+      mocks.setMediaUrl.mockClear()
+      // A cached load still yields at await; replace the attachment before
+      // that continuation can hand its revoked URL to the viewer.
+      fireEvent.click(screen.getByRole("button", { name: "report.pdf" }))
+      if (action === "reconcile") {
+        setURL("/api/replaced")
+        flush()
+      } else view.unmount()
+      await Promise.resolve()
+      expect(mocks.openModal).not.toHaveBeenCalled()
+      expect(mocks.setMediaUrl).not.toHaveBeenCalled()
+      view.unmount()
+      vi.restoreAllMocks()
+    }
+  )
+
   it.each([
-    "report.pdf",
     "sheet.xlsx",
     "document.docx",
     "slides.pptx",

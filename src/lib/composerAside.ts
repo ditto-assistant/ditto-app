@@ -113,6 +113,7 @@ export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
   ) => void
   submit: (options?: {
     targetThreadID?: string
+    voiceAgent?: boolean
   }) => Promise<ComposeSubmitReceipt>
 }
 
@@ -125,7 +126,7 @@ export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
 export async function runAside<Image, Doc, Audio, Mention>(
   composer: AsideComposer<Image, Doc, Audio, Mention>,
   text: string,
-  options?: { targetThreadID?: string },
+  options?: { targetThreadID?: string; voiceAgent?: boolean },
   control?: LivePromptControl
 ): Promise<ComposeSubmitReceipt> {
   // Live Mode may have given up while this waited its turn.

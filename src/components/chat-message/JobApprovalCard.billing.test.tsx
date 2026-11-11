@@ -31,6 +31,10 @@ vi.mock("@/hooks/useAgentJobs", () => ({
     },
   }),
   useAgentJobScope: () => ({ isSuccess: false, data: undefined }),
+  useAgentJobArtifacts: () => ({ isPending: true, data: undefined }),
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => mocks.graph,

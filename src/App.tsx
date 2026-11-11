@@ -112,11 +112,15 @@ function App() {
     // layout height and never chases the visual viewport's pan offset. Chasing
     // it moved the whole shell on every scroll with Gboard open (Pixel capture,
     // 2026-11-01). iOS ignores the meta; the iOS ViewportModel handles it.
-    let timeoutId: ReturnType<typeof setTimeout> | null = null
-    const updateHeight = () => {
-      const vh = window.innerHeight * 0.01
-      document.documentElement.style.setProperty("--vh", `${vh}px`)
-    }
+    //
+    // Android needs no JS height variable: with that meta every viewport unit
+    // and `100%` already follow the keyboard (Pixel 8 Pro, 2026-11-11: vh, dvh,
+    // svh, lvh and % all 923 -> 579 -> 923px). Writing an inherited custom
+    // property on <html> (`--vh`, `--keyboard-height`) restyled the whole
+    // document on every keyboard change: ~300ms per write at 4x CPU on a long
+    // thread, twice per close, which held the composer behind the closed
+    // keyboard. Only the `kb-open` class is still toggled here.
+    //
     // Android soft-keyboard detection. iOS gets keyboard state from the iOS
     // ViewportModel; Android has no equivalent, so the welcome hero used to stay
     // pinned (only the compose bar rose). Toggle the same body.kb-open class via
@@ -136,18 +140,9 @@ function App() {
       if (vv.height > androidInitialHeight) androidInitialHeight = vv.height
       const keyboardHeight = androidInitialHeight - vv.height
       const isKeyboardOpen = keyboardHeight > 150
-      document.documentElement.style.setProperty(
-        "--keyboard-height",
-        isKeyboardOpen ? `${keyboardHeight}px` : "0px"
-      )
       document.body.classList.toggle("kb-open", isKeyboardOpen)
     }
     if (isAndroid) {
-      updateHeight()
-      timeoutId = setTimeout(updateHeight, 500) // After-update hack
-      window.addEventListener("resize", updateHeight)
-      window.addEventListener("orientationchange", updateHeight)
-      window.visualViewport?.addEventListener("resize", updateHeight)
       window.visualViewport?.addEventListener("resize", handleAndroidKeyboard)
       window.addEventListener("orientationchange", handleAndroidKeyboard)
     }
@@ -162,17 +157,12 @@ function App() {
 
     return () => {
       if (isAndroid) {
-        if (timeoutId) clearTimeout(timeoutId)
-        window.removeEventListener("resize", updateHeight)
-        window.removeEventListener("orientationchange", updateHeight)
-        window.visualViewport?.removeEventListener("resize", updateHeight)
         window.visualViewport?.removeEventListener(
           "resize",
           handleAndroidKeyboard
         )
         window.removeEventListener("orientationchange", handleAndroidKeyboard)
         document.body.classList.remove("kb-open")
-        document.documentElement.style.removeProperty("--keyboard-height")
       }
 
       removeIOSViewportModel?.()

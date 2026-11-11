@@ -6,6 +6,7 @@
  */
 import type { ModelRouting, prompt, TokenUsage } from "@/api/LLM"
 import { conversationStartMetadata } from "@/lib/conversationStart"
+import { voiceAgentMetadata } from "@/lib/voiceAgentMessage"
 import {
   addSimulatorConversation,
   simulatorSeedMemories,
@@ -30,8 +31,13 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   // so a divider drawn at send time is still there after the feed refetches.
   const recordSimulatorTurn: typeof addSimulatorConversation = (...args) => {
     const memory = addSimulatorConversation(...args)
-    if (opts.conversationStart) {
-      memory.metadata = conversationStartMetadata(opts.conversationStart)
+    if (opts.conversationStart || opts.voiceAgent) {
+      memory.metadata = {
+        ...(opts.conversationStart
+          ? conversationStartMetadata(opts.conversationStart)
+          : {}),
+        ...(opts.voiceAgent ? voiceAgentMetadata() : {}),
+      }
     }
     return memory
   }

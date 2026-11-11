@@ -9,7 +9,7 @@ import { createAppRecommendationFilter } from "./appRecommendations"
 import { useAppRecommendations } from "@/hooks/useAppRecommendations"
 import { useFeature } from "@/hooks/useFeatures"
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
-import { nativeAppConnectAccess } from "@/api/nativeApps"
+import { isBuiltInNativeApp, nativeAppConnectAccess } from "@/api/nativeApps"
 import {
   completeNativeAppCallback,
   useConnectNativeApp,
@@ -163,6 +163,8 @@ export type NativeCatalogApp = {
   checkConnection?: boolean
   /** Native account management can remain available after rollout is paused. */
   manageOnly?: boolean
+  /** Ditto holds the credential, or none is needed: nothing to set up. */
+  builtIn?: boolean
 }
 
 const VIEW_STORAGE_KEY = "apps:catalog-view"
@@ -408,6 +410,7 @@ export const AppCatalog: Component<{
             )
         )
         .map((app) => {
+          const builtIn = app.enabled && isBuiltInNativeApp(app)
           const next: NativeCatalogApp = {
             slug: app.id,
             name: app.name,
@@ -415,13 +418,17 @@ export const AppCatalog: Component<{
             categories: app.categories,
             icon: <AppIcon url={nativeAppIconURL(app)} alt="" />,
             manageOnly: !app.enabled,
+            builtIn,
             connected: app.enabled && app.connectionStatus === "connected",
             status: settingsAppStatus(app.connectionStatus),
             connecting: ownedConnect.busyApp() === app.id,
             checkConnection: ownedConnect.checkApp() === app.id,
-            onManage: () => setOwnedAppId(app.id),
+            // There is no account to manage or connect when Ditto holds the
+            // credential, even if a provider advertises a connect flow.
+            onManage: builtIn ? undefined : () => setOwnedAppId(app.id),
             onConnect:
               app.enabled &&
+              !builtIn &&
               app.providers.some((provider) => provider.canConnect)
                 ? () => {
                     const provider = app.providers.find(
@@ -1997,7 +2004,21 @@ export const AppCatalog: Component<{
                               )
                             }
                             name={app.name}
-                            summary={app.description}
+                            summary={
+                              app.builtIn ? (
+                                <>
+                                  <span class="block">{app.description}</span>
+                                  <span class="block">
+                                    <T>No sign-in required</T>
+                                  </span>
+                                </>
+                              ) : (
+                                app.description
+                              )
+                            }
+                            availableLabel={
+                              app.builtIn ? <T>Available</T> : undefined
+                            }
                             action={
                               !app.connected && app.onConnect ? (
                                 <Button
