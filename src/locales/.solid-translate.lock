@@ -48121,6 +48121,18 @@
     "The desktop app now sends a Discord message only when you explicitly send it, helping prevent searches or other actions from accidentally posting to a channel.": {
       "hash": "bd72bf3cec0382da",
       "source": "The desktop app now sends a Discord message only when you explicitly send it, helping prevent searches or other actions from accidentally posting to a channel."
+    },
+    "Clearer Discord chat history": {
+      "hash": "6e9de12e57676348",
+      "source": "Clearer Discord chat history"
+    },
+    "See Discord usernames in chat history": {
+      "hash": "2772a6e6246352f9",
+      "source": "See Discord usernames in chat history"
+    },
+    "Synced Discord messages now include each author's username, making it easier to tell people apart when they share a display name.": {
+      "hash": "df78deabddbce536",
+      "source": "Synced Discord messages now include each author's username, making it easier to tell people apart when they share a display name."
     }
   }
 }
