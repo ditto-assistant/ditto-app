@@ -24,6 +24,9 @@ const mocks = vi.hoisted(() => ({
   promptAutocompleteReady: true,
   promptAutocompletePending: false,
   setPromptAutocomplete: vi.fn(),
+  remoteControlMode: "queue" as "queue" | "steer",
+  remoteControlReady: true,
+  setRemoteControlMode: vi.fn(),
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
   onTabChange: vi.fn(),
@@ -120,6 +123,15 @@ vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useRemoteControlDeliveryPreference", () => ({
+  useRemoteControlDeliveryPreference: () => ({
+    mode: () => mocks.remoteControlMode,
+    ready: () => mocks.remoteControlReady,
+    isPending: () => false,
+    setMode: mocks.setRemoteControlMode,
+  }),
+}))
+
 vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => false,
   useReducedMotion: () => () => mocks.reducedMotion,
@@ -152,6 +164,10 @@ describe("PreferencesTabContent", () => {
     mocks.promptAutocompletePending = false
     mocks.setPromptAutocomplete.mockReset()
     mocks.setPromptAutocomplete.mockResolvedValue(undefined)
+    mocks.remoteControlMode = "queue"
+    mocks.remoteControlReady = true
+    mocks.setRemoteControlMode.mockReset()
+    mocks.setRemoteControlMode.mockResolvedValue(undefined)
     mocks.requestSettings.mockClear()
     mocks.setSettingsSurfaceTab.mockClear()
     mocks.onTabChange.mockClear()
@@ -363,6 +379,36 @@ describe("PreferencesTabContent", () => {
       )
     )
     expect(screen.getByRole("status")).not.toHaveTextContent(/saved|updated/i)
+  })
+
+  it("saves the Remote Control default to the account, normal send first", async () => {
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    const group = within(
+      screen.getByRole("radiogroup", { name: "Remote Control default" })
+    )
+    expect(group.getByRole("radio", { name: "Send normally" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    await fireEvent.click(group.getByRole("radio", { name: "Send now" }))
+    expect(mocks.setRemoteControlMode).toHaveBeenCalledExactlyOnceWith("steer")
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Remote Control default updated"
+      )
+    )
+  })
+
+  it("shows no Remote Control default until the account preference loads", () => {
+    mocks.remoteControlReady = false
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    const group = within(
+      screen.getByRole("radiogroup", { name: "Remote Control default" })
+    )
+    for (const radio of group.getAllByRole("radio")) {
+      expect(radio).toHaveAttribute("aria-checked", "false")
+      expect(radio).toBeDisabled()
+    }
   })
 
   it("keeps density, radius, font size, and text spacing persisted", async () => {
