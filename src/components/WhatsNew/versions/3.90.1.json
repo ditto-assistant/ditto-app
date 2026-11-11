@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Document Studio updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open documents from Studio cards",
+          "description": "Studio cards now show when a document is ready, failed, or cancelled, and let you open the finished document directly. Opening it also refreshes Files so the new document appears there."
+        }
+      ]
+    }
+  ]
+}
