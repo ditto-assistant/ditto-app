@@ -1,3 +1,4 @@
+import { createSignal, flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -109,6 +110,49 @@ describe("RecipeRunProposalCard after starting", () => {
     expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({
       recipeId: "recipe-1",
       runId: "run-7",
+    })
+  })
+
+  // DITTO-1227: the card's run was never written into the stored card, so
+  // after a reload "Open run" could not open it. The card sends its tool call
+  // so the backend records the run against it.
+  it("sends its tool call with Run now, so the stored card learns the run", async () => {
+    mocks.mutate.mockResolvedValue({ id: "run-8" })
+    render(() => (
+      <RecipeRunProposalCard
+        proposal={{ ...proposal, kgId: "" }}
+        toolCallId="toolu_card_1"
+      />
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Run now" }))
+    expect(mocks.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "recipe-1", toolCallId: "toolu_card_1" })
+    )
+  })
+
+  it("follows a run stamped while the proposal is still mounted", async () => {
+    const [runId, setRunId] = createSignal<string>()
+    render(() => (
+      <RecipeRunProposalCard
+        proposal={{
+          ...proposal,
+          kgId: "",
+          status: runId() ? "started" : proposal.status,
+          runId: runId(),
+        }}
+      />
+    ))
+    expect(screen.getByRole("button", { name: "Run now" })).toBeInTheDocument()
+
+    setRunId("run-from-other-surface")
+    flush()
+
+    expect(screen.queryByRole("button", { name: "Run now" })).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Open run" }))
+    expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({
+      recipeId: "recipe-1",
+      runId: "run-from-other-surface",
     })
   })
 
