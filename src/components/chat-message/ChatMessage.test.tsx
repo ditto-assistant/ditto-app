@@ -1215,6 +1215,54 @@ describe("MCP message delivery provenance", () => {
       "is-agent-message"
     )
   })
+  it("labels a user message Live Mode's Voice Agent sent", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        isUser={true}
+        timestamp={new Date()}
+        menuProps={{ id: "voice" }}
+        content="Peyton wants to file feedback"
+        memoryMetadata={{ voiceAgent: true }}
+      />
+    ))
+    const label = screen.getByTestId("voice-agent-message-label")
+    expect(label).toHaveTextContent("Voice Agent message")
+    expect(label.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
+    expect(
+      label.compareDocumentPosition(
+        screen.getByText("Peyton wants to file feedback")
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(container.querySelector(".chat-message-row")).toHaveClass(
+      "is-voice-agent-message"
+    )
+  })
+  it("labels no typed message, reply or MCP exchange as a Voice Agent message", () => {
+    const cases = [
+      { isUser: true, memoryMetadata: undefined },
+      { isUser: true, memoryMetadata: { voiceAgent: "true" } },
+      { isUser: false, memoryMetadata: { voiceAgent: true } },
+      {
+        isUser: true,
+        messageOrigin: "mcp" as const,
+        memoryMetadata: { voiceAgent: true },
+      },
+    ]
+    for (const props of cases) {
+      const { unmount } = render(() => (
+        <ChatMessage
+          {...props}
+          timestamp={new Date()}
+          menuProps={{ id: "plain" }}
+          content="Typed"
+        />
+      ))
+      expect(
+        screen.queryByTestId("voice-agent-message-label")
+      ).not.toBeInTheDocument()
+      unmount()
+    }
+  })
   it("does not label Ditto's reply as an external agent message", () => {
     render(() => (
       <ChatMessage

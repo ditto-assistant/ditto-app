@@ -35,6 +35,7 @@ import {
   conversationStartMetadata,
   conversationStartOf,
 } from "@/lib/conversationStart"
+import { isVoiceAgentMessage, voiceAgentMetadata } from "@/lib/voiceAgentMessage"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import { parseInferenceContext } from "@/lib/inferenceTrace"
@@ -86,13 +87,25 @@ export interface OptimisticMessageOptions {
   conversationStart?: ConversationStart
   /** The turn was sent from a Ditto Code task's thread. */
   codeTask?: boolean
+  /**
+   * Live Mode's Voice Agent sent the turn (@/lib/voiceAgentMessage). The
+   * backend records the same mark; setting it here labels the row at once.
+   */
+  voiceAgent?: boolean
 }
 
 const optimisticMessageMetadata = (
-  options: OptimisticMessageOptions
+  options: Pick<OptimisticMessageOptions, "conversationStart" | "voiceAgent">
 ): Pick<Memory, "metadata"> =>
-  options.conversationStart
-    ? { metadata: conversationStartMetadata(options.conversationStart) }
+  options.conversationStart || options.voiceAgent
+    ? {
+        metadata: {
+          ...(options.conversationStart
+            ? conversationStartMetadata(options.conversationStart)
+            : {}),
+          ...(options.voiceAgent ? voiceAgentMetadata() : {}),
+        },
+      }
     : {}
 
 // Zod schema for conversation list response
@@ -280,6 +293,9 @@ interface SessionStreamState {
   // Kept on the slot because the slot, not the cache, is what the pending row
   // is rebuilt from when a cold thread's history replaces the cache mid-turn.
   conversationStart?: ConversationStart
+  // Live Mode's Voice Agent sent this turn (see OptimisticMessageOptions);
+  // kept on the slot for the same reason as conversationStart.
+  voiceAgent?: boolean
   // The clientMessageID this turn was enqueued/sent with, so the chat-socket
   // bridge can match THIS turn's own WS echo frames and suppress only them
   // (per-turn dedupe). "" when the send path supplied none — an empty-id frame
@@ -2502,6 +2518,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         pendingConversationKey: queryKey,
         pendingInput: input,
         conversationStart: options.conversationStart,
+        voiceAgent: options.voiceAgent,
         // Recorded so the socket bridge suppresses only THIS turn's own WS echo
         // (per-turn dedupe), letting a concurrent turn on the same session render.
         clientMessageID,
@@ -3939,12 +3956,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   // Begin (or preserve) a remote streaming slot for a session.
-  const commandMessageConversationStart = (
+  const commandMessageRow = (
     sessionId: string,
     graphID: string,
     pendingMessageId: string
-  ): ConversationStart | undefined => {
-    const row = pendingCommandMessages
+  ) =>
+    pendingCommandMessages
       .get(
         pendingCommandScopeKey(
           user()?.uid ?? "",
@@ -3953,6 +3970,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         )
       )
       ?.find((message) => message.id === pendingMessageId)
+
+  const commandMessageConversationStart = (
+    sessionId: string,
+    graphID: string,
+    pendingMessageId: string
+  ): ConversationStart | undefined => {
+    const row = commandMessageRow(sessionId, graphID, pendingMessageId)
     return row ? conversationStartOf(row) : undefined
   }
 
@@ -4089,6 +4113,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
               // no turn id falls back to its stream id, which would miss it.
               `remote-${answeredQueueTurnID || stableRemoteID}`
             ),
+        voiceAgent: existingRemote
+          ? existing.voiceAgent
+          : (() => {
+              const row = commandMessageRow(
+                sessionId,
+                graphID,
+                `remote-${answeredQueueTurnID || stableRemoteID}`
+              )
+              return row ? isVoiceAgentMessage(row) || undefined : undefined
+            })(),
         // A command-driven local send already has the complete uploaded input,
         // including image/file parts. Keep that richer optimistic bubble when the
         // backend's later stream.start echo carries only its text summary.

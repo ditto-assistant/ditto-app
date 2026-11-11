@@ -71,6 +71,8 @@ import SenderTag, {
   type SenderIdentity,
   senderInitials,
 } from "./SenderTag"
+import VoiceAgentMessageLabel from "./VoiceAgentMessageLabel"
+import { isVoiceAgentMessage } from "@/lib/voiceAgentMessage"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -229,6 +231,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const senderIdentity = createMemo(() =>
     props.isUser ? (props.senderTag ?? null) : null
   )
+  // Live Mode's Voice Agent sent this user message (ditto-app#3910). An MCP
+  // exchange keeps its own label; the two never share a turn.
+  const fromVoiceAgent = () =>
+    !!props.isUser &&
+    props.messageOrigin !== "mcp" &&
+    isVoiceAgentMessage({ metadata: props.memoryMetadata })
   const t = useT()
   const { confirmMemoryDeletion } = createMemoryDeletion()
   const compose = useComposeContext()
@@ -756,6 +764,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           "action-sheet-ready": usesActionSheet(),
           "is-agent-memory": isAgentMemory(),
           "is-agent-message": props.isUser && props.messageOrigin === "mcp",
+          "is-voice-agent-message": fromVoiceAgent(),
           "is-onboarding-message": isOnboardingMessage(),
           "is-onboarding-card": isOnboardingCard(),
           "has-response-layout": !props.isUser && !connectorSource(),
@@ -838,6 +847,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       <AgentMessageLabel
                         messageContext={props.messageContext}
                       />
+                    </Show>
+                    <Show when={fromVoiceAgent()}>
+                      <VoiceAgentMessageLabel />
                     </Show>
                     <Show when={isAgentMemory()}>
                       <div
