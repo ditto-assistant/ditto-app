@@ -7,6 +7,12 @@ import {
   MIN_FLUSH_SPACING_MS,
   type EngagementEvent,
 } from "./engagement"
+import { DittoHTTPError } from "@/types/errors"
+
+const { fetchDittoAPIMock } = vi.hoisted(() => ({
+  fetchDittoAPIMock: vi.fn(),
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPI: fetchDittoAPIMock }))
 
 type Entry = {
   target: Element
@@ -296,5 +302,32 @@ describe("EngagementTracker", () => {
     await vi.runOnlyPendingTimersAsync()
     expect(batches).toHaveLength(1)
     expect(batches[0].events).toHaveLength(20)
+  })
+
+  it("drops a batch the backend refuses for good and retries the rest", async () => {
+    for (const [status, kept] of [
+      [404, 0],
+      [400, 0],
+      [429, 1],
+      [503, 1],
+    ] as const) {
+      fetchDittoAPIMock.mockResolvedValueOnce({
+        err: new DittoHTTPError(status, "refused"),
+      })
+      const t = new EngagementTracker({ now: () => clock })
+      t.recordCopy(PAIR)
+      await t.flush()
+      expect([status, t.pending().events]).toEqual([status, kept])
+    }
+    fetchDittoAPIMock.mockResolvedValueOnce({ ok: { stored: 1, dropped: 0 } })
+    const t = new EngagementTracker({ now: () => clock })
+    t.recordCopy(PAIR)
+    await t.flush()
+    expect(t.pending().events).toBe(0)
+    expect(fetchDittoAPIMock).toHaveBeenLastCalledWith(
+      "/api/v5/engagement/events",
+      expect.anything(),
+      expect.objectContaining({ method: "POST", keepalive: false })
+    )
   })
 })

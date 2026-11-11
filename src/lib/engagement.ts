@@ -14,6 +14,7 @@
  */
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { DittoHTTPError } from "@/types/errors"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 
 export type EngagementEventType = "response_copied" | "response_read"
@@ -51,6 +52,10 @@ const EngagementResponseSchema = z.object({
   dropped: z.number(),
 })
 
+/**
+ * Sends one batch. Resolves true when the batch is done with — accepted, or
+ * refused for good — and false when it should be retried.
+ */
 export type SendBatch = (
   events: EngagementEvent[],
   final: boolean
@@ -64,7 +69,13 @@ const sendBatch: SendBatch = async (events, final) => {
     // is far above a full batch.
     { method: "POST", body: { events }, keepalive: final }
   )
-  return !result.err
+  if (!result.err) return true
+  // A 4xx other than 429 will be refused again (a backend without this
+  // endpoint answers 404): drop the batch instead of retrying it every minute.
+  // Network failures, 5xx and 429 are worth another try.
+  const status =
+    result.err instanceof DittoHTTPError ? result.err.status : undefined
+  return status !== undefined && status >= 400 && status < 500 && status !== 429
 }
 
 function newID(): string {
