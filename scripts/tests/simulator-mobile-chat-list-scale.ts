@@ -26,11 +26,13 @@
  * It asserts nothing about speed; it exits 1 only when a run rendered no
  * rows, so an empty run cannot read as a fast one.
  */
-import { chromium, type Page } from "playwright"
+import { type Browser, chromium, type Page } from "playwright"
 import { mkdirSync, writeFileSync } from "node:fs"
 
 const BASE = process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173"
 const RUNS = Number(process.env.LIST_RUNS ?? "3")
+if (!Number.isInteger(RUNS) || RUNS < 1)
+  throw new Error("LIST_RUNS must be a positive integer")
 const CPU = Number(process.env.LIST_CPU ?? "4")
 const SCENARIO = process.env.LIST_SCENARIO ?? "connector-heavy-account"
 const STEPS = Number(process.env.LIST_SCROLL_STEPS ?? "60")
@@ -109,6 +111,15 @@ async function openDrawer(page: Page) {
 
 async function runOnce(index: number) {
   const browser = await chromium.launch()
+  // A failed goto or wait must not leave Chromium running.
+  try {
+    return await measure(browser, index)
+  } finally {
+    await browser.close()
+  }
+}
+
+async function measure(browser: Browser, index: number) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 3,
@@ -198,7 +209,6 @@ async function runOnce(index: number) {
   const re = await openDrawer(page)
   const reTasks = await tasksBetween(page, re.t0, re.settle)
 
-  await browser.close()
   return {
     openMs: open.first === null ? null : Math.round(open.first - open.t0),
     settleMs: Math.round(open.settle - open.t0),

@@ -1246,7 +1246,11 @@ html[data-interface-input="keyboard"]
   .studio-shell .studio-settings-content .settings-row-description {
     overflow-wrap: anywhere;
   }
-  /* Switches stay beside their labels; forms and actions need a full row. */
+  /* Switches stay beside their labels; forms and actions need a full row.
+     The child rules below ask "is there a switch anywhere in this action?"
+     from the child (itself, inside it, a sibling after or before it), not
+     with `.settings-row-action:not(:has(…)) > button`: a bare tag after a
+     :has() makes every DOM insertion restyle the page (hasInvalidation.test). */
   .studio-shell
     .studio-settings-content
     .settings-row:not(.settings-action-row):not(.settings-row-compact-action)
@@ -1268,6 +1272,13 @@ html[data-interface-input="keyboard"]
         ~ :is(.ditto-switch-hit, [role="switch"]),
         ~ * :is(.ditto-switch-hit, [role="switch"])
       )
+    ):not(
+      :is(
+          .ditto-switch-hit,
+          [role="switch"],
+          :has(.ditto-switch-hit, [role="switch"])
+        )
+        ~ *
     ) {
     width: 100%;
     max-width: 100%;
@@ -1284,6 +1295,13 @@ html[data-interface-input="keyboard"]
         ~ :is(.ditto-switch-hit, [role="switch"]),
         ~ * :is(.ditto-switch-hit, [role="switch"])
       )
+    ):not(
+      :is(
+          .ditto-switch-hit,
+          [role="switch"],
+          :has(.ditto-switch-hit, [role="switch"])
+        )
+        ~ *
     ) {
     height: auto;
     white-space: normal;
@@ -1301,6 +1319,13 @@ html[data-interface-input="keyboard"]
         ~ :is(.ditto-switch-hit, [role="switch"]),
         ~ * :is(.ditto-switch-hit, [role="switch"])
       )
+    ):not(
+      :is(
+          .ditto-switch-hit,
+          [role="switch"],
+          :has(.ditto-switch-hit, [role="switch"])
+        )
+        ~ *
     ) {
     justify-content: center;
   }

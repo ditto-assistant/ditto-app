@@ -22,48 +22,99 @@ import { describe, expect, it } from "vitest"
  * only with an a2ui surface.
  */
 
-/** Split a selector list at its top-level commas. */
+/** Split at top-level commas, outside (), [] and quotes. */
 function splitSelectorList(list: string): string[] {
   const out: string[] = []
-  let depth = 0
   let current = ""
-  for (const ch of list) {
-    if (ch === "(") depth += 1
-    if (ch === ")") depth -= 1
+  scan(list, (ch, depth) => {
     if (ch === "," && depth === 0) {
       out.push(current.trim())
       current = ""
     } else current += ch
-  }
+  })
   out.push(current.trim())
   return out.filter(Boolean)
 }
 
+/** Split a complex selector into its compounds, dropping the combinators. */
+function compounds(selector: string): string[] {
+  const out: string[] = []
+  let current = ""
+  scan(selector, (ch, depth) => {
+    if (depth === 0 && /[\s>+~]/.test(ch)) {
+      if (current) out.push(current)
+      current = ""
+    } else current += ch
+  })
+  if (current) out.push(current)
+  return out
+}
+
+/** Calls `visit` per character with the nesting depth of (), [] and quotes. */
+function scan(text: string, visit: (ch: string, depth: number) => void): void {
+  let depth = 0
+  let quote = ""
+  for (const ch of text) {
+    if (quote) {
+      if (ch === quote) quote = ""
+      visit(ch, depth + 1)
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      visit(ch, depth + 1)
+      continue
+    }
+    if (ch === "(" || ch === "[") {
+      visit(ch, depth)
+      depth += 1
+      continue
+    }
+    if (ch === ")" || ch === "]") {
+      depth -= 1
+      visit(ch, depth)
+      continue
+    }
+    visit(ch, depth)
+  }
+}
+
+/** The arguments of each `:is()` / `:where()` in a compound. */
+function forgivingArguments(compound: string): string[] {
+  const out: string[] = []
+  for (const match of compound.matchAll(/:(?:is|where)\(/g)) {
+    let depth = 1
+    let end = match.index + match[0].length
+    for (; end < compound.length && depth > 0; end++) {
+      if (compound[end] === "(") depth += 1
+      if (compound[end] === ")") depth -= 1
+    }
+    out.push(
+      ...splitSelectorList(
+        compound.slice(match.index + match[0].length, end - 1)
+      )
+    )
+  }
+  return out
+}
+
+/** A compound led by a type selector or `*`, here or inside :is()/:where(). */
+function isBroadCompound(compound: string): boolean {
+  if (/^(\*|[a-z][a-z0-9]*)(?![a-z0-9-])/.test(compound)) return true
+  return forgivingArguments(compound).some((argument) =>
+    compounds(argument).some(isBroadCompound)
+  )
+}
+
 /**
- * Whether a complex selector has a `:has()` before its last compound with a
- * bare tag or `*` among the compounds after it.
+ * Whether a complex selector has a compound with `:has()` that is followed
+ * by a compound led by a bare tag or `*`.
  */
 function hasBroadNonSubjectHas(selector: string): boolean {
-  const at = selector.lastIndexOf(":has(")
-  if (at < 0) return false
-  let depth = 0
-  let end = at + 4
-  for (; end < selector.length; end++) {
-    if (selector[end] === "(") depth += 1
-    if (selector[end] === ")") {
-      depth -= 1
-      if (depth === 0) break
-    }
-  }
-  // The rest of the anchor's own compound, then what follows it.
-  const rest = selector.slice(end + 1)
-  const ownCompound = /^[^\s>+~]*/.exec(rest)?.[0] ?? ""
-  const tail = rest.slice(ownCompound.length).trim()
-  if (!tail) return false
-  return tail
-    .split(/[\s>+~]+/)
-    .filter(Boolean)
-    .some((compound) => /^(\*|[a-z][a-z0-9]*)(?![a-z0-9-])/.test(compound))
+  const parts = compounds(selector)
+  const firstHas = parts.findIndex((part) => part.includes(":has("))
+  if (firstHas < 0) return false
+  return parts.slice(firstHas + 1).some(isBroadCompound)
 }
 
 function cssFiles(dir: string): string[] {
@@ -108,11 +159,18 @@ describe(":has() invalidation cost", () => {
     ).toBe(true)
     expect(hasBroadNonSubjectHas(".a:has(.b) > .c *")).toBe(true)
     expect(hasBroadNonSubjectHas("span:where(.x):has(.b) h3")).toBe(true)
+    // Any :has(), not just the last one; tags inside :is() count.
+    expect(hasBroadNonSubjectHas(".a:has(.b) span:not(:has(.c))")).toBe(true)
+    expect(hasBroadNonSubjectHas(".a:has(.b) > :is(button, a)")).toBe(true)
     // A class to the right, or :has() in the last compound, is fine.
     expect(hasBroadNonSubjectHas(".a:has(.b) .c .d")).toBe(false)
     expect(hasBroadNonSubjectHas(".a .b > button:not(:has(.c))")).toBe(false)
     expect(hasBroadNonSubjectHas(".a:has(> svg)")).toBe(false)
     expect(hasBroadNonSubjectHas(".a:has(.b):hover")).toBe(false)
+    // A quoted attribute value is not a compound.
+    expect(hasBroadNonSubjectHas('.x:has(.y) [aria-label="Open file"]')).toBe(
+      false
+    )
   })
 
   it("no app stylesheet styles bare tags to the right of a :has()", () => {
