@@ -34,8 +34,12 @@ const RUNS = Number(process.env.LIST_RUNS ?? "3")
 if (!Number.isInteger(RUNS) || RUNS < 1)
   throw new Error("LIST_RUNS must be a positive integer")
 const CPU = Number(process.env.LIST_CPU ?? "4")
+if (!Number.isFinite(CPU) || CPU < 1)
+  throw new Error("LIST_CPU must be a number >= 1")
 const SCENARIO = process.env.LIST_SCENARIO ?? "connector-heavy-account"
 const STEPS = Number(process.env.LIST_SCROLL_STEPS ?? "60")
+if (!Number.isInteger(STEPS) || STEPS < 1)
+  throw new Error("LIST_SCROLL_STEPS must be a positive integer")
 const OUT = process.env.LIST_OUT
 const SHOT = process.env.LIST_SHOT
 
@@ -268,7 +272,7 @@ if (OUT)
     OUT,
     JSON.stringify({ cpu: CPU, scenario: SCENARIO, runs }, null, 2)
   )
-if (runs.some((r) => r.openRows === 0)) {
+if (runs.some((r) => r.openRows === 0 || r.reopenRows === 0)) {
   console.error("a run rendered no rows: nothing was measured")
   process.exit(1)
 }

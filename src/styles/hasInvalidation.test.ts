@@ -79,29 +79,34 @@ function scan(text: string, visit: (ch: string, depth: number) => void): void {
   }
 }
 
-/** The arguments of each `:is()` / `:where()` in a compound. */
-function forgivingArguments(compound: string): string[] {
+/**
+ * The arguments of each `:is()`, `:where()` and `:not()` in a compound.
+ * `:not(span)` matches nearly everything, so it is as broad as a tag.
+ */
+function pseudoArguments(compound: string): string[] {
   const out: string[] = []
-  for (const match of compound.matchAll(/:(?:is|where)\(/g)) {
-    let depth = 1
-    let end = match.index + match[0].length
-    for (; end < compound.length && depth > 0; end++) {
-      if (compound[end] === "(") depth += 1
-      if (compound[end] === ")") depth -= 1
+  let depth = 0
+  let start = -1
+  let at = 0
+  scan(compound, (ch, d) => {
+    if (start < 0 && d === 0 && ch === "(") {
+      if (/:(?:is|where|not)$/.test(compound.slice(0, at))) {
+        start = at + 1
+        depth = d
+      }
+    } else if (start >= 0 && d === depth && ch === ")") {
+      out.push(...splitSelectorList(compound.slice(start, at)))
+      start = -1
     }
-    out.push(
-      ...splitSelectorList(
-        compound.slice(match.index + match[0].length, end - 1)
-      )
-    )
-  }
+    at += ch.length
+  })
   return out
 }
 
 /** A compound led by a type selector or `*`, here or inside :is()/:where(). */
 function isBroadCompound(compound: string): boolean {
   if (/^(\*|[a-z][a-z0-9]*)(?![a-z0-9-])/.test(compound)) return true
-  return forgivingArguments(compound).some((argument) =>
+  return pseudoArguments(compound).some((argument) =>
     compounds(argument).some(isBroadCompound)
   )
 }
@@ -132,10 +137,14 @@ function broadRules(): string[] {
   const found: string[] = []
   for (const file of cssFiles("src")) {
     // Blank comments out, keeping newlines so line numbers stay right.
-    const css = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, (c) =>
-      c.replace(/[^\n]/g, " ")
-    )
-    const prelude = /(^|[{};])([^{};@]*:has\([^{]*)\{/g
+    // Blank comments and string contents, keeping newlines so line numbers
+    // stay right and a ":has(" in a content string is not a selector.
+    const css = readFileSync(file, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "))
+      .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, (q) =>
+        q.replace(/[^\n]/g, "_")
+      )
+    const prelude = /(^|[{};])([^{};@]*:has\([^{};]*)\{/g
     let match: RegExpExecArray | null
     while ((match = prelude.exec(css))) {
       const selector = match[2].replace(/\s+/g, " ").trim()
@@ -167,6 +176,10 @@ describe(":has() invalidation cost", () => {
     expect(hasBroadNonSubjectHas(".a .b > button:not(:has(.c))")).toBe(false)
     expect(hasBroadNonSubjectHas(".a:has(> svg)")).toBe(false)
     expect(hasBroadNonSubjectHas(".a:has(.b):hover")).toBe(false)
+    expect(hasBroadNonSubjectHas(".a:has(.b) :not(span)")).toBe(true)
+    expect(hasBroadNonSubjectHas('.a:has(.b) :is([title="a)b"], span)')).toBe(
+      true
+    )
     // A quoted attribute value is not a compound.
     expect(hasBroadNonSubjectHas('.x:has(.y) [aria-label="Open file"]')).toBe(
       false
