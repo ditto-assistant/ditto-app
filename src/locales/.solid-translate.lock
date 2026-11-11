@@ -8102,6 +8102,10 @@
       "hash": "bef96bd5312d1dc2",
       "source": "Voice activity detection unavailable"
     },
+    "Voice Agent message": {
+      "hash": "c4df17dd234aac28",
+      "source": "Voice Agent message"
+    },
     "Voice options": {
       "hash": "811b8b955556caa0",
       "source": "Voice options"

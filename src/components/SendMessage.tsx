@@ -502,7 +502,8 @@ export const queuedPromptMetadata = (
   memorySourceProviders: string[] = [],
   contextMentions: PromptContextMention[] = [],
   conversationStart?: ConversationStart,
-  orchestrationUserID?: string
+  orchestrationUserID?: string,
+  voiceAgent = false
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -519,6 +520,9 @@ export const queuedPromptMetadata = (
   // worker carries it onto the saved pair, which is what draws the feed's
   // "new conversation" divider after a reload.
   ...(conversationStart ? { conversationStart } : {}),
+  // Live Mode's Voice Agent sent this turn (@/lib/voiceAgentMessage); the
+  // worker records it on the saved pair so the feed can label it.
+  ...(voiceAgent ? { voiceAgent: true } : {}),
   ...(orchestrationUserID &&
   !a2uiAction &&
   !surfaceContext &&
@@ -6286,7 +6290,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (
     event?: Event,
-    options: { targetThreadID?: string } = {}
+    options: { targetThreadID?: string; voiceAgent?: boolean } = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
     // Composing + Send: commit the open word first, so it is part of what is
@@ -6756,11 +6760,18 @@ export default function SendMessage(props: SendMessageProps) {
         : undefined
       // Passed only when set, so an ordinary turn's optimistic row is built
       // exactly as before.
+      const voiceAgent = options.voiceAgent === true
       const conversationStartOptions:
         | []
-        | [{ conversationStart: ConversationStart }] = conversationStart
-        ? [{ conversationStart }]
-        : []
+        | [{ conversationStart?: ConversationStart; voiceAgent?: true }] =
+        conversationStart || voiceAgent
+          ? [
+              {
+                ...(conversationStart ? { conversationStart } : {}),
+                ...(voiceAgent ? { voiceAgent: true as const } : {}),
+              },
+            ]
+          : []
       // Say where a Home message went, with the way out beside it: one press
       // moves the conversation into a chat of its own. No dialog; the chat is
       // created for them. Shown once the message is on screen, so a send that
@@ -7379,7 +7390,8 @@ export default function SendMessage(props: SendMessageProps) {
                 memorySourceProviders(),
                 contextMentions,
                 conversationStart,
-                userID
+                userID,
+                voiceAgent
               ),
             },
           })
@@ -7468,6 +7480,7 @@ export default function SendMessage(props: SendMessageProps) {
           a2uiAction: submittedGenUIAction,
           surfaceContext,
           conversationStart,
+          voiceAgent,
           onOpen: () => {
             ownedSubmission.streamOpened = true
           },
@@ -8177,12 +8190,12 @@ export default function SendMessage(props: SendMessageProps) {
     audios,
     setAudios,
     isEditing: () => !!editingMessage(),
-    submit: (options?: { targetThreadID?: string }) =>
+    submit: (options?: { targetThreadID?: string; voiceAgent?: boolean }) =>
       handleSubmit(undefined, options),
   }
   const submitAside = (
     text: string,
-    options?: { targetThreadID?: string },
+    options?: { targetThreadID?: string; voiceAgent?: boolean },
     control?: LivePromptControl
   ): Promise<ComposeSubmitReceipt> =>
     enqueueAside(() => runAside(asideComposer, text, options, control))
@@ -8202,10 +8215,12 @@ export default function SendMessage(props: SendMessageProps) {
   // Live Mode prompting an agent by voice: the same out-of-band submit, so the
   // message appears in the feed as the user's own and the draft survives.
   onSettled(() => {
+    // Labelled "Voice Agent message" in the feed: it is the user's message,
+    // but they did not type it (ditto-app#3910).
     const stopListening = onLivePromptRequest(({ text, threadId }, control) =>
       submitAside(
         text,
-        threadId ? { targetThreadID: threadId } : undefined,
+        { ...(threadId ? { targetThreadID: threadId } : {}), voiceAgent: true },
         control
       )
     )
