@@ -150,6 +150,37 @@ export const ConsentContextSchema = z.object({
 
 export type ConsentContext = z.infer<typeof ConsentContextSchema>
 
+export const ConnectionRequirementsSchema = z.object({
+  sub: z.string(),
+  checkedAt: z.string(),
+  ready: z.boolean(),
+  requirements: z.array(
+    z.object({
+      app: z.string(),
+      name: z.string(),
+      status: z.enum(["connected", "missing", "unavailable", "unsupported"]),
+      connectUrl: z.string().optional(),
+    })
+  ),
+})
+
+export async function getConnectionRequirements(
+  clientId: string,
+  scope: string,
+  apiBaseOverride?: string
+) {
+  const result = await fetchDittoAPI(
+    consentAPIURL(
+      `/api/v2/oauth/connection-requirements?${new URLSearchParams({ client_id: clientId, scope })}`,
+      apiBaseOverride
+    ),
+    ConnectionRequirementsSchema
+  )
+  if (result.err || !result.ok)
+    throw new Error("Ditto couldn't check the required connections. Try again.")
+  return result.ok
+}
+
 export async function getConsentContext(
   clientId: string,
   apiBaseOverride?: string

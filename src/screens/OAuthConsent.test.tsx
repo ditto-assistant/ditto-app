@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   features: {} as Record<string, boolean>,
   setUid: (_uid: string) => {},
   authorize: vi.fn(),
+  requirements: vi.fn(),
   deny: vi.fn(),
   profile: null as null | {
     appID: string
@@ -155,6 +156,8 @@ vi.mock("@/api/oauth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/oauth")>()),
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
   approveAccountLink: (...args: unknown[]) => mocks.approveLink(...args),
+  getConnectionRequirements: (...args: unknown[]) =>
+    mocks.requirements(...args),
   denyOAuthAuthorize: (...args: unknown[]) => mocks.deny(...args),
   getConsentProfile: () =>
     (mocks.profileGate ?? Promise.resolve()).then(() => mocks.profile),
@@ -178,6 +181,254 @@ const consentAgents = {
     { id: "archived", name: "Archived", status: "archived", kind: "chat" },
   ],
 }
+
+describe("OAuth connector prerequisites", () => {
+  beforeEach(() => {
+    mocks.contextGate = null
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: false,
+      external: false,
+      trusted: false,
+    }
+    mocks.params.scope = "openid connection:github:read connection:linear:read"
+    mocks.params.client_id = "example-app"
+    mocks.profile = null
+    mocks.authorize.mockReset()
+    mocks.authorize.mockResolvedValue({
+      err: new Error("Stop before redirect"),
+    })
+    mocks.requirements.mockReset()
+  })
+  afterEach(cleanup)
+  it("requires a fresh recheck after connecting and preserves both named permissions", async () => {
+    const result = {
+      sub: "user",
+      checkedAt: new Date().toISOString(),
+      ready: false,
+      requirements: [
+        {
+          app: "github",
+          name: "GitHub",
+          status: "missing",
+          connectUrl:
+            "https://app.heyditto.ai/connections/apps?connect=github&connectSource=ditto",
+        },
+        { app: "linear", name: "Linear", status: "connected" },
+      ],
+    }
+    mocks.requirements.mockResolvedValue(result)
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByRole("link", { name: "Connect GitHub" })
+    ).toHaveAttribute("target", "_blank")
+    const proceed = screen.getByRole("button", { name: "Continue" })
+    expect(proceed).toBeDisabled()
+    expect(
+      screen.getByText(
+        "Check your GitHub connection and public account identity"
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Check your Linear connection and public account identity"
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Connect to")).not.toBeInTheDocument()
+    mocks.requirements.mockResolvedValue({
+      ...result,
+      ready: true,
+      requirements: result.requirements.map((r) => ({
+        ...r,
+        status: "connected",
+      })),
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Check connections" }))
+    await waitFor(() => expect(proceed).toBeEnabled())
+    fireEvent.click(proceed)
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+  })
+  it("keeps Continue disabled when connection status cannot be verified", async () => {
+    mocks.requirements.mockRejectedValue(new Error("temporary outage"))
+    render(withQuery(() => <OAuthConsent />))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Try again before continuing"
+    )
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(mocks.authorize).not.toHaveBeenCalled()
+  })
+  it.each([
+    "connection:github:write",
+    "connection:GitHub:read",
+    "connection:github:read connection:linear:write",
+  ])(
+    "rejects malformed connection permissions with developer guidance: %s",
+    async (scope) => {
+      mocks.params.scope = "openid " + scope
+      render(withQuery(() => <OAuthConsent />))
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "This app requested an unsupported connection permission"
+      )
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Check connections" })
+      ).toBeDisabled()
+      expect(mocks.requirements).not.toHaveBeenCalled()
+      expect(mocks.authorize).not.toHaveBeenCalled()
+    }
+  )
+  it.each([
+    { requirements: [] },
+    { requirements: [{ app: "linear", name: "Linear", status: "connected" }] },
+  ])("rejects incomplete ready responses: %j", async ({ requirements }) => {
+    mocks.requirements.mockResolvedValue({
+      sub: "user",
+      checkedAt: new Date().toISOString(),
+      ready: true,
+      requirements,
+    })
+    let client!: QueryClient
+    render(
+      withQuery(
+        () => <OAuthConsent />,
+        (value) => {
+          client = value
+        }
+      )
+    )
+    await waitFor(() =>
+      expect(
+        client.getQueryData([
+          "oauth-connection-requirements",
+          "example-app",
+          mocks.params.scope,
+          "user",
+          "",
+        ])
+      ).toMatchObject({ ready: true })
+    )
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(mocks.authorize).not.toHaveBeenCalled()
+  })
+  it("blocks Continue while a successful readiness result is being rechecked", async () => {
+    const ready = {
+      sub: "user",
+      checkedAt: new Date().toISOString(),
+      ready: true,
+      requirements: [
+        { app: "github", name: "GitHub", status: "connected" },
+        { app: "linear", name: "Linear", status: "connected" },
+      ],
+    }
+    mocks.requirements.mockResolvedValue(ready)
+    render(withQuery(() => <OAuthConsent />))
+    const proceed = await screen.findByRole("button", { name: "Continue" })
+    await waitFor(() => expect(proceed).toBeEnabled())
+    let finish!: (value: typeof ready) => void
+    mocks.requirements.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Check connections" }))
+    await waitFor(() => expect(proceed).toBeDisabled())
+    finish({ ...ready, ready: false })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Check connections" })
+      ).toBeEnabled()
+    )
+    expect(proceed).toBeDisabled()
+    expect(mocks.authorize).not.toHaveBeenCalled()
+  })
+  it.each(["missing", "failed"])(
+    "lets an unknown app context retry after a %s response",
+    async (failure) => {
+      mocks.context = null
+      if (failure === "failed")
+        mocks.contextGate = Promise.reject(new Error("unavailable"))
+      mocks.requirements.mockResolvedValue({
+        sub: "user",
+        checkedAt: new Date().toISOString(),
+        ready: true,
+        requirements: [
+          { app: "github", name: "GitHub", status: "connected" },
+          { app: "linear", name: "Linear", status: "connected" },
+        ],
+      })
+      render(withQuery(() => <OAuthConsent />))
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Ditto couldn't check this app"
+      )
+      expect(
+        screen.queryByText(/This app cannot request/)
+      ).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      mocks.contextGate = null
+      mocks.context = {
+        isApp: true,
+        allowed: true,
+        member: false,
+        external: false,
+        trusted: false,
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Retry app check" }))
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+      )
+    }
+  )
+  it.each(["https://example.com/client.json", "unregistered-client"])(
+    "explains unsupported connection consent for %s without waiting forever",
+    async (clientId) => {
+      mocks.params.client_id = clientId
+      mocks.context = {
+        isApp: false,
+        allowed: true,
+        member: false,
+        external: false,
+        trusted: false,
+      }
+      render(withQuery(() => <OAuthConsent />))
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "This app cannot request connection details"
+      )
+      expect(
+        screen.queryByText("Checking required app connections…")
+      ).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Check connections" })
+      ).toBeDisabled()
+      expect(mocks.requirements).not.toHaveBeenCalled()
+      expect(mocks.authorize).not.toHaveBeenCalled()
+    }
+  )
+  it.each([
+    "javascript:void(0)",
+    "data:text/plain,fixture",
+    "//example.com/connect",
+  ])("does not render a Connect link for %s", async (connectUrl) => {
+    mocks.requirements.mockResolvedValue({
+      sub: "user",
+      checkedAt: new Date().toISOString(),
+      ready: false,
+      requirements: [
+        { app: "github", name: "GitHub", status: "missing", connectUrl },
+      ],
+    })
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByText(
+      "Connect GitHub in Ditto before continuing to this app."
+    )
+    expect(
+      screen.queryByRole("link", { name: "Connect GitHub" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+  })
+})
 
 describe("OAuth multi-agent consent UI", () => {
   beforeEach(() => {

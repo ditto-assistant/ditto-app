@@ -776,7 +776,11 @@ try {
       )
     }
     // Back to a known state: hero active.
-    if (outcome === "restored")
+    if (outcome === "restored") {
+      // Auth publishes the restored identity before the original switch
+      // handler finishes and closes its menu. Wait for that completion before
+      // opening a new menu for the return switch.
+      await rows(page).first().waitFor({ state: "hidden", timeout: 30_000 })
       await switchTo(
         page,
         accounts.hero,
@@ -784,6 +788,7 @@ try {
         handles,
         "after restore, friend → hero"
       )
+    }
   }
 
   // The leak that matters: a request whose path names one account while its

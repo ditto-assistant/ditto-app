@@ -721,6 +721,7 @@ let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 // The completely empty account has not accepted anything yet; onboarding asks.
 let simulatorTOSAccepted = !isEmptyAccountScenario()
 let simulatorTOSAcceptFailures = 0
+let simulatorConsentContextFailureServed = false
 
 /** Make the next `count` Terms acceptances answer 500 (see simulatorControls). */
 export function failNextSimulatorTermsAccepts(count: number) {
@@ -5564,12 +5565,60 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path.split("?")[0] === "/api/v2/oauth/connection-requirements") {
+    const query = new URLSearchParams(path.split("?")[1] ?? "")
+    const fixture =
+      new URLSearchParams(window.location.search).get(
+        "requiredConnectionStatus"
+      ) ?? "connected"
+    const requirements = [
+      ...new Set(
+        (query.get("scope") ?? "").split(/\s+/).flatMap((scope) => {
+          const match = /^connection:([a-z0-9][a-z0-9_-]{0,79}):read$/.exec(
+            scope
+          )
+          return match ? [match[1]] : []
+        })
+      ),
+    ].map((app) => ({
+      app,
+      name: app === "github" ? "GitHub" : app === "linear" ? "Linear" : app,
+      status: app === "github" ? fixture : "connected",
+      connectUrl: `${window.location.origin}/connections/apps?connect=${encodeURIComponent(app)}&connectSource=${app === "github" ? "ditto" : "composio"}`,
+    }))
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        sub: SIMULATOR_USER_ID,
+        checkedAt: new Date().toISOString(),
+        ready: requirements.every((r) => r.status === "connected"),
+        requirements,
+      },
+    }
+  }
+
   // The fixture app is public: anyone may sign in, nobody skips consent. Any
   // other client (a connector, a metadata-URL client) is not an app at all.
   if (path.split("?")[0] === "/api/v2/oauth/consent-context") {
     const clientId = new URLSearchParams(path.split("?")[1] ?? "").get(
       "client_id"
     )
+    const fixture = new URLSearchParams(window.location.search).get(
+      "consentContextStatus"
+    )
+    if (
+      clientId === "simulator-app" &&
+      (fixture === "missing" || fixture === "unavailable") &&
+      !simulatorConsentContextFailureServed
+    ) {
+      simulatorConsentContextFailureServed = true
+      return {
+        handled: true,
+        status: fixture === "missing" ? 200 : 503,
+        body: fixture === "missing" ? null : { error: "unavailable" },
+      }
+    }
     if (clientId !== "simulator-app") {
       return {
         handled: true,

@@ -17,6 +17,7 @@ import {
   consentAPIURL,
   createOAuthAuthorize,
   denyOAuthAuthorize,
+  getConnectionRequirements,
   getConsentContext,
   getConsentProfile,
   isNavigableOAuthRedirect,
@@ -69,9 +70,11 @@ type ConsentState =
 import {
   CONSENT_DURATION,
   connectionLastsUntilRevoked,
+  connectionManagementURL,
   skipsConsent,
   urlClientHosts,
   oauthClientDisplayName,
+  consentScopes,
   consentScopeLine,
   grantedConsentScopes,
   orgScopeNarrowedTo,
@@ -250,6 +253,62 @@ export default function OAuthConsent() {
   const ownerName = () =>
     consentContext()?.ownerName || profile()?.ownerName || ""
   const trustedSkip = () => skipsConsent(consentContext(), scope())
+  const needsConnections = () =>
+    consentScopes(scope()).some((s) => s.startsWith("connection:"))
+  const invalidConnectionScope = () =>
+    consentScopes(scope()).some(
+      (s) =>
+        s.startsWith("connection:") &&
+        !/^connection:[a-z0-9][a-z0-9_-]{0,79}:read$/.test(s)
+    )
+  const canCheckConnections = () =>
+    !!user()?.uid &&
+    needsConnections() &&
+    !invalidConnectionScope() &&
+    !bareClient() &&
+    consentContext()?.isApp === true &&
+    consentContext()?.allowed === true
+  const connectionContextUnknown = () =>
+    !isLoading() &&
+    !!user()?.uid &&
+    !bareClient() &&
+    !contextLoading() &&
+    !consentContext()
+  const requirementsQuery = useQuery(() => ({
+    queryKey: [
+      "oauth-connection-requirements",
+      clientId(),
+      scope(),
+      user()?.uid ?? "",
+      apiBase() ?? "",
+    ],
+    queryFn: () => getConnectionRequirements(clientId(), scope(), apiBase()),
+    enabled: canCheckConnections(),
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: true,
+  }))
+  const connectionsReady = () =>
+    !needsConnections() ||
+    (canCheckConnections() &&
+      !requirementsQuery.isFetching &&
+      requirementsQuery.isSuccess &&
+      requirementsQuery.data.sub === user()?.uid &&
+      requirementsQuery.data.ready &&
+      consentScopes(scope())
+        .filter((value) => value.startsWith("connection:"))
+        .every((value) =>
+          requirementsQuery.data.requirements.some(
+            (requirement) =>
+              value === `connection:${requirement.app}:read` &&
+              requirement.status === "connected"
+          )
+        ))
+  const connectionName = (s: string) =>
+    (requirementsQuery.isSuccess
+      ? requirementsQuery.data.requirements
+      : []
+    ).find((r) => `connection:${r.app}:read` === s)?.name
 
   // Consent selects owned agents, independently of the app's active graph.
   // The backend override must match POST authorization, including on staging.
@@ -513,7 +572,8 @@ export default function OAuthConsent() {
       !body ||
       !selectionReady() ||
       busy() ||
-      contextLoading()
+      contextLoading() ||
+      !connectionsReady()
     )
       return
     cancelRequested = false
@@ -1011,7 +1071,14 @@ export default function OAuthConsent() {
                                           ),
                                       }
                                     )
-                                  : consentScopeLine(s, t)}
+                                  : connectionName(s)
+                                    ? t(
+                                        msg(
+                                          "Check your {{app}} connection and public account identity"
+                                        ),
+                                        { app: connectionName(s) ?? "" }
+                                      )
+                                    : consentScopeLine(s, t)}
                               </p>
                               <Show
                                 when={
@@ -1499,6 +1566,134 @@ export default function OAuthConsent() {
                         </Show>
                       </Show>
                     </p>
+                    <Show when={needsConnections()}>
+                      <section
+                        class="space-y-3 border-t border-border pt-4"
+                        aria-label={t(msg("Required app connections"))}
+                      >
+                        <Show when={invalidConnectionScope()}>
+                          <p role="alert">
+                            <T>
+                              This app requested an unsupported connection
+                              permission. Contact its developer.
+                            </T>
+                          </p>
+                        </Show>
+                        <Show
+                          when={
+                            requirementsQuery.isPending &&
+                            (isLoading() ||
+                              canCheckConnections() ||
+                              contextLoading())
+                          }
+                        >
+                          <p role="status">
+                            <T>Checking required app connections…</T>
+                          </p>
+                        </Show>
+                        <Show when={!isLoading() && bareClient()}>
+                          <p role="alert">
+                            <T>
+                              This app cannot request connection details.
+                              Contact its developer.
+                            </T>
+                          </p>
+                        </Show>
+                        <Show when={connectionContextUnknown()}>
+                          <p role="alert">
+                            <T>
+                              Ditto couldn't check this app. Try again before
+                              continuing.
+                            </T>
+                          </p>
+                          <Button
+                            variant="outline"
+                            class="min-h-11"
+                            onClick={() => void contextQuery.refetch()}
+                          >
+                            <T>Retry app check</T>
+                          </Button>
+                        </Show>
+                        <Show when={requirementsQuery.isError}>
+                          <p role="alert">
+                            <T>
+                              Ditto couldn't check your connections. Try again
+                              before continuing.
+                            </T>
+                          </p>
+                        </Show>
+                        <For
+                          each={
+                            requirementsQuery.isSuccess
+                              ? requirementsQuery.data.requirements
+                              : []
+                          }
+                        >
+                          {(requirement) => (
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                              <p>
+                                {requirement.status === "connected"
+                                  ? t(msg("{{app}} is connected"), {
+                                      app: requirement.name,
+                                    })
+                                  : requirement.status === "unsupported"
+                                    ? t(
+                                        msg(
+                                          "{{app}} is unavailable for this flow. Contact the app developer."
+                                        ),
+                                        { app: requirement.name }
+                                      )
+                                    : requirement.status === "unavailable"
+                                      ? t(
+                                          msg(
+                                            "Couldn't check {{app}}. Try again."
+                                          ),
+                                          { app: requirement.name }
+                                        )
+                                      : t(
+                                          msg(
+                                            "Connect {{app}} in Ditto before continuing to this app."
+                                          ),
+                                          { app: requirement.name }
+                                        )}
+                              </p>
+                              <Show
+                                when={
+                                  requirement.status === "missing" &&
+                                  connectionManagementURL(
+                                    requirement.connectUrl
+                                  )
+                                }
+                              >
+                                <a
+                                  class="inline-flex min-h-11 items-center underline underline-offset-4"
+                                  href={connectionManagementURL(
+                                    requirement.connectUrl
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  {t(msg("Connect {{app}}"), {
+                                    app: requirement.name,
+                                  })}
+                                </a>
+                              </Show>
+                            </div>
+                          )}
+                        </For>
+                        <Button
+                          variant="outline"
+                          class="min-h-11"
+                          disabled={
+                            !canCheckConnections() ||
+                            requirementsQuery.isFetching
+                          }
+                          onClick={() => void requirementsQuery.refetch()}
+                        >
+                          <T>Check connections</T>
+                        </Button>
+                      </section>
+                    </Show>
                     <div class="flex gap-3">
                       <Button
                         class="flex-1 min-h-11"
@@ -1507,7 +1702,8 @@ export default function OAuthConsent() {
                           busy() ||
                           !request() ||
                           !selectionReady() ||
-                          contextLoading()
+                          contextLoading() ||
+                          !connectionsReady()
                         }
                       >
                         {consentState() === "authorizing" ? (

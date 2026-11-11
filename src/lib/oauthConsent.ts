@@ -21,6 +21,18 @@ import {
   spendingConsentFields,
 } from "./oauthSpendingConsent"
 
+/** Connection management opens a web page, never a script or native app. */
+export function connectionManagementURL(value?: string): string | undefined {
+  if (!value || !/^https?:\/\//i.test(value)) return undefined
+  try {
+    const url = new URL(value)
+    if (url.username || url.password) return undefined
+    return url.href
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * A connection approved on the consent screen lasts until it is revoked, in
  * Ditto Settings or by the client (DITTO-2489). There is no picker: the
@@ -67,6 +79,7 @@ export function skipsConsent(
     context.member &&
     !context.external &&
     !consentScopes(scope).includes("partner:guide") &&
+    !consentScopes(scope).some((value) => value.startsWith("connection:")) &&
     !consentScopes(scope).some((value) => value.startsWith("partner:crm:")) &&
     !usesAgentConnection(scope) &&
     !requestsSpending(scope)
@@ -205,6 +218,10 @@ const CONSENT_SCOPE_LABELS: Record<string, string> = {
  * must never show the bare id in its place (see `consentScopeLine`).
  */
 export function consentScopeLabel(scope: string): string | null {
+  if (/^connection:[a-z0-9][a-z0-9_-]{0,79}:read$/.test(scope))
+    return msg(
+      "Check a required app connection and its public account identity"
+    )
   return Object.hasOwn(CONSENT_SCOPE_LABELS, scope)
     ? CONSENT_SCOPE_LABELS[scope]
     : null
@@ -244,7 +261,8 @@ const NOT_FOR_BARE_CLIENTS = [
  * same as memory:*). A bare client (`bareClient`) asks for everything
  * discovery advertises, but authorize grants it only memory access, so listing
  * the rest would promise access it never gets. A bare client asking for
- * nothing else is refused by the backend; its request is shown unfiltered.
+ * nothing else is refused by the backend; its other scopes stay visible.
+ * Connection metadata is never grantable to a bare client.
  * Opt-in scopes are never listed here: they are checkboxes the person ticks.
  */
 export function grantedConsentScopes(
@@ -253,13 +271,20 @@ export function grantedConsentScopes(
 ): string[] {
   const requested = consentScopes(scope)
   const kept = bareClient
-    ? requested.filter((s) => !NOT_FOR_BARE_CLIENTS.includes(s))
+    ? requested.filter(
+        (s) => !NOT_FOR_BARE_CLIENTS.includes(s) && !s.startsWith("connection:")
+      )
     : requested
   const granted = (
     kept.some((s) => s !== "offline_access") ? kept : requested
-  ).filter((s) => !(OPT_IN_SCOPES as readonly string[]).includes(s))
+  ).filter(
+    (s) =>
+      !(OPT_IN_SCOPES as readonly string[]).includes(s) &&
+      !(bareClient && s.startsWith("connection:"))
+  )
   const labels = new Set<string>()
   return granted.filter((s) => {
+    if (s.startsWith("connection:")) return true
     const label = consentScopeLabel(s)
     if (label === null) return true
     if (labels.has(label)) return false
@@ -331,6 +356,7 @@ export function usesAgentConnection(scope?: string): boolean {
     scopes.length === 0 ||
     scopes.some(
       (value) =>
+        !value.startsWith("connection:") &&
         ![
           "openid",
           "profile",
