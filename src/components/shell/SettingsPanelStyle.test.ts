@@ -34,7 +34,7 @@ describe("V2 shared settings panel styles", () => {
       )
       const root = document.createElement("div")
       root.className = "studio-shell"
-      root.innerHTML = `<div class="studio-settings-content"><div class="settings-page"><div class="settings-group-heading"><h3>Heading</h3></div><div class="settings-row-copy"></div><div class="settings-row-title"></div><div class="settings-row-description"></div><div class="settings-row-action"><button role="switch"></button></div></div></div>`
+      root.innerHTML = `<div class="studio-settings-content"><div class="settings-page"><div class="settings-group-heading"><h3 class="settings-group-title">Heading</h3></div><div class="settings-row-copy"></div><div class="settings-row-title"></div><div class="settings-row-description"></div><div class="settings-row-action"><button role="switch"></button></div></div></div>`
       const page = root.querySelector(".settings-page")!
       const selectors = [...formRules.matchAll(/([^{}]+)\{[^{}]*\}/g)]
         .map((match) => match[1].trim())
