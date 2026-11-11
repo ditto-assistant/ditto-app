@@ -14,7 +14,7 @@
  */
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
-import { DittoHTTPError } from "@/types/errors"
+import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 
 export type EngagementEventType = "response_copied" | "response_read"
@@ -70,9 +70,11 @@ const sendBatch: SendBatch = async (events, final) => {
     { method: "POST", body: { events }, keepalive: final }
   )
   if (!result.err) return true
-  // A 4xx other than 429 will be refused again (a backend without this
-  // endpoint answers 404): drop the batch instead of retrying it every minute.
-  // Network failures, 5xx and 429 are worth another try.
+  // A backend without this endpoint answers its HTML fallback with a 200, or
+  // a 404: either way it will refuse again, so drop the batch instead of
+  // retrying it every minute. So does any other 4xx but 429. Network
+  // failures, 5xx and 429 are worth another try.
+  if (result.err instanceof ResponseValidationError) return true
   const status =
     result.err instanceof DittoHTTPError ? result.err.status : undefined
   return status !== undefined && status >= 400 && status < 500 && status !== 429

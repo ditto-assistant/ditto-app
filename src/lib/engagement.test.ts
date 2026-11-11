@@ -7,7 +7,7 @@ import {
   MIN_FLUSH_SPACING_MS,
   type EngagementEvent,
 } from "./engagement"
-import { DittoHTTPError } from "@/types/errors"
+import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 
 const { fetchDittoAPIMock } = vi.hoisted(() => ({
   fetchDittoAPIMock: vi.fn(),
@@ -337,6 +337,15 @@ describe("EngagementTracker", () => {
       await t.flush()
       expect([status, t.pending().events]).toEqual([status, kept])
     }
+    // A backend without the endpoint serves its HTML fallback with a 200.
+    fetchDittoAPIMock.mockResolvedValueOnce({
+      err: new ResponseValidationError("not the expected JSON"),
+    })
+    const html = new EngagementTracker({ now: () => clock })
+    html.recordCopy(PAIR)
+    await html.flush()
+    expect(html.pending().events).toBe(0)
+
     fetchDittoAPIMock.mockResolvedValueOnce({ ok: { stored: 1, dropped: 0 } })
     const t = new EngagementTracker({ now: () => clock })
     t.recordCopy(PAIR)
