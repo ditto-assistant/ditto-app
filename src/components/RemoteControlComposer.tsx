@@ -34,6 +34,7 @@ import {
   validTrustedSessionText,
 } from "@/api/remoteSessionAccess"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
+import { useRemoteControlDeliveryPreference } from "@/hooks/useRemoteControlDeliveryPreference"
 import type {
   RemoteSessionController,
   RemoteSessionScope,
@@ -71,6 +72,7 @@ export default function RemoteControlComposer(
   props: RemoteControlComposerProps
 ) {
   const t = useT()
+  const deliveryPreference = useRemoteControlDeliveryPreference()
   const threads = useThreads()
   const [text, setText] = createSignal("")
   // Declared before the hooks below: Solid 2 runs an effect's compute at
@@ -539,6 +541,16 @@ export default function RemoteControlComposer(
     claude() &&
     control().mode === "tui" &&
     deliveryCapabilities()?.steer === true
+  // DITTO-2443: the account may make Send now the primary action. The saved
+  // choice never grants it: Send now still needs this session's steering
+  // capability (offerSteer) and a body that may steer, and everything else
+  // keeps the normal Send/Queue action.
+  const steerByDefault = () =>
+    deliveryPreference.mode() === "steer" && offerSteer()
+  const primaryMode = (): PromptDeliveryMode =>
+    steerByDefault() && !commandForBody(text()) ? "steer" : "queue"
+  const alternateMode = (): PromptDeliveryMode =>
+    primaryMode() === "steer" ? "queue" : "steer"
   const deliveryAllowed = (mode: PromptDeliveryMode, body: string) => {
     if (control().lastTurn?.status === "unknown") return false
     if (mode === "steer") return offerSteer() && !commandForBody(body)
@@ -1073,8 +1085,17 @@ export default function RemoteControlComposer(
         insertCommand(item)
         return
       }
-      if (offerSteer() && deliveryAllowed("steer", text())) void send("steer")
+      // Ctrl+Enter is the other action: the normal send when Send now is
+      // the default, Send now otherwise. A body the normal send cannot take
+      // (a command mid-turn, or a session that does not queue) falls through
+      // to Send now where allowed, else to the explanatory toast.
+      if (steerByDefault() && deliveryAllowed("queue", text()))
+        void send("queue")
+      else if (offerSteer() && deliveryAllowed("steer", text()))
+        void send("steer")
       else if (!turnActive()) void send()
+      else if (commandForBody(text()))
+        toast.message(t(msg("Commands can't be sent while a turn is running.")))
       else
         toast.message(
           t(
@@ -1115,7 +1136,7 @@ export default function RemoteControlComposer(
     }
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault()
-      void send()
+      void send(primaryMode())
     }
   }
   const onDrop = (event: DragEvent) => {
@@ -1913,16 +1934,24 @@ export default function RemoteControlComposer(
           <button
             type="button"
             class="min-h-11 min-w-11 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-            disabled={!canSend()}
-            onClick={() => void send()}
+            disabled={!canSend(primaryMode())}
+            onClick={() => void send(primaryMode())}
             aria-keyshortcuts="Enter"
+            aria-describedby={
+              primaryMode() === "steer"
+                ? "remote-control-steer-dialog-note"
+                : undefined
+            }
             data-testid="remote-control-send"
+            data-delivery-mode={primaryMode()}
           >
             <Show
               when={!uploading() && !submit.isPending}
               fallback={<Loader2 class="h-4 w-4 animate-spin" />}
             >
-              {channels() ? (
+              {primaryMode() === "steer" ? (
+                <T>Send now</T>
+              ) : channels() ? (
                 <T>Send to Claude</T>
               ) : turnActive() && queueAdvertised() ? (
                 <T>Queue</T>
@@ -1932,18 +1961,45 @@ export default function RemoteControlComposer(
             </Show>
           </button>
           <Show when={offerSteer()}>
-            <button
-              type="button"
-              class="min-h-11 min-w-11 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-              disabled={!canSend("steer")}
-              onClick={() => void send("steer")}
-              title={t(msg("Send now (Ctrl+Enter)"))}
-              aria-keyshortcuts="Control+Enter"
-              aria-describedby="remote-control-steer-dialog-note"
-              data-testid="remote-control-send-now"
+            <Show
+              when={alternateMode() === "steer"}
+              fallback={
+                <button
+                  type="button"
+                  class="min-h-11 min-w-11 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                  disabled={!canSend("queue")}
+                  onClick={() => void send("queue")}
+                  title={t(
+                    turnActive() && queueAdvertised()
+                      ? msg("Queue (Ctrl+Enter)")
+                      : msg("Send normally (Ctrl+Enter)")
+                  )}
+                  aria-keyshortcuts="Control+Enter"
+                  data-testid="remote-control-send-normal"
+                  data-delivery-mode="queue"
+                >
+                  {turnActive() && queueAdvertised() ? (
+                    <T>Queue</T>
+                  ) : (
+                    <T>Send normally</T>
+                  )}
+                </button>
+              }
             >
-              <T>Send now</T>
-            </button>
+              <button
+                type="button"
+                class="min-h-11 min-w-11 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                disabled={!canSend("steer")}
+                onClick={() => void send("steer")}
+                title={t(msg("Send now (Ctrl+Enter)"))}
+                aria-keyshortcuts="Control+Enter"
+                aria-describedby="remote-control-steer-dialog-note"
+                data-testid="remote-control-send-now"
+                data-delivery-mode="steer"
+              >
+                <T>Send now</T>
+              </button>
+            </Show>
           </Show>
         </div>
       </div>
