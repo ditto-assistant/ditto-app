@@ -6,6 +6,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   DittoCodePreferences,
   EnterKeyBehavior,
+  RemoteControlDeliveryMode,
   PreferredModels,
   SidebarPreferences,
   ToolPreferences,
@@ -87,6 +88,7 @@ export const UserPreferencesUpdateSchema = z
         codeMode: z.boolean().optional(),
       })
       .optional(),
+    remoteControlDeliveryMode: z.enum(["queue", "steer"]).optional(),
     timezone: z.string().optional(),
   })
   .strict()
@@ -98,6 +100,7 @@ export type UserPreferencesUpdate = {
   appearance?: AppearancePatch
   tools?: Partial<ToolPreferences>
   enterKeyBehavior?: EnterKeyBehavior
+  remoteControlDeliveryMode?: RemoteControlDeliveryMode
   promptAutocomplete?: boolean
   voice?: Partial<VoicePreferences>
   dittoCode?: DittoCodePreferences

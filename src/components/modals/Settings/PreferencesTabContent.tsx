@@ -20,7 +20,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import type { EnterKeyBehavior } from "@/api/getUser"
+import type { EnterKeyBehavior, RemoteControlDeliveryMode } from "@/api/getUser"
 import { FLAG_PROMPT_AUTOCOMPLETE } from "@/api/features"
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
@@ -29,6 +29,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useFeature } from "@/hooks/useFeatures"
 import { usePromptAutocompletePreference } from "@/hooks/usePromptAutocompletePreference"
+import { useRemoteControlDeliveryPreference } from "@/hooks/useRemoteControlDeliveryPreference"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { localeEndonym, msg, T, useAppLocale, useT } from "@/i18n"
@@ -698,6 +699,21 @@ function LanguagePicker(props: { onChange: () => void }) {
   )
 }
 
+const remoteControlDeliveryChoices: Choice<RemoteControlDeliveryMode>[] = [
+  {
+    value: "queue",
+    label: msg("Send normally"),
+    description: msg("Waits for Claude, or queues while it works."),
+  },
+  {
+    value: "steer",
+    label: msg("Send now"),
+    description: msg(
+      "Delivers right away where the session supports it. Others send normally."
+    ),
+  },
+]
+
 const PreferencesTabContent: Component<{
   onTabChange: (tab: SettingsSurfaceTab) => void
 }> = (props) => {
@@ -706,6 +722,7 @@ const PreferencesTabContent: Component<{
   const enterKey = useEnterKeyBehavior()
   const promptAutocompleteAvailable = useFeature(FLAG_PROMPT_AUTOCOMPLETE)
   const promptAutocomplete = usePromptAutocompletePreference()
+  const remoteControlDelivery = useRemoteControlDeliveryPreference()
   const reducedMotion = useReducedMotion()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -938,6 +955,39 @@ const PreferencesTabContent: Component<{
               }}
               disabled={enterKey.isPending}
               ariaLabel={t(msg("Enter key behavior"))}
+            />
+          </SettingsSection>
+          <SettingsSection
+            title={t(msg("Remote Control default"))}
+            description={t(
+              msg(
+                "Choose what Send and Enter do in a Remote Control session. The other choice stays one click or Ctrl+Enter away. Saved to your account."
+              )
+            )}
+            icon={Keyboard}
+          >
+            <SegmentedChoices
+              value={
+                remoteControlDelivery.ready()
+                  ? remoteControlDelivery.mode()
+                  : null
+              }
+              choices={remoteControlDeliveryChoices}
+              onChange={(value) => {
+                void remoteControlDelivery
+                  .setMode(value)
+                  .then(() =>
+                    announce(t(msg("Remote Control default updated")))
+                  )
+                  .catch(() => {
+                    // The hook restores the saved choice and reports the error.
+                  })
+              }}
+              disabled={
+                !remoteControlDelivery.ready() ||
+                remoteControlDelivery.isPending()
+              }
+              ariaLabel={t(msg("Remote Control default"))}
             />
           </SettingsSection>
         </SettingsGroup>
