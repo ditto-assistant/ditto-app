@@ -48169,6 +48169,22 @@
     "This document was stopped before it finished": {
       "hash": "09fb4f1ad57a6998",
       "source": "This document was stopped before it finished"
+    },
+    "Open PDF attachments in chat": {
+      "hash": "9f5691ccde879bf6",
+      "source": "Open PDF attachments in chat"
+    },
+    "Preview PDF": {
+      "hash": "f53f8ffd1e9433b7",
+      "source": "Preview PDF"
+    },
+    "Preview Telegram PDFs": {
+      "hash": "1504445b63a3015b",
+      "source": "Preview Telegram PDFs"
+    },
+    "You can now preview PDF attachments shared in Telegram chats without leaving the conversation. Previews stay in sync when an attachment is replaced and avoid opening stale files.": {
+      "hash": "1f52f929fbfea82b",
+      "source": "You can now preview PDF attachments shared in Telegram chats without leaving the conversation. Previews stay in sync when an attachment is replaced and avoid opening stale files."
     }
   }
 }
