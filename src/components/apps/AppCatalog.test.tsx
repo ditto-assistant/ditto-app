@@ -795,7 +795,9 @@ describe("AppCatalog", () => {
     expect(screen.getByText("TeamSnap Classic")).toBeTruthy()
   })
 
-  const managed = (): NativeApp => ({
+  // A connect flow advertised by a managed provider must not reappear as an
+  // action on a row that says no sign-in is required.
+  const managed = (canConnect: boolean): NativeApp => ({
     ...classic(),
     id: "ephemeris",
     name: "Ephemeris",
@@ -805,35 +807,43 @@ describe("AppCatalog", () => {
       {
         id: "ephemeris-managed",
         authModel: "managed_credentials",
-        canConnect: false,
+        canConnect,
       },
     ],
   })
-  it("lists a Ditto-managed app as available with nothing to set up", async () => {
-    mocks.ownedApps = () => [managed()]
-    mocks.nativeConnect.mockReset()
-    render(() => <AppCatalog connectionDirectory />)
-    await fireEvent.click(screen.getByRole("button", { name: "All apps" }))
-    flush()
-    const row = (await screen.findByText("Ephemeris")).closest(
-      ".settings-row"
-    ) as HTMLElement
-    expect(row).toHaveTextContent("No sign-in required")
-    expect(within(row).getByText("Available")).toBeTruthy()
-    expect(within(row).queryByText(/Set up|Not connected/)).toBeNull()
-    expect(within(row).queryByRole("button")).toBeNull()
-    expect(screen.queryByRole("dialog")).toBeNull()
-    expect(mocks.nativeConnect).not.toHaveBeenCalled()
-  })
-  it("shows a Ditto-managed app in the general catalog without Manage or Connect", async () => {
-    mocks.ownedApps = () => [managed()]
-    render(() => <AppCatalog />)
-    const row = (await screen.findByText("Ephemeris")).closest(
-      "article"
-    ) as HTMLElement
-    expect(within(row).getByText("Available")).toBeTruthy()
-    expect(within(row).queryByRole("button")).toBeNull()
-  })
+  it.each([false, true])(
+    "lists a Ditto-managed app as available with nothing to set up (canConnect=%s)",
+    async (canConnect) => {
+      mocks.ownedApps = () => [managed(canConnect)]
+      mocks.nativeConnect.mockReset()
+      render(() => <AppCatalog connectionDirectory />)
+      await fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+      flush()
+      const row = (await screen.findByText("Ephemeris")).closest(
+        ".settings-row"
+      ) as HTMLElement
+      expect(row).toHaveTextContent("No sign-in required")
+      expect(within(row).getByText("Available")).toBeTruthy()
+      expect(within(row).queryByText(/Set up|Not connected/)).toBeNull()
+      expect(within(row).queryByRole("button")).toBeNull()
+      expect(screen.queryByRole("dialog")).toBeNull()
+      expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    }
+  )
+  it.each([false, true])(
+    "shows a Ditto-managed app in the general catalog without Manage or Connect (canConnect=%s)",
+    async (canConnect) => {
+      mocks.ownedApps = () => [managed(canConnect)]
+      mocks.nativeConnect.mockReset()
+      render(() => <AppCatalog />)
+      const row = (await screen.findByText("Ephemeris")).closest(
+        "article"
+      ) as HTMLElement
+      expect(within(row).getByText("Available")).toBeTruthy()
+      expect(within(row).queryByRole("button")).toBeNull()
+      expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    }
+  )
 
   it("labels paused native cleanup as Manage instead of reconnecting", async () => {
     const manage = vi.fn()

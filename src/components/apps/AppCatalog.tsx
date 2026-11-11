@@ -423,10 +423,12 @@ export const AppCatalog: Component<{
             status: settingsAppStatus(app.connectionStatus),
             connecting: ownedConnect.busyApp() === app.id,
             checkConnection: ownedConnect.checkApp() === app.id,
-            // There is no account to manage when Ditto holds the credential.
+            // There is no account to manage or connect when Ditto holds the
+            // credential, even if a provider advertises a connect flow.
             onManage: builtIn ? undefined : () => setOwnedAppId(app.id),
             onConnect:
               app.enabled &&
+              !builtIn &&
               app.providers.some((provider) => provider.canConnect)
                 ? () => {
                     const provider = app.providers.find(
