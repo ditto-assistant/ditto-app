@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recognize Voice Agent messages",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when a message comes from the Voice Agent",
+          "description": "Messages sent by the Voice Agent in Live Mode now have a clear label in chat, so you can tell them apart from messages you sent yourself."
+        }
+      ]
+    }
+  ]
+}
