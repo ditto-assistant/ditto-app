@@ -165,6 +165,7 @@ describe("GenerativeCardRuntime", () => {
         name: "Chutes",
         keyUrl: "https://chutes.ai/app/api",
       },
+      binding: "b1",
     }
     expect(
       renderGenerativeCard(value, { originToolName: "ui_action" })
@@ -176,6 +177,13 @@ describe("GenerativeCardRuntime", () => {
       })
     )
     expect(screen.getByText("Key card for Chutes")).toBeTruthy()
+    // A card the backend did not bind is not drawn.
+    expect(
+      renderGenerativeCard(
+        { ...value, binding: "" },
+        { originToolName: "present_provider_key_card" }
+      )
+    ).toBeNull()
     // A key page has to be an https link, never script.
     expect(
       renderGenerativeCard(

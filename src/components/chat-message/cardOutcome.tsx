@@ -70,7 +70,7 @@ function useOptionalActiveGraphKgID(): () => string | undefined {
 export function useCardOutcome(): (
   decision: ChatCardDecision,
   title?: string,
-  fields?: Pick<ChatCardOutcome, "provider">
+  fields?: Pick<ChatCardOutcome, "provider" | "binding">
 ) => void {
   const scope = useContext(CardOutcomeContext)
   // Outside a card scope (a test, a card drawn elsewhere) there is nothing to
@@ -103,6 +103,7 @@ export function useCardOutcome(): (
       sessionId,
       ...(kgId ? { kgId } : {}),
       ...(fields?.provider ? { provider: fields.provider } : {}),
+      ...(fields?.binding ? { binding: fields.binding } : {}),
     }).then((res) => {
       if (res.err) retry()
     }, retry)

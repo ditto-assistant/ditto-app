@@ -23,10 +23,12 @@ export type ChatCardOutcome = {
   sessionId: string
   kgId?: string
   /**
-   * The key store provider a provider key card saved a key for. The backend
-   * checks that key is saved and names the provider itself.
+   * The key store provider a provider key card saved a key for, and the
+   * card's binding to it. The backend accepts only the provider the card was
+   * put up for, checks that key is saved, and names the provider itself.
    */
   provider?: string
+  binding?: string
 }
 
 const AcceptedSchema = z.object({ status: z.string() }).passthrough()

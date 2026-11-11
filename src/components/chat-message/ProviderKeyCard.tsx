@@ -34,6 +34,8 @@ export const ProviderKeyCardSchema = z
         .refine((url) => url.startsWith("https://"), "an https key page"),
     }),
     replacesSavedKey: z.boolean().optional().default(false),
+    /** Ties the card to its person and provider; its "saved" report echoes it. */
+    binding: z.string().min(1).max(200),
   })
   .passthrough()
 
@@ -80,7 +82,10 @@ export function ProviderKeyCard(props: { card: ProviderKeyCardValue }) {
       setDraft("")
       setSaved(true)
       setReplacing(false)
-      reportOutcome("saved", undefined, { provider: provider().id })
+      reportOutcome("saved", undefined, {
+        provider: provider().id,
+        binding: props.card.binding,
+      })
     } catch (error) {
       notifyError(error, t, {
         operation: t(msg("Couldn't save the {{name}} key"), {

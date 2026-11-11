@@ -91,7 +91,9 @@ describe("useCardOutcome", () => {
       return (
         <button
           type="button"
-          onClick={() => report("saved", undefined, { provider: "chutes" })}
+          onClick={() =>
+            report("saved", undefined, { provider: "chutes", binding: "b1" })
+          }
         >
           save
         </button>
@@ -114,6 +116,7 @@ describe("useCardOutcome", () => {
       sessionId: "agent-7",
       kgId: "app_g_user-1",
       provider: "chutes",
+      binding: "b1",
     })
   })
 

@@ -46,6 +46,7 @@ const card = (id = "chutes", name = "Chutes"): ProviderKeyCardValue =>
   ProviderKeyCardSchema.parse({
     kind: "provider_key_card",
     provider: { id, name, keyUrl: "https://chutes.ai/app/api" },
+    binding: "bind-1",
   })
 
 // The card itself is labelled "Chutes API key"; the field is exactly "API key".
@@ -91,6 +92,7 @@ describe("ProviderKeyCard", () => {
     expect(mocks.report).toHaveBeenCalledTimes(1)
     expect(mocks.report).toHaveBeenCalledWith("saved", undefined, {
       provider: "chutes",
+      binding: "bind-1",
     })
     expect(JSON.stringify(mocks.report.mock.calls)).not.toContain("cpk_")
     expect(screen.queryByLabelText("API key")).toBeNull()
