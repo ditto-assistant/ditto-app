@@ -521,14 +521,28 @@
   box-shadow: var(--slider-thumb-hover-shadow) !important;
 }
 
-/* Ensure chat messages don't get too wide in widescreen */
-.widescreen-chat-content .chat-message {
-  max-width: 95%;
+/* Widescreen readability: constrain message width and center */
+.widescreen-chat-content .message-pair {
+  max-width: 50rem;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 0 24px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
-/* Adjust padding for widescreen chat container */
-.widescreen-chat-content .message-pair {
-  padding: 0px 16px;
+/* Widescreen: assistant messages - remove card border for modern AI chat look.
+   Keeps user messages in bubbles. Uses items-start (assistant) vs items-end (user)
+   from ChatMessage.tsx flex alignment. */
+.widescreen-chat-content .items-start > div > [data-slot="card"] {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+
+/* Widescreen: keep user message bubbles with their styling */
+.widescreen-chat-content .items-end > div > [data-slot="card"] {
+  /* User messages keep their bg-secondary bubble */
 }
 
 /* ========================

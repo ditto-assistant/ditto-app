@@ -64,7 +64,7 @@ const AudioControlsOverlay: Component = () => {
           "animate-in slide-in-from-bottom-4 duration-300"
         )}
       >
-        <div class="flex flex-col items-center gap-2 w-full max-w-lg mx-auto">
+        <div class="flex flex-col items-center gap-2 w-full max-w-2xl mx-auto">
           {/* Controls Row */}
           <div class="flex items-center gap-3">
             {/* Rewind 15s */}
