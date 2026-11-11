@@ -151,6 +151,22 @@ describe("Remote Control delivery preference (DITTO-2443)", () => {
     expect(preference.mode()).toBe("steer")
   })
 
+  it("ignores a second choice while the first is still saving", async () => {
+    mocks.update.mockRejectedValue(new Error("network unavailable"))
+    const preference = mount("queue")
+    const first = preference.setMode("steer")
+    const second = preference.setMode("queue")
+    await second
+    await expect(first).rejects.toThrow("network unavailable")
+    flush()
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(preference.mode()).toBe("queue")
+    expect(
+      client.getQueryData<User>(["user", "user-a"])?.preferences
+        .remoteControlDeliveryMode
+    ).toBe("queue")
+  })
+
   it("adopts what an older backend answered instead of claiming steer", async () => {
     mocks.update.mockResolvedValue(profile(undefined))
     const preference = mount()

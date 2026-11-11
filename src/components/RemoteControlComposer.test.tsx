@@ -2586,7 +2586,7 @@ describe("capability-driven Claude delivery modes", () => {
       flush()
       await waitFor(() =>
         expect(mocks.toast.message).toHaveBeenCalledWith(
-          "Send now isn't supported for this session. Use its normal Send action."
+          "Commands can't be sent while a turn is running."
         )
       )
       expect(mocks.submitSessionTurn).not.toHaveBeenCalled()

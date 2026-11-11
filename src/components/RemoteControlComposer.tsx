@@ -1094,6 +1094,8 @@ export default function RemoteControlComposer(
       else if (offerSteer() && deliveryAllowed("steer", text()))
         void send("steer")
       else if (!turnActive()) void send()
+      else if (commandForBody(text()))
+        toast.message(t(msg("Commands can't be sent while a turn is running.")))
       else
         toast.message(
           t(

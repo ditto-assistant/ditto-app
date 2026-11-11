@@ -70,13 +70,17 @@ export function useRemoteControlDeliveryPreference() {
       ),
   }))
 
+  // Held from before the first await until the save settles, so two quick
+  // choices cannot interleave their optimistic snapshots and rollbacks.
+  let saving = false
   return {
     ready,
     mode,
-    isPending: () => mutation.isPending,
+    isPending: () => saving || mutation.isPending,
     setMode: async (next: RemoteControlDeliveryMode): Promise<void> => {
       const actor = authUser()
-      if (!actor || !ready() || mutation.isPending) return
+      if (!actor || !ready() || saving || mutation.isPending) return
+      saving = true
       const key = userQueryKey(actor.uid)
       const write = (value: RemoteControlDeliveryMode | undefined) => {
         if (authUser()?.uid !== actor.uid) return
@@ -115,6 +119,8 @@ export function useRemoteControlDeliveryPreference() {
             t(msg("Couldn't save your Remote Control default. Try again."))
           )
         throw error
+      } finally {
+        saving = false
       }
     },
   }
