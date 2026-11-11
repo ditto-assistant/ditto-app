@@ -172,7 +172,7 @@ export class EngagementTracker {
     const now = this.now()
     // A regular flush waits for the one in flight. The final one cannot: the
     // page may be gone before it settles, so it re-sends that batch with
-    // keepalive alongside everything else (ids make the repeat harmless).
+    // keepalive as well as everything else (ids make the repeat harmless).
     if (this.inFlight && !final) {
       this.scheduleFlush(MIN_FLUSH_SPACING_MS)
       return
@@ -196,12 +196,13 @@ export class EngagementTracker {
       }
     }
     this.readMs.clear()
-    const resend = final && this.inFlight ? this.inFlight : []
-    if (this.queue.length === 0 && resend.length === 0) return
-    const batch = [
-      ...resend,
-      ...this.queue.splice(0, MAX_BATCH - resend.length),
-    ]
+    if (final && this.inFlight) {
+      // Its own keepalive request: folded into the final batch it could
+      // crowd out events that have no other way to leave.
+      void this.send(this.inFlight, true).catch(() => false)
+    }
+    if (this.queue.length === 0) return
+    const batch = this.queue.splice(0, MAX_BATCH)
     this.lastFlush = now
     this.inFlight = batch
     let ok = false
@@ -212,11 +213,9 @@ export class EngagementTracker {
     }
     if (this.inFlight === batch) this.inFlight = null
     if (!ok) {
-      // Ids make a retry idempotent server-side; put the batch back in front,
-      // without the part another send already carries.
-      const pending = new Set(this.queue.map((e) => e.id))
-      const back = batch.filter((e) => !pending.has(e.id))
-      this.queue = [...back, ...this.queue].slice(-MAX_QUEUE)
+      // Ids make a retry idempotent server-side; put the batch back in front.
+      // Over the cap, the newest pending events go, not the ones retried.
+      this.queue = [...batch, ...this.queue].slice(0, MAX_QUEUE)
     }
     if (this.queue.length > 0 || this.readMs.size > 0) {
       this.scheduleFlush(FLUSH_INTERVAL_MS)

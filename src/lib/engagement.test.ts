@@ -221,9 +221,11 @@ describe("EngagementTracker", () => {
     const first = t.flush()
     t.recordCopy(PAIR)
     await t.flush(true)
-    expect(batches.map((b) => b.final)).toEqual([false, true])
-    expect(batches[1].events).toHaveLength(2)
+    // The in-flight batch again, then the new event, both with keepalive.
+    expect(batches.map((b) => b.final)).toEqual([false, true, true])
     expect(batches[1].events[0].id).toBe(batches[0].events[0].id)
+    expect(batches[2].events).toHaveLength(1)
+    expect(batches[2].events[0].id).not.toBe(batches[0].events[0].id)
     release(true)
     await first
   })

@@ -592,7 +592,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       const success = await copyTextToClipboard(textToCopy)
       if (!success) {
         toast.error(t(msg("Failed to copy to clipboard")))
-      } else if (!props.isUser) {
+      } else if (!props.isUser && !connectorSource()) {
         engagement.recordCopy(props.menuProps.id)
       }
       return success
@@ -606,7 +606,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     () => ({
       el: rowElement(),
       pairId: props.menuProps.id,
-      track: !props.isUser && !isStreaming(),
+      // A connected chat's transcript row is not a model's reply.
+      track: !props.isUser && !connectorSource() && !isStreaming(),
     }),
     ({ el, pairId, track }) => {
       if (!el || !track) return
