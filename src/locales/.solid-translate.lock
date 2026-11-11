@@ -48133,6 +48133,42 @@
     "Synced Discord messages now include each author's username, making it easier to tell people apart when they share a display name.": {
       "hash": "df78deabddbce536",
       "source": "Synced Discord messages now include each author's username, making it easier to tell people apart when they share a display name."
+    },
+    "Document cancelled": {
+      "hash": "50f2fd66b334fa8a",
+      "source": "Document cancelled"
+    },
+    "Document Studio updates": {
+      "hash": "1e50095f18a95e6a",
+      "source": "Document Studio updates"
+    },
+    "DOCX Studio built and checked this document": {
+      "hash": "8410d05adadb8844",
+      "source": "DOCX Studio built and checked this document"
+    },
+    "Open documents from Studio cards": {
+      "hash": "83080370cc39bb92",
+      "source": "Open documents from Studio cards"
+    },
+    "Open task": {
+      "hash": "6b5c9394cb7f900b",
+      "source": "Open task"
+    },
+    "Open task {{jobId}} in Tasks": {
+      "hash": "e7a35c2b2a2bf583",
+      "source": "Open task {{jobId}} in Tasks"
+    },
+    "Open the task to see what went wrong": {
+      "hash": "3adcd0896925648a",
+      "source": "Open the task to see what went wrong"
+    },
+    "Studio cards now show when a document is ready, failed, or cancelled, and let you open the finished document directly. Opening it also refreshes Files so the new document appears there.": {
+      "hash": "25780cb21f06ba04",
+      "source": "Studio cards now show when a document is ready, failed, or cancelled, and let you open the finished document directly. Opening it also refreshes Files so the new document appears there."
+    },
+    "This document was stopped before it finished": {
+      "hash": "09fb4f1ad57a6998",
+      "source": "This document was stopped before it finished"
     }
   }
 }
