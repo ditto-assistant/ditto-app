@@ -91,6 +91,8 @@ interface MessageActionsProps {
    */
   forwardSource?: string
   pairID: string
+  /** Copies count as engagement with a model's reply (src/lib/engagement.ts). */
+  tracksEngagement?: boolean
   /** Immutable canonical KG of the rendered source pair. */
   kgID?: string
   hideActions: {
@@ -354,7 +356,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
       toast.error(t(msg("Failed to copy to clipboard")))
       return
     }
-    engagement.recordCopy(props.pairID)
+    if (props.tracksEngagement) engagement.recordCopy(props.pairID)
 
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)

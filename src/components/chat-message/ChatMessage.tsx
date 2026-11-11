@@ -745,6 +745,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   : undefined
               }
               pairID={props.menuProps.id}
+              tracksEngagement={!props.isUser && !connectorSource()}
               kgID={props.kgID}
               hideActions={props.hideActions}
               isOptimistic={props.isOptimistic}

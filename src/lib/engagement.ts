@@ -274,13 +274,17 @@ export class EngagementTracker {
     return this.observer
   }
 
-  /** Adds the time since the last tick to every reply being read. */
-  private settle() {
+  /**
+   * Adds the time since the last tick to every reply being read. `visible`
+   * is whether the page was visible for that time: on the hide transition the
+   * page already reads hidden, but the interval before it was not.
+   */
+  private settle(visible = pageVisible()) {
     const now = this.now()
     const elapsed = Math.min(now - this.lastTick, MAX_TICK_MS)
     this.lastTick = now
     if (elapsed <= 0 || this.visible.size === 0) return
-    if (!pageVisible() || now - this.lastActivity > IDLE_MS) return
+    if (!visible || now - this.lastActivity > IDLE_MS) return
     const counted = new Set<string>()
     for (const { pairId, surface } of this.visible.values()) {
       // One reply rendered twice (a split view) is read once.
@@ -319,7 +323,7 @@ export class EngagementTracker {
     })
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") {
-        this.settle()
+        this.settle(true)
         this.updateTicker()
         void this.flush(true)
         return

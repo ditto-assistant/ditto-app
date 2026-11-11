@@ -195,10 +195,11 @@ describe("EngagementTracker", () => {
     show(el, 1)
     t.noteActivity()
     advance(2_000)
+    clock += 400 // visible, between two ticks
     visibility = "hidden"
     document.dispatchEvent(new Event("visibilitychange"))
-    // Hiding sends what was read so far.
-    expect(batches.at(-1)?.events[0]).toMatchObject({ ms: 2_000 })
+    // Hiding sends what was read so far, up to the moment it hid.
+    expect(batches.at(-1)?.events[0]).toMatchObject({ ms: 2_400 })
     clock += 60_000 // timers do not run while hidden
     visibility = "visible"
     document.dispatchEvent(new Event("visibilitychange"))
