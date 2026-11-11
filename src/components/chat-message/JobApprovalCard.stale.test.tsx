@@ -9,6 +9,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   liveData: undefined as unknown,
   livePending: false,
+  artifacts: undefined as unknown,
+  viewArtifact: vi.fn(),
+  invalidateQueries: vi.fn(),
   requestTask: vi.fn(),
   approveJob: vi.fn(),
   legacyScope: undefined as { jobId: string; kgID: string } | undefined,
@@ -25,12 +28,28 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useAgentJobs", () => ({
   invalidateAgentJobScope: vi.fn(),
-  useAgentJobDetail: () => ({
+  // Disabled (no job id) reads as no data, like the real hook, so the
+  // pre-approval self-heal query stays out of a dispatched card.
+  useAgentJobDetail: (jobId: () => string | undefined) => ({
     get data() {
-      return mocks.liveData
+      return jobId() ? mocks.liveData : undefined
     },
     get isPending() {
-      return mocks.livePending
+      return !jobId() || mocks.livePending
+    },
+    get isSuccess() {
+      return !!jobId() && !mocks.livePending && mocks.liveData !== undefined
+    },
+  }),
+  useAgentJobArtifacts: () => ({
+    get data() {
+      return mocks.artifacts
+    },
+    get isPending() {
+      return mocks.artifacts === undefined
+    },
+    get isSuccess() {
+      return mocks.artifacts !== undefined
     },
   }),
   useAgentJobScope: () => ({
@@ -44,6 +63,12 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => mocks.graph,
+}))
+vi.mock("@/lib/queryClient", () => ({
+  queryClient: { invalidateQueries: mocks.invalidateQueries },
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: mocks.viewArtifact }),
 }))
 vi.mock("@/hooks/useAgentTaskNavigation", () => ({
   requestAgentTask: mocks.requestTask,
@@ -77,6 +102,9 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
   beforeEach(() => {
     mocks.liveData = undefined
     mocks.livePending = false
+    mocks.artifacts = undefined
+    mocks.viewArtifact.mockReset()
+    mocks.invalidateQueries.mockReset()
     mocks.requestTask.mockReset()
     mocks.approveJob.mockReset()
     mocks.legacyScope = undefined
@@ -168,7 +196,7 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     )
 
     const action = screen.getByRole("button", {
-      name: "Track task docx-1 in Tasks",
+      name: "Open task docx-1 in Tasks",
     })
     expect(action.className).toContain("min-h-11")
     await fireEvent.click(action)
@@ -178,6 +206,85 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
       userId: "u1",
       kgID: "app_feedback_owner",
     })
+  })
+
+  const runningDocx = {
+    ...proposal,
+    jobId: "docx-1",
+    status: "running",
+    prompt: "Restyle the report",
+    executionKind: "docx" as const,
+  }
+
+  it("keeps a running DOCX card queued with no document link", () => {
+    mocks.liveData = { id: "docx-1", status: "running", prompt: "x" }
+    render(withQuery(() => <JobApprovalCard proposal={runningDocx} />))
+    expect(screen.getByText("Document queued")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /open document/i })).toBeNull()
+  })
+
+  it("opens the finished DOCX directly from the card (#2232)", async () => {
+    mocks.liveData = { id: "docx-1", status: "completed", prompt: "x" }
+    mocks.artifacts = {
+      artifacts: [
+        {
+          id: "notes",
+          agentId: "agent-1",
+          path: "notes.md",
+          fileType: "md",
+          contentType: "text/markdown",
+        },
+        {
+          id: "doc-art",
+          agentId: "agent-1",
+          path: "reports/risk_status.docx",
+          fileType: "docx",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        },
+      ],
+      manifest: [],
+    }
+    render(withQuery(() => <JobApprovalCard proposal={runningDocx} />))
+    expect(screen.getByText("Document ready")).toBeTruthy()
+    const open = screen.getByRole("button", { name: /open document/i })
+    expect(open).toBeEnabled()
+    await fireEvent.click(open)
+    flush()
+    expect(mocks.viewArtifact).toHaveBeenCalledWith("doc-art", "agent-1")
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["agent-artifacts"],
+    })
+    // The exact-task link stays alongside the document link.
+    expect(
+      screen.getByRole("button", { name: "Open task docx-1 in Tasks" })
+    ).toBeTruthy()
+  })
+
+  it("waits for the run's artifacts before offering the document", () => {
+    mocks.liveData = { id: "docx-1", status: "completed", prompt: "x" }
+    render(withQuery(() => <JobApprovalCard proposal={runningDocx} />))
+    const pending = screen.getByRole("button", { name: /finding document/i })
+    expect(pending).toBeDisabled()
+  })
+
+  it("says the document failed and points at the task", () => {
+    mocks.liveData = { id: "docx-1", status: "failed", prompt: "x" }
+    render(withQuery(() => <JobApprovalCard proposal={runningDocx} />))
+    expect(screen.getByText("Document failed")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /open document/i })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Open task docx-1 in Tasks" })
+    ).toBeTruthy()
+  })
+
+  it("says a DOCX run stopped after approval was cancelled", () => {
+    mocks.liveData = { id: "docx-1", status: "cancelled", prompt: "x" }
+    render(withQuery(() => <JobApprovalCard proposal={runningDocx} />))
+    expect(screen.getByText("Document cancelled")).toBeTruthy()
+    expect(screen.queryByText("Document queued")).toBeNull()
+    expect(screen.queryByText(/is building and checking/i)).toBeNull()
+    expect(screen.queryByRole("button", { name: /open document/i })).toBeNull()
   })
 
   it("preserves DOCX edit source fields from the durable tool result", () => {

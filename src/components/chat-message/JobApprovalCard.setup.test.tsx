@@ -24,6 +24,10 @@ vi.mock("@/hooks/useAgentJobs", () => ({
   invalidateAgentJobScope: vi.fn(),
   useAgentJobDetail: () => ({ isPending: false, data: undefined }),
   useAgentJobScope: () => ({ isSuccess: false, data: undefined }),
+  useAgentJobArtifacts: () => ({ isPending: true, data: undefined }),
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
 vi.mock("@/hooks/useAgentTaskNavigation", () => ({ requestAgentTask: vi.fn() }))
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
