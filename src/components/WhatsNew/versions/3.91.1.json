@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Scroll through chats more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Smoother chat and agent lists on phones",
+          "description": "Scrolling through chats and agents on your phone now stays smoother as more rows appear."
+        }
+      ]
+    }
+  ]
+}

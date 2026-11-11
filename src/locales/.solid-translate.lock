@@ -48209,6 +48209,18 @@
     "Use built-in apps without signing in": {
       "hash": "ccc6185871f3dc64",
       "source": "Use built-in apps without signing in"
+    },
+    "Scroll through chats more smoothly": {
+      "hash": "d021e6c34ec331a2",
+      "source": "Scroll through chats more smoothly"
+    },
+    "Scrolling through chats and agents on your phone now stays smoother as more rows appear.": {
+      "hash": "e17204b99126a21c",
+      "source": "Scrolling through chats and agents on your phone now stays smoother as more rows appear."
+    },
+    "Smoother chat and agent lists on phones": {
+      "hash": "3b1b7e9bde7d0985",
+      "source": "Smoother chat and agent lists on phones"
     }
   }
 }
