@@ -48197,6 +48197,18 @@
     "Keep chat ready as the keyboard closes": {
       "hash": "60382f2c8d17f5f5",
       "source": "Keep chat ready as the keyboard closes"
+    },
+    "Apps that don't need an account are now marked Available with No sign-in required. You can use them without connecting an account or completing setup.": {
+      "hash": "a8bcbdf57aee9e38",
+      "source": "Apps that don't need an account are now marked Available with No sign-in required. You can use them without connecting an account or completing setup."
+    },
+    "See when an app is ready to use": {
+      "hash": "bebb0be6a2c09bed",
+      "source": "See when an app is ready to use"
+    },
+    "Use built-in apps without signing in": {
+      "hash": "ccc6185871f3dc64",
+      "source": "Use built-in apps without signing in"
     }
   }
 }
