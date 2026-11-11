@@ -48281,6 +48281,58 @@
     "See when a message comes from the Voice Agent": {
       "hash": "c63976f9a24b73c4",
       "source": "See when a message comes from the Voice Agent"
+    },
+    "Choose how Remote Control sends by default": {
+      "hash": "0e847a07810c171c",
+      "source": "Choose how Remote Control sends by default"
+    },
+    "Choose what Send and Enter do in a Remote Control session. The other choice stays one click or Ctrl+Enter away. Saved to your account.": {
+      "hash": "3d218aa5e248486c",
+      "source": "Choose what Send and Enter do in a Remote Control session. The other choice stays one click or Ctrl+Enter away. Saved to your account."
+    },
+    "Commands can't be sent while a turn is running.": {
+      "hash": "b528964bc7b6952b",
+      "source": "Commands can't be sent while a turn is running."
+    },
+    "Couldn't save your Remote Control default. Try again.": {
+      "hash": "bee7ac039ca25ddb",
+      "source": "Couldn't save your Remote Control default. Try again."
+    },
+    "Delivers right away where the session supports it. Others send normally.": {
+      "hash": "b23dbba685c5735a",
+      "source": "Delivers right away where the session supports it. Others send normally."
+    },
+    "In Settings under Ditto behavior, choose Send now to make the composer’s primary button and Enter steer the active session. Queue/Send remains available as a secondary action or with Ctrl+Enter when the session supports it; this preference doesn’t grant steering access.": {
+      "hash": "48cffcd8275d855f",
+      "source": "In Settings under Ditto behavior, choose Send now to make the composer’s primary button and Enter steer the active session. Queue/Send remains available as a secondary action or with Ctrl+Enter when the session supports it; this preference doesn’t grant steering access."
+    },
+    "Make Send now your default": {
+      "hash": "c607f205ef5f9410",
+      "source": "Make Send now your default"
+    },
+    "Queue (Ctrl+Enter)": {
+      "hash": "f4e428f8e64dd63f",
+      "source": "Queue (Ctrl+Enter)"
+    },
+    "Remote Control default": {
+      "hash": "ad9b1a720899754d",
+      "source": "Remote Control default"
+    },
+    "Remote Control default updated": {
+      "hash": "b128812794571898",
+      "source": "Remote Control default updated"
+    },
+    "Send normally": {
+      "hash": "ffe74bcd5323f86d",
+      "source": "Send normally"
+    },
+    "Send normally (Ctrl+Enter)": {
+      "hash": "da656c4d0f5fb96f",
+      "source": "Send normally (Ctrl+Enter)"
+    },
+    "Waits for Claude, or queues while it works.": {
+      "hash": "7533c2671eb73979",
+      "source": "Waits for Claude, or queues while it works."
     }
   }
 }
