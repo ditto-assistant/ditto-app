@@ -48185,6 +48185,18 @@
     "You can now preview PDF attachments shared in Telegram chats without leaving the conversation. Previews stay in sync when an attachment is replaced and avoid opening stale files.": {
       "hash": "1f52f929fbfea82b",
       "source": "You can now preview PDF attachments shared in Telegram chats without leaving the conversation. Previews stay in sync when an attachment is replaced and avoid opening stale files."
+    },
+    "A more responsive Android app": {
+      "hash": "6a012fcbbc9a2f54",
+      "source": "A more responsive Android app"
+    },
+    "In the Android PWA, the chat layout now responds more smoothly when you dismiss the keyboard, so the composer returns to its place sooner. The app refreshes some background data when you open its screen instead of saving it between visits.": {
+      "hash": "506ba644577e5bae",
+      "source": "In the Android PWA, the chat layout now responds more smoothly when you dismiss the keyboard, so the composer returns to its place sooner. The app refreshes some background data when you open its screen instead of saving it between visits."
+    },
+    "Keep chat ready as the keyboard closes": {
+      "hash": "60382f2c8d17f5f5",
+      "source": "Keep chat ready as the keyboard closes"
     }
   }
 }
