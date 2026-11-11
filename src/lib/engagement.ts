@@ -173,7 +173,10 @@ export class EngagementTracker {
     // A regular flush waits for the one in flight. The final one cannot: the
     // page may be gone before it settles, so it re-sends that batch with
     // keepalive alongside everything else (ids make the repeat harmless).
-    if (this.inFlight && !final) return
+    if (this.inFlight && !final) {
+      this.scheduleFlush(MIN_FLUSH_SPACING_MS)
+      return
+    }
     if (!final && now - this.lastFlush < MIN_FLUSH_SPACING_MS) {
       this.scheduleFlush(MIN_FLUSH_SPACING_MS - (now - this.lastFlush))
       return
@@ -215,7 +218,9 @@ export class EngagementTracker {
       const back = batch.filter((e) => !pending.has(e.id))
       this.queue = [...back, ...this.queue].slice(-MAX_QUEUE)
     }
-    if (this.queue.length > 0) this.scheduleFlush(FLUSH_INTERVAL_MS)
+    if (this.queue.length > 0 || this.readMs.size > 0) {
+      this.scheduleFlush(FLUSH_INTERVAL_MS)
+    }
   }
 
   /** Pending events and read time, for tests. */

@@ -228,6 +228,30 @@ describe("EngagementTracker", () => {
     await first
   })
 
+  it("retries a regular flush that met an in-flight batch", async () => {
+    let release: (ok: boolean) => void = () => {}
+    const batches: EngagementEvent[][] = []
+    const t = new EngagementTracker({
+      now: () => clock,
+      send: (events) => {
+        batches.push(events)
+        return batches.length === 1
+          ? new Promise((r) => (release = r))
+          : Promise.resolve(true)
+      },
+    })
+    t.recordCopy(PAIR)
+    const first = t.flush()
+    advance(MIN_FLUSH_SPACING_MS)
+    t.recordCopy(PAIR)
+    await t.flush() // in flight: must come back later, not give up
+    release(true)
+    await first
+    advance(FLUSH_INTERVAL_MS)
+    await vi.runOnlyPendingTimersAsync()
+    expect(batches).toHaveLength(2)
+  })
+
   it("schedules one flush per interval while events wait", async () => {
     const { t, batches } = tracker()
     for (let i = 0; i < 20; i++) t.recordCopy(PAIR)
