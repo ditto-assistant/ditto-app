@@ -5,9 +5,12 @@ export function isRetiredPartnerRequest(
 ): boolean {
   if (scope?.trim().split(/\s+/).includes("partner:guide")) return true
   try {
+    if (!resource) return false
+    const url = new URL(resource)
     return (
-      !!resource &&
-      new URL(resource).pathname.replace(/\/+$/, "") === "/mcp/partners"
+      (/(^|\.)heyditto\.ai$/i.test(url.hostname) ||
+        ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) &&
+      url.pathname.replace(/\/+$/, "") === "/mcp/partners"
     )
   } catch {
     return false

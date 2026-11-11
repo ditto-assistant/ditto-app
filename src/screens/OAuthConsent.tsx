@@ -44,7 +44,8 @@ import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { queryData } from "@/lib/queryData"
-import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
+import { getAPIBaseURL, trustedLinkAPIBaseURL } from "@/lib/apiBase"
+import { getMCPURLForAPIBaseURL } from "@/lib/mcpUrls"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import {
   type DittoAccountSession,
@@ -726,7 +727,7 @@ export default function OAuthConsent() {
               </T>
             </p>
             <code class="mt-2 block break-all text-sm">
-              https://api.heyditto.ai/mcp
+              {getMCPURLForAPIBaseURL(apiBase() ?? getAPIBaseURL())}
             </code>
           </Show>
           <Show when={profile()?.ownerName || profile()?.description}>
@@ -1422,7 +1423,11 @@ export default function OAuthConsent() {
                         </Show>
                       </fieldset>
                     </Show>
-                    <Show when={!signInOnly() || partnerConsent()}>
+                    <Show
+                      when={
+                        !retiredPartner() && (!signInOnly() || partnerConsent())
+                      }
+                    >
                       <fieldset disabled={busy()}>
                         <AgentConnectionForm
                           idPrefix="oauth-consent"
@@ -1440,75 +1445,78 @@ export default function OAuthConsent() {
                         />
                       </fieldset>
                     </Show>
-                    <p class="text-xs leading-relaxed text-muted-foreground">
-                      <Show
-                        when={usesAgentConnection(scope())}
-                        fallback={
-                          <Show
-                            when={partnerConsent()}
-                            fallback={
-                              <T>
-                                You can revoke access any time from Settings →
-                                Apps.
-                              </T>
-                            }
-                          >
-                            {/* Partner guidance asks for no expiry too
-                                (DITTO-2489); say what the backend stores. */}
+                    <Show when={!retiredPartner()}>
+                      <p class="text-xs leading-relaxed text-muted-foreground">
+                        <Show
+                          when={usesAgentConnection(scope())}
+                          fallback={
                             <Show
-                              when={
-                                consentFeatures.isSuccess &&
-                                connectionLastsUntilRevoked(
-                                  queryData(consentFeatures)?.features
-                                )
-                              }
+                              when={partnerConsent()}
                               fallback={
                                 <T>
-                                  This access lasts up to 30 days unless you
-                                  revoke it sooner; connect again after that.
-                                  Ditto uses access tokens that last an hour and
-                                  renews them meanwhile. You can revoke it any
-                                  time from Settings → Agents.
+                                  You can revoke access any time from Settings →
+                                  Apps.
                                 </T>
                               }
                             >
-                              <T>
-                                This access stays until you revoke it. Ditto
-                                uses access tokens that last an hour and renews
-                                them meanwhile. You can revoke it any time from
-                                Settings → Agents.
-                              </T>
+                              {/* Partner guidance asks for no expiry too
+                                (DITTO-2489); say what the backend stores. */}
+                              <Show
+                                when={
+                                  consentFeatures.isSuccess &&
+                                  connectionLastsUntilRevoked(
+                                    queryData(consentFeatures)?.features
+                                  )
+                                }
+                                fallback={
+                                  <T>
+                                    This access lasts up to 30 days unless you
+                                    revoke it sooner; connect again after that.
+                                    Ditto uses access tokens that last an hour
+                                    and renews them meanwhile. You can revoke it
+                                    any time from Settings → Agents.
+                                  </T>
+                                }
+                              >
+                                <T>
+                                  This access stays until you revoke it. Ditto
+                                  uses access tokens that last an hour and
+                                  renews them meanwhile. You can revoke it any
+                                  time from Settings → Agents.
+                                </T>
+                              </Show>
                             </Show>
-                          </Show>
-                        }
-                      >
-                        <Show
-                          when={
-                            consentFeatures.isSuccess &&
-                            connectionLastsUntilRevoked(
-                              queryData(consentFeatures)?.features
-                            )
                           }
-                          fallback={
+                        >
+                          <Show
+                            when={
+                              consentFeatures.isSuccess &&
+                              connectionLastsUntilRevoked(
+                                queryData(consentFeatures)?.features
+                              )
+                            }
+                            fallback={
+                              <T>
+                                This connection lasts up to 30 days unless you
+                                disconnect it sooner; reconnect it after that.
+                                Ditto uses access tokens that last an hour and
+                                renews them while it stays connected. You can
+                                rename, move or revoke it any time from Settings
+                                → Agents.
+                              </T>
+                            }
+                          >
                             <T>
-                              This connection lasts up to 30 days unless you
-                              disconnect it sooner; reconnect it after that.
+                              This connection stays until you disconnect it.
                               Ditto uses access tokens that last an hour and
                               renews them while it stays connected. You can
                               rename, move or revoke it any time from Settings →
                               Agents.
                             </T>
-                          }
-                        >
-                          <T>
-                            This connection stays until you disconnect it. Ditto
-                            uses access tokens that last an hour and renews them
-                            while it stays connected. You can rename, move or
-                            revoke it any time from Settings → Agents.
-                          </T>
+                          </Show>
                         </Show>
-                      </Show>
-                    </p>
+                      </p>
+                    </Show>
                     <div class="flex gap-3">
                       <Button
                         class="flex-1 min-h-11"

@@ -1,3 +1,4 @@
+import { isRetiredPartnerRequest } from "@/lib/partnerOAuth"
 import { flush } from "solid-js"
 import {
   cleanup,
@@ -199,6 +200,27 @@ describe("OAuth multi-agent consent UI", () => {
   })
   afterEach(cleanup)
 
+  it("does not treat another service's resource path as Ditto retirement", () => {
+    expect(
+      isRetiredPartnerRequest(
+        "memory:read",
+        "https://mcp.acme.example/mcp/partners"
+      )
+    ).toBe(false)
+    expect(
+      isRetiredPartnerRequest(
+        "memory:read",
+        "https://api.heyditto.ai.attacker.example/mcp/partners"
+      )
+    ).toBe(false)
+    expect(
+      isRetiredPartnerRequest(
+        "memory:read",
+        "https://pr-4106-api.heyditto.ai/mcp/partners"
+      )
+    ).toBe(true)
+  })
+
   it.each([
     ["partner:guide offline_access", "https://api.heyditto.ai/mcp/partners"],
     ["partner:guide memory:read", "https://api.heyditto.ai/mcp"],
@@ -216,6 +238,28 @@ describe("OAuth multi-agent consent UI", () => {
       await fireEvent.click(button)
       expect(mocks.authorize).not.toHaveBeenCalled()
       mocks.params.resource = ""
+    }
+  )
+
+  it.each([false, true])(
+    "uses the selected backend and hides grant lifetime for retired requests (until revoked=%s)",
+    async (untilRevoked) => {
+      mocks.params.scope = "partner:guide offline_access"
+      mocks.params.resource = "https://pr-4106-api.heyditto.ai/mcp/partners"
+      mocks.params._api_base = "https://pr-4106-api.heyditto.ai"
+      mocks.features = { oauth_connections_until_revoked: untilRevoked }
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        await screen.findByText("https://pr-4106-api.heyditto.ai/mcp")
+      ).toBeVisible()
+      expect(screen.queryByText("https://api.heyditto.ai/mcp")).toBeNull()
+      expect(
+        screen.queryByText(
+          /This access lasts|This access stays|This connection lasts|This connection stays/
+        )
+      ).toBeNull()
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      expect(mocks.authorize).not.toHaveBeenCalled()
     }
   )
 

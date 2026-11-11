@@ -24,7 +24,10 @@ import {
   requestsSpending,
   TOKENS_PER_USD,
 } from "@/lib/oauthSpendingConsent"
-import { isPartnerGuideScope } from "@/lib/partnerOAuth"
+import {
+  isPartnerGuideScope,
+  isRetiredPartnerRequest,
+} from "@/lib/partnerOAuth"
 import type { AuthPageData } from "./contracts"
 
 /** These decisions depend on server-loaded data, never hidden form fields. */
@@ -48,6 +51,7 @@ export function oauthFormCapabilities(page: AuthPageData) {
     contextReady,
     automaticRouting,
     partnerConsent,
+    retiredPartner: isRetiredPartnerRequest(scope, params.resource),
     usesAgents: usesAgentConnection(scope),
     accessDenied:
       oauth?.context?.isApp === true && oauth.context.allowed === false,
@@ -140,7 +144,12 @@ export function parseOAuthConsentForm(
   if (!page.session?.canAccess || !validOAuthFormParams(page) || !page.oauth)
     return null
   const capability = oauthFormCapabilities(page)
-  if (!capability.contextReady || capability.accessDenied) return null
+  if (
+    capability.retiredPartner ||
+    !capability.contextReady ||
+    capability.accessDenied
+  )
+    return null
   const params = page.oauth.params
   const name = scalar(form, "connection_name")
   const cooldown = scalar(form, "session_cooldown_seconds", "600")

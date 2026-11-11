@@ -1,0 +1,65 @@
+import "@testing-library/jest-dom/vitest"
+import { cleanup, render, screen } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it } from "vitest"
+import OAuthConsent from "./OAuthConsent"
+import type { AuthPageData } from "./contracts"
+
+afterEach(cleanup)
+
+describe("retired partner consent on the auth surface", () => {
+  it("shows the deployment MCP URL without an approval form or lifetime promise", async () => {
+    const page: AuthPageData = {
+      path: "/oauth/consent",
+      returnTo: "/oauth/consent",
+      csrfToken: "qa-csrf",
+      error: null,
+      microsoftEnabled: false,
+      appURL: "https://pr-4106-app.heyditto.ai",
+      apiURL: "https://pr-4106-api.heyditto.ai",
+      session: {
+        userID: "preview-pr4106-hero",
+        email: "pr4106-hero@preview-test.heyditto.ai",
+        emailVerified: true,
+        canAccess: true,
+        accounts: [],
+      },
+      oauth: {
+        params: {
+          client_id: "qa",
+          redirect_uri: "https://example.test/callback",
+          response_type: "code",
+          state: "qa",
+          code_challenge: "qa",
+          code_challenge_method: "S256",
+          scope: "partner:guide offline_access",
+          resource: "https://pr-4106-api.heyditto.ai/mcp/partners",
+          _api_base: "https://api.heyditto.ai",
+        },
+        profile: null,
+        context: {
+          isApp: false,
+          allowed: true,
+          member: false,
+          external: false,
+          trusted: false,
+        },
+        agents: [],
+        features: null,
+        contextFailed: false,
+        agentsFailed: false,
+      },
+    }
+    render(() => <OAuthConsent page={page} />)
+    expect(
+      await screen.findByRole("heading", { name: "Ditto Partners has moved" })
+    ).toBeVisible()
+    expect(
+      screen.getByText("https://pr-4106-api.heyditto.ai/mcp")
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull()
+    expect(
+      screen.queryByText(/This connection lasts|This connection stays/)
+    ).toBeNull()
+    expect(document.querySelector("[data-auth-auto-continue]")).toBeNull()
+  })
+})
