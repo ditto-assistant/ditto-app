@@ -1608,6 +1608,7 @@ export default function OAuthConsent() {
                           </p>
                           <Button
                             variant="outline"
+                            class="min-h-11"
                             onClick={() => void contextQuery.refetch()}
                           >
                             <T>Retry app check</T>

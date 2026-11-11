@@ -721,6 +721,7 @@ let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 // The completely empty account has not accepted anything yet; onboarding asks.
 let simulatorTOSAccepted = !isEmptyAccountScenario()
 let simulatorTOSAcceptFailures = 0
+let simulatorConsentContextFailureServed = false
 
 /** Make the next `count` Terms acceptances answer 500 (see simulatorControls). */
 export function failNextSimulatorTermsAccepts(count: number) {
@@ -5603,6 +5604,21 @@ const handleSimulatorRequest = (
     const clientId = new URLSearchParams(path.split("?")[1] ?? "").get(
       "client_id"
     )
+    const fixture = new URLSearchParams(window.location.search).get(
+      "consentContextStatus"
+    )
+    if (
+      clientId === "simulator-app" &&
+      (fixture === "missing" || fixture === "unavailable") &&
+      !simulatorConsentContextFailureServed
+    ) {
+      simulatorConsentContextFailureServed = true
+      return {
+        handled: true,
+        status: fixture === "missing" ? 200 : 503,
+        body: fixture === "missing" ? null : { error: "unavailable" },
+      }
+    }
     if (clientId !== "simulator-app") {
       return {
         handled: true,
