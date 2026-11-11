@@ -43,6 +43,8 @@ const MARKER_VERB_TONES: Record<string, ApprovalOutcomeTone> = {
   "Always allowed": "positive",
   Applied: "positive",
   Sent: "positive",
+  // A provider API key saved on its card (DITTO-2731).
+  Saved: "positive",
   Declined: "negative",
   Dismissed: "negative",
   "Approved, but it failed": "negative",

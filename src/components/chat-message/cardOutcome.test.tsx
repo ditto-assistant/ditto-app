@@ -85,6 +85,38 @@ describe("useCardOutcome", () => {
     })
   })
 
+  it("names the provider a key card saved for (DITTO-2731)", () => {
+    function KeyCard() {
+      const report = useCardOutcome()
+      return (
+        <button
+          type="button"
+          onClick={() => report("saved", undefined, { provider: "chutes" })}
+        >
+          save
+        </button>
+      )
+    }
+    render(() => (
+      <InChat>
+        <CardOutcomeProvider
+          scope={{ kind: "provider_key_card", toolCallId: "call-9" }}
+        >
+          <KeyCard />
+        </CardOutcomeProvider>
+      </InChat>
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    expect(api.report).toHaveBeenCalledWith("user-1", "call-9", {
+      kind: "provider_key_card",
+      decision: "saved",
+      title: undefined,
+      sessionId: "agent-7",
+      kgId: "app_g_user-1",
+      provider: "chutes",
+    })
+  })
+
   it("prefers the card's own thread when the runtime names one", () => {
     render(() => (
       <InChat>

@@ -10,6 +10,8 @@ export type ChatCardDecision =
   | "submitted"
   | "applied"
   | "failed"
+  /** A provider key card's key was saved (DITTO-2731); that card's only one. */
+  | "saved"
 
 export type ChatCardOutcome = {
   /** The card's envelope kind (composio_action_proposal, feedback_proposal…). */
@@ -20,6 +22,11 @@ export type ChatCardOutcome = {
   /** The chat the card is in. */
   sessionId: string
   kgId?: string
+  /**
+   * The key store provider a provider key card saved a key for. The backend
+   * checks that key is saved and names the provider itself.
+   */
+  provider?: string
 }
 
 const AcceptedSchema = z.object({ status: z.string() }).passthrough()

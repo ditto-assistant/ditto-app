@@ -16,6 +16,7 @@ import {
   Globe,
   Hash,
   Image as ImageIcon,
+  KeyRound,
   LayoutGrid,
   Link,
   Loader2,
@@ -206,6 +207,11 @@ const TOOL_META: Record<
     icon: Hash,
     activeLabel: msg("Getting Discord bot setup steps..."),
     doneLabel: msg("Got Discord bot setup steps"),
+  },
+  present_provider_key_card: {
+    icon: KeyRound,
+    activeLabel: msg("Preparing a secure API key card..."),
+    doneLabel: msg("Showed a secure API key card"),
   },
   discord_list_connections: {
     icon: Hash,

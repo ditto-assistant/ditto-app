@@ -16,6 +16,11 @@ import {
 vi.mock("./GenUIBillingControl", () => ({
   GenUIBillingControl: () => "Trusted local billing controls",
 }))
+vi.mock("./ProviderKeyCard", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./ProviderKeyCard")>()),
+  ProviderKeyCard: (props: { card: { provider: { name: string } } }) =>
+    `Key card for ${props.card.provider.name}`,
+}))
 
 const longSection = (index: number) => ({
   type: "facts" as const,
@@ -114,6 +119,7 @@ describe("GenerativeCardRuntime", () => {
       "gen_ui",
       "ui_action",
       "discord_bot_setup",
+      "provider_key_card",
       "settings_proposal",
       "workflow_approval_proposal",
       "job_approval_proposal",
@@ -149,6 +155,37 @@ describe("GenerativeCardRuntime", () => {
       renderGenerativeCard(value, { originToolName: "ui_action" })
     ).toBeNull()
     expect(renderGenerativeCard(value, {})).toBeNull()
+  })
+
+  it("draws the provider key card only for its own tool's result", () => {
+    const value = {
+      kind: "provider_key_card",
+      provider: {
+        id: "chutes",
+        name: "Chutes",
+        keyUrl: "https://chutes.ai/app/api",
+      },
+    }
+    expect(
+      renderGenerativeCard(value, { originToolName: "ui_action" })
+    ).toBeNull()
+    expect(renderGenerativeCard(value, {})).toBeNull()
+    render(() =>
+      renderGenerativeCard(value, {
+        originToolName: "present_provider_key_card",
+      })
+    )
+    expect(screen.getByText("Key card for Chutes")).toBeTruthy()
+    // A key page has to be an https link, never script.
+    expect(
+      renderGenerativeCard(
+        {
+          ...value,
+          provider: { ...value.provider, keyUrl: "javascript:alert(1)" },
+        },
+        { originToolName: "present_provider_key_card" }
+      )
+    ).toBeNull()
   })
 
   it("leaves unknown tool results to the generic renderer", () => {

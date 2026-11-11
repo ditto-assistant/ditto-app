@@ -2,6 +2,7 @@ import { createContext, untrack, useContext } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import {
   type ChatCardDecision,
+  type ChatCardOutcome,
   reportChatCardOutcome,
 } from "@/api/chatCardOutcome"
 // Namespace imports, read inside try: a card rendered without these providers
@@ -58,17 +59,18 @@ function useOptionalActiveGraphKgID(): () => string | undefined {
 }
 
 /**
- * Returns `report(decision, title)`. Call it after the card's own endpoint has
- * recorded the decision (or immediately, for a dismissal that has no store).
- * The chat is the one the card was drawn in, captured when the card mounted,
- * so switching chats before deciding still resumes the right one; a card in no
- * known chat (outside ChatFeed) reports nothing. A failed report is not
- * surfaced — the decision itself already landed, and the person can still
+ * Returns `report(decision, title, fields)`. Call it after the card's own
+ * endpoint has recorded the decision (or immediately, for a dismissal that has
+ * no store). The chat is the one the card was drawn in, captured when the card
+ * mounted, so switching chats before deciding still resumes the right one; a
+ * card in no known chat (outside ChatFeed) reports nothing. A failed report is
+ * not surfaced — the decision itself already landed, and the person can still
  * type to continue — but it unlatches, so a later call can send it again.
  */
 export function useCardOutcome(): (
   decision: ChatCardDecision,
-  title?: string
+  title?: string,
+  fields?: Pick<ChatCardOutcome, "provider">
 ) => void {
   const scope = useContext(CardOutcomeContext)
   // Outside a card scope (a test, a card drawn elsewhere) there is nothing to
@@ -85,7 +87,7 @@ export function useCardOutcome(): (
   const graph = useOptionalActiveGraphKgID()
   const kgId = untrack(() => graph())
   let reported = false
-  return (decision, title) => {
+  return (decision, title, fields) => {
     const uid = auth?.user()?.uid
     if (!uid || reported) return
     reported = true
@@ -100,6 +102,7 @@ export function useCardOutcome(): (
       title: clipTitle(title),
       sessionId,
       ...(kgId ? { kgId } : {}),
+      ...(fields?.provider ? { provider: fields.provider } : {}),
     }).then((res) => {
       if (res.err) retry()
     }, retry)
