@@ -48333,6 +48333,26 @@
     "Waits for Claude, or queues while it works.": {
       "hash": "7533c2671eb73979",
       "source": "Waits for Claude, or queues while it works."
+    },
+    "Know what a device sign-in can access": {
+      "hash": "9c7b76c1f758ff3f",
+      "source": "Know what a device sign-in can access"
+    },
+    "See when a device key can manage provider keys": {
+      "hash": "d8456aaee7ff40c1",
+      "source": "See when a device key can manage provider keys"
+    },
+    "Sign in with access to your provider keys": {
+      "hash": "46f81c0b1f760ec1",
+      "source": "Sign in with access to your provider keys"
+    },
+    "The device authorization page now explains when a sign-in key can save, replace, disable, or remove your provider keys. It cannot read those keys, so you can review the access before authorizing.": {
+      "hash": "00d4f47ec2de521c",
+      "source": "The device authorization page now explains when a sign-in key can save, replace, disable, or remove your provider keys. It cannot read those keys, so you can review the access before authorizing."
+    },
+    "This sign-in can also save, replace, turn off and remove the AI provider keys in your Ditto account (GM, OpenRouter, OpenAI and others). It can't read them back. Approve only if you started it.": {
+      "hash": "3f67061d5de1b9fd",
+      "source": "This sign-in can also save, replace, turn off and remove the AI provider keys in your Ditto account (GM, OpenRouter, OpenAI and others). It can't read them back. Approve only if you started it."
     }
   }
 }
