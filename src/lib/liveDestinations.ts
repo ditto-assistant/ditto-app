@@ -185,15 +185,22 @@ const TAB_DESTINATIONS: Record<
     aliases: ["apps", "connected apps", "integrations", "services"],
   },
   mcp: {
-    label: "MCP servers",
+    label: "Custom tools (MCP)",
     description: "Third-party MCP servers whose tools Ditto can use.",
     aliases: ["mcp", "tools", "mcp servers"],
   },
   "ditto-mcp": {
     label: "Use Ditto in other apps",
     description:
-      "Connect Claude, Codex, Cursor and other MCP clients to Ditto, and manage personal MCP keys.",
-    aliases: ["mcp keys", "mcp url", "connect claude", "connect cursor"],
+      "Connect ChatGPT, Claude, Codex, Cursor and other MCP clients to Ditto, and manage personal MCP keys.",
+    aliases: [
+      "mcp keys",
+      "mcp url",
+      "ditto mcp server",
+      "connect chatgpt",
+      "connect claude",
+      "connect cursor",
+    ],
   },
   "ditto-code": {
     label: "Ditto Code settings",

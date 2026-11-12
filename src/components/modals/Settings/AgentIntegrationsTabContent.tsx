@@ -57,7 +57,9 @@ const integrationLinks: AgentIntegrationLink[] = [
   {
     settingsTab: "ditto-mcp",
     label: "MCP Server",
-    description: msg("Connect Codex, Claude, Cursor, and other MCP clients."),
+    description: msg(
+      "Connect ChatGPT, Claude, Codex, Cursor and other MCP clients."
+    ),
     mark: "MCP",
     context: "connect_mcp",
   },

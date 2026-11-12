@@ -258,17 +258,27 @@ describe("ThreadEmptyState", () => {
     render(() => <ThreadEmptyState />)
 
     // Value comes first; the task has everything it needs with zero apps.
+    // Using Ditto inside ChatGPT or Claude is offered beside Connect apps
+    // (DITTO-2651).
     expect(
       screen.getByText(/Start with a small task, no connected apps needed/)
     ).toBeInTheDocument()
     const starters = screen.getByRole("group", { name: "Start with a prompt" })
     const buttons = starters.querySelectorAll("button")
-    expect(buttons).toHaveLength(2)
+    expect(buttons).toHaveLength(3)
     expect(buttons[0]).toHaveTextContent("Start without connecting")
     expect(buttons[1]).toHaveTextContent("Connect apps")
+    expect(buttons[2]).toHaveTextContent("Use Ditto in ChatGPT or Claude")
 
     await fireEvent.click(screen.getByRole("button", { name: "Connect apps" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
+    )
+    expect(mocks.openSettings).toHaveBeenLastCalledWith("ditto-mcp")
+    // It opens Settings; nothing lands in the composer.
+    expect(composeMocks.setMessage).not.toHaveBeenCalled()
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Start without connecting" })
@@ -306,6 +316,9 @@ describe("ThreadEmptyState", () => {
     expect(tiles).toHaveAttribute("data-flag", "chat_onboarding")
     expect(
       screen.getByRole("button", { name: "More apps" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
     ).toBeInTheDocument()
   })
 
@@ -383,6 +396,9 @@ describe("ThreadEmptyState", () => {
       screen.queryByRole("button", { name: "Connect apps" })
     ).not.toBeInTheDocument()
     expect(
+      screen.queryByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
+    ).not.toBeInTheDocument()
+    expect(
       screen.getByRole("button", { name: "Start without connecting" })
     ).toBeInTheDocument()
   })
@@ -411,6 +427,9 @@ describe("ThreadEmptyState", () => {
     render(() => <ThreadEmptyState />)
     expect(
       screen.queryByRole("button", { name: "Connect apps" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
     ).not.toBeInTheDocument()
   })
 })
@@ -579,6 +598,9 @@ it("introduces another bot in its own empty chat", () => {
   ).toBeVisible()
   expect(
     screen.queryByRole("button", { name: "Connect apps" })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
   ).not.toBeInTheDocument()
   expect(screen.getByText("Synthesize research with sources.")).toBeVisible()
   // Its starters are about this bot, not Main's memory-based suggestions.

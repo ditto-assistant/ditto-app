@@ -440,7 +440,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "mcp",
     category: "integrations",
     summary:
-      "Add third-party MCP servers whose tools Ditto can use in chats. Each server can be signed in with OAuth, turned off, edited or removed, and its tools reviewed. Connecting Ditto itself to Claude, Codex or Cursor is on the Use Ditto in other apps page.",
+      "Add third-party MCP servers whose tools Ditto can use in chats. Each server can be signed in with OAuth, turned off, edited or removed, and its tools reviewed. Connecting Ditto itself to ChatGPT, Claude, Codex or Cursor is on the Use Ditto in other apps page.",
     exampleQueries: [
       "add an MCP server",
       "connect a custom MCP server",
@@ -466,17 +466,20 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "ditto-mcp",
     category: "integrations",
     summary:
-      "Use Ditto from Claude, Codex, Grok, OpenCode, Cursor, Antigravity and other MCP clients: step-by-step setup for each, the Ditto MCP URL, and your personal MCP API keys. This is the one place to create and revoke personal MCP keys; the Developer console links here.",
+      "Use Ditto from ChatGPT, Claude, Codex, Grok, OpenCode, Cursor, Antigravity and other MCP clients: step-by-step setup for each, the Ditto MCP URL, and your personal MCP API keys. ChatGPT adds Ditto on the web as a custom MCP server with OAuth; what it can do depends on the ChatGPT plan. This is the one place to create and revoke personal MCP keys; the Developer console links here.",
     exampleQueries: [
+      "use Ditto in ChatGPT",
+      "connect ChatGPT to Ditto",
       "connect Cursor",
       "connect Claude Code to Ditto",
+      "where is Ditto's MCP server URL",
       "walk me through MCP connection",
       "how do I set up MCP",
       "create an MCP API key",
     ],
     howTo: [
       "Open Settings → Connectors → Use Ditto in other apps",
-      "Pick your app (Claude, Codex, Grok, OpenCode, Cursor or Antigravity) and the surface you use",
+      "Pick your app (ChatGPT, Claude, Codex, Grok, OpenCode, Cursor or Antigravity) and the surface you use",
       "Follow its steps: most sign in with OAuth using the Ditto MCP URL; others take an API key",
       "To revoke a key or create a custom-named one, open Manage API Keys",
     ],
@@ -484,6 +487,11 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "model context protocol",
       "mcp url",
       "mcp keys",
+      // Custom tools (MCP) carries "server" as well, so a question about
+      // Ditto's own MCP server is decided by the words that tell the two
+      // pages apart, not handed to the third-party page (DITTO-2651).
+      "server",
+      "chatgpt",
       "cursor",
       "codex",
       "claude",

@@ -7,6 +7,7 @@ import anthropicSvg from "@lobehub/icons-static-svg/icons/anthropic.svg?raw"
 import appleSvg from "@lobehub/icons-static-svg/icons/apple.svg?raw"
 import bytedanceSvg from "@lobehub/icons-static-svg/icons/bytedance.svg?raw"
 import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
+import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
 import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
 import deepseekSvg from "@lobehub/icons-static-svg/icons/deepseek.svg?raw"
 import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
@@ -144,3 +145,4 @@ export const SiGrok = createLobeIcon(grokSvg, "Grok")
 
 // AI code editors and tools
 export const SiOpencode = createLobeIcon(opencodeSvg, "OpenCode")
+export const SiCodex = createLobeIcon(codexSvg, "Codex")

@@ -2,6 +2,58 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and workspaces may need an admin to add Ditto.": {
+      "hash": "7c4d18abb8b435d4",
+      "source": "Add Ditto to ChatGPT on the web as a custom MCP server. OAuth handles sign-in, so no API key is required. Availability depends on your ChatGPT plan: some plans only let ChatGPT read your memories, and workspaces may need an admin to add Ditto."
+    },
+    "Add one and Ditto can use its tools in chats": {
+      "hash": "f89554b8397487bc",
+      "source": "Add one and Ditto can use its tools in chats"
+    },
+    "Add third-party MCP servers so Ditto can use their tools and resources in your conversations.": {
+      "hash": "0f86d09583cf04f8",
+      "source": "Add third-party MCP servers so Ditto can use their tools and resources in your conversations."
+    },
+    "Connect ChatGPT, Claude, Codex, Cursor and other MCP clients.": {
+      "hash": "34169d198b74316e",
+      "source": "Connect ChatGPT, Claude, Codex, Cursor and other MCP clients."
+    },
+    "Give ChatGPT, Claude, Cursor or another AI app your Ditto memory. Pick the app you use and follow its steps.": {
+      "hash": "837b942c631d6c65",
+      "source": "Give ChatGPT, Claude, Cursor or another AI app your Ditto memory. Pick the app you use and follow its steps."
+    },
+    "Install the plugin and sign in to Ditto when asked. Then type @ in a chat and pick Ditto.": {
+      "hash": "d066083ce314225c",
+      "source": "Install the plugin and sign in to Ditto when asked. Then type @ in a chat and pick Ditto."
+    },
+    "Name it Ditto, paste the Ditto MCP URL as the Server URL, and choose OAuth.": {
+      "hash": "ea9b871a3d9bf835",
+      "source": "Name it Ditto, paste the Ditto MCP URL as the Server URL, and choose OAuth."
+    },
+    "No third-party servers yet": {
+      "hash": "efd7571cccf1af40",
+      "source": "No third-party servers yet"
+    },
+    "Open ChatGPT Plugins": {
+      "hash": "e13bba28e75dfe8c",
+      "source": "Open ChatGPT Plugins"
+    },
+    "Open ChatGPT Plugins on the web, select +, then Add custom MCP server.": {
+      "hash": "9d034abaec0a3ac7",
+      "source": "Open ChatGPT Plugins on the web, select +, then Add custom MCP server."
+    },
+    "Run this on the computer you code on. You can skip it now and find it later in Settings → Connectors → Use Ditto in other apps.": {
+      "hash": "948fc86c43c5f7c0",
+      "source": "Run this on the computer you code on. You can skip it now and find it later in Settings → Connectors → Use Ditto in other apps."
+    },
+    "Select I understand and want to continue, then Create as a plugin.": {
+      "hash": "373f5af8f4aa3f3b",
+      "source": "Select I understand and want to continue, then Create as a plugin."
+    },
+    "Use Ditto in ChatGPT or Claude": {
+      "hash": "1a8efbe2ea23d99c",
+      "source": "Use Ditto in ChatGPT or Claude"
+    },
     ", confirms the Ed25519 signature via WebCrypto, and re-hashes every file, all in your browser. Your passport never leaves your machine.": {
       "hash": "4ad980302d9e1e34",
       "source": ", confirms the Ed25519 signature via WebCrypto, and re-hashes every file, all in your browser. Your passport never leaves your machine."
