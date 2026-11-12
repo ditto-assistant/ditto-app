@@ -19,6 +19,7 @@ import {
   onCleanup,
   Show,
   Switch,
+  useContext,
 } from "solid-js"
 import QRCode from "qrcode"
 import type {
@@ -30,12 +31,14 @@ import type {
 import GroupMeAccountDialog from "@/components/apps/GroupMeAccountDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
+import { DrawerDialogContext } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
 import { Textarea } from "@/components/ui/textarea"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, T, useT } from "@/i18n"
 import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
+import type { DisconnectOptions } from "./useChatApps"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
 import {
   SettingsAppDialog,
@@ -177,7 +180,7 @@ export const ChatAppDialog: Component<{
     creds: ConnectorCredentials,
     signal?: AbortSignal
   ) => Promise<ConnectStep>
-  onDisconnect: (conn: Connection) => void
+  onDisconnect: (conn: Connection, options: DisconnectOptions) => void
 }> = (props) => {
   const billingAvailable = () =>
     !props.paidPlanRequired && !props.billingChecking && !props.billingError
@@ -441,10 +444,14 @@ const ConnectPanel: Component<{
     creds: ConnectorCredentials,
     signal?: AbortSignal
   ) => Promise<ConnectStep>
-  onDisconnect: (conn: Connection) => void
+  onDisconnect: (conn: Connection, options: DisconnectOptions) => void
 }> = (props) => {
   const [reconnecting, setReconnecting] = createSignal(false)
   const t = useT()
+  // The confirmation is raised by a hook that lives outside this drawer, so it
+  // cannot see the drawer itself. Say so here, or the question queues BEHIND
+  // the drawer and only appears once the drawer is closed.
+  const drawer = useContext(DrawerDialogContext)
   createEffect(
     () => props.app.connection?.needsReconnect,
     (needsReconnect) => {
@@ -515,7 +522,11 @@ const ConnectPanel: Component<{
                 size="sm"
                 variant="ghost"
                 class="text-muted-foreground hover:text-destructive"
-                onClick={() => props.onDisconnect(conn())}
+                onClick={() =>
+                  props.onDisconnect(conn(), {
+                    drawerPriority: drawer?.active() ?? false,
+                  })
+                }
               >
                 <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
                 <T>Disconnect</T>

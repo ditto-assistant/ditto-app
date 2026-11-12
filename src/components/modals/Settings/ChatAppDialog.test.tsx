@@ -9,6 +9,7 @@ import {
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Connection } from "@/api/connectors"
+import { DrawerDialogContext } from "@/components/ui/dialog"
 import {
   type ChatApp,
   ChatAppDialog,
@@ -837,6 +838,43 @@ describe("Slack reconnect", () => {
     expect(screen.getByRole("button", { name: "Disconnect" })).toBeVisible()
     expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
     expect(onConnect).not.toHaveBeenCalled()
+  })
+  it("asks to disconnect over the open drawer, not behind it", () => {
+    const conn = makeConnection({ provider: "slack", name: "Slack" })
+    const disconnectFrom = (active: boolean | undefined) => {
+      const onDisconnect = vi.fn()
+      const dialog = () => (
+        <ChatAppDialog
+          app={makeApp(conn)}
+          onRefresh={vi.fn()}
+          onOpenChange={vi.fn()}
+          onConnect={vi.fn()}
+          onDisconnect={onDisconnect}
+        />
+      )
+      const { unmount } = render(() =>
+        active === undefined ? (
+          dialog()
+        ) : (
+          <DrawerDialogContext
+            value={{ requestedOpen: () => true, active: () => active }}
+          >
+            {dialog()}
+          </DrawerDialogContext>
+        )
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Disconnect" }))
+      unmount()
+      return onDisconnect.mock.calls[0]
+    }
+    // The confirmation hook lives outside this drawer; without the drawer's
+    // priority its question waited until the drawer was closed.
+    expect(disconnectFrom(true)).toEqual([
+      expect.objectContaining({ id: conn.id }),
+      { drawerPriority: true },
+    ])
+    expect(disconnectFrom(false)?.[1]).toEqual({ drawerPriority: false })
+    expect(disconnectFrom(undefined)?.[1]).toEqual({ drawerPriority: false })
   })
   it("starts OAuth without removing the existing connection and prevents duplicate requests", async () => {
     let finish!: (value: { kind: "error" }) => void
