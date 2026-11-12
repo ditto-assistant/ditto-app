@@ -305,6 +305,21 @@ describe("ending a temporary chat session (DITTO-2661)", () => {
     }
   })
 
+  // Another live tab still holds the chat in memory and ends its own
+  // session later; removing the chat here must not pull its files away.
+  it("leaves a live tab's uploads when a chat is removed outright", () => {
+    markTemporaryChatTabLiveForTests("user-1", "tab-other", Date.now())
+    const chat = createTemporaryChat()
+    const mine = "user-1/attachments/temporary/mine.png"
+    recordTemporaryChatUploads(chat.id, [mine], "tab-me")
+    recordTemporaryChatUploads(chat.id, [KEY], "tab-other")
+
+    removeTemporaryChat(chat.id)
+
+    expect(deleteMock).toHaveBeenCalledTimes(1)
+    expect(deleteMock).toHaveBeenCalledWith([mine], expect.anything())
+  })
+
   // Tabs share the pending list's storage. One tab recording a pending
   // delete in the middle of another's write must not be erased by it.
   it("keeps another tab's pending delete written during this tab's", () => {
